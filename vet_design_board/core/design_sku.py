@@ -46,8 +46,10 @@ def overlap_problem(code: str, others: Iterable[str]) -> str | None:
 			continue
 		if other == code:
 			return SAME_CODE.format(code, other)
-		if code.endswith(f"-{other}") or other.endswith(f"-{code}"):
-			return SUFFIX_OVERLAP.format(code, other)
+		# A legacy code may end in digits: `X-ABC1` + 2 and `ABC` + 12 behind product `MUG-X` are both `MUG-X-ABC12`.
+		for part in {other, other.rstrip("0123456789")} - {""}:
+			if code.endswith(f"-{part}") or part.endswith(f"-{code}"):
+				return SUFFIX_OVERLAP.format(code, other)
 		if other.startswith(code) and other[len(code) :].isdigit():
 			return DIGIT_OVERLAP.format(code, other)
 	return None

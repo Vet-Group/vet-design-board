@@ -43,6 +43,14 @@ def test_required_points():
 	assert dp.required(P, 24, 1) == 161
 	assert dp.required(P, 24, 3, override_workdays=20) == 126
 	assert dp.required(P, 24, 3, override_workdays=20, override_required="100") == 100
+	assert dp.required(P, 24, 3, override_required=0) == 0  # a hand-set 0 is kept, not read as "not set"
+	assert dp.required(P, 24, 0, override_workdays=0) == 0
+
+
+def test_amounts_round_half_up_to_the_dong():
+	odd = dp.Params(rates=((45001, 1), (46000, 1), (47000, 1)), leader_rates=(15001, 17000))
+	assert dp.bonus(odd, "5.5", 5).amount == 22501  # 0.5 x 45001 = 22500.5
+	assert dp.leader_bonus(odd, "0.5") == (15001, 7501)  # 0.5 x 15001 = 7500.5
 
 
 @pytest.mark.parametrize(

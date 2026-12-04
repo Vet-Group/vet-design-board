@@ -51,6 +51,8 @@ def test_refused_product_codes(code):
 		("X-ABC", ["ABC"]),  # suffix: MUG-X + ABC1 and MUG + X-ABC1
 		("ABC", ["X-ABC"]),
 		("ABC", ["ABC12"]),  # prefix and digits: ABC + 123 and ABC12 + 3
+		("ABC", ["X-ABC1"]),  # suffix of a legacy code with digits: MUG-X + ABC12 and MUG + X-ABC12
+		("X-ABC", ["ABC1"]),  # MUG + X-ABC12 and MUG-X + ABC12
 		("ABC", ["ABC"]),
 	],
 )

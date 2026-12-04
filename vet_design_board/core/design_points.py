@@ -85,7 +85,10 @@ def required(
 	override_workdays: Number | None = None,
 	override_required: Number | None = None,
 ) -> Decimal:
-	"""The points a designer owes in a month; a hand-set number of required points or workdays wins."""
+	"""The points a designer owes in a month; a hand-set number of required points or workdays wins.
+
+	`override_*` are the hand-set values themselves, None when nobody set one: 0 is a real override. A caller that keeps
+	a check box beside the value passes the value when the box is ticked and None otherwise, never the box."""
 	if override_required is not None:
 		return dec(override_required)
 	days = dec(override_workdays if override_workdays is not None else workdays)
