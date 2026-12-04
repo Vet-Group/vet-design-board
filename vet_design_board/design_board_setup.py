@@ -1,0 +1,77 @@
+"""The names every file of the design board shares, the write gates of its service-only DocTypes, and what is still
+missing before a store can work on the board (`readiness`)."""
+
+from collections.abc import Generator
+from contextlib import contextmanager
+
+import frappe
+from frappe import _
+
+from vet_erp.core import design_sku as core_sku
+from vet_erp.vet_governance import feature_access
+from vet_erp.vet_governance.permissions import UNSCOPED, store_scope
+
+STORE, COUNTER, PRODUCT, CATEGORY, SKU = (
+	"VET Design Store",
+	"VET Design Counter",
+	"VET Design Product",
+	"VET Design Category",
+	"VET Design SKU",
+)
+CREATIVE_LEAD, HR = "VET Creative Lead", "VET HR"
+
+# A service-only DocType saves only while its flag is up; Desk, REST and scripts are refused.
+COUNTER_WRITE, SKU_WRITE = "in_design_counter_write", "in_design_sku_write"
+
+
+@contextmanager
+def writing(flag: str) -> Generator[None]:
+	before = frappe.flags.get(flag)
+	frappe.flags[flag] = True
+	try:
+		yield
+	finally:
+		frappe.flags[flag] = before
+
+
+def refuse_unless(flag: str) -> None:
+	if not frappe.flags.get(flag):
+		frappe.throw(_("Bản ghi này chỉ do bảng thiết kế ghi."), frappe.PermissionError)
+
+
+def refuse_delete() -> None:
+	"""Records of the board are never deleted or renamed: SKUs, numbers and tasks point at them."""
+	frappe.throw(_("Bản ghi của bảng thiết kế không xoá hay đổi tên được."), frappe.ValidationError)
+
+
+def missing() -> list[str]:
+	"""What keeps the board from working: live stores without a counter, a channel store or a valid code, and
+	products that categories use but that are inactive."""
+	stores = frappe.get_all(STORE, fields=["name", "store_code", "legacy_code", "status", "channel_store"])
+	counters = set(frappe.get_all(COUNTER, pluck="name"))
+	found = []
+	for store in stores:
+		if store.status != "live":
+			continue
+		if store.name not in counters:
+			found.append(_("Store {0} chưa có bộ đếm số.").format(store.store_code))
+		if not store.channel_store:
+			found.append(_("Store {0} chưa gắn store kênh bán.").format(store.store_code))
+		others = [c for s in stores if s.name != store.name for c in (s.store_code, s.legacy_code)]
+		if problem := core_sku.code_problem(store.store_code, store=True) or core_sku.overlap_problem(
+			store.store_code, others
+		):
+			found.append(problem)
+	used = set(frappe.get_all(CATEGORY, filters={"product": ["is", "set"]}, pluck="product"))
+	for product in sorted(set(frappe.get_all(PRODUCT, filters={"active": 0}, pluck="name")) & used):
+		found.append(_("Sản phẩm {0} đang có loại thiết kế dùng nhưng đã tắt.").format(product))
+	return found
+
+
+@frappe.whitelist()
+def readiness() -> list[str]:
+	"""`missing()` names stores of every channel store, so only a person who sees every store may ask."""
+	feature_access.require("design.points.manage")
+	if store_scope() is not UNSCOPED:
+		raise frappe.PermissionError
+	return missing()

@@ -1,0 +1,316 @@
+"""The number of a design store: given in order, never twice, past every number Lark gave, and only once the store
+went live on a floor taken after its Lark tables were frozen. Two connections never get the same number."""
+
+import random
+import string
+from datetime import timedelta
+from typing import ClassVar
+
+import frappe
+from frappe.tests import IntegrationTestCase
+from frappe.utils import now_datetime
+
+from vet_erp.vet_design import design_sku
+from vet_erp.vet_design.design_board_setup import COUNTER, SKU, SKU_WRITE, STORE, writing
+from vet_erp.vet_design.tests.design_board_testing import CHANNEL_B, DesignBoardCase
+from vet_erp.vet_governance.tests.test_store_limit_races import on_another_connection
+
+SKIPPED = "Design SKU number skipped"
+
+
+def mint(store="ABC", product="MUG", personalized=False, work_type="design"):
+	return design_sku.mint(store, product, personalized, work_type)
+
+
+class TestMint(DesignBoardCase):
+	def test_numbers_follow_each_other(self):
+		self.store("ABC")
+		self.assertEqual([mint().sku for _ in range(3)], ["MUG-ABC1", "MUG-ABC2", "MUG-ABC3"])
+		self.assertEqual(self.counter("ABC").last_seq, 3)
+		row = frappe.get_doc(SKU, {"sku": "MUG-ABC3"})
+		self.assertEqual((row.origin, row.seq, row.design_code, row.status), ("minted", 3, "ABC3", "active"))
+
+	def test_personalized_and_video_forms(self):
+		self.store("ABC")
+		self.assertEqual(mint(personalized=True).sku, "MUG-ABC1#")
+		self.assertEqual(mint(work_type="video").sku, "VIDEO-MUG-ABC2")
+
+	def test_a_hyphenated_store_code(self):
+		self.store("AB-C")
+		self.assertEqual(mint("AB-C").sku, "MUG-AB-C1")
+
+	def test_the_first_number_is_past_the_lark_floor(self):
+		self.store("ABC", live=False, lark_frozen_at=now_datetime() - timedelta(hours=1))
+		self.assertTrue(design_sku.raise_floor("ABC", 61, now_datetime()))
+		self.go_live("ABC")
+		self.assertEqual(frappe.db.get_value(STORE, "ABC", "floor_at_live"), 61)
+		self.assertEqual(mint().sku, "MUG-ABC62")
+
+	def test_a_floor_below_the_last_number_changes_nothing(self):
+		self.store("ABC")
+		frappe.db.sql("update `tabVET Design Counter` set last_seq = 70 where name = 'ABC'")
+		design_sku.raise_floor("ABC", 61, now_datetime())
+		self.assertEqual(mint().seq, 71)
+		self.assertFalse(design_sku.raise_floor("ABC", 50, now_datetime() - timedelta(days=1)))
+		self.assertEqual(self.counter("ABC").legacy_floor, 61)
+
+	def test_a_sibling_keeps_the_design_code_and_the_counter(self):
+		self.store("ABC")
+		first = mint()
+		twin = design_sku.sibling(first.name, "TEE", False)
+		self.assertEqual((twin.sku, twin.origin, twin.seq), ("TEE-ABC1", "sibling", 1))
+		self.assertEqual(self.counter("ABC").last_seq, 1)
+		self.assertEqual(mint().sku, "MUG-ABC2")
+
+	def test_a_sibling_whose_string_exists_is_refused_and_moves_nothing(self):
+		self.store("ABC")
+		first = mint()
+		design_sku.sibling(first.name, "TEE", False)
+		with self.assertRaisesRegex(frappe.ValidationError, "TEE-ABC1"):
+			design_sku.sibling(first.name, "TEE", False)
+		self.assertEqual(frappe.db.count(SKU, {"design_store": "ABC"}), 2)
+		self.assertEqual(self.counter("ABC").last_seq, 1)
+
+	def test_the_counter_moves_only_with_its_row(self):
+		self.store("ABC")
+		frappe.db.savepoint("work")
+		mint()
+		frappe.db.rollback(save_point="work")  # whatever failed after the mint
+		self.assertEqual(self.counter("ABC").last_seq, 0)
+		self.assertEqual(mint().sku, "MUG-ABC1")
+
+	def test_a_store_not_live_mints_nothing(self):
+		self.store("ABC", live=False)
+		with self.assertRaises(frappe.ValidationError):
+			mint()
+
+	def test_a_number_lark_holds_above_the_floor_is_skipped_and_logged(self):
+		self.store("ABC", live=False, lark_frozen_at=now_datetime() - timedelta(hours=1))
+		design_sku.raise_floor("ABC", 61, now_datetime())
+		self.go_live("ABC")
+		self.legacy_row("MUG-ABC62", "ABC", 62)
+		logged = frappe.db.count("Error Log", {"method": SKIPPED})
+		self.assertEqual(mint().sku, "MUG-ABC63")
+		self.assertEqual(frappe.db.count("Error Log", {"method": SKIPPED}), logged + 1)
+
+	def test_a_void_number_is_never_given_again(self):
+		self.store("ABC")
+		first = mint()
+		design_sku.void(first.name, "Khách huỷ")
+		self.assertEqual(frappe.db.get_value(SKU, first.name, "status"), "void")
+		self.legacy_row("MUG-ABC2", "ABC", 2, status="void")
+		self.assertEqual(mint().sku, "MUG-ABC3")
+		with self.assertRaises(frappe.ValidationError):
+			design_sku.void(first.name, "lần nữa")
+
+	def test_voiding_needs_a_reason_and_is_logged(self):
+		self.store("ABC")
+		first = mint()
+		with self.assertRaises(frappe.ValidationError):
+			design_sku.void(first.name, "  ")
+		design_sku.void(first.name, "Sai sản phẩm")
+		self.assertTrue(
+			frappe.db.exists(
+				"VET Sensitive Action Log", {"action": "design_sku_voided", "target": f"{SKU}/{first.name}"}
+			)
+		)
+
+	def test_a_string_a_legacy_row_holds_without_a_store_is_skipped_quietly(self):
+		self.legacy_row("MUG-ABC1")
+		self.store("ABC")
+		frappe.local.message_log = []
+		self.assertEqual(mint().sku, "MUG-ABC2")
+		self.assertEqual(frappe.local.message_log, [])
+		self.assertEqual(self.counter("ABC").last_seq, 2)
+
+	def go_live(self, code):
+		store = frappe.get_doc(STORE, code)
+		store.status = "live"
+		store.save(ignore_permissions=True)
+		return store
+
+
+class TestGoLive(DesignBoardCase):
+	def test_refused_without_a_floor_from_lark(self):
+		self.store("ABC", live=False, lark_frozen_at=now_datetime())
+		with self.assertRaisesRegex(frappe.ValidationError, "chưa đủ điều kiện"):
+			self.set_status("ABC", "live")
+
+	def test_refused_without_the_freeze_time(self):
+		self.store("ABC", live=False)
+		design_sku.raise_floor("ABC", 5, now_datetime())
+		with self.assertRaisesRegex(frappe.ValidationError, "chưa đủ điều kiện"):
+			self.set_status("ABC", "live")
+
+	def test_refused_when_the_floor_is_older_than_the_freeze(self):
+		self.store("ABC", live=False, lark_frozen_at=now_datetime())
+		design_sku.raise_floor("ABC", 5, now_datetime() - timedelta(minutes=5))
+		with self.assertRaisesRegex(frappe.ValidationError, "chưa đủ điều kiện"):
+			self.set_status("ABC", "live")
+
+	def test_a_new_store_goes_live_without_a_floor(self):
+		store = self.store("ABC")
+		self.assertTrue(store.live_at)
+		self.assertEqual(store.floor_at_live, 0)
+
+	def test_codes_that_would_collide_are_refused(self):
+		self.store("ABC")
+		with self.assertRaisesRegex(frappe.ValidationError, "chưa đủ điều kiện"):
+			self.store("X-ABC", CHANNEL_B)
+		with self.assertRaisesRegex(frappe.ValidationError, "chưa đủ điều kiện"):
+			self.store("AB1", CHANNEL_B)
+		self.store("AB-C", CHANNEL_B)
+
+	def test_a_new_store_flag_is_refused_once_lark_rows_exist(self):
+		self.store("ABC", live=False)
+		self.legacy_row("MUG-ABC7", "ABC", 7)
+		store = frappe.get_doc(STORE, "ABC")
+		store.no_lark_history = 1
+		with self.assertRaises(frappe.ValidationError):
+			store.save(ignore_permissions=True)
+
+	def test_what_going_live_fixed_does_not_change(self):
+		self.store("ABC", live=False, lark_frozen_at=now_datetime() - timedelta(hours=1))
+		design_sku.raise_floor("ABC", 9, now_datetime())
+		self.set_status("ABC", "live")
+		for field, value in (
+			("floor_at_live", 3),
+			("live_at", now_datetime() + timedelta(days=1)),
+			("lark_frozen_at", now_datetime()),
+		):
+			store = frappe.get_doc(STORE, "ABC")
+			store.set(field, value)
+			with self.subTest(field=field), self.assertRaises(frappe.ValidationError):
+				store.save(ignore_permissions=True)
+
+	def test_a_store_never_goes_back_to_legacy_and_closing_stops_minting(self):
+		self.store("ABC")
+		self.set_status("ABC", "closed")
+		with self.assertRaises(frappe.ValidationError):
+			mint()
+		with self.assertRaises(frappe.ValidationError):
+			self.set_status("ABC", "legacy")
+		self.set_status("ABC", "live")
+		self.assertEqual(mint().sku, "MUG-ABC1")
+
+	def test_a_rest_save_cannot_write_the_go_live_fields(self):
+		store = self.store("ABC", live=False)
+		store.live_at, store.floor_at_live = now_datetime(), 40
+		store.save(ignore_permissions=True)
+		self.assertEqual(list(frappe.db.get_value(STORE, "ABC", ["live_at", "floor_at_live"])), [None, 0])
+
+	def set_status(self, code, status):
+		store = frappe.get_doc(STORE, code)
+		store.status = status
+		store.save(ignore_permissions=True)
+
+
+class TestServiceOnly(DesignBoardCase):
+	def test_the_registry_is_written_only_by_the_service(self):
+		self.store("ABC")
+		row = frappe.get_doc(SKU, mint().name)
+		row.product = "TEE"
+		with self.assertRaises(frappe.PermissionError):
+			row.save(ignore_permissions=True)
+		with self.assertRaises(frappe.ValidationError):
+			frappe.delete_doc(SKU, row.name, ignore_permissions=True)
+		with self.assertRaises(frappe.ValidationError):
+			frappe.rename_doc(SKU, row.name, "renamed-sku", force=True)
+		with self.assertRaises(frappe.PermissionError):
+			frappe.get_doc({"doctype": SKU, "sku": "MUG-NEW1", "origin": "legacy"}).insert(
+				ignore_permissions=True
+			)
+
+	def test_the_counter_is_written_only_by_the_service(self):
+		self.store("ABC")
+		counter = frappe.get_doc(COUNTER, "ABC")
+		counter.last_seq = 0
+		with self.assertRaises(frappe.PermissionError):
+			counter.save(ignore_permissions=True)
+		with self.assertRaises(frappe.ValidationError):
+			frappe.delete_doc(COUNTER, "ABC", ignore_permissions=True)
+
+	def test_a_store_is_never_deleted_or_renamed(self):
+		self.store("ABC")
+		with self.assertRaises(frappe.ValidationError):
+			frappe.delete_doc(STORE, "ABC", ignore_permissions=True)
+		with self.assertRaises(frappe.ValidationError):
+			frappe.rename_doc(STORE, "ABC", "ABD", force=True)
+
+
+class TestMintAcrossConnections(IntegrationTestCase):
+	"""What two connections see needs committed rows: each test commits a store of its own, and the class removes
+	every row of those stores at the end."""
+
+	stores: ClassVar[list[str]] = []
+
+	def setUp(self):
+		super().setUp()
+		code = "RACE" + "".join(random.choices(string.ascii_uppercase, k=6))
+		frappe.get_doc(
+			{"doctype": STORE, "store_code": code, "label": code, "status": "live", "no_lark_history": 1}
+		).insert(ignore_permissions=True)
+		frappe.db.commit()  # nosemgrep
+		self.stores.append(code)
+		self.code = code
+
+	@classmethod
+	def tearDownClass(cls):
+		frappe.db.rollback()
+		for code in cls.stores:
+			frappe.db.delete(SKU, {"design_store": code})
+			frappe.db.delete(COUNTER, {"name": code})
+			frappe.db.delete(STORE, {"name": code})
+		frappe.db.commit()  # nosemgrep
+		super().tearDownClass()
+
+	def snapshot_isolation(self, value: int) -> None:
+		"""Set for this connection's next transaction (MariaDB reads it when a transaction starts); production runs
+		with it off (infra/host/mariadb.cnf), MariaDB 11.6+ defaults it on."""
+		before = frappe.db.sql("select @@session.innodb_snapshot_isolation")[0][0]
+		frappe.db.sql("set session innodb_snapshot_isolation = %s", value)
+		self.addCleanup(frappe.db.sql, "set session innodb_snapshot_isolation = %s", before)
+
+	def taken_elsewhere_after_the_snapshot(self) -> None:
+		code = self.code
+		frappe.db.sql("select last_seq from `tabVET Design Counter` where name = %s", code)  # the snapshot
+
+		def take_one():
+			with writing(SKU_WRITE):
+				frappe.get_doc(
+					{
+						"doctype": SKU,
+						"sku": f"OTHER-{code}1",
+						"origin": "legacy",
+						"design_store": code,
+						"seq": 1,
+					}
+				).insert(ignore_permissions=True)
+
+		self.assertNotIn("error", on_another_connection(take_one))
+
+	def test_a_number_committed_elsewhere_after_this_transaction_began_is_skipped(self):
+		self.snapshot_isolation(0)
+		self.taken_elsewhere_after_the_snapshot()
+		self.assertEqual(mint(self.code).seq, 2)
+
+	def test_with_snapshot_isolation_the_mint_fails_instead_of_giving_a_taken_number(self):
+		self.snapshot_isolation(1)
+		self.taken_elsewhere_after_the_snapshot()
+		with self.assertRaises(frappe.QueryDeadlockError):
+			mint(self.code)
+		frappe.db.rollback()
+		self.assertEqual(frappe.db.get_value(COUNTER, self.code, "last_seq"), 0)
+
+	def test_a_second_connection_waits_for_the_counter_and_then_gets_the_next_number(self):
+		code = self.code
+		first = mint(code)
+		waited = on_another_connection(
+			lambda: frappe.db.sql(
+				"select last_seq from `tabVET Design Counter` where name = %s for update nowait", code
+			)
+		)
+		self.assertIn("error", waited)
+		frappe.db.commit()  # nosemgrep
+		after = on_another_connection(lambda: mint(code).seq)
+		self.assertEqual(after.get("result"), first.seq + 1)

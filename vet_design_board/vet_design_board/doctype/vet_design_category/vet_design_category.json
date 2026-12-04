@@ -1,0 +1,153 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "autoname": "hash",
+ "creation": "2026-12-05 13:00:00.000000",
+ "description": "A kind of design work and the points it is worth.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "category_name",
+  "design_kind",
+  "product",
+  "group_name",
+  "difficulty",
+  "points",
+  "avg_time",
+  "rules",
+  "supplier_refs",
+  "image",
+  "active"
+ ],
+ "fields": [
+  {
+   "fieldname": "category_name",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Tên loại",
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "design_kind",
+   "fieldtype": "Data",
+   "label": "Kiểu thiết kế"
+  },
+  {
+   "fieldname": "product",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Sản phẩm",
+   "options": "VET Design Product"
+  },
+  {
+   "fieldname": "group_name",
+   "fieldtype": "Data",
+   "in_standard_filter": 1,
+   "label": "Nhóm"
+  },
+  {
+   "fieldname": "difficulty",
+   "fieldtype": "Data",
+   "label": "Độ khó"
+  },
+  {
+   "fieldname": "points",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Điểm",
+   "non_negative": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "avg_time",
+   "fieldtype": "Data",
+   "label": "Thời gian trung bình"
+  },
+  {
+   "fieldname": "rules",
+   "fieldtype": "Small Text",
+   "label": "Quy định"
+  },
+  {
+   "fieldname": "supplier_refs",
+   "fieldtype": "Table",
+   "label": "Mã của nhà cung cấp",
+   "options": "VET Design Category Ref"
+  },
+  {
+   "fieldname": "image",
+   "fieldtype": "Attach Image",
+   "label": "Ảnh"
+  },
+  {
+   "default": "1",
+   "fieldname": "active",
+   "fieldtype": "Check",
+   "in_list_view": 1,
+   "label": "Đang dùng"
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-05 13:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "VET Design",
+ "name": "VET Design Category",
+ "naming_rule": "Random",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "VET Creative Lead",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "read": 1,
+   "report": 1,
+   "role": "VET Seller"
+  },
+  {
+   "read": 1,
+   "report": 1,
+   "role": "VET Designer"
+  },
+  {
+   "read": 1,
+   "report": 1,
+   "role": "VET Operations Lead"
+  },
+  {
+   "read": 1,
+   "report": 1,
+   "role": "VET Coordinator"
+  }
+ ],
+ "row_format": "Dynamic",
+ "search_fields": "category_name,group_name",
+ "show_title_field_in_link": 1,
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "category_name",
+ "track_changes": 1
+}
