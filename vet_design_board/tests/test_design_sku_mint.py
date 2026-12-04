@@ -12,7 +12,7 @@ from frappe.utils import now_datetime
 
 from vet_erp.vet_design import design_sku
 from vet_erp.vet_design.design_board_setup import COUNTER, SKU, SKU_WRITE, STORE, writing
-from vet_erp.vet_design.tests.design_board_testing import CHANNEL_B, DesignBoardCase
+from vet_erp.vet_design.tests.design_board_testing import CHANNEL_A, CHANNEL_B, LEAD, DesignBoardCase
 from vet_erp.vet_governance.tests.test_store_limit_races import on_another_connection
 
 SKIPPED = "Design SKU number skipped"
@@ -117,7 +117,10 @@ class TestMint(DesignBoardCase):
 
 	def test_a_string_a_legacy_row_holds_without_a_store_is_skipped_quietly(self):
 		self.legacy_row("MUG-ABC1")
-		self.store("ABC")
+		# The Lark dump gave no number for the store: the row names no store.
+		self.store("ABC", live=False, lark_frozen_at=now_datetime() - timedelta(hours=1))
+		design_sku.raise_floor("ABC", 0, now_datetime())
+		self.go_live("ABC")
 		frappe.local.message_log = []
 		self.assertEqual(mint().sku, "MUG-ABC2")
 		self.assertEqual(frappe.local.message_log, [])
@@ -168,6 +171,23 @@ class TestGoLive(DesignBoardCase):
 		store.no_lark_history = 1
 		with self.assertRaises(frappe.ValidationError):
 			store.save(ignore_permissions=True)
+
+	def test_a_new_store_is_refused_when_lark_gave_its_code_on_a_row_of_no_store(self):
+		self.legacy_row("MUG-XABC4")  # another code ending in ABC
+		self.store("ABD")
+		self.legacy_row("MUG-ABC7#")
+		with self.assertRaisesRegex(frappe.ValidationError, "Lark đã cấp SKU"):
+			self.store("ABC")
+
+	def test_a_collision_with_a_store_the_person_cannot_see_does_not_name_it(self):
+		self.store("ABC", CHANNEL_B)
+		frappe.get_doc(
+			{"doctype": "User Permission", "user": LEAD, "allow": "VET Channel Store", "for_value": CHANNEL_A}
+		).insert(ignore_permissions=True)
+		self.addCleanup(frappe.clear_cache, user=LEAD)  # Frappe caches user permissions past the rollback
+		with self.assertRaisesRegex(frappe.ValidationError, "một store khác") as refused:
+			self.as_user(LEAD, self.store, "X-ABC")
+		self.assertNotIn("ABC", str(refused.exception))
 
 	def test_what_going_live_fixed_does_not_change(self):
 		self.store("ABC", live=False, lark_frozen_at=now_datetime() - timedelta(hours=1))

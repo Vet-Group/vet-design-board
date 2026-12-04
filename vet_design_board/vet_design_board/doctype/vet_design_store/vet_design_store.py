@@ -16,6 +16,7 @@ from frappe.utils import cint, get_datetime, now_datetime
 
 from vet_erp.core import design_sku as core_sku
 from vet_erp.vet_design.design_board_setup import COUNTER, COUNTER_WRITE, SKU, STORE, refuse_delete, writing
+from vet_erp.vet_governance import store_bound
 
 
 def _same(a, b) -> bool:
@@ -47,22 +48,15 @@ class VETDesignStore(Document):
 		counter = frappe.db.get_value(
 			COUNTER, self.name, ["last_seq", "legacy_floor", "floor_set_at"], as_dict=True
 		) or frappe._dict(last_seq=0, legacy_floor=0, floor_set_at=None)
-		others = [
-			code
-			for row in frappe.get_all(
-				STORE, filters={"name": ["!=", self.name]}, fields=["store_code", "legacy_code"]
-			)
-			for code in (row.store_code, row.legacy_code)
-		]
-		problems = [
-			p
-			for p in (
-				core_sku.code_problem(self.store_code, store=True),
-				core_sku.overlap_problem(self.store_code, others),
-			)
-			if p
-		]
-		if not self.no_lark_history:
+		problems = [p for p in (core_sku.code_problem(self.store_code, store=True), self._overlap()) if p]
+		if self.no_lark_history:
+			# A Lark row with no store still carries the code in its SKU: `[VIDEO-]<product>-<code><number>[#]`.
+			if frappe.db.sql(
+				"select name from `tabVET Design SKU` where sku regexp %s limit 1",
+				(f"-{self.store_code}[0-9]+#?$",),
+			):
+				problems.append(_("Lark đã cấp SKU mang mã này"))
+		else:
 			if not self.lark_frozen_at:
 				problems.append(_("chưa ghi giờ khoá bảng Lark"))
 			elif not counter.floor_set_at or get_datetime(counter.floor_set_at) < get_datetime(
@@ -73,6 +67,22 @@ class VETDesignStore(Document):
 			frappe.throw(_("Store chưa đủ điều kiện mở trên ERP: {0}.").format("; ".join(problems)))
 		self.live_at = now_datetime()
 		self.floor_at_live = max(cint(counter.last_seq), cint(counter.legacy_floor))
+
+	def _overlap(self) -> str | None:
+		"""The code of another store that makes a SKU this code makes; one of a store the person may not see is not
+		named."""
+		seen, hidden = [], []
+		for row in frappe.get_all(
+			STORE, filters={"name": ["!=", self.name]}, fields=["name", "store_code", "legacy_code"]
+		):
+			(seen if store_bound.readable(STORE, row.name) else hidden).extend(
+				(row.store_code, row.legacy_code)
+			)
+		if problem := core_sku.overlap_problem(self.store_code, seen):
+			return problem
+		if core_sku.overlap_problem(self.store_code, hidden):
+			return _("mã trùng với mã của một store khác")
+		return None
 
 	def after_insert(self):
 		with writing(COUNTER_WRITE):
