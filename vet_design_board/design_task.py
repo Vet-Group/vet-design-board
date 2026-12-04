@@ -336,20 +336,20 @@ def _insert(values: dict, event: str, note: str | None = None) -> Document:
 
 @frappe.whitelist(methods=["POST"])
 def create(
-	work_type,
-	design_store,
-	category,
-	personalized=0,
-	quantity=1,
-	deadline=None,
-	theme=None,
-	request_text=None,
-	reference_links=None,
-	reference_files=None,
-	designer=None,
-	product=None,
-	reuse_sku=None,
-	replaces=None,
+	work_type: str,
+	design_store: str,
+	category: str,
+	personalized: int = 0,
+	quantity: int = 1,
+	deadline: str | None = None,
+	theme: str | None = None,
+	request_text: str | None = None,
+	reference_links: str | None = None,
+	reference_files: list | str | None = None,
+	designer: str | None = None,
+	product: str | None = None,
+	reuse_sku: str | None = None,
+	replaces: str | None = None,
 ) -> dict:
 	"""A new task of a live store with a SKU minted from the store's counter, or, with `reuse_sku` (a registry row of
 	the same store), the design code of that SKU on another product. `replaces` names a voided task it takes over."""
@@ -424,7 +424,7 @@ def _same(old, new) -> bool:
 
 
 @frappe.whitelist(methods=["POST"])
-def update(task, seen_status, changes) -> str:
+def update(task: str, seen_status: str, changes: dict | str) -> str:
 	"""Change the brief of a task nobody works on (`todo`, `paused`): only the fields in `changes`, a dict of
 	`BRIEF_FIELDS` and `reference_files` (more files to add)."""
 	doc = _task(task, "design.task.manage")
@@ -455,7 +455,7 @@ def update(task, seen_status, changes) -> str:
 
 
 @frappe.whitelist(methods=["POST"])
-def assign(task, designer, seen_status) -> str:
+def assign(task: str, designer: str, seen_status: str) -> str:
 	doc = _task(task, "design.task.manage")
 	designer = _designer(designer, doc.design_store)
 	if designer == doc.designer:
@@ -466,7 +466,7 @@ def assign(task, designer, seen_status) -> str:
 
 
 @frappe.whitelist(methods=["POST"])
-def claim(task, seen_status) -> str:
+def claim(task: str, seen_status: str) -> str:
 	"""The designer takes a task nobody was given, or the one they were given."""
 	doc = _task(task, "design.task.work")
 	user = frappe.session.user
@@ -478,7 +478,9 @@ def claim(task, seen_status) -> str:
 
 
 @frappe.whitelist(methods=["POST"])
-def submit(task, seen_status, result_links=None, result_files=None) -> str:
+def submit(
+	task: str, seen_status: str, result_links: str | None = None, result_files: list | str | None = None
+) -> str:
 	"""The designer of the task hands in a round: links, private images, or both."""
 	doc = _task(task, "design.task.work")
 	user = frappe.session.user
@@ -530,7 +532,7 @@ def _decide(name: str, round_no: int, decision: str, reason: str | None = None) 
 
 
 @frappe.whitelist(methods=["POST"])
-def approve(task, seen_round) -> str:
+def approve(task: str, seen_round: int) -> str:
 	"""The seller takes the round the person saw: the task is done and its points count on today."""
 	doc = _task(task, "design.task.decide")
 	seen_round = _decision_check(doc, seen_round)
@@ -558,7 +560,7 @@ def approve(task, seen_round) -> str:
 
 
 @frappe.whitelist(methods=["POST"])
-def return_(task, seen_round, reason) -> str:
+def return_(task: str, seen_round: int, reason: str) -> str:
 	"""The seller sends the round back to the designer with a reason."""
 	doc = _task(task, "design.task.decide")
 	reason = _reason("return", reason)
@@ -577,21 +579,21 @@ def return_(task, seen_round, reason) -> str:
 
 
 @frappe.whitelist(methods=["POST"])
-def pause(task, seen_status, reason) -> str:
+def pause(task: str, seen_status: str, reason: str) -> str:
 	doc = _task(task, "design.task.manage")
 	reason = _reason("pause", reason)
 	return _move(doc, "pause", seen_status, note=reason, paused_from=seen_status)
 
 
 @frappe.whitelist(methods=["POST"])
-def resume(task) -> str:
+def resume(task: str) -> str:
 	"""Back to the status the task was paused from."""
 	doc = _task(task, "design.task.manage")
 	return _move(doc, "resume", flow.PAUSED, where={"paused_from": (doc.paused_from,)}, paused_from=None)
 
 
 @frappe.whitelist(methods=["POST"])
-def void(task, seen_status, reason) -> str:
+def void(task: str, seen_status: str, reason: str) -> str:
 	"""Cancel a task before approval ("Huỷ số"): its number is never given again, and the SKU given for it is void."""
 	doc = _task(task, "design.task.manage")
 	reason = _reason("void", reason)
@@ -606,7 +608,7 @@ def void(task, seen_status, reason) -> str:
 
 
 @frappe.whitelist(methods=["POST"])
-def void_sku(task, reason) -> str:
+def void_sku(task: str, reason: str) -> str:
 	"""Cancel the SKU of a done task ("Huỷ SKU"): the task stays done with its points."""
 	doc = _task(task, "design.points.manage")
 	reason = _reason("void_sku", reason)
@@ -616,7 +618,13 @@ def void_sku(task, reason) -> str:
 
 
 @frappe.whitelist(methods=["POST"])
-def revise(task, request_text, category=None, deadline=None, designer=None) -> dict:
+def revise(
+	task: str,
+	request_text: str,
+	category: str | None = None,
+	deadline: str | None = None,
+	designer: str | None = None,
+) -> dict:
 	"""A revision of a done task: a new task with the same SKU and its own points."""
 	parent = _task(task, "design.task.create")
 	if parent.is_legacy:
@@ -651,7 +659,7 @@ def revise(task, request_text, category=None, deadline=None, designer=None) -> d
 
 
 @frappe.whitelist(methods=["POST"])
-def annotate(task, field, value) -> str:
+def annotate(task: str, field: str, value: str | int | None) -> str:
 	"""Note what became of a done task (sales, Amazon, creativity, video review); legacy tasks too."""
 	doc = _task(task, "design.task.manage")
 	if field not in ANNOTATIONS or (field == "video_review" and doc.work_type != "video"):

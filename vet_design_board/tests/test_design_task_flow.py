@@ -164,8 +164,10 @@ class TestPath(TaskCase):
 		self.assertEqual(
 			(self.field(task, "status"), self.field(task, "events_count")), ("in_progress", events)
 		)
-		with self.assertRaisesRegex(frappe.ValidationError, "đã đổi trạng thái"):
+		# A status that is not text is refused by its type before the move reads it.
+		with self.assertRaises(TypeError):
 			self.as_user(SELLER_A, design_task.pause, task, ["in_progress"], "Chờ khách")
+		self.assertEqual(self.field(task, "events_count"), events)
 
 	def test_a_move_from_a_task_read_before_another_move_is_refused(self):
 		task = self.new()["task"]
