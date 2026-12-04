@@ -1,0 +1,359 @@
+"""What the design board reads ("Thiết kế"), for a person with `design.board.read`.
+
+- `options()`: the stores the person sees (live and Lark history), active categories, video products, the people who
+  work design tasks, and the person's design feature keys;
+- `board(filters)`: per column (status), its count and its first `PAGE` cards; a done card only for `DONE_DAYS` unless
+  the filter `all_done` is on; a void task is in no column;
+- `column(status, filters, start)`: the next `PAGE` cards of one column;
+- `rows(filters, start, page_length, order_by)`: one page of the list view and its total;
+- `task(name)`: the sheet of one task: its fields, rounds, history, related tasks, and each move with whether the
+  person may take it now and why not.
+
+Every read is `frappe.get_list`, so the DocPerms and the store register decide what is seen before any limit: a task of
+another store is counted nowhere and answers as one that does not exist. Filters: `design_store`, `designer`,
+`work_type`, `status`, `due` (`overdue`, `today`, `week`), `mine` (given to me or asked by me), `legacy` (off: the
+board's own tasks; on: only the rows taken over from Lark), `q` (start of the SKU), `all_done`. Nothing here writes.
+"""
+
+import json
+from datetime import timedelta
+
+import frappe
+from frappe import _
+from frappe.utils import cint, get_datetime, now_datetime
+
+from vet_erp.core import design_task_flow as flow
+from vet_erp.vet_design.design_board_setup import CATEGORY, PRODUCT, SKU, STORE, TASK
+from vet_erp.vet_governance import feature_access
+from vet_erp.vet_workspace.screens import base
+
+READ = "design.board.read"
+PAGE = 30
+DONE_DAYS = 30
+COLUMNS = (flow.TODO, flow.IN_PROGRESS, flow.SUBMITTED, flow.RETURNED, flow.DONE, flow.PAUSED)
+FILTERS = frozenset(
+	{"design_store", "designer", "work_type", "status", "due", "mine", "legacy", "q", "all_done"}
+)
+CARD_FIELDS = [
+	"name",
+	"sku",
+	"design_store",
+	"work_type",
+	"category",
+	"designer",
+	"deadline",
+	"status",
+	"rounds_count",
+	"has_sales",
+	"is_legacy",
+]
+ROW_FIELDS = [*CARD_FIELDS, "product", "quantity", "requested_by", "requested_at", "done_day"]
+SORTS = ("deadline", "requested_at", "done_day", "sku")
+# The key each move of `design_task` checks first, as its method does.
+FEATURE_OF = {
+	"claim": "design.task.work",
+	"submit": "design.task.work",
+	"approve": "design.task.decide",
+	"return": "design.task.decide",
+	"assign": "design.task.manage",
+	"update": "design.task.manage",
+	"pause": "design.task.manage",
+	"resume": "design.task.manage",
+	"void": "design.task.manage",
+	"annotate": "design.task.manage",
+	"void_sku": "design.points.manage",
+	"revise": "design.task.create",
+}
+NO_RIGHT = "Bạn không có quyền này."
+NOT_NOW = "Không làm được ở trạng thái này."
+READ_ONLY = "Task nhập từ Lark chỉ để xem."
+
+
+def _parse(raw) -> dict:
+	if raw in (None, "", {}):
+		return {}
+	try:
+		given = json.loads(raw) if isinstance(raw, str) else raw
+	except ValueError:
+		given = None
+	if not isinstance(given, dict) or set(given) - FILTERS:
+		frappe.throw(_("Bộ lọc không hợp lệ."))
+	return given
+
+
+def _like_start(text: str) -> str:
+	return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+
+
+def _where(given: dict) -> tuple[list, list]:
+	"""(filters, or-filters) of `given`, whatever the column."""
+	where = [["is_legacy", "=", 1 if cint(given.get("legacy")) else 0]]
+	for field in ("design_store", "designer", "work_type", "status"):
+		value = given.get(field)
+		if value in (None, ""):
+			continue
+		if not isinstance(value, str):
+			frappe.throw(_("Bộ lọc không hợp lệ."))
+		where.append([field, "=", value])
+	now = now_datetime()
+	due = given.get("due")
+	if due == "overdue":
+		where += [["deadline", "<", now], ["status", "not in", list(flow.NOT_ACTIVE)]]
+	elif due in ("today", "week"):
+		start = get_datetime(now.date())
+		end = start + timedelta(days=1 if due == "today" else 7)
+		where += [["deadline", ">=", start], ["deadline", "<", end]]
+	elif due not in (None, ""):
+		frappe.throw(_("Bộ lọc không hợp lệ."))
+	q = given.get("q")
+	if q not in (None, ""):
+		if not isinstance(q, str):
+			frappe.throw(_("Bộ lọc không hợp lệ."))
+		where.append(["sku", "like", _like_start(q.strip())])
+	user = frappe.session.user
+	either = [["designer", "=", user], ["requested_by", "=", user]] if cint(given.get("mine")) else []
+	return where, either
+
+
+def _in_column(status: str, given: dict) -> list:
+	"""The filters of one column: its status, and for done the last `DONE_DAYS` unless `all_done`."""
+	extra = [["status", "=", status]]
+	if status == flow.DONE and not cint(given.get("all_done")):
+		extra.append(["done_day", ">=", (now_datetime() - timedelta(days=DONE_DAYS)).date()])
+	return extra
+
+
+def _count(where: list, either: list) -> int:
+	rows = frappe.get_list(TASK, filters=where, or_filters=either, fields=[{"COUNT": "*", "as": "total"}])
+	return int(rows[0].total) if rows else 0
+
+
+def _cards(rows: list) -> list[dict]:
+	"""Rows with the category's name, the designer's name and whether the task is late."""
+	categories = {
+		c.name: c.category_name
+		for c in frappe.get_all(
+			CATEGORY,
+			filters={"name": ["in", sorted({r.category for r in rows if r.category})]},
+			fields=["name", "category_name"],
+		)
+	}
+	designers = {
+		u.name: u.full_name or u.name
+		for u in frappe.get_all(
+			"User",
+			filters={"name": ["in", sorted({r.designer for r in rows if r.designer})]},
+			fields=["name", "full_name"],
+		)
+	}
+	now = now_datetime()
+	for row in rows:
+		row["category_name"] = categories.get(row.category)
+		row["designer_name"] = designers.get(row.designer)
+		row["overdue"] = flow.is_overdue(
+			get_datetime(row.deadline) if row.deadline else None, row.status, now
+		)
+	return rows
+
+
+def _page(where: list, either: list, status: str, start: int) -> list[dict]:
+	order = "done_day desc, name desc" if status == flow.DONE else "deadline asc, name asc"
+	return _cards(
+		frappe.get_list(
+			TASK,
+			filters=where,
+			or_filters=either,
+			fields=CARD_FIELDS,
+			order_by=order,
+			limit_start=start,
+			limit_page_length=PAGE,
+		)
+	)
+
+
+@frappe.whitelist()
+def options() -> dict:
+	feature_access.require(READ)
+	workers = {
+		row.parent
+		for row in frappe.get_all(
+			"Has Role",
+			filters={
+				"parenttype": "User",
+				"role": ["in", sorted(feature_access.roles_of("design.task.work"))],
+			},
+			fields=["parent"],
+		)
+	}
+	return {
+		"stores": frappe.get_list(
+			STORE,
+			filters={"status": ["in", ["live", "legacy"]]},
+			fields=["name", "label", "status"],
+			order_by="name asc",
+			limit_page_length=0,
+		),
+		"categories": frappe.get_list(
+			CATEGORY,
+			filters={"active": 1},
+			fields=["name", "category_name", "product", "points", "group_name"],
+			order_by="category_name asc",
+			limit_page_length=0,
+		),
+		"video_products": frappe.get_list(
+			PRODUCT, filters={"active": 1, "for_video": 1}, fields=["name", "label"], limit_page_length=0
+		),
+		"designers": frappe.get_all(
+			"User",
+			filters={"name": ["in", sorted(workers) or [""]], "enabled": 1},
+			fields=["name", "full_name"],
+			order_by="full_name asc",
+		),
+		"features": [
+			key for key in feature_access.features_of(frappe.session.user) if key.startswith("design.")
+		],
+	}
+
+
+@frappe.whitelist()
+def board(filters: dict | str | None = None) -> dict:
+	feature_access.require(READ)
+	given = _parse(filters)
+	where, either = _where(given)
+	columns = {}
+	for status in COLUMNS:
+		here = where + _in_column(status, given)
+		columns[status] = {"count": _count(here, either), "cards": _page(here, either, status, 0)}
+	return {"columns": columns}
+
+
+@frappe.whitelist()
+def column(status: str, filters: dict | str | None = None, start: int = 0) -> dict:
+	feature_access.require(READ)
+	if status not in COLUMNS:
+		frappe.throw(_("Bộ lọc không hợp lệ."))
+	given = _parse(filters)
+	where, either = _where(given)
+	here = where + _in_column(status, given)
+	start = max(cint(start), 0)
+	return {"count": _count(here, either), "cards": _page(here, either, status, start)}
+
+
+@frappe.whitelist()
+def rows(
+	filters: dict | str | None = None,
+	start: int = 0,
+	page_length: int = base.DEFAULT_PAGE_SIZE,
+	order_by: str = "deadline",
+) -> dict:
+	feature_access.require(READ)
+	where, either = _where(_parse(filters))
+	sort = base.parse_sort(order_by, SORTS, "deadline asc")
+	page_length = min(max(cint(page_length), 1), base.MAX_PAGE_SIZE)
+	found = frappe.get_list(
+		TASK,
+		filters=where,
+		or_filters=either,
+		fields=ROW_FIELDS,
+		order_by=f"{sort}, name asc",
+		limit_start=max(cint(start), 0),
+		limit_page_length=page_length,
+	)
+	return {"rows": _cards(found), "total": _count(where, either)}
+
+
+def _related(doc) -> dict:
+	"""The tasks around this one that the person sees: its parent and revisions, the tasks of the SKUs that share its
+	design code, the task it replaces and the one that replaced it."""
+
+	def tasks(filters) -> list:
+		return frappe.get_list(
+			TASK,
+			filters=filters,
+			fields=["name", "sku", "status"],
+			order_by="creation asc",
+			limit_page_length=50,
+		)
+
+	siblings: list = []
+	if doc.sku_ref:
+		root = frappe.db.get_value(SKU, doc.sku_ref, "sibling_of") or doc.sku_ref
+		codes = frappe.get_list(
+			SKU,
+			filters=[["name", "!=", doc.sku_ref]],
+			or_filters=[["name", "=", root], ["sibling_of", "=", root]],
+			pluck="name",
+			limit_page_length=50,
+		)
+		siblings = tasks([["sku_ref", "in", codes]]) if codes else []
+	return {
+		"parent": tasks([["name", "=", doc.revision_of]]) if doc.revision_of else [],
+		"revisions": tasks([["revision_of", "=", doc.name]]),
+		"siblings": siblings,
+		"replaces": tasks([["name", "=", doc.replaces]]) if doc.replaces else [],
+		"replaced_by": tasks([["replaces", "=", doc.name]]),
+	}
+
+
+def _actions(doc) -> dict:
+	"""Each move with whether the person may take it now, and the reason when not."""
+	user = frappe.session.user
+	last = doc.rounds[-1].designer if doc.rounds else None
+	sku_active = bool(doc.sku_ref) and frappe.db.get_value(SKU, doc.sku_ref, "status") == "active"
+	found = {}
+	for action, feature in FEATURE_OF.items():
+		reason = None
+		if not feature_access.allows(feature, user):
+			reason = NO_RIGHT
+		elif doc.is_legacy and not (action == "annotate" and doc.status == flow.DONE):
+			reason = READ_ONLY
+		elif action != "revise" and doc.status not in flow.MOVES[action][0]:
+			reason = NOT_NOW
+		elif action == "resume" and doc.paused_from not in flow.MOVES["pause"][0]:
+			reason = NOT_NOW
+		elif action == "claim" and doc.designer and doc.designer != user:
+			reason = "Task đã giao cho người khác."
+		elif action == "submit" and doc.designer != user:
+			reason = "Chỉ designer của task mới nộp bài được."
+		elif action in ("approve", "return") and last == user:
+			reason = "Không tự duyệt bài mình nộp."
+		elif action == "revise" and (doc.status != flow.DONE or not sku_active):
+			reason = NOT_NOW if doc.status != flow.DONE else "SKU của task này đã huỷ."
+		found[action] = {"allowed": reason is None, "reason": _(reason) if reason else None}
+	return found
+
+
+@frappe.whitelist()
+def task(name: str) -> dict:
+	feature_access.require(READ)
+	if not isinstance(name, str) or not frappe.db.exists(TASK, name):
+		raise frappe.PermissionError
+	doc = frappe.get_doc(TASK, name)
+	if not frappe.has_permission(TASK, "read", doc=doc):
+		raise frappe.PermissionError
+	doc.apply_fieldlevel_read_permissions()
+	fields = {k: v for k, v in doc.as_dict(no_default_fields=True).items() if k not in ("rounds", "events")}
+	fields["name"] = doc.name
+	return {
+		"task": fields,
+		"rounds": [
+			{
+				k: r.get(k)
+				for k in (
+					"round_no",
+					"designer",
+					"submitted_at",
+					"result_links",
+					"result_files",
+					"decision",
+					"decided_by",
+					"decided_at",
+					"return_reason",
+				)
+			}
+			for r in doc.rounds
+		],
+		"events": [{k: e.get(k) for k in ("idx", "event", "by_user", "at", "note")} for e in doc.events],
+		"related": _related(doc),
+		"actions": _actions(doc),
+	}

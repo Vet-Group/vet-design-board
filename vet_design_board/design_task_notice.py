@@ -1,0 +1,109 @@
+"""What a move of a design task tells people (`design_task` calls `after_move` once the move is written).
+
+- A ToDo for the person the task waits on, written as `design_request._task_for_requester` writes one: the designer
+  while it is to do or in progress ("Task thiết kế mới") or returned ("Sửa thiết kế"), the person who asked while it
+  is submitted ("Duyệt thiết kế"). Every other open ToDo of the task is closed, so a paused, done or void task has
+  none. My Work lists them (`my_work.KIND_OF_REFERENCE`); they follow the task's store through the store register.
+- A notice in the bell (`notifications.notify_design_task`) and a Web Push, per move (`TOLD`), to a person who may
+  read the task and did not make the move. A push that cannot be queued goes to the Error Log and never fails the
+  move.
+- `vet_design_task` with the task's name only, after the commit, to every open board: each reads again through the
+  read rules, so the event says nothing of a task a person may not see.
+"""
+
+import frappe
+from frappe import _
+from frappe.realtime import get_site_room
+from frappe.utils import getdate
+
+from vet_erp.core import design_task_flow as flow
+from vet_erp.vet_design.design_board_setup import TASK
+from vet_erp.vet_fulfillment.blocker import _notify as push_to
+from vet_erp.vet_workspace import notifications
+
+REALTIME = "vet_design_task"
+NEW, FIX, CHECK = "Task thiết kế mới", "Sửa thiết kế", "Duyệt thiết kế"
+# The moves that can change whom the task waits on; `update`, `annotate` and `void_sku` only refresh the boards.
+WAITS_CHANGE = frozenset(
+	{"create", "revise", "assign", "claim", "submit", "approve", "return", "pause", "resume", "void"}
+)
+# action -> (the task's field naming who is told, words of the bell or None, title of the push or None)
+TOLD = {
+	"create": ("designer", None, NEW),
+	"revise": ("designer", None, NEW),
+	"assign": ("designer", None, NEW),
+	"claim": ("requested_by", "Đã nhận việc", None),
+	"submit": ("requested_by", None, CHECK),
+	"approve": ("designer", "Đã duyệt", "Đã duyệt"),
+	"return": ("designer", None, FIX),
+	"pause": ("designer", "Task tạm ngưng", None),
+	"void": ("designer", "Task đã huỷ số", None),
+}
+
+
+def after_move(name: str, action: str) -> None:
+	task = frappe.db.get_value(
+		TASK, name, ["name", "status", "sku", "designer", "requested_by", "deadline"], as_dict=True
+	)
+	if action in WAITS_CHANGE:
+		_todo(task)
+	if action in TOLD:
+		_tell(task, action, *TOLD[action])
+	frappe.publish_realtime(REALTIME, {"task": name}, room=get_site_room(), after_commit=True)
+
+
+def push_link(name: str, decide: bool = False) -> str:
+	"""Where a push about a task opens it; a submission opens the decision box too."""
+	return f"/workspace{notifications.design_task_link(name)}" + ("&decide=1" if decide else "")
+
+
+def _waits_on(task) -> tuple[str | None, str | None]:
+	"""Who the task waits on, and the words of their ToDo."""
+	if task.status in (flow.TODO, flow.IN_PROGRESS, flow.RETURNED):
+		return task.designer, FIX if task.status == flow.RETURNED else NEW
+	if task.status == flow.SUBMITTED:
+		return task.requested_by, CHECK
+	return None, None
+
+
+def _todo(task) -> None:
+	"""Keep the open ToDo of the person the task waits on, close every other, and open theirs when it is missing."""
+	user, words = _waits_on(task)
+	text = f"{_(words)}: {task.sku}" if user else None
+	kept = False
+	for todo in frappe.get_all(
+		"ToDo",
+		filters={"reference_type": TASK, "reference_name": task.name, "status": "Open"},
+		fields=["name", "allocated_to", "description"],
+	):
+		if not kept and todo.allocated_to == user and todo.description == text:
+			kept = True
+			continue
+		frappe.db.set_value("ToDo", todo.name, "status", "Closed")
+	if user and not kept:
+		frappe.get_doc(
+			{
+				"doctype": "ToDo",
+				"reference_type": TASK,
+				"reference_name": task.name,
+				"allocated_to": user,
+				"description": text,
+				"priority": "Medium",
+				"date": getdate(task.deadline) if task.deadline else None,
+				"assigned_by": frappe.session.user,
+			}
+		).insert(ignore_permissions=True)
+
+
+def _tell(task, action: str, field: str, bell: str | None, push: str | None) -> None:
+	user = task.get(field)
+	if (
+		not user
+		or user == frappe.session.user
+		or not frappe.has_permission(TASK, "read", task.name, user=user)
+	):
+		return
+	if bell:
+		notifications.notify_design_task(user, task.name, f"{_(bell)}: {task.sku}")
+	if push:
+		push_to(user, _(push), task.sku, push_link(task.name, decide=action == "submit"))

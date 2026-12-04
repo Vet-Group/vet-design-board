@@ -28,7 +28,7 @@ from frappe.utils.html_utils import sanitize_html
 
 from vet_erp.core import design_points
 from vet_erp.core import design_task_flow as flow
-from vet_erp.vet_design import binding, design_sku
+from vet_erp.vet_design import binding, design_sku, design_task_notice
 from vet_erp.vet_design.design_board_setup import (
 	CATEGORY,
 	EVENT,
@@ -167,6 +167,7 @@ def _move(
 	)
 	if not moved:
 		_refuse_moved(doc.name, action)
+	design_task_notice.after_move(doc.name, action)
 	return to
 
 
@@ -414,6 +415,7 @@ def create(
 		)
 		frappe.db.set_value(SKU, row.name, "first_task", doc.name, update_modified=False)
 	_attach(doc.name, files)
+	design_task_notice.after_move(doc.name, "create")
 	return {"task": doc.name, "sku": row.sku}
 
 
@@ -556,6 +558,7 @@ def approve(task: str, seen_round: int) -> str:
 	if doc.work_type == "design":
 		# The print design of the SKU, which uploads and orders look up; a video has none.
 		binding.ensure_design(doc.sku)
+	design_task_notice.after_move(doc.name, "approve")
 	return flow.DONE
 
 
@@ -575,6 +578,7 @@ def return_(task: str, seen_round: int, reason: str) -> str:
 	if not moved:
 		_refuse_moved(doc.name)
 	_decide(doc.name, seen_round, "returned", reason)
+	design_task_notice.after_move(doc.name, "return")
 	return flow.RETURNED
 
 
@@ -655,6 +659,7 @@ def revise(
 			"revised",
 			f"revision of {parent.name}",
 		)
+	design_task_notice.after_move(doc.name, "revise")
 	return {"task": doc.name, "sku": doc.sku}
 
 
@@ -695,4 +700,5 @@ def annotate(task: str, field: str, value: str | int | None) -> str:
 	)
 	if not moved:
 		_refuse_moved(doc.name)
+	design_task_notice.after_move(doc.name, "annotate")
 	return flow.DONE
