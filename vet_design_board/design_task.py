@@ -1,0 +1,651 @@
+"""Design tasks of the design board: a store's brief to a designer, each round of the designer's work, and the
+seller's decision on it. The moves are those of `core.design_task_flow`.
+
+- `write` is the one code in the app that UPDATEs a task (guard DES-01). It moves a task only while its status is one
+  the person saw and every `where` column holds one of the given values, so the database, not a reload, decides who
+  wins when two people act at once; a row taken over from Lark (`is_legacy`) moves only for a caller that says so. The
+  same statement bumps `events_count` (and `rounds_count` for a submission); the event (and the round) is inserted at
+  that index. The UPDATE holds the task row, so no other writer of the task comes between, and nothing reads the
+  index of the child rows (a locking read there takes a gap lock that two tasks can deadlock on).
+- A move never saves the task document. `create` and `revise` insert a whole new task under the write flag.
+- `create` and `revise` run in `one_at_a_time`: the mint's locking read can take a gap lock that reaches another
+  store's numbers, so a rare deadlock of two mints says to try again and InnoDB has rolled the whole write back.
+- Every method checks a feature key, then the store of the task (`frappe.has_permission` runs the store register):
+  a task of another store answers like one that does not exist.
+- Approval sets the points (the category's points times the quantity) and the day they count on (the approval day,
+  site time), and makes the `VET Design` of the SKU so that uploads and orders find it.
+"""
+
+import json
+from datetime import datetime
+from typing import NoReturn
+
+import frappe
+from frappe import _
+from frappe.model.document import Document
+from frappe.utils import cint, get_datetime, now_datetime
+
+from vet_erp.core import design_points
+from vet_erp.core import design_task_flow as flow
+from vet_erp.vet_design import binding, design_sku
+from vet_erp.vet_design.design_board_setup import (
+	CATEGORY,
+	EVENT,
+	PRODUCT,
+	ROUND,
+	SKU,
+	STORE,
+	TASK,
+	TASK_WRITE,
+	writing,
+)
+from vet_erp.vet_governance import feature_access
+from vet_erp.vet_governance.sensitive import log_sensitive_action
+from vet_erp.vet_stock.make_requests import one_at_a_time
+
+MAX_FILES = 10
+PRIVATE_FILES = "/private/files/"
+WORK_TYPES = ("design", "video")
+# What a person may change in a brief nobody works on; files are added, never removed.
+BRIEF_FIELDS = ("category", "quantity", "theme", "deadline", "request_text", "reference_links")
+# What a person may note on a done task, legacy ones included.
+ANNOTATIONS = ("has_sales", "amazon_listing", "creative_ratio", "video_review")
+EVENT_OF = {
+	"update": "updated",
+	"assign": "assigned",
+	"claim": "claimed",
+	"submit": "submitted",
+	"pause": "paused",
+	"resume": "resumed",
+	"void": "voided",
+	"void_sku": "sku_voided",
+}
+# child DocType -> (table field of the task, the task's counter that numbers its rows)
+CHILD = {ROUND: ("rounds", "rounds_count"), EVENT: ("events", "events_count")}
+
+OTHER_PRODUCT = "Loại thiết kế này dùng mã sản phẩm khác SKU; huỷ số rồi tạo task mới."
+READ_ONLY = "Task nhập từ Lark chỉ để xem."
+
+
+# ---------------------------------------------------------------- the one writer
+
+
+def _tuple(value) -> tuple:
+	"""Values for `IN %s`: a bare string bound there renders as `IN 'open'`."""
+	items = value if isinstance(value, list | tuple | set | frozenset) else (value,)
+	return tuple("" if item is None else item for item in items)
+
+
+def write(
+	name: str,
+	from_statuses: tuple[str, ...],
+	to_status: str,
+	*,
+	event: dict,
+	where: dict | None = None,
+	allow_legacy: bool = False,
+	new_round: dict | None = None,
+	**values,
+) -> bool:
+	"""Set `to_status` and `values` on task `name` only while its status is one of `from_statuses`, each `where` column
+	holds one of its values, and it is not a legacy row unless `allow_legacy`; then add `event` (and `new_round`).
+	True when it moved; on False nothing was written."""
+	now, user = now_datetime(), frappe.session.user
+	values = {"status": to_status, "modified": now, "modified_by": user, **values}
+	params = {f"set_{field}": value for field, value in values.items()}
+	sets = [f"`{field}` = %(set_{field})s" for field in values]
+	sets.append("events_count = events_count + 1")
+	if new_round is not None:
+		sets.append("rounds_count = rounds_count + 1")
+	clauses = ["name = %(task_name)s", "status IN %(from_statuses)s"]
+	params.update(task_name=name, from_statuses=_tuple(from_statuses))
+	for n, (field, allowed) in enumerate((where or {}).items()):
+		clauses.append(f"IFNULL(`{field}`, '') IN %(where_{n})s")
+		params[f"where_{n}"] = _tuple(allowed)
+	if not allow_legacy:
+		clauses.append("is_legacy = 0")
+	# nosemgrep: frappe-sql-format-injection  # only field names from this app's code are formatted in
+	frappe.db.sql(f"UPDATE `tabVET Design Task` SET {', '.join(sets)} WHERE {' AND '.join(clauses)}", params)
+	if frappe.db._cursor.rowcount != 1:
+		return False
+	if new_round is not None:
+		_add_row(name, ROUND, {"designer": user, "submitted_at": now, **new_round})
+	_add_row(name, EVENT, {"by_user": user, "at": now, **event})
+	return True
+
+
+def _add_row(name: str, child: str, values: dict) -> None:
+	"""Insert a round or an event of the task at the index its counter just reached."""
+	field, counter = CHILD[child]
+	idx = cint(frappe.db.get_value(TASK, name, counter))
+	if child == ROUND:
+		values = {**values, "round_no": idx}
+	frappe.get_doc(
+		{"doctype": child, "parent": name, "parenttype": TASK, "parentfield": field, "idx": idx, **values}
+	).db_insert()
+
+
+def _refuse_moved(name: str, action: str | None = None) -> NoReturn:
+	"""Say why a move did not happen: the row is Lark's, or the task changed while the person looked at it."""
+	now = frappe.db.get_value(TASK, name, ["is_legacy", "designer"], as_dict=True)
+	if now.is_legacy:
+		frappe.throw(_(READ_ONLY))
+	if action == "claim" and now.designer and now.designer != frappe.session.user:
+		frappe.throw(_("Task đã giao cho người khác."))
+	frappe.throw(_("Task đã đổi trạng thái, tải lại để xem."))
+
+
+def _move(
+	doc: Document,
+	action: str,
+	seen: str,
+	*,
+	note: str | None = None,
+	where: dict | None = None,
+	new_round: dict | None = None,
+	**values,
+) -> str:
+	"""Take `action` on a task the person saw in status `seen`; the status it ends in."""
+	try:
+		to = flow.move(action, seen, doc.paused_from)
+	except flow.FlowError:
+		_refuse_moved(doc.name, action)
+	moved = write(
+		doc.name,
+		(seen,),
+		to,
+		event={"event": EVENT_OF[action], "note": note},
+		where=where,
+		new_round=new_round,
+		**values,
+	)
+	if not moved:
+		_refuse_moved(doc.name, action)
+	return to
+
+
+# ---------------------------------------------------------------- reading and checking what a person sends
+
+
+def _task(name, feature: str) -> Document:
+	"""The task, for a person with `feature` who may see its store."""
+	feature_access.require(feature)
+	if not isinstance(name, str) or not frappe.db.exists(TASK, name):
+		raise frappe.PermissionError
+	doc = frappe.get_doc(TASK, name)
+	if not frappe.has_permission(TASK, "read", doc=doc):
+		raise frappe.PermissionError
+	return doc
+
+
+def _reason(action: str, reason) -> str:
+	if reason is not None and not isinstance(reason, str):
+		reason = None
+	if problem := flow.reason_problem(action, reason):
+		frappe.throw(_(problem))
+	return (reason or "").strip()
+
+
+def _text(value) -> str | None:
+	if value is not None and not isinstance(value, str):
+		frappe.throw(_("Nội dung phải là chữ."))
+	return (value or "").strip() or None
+
+
+def _brief(values: dict) -> dict:
+	"""The fields of a brief as a person typed them, checked and cleaned; only the keys given."""
+	out = {}
+	for field, value in values.items():
+		if field == "quantity":
+			out[field] = cint(value)
+			if out[field] < 1:
+				frappe.throw(_("Số lượng phải từ 1 trở lên."))
+		elif field == "deadline":
+			try:
+				out[field] = get_datetime(value) if value else None
+			except (TypeError, ValueError):
+				frappe.throw(_("Hạn không đúng dạng ngày giờ."))
+		else:
+			out[field] = _text(value)
+	return out
+
+
+def _category(name) -> frappe._dict:
+	category = (
+		frappe.db.get_value(CATEGORY, name, ["name", "product", "points", "active"], as_dict=True)
+		if isinstance(name, str) and name
+		else None
+	)
+	if not category or not category.active:
+		frappe.throw(_("Loại thiết kế này không còn dùng."))
+	return category
+
+
+def _product(work_type: str, category: frappe._dict, product) -> str:
+	"""The product code the SKU starts with: the category's for design work, the chosen video product for video."""
+	if work_type == "video":
+		row = (
+			frappe.db.get_value(PRODUCT, product, ["active", "for_video"], as_dict=True)
+			if isinstance(product, str) and product
+			else None
+		)
+		if not row or not row.active or not row.for_video:
+			frappe.throw(_("Chọn một sản phẩm video đang dùng."))
+		return product
+	if not category.product:
+		frappe.throw(_("Loại thiết kế này chưa có mã sản phẩm."))
+	if not frappe.db.get_value(PRODUCT, category.product, "active"):
+		frappe.throw(_("Sản phẩm {0} đã tắt.").format(category.product))
+	return category.product
+
+
+def _designer(user) -> str:
+	if (
+		not isinstance(user, str)
+		or not frappe.db.get_value("User", user, "enabled")
+		or not feature_access.allows("design.task.work", user)
+	):
+		frappe.throw(_("Người này không nhận task thiết kế."))
+	return user
+
+
+def _own_files(value) -> list[tuple[str, str]]:
+	"""The person's own private uploads that nothing holds yet, as (File name, URL); `value` lists File names."""
+	if value in (None, "", []):
+		return []
+	if isinstance(value, str):
+		try:
+			value = json.loads(value)
+		except ValueError:
+			value = None
+	if not isinstance(value, list) or not all(isinstance(name, str) for name in value):
+		frappe.throw(_("Ảnh gửi kèm phải là danh sách file."))
+	names = list(dict.fromkeys(value))
+	if len(names) > MAX_FILES:
+		frappe.throw(_("Mỗi lần gửi tối đa {0} ảnh.").format(MAX_FILES))
+	found = []
+	for name in names:
+		url = frappe.db.get_value(
+			"File",
+			{
+				"name": name,
+				"owner": frappe.session.user,
+				"is_private": 1,
+				"is_folder": 0,
+				"attached_to_name": ["is", "not set"],
+			},
+			"file_url",
+		)
+		if not url or not url.startswith(PRIVATE_FILES):
+			frappe.throw(_("Tải ảnh lên trước rồi mới gửi kèm."))
+		found.append((name, url))
+	return found
+
+
+def _attach(task: str, files: list[tuple[str, str]]) -> None:
+	for name, _url in files:
+		frappe.db.set_value("File", name, {"attached_to_doctype": TASK, "attached_to_name": task})
+
+
+def _insert(values: dict, event: str, note: str | None = None) -> Document:
+	"""A new task in `todo`, with its first event."""
+	now, user = now_datetime(), frappe.session.user
+	doc = frappe.get_doc(
+		{
+			"doctype": TASK,
+			"status": flow.TODO,
+			"requested_by": user,
+			"requested_at": now,
+			"points_status": "open",
+			"rounds_count": 0,
+			"events_count": 1,
+			**values,
+			"events": [{"event": event, "by_user": user, "at": now, "note": note}],
+		}
+	)
+	with writing(TASK_WRITE):
+		doc.insert(ignore_permissions=True)
+	return doc
+
+
+# ---------------------------------------------------------------- the moves
+
+
+@frappe.whitelist(methods=["POST"])
+def create(
+	work_type,
+	design_store,
+	category,
+	personalized=0,
+	quantity=1,
+	deadline=None,
+	theme=None,
+	request_text=None,
+	reference_links=None,
+	reference_files=None,
+	designer=None,
+	product=None,
+	reuse_sku=None,
+	replaces=None,
+) -> dict:
+	"""A new task of a live store with a SKU minted from the store's counter, or, with `reuse_sku` (a registry row of
+	the same store), the design code of that SKU on another product. `replaces` names a voided task it takes over."""
+	feature_access.require("design.task.create")
+	if work_type not in WORK_TYPES:
+		frappe.throw(_("Loại việc không hợp lệ."))
+	if (
+		not isinstance(design_store, str)
+		or not frappe.db.exists(STORE, design_store)
+		or not frappe.has_permission(STORE, "read", design_store)
+	):
+		raise frappe.PermissionError
+	cat = _category(category)
+	sku_product = _product(work_type, cat, product)
+	brief = _brief(
+		{
+			"quantity": quantity,
+			"deadline": deadline,
+			"theme": theme,
+			"request_text": request_text,
+			"reference_links": reference_links,
+		}
+	)
+	files = _own_files(reference_files)
+	designer = _designer(designer) if designer else None
+	personalized = cint(personalized)
+	if replaces:
+		old = _task(replaces, "design.task.create")
+		if old.status != flow.VOID or old.design_store != design_store:
+			frappe.throw(_("Chỉ thay được task đã huỷ số của cùng store."))
+	if reuse_sku:
+		source = (
+			frappe.db.get_value(SKU, reuse_sku, ["design_store", "work_type"], as_dict=True)
+			if isinstance(reuse_sku, str)
+			else None
+		)
+		if (
+			not source
+			or (source.design_store, source.work_type) != (design_store, work_type)
+			or not frappe.has_permission(SKU, "read", reuse_sku)
+		):
+			frappe.throw(_("Chỉ dùng lại được SKU cùng store và cùng loại việc."))
+	with one_at_a_time():
+		if reuse_sku:
+			row = design_sku.sibling(reuse_sku, sku_product, personalized)
+		else:
+			row = design_sku.mint(design_store, sku_product, personalized, work_type)
+		doc = _insert(
+			{
+				"work_type": work_type,
+				"design_store": design_store,
+				"sku_ref": row.name,
+				"sku": row.sku,
+				"category": cat.name,
+				"product": sku_product,
+				"personalized": personalized,
+				"designer": designer,
+				"replaces": replaces or None,
+				**brief,
+			},
+			"created",
+		)
+		frappe.db.set_value(SKU, row.name, "first_task", doc.name, update_modified=False)
+	_attach(doc.name, files)
+	return {"task": doc.name, "sku": row.sku}
+
+
+def _same(old, new) -> bool:
+	if isinstance(new, datetime):
+		return bool(old) and get_datetime(old) == new
+	return (old or None) == (new or None)
+
+
+@frappe.whitelist(methods=["POST"])
+def update(task, seen_status, changes) -> str:
+	"""Change the brief of a task nobody works on (`todo`, `paused`): only the fields in `changes`, a dict of
+	`BRIEF_FIELDS` and `reference_files` (more files to add)."""
+	doc = _task(task, "design.task.manage")
+	if isinstance(changes, str):
+		try:
+			changes = json.loads(changes)
+		except ValueError:
+			changes = None
+	if not isinstance(changes, dict) or not changes or set(changes) - {*BRIEF_FIELDS, "reference_files"}:
+		frappe.throw(_("Chỉ đổi được loại, số lượng, chủ đề, hạn, yêu cầu, link và ảnh tham khảo."))
+	files = _own_files(changes.get("reference_files"))
+	values = _brief({f: v for f, v in changes.items() if f not in ("category", "reference_files")})
+	if "category" in changes:
+		cat = _category(changes["category"])
+		if doc.work_type == "design" and cat.product != doc.product:
+			frappe.throw(_(OTHER_PRODUCT))
+		values["category"] = cat.name
+	changed = {f: v for f, v in values.items() if not _same(doc.get(f), v)}
+	if not changed and not files:
+		return doc.status
+	# Keys and numbers only: the text of the brief stays out of the history.
+	notes = [f"{f}: {doc.get(f)} → {v}" if f in ("category", "quantity") else f for f, v in changed.items()]
+	if files:
+		notes.append(f"reference_files +{len(files)}")
+	to = _move(doc, "update", seen_status, note=", ".join(notes), **changed)
+	_attach(doc.name, files)
+	return to
+
+
+@frappe.whitelist(methods=["POST"])
+def assign(task, designer, seen_status) -> str:
+	doc = _task(task, "design.task.manage")
+	designer = _designer(designer)
+	if designer == doc.designer:
+		return doc.status
+	return _move(
+		doc, "assign", seen_status, note=f"designer: {doc.designer or ''} → {designer}", designer=designer
+	)
+
+
+@frappe.whitelist(methods=["POST"])
+def claim(task, seen_status) -> str:
+	"""The designer takes a task nobody was given, or the one they were given."""
+	doc = _task(task, "design.task.work")
+	user = frappe.session.user
+	if doc.designer and doc.designer != user:
+		frappe.throw(_("Task đã giao cho người khác."))
+	return _move(
+		doc, "claim", seen_status, where={"designer": ("", user)}, designer=user, started_at=now_datetime()
+	)
+
+
+@frappe.whitelist(methods=["POST"])
+def submit(task, seen_status, result_links=None, result_files=None) -> str:
+	"""The designer of the task hands in a round: links, private images, or both."""
+	doc = _task(task, "design.task.work")
+	user = frappe.session.user
+	if doc.designer != user:
+		frappe.throw(_("Chỉ designer của task mới nộp bài được."), frappe.PermissionError)
+	links, files = _text(result_links), _own_files(result_files)
+	if not links and not files:
+		frappe.throw(_("Cần ít nhất một link hoặc ảnh kết quả."))
+	to = _move(
+		doc,
+		"submit",
+		seen_status,
+		where={"designer": (user,)},
+		new_round={"result_links": links, "result_files": "\n".join(url for _name, url in files) or None},
+		last_submitted_at=now_datetime(),
+		first_designer=doc.first_designer or user,
+	)
+	_attach(doc.name, files)
+	return to
+
+
+def _decision_check(doc: Document, seen_round) -> int:
+	"""The round the person decides on; refused when they handed it in themselves."""
+	seen_round = cint(seen_round)
+	drew = frappe.db.get_value(
+		ROUND, {"parent": doc.name, "parenttype": TASK, "round_no": seen_round}, "designer"
+	)
+	if drew and drew == frappe.session.user:
+		frappe.throw(_("Không tự duyệt bài mình nộp."))
+	return seen_round
+
+
+def _decide(name: str, round_no: int, decision: str, reason: str | None = None) -> None:
+	"""Write the decision on the round, by its primary key: an UPDATE through the `parent` index would also lock the
+	gap before the next task's rounds."""
+	row = frappe.db.get_value(ROUND, {"parent": name, "parenttype": TASK, "round_no": round_no})
+	frappe.db.sql(
+		"update `tabVET Design Task Round` set decision = %s, decided_by = %s, decided_at = %s, return_reason = %s "
+		"where name = %s and ifnull(decision, '') = ''",
+		(decision, frappe.session.user, now_datetime(), reason, row),
+	)
+
+
+@frappe.whitelist(methods=["POST"])
+def approve(task, seen_round) -> str:
+	"""The seller takes the round the person saw: the task is done and its points count on today."""
+	doc = _task(task, "design.task.decide")
+	seen_round = _decision_check(doc, seen_round)
+	category_points = frappe.db.get_value(CATEGORY, doc.category, "points") if doc.category else 0
+	# A Float field: its text is the number the person typed, so no float arithmetic reaches the points.
+	points = design_points.task_points(str(category_points or 0), cint(doc.quantity))
+	now = now_datetime()
+	moved = write(
+		doc.name,
+		(flow.SUBMITTED,),
+		flow.DONE,
+		event={"event": "approved", "note": f"round {seen_round}"},
+		where={"rounds_count": (seen_round,)},
+		done_at=now,
+		done_day=now.date(),
+		points=float(points),
+	)
+	if not moved:
+		_refuse_moved(doc.name)
+	_decide(doc.name, seen_round, "approved")
+	binding.ensure_design(doc.sku)
+	return flow.DONE
+
+
+@frappe.whitelist(methods=["POST"])
+def return_(task, seen_round, reason) -> str:
+	"""The seller sends the round back to the designer with a reason."""
+	doc = _task(task, "design.task.decide")
+	reason = _reason("return", reason)
+	seen_round = _decision_check(doc, seen_round)
+	moved = write(
+		doc.name,
+		(flow.SUBMITTED,),
+		flow.RETURNED,
+		event={"event": "returned", "note": f"round {seen_round}"},
+		where={"rounds_count": (seen_round,)},
+	)
+	if not moved:
+		_refuse_moved(doc.name)
+	_decide(doc.name, seen_round, "returned", reason)
+	return flow.RETURNED
+
+
+@frappe.whitelist(methods=["POST"])
+def pause(task, seen_status, reason) -> str:
+	doc = _task(task, "design.task.manage")
+	reason = _reason("pause", reason)
+	return _move(doc, "pause", seen_status, note=reason, paused_from=seen_status)
+
+
+@frappe.whitelist(methods=["POST"])
+def resume(task) -> str:
+	"""Back to the status the task was paused from."""
+	doc = _task(task, "design.task.manage")
+	return _move(doc, "resume", flow.PAUSED, where={"paused_from": (doc.paused_from,)}, paused_from=None)
+
+
+@frappe.whitelist(methods=["POST"])
+def void(task, seen_status, reason) -> str:
+	"""Cancel a task before approval ("Huỷ số"): its number is never given again, and the SKU given for it is void."""
+	doc = _task(task, "design.task.manage")
+	reason = _reason("void", reason)
+	to = _move(doc, "void", seen_status, void_reason=reason)
+	registry = (
+		frappe.db.get_value(SKU, doc.sku_ref, ["first_task", "status"], as_dict=True) if doc.sku_ref else None
+	)
+	if registry and registry.first_task == doc.name and registry.status == "active":
+		design_sku.void(doc.sku_ref, reason)
+	log_sensitive_action("design_task_voided", f"{TASK}/{doc.name}", reason)
+	return to
+
+
+@frappe.whitelist(methods=["POST"])
+def void_sku(task, reason) -> str:
+	"""Cancel the SKU of a done task ("Huỷ SKU"): the task stays done with its points."""
+	doc = _task(task, "design.points.manage")
+	reason = _reason("void_sku", reason)
+	to = _move(doc, "void_sku", flow.DONE)
+	design_sku.void(doc.sku_ref, reason)
+	return to
+
+
+@frappe.whitelist(methods=["POST"])
+def revise(task, request_text, category=None, deadline=None, designer=None) -> dict:
+	"""A revision of a done task: a new task with the same SKU and its own points."""
+	parent = _task(task, "design.task.create")
+	if parent.is_legacy:
+		frappe.throw(_(READ_ONLY))
+	if parent.status != flow.DONE:
+		frappe.throw(_("Chỉ sửa lại được task đã duyệt."))
+	cat = _category(category or parent.category)
+	if parent.work_type == "design" and cat.product != parent.product:
+		frappe.throw(_(OTHER_PRODUCT))
+	brief = _brief({"request_text": request_text, "deadline": deadline})
+	if not brief["request_text"]:
+		frappe.throw(_("Cần ghi yêu cầu sửa."))
+	values = {
+		field: parent.get(field) for field in ("work_type", "design_store", "sku_ref", "sku", "product")
+	}
+	values.update(personalized=parent.personalized, quantity=parent.quantity, theme=parent.theme)
+	with one_at_a_time():
+		doc = _insert(
+			{
+				**values,
+				**brief,
+				"category": cat.name,
+				"designer": _designer(designer) if designer else None,
+				"revision_of": parent.name,
+			},
+			"revised",
+			f"revision of {parent.name}",
+		)
+	return {"task": doc.name, "sku": doc.sku}
+
+
+@frappe.whitelist(methods=["POST"])
+def annotate(task, field, value) -> str:
+	"""Note what became of a done task (sales, Amazon, creativity, video review); legacy tasks too."""
+	doc = _task(task, "design.task.manage")
+	if field not in ANNOTATIONS or (field == "video_review" and doc.work_type != "video"):
+		frappe.throw(_("Không ghi được trường này."))
+	if doc.status != flow.DONE:
+		frappe.throw(_("Chỉ ghi được cho task đã duyệt."))
+	if field == "has_sales":
+		if value not in (0, 1, "0", "1"):
+			frappe.throw(_("Giá trị không hợp lệ."))
+		new = cint(value)
+		values = {
+			"has_sales": new,
+			"has_sales_at": now_datetime() if new else None,
+			"has_sales_by": frappe.session.user if new else None,
+		}
+	else:
+		new = value or ""
+		if not isinstance(new, str) or new not in frappe.get_meta(TASK).get_field(field).options.split("\n"):
+			frappe.throw(_("Giá trị không hợp lệ."))
+		values = {field: new or None}
+	moved = write(
+		doc.name,
+		(flow.DONE,),
+		flow.DONE,
+		event={"event": "annotated", "note": f"{field}: {doc.get(field) or ''} → {new}"},
+		allow_legacy=True,
+		**values,
+	)
+	if not moved:
+		_refuse_moved(doc.name)
+	return flow.DONE

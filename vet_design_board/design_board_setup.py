@@ -18,10 +18,14 @@ STORE, COUNTER, PRODUCT, CATEGORY, SKU = (
 	"VET Design Category",
 	"VET Design SKU",
 )
+TASK, ROUND, EVENT = "VET Design Task", "VET Design Task Round", "VET Design Task Event"
 CREATIVE_LEAD, HR = "VET Creative Lead", "VET HR"
 
 # A service-only DocType saves only while its flag is up; Desk, REST and scripts are refused.
 COUNTER_WRITE, SKU_WRITE = "in_design_counter_write", "in_design_sku_write"
+TASK_WRITE = "in_design_task_write"
+# A task taken over from Lark is written by the import alone, which also holds the task flag.
+IMPORT_FLAG = "in_design_import"
 
 
 @contextmanager

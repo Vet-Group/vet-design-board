@@ -1,0 +1,455 @@
+"""A design task from the brief to the seller's decision: who may take each step, what each step writes (rounds,
+history, points, the SKU registry), and that a step on a task that moved meanwhile changes nothing."""
+
+import json
+import random
+import string
+from typing import ClassVar
+from unittest.mock import patch
+
+import frappe
+from frappe.tests import IntegrationTestCase
+from frappe.utils import getdate, now_datetime
+
+from vet_erp.vet_design import design_sku, design_task
+from vet_erp.vet_design.design_board_setup import (
+	CATEGORY,
+	COUNTER,
+	EVENT,
+	IMPORT_FLAG,
+	PRODUCT,
+	ROUND,
+	SKU,
+	STORE,
+	TASK,
+	TASK_WRITE,
+	writing,
+)
+from vet_erp.vet_design.tests.design_board_testing import (
+	CATEGORY_NAME,
+	CHANNEL_A,
+	CHANNEL_B,
+	DRAWER,
+	HR_USER,
+	LEAD,
+	SELLER_A,
+	SELLER_B,
+	DesignBoardCase,
+)
+from vet_erp.vet_governance.tests import governance_testing as gt
+from vet_erp.vet_governance.tests.test_store_limit_races import on_another_connection
+
+SELLER_DRAWER, DRAWER_2 = (gt.email(f"desboard-{n}") for n in ("seller-drawer", "drawer-2"))
+TEE_CATEGORY = "Áo thun"
+LINK = "https://example.test/result"
+
+
+class TaskCase(DesignBoardCase):
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		gt.make_user(SELLER_DRAWER, ("VET Seller", "VET Designer"))
+		gt.make_user(DRAWER_2, ("VET Designer",))
+		frappe.get_doc(
+			{
+				"doctype": "User Permission",
+				"user": SELLER_DRAWER,
+				"allow": "VET Channel Store",
+				"for_value": CHANNEL_A,
+			}
+		).insert(ignore_permissions=True)
+		for code, video in (("TEE", 0), ("VMUG", 1)):
+			if not frappe.db.exists(PRODUCT, code):
+				frappe.get_doc({"doctype": PRODUCT, "product_code": code, "for_video": video}).insert(
+					ignore_permissions=True
+				)
+		if not frappe.db.exists(CATEGORY, {"category_name": TEE_CATEGORY}):
+			frappe.get_doc(
+				{"doctype": CATEGORY, "category_name": TEE_CATEGORY, "product": "TEE", "points": 3}
+			).insert(ignore_permissions=True)
+
+	def setUp(self):
+		super().setUp()
+		self.store("ABC")
+		self.mug = frappe.db.get_value(CATEGORY, {"category_name": CATEGORY_NAME})
+		self.tee = frappe.db.get_value(CATEGORY, {"category_name": TEE_CATEGORY})
+
+	def new(self, user=SELLER_A, **values) -> dict:
+		values = {"work_type": "design", "design_store": "ABC", "category": self.mug, **values}
+		return self.as_user(user, design_task.create, **values)
+
+	def submitted(self, **values) -> str:
+		task = self.new(**values)["task"]
+		self.as_user(DRAWER, design_task.claim, task, "todo")
+		self.as_user(DRAWER, design_task.submit, task, "in_progress", result_links=LINK)
+		return task
+
+	def done_task(self, **values) -> str:
+		task = self.submitted(**values)
+		self.as_user(SELLER_A, design_task.approve, task, 1)
+		return task
+
+	def legacy_task(self, status: str = "todo") -> str:
+		with writing(TASK_WRITE), writing(IMPORT_FLAG):
+			return (
+				frappe.get_doc(
+					{
+						"doctype": TASK,
+						"work_type": "design",
+						"design_store": "ABC",
+						"sku": "MUG-ABC-L1",
+						"status": status,
+						"is_legacy": 1,
+						"legacy_key": frappe.generate_hash(length=12),
+						"events_count": 1,
+						"events": [{"event": "imported", "by_user": "Administrator", "at": now_datetime()}],
+					}
+				)
+				.insert(ignore_permissions=True)
+				.name
+			)
+
+	def private_file(self, data: bytes = b"image"):
+		return frappe.get_doc(
+			{"doctype": "File", "file_name": "brief.png", "content": data, "is_private": 1}
+		).insert(ignore_permissions=True)
+
+	def field(self, task: str, field: str):
+		return frappe.db.get_value(TASK, task, field)
+
+
+class TestPath(TaskCase):
+	def test_the_full_path_counts_rounds_designers_history_and_points(self):
+		out = self.new(quantity=3)
+		task = out["task"]
+		self.assertEqual(out["sku"], "MUG-ABC1")
+		self.assertEqual(frappe.db.get_value(SKU, {"sku": "MUG-ABC1"}, "first_task"), task)
+		self.as_user(DRAWER, design_task.claim, task, "todo")
+		self.as_user(DRAWER, design_task.submit, task, "in_progress", result_links=LINK)
+		self.as_user(SELLER_A, design_task.return_, task, 1, "Chữ chưa rõ")
+		self.as_user(LEAD, design_task.assign, task, DRAWER_2, "returned")
+		self.as_user(DRAWER_2, design_task.submit, task, "returned", result_links=LINK)
+		self.assertEqual(self.as_user(SELLER_A, design_task.approve, task, 2), "done")
+
+		doc = frappe.get_doc(TASK, task)
+		self.assertEqual((doc.status, doc.rounds_count), ("done", 2))
+		self.assertEqual((doc.first_designer, doc.designer), (DRAWER, DRAWER_2))
+		self.assertEqual((doc.points, getdate(doc.done_day)), (6, now_datetime().date()))
+		self.assertEqual(
+			[(r.idx, r.round_no, r.designer) for r in doc.rounds], [(1, 1, DRAWER), (2, 2, DRAWER_2)]
+		)
+		self.assertEqual([r.decision for r in doc.rounds], ["returned", "approved"])
+		self.assertEqual((doc.rounds[0].return_reason, doc.rounds[1].decided_by), ("Chữ chưa rõ", SELLER_A))
+		events = ["created", "claimed", "submitted", "returned", "assigned", "submitted", "approved"]
+		self.assertEqual([e.event for e in doc.events], events)
+		self.assertEqual([e.idx for e in doc.events], list(range(1, doc.events_count + 1)))
+		self.assertTrue(frappe.db.exists("VET Design", "MUG-ABC1"))
+
+	def test_a_video_task_takes_a_video_product(self):
+		with self.assertRaisesRegex(frappe.ValidationError, "sản phẩm video"):
+			self.new(work_type="video", product="TEE")
+		self.assertEqual(self.new(work_type="video", product="VMUG")["sku"], "VIDEO-VMUG-ABC1")
+
+	def test_a_stale_status_is_refused_and_writes_nothing(self):
+		task = self.new()["task"]
+		self.as_user(DRAWER, design_task.claim, task, "todo")
+		events = self.field(task, "events_count")
+		with self.assertRaisesRegex(frappe.ValidationError, "đã đổi trạng thái"):
+			self.as_user(SELLER_A, design_task.pause, task, "todo", "Chờ khách")
+		with self.assertRaisesRegex(frappe.ValidationError, "đã đổi trạng thái"):
+			self.as_user(SELLER_A, design_task.approve, task, 1)
+		self.assertEqual(
+			(self.field(task, "status"), self.field(task, "events_count")), ("in_progress", events)
+		)
+
+	def test_pause_and_resume_return_to_where_the_task_was(self):
+		task = self.new()["task"]
+		self.as_user(DRAWER, design_task.claim, task, "todo")
+		with self.assertRaisesRegex(frappe.ValidationError, "lý do"):
+			self.as_user(SELLER_A, design_task.pause, task, "in_progress", " ")
+		self.as_user(SELLER_A, design_task.pause, task, "in_progress", "Chờ khách")
+		self.assertEqual(self.as_user(SELLER_A, design_task.resume, task), "in_progress")
+		self.assertIsNone(self.field(task, "paused_from"))
+
+	def test_a_task_given_to_one_designer_is_not_claimed_by_another(self):
+		task = self.new(designer=DRAWER)["task"]
+		with self.assertRaisesRegex(frappe.ValidationError, "giao cho người khác"):
+			self.as_user(DRAWER_2, design_task.claim, task, "todo")
+		with self.assertRaises(frappe.PermissionError):
+			self.as_user(DRAWER_2, design_task.submit, task, "in_progress", result_links=LINK)
+		self.assertEqual(self.as_user(DRAWER, design_task.claim, task, "todo"), "in_progress")
+		with self.assertRaisesRegex(frappe.ValidationError, "không nhận task"):
+			self.new(designer=SELLER_A)
+
+	def test_a_submission_needs_a_link_or_an_image(self):
+		task = self.new()["task"]
+		self.as_user(DRAWER, design_task.claim, task, "todo")
+		with self.assertRaisesRegex(frappe.ValidationError, "ít nhất một link"):
+			self.as_user(DRAWER, design_task.submit, task, "in_progress", result_links="  ")
+
+	def test_nobody_approves_their_own_round(self):
+		task = self.new()["task"]
+		self.as_user(SELLER_DRAWER, design_task.claim, task, "todo")
+		self.as_user(SELLER_DRAWER, design_task.submit, task, "in_progress", result_links=LINK)
+		for decide in (design_task.approve, design_task.return_):
+			with (
+				self.subTest(decide=decide.__name__),
+				self.assertRaisesRegex(frappe.ValidationError, "tự duyệt"),
+			):
+				self.as_user(
+					SELLER_DRAWER, decide, task, 1, *(("Sai màu",) if decide is design_task.return_ else ())
+				)
+		self.as_user(SELLER_A, design_task.approve, task, 1)
+
+	def test_people_outside_the_store_or_the_step_are_refused(self):
+		task = self.submitted()
+		with self.assertRaises(frappe.PermissionError):
+			self.as_user(SELLER_B, design_task.approve, task, 1)
+		with self.assertRaises(frappe.PermissionError):
+			self.new(user=SELLER_B)
+		with self.assertRaises(frappe.PermissionError):
+			self.as_user(HR_USER, design_task.pause, task, "submitted", "x")
+		with self.assertRaises(frappe.PermissionError):
+			self.as_user(DRAWER, design_task.approve, task, 1)
+		self.assertEqual(self.field(task, "status"), "submitted")
+
+
+class TestNumbers(TaskCase):
+	def test_voiding_keeps_the_number_and_a_replacement_takes_the_next(self):
+		first = self.new()
+		self.as_user(SELLER_A, design_task.void, first["task"], "todo", "Khách đổi ý")
+		self.assertEqual(
+			(self.field(first["task"], "status"), self.field(first["task"], "void_reason")),
+			("void", "Khách đổi ý"),
+		)
+		row = frappe.db.get_value(SKU, {"sku": first["sku"]}, ["status", "seq"], as_dict=True)
+		self.assertEqual((row.status, row.seq), ("void", 1))
+		self.assertTrue(
+			frappe.db.exists(
+				"VET Sensitive Action Log",
+				{"action": "design_task_voided", "target": f"{TASK}/{first['task']}"},
+			)
+		)
+		again = self.new(replaces=first["task"])
+		self.assertEqual((again["sku"], self.field(again["task"], "replaces")), ("MUG-ABC2", first["task"]))
+		with self.assertRaisesRegex(frappe.ValidationError, "đã huỷ số"):
+			self.new(replaces=again["task"])
+
+	def test_a_done_task_keeps_its_points_when_its_sku_is_voided(self):
+		task = self.done_task(quantity=2)
+		with self.assertRaisesRegex(frappe.ValidationError, "đã đổi trạng thái"):
+			self.as_user(SELLER_A, design_task.void, task, "done", "Trùng mẫu")
+		with self.assertRaises(frappe.PermissionError):
+			self.as_user(SELLER_A, design_task.void_sku, task, "Trùng mẫu")
+		self.as_user(LEAD, design_task.void_sku, task, "Trùng mẫu")
+		self.assertEqual((self.field(task, "status"), self.field(task, "points")), ("done", 4))
+		self.assertEqual(frappe.db.get_value(SKU, {"sku": "MUG-ABC1"}, "status"), "void")
+		self.assertEqual(frappe.get_doc(TASK, task).events[-1].event, "sku_voided")
+
+	def test_a_revision_keeps_the_sku_and_earns_its_own_points(self):
+		parent = self.done_task(quantity=2)
+		with self.assertRaisesRegex(frappe.ValidationError, "yêu cầu sửa"):
+			self.as_user(SELLER_A, design_task.revise, parent, " ")
+		out = self.as_user(SELLER_A, design_task.revise, parent, "Đổi màu nền")
+		child = frappe.get_doc(TASK, out["task"])
+		self.assertEqual(
+			(child.sku, child.revision_of, child.status, child.quantity), ("MUG-ABC1", parent, "todo", 2)
+		)
+		self.assertEqual([(e.idx, e.event) for e in child.events], [(1, "revised")])
+		self.as_user(DRAWER, design_task.claim, child.name, "todo")
+		self.as_user(DRAWER, design_task.submit, child.name, "in_progress", result_links=LINK)
+		self.as_user(SELLER_A, design_task.approve, child.name, 1)
+		self.assertEqual((self.field(child.name, "points"), self.field(parent, "points")), (4, 4))
+		self.assertEqual(self.counter("ABC").last_seq, 1)
+		with self.assertRaisesRegex(frappe.ValidationError, "đã duyệt"):
+			self.as_user(SELLER_A, design_task.revise, self.new()["task"], "Sửa")
+
+	def test_a_sibling_takes_the_design_code_on_another_product(self):
+		first = self.new()
+		source = frappe.db.get_value(SKU, {"sku": first["sku"]})
+		out = self.new(category=self.tee, reuse_sku=source)
+		self.assertEqual(out["sku"], "TEE-ABC1")
+		self.assertEqual(frappe.db.get_value(SKU, {"sku": "TEE-ABC1"}, "first_task"), out["task"])
+		self.assertEqual(self.counter("ABC").last_seq, 1)
+		self.store("XYZ", CHANNEL_B)
+		with self.assertRaisesRegex(frappe.ValidationError, "cùng store"):
+			self.new(user=LEAD, design_store="XYZ", category=self.tee, reuse_sku=source)
+
+	def test_a_deadlock_while_minting_says_to_try_again_and_leaves_nothing(self):
+		with (
+			patch.object(design_sku, "mint", side_effect=frappe.QueryDeadlockError("deadlock")),
+			self.assertRaisesRegex(frappe.ValidationError, "Thử lại"),
+		):
+			self.new()
+		self.assertEqual(self.counter("ABC").last_seq, 0)
+		self.assertFalse(frappe.db.exists(SKU, {"design_store": "ABC"}))
+		self.assertFalse(frappe.db.exists(TASK, {"design_store": "ABC"}))
+
+
+class TestBriefAndNotes(TaskCase):
+	def test_the_brief_changes_only_while_nobody_works_on_it(self):
+		task = self.new()["task"]
+		with self.assertRaisesRegex(frappe.ValidationError, "mã sản phẩm khác"):
+			self.as_user(SELLER_A, design_task.update, task, "todo", {"category": self.tee})
+		with self.assertRaisesRegex(frappe.ValidationError, "Chỉ đổi được"):
+			self.as_user(SELLER_A, design_task.update, task, "todo", {"points": 9})
+		self.as_user(SELLER_A, design_task.update, task, "todo", json.dumps({"quantity": 2, "theme": "Noel"}))
+		doc = frappe.get_doc(TASK, task)
+		self.assertEqual((doc.quantity, doc.theme), (2, "Noel"))
+		self.assertEqual((doc.events[-1].event, doc.events[-1].note), ("updated", "quantity: 1 → 2, theme"))
+		self.as_user(DRAWER, design_task.claim, task, "todo")
+		with self.assertRaisesRegex(frappe.ValidationError, "đã đổi trạng thái"):
+			self.as_user(SELLER_A, design_task.update, task, "todo", {"theme": "Tết"})
+
+	def test_notes_go_on_done_tasks_only_and_take_known_values(self):
+		task = self.new()["task"]
+		with self.assertRaisesRegex(frappe.ValidationError, "task đã duyệt"):
+			self.as_user(SELLER_A, design_task.annotate, task, "has_sales", 1)
+		done = self.done_task()
+		for field, value in (("points", 9), ("video_review", "tracking")):
+			with self.subTest(field=field), self.assertRaisesRegex(frappe.ValidationError, "Không ghi được"):
+				self.as_user(SELLER_A, design_task.annotate, done, field, value)
+		with self.assertRaisesRegex(frappe.ValidationError, "không hợp lệ"):
+			self.as_user(SELLER_A, design_task.annotate, done, "amazon_listing", "maybe")
+		self.as_user(SELLER_A, design_task.annotate, done, "has_sales", "1")
+		self.as_user(SELLER_A, design_task.annotate, done, "amazon_listing", "allowed")
+		doc = frappe.get_doc(TASK, done)
+		self.assertEqual((doc.has_sales, doc.has_sales_by, doc.amazon_listing), (1, SELLER_A, "allowed"))
+		self.assertEqual(doc.events[-1].note, "amazon_listing:  → allowed")
+
+	def test_images_are_the_persons_own_uploads_and_are_attached_to_the_task(self):
+		theirs = self.as_user(SELLER_B, self.private_file)
+		with self.assertRaisesRegex(frappe.ValidationError, "Tải ảnh lên trước"):
+			self.new(reference_files=[theirs.name])
+		mine = self.as_user(SELLER_A, self.private_file)
+		task = self.new(reference_files=json.dumps([mine.name]))["task"]
+		self.assertEqual(
+			frappe.db.get_value("File", mine.name, ["attached_to_doctype", "attached_to_name"]), (TASK, task)
+		)
+		with self.assertRaisesRegex(frappe.ValidationError, "Tải ảnh lên trước"):
+			self.new(reference_files=[mine.name])
+		self.as_user(DRAWER, design_task.claim, task, "todo")
+		image = self.as_user(DRAWER, self.private_file, b"result")
+		self.as_user(DRAWER, design_task.submit, task, "in_progress", result_files=[image.name])
+		self.assertEqual(frappe.get_doc(TASK, task).rounds[0].result_files, image.file_url)
+
+
+class TestLegacyAndWrites(TaskCase):
+	def test_a_legacy_row_takes_no_move_but_notes_once_done(self):
+		legacy = self.legacy_task()
+		for user, call, args in (
+			(DRAWER, design_task.claim, ("todo",)),
+			(SELLER_A, design_task.pause, ("todo", "x")),
+			(SELLER_A, design_task.void, ("todo", "x")),
+			(LEAD, design_task.assign, (DRAWER, "todo")),
+		):
+			with (
+				self.subTest(call=call.__name__),
+				self.assertRaisesRegex(frappe.ValidationError, "chỉ để xem"),
+			):
+				self.as_user(user, call, legacy, *args)
+		self.assertFalse(design_task.write(legacy, ("todo",), "in_progress", event={"event": "claimed"}))
+		self.assertEqual((self.field(legacy, "status"), self.field(legacy, "events_count")), ("todo", 1))
+		done = self.legacy_task("done")
+		with self.assertRaisesRegex(frappe.ValidationError, "chỉ để xem"):
+			self.as_user(SELLER_A, design_task.revise, done, "Sửa")
+		self.as_user(SELLER_A, design_task.annotate, done, "creative_ratio", "original")
+		self.assertEqual(self.field(done, "creative_ratio"), "original")
+
+	def test_only_the_service_writes_a_task_and_none_is_deleted_or_renamed(self):
+		task = self.new()["task"]
+		doc = frappe.get_doc(TASK, task)
+		doc.theme = "Desk"
+		with self.assertRaises(frappe.PermissionError):
+			doc.save(ignore_permissions=True)
+		with self.assertRaises(frappe.ValidationError):
+			frappe.delete_doc(TASK, task, ignore_permissions=True)
+		with self.assertRaises(frappe.ValidationError):
+			frappe.rename_doc(TASK, task, "renamed-task", force=True)
+		with writing(TASK_WRITE), self.assertRaises(frappe.PermissionError):
+			frappe.get_doc(
+				{"doctype": TASK, "work_type": "order", "is_legacy": 1, "status": "done", "legacy_key": "k1"}
+			).insert(ignore_permissions=True)
+
+
+class TestTasksAcrossConnections(IntegrationTestCase):
+	"""What two connections see needs committed rows: each test commits a store and its tasks, and the class removes
+	them at the end. The rounds are handed in by a designer name that needs no user, and Administrator decides."""
+
+	stores: ClassVar[list[str]] = []
+	DESIGNER = "race-designer@example.test"
+
+	def setUp(self):
+		super().setUp()
+		code = "RACE" + "".join(random.choices(string.ascii_uppercase, k=6))
+		frappe.get_doc(
+			{"doctype": STORE, "store_code": code, "label": code, "status": "live", "no_lark_history": 1}
+		).insert(ignore_permissions=True)
+		self.stores.append(code)
+		self.code = code
+		self.tasks = [self.submitted(n) for n in (1, 2)]
+		frappe.db.commit()  # nosemgrep
+
+	@classmethod
+	def tearDownClass(cls):
+		frappe.db.rollback()
+		for code in cls.stores:
+			tasks = frappe.get_all(TASK, filters={"design_store": code}, pluck="name")
+			for child in (ROUND, EVENT):
+				frappe.db.delete(child, {"parent": ["in", tasks or [""]]})
+			frappe.db.delete(TASK, {"design_store": code})
+			frappe.db.delete("VET Design", {"name": ["like", f"MUG-{code}%"]})
+			frappe.db.delete(COUNTER, {"name": code})
+			frappe.db.delete(STORE, {"name": code})
+		frappe.db.commit()  # nosemgrep
+		super().tearDownClass()
+
+	def submitted(self, n: int) -> str:
+		task = design_task._insert(
+			{
+				"work_type": "design",
+				"design_store": self.code,
+				"sku": f"MUG-{self.code}{n}",
+				"product": "MUG",
+			},
+			"created",
+		).name
+		frappe.set_user(self.DESIGNER)
+		try:
+			design_task.write(
+				task, ("todo",), "submitted", event={"event": "submitted"}, new_round={"result_links": LINK}
+			)
+		finally:
+			frappe.set_user("Administrator")
+		return task
+
+	def test_a_decision_waits_for_the_one_taken_first_and_then_finds_the_task_moved(self):
+		task = self.tasks[0]
+		design_task.approve(task, 1)  # held, not committed
+
+		def return_with_short_wait():
+			frappe.db.sql("set session innodb_lock_wait_timeout = 1")
+			return design_task.return_(task, 1, "Sai màu")
+
+		self.assertIn("error", on_another_connection(return_with_short_wait))
+		frappe.db.commit()  # nosemgrep
+		after = on_another_connection(lambda: design_task.return_(task, 1, "Sai màu"))
+		self.assertIn("đã đổi trạng thái", str(after.get("error")))
+		doc = frappe.get_doc(TASK, task)
+		self.assertEqual(doc.status, "done")
+		self.assertEqual([r.decision for r in doc.rounds], ["approved"])
+		self.assertEqual([e.idx for e in doc.events], list(range(1, doc.events_count + 1)))
+
+	def test_two_tasks_move_at_once_without_waiting(self):
+		first, second = self.tasks
+		design_task.approve(first, 1)  # held, not committed
+
+		def approve_with_short_wait():
+			frappe.db.sql("set session innodb_lock_wait_timeout = 1")
+			return design_task.approve(second, 1)
+
+		self.assertEqual(on_another_connection(approve_with_short_wait), {"result": "done"})
+		frappe.db.commit()  # nosemgrep
+		self.assertEqual(
+			frappe.get_all(TASK, filters={"name": ["in", self.tasks]}, pluck="status"), ["done", "done"]
+		)

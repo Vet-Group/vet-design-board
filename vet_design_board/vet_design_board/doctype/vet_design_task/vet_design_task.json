@@ -1,0 +1,395 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "autoname": "hash",
+ "creation": "2026-12-05 15:00:00.000000",
+ "description": "A brief of a store to a designer on the design board. Written only by vet_design.design_task.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "work_type",
+  "design_store",
+  "sku_ref",
+  "sku",
+  "category",
+  "product",
+  "personalized",
+  "quantity",
+  "theme",
+  "deadline",
+  "request_text",
+  "reference_links",
+  "status",
+  "paused_from",
+  "designer",
+  "first_designer",
+  "requested_by",
+  "requested_at",
+  "started_at",
+  "last_submitted_at",
+  "done_at",
+  "done_day",
+  "points",
+  "points_status",
+  "rounds_count",
+  "events_count",
+  "has_sales",
+  "has_sales_at",
+  "has_sales_by",
+  "amazon_listing",
+  "creative_ratio",
+  "video_review",
+  "revision_of",
+  "replaces",
+  "void_reason",
+  "note",
+  "is_legacy",
+  "legacy_key",
+  "legacy_url",
+  "legacy_designer_code",
+  "legacy_order_code",
+  "legacy_sku_fulfillment",
+  "customer_confirmation",
+  "legacy_data",
+  "rounds",
+  "events"
+ ],
+ "fields": [
+  {
+   "description": "`order` only on rows taken over from Lark.",
+   "fieldname": "work_type",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Loại việc",
+   "options": "design\nvideo\norder",
+   "reqd": 1
+  },
+  {
+   "fieldname": "design_store",
+   "fieldtype": "Link",
+   "in_standard_filter": 1,
+   "label": "Store",
+   "options": "VET Design Store",
+   "search_index": 1,
+   "set_only_once": 1
+  },
+  {
+   "fieldname": "sku_ref",
+   "fieldtype": "Link",
+   "label": "Bản ghi SKU",
+   "options": "VET Design SKU",
+   "read_only": 1,
+   "set_only_once": 1
+  },
+  {
+   "fieldname": "sku",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "SKU",
+   "read_only": 1,
+   "search_index": 1,
+   "set_only_once": 1
+  },
+  {
+   "fieldname": "category",
+   "fieldtype": "Link",
+   "label": "Loại thiết kế",
+   "options": "VET Design Category"
+  },
+  {
+   "fieldname": "product",
+   "fieldtype": "Data",
+   "label": "Mã sản phẩm",
+   "set_only_once": 1
+  },
+  {
+   "fieldname": "personalized",
+   "fieldtype": "Check",
+   "label": "Cá nhân hoá",
+   "set_only_once": 1
+  },
+  {
+   "default": "1",
+   "fieldname": "quantity",
+   "fieldtype": "Int",
+   "label": "Số lượng"
+  },
+  {
+   "fieldname": "theme",
+   "fieldtype": "Data",
+   "label": "Chủ đề"
+  },
+  {
+   "fieldname": "deadline",
+   "fieldtype": "Datetime",
+   "label": "Hạn"
+  },
+  {
+   "fieldname": "request_text",
+   "fieldtype": "Text",
+   "label": "Yêu cầu"
+  },
+  {
+   "fieldname": "reference_links",
+   "fieldtype": "Small Text",
+   "label": "Link tham khảo"
+  },
+  {
+   "default": "todo",
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Trạng thái",
+   "options": "todo\nin_progress\nsubmitted\nreturned\ndone\npaused\nvoid"
+  },
+  {
+   "fieldname": "paused_from",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Tạm ngưng từ"
+  },
+  {
+   "fieldname": "designer",
+   "fieldtype": "Link",
+   "in_standard_filter": 1,
+   "label": "Designer",
+   "options": "User"
+  },
+  {
+   "fieldname": "first_designer",
+   "fieldtype": "Link",
+   "label": "Designer nộp lần đầu",
+   "options": "User"
+  },
+  {
+   "fieldname": "requested_by",
+   "fieldtype": "Link",
+   "label": "Người yêu cầu",
+   "options": "User"
+  },
+  {
+   "fieldname": "requested_at",
+   "fieldtype": "Datetime",
+   "label": "Yêu cầu lúc"
+  },
+  {
+   "fieldname": "started_at",
+   "fieldtype": "Datetime",
+   "label": "Nhận việc lúc"
+  },
+  {
+   "fieldname": "last_submitted_at",
+   "fieldtype": "Datetime",
+   "label": "Nộp gần nhất lúc"
+  },
+  {
+   "fieldname": "done_at",
+   "fieldtype": "Datetime",
+   "label": "Duyệt lúc"
+  },
+  {
+   "description": "The day of the approval in the site's time zone; points are summed by it.",
+   "fieldname": "done_day",
+   "fieldtype": "Date",
+   "label": "Ngày duyệt",
+   "search_index": 1
+  },
+  {
+   "description": "Set at the approval: the category's points times the quantity.",
+   "fieldname": "points",
+   "fieldtype": "Float",
+   "label": "Điểm"
+  },
+  {
+   "default": "open",
+   "fieldname": "points_status",
+   "fieldtype": "Select",
+   "label": "Trạng thái điểm",
+   "options": "open\nlocked"
+  },
+  {
+   "default": "0",
+   "fieldname": "rounds_count",
+   "fieldtype": "Int",
+   "label": "Số lần nộp"
+  },
+  {
+   "default": "0",
+   "fieldname": "events_count",
+   "fieldtype": "Int",
+   "hidden": 1,
+   "label": "Số sự kiện"
+  },
+  {
+   "fieldname": "has_sales",
+   "fieldtype": "Check",
+   "label": "Có Sales"
+  },
+  {
+   "fieldname": "has_sales_at",
+   "fieldtype": "Datetime",
+   "label": "Đánh dấu Có Sales lúc"
+  },
+  {
+   "fieldname": "has_sales_by",
+   "fieldtype": "Link",
+   "label": "Người đánh dấu Có Sales",
+   "options": "User"
+  },
+  {
+   "fieldname": "amazon_listing",
+   "fieldtype": "Select",
+   "label": "Listing Amazon",
+   "options": "\nallowed\nnot_allowed"
+  },
+  {
+   "fieldname": "creative_ratio",
+   "fieldtype": "Select",
+   "label": "Tỷ lệ mẫu sáng tạo",
+   "options": "\noriginal\nredesign_70\nredesign_50\nredesign_under_50\nnot_listed"
+  },
+  {
+   "fieldname": "video_review",
+   "fieldtype": "Select",
+   "label": "Trạng thái review video",
+   "options": "\nanalyzed\nawaiting_analysis\ntracking\nnot_run"
+  },
+  {
+   "fieldname": "revision_of",
+   "fieldtype": "Link",
+   "label": "Sửa lại từ task",
+   "options": "VET Design Task"
+  },
+  {
+   "fieldname": "replaces",
+   "fieldtype": "Link",
+   "label": "Thay cho task",
+   "options": "VET Design Task"
+  },
+  {
+   "fieldname": "void_reason",
+   "fieldtype": "Small Text",
+   "label": "Lý do huỷ"
+  },
+  {
+   "fieldname": "note",
+   "fieldtype": "Small Text",
+   "label": "Ghi chú"
+  },
+  {
+   "fieldname": "is_legacy",
+   "fieldtype": "Check",
+   "in_standard_filter": 1,
+   "label": "Nhập từ Lark"
+  },
+  {
+   "fieldname": "legacy_key",
+   "fieldtype": "Data",
+   "label": "Khoá dòng Lark",
+   "unique": 1
+  },
+  {
+   "fieldname": "legacy_url",
+   "fieldtype": "Data",
+   "label": "Link Lark"
+  },
+  {
+   "fieldname": "legacy_designer_code",
+   "fieldtype": "Data",
+   "label": "Mã designer trên Lark"
+  },
+  {
+   "fieldname": "legacy_order_code",
+   "fieldtype": "Data",
+   "label": "Mã đơn trên Lark"
+  },
+  {
+   "fieldname": "legacy_sku_fulfillment",
+   "fieldtype": "Data",
+   "label": "SKU fulfillment trên Lark"
+  },
+  {
+   "fieldname": "customer_confirmation",
+   "fieldtype": "Select",
+   "label": "Xác nhận của khách",
+   "options": "\nnot_needed\nneeded\nwaiting\nconfirmed"
+  },
+  {
+   "description": "The Lark fields of the row the board does not model, as JSON.",
+   "fieldname": "legacy_data",
+   "fieldtype": "Long Text",
+   "label": "Dữ liệu Lark khác",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "rounds",
+   "fieldtype": "Table",
+   "label": "Các lần nộp",
+   "options": "VET Design Task Round"
+  },
+  {
+   "fieldname": "events",
+   "fieldtype": "Table",
+   "label": "Lịch sử",
+   "options": "VET Design Task Event"
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-05 15:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "VET Design",
+ "name": "VET Design Task",
+ "naming_rule": "Random",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1
+  },
+  {
+   "read": 1,
+   "report": 1,
+   "role": "VET Seller"
+  },
+  {
+   "read": 1,
+   "report": 1,
+   "role": "VET Designer"
+  },
+  {
+   "read": 1,
+   "report": 1,
+   "role": "VET Creative Lead"
+  },
+  {
+   "read": 1,
+   "report": 1,
+   "role": "VET Operations Lead"
+  },
+  {
+   "permlevel": 1,
+   "read": 1,
+   "role": "System Manager"
+  },
+  {
+   "permlevel": 1,
+   "read": 1,
+   "role": "VET Creative Lead"
+  }
+ ],
+ "row_format": "Dynamic",
+ "search_fields": "sku",
+ "show_title_field_in_link": 1,
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "sku"
+}

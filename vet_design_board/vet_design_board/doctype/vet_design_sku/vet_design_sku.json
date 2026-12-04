@@ -16,6 +16,7 @@
   "personalized",
   "work_type",
   "sibling_of",
+  "first_task",
   "status",
   "void_reason",
   "voided_by",
@@ -95,6 +96,14 @@
    "set_only_once": 1
   },
   {
+   "description": "The task the SKU was given for; voiding that task before approval voids the SKU.",
+   "fieldname": "first_task",
+   "fieldtype": "Link",
+   "label": "Task đầu tiên",
+   "options": "VET Design Task",
+   "read_only": 1
+  },
+  {
    "default": "active",
    "description": "A void SKU keeps its number: it is never given again.",
    "fieldname": "status",
@@ -146,7 +155,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-05 13:00:00.000000",
+ "modified": "2026-12-05 15:00:00.000000",
  "modified_by": "Administrator",
  "module": "VET Design",
  "name": "VET Design SKU",
