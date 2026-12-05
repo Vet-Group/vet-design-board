@@ -6,7 +6,7 @@ import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SessionProvider } from '@/layout/session-context'
 import { shiftMonth } from '@/lib/design-points-api'
-import { todayInVietnam } from '@/lib/format'
+import { formatNumber, todayInVietnam } from '@/lib/format'
 import type { Query } from '@/lib/frappe'
 import { bootOf, bootState } from '@/test-support/boot-support'
 import { DESIGNER, OTHER_DESIGNER, options } from '@/test-support/design-board-fixtures'
@@ -286,10 +286,15 @@ describe('DesignPoints', () => {
     await userEvent.click(screen.getAllByRole('row')[1]!)
     const panel = screen.getByRole('complementary', { name: 'Designer One' })
     expect(within(panel).getByRole('region', { name: 'Điểm theo ngày' }).textContent).toContain('03/11/2026')
-    const work = within(panel).getByRole('region', { name: 'Task tính điểm' })
+    const work = within(panel).getByRole('region', { name: 'Task thiết kế' })
     expect(within(work).getByRole('link', { name: 'MUG-ABC61' }).getAttribute('href')).toBe('/design/board?task=DT-0001')
-    expect(work.textContent).toContain('TEE-CAT')
-    expect(work.textContent).toContain('Tee front')
+    expect(work.textContent).not.toContain('TEE-CAT')
+    const bound = within(panel).getByRole('region', { name: 'Yêu cầu theo đơn' })
+    expect(within(bound).queryByRole('link')).toBeNull()
+    expect(within(bound).getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual(['Mã thiết kế', 'Loại thiết kế', 'Điểm', 'Ngày xong'])
+    expect(within(work).getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual(['SKU', 'Loại thiết kế', 'Điểm', 'Ngày xong', 'Lần nộp'])
+    expect(bound.textContent).toContain('TEE-CAT')
+    expect(bound.textContent).toContain('Tee front')
     const quality = within(panel).getByRole('region', { name: 'Chất lượng duyệt' })
     expect(quality.textContent).toContain('Duyệt lần đầu3')
     expect(quality.textContent).toContain('Duyệt 2-3 lần1')
@@ -298,5 +303,45 @@ describe('DesignPoints', () => {
     expect(within(unscored).getByRole('link', { name: 'TEE-CAT' }).getAttribute('href')).toBe('/fulfillment/orders/SO-0001?design_request=DRQ-00002')
     expect(within(unscored).getByRole('link', { name: 'MUG-DOG' }).getAttribute('href')).toBe('/fulfillment/orders/SO%200002?design_request=DRQ-00003')
     expect(new URLSearchParams(window.location.search).get('designer')).toBe(DESIGNER)
+  })
+
+  it('lists the order-bound requests apart from the tasks, each list with its own points subtotal', async () => {
+    state.detail = {
+      days: [{ day: '2026-11-03', points: 6.5 }],
+      tasks: [
+        { name: 'DT-0001', sku: 'MUG-ABC61', work_type: 'design', category: 'CAT-WRAP', category_name: 'Mug wrap', points: 2, day: '2026-11-03', rounds: 1, is_legacy: 0 },
+        { name: 'DT-0002', sku: 'MUG-ABC62', work_type: 'design', category: 'CAT-WRAP', category_name: 'Mug wrap', points: 3, day: '2026-11-03', rounds: 2, is_legacy: 0 },
+      ],
+      requests: [
+        { name: 'DRQ-00001', design: 'TEE-CAT', category: 'CAT-TEE', category_name: 'Tee front', points: 1, day: '2026-11-04' },
+        { name: 'DRQ-00004', design: 'TEE-DOG', category: 'CAT-TEE', category_name: 'Tee front', points: 0.5, day: '2026-11-05' },
+      ],
+      quality: { first: 1, few: 1, many: 0 },
+    }
+    renderPoints(`/design/points?month=${MONTH}`, LEAD)
+    await userEvent.click(screen.getAllByRole('row')[1]!)
+    const panel = screen.getByRole('complementary', { name: 'Designer One' })
+    const tasks = within(panel).getByRole('region', { name: 'Task thiết kế' })
+    expect(within(tasks).getAllByRole('link').map((link) => link.textContent)).toEqual(['MUG-ABC61', 'MUG-ABC62'])
+    expect(within(tasks).getByText('Tổng điểm').parentElement?.textContent).toBe('Tổng điểm5')
+    const bound = within(panel).getByRole('region', { name: 'Yêu cầu theo đơn' })
+    expect(bound.textContent).toContain('TEE-CAT')
+    expect(bound.textContent).toContain('TEE-DOG')
+    expect(bound.textContent).not.toContain('MUG-ABC')
+    expect(within(bound).getByText('Tổng điểm').parentElement?.textContent).toBe(`Tổng điểm${formatNumber(1.5)}`)
+  })
+
+  it('shows an empty line for a list with no rows', async () => {
+    state.detail = {
+      days: [{ day: '2026-11-03', points: 2 }],
+      tasks: [{ name: 'DT-0001', sku: 'MUG-ABC61', work_type: 'design', category: 'CAT-WRAP', category_name: 'Mug wrap', points: 2, day: '2026-11-03', rounds: 1, is_legacy: 0 }],
+      requests: [],
+      quality: { first: 1, few: 0, many: 0 },
+    }
+    renderPoints(`/design/points?month=${MONTH}`, LEAD)
+    await userEvent.click(screen.getAllByRole('row')[1]!)
+    const panel = screen.getByRole('complementary', { name: 'Designer One' })
+    expect(within(panel).getByRole('region', { name: 'Yêu cầu theo đơn' }).textContent).toBe('Yêu cầu theo đơn—')
+    expect(within(within(panel).getByRole('region', { name: 'Task thiết kế' })).getByText('Tổng điểm').parentElement?.textContent).toBe('Tổng điểm2')
   })
 })
