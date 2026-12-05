@@ -92,6 +92,9 @@ def missing() -> list[str]:
 	)
 	for designer in sorted(scored - listed - {None, ""}):
 		found.append(_("Designer {0} có điểm nhưng chưa có trong cài đặt bảng thiết kế.").format(designer))
+	from vet_erp.vet_design import design_lark  # it reads this module's names
+
+	found += [f"Lark: {problem}" for problem in design_lark.missing()]
 	return found
 
 

@@ -9,6 +9,8 @@
   move.
 - `vet_design_task` with the task's name only, after the commit, to every open board: each reads again through the
   read rules, so the event says nothing of a task a person may not see.
+- A card to the store's Lark groups (`design_lark`): to the designers group when a task is made (a sibling, a revision
+  and a replacement too), to the store group at every submission with that round's number. No other move sends one.
 """
 
 import frappe
@@ -17,6 +19,7 @@ from frappe.realtime import get_site_room
 from frappe.utils import getdate
 
 from vet_erp.core import design_task_flow as flow
+from vet_erp.vet_design import design_lark
 from vet_erp.vet_design.design_board_setup import TASK
 from vet_erp.vet_fulfillment.blocker import _notify as push_to
 from vet_erp.vet_workspace import notifications
@@ -43,12 +46,19 @@ TOLD = {
 
 def after_move(name: str, action: str) -> None:
 	task = frappe.db.get_value(
-		TASK, name, ["name", "status", "sku", "designer", "requested_by", "deadline"], as_dict=True
+		TASK,
+		name,
+		["name", "status", "sku", "designer", "requested_by", "deadline", "rounds_count"],
+		as_dict=True,
 	)
 	if action in WAITS_CHANGE:
 		_todo(task)
 	if action in TOLD:
 		_tell(task, action, *TOLD[action])
+	if action in ("create", "revise"):
+		design_lark.queue(name, "created")
+	elif action == "submit":
+		design_lark.queue(name, "submitted", task.rounds_count)
 	frappe.publish_realtime(REALTIME, {"task": name}, room=get_site_room(), after_commit=True)
 
 
