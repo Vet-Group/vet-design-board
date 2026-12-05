@@ -101,6 +101,18 @@ def month(year_month: str) -> dict:
 			"rate": data["leader_rate"],
 			"bonus": data["leader_bonus"],
 		}
+	people = {row["designer"] for row in out["rows"]} | {data["closed_by"]}
+	if everyone:
+		people.add(data["leader"])
+	people.discard(None)
+	out["names"] = dict(
+		frappe.get_all(
+			"User",
+			filters={"name": ["in", sorted(people) or [""]]},
+			fields=["name", "full_name"],
+			as_list=True,
+		)
+	)
 	if everyone and feature_access.allows(MANAGE):
 		start, end = design_points.times(year_month)
 		out["unscored_requests"] = frappe.db.count(
