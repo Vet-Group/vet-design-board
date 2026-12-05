@@ -282,6 +282,16 @@ def _refuse(ctx: frappe._dict, apply: bool, confirm: str | None) -> None:
 		problems.append(f"tables missing columns: {', '.join(short)}")
 	if ctx.ambiguous_names:
 		problems.append(f"store names with more than one code: {', '.join(ctx.ambiguous_names)}")
+	# A partner reads every task of its stores: whose store a code is, and which channel store it opens to, must be
+	# settled before anything is written.
+	partner, unsettled = masters.partner_codes(ctx, masters.held_by(ctx))
+	if unsettled:
+		problems.append(
+			"store codes in a partner table and a VET table without a decision in config.mixed_stores: "
+			+ ", ".join(unsettled)
+		)
+	if shared := masters.shared_channel_stores(ctx, partner):
+		problems.append(f"store codes given the channel store of a partner store: {', '.join(shared)}")
 	if ctx.dumped_at:
 		last_edit = core.moment_of(ctx.last_edit_ms, ctx.tz) if ctx.last_edit_ms else None
 		if (last_edit and ctx.dumped_at < last_edit) or ctx.dumped_at > now_datetime():
