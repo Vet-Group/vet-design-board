@@ -11,6 +11,8 @@ import type {
   DesignBoardFilters,
   DesignBoardOptions,
   DesignColumnStatus,
+  DesignOverview,
+  DesignOverviewQuery,
   DesignSkuMatch,
   DesignTaskCreated,
   DesignTaskEventKind,
@@ -47,6 +49,7 @@ export const DESIGN_BOARD_METHOD = {
   changeCategory: 'vet_erp.vet_design.design_points.change_category',
   lockPoints: 'vet_erp.vet_design.design_points.lock_points',
   lookup: 'vet_erp.vet_design.design_sku.lookup',
+  overview: 'vet_erp.vet_workspace.screens.design_overview.overview',
 } as const
 
 /** The ToDo of a design task names the task; My Work opens it on the board. */
@@ -67,6 +70,7 @@ export const DESIGN_FEATURE = {
   decide: 'design.task.decide',
   pointsRead: 'design.points.read',
   pointsManage: 'design.points.manage',
+  catalogManage: 'design.catalog.manage',
 } as const
 
 export const DESIGN_COLUMNS: readonly DesignColumnStatus[] = ['todo', 'in_progress', 'submitted', 'returned', 'done', 'paused']
@@ -162,6 +166,12 @@ export const useDesignTaskRead = (): Mutation<{ name: string }, DesignTaskSheet>
 /** Active SKUs that start with `query`, in the person's stores; nothing is asked for an empty query. */
 export const useSkuLookup = (query: string): Query<DesignSkuMatch[]> =>
   useQuery(DESIGN_BOARD_METHOD.lookup, { query }, query.trim() !== '')
+
+export const DESIGN_OVERVIEW_PATH = '/design/overview'
+
+/** The board's tasks counted per designer and store (`design_overview.overview`). */
+export const useDesignOverview = (params: DesignOverviewQuery): Query<DesignOverview> =>
+  useQuery(DESIGN_BOARD_METHOD.overview, params, true, { keepPrevious: true })
 
 export interface CreateArgs extends Record<string, unknown> {
   work_type: 'design' | 'video'

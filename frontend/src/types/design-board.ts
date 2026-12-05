@@ -255,3 +255,26 @@ export interface DesignTaskCreated {
   task: string
   sku: string
 }
+
+/** What `design_overview.overview` counts per designer and store: each open column now, done in the month, overdue. */
+export type DesignOverviewCount = DesignColumnStatus | 'overdue'
+
+export type DesignOverviewCell = Record<DesignOverviewCount, number> & {
+  /** A user id, or for a design partner the key `designers` lists; none for tasks nobody holds. */
+  designer: string | null
+  designer_name: string | null
+  design_store: string
+}
+
+export interface DesignOverview {
+  month: string
+  cells: DesignOverviewCell[]
+}
+
+/** The filters of the overview; `legacy` has the board's meaning (only the rows taken over from Lark). */
+export type DesignOverviewQuery = {
+  month: string
+  work_type?: 'design' | 'video'
+  design_store?: string
+  legacy?: 1
+}

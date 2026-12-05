@@ -287,7 +287,7 @@ function listColumns(options: DesignBoardOptions | null, onOpen: (name: string) 
   ]
 }
 
-function Toggle({ pressed, onChange, children }: { pressed: boolean; onChange: (next: boolean) => void; children: string }) {
+export function Toggle({ pressed, onChange, children }: { pressed: boolean; onChange: (next: boolean) => void; children: string }) {
   return (
     <button
       type="button"
