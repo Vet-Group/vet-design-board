@@ -107,6 +107,12 @@ def _like_start(text: str) -> str:
 	return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
 
 
+def overdue_filters(now) -> list:
+	"""The tasks `flow.is_overdue` flags late. A task without a deadline is never late, and is left out by name: the
+	list compares an empty Datetime as 0001-01-01, so `deadline < now` alone would take it."""
+	return [["deadline", "is", "set"], ["deadline", "<", now], ["status", "not in", list(flow.NOT_ACTIVE)]]
+
+
 def _where(given: dict) -> tuple[list, list]:
 	"""(filters, or-filters) of `given`, whatever the column."""
 	where = [["is_legacy", "=", 1 if cint(given.get("legacy")) else 0]]
@@ -123,7 +129,7 @@ def _where(given: dict) -> tuple[list, list]:
 	now = now_datetime()
 	due = given.get("due")
 	if due == "overdue":
-		where += [["deadline", "<", now], ["status", "not in", list(flow.NOT_ACTIVE)]]
+		where += overdue_filters(now)
 	elif due in ("today", "week"):
 		start = get_datetime(now.date())
 		end = start + timedelta(days=1 if due == "today" else 7)
