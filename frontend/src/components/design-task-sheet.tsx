@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { CategoryStep, DecisionStep, ReasonStep, ReviseStep, type NameOf, type ReasonAction } from '@/components/design-task-decide-dialogs'
 import { AnnotateStep, AssignStep, EditBriefStep, SubmitStep, type TaskPrefill } from '@/components/design-task-dialogs'
 import { Pictures, RoundCompare, roundPictures } from '@/components/design-round-images'
+import { LarkFilesBlock } from '@/components/design-task-lark-files'
 import { ErrorNotice } from '@/components/error-notice'
 import { FieldRow } from '@/components/field-row'
 import { QueryState } from '@/components/query-state'
@@ -326,6 +327,7 @@ function SheetBody({
         <ActionBar barRef={bar} states={states} busy={busy || !options} onPress={press} />
       )}
       <BriefBlock data={data} options={options} nameOf={nameOf} />
+      <LarkFilesBlock groups={data.lark_files} />
       <RoundsBlock data={data} nameOf={nameOf} />
       {task.status === 'done' ? <ResultBlock data={data} /> : null}
       <HistoryBlock data={data} nameOf={nameOf} />

@@ -190,6 +190,17 @@ describe('DesignTaskSheet states', () => {
     expect(screen.getByRole('link', { name: 'Mở trên Lark' }).getAttribute('href')).toBe('https://lark.example.test/record/1')
     expect(screen.getByText('Lark')).toBeTruthy()
     expect(bar()).toBeNull()
+    expect(screen.queryByRole('region', { name: 'Tệp từ Lark' })).toBeNull()
+  })
+
+  it('shows the files copied from Lark beside the Lark link', () => {
+    const lark_files = [{ field: 'lark_result', label: 'Ảnh kết quả', files: [{ url: '/private/files/result-a1b2.png', name: 'result.png' }] }]
+    renderSheet(
+      sheet({ task: fields({ is_legacy: 1, legacy_url: 'https://lark.example.test/record/1', status: 'done' }), lark_files, actions: actions([], {}, READ_ONLY) }),
+      PERSONA.seller,
+    )
+    expect(screen.getByRole('link', { name: 'Mở trên Lark' })).toBeTruthy()
+    expect(within(screen.getByRole('region', { name: 'Tệp từ Lark' })).getByText('Ảnh kết quả')).toBeTruthy()
   })
 
   it('keeps "Cập nhật kết quả" for a done task from Lark', () => {

@@ -150,6 +150,7 @@ export const sheet = (extra: Partial<DesignTaskSheet> = {}): DesignTaskSheet => 
   rounds: [],
   events: [{ idx: 1, event: 'created', by_user: SELLER, at: '2026-12-01 09:00:00', note: null }],
   reference_files: [],
+  lark_files: [],
   related: { parent: [], revisions: [], siblings: [], replaces: [], replaced_by: [] },
   actions: actions(),
   ...extra,
