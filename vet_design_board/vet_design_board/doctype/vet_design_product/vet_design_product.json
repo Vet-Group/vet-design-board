@@ -9,6 +9,7 @@
  "field_order": [
   "product_code",
   "label",
+  "product_line",
   "for_video",
   "active"
  ],
@@ -30,6 +31,14 @@
    "label": "Tên"
   },
   {
+   "description": "Dòng sản phẩm của Fulfillment mà mã này thuộc về; để trống với mã video và mockup.",
+   "fieldname": "product_line",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Dòng sản phẩm",
+   "options": "VET Product Line"
+  },
+  {
    "fieldname": "for_video",
    "fieldtype": "Check",
    "label": "Dùng cho video"
@@ -44,7 +53,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-06 09:00:00.000000",
+ "modified": "2026-12-06 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "VET Design",
  "name": "VET Design Product",
@@ -69,9 +78,14 @@
    "print": 1,
    "read": 1,
    "report": 1,
-   "role": "VET Creative Lead",
+   "role": "VET Catalog",
    "share": 1,
    "write": 1
+  },
+  {
+   "read": 1,
+   "report": 1,
+   "role": "VET Creative Lead"
   },
   {
    "read": 1,

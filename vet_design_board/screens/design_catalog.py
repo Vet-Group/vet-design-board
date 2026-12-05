@@ -1,14 +1,19 @@
 """The catalog of the design board ("Danh mục thiết kế"): the design categories (`VET Design Category`), what each kind
 of design work is worth in points, and the products whose codes start a SKU (`VET Design Product`).
 
-- `options()`: every product and the group names categories use;
+- `options()`: every product, the group names categories use, and what the person may change (`can`);
 - `categories(filters, q, page, page_size, order_by)`: one page of categories, each with its suppliers' codes;
+- `points_impact(category)`: before a change of a category's points, the open tasks that will take the new value and
+  the changes made before;
 - `save_category(values, name, image_file)` and `save_product(values, name)`: create one, or change one. A record is
   turned off, never deleted (`design_board_setup.refuse_delete`).
 
-A read needs `design.board.read` and goes through `frappe.get_list`, so the DocPerms decide too. A write needs
-`design.catalog.manage`, then the DocPerm of the DocType (the save checks it), and keeps its history as a Version
-(`track_changes`); a change of a category's points is also a Sensitive Action Log row, since points are pay.
+Two owners: the Creative Lead keeps the categories and their points (`design.catalog.manage`); Fulfillment keeps the
+product codes a SKU starts with and the product line each belongs to (`design.product.manage`). The board's readers and
+the product owners read the catalog, a design partner never does; a read goes through `frappe.get_list`, so the
+DocPerms decide too. A write needs its feature, then the DocPerm of the DocType (the save checks it), and keeps its
+history as a Version (`track_changes`); a change of a category's points is also a Sensitive Action Log row, since
+points are pay.
 
 Points: a task takes its category's points times its quantity when it is approved (`design_task.approve`), an
 order-bound request when it is scored (`request_points.set_category`), and the month adds up those stored points; a
@@ -22,15 +27,16 @@ import math
 
 import frappe
 from frappe import _
+from frappe.utils import get_fullname
 
+from vet_erp.core import design_task_flow as flow
 from vet_erp.vet_design import design_task
-from vet_erp.vet_design.design_board_setup import CATEGORY, PRODUCT
-from vet_erp.vet_governance import feature_access
-from vet_erp.vet_governance.sensitive import log_sensitive_action
+from vet_erp.vet_design.design_board_setup import CATEGORY, PRODUCT, TASK
+from vet_erp.vet_governance import feature_access, partner_access
 from vet_erp.vet_workspace.screens import base, design_board
 
-READ, MANAGE = "design.board.read", "design.catalog.manage"
-REF = "VET Design Category Ref"
+READ, MANAGE, PRODUCTS = "design.board.read", "design.catalog.manage", "design.product.manage"
+REF, LINE = "VET Design Category Ref", "VET Product Line"
 ROW_FIELDS = [
 	"name",
 	"category_name",
@@ -54,10 +60,12 @@ TEXT = {
 	"rules": 5000,
 }
 CATEGORY_VALUES = frozenset({*TEXT, "product", "points", "active", "image", "supplier_refs"})
-PRODUCT_VALUES = frozenset({"product_code", "label", "for_video", "active"})
+PRODUCT_VALUES = frozenset({"product_code", "label", "for_video", "active", "product_line"})
 FILTERS = ("product", "group_name", "active")
 SORTS = ("category_name", "points", "product", "group_name", "modified")
 MAX_REFS = 50
+# The latest changes of a category's points the form shows.
+HISTORY = 20
 INVALID = "Dữ liệu không hợp lệ."
 
 
@@ -125,6 +133,24 @@ def _refs(value) -> list[dict]:
 	return rows
 
 
+def _require_reader() -> None:
+	"""The board's readers read the catalog, and so do the people who own the product codes, board or not. A design
+	partner never does (the catalog is not in `partner_access.METHODS` either)."""
+	if partner_access.is_partner(frappe.session.user) or not (
+		feature_access.allows(READ) or feature_access.allows(PRODUCTS)
+	):
+		raise frappe.PermissionError
+
+
+def _line(value) -> str | None:
+	"""The Fulfillment product line a product code belongs to; none for the codes of video and mockups."""
+	if value in (None, ""):
+		return None
+	if not isinstance(value, str) or not frappe.db.exists(LINE, value):
+		frappe.throw(_("Không có dòng sản phẩm này."))
+	return value
+
+
 def _doc(doctype: str, name):
 	if not isinstance(name, str) or not frappe.db.exists(doctype, name):
 		frappe.throw(_("Không tìm thấy bản ghi này."))
@@ -133,11 +159,20 @@ def _doc(doctype: str, name):
 
 @frappe.whitelist()
 def options() -> dict:
-	feature_access.require(READ)
+	_require_reader()
+	products = feature_access.allows(PRODUCTS)
 	return {
 		"products": frappe.get_list(
-			PRODUCT, fields=["name", "label", "for_video", "active"], order_by="name asc", limit_page_length=0
+			PRODUCT,
+			fields=["name", "label", "for_video", "active", "product_line"],
+			order_by="name asc",
+			limit_page_length=0,
 		),
+		# Only the product owners pick a line; a line is no secret, but the others have no use for the list.
+		"lines": frappe.get_all(LINE, fields=["name", "title"], order_by="name asc", limit_page_length=0)
+		if products
+		else [],
+		"can": {"categories": feature_access.allows(MANAGE), "products": products},
 		"groups": sorted(
 			frappe.get_list(
 				CATEGORY,
@@ -158,7 +193,7 @@ def categories(
 	page_size: int = base.DEFAULT_PAGE_SIZE,
 	order_by: str | None = None,
 ) -> dict:
-	feature_access.require(READ)
+	_require_reader()
 	where = base.parse_filters(filters, FILTERS)
 	if q not in (None, ""):
 		if not isinstance(q, str):
@@ -187,6 +222,37 @@ def categories(
 	return out
 
 
+@frappe.whitelist()
+def points_impact(category: str) -> dict:
+	"""What a change of `category` reaches before it is saved: the tasks still to be approved, which copy the points at
+	approval (a void or a Lark row never does); the approved ones, which a revision needs the category in use and with
+	the same product for (`design_task.revise`); and the latest changes of the points, from the Versions of the saves."""
+	feature_access.require(MANAGE)
+	doc = _doc(CATEGORY, category)
+	mine = {"category": doc.name, "is_legacy": 0}
+	waiting = frappe.db.count(TASK, {**mine, "status": ["not in", [flow.DONE, flow.VOID]]})
+	done = frappe.db.count(TASK, {**mine, "status": flow.DONE})
+	history = []
+	for version in frappe.get_all(
+		"Version",
+		filters={"ref_doctype": CATEGORY, "docname": doc.name, "data": ["like", '%"points"%']},
+		fields=["owner", "creation", "data"],
+		order_by="creation desc",
+		limit_page_length=HISTORY,
+	):
+		for field, old, new in json.loads(version.data).get("changed") or []:
+			if field == "points":
+				history.append(
+					{
+						"at": version.creation,
+						"by": get_fullname(version.owner),
+						"old": float(old or 0),
+						"new": float(new or 0),
+					}
+				)
+	return {"waiting": waiting, "done": done, "history": history}
+
+
 @frappe.whitelist(methods=["POST"])
 def save_category(values: dict | str, name: str | None = None, image_file: str | None = None) -> dict:
 	"""Create a category, or change the one named `name`; `image_file` is the person's own upload that becomes its
@@ -196,10 +262,10 @@ def save_category(values: dict | str, name: str | None = None, image_file: str |
 	doc = _doc(CATEGORY, name) if name else frappe.new_doc(CATEGORY)
 	if not name and "points" not in given:
 		frappe.throw(_("Điểm phải là một số không âm."))
-	before = float(doc.points or 0)
 	for field, length in TEXT.items():
-		if field in given:
-			doc.set(field, _text(given[field], length) or None)
+		# An empty text is no value, whether the Lark import left "" or the form None: no change to record.
+		if field in given and (value := _text(given[field], length) or None) != (doc.get(field) or None):
+			doc.set(field, value)
 	if "points" in given:
 		doc.points = _points(given["points"])
 	if "product" in given:
@@ -207,7 +273,10 @@ def save_category(values: dict | str, name: str | None = None, image_file: str |
 	if "active" in given:
 		doc.active = _flag(given["active"])
 	if "supplier_refs" in given:
-		doc.set("supplier_refs", _refs(given["supplier_refs"]))
+		refs = _refs(given["supplier_refs"])
+		# Rows set again would show in the Version as every code removed and added back.
+		if refs != [{"supplier": r.supplier or "", "ref": r.ref or ""} for r in doc.supplier_refs]:
+			doc.set("supplier_refs", refs)
 	files = design_task._own_files([image_file]) if image_file else []
 	if files:
 		doc.image = files[0][1]
@@ -231,12 +300,6 @@ def save_category(values: dict | str, name: str | None = None, image_file: str |
 			file,
 			{"attached_to_doctype": CATEGORY, "attached_to_name": doc.name, "attached_to_field": "image"},
 		)
-	if name and before != doc.points:
-		log_sensitive_action(
-			"design_category_points_changed",
-			f"{CATEGORY}/{doc.name}",
-			f"{doc.category_name}: {before:g} -> {doc.points:g}",
-		)
 	return {"name": doc.name}
 
 
@@ -244,14 +307,14 @@ def save_category(values: dict | str, name: str | None = None, image_file: str |
 def save_product(values: dict | str, name: str | None = None) -> dict:
 	"""Create a product, or change the label and flags of the one named `name`; its code never changes (SKUs carry
 	it)."""
-	feature_access.require(MANAGE)
+	feature_access.require(PRODUCTS)
 	given = _values(values, PRODUCT_VALUES)
 	if name:
 		doc = _doc(PRODUCT, name)
 		if given.get("product_code", doc.name) != doc.name:
 			frappe.throw(_("Mã sản phẩm không đổi được."))
 	else:
-		code = _text(given.get("product_code"), 140)
+		code = _text(given.get("product_code"), 40)
 		if not code:
 			frappe.throw(_("Cần mã sản phẩm."))
 		if frappe.db.exists(PRODUCT, code):
@@ -263,6 +326,8 @@ def save_product(values: dict | str, name: str | None = None) -> dict:
 	for field in ("for_video", "active"):
 		if field in given:
 			doc.set(field, _flag(given[field]))
+	if "product_line" in given:
+		doc.product_line = _line(given["product_line"])
 	if name:
 		doc.save(ignore_version=False)
 	else:
