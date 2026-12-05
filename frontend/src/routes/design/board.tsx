@@ -1,0 +1,572 @@
+import type { ColumnDef } from '@tanstack/react-table'
+import { Plus } from 'lucide-react'
+import { parseAsInteger, parseAsString, parseAsStringLiteral, useQueryStates } from 'nuqs'
+import { useEffect, useState } from 'react'
+import { ActionToast, type Toast } from '@/components/action-toast'
+import { DataTable } from '@/components/data-table/data-table'
+import { CreateTaskDialog, type TaskPrefill } from '@/components/design-task-dialogs'
+import { DesignTaskSheet, STATUS_TONE, lateDays } from '@/components/design-task-sheet'
+import { ErrorNotice } from '@/components/error-notice'
+import { PageHeader } from '@/components/page-header'
+import { SearchBox } from '@/components/search-box'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Select } from '@/components/ui/field'
+import { Skeleton } from '@/components/ui/skeleton'
+import { tabBarClass, tabClass } from '@/components/ui/tabs'
+import { useSession } from '@/layout/session-context'
+import { cn } from '@/lib/cn'
+import { useDensity } from '@/lib/density'
+import {
+  DESIGN_COLUMNS,
+  DESIGN_FEATURE,
+  DESIGN_ROWS_PAGE,
+  DESIGN_STATUS_LABEL,
+  DESIGN_WORK_TYPE_LABEL,
+  boardKey,
+  useDesignBoard,
+  useDesignBoardOptions,
+  useDesignColumnPage,
+  useDesignRows,
+  useOptimisticMove,
+} from '@/lib/design-board-api'
+import type { UiError } from '@/lib/errors'
+import { hasFeature } from '@/lib/features'
+import { formatNumber, formatServerDatetime } from '@/lib/format'
+import { useBoot } from '@/lib/frappe'
+import { useDesignTaskChanged } from '@/lib/realtime'
+import { NotFound } from '@/routes/not-found'
+import type {
+  DesignBoardColumns,
+  DesignBoardFilters,
+  DesignBoardOptions,
+  DesignColumnStatus,
+  DesignTaskCard,
+  DesignTaskRow,
+  DesignTaskStatus,
+  DesignWorkType,
+} from '@/types/design-board'
+
+const TOAST_MS = 6000
+const WORK_TYPES: DesignWorkType[] = ['design', 'video', 'order']
+const STATUSES: DesignTaskStatus[] = [...DESIGN_COLUMNS, 'void']
+const DUE: { key: NonNullable<DesignBoardFilters['due']>; label: string }[] = [
+  { key: 'overdue', label: 'Quá hạn' },
+  { key: 'today', label: 'Hôm nay' },
+  { key: 'week', label: '7 ngày tới' },
+]
+const EMPTY = 'Chưa có task nào.'
+/** A filter of the head: as wide as its words on a computer, two to a line on a phone so none is cut. */
+const FILTER_SELECT = 'w-auto max-w-[220px] mobile:w-[calc(50%-4px)] mobile:max-w-none'
+const NO_MATCH = 'Không có task khớp bộ lọc.'
+
+/**
+ * What the address carries (`?store=&designer=&type=&due=&mine=1&legacy=1&q=&view=list&task=&decide=1`): a link from the
+ * bell, Web Push or a Lark card opens the same board, list and sheet for whoever receives it. `done=all` lifts the 30
+ * days of "Xong" on the board; `status`, `page` and `sort` belong to the list.
+ */
+const urlParsers = {
+  view: parseAsStringLiteral(['list'] as const),
+  store: parseAsString,
+  designer: parseAsString,
+  type: parseAsStringLiteral(WORK_TYPES),
+  due: parseAsStringLiteral(DUE.map((entry) => entry.key)),
+  mine: parseAsInteger,
+  legacy: parseAsInteger,
+  q: parseAsString,
+  done: parseAsStringLiteral(['all'] as const),
+  status: parseAsStringLiteral(STATUSES),
+  page: parseAsInteger.withDefault(1),
+  sort: parseAsString,
+  task: parseAsString,
+  decide: parseAsInteger,
+}
+
+interface FilterValues {
+  store: string | null
+  designer: string | null
+  type: DesignWorkType | null
+  due: DesignBoardFilters['due'] | null
+  mine: number | null
+  legacy: number | null
+  q: string | null
+  status: DesignTaskStatus | null
+  done: 'all' | null
+}
+
+const CLEARED: FilterValues = { store: null, designer: null, type: null, due: null, mine: null, legacy: null, q: null, status: null, done: null }
+
+/** "Hạn 05/12", or in words how late a task in hand is ("Quá hạn 3 ngày"): colour is never the only sign. */
+function DueText({ card }: { card: DesignTaskCard }) {
+  if (!card.deadline) return null
+  if (card.overdue) return <span className="font-medium text-danger-strong">Quá hạn {lateDays(card.deadline)} ngày</span>
+  return <span>Hạn {formatServerDatetime(card.deadline).slice(0, 5)}</span>
+}
+
+const storeLabel = (options: DesignBoardOptions | null, store: string): string =>
+  options?.stores.find((entry) => entry.name === store)?.label || store
+
+/** What a card and a phone row of the list show: the SKU, where and what, the category, who, the deadline, the round and chips. */
+function CardBody({ card, options }: { card: DesignTaskCard; options: DesignBoardOptions | null }) {
+  return (
+    <span className="flex min-w-0 flex-col gap-0.5 text-left text-[12.5px]">
+      <span className="font-mono text-[13px] font-semibold text-fg [word-break:break-all]">{card.sku}</span>
+      <span className="line-clamp-2 text-muted [overflow-wrap:anywhere]" title={`${storeLabel(options, card.design_store)} · ${DESIGN_WORK_TYPE_LABEL[card.work_type]}`}>
+        {storeLabel(options, card.design_store)} · {DESIGN_WORK_TYPE_LABEL[card.work_type]}
+      </span>
+      {card.category_name ? (
+        <span className="line-clamp-2 [overflow-wrap:anywhere]" title={card.category_name}>
+          {card.category_name}
+        </span>
+      ) : null}
+      <span className={cn('[overflow-wrap:anywhere]', card.designer ? null : 'text-muted')}>{card.designer ? card.designer_name || card.designer : 'Chưa giao'}</span>
+      {card.deadline || card.rounds_count > 1 ? (
+        <span className="flex flex-wrap gap-x-2 tabular-nums">
+          <DueText card={card} />
+          {card.rounds_count > 1 ? <span>Lần {formatNumber(card.rounds_count)}</span> : null}
+        </span>
+      ) : null}
+      {card.has_sales || card.is_legacy ? (
+        <span className="mt-0.5 flex flex-wrap gap-1">
+          {card.has_sales ? <Badge tone="success">Có Sales</Badge> : null}
+          {card.is_legacy ? <Badge tone="line">Lark</Badge> : null}
+        </span>
+      ) : null}
+    </span>
+  )
+}
+
+/** A card of the board: a button that opens the task's sheet; `data-task` lets the sheet give focus back to it. */
+function TaskCard({ card, options, onOpen }: { card: DesignTaskCard; options: DesignBoardOptions | null; onOpen: (name: string) => void }) {
+  return (
+    <button
+      type="button"
+      data-task={card.name}
+      onClick={() => onOpen(card.name)}
+      className="w-full rounded-card border border-line bg-surface p-2.5 text-left transition-colors hover:bg-selected motion-reduce:transition-none"
+    >
+      <CardBody card={card} options={options} />
+    </button>
+  )
+}
+
+interface ColumnView {
+  status: DesignColumnStatus
+  count: number
+  cards: DesignTaskCard[]
+}
+
+/**
+ * The six columns, or on a phone one at a time behind a tab of its label and count. Each column says how many tasks it
+ * holds under the filters and offers "Xem thêm" while it shows fewer.
+ */
+function Board({
+  columns,
+  options,
+  loadingMore,
+  onMore,
+  onOpen,
+}: {
+  columns: ColumnView[]
+  options: DesignBoardOptions | null
+  loadingMore: DesignColumnStatus | null
+  onMore: (status: DesignColumnStatus, start: number) => void
+  onOpen: (name: string) => void
+}) {
+  const [tab, setTab] = useState<DesignColumnStatus>('todo')
+  return (
+    <>
+      <div role="tablist" aria-label="Cột trạng thái" className={cn(tabBarClass, 'hidden mobile:flex')}>
+        {columns.map((column) => (
+          <button
+            key={column.status}
+            type="button"
+            role="tab"
+            id={`design-tab-${column.status}`}
+            aria-selected={tab === column.status}
+            aria-controls={`design-column-${column.status}`}
+            onClick={() => setTab(column.status)}
+            className={tabClass(tab === column.status)}
+          >
+            {DESIGN_STATUS_LABEL[column.status]}
+            <span className="font-mono text-[11.5px]">{formatNumber(column.count)}</span>
+          </button>
+        ))}
+      </div>
+      <div className="grid min-w-0 grid-cols-6 gap-3 mobile:grid-cols-1">
+        {columns.map((column) => (
+          <section
+            key={column.status}
+            id={`design-column-${column.status}`}
+            aria-label={`${DESIGN_STATUS_LABEL[column.status]}, ${column.count}`}
+            className={cn('flex min-w-0 flex-col gap-2 rounded-card border border-divider p-2 mobile:border-0 mobile:p-0', tab === column.status ? null : 'mobile:hidden')}
+          >
+            <h2 className="m-0 flex items-baseline justify-between gap-2 px-0.5 text-[13px] font-semibold mobile:hidden">
+              <span>{DESIGN_STATUS_LABEL[column.status]}</span>
+              <span className="font-mono text-[11.5px] text-muted">{formatNumber(column.count)}</span>
+            </h2>
+            {column.cards.length ? (
+              <ul className="m-0 flex list-none flex-col gap-2 p-0">
+                {column.cards.map((card) => (
+                  <li key={card.name}>
+                    <TaskCard card={card} options={options} onOpen={onOpen} />
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="m-0 px-0.5 text-[12.5px] text-muted">—</p>
+            )}
+            {column.cards.length < column.count ? (
+              <Button size="sm" variant="ghost" disabled={loadingMore === column.status} onClick={() => onMore(column.status, column.cards.length)}>
+                {loadingMore === column.status ? 'Đang tải…' : 'Xem thêm'}
+              </Button>
+            ) : null}
+          </section>
+        ))}
+      </div>
+    </>
+  )
+}
+
+function BoardSkeleton() {
+  return (
+    <div aria-busy="true" aria-label="Đang tải bảng" className="grid grid-cols-6 gap-3 mobile:grid-cols-1">
+      {DESIGN_COLUMNS.map((status) => (
+        <div key={status} className="flex flex-col gap-2">
+          <Skeleton className="h-5 w-24" />
+          <Skeleton className="h-24 rounded-card" />
+          <Skeleton className="h-24 rounded-card" />
+        </div>
+      ))}
+    </div>
+  )
+}
+
+/** SKU · Store · Loại việc · Loại thiết kế · Designer · Trạng thái · Hạn · Lần nộp; the server sorts by SKU and deadline. */
+function listColumns(options: DesignBoardOptions | null, onOpen: (name: string) => void): ColumnDef<DesignTaskRow>[] {
+  return [
+    {
+      id: 'sku',
+      header: 'SKU',
+      cell: ({ row }) => (
+        <button type="button" data-task={row.original.name} onClick={() => onOpen(row.original.name)} className="text-left font-mono text-[13px] font-semibold [word-break:break-all]">
+          {row.original.sku}
+        </button>
+      ),
+    },
+    { id: 'design_store', header: 'Store', enableSorting: false, cell: ({ row }) => storeLabel(options, row.original.design_store) },
+    { id: 'work_type', header: 'Loại việc', enableSorting: false, cell: ({ row }) => DESIGN_WORK_TYPE_LABEL[row.original.work_type] },
+    { id: 'category', header: 'Loại thiết kế', enableSorting: false, cell: ({ row }) => row.original.category_name ?? '—' },
+    {
+      id: 'designer',
+      header: 'Designer',
+      enableSorting: false,
+      cell: ({ row }) => (row.original.designer ? row.original.designer_name || row.original.designer : <span className="text-muted">Chưa giao</span>),
+    },
+    {
+      id: 'status',
+      header: 'Trạng thái',
+      enableSorting: false,
+      cell: ({ row }) => <Badge tone={STATUS_TONE[row.original.status]}>{DESIGN_STATUS_LABEL[row.original.status]}</Badge>,
+    },
+    { id: 'deadline', header: 'Hạn', cell: ({ row }) => <span className="whitespace-nowrap tabular-nums">{row.original.deadline ? <DueText card={row.original} /> : '—'}</span> },
+    { id: 'rounds_count', header: 'Lần nộp', enableSorting: false, cell: ({ row }) => <span className="tabular-nums">{formatNumber(row.original.rounds_count)}</span> },
+    {
+      id: 'points',
+      header: 'Điểm',
+      enableSorting: false,
+      cell: ({ row }) => <span className="tabular-nums">{row.original.points === null || row.original.status !== 'done' ? '—' : formatNumber(row.original.points)}</span>,
+    },
+  ]
+}
+
+function Toggle({ pressed, onChange, children }: { pressed: boolean; onChange: (next: boolean) => void; children: string }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={pressed}
+      onClick={() => onChange(!pressed)}
+      className={cn(
+        'inline-flex min-h-9 shrink-0 items-center rounded-pill border px-3 text-[13px] transition-colors motion-reduce:transition-none mobile:min-h-11',
+        pressed ? 'border-ink bg-ink font-medium text-on-ink' : 'border-line bg-surface text-fg hover:bg-selected',
+      )}
+    >
+      {children}
+    </button>
+  )
+}
+
+/** The next cards of the columns, loaded by "Xem thêm" against one answer of the board; a new answer starts again. */
+interface MoreCards {
+  base: DesignBoardColumns
+  cards: Partial<Record<DesignColumnStatus, DesignTaskCard[]>>
+}
+
+function withMore(board: DesignBoardColumns, more: MoreCards | null): ColumnView[] {
+  return DESIGN_COLUMNS.map((status) => {
+    const column = board.columns[status]
+    const extra = more?.base === board ? (more.cards[status] ?? []) : []
+    const seen = new Set(column.cards.map((card) => card.name))
+    return { status, count: column.count, cards: [...column.cards, ...extra.filter((card) => !seen.has(card.name))] }
+  })
+}
+
+/**
+ * Bảng thiết kế (`/design/board`): every design task of the person's stores by status, or as a list, under filters kept
+ * in the address. A card opens the task's sheet (`?task=`); a move made there shows on the board at once and comes
+ * back if the server refuses it. "Tạo task" for people who ask for design.
+ */
+export function DesignBoard() {
+  const boot = useBoot()
+  const features = boot.data?.user.features ?? []
+  const allowed = hasFeature(boot.data, DESIGN_FEATURE.read)
+  if (!boot.data) return boot.error ? <ErrorNotice error={boot.error} /> : <BoardSkeleton />
+  if (!allowed) return <NotFound />
+  return <BoardScreen features={features} mayCreate={hasFeature(boot.data, DESIGN_FEATURE.create)} />
+}
+
+function BoardScreen({ features, mayCreate }: { features: readonly string[]; mayCreate: boolean }) {
+  const session = useSession()
+  const [density] = useDensity(session.user, session.roles)
+  const [url, setUrl] = useQueryStates(urlParsers, { history: 'push' })
+  const [toast, setToast] = useState<Toast | null>(null)
+  const [creating, setCreating] = useState<{ prefill: TaskPrefill | null } | null>(null)
+  const [more, setMore] = useState<MoreCards | null>(null)
+  const [loadingMore, setLoadingMore] = useState<DesignColumnStatus | null>(null)
+  const [moreError, setMoreError] = useState<UiError | null>(null)
+  const list = url.view === 'list'
+
+  const shared: DesignBoardFilters = {
+    ...(url.store ? { design_store: url.store } : {}),
+    ...(url.designer ? { designer: url.designer } : {}),
+    ...(url.type ? { work_type: url.type } : {}),
+    ...(url.due ? { due: url.due } : {}),
+    ...(url.mine ? { mine: 1 as const } : {}),
+    ...(url.legacy ? { legacy: 1 as const } : {}),
+    ...(url.q?.trim() ? { q: url.q.trim() } : {}),
+  }
+  const boardFilters: DesignBoardFilters = { ...shared, ...(url.done === 'all' ? { all_done: 1 as const } : {}) }
+  const listFilters: DesignBoardFilters = { ...shared, ...(url.status ? { status: url.status } : {}) }
+  const filtered = Object.keys(list ? listFilters : shared).length > 0
+
+  const options = useDesignBoardOptions()
+  const board = useDesignBoard(boardFilters, !list)
+  const rows = useDesignRows(listFilters, url.page, url.sort ?? '', list)
+  const columnPage = useDesignColumnPage()
+  const move = useOptimisticMove(list ? null : boardKey(boardFilters))
+
+  const reload = () => (list ? rows.reload() : board.reload())
+  useDesignTaskChanged(reload)
+
+  useEffect(() => {
+    if (!toast) return
+    const timer = setTimeout(() => setToast((current) => (current?.id === toast.id ? null : current)), TOAST_MS)
+    return () => clearTimeout(timer)
+  }, [toast])
+
+  const say = (text: string) => setToast({ id: Date.now(), text })
+  const open = (name: string | null) => void setUrl({ task: name, decide: null })
+  const setFilter = (patch: Partial<FilterValues>) => void setUrl({ ...patch, page: 1 })
+  const clear = () => void setUrl({ ...CLEARED, page: 1 })
+
+  const loadMore = async (status: DesignColumnStatus, start: number) => {
+    const base = board.data
+    if (!base) return
+    setLoadingMore(status)
+    setMoreError(null)
+    try {
+      const page = await columnPage.run({ status, filters: JSON.stringify(boardFilters), start })
+      setMore((current) => {
+        const kept = current?.base === base ? current.cards : {}
+        return { base, cards: { ...kept, [status]: [...(kept[status] ?? []), ...page.cards] } }
+      })
+    } catch (error) {
+      setMoreError(error as UiError)
+    } finally {
+      setLoadingMore(null)
+    }
+  }
+
+  const stores = options.data?.stores ?? []
+  const designers = options.data?.designers ?? []
+  const empty = filtered ? (
+    <span className="flex flex-col items-start gap-2">
+      {NO_MATCH}
+      <Button size="sm" onClick={clear}>
+        Xoá bộ lọc
+      </Button>
+    </span>
+  ) : (
+    EMPTY
+  )
+  const columns = board.data ? withMore(board.data, more) : null
+  const boardEmpty = columns?.every((column) => column.count === 0) ?? false
+
+  return (
+    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+      <PageHeader
+        title="Bảng thiết kế"
+        actions={
+          <>
+            <div role="group" aria-label="Cách xem" className="flex gap-1">
+              {(
+                [
+                  { view: null, label: 'Bảng' },
+                  { view: 'list', label: 'Danh sách' },
+                ] as const
+              ).map((entry) => (
+                <Button
+                  key={entry.label}
+                  size="sm"
+                  variant={url.view === entry.view ? 'ink' : 'secondary'}
+                  aria-pressed={url.view === entry.view}
+                  onClick={() => void setUrl({ view: entry.view, page: 1 })}
+                >
+                  {entry.label}
+                </Button>
+              ))}
+            </div>
+            {mayCreate ? (
+              <Button variant="primary" size="touch" disabled={!options.data} onClick={() => setCreating({ prefill: null })}>
+                <Plus className="size-4" aria-hidden />
+                Tạo task
+              </Button>
+            ) : null}
+          </>
+        }
+      />
+      <div role="group" aria-label="Bộ lọc" className="flex min-w-0 flex-wrap items-center gap-2">
+        <Select aria-label="Store" className={FILTER_SELECT} value={url.store ?? ''} onChange={(event) => setFilter({ store: event.target.value || null })}>
+          <option value="">Mọi store</option>
+          {stores.map((store) => (
+            <option key={store.name} value={store.name}>
+              {store.label || store.name}
+            </option>
+          ))}
+        </Select>
+        <Select aria-label="Designer" className={FILTER_SELECT} value={url.designer ?? ''} onChange={(event) => setFilter({ designer: event.target.value || null })}>
+          <option value="">Mọi designer</option>
+          {designers.map((designer) => (
+            <option key={designer.name} value={designer.name}>
+              {designer.full_name || designer.name}
+            </option>
+          ))}
+        </Select>
+        <Select aria-label="Loại việc" className={FILTER_SELECT} value={url.type ?? ''} onChange={(event) => setFilter({ type: (event.target.value || null) as DesignWorkType | null })}>
+          <option value="">Mọi loại việc</option>
+          {WORK_TYPES.map((type) => (
+            <option key={type} value={type}>
+              {DESIGN_WORK_TYPE_LABEL[type]}
+            </option>
+          ))}
+        </Select>
+        <Select aria-label="Hạn" className={FILTER_SELECT} value={url.due ?? ''} onChange={(event) => setFilter({ due: (event.target.value || null) as DesignBoardFilters['due'] | null })}>
+          <option value="">Mọi hạn</option>
+          {DUE.map((entry) => (
+            <option key={entry.key} value={entry.key}>
+              {entry.label}
+            </option>
+          ))}
+        </Select>
+        {list ? (
+          <Select aria-label="Trạng thái" className={FILTER_SELECT} value={url.status ?? ''} onChange={(event) => setFilter({ status: (event.target.value || null) as DesignTaskStatus | null })}>
+            <option value="">Mọi trạng thái</option>
+            {STATUSES.map((status) => (
+              <option key={status} value={status}>
+                {DESIGN_STATUS_LABEL[status]}
+              </option>
+            ))}
+          </Select>
+        ) : null}
+        <Toggle pressed={Boolean(url.mine)} onChange={(next) => setFilter({ mine: next ? 1 : null })}>
+          Của tôi
+        </Toggle>
+        <Toggle pressed={Boolean(url.legacy)} onChange={(next) => setFilter({ legacy: next ? 1 : null })}>
+          Lịch sử Lark
+        </Toggle>
+        {list ? null : (
+          <Toggle pressed={url.done !== 'all'} onChange={(next) => setFilter({ done: next ? null : 'all' })}>
+            Xong 30 ngày
+          </Toggle>
+        )}
+        <div className="flex flex-1 mobile:basis-full">
+          <SearchBox value={url.q ?? ''} onSearch={(text) => void setUrl({ q: text.trim() || null, page: 1 }, { history: 'replace' })} label="Tìm SKU" placeholder="Tìm SKU" />
+        </div>
+      </div>
+      {options.error ? <ErrorNotice error={options.error} /> : null}
+      {moreError ? <ErrorNotice error={moreError} /> : null}
+      {list ? (
+        rows.error ? (
+          <Retry error={rows.error} onRetry={rows.reload} />
+        ) : (
+          <DataTable<DesignTaskRow>
+            label="Task thiết kế"
+            columns={listColumns(options.data, open)}
+            rows={rows.data?.rows ?? []}
+            total={rows.data?.total ?? 0}
+            page={url.page}
+            pageSize={DESIGN_ROWS_PAGE}
+            onPageChange={(next) => void setUrl({ page: next })}
+            sort={url.sort ?? ''}
+            onSortChange={(sort) => void setUrl({ sort: sort || null, page: 1 })}
+            getRowId={(row) => row.name}
+            density={density}
+            loading={rows.loading && !rows.data}
+            openRow={url.task}
+            onOpenRow={open}
+            openOnRowClick
+            renderCard={(row) => <CardBody card={row} options={options.data} />}
+            empty={empty}
+            totalNoun="task"
+          />
+        )
+      ) : board.error ? (
+        <Retry error={board.error} onRetry={board.reload} />
+      ) : !columns ? (
+        <BoardSkeleton />
+      ) : boardEmpty ? (
+        <div className="rounded-card border border-line p-4 text-[13.5px] text-fg-2">{empty}</div>
+      ) : (
+        <Board columns={columns} options={options.data} loadingMore={loadingMore} onMore={(status, start) => void loadMore(status, start)} onOpen={open} />
+      )}
+      <DesignTaskSheet
+        task={url.task}
+        decide={url.decide === 1}
+        options={options.data}
+        features={features}
+        move={move}
+        onClose={() => open(null)}
+        onOpenTask={open}
+        onCreateFrom={(prefill) => {
+          open(null)
+          setCreating({ prefill })
+        }}
+        onDone={(message) => {
+          say(message)
+          reload()
+        }}
+      />
+      <CreateTaskDialog
+        open={creating !== null}
+        options={options.data}
+        prefill={creating?.prefill ?? null}
+        onClose={() => setCreating(null)}
+        onCreated={(created) => {
+          setCreating(null)
+          say(`Đã tạo task ${created.sku}`)
+          reload()
+        }}
+      />
+      <ActionToast toast={toast} onNext={() => setToast(null)} onClose={() => setToast(null)} />
+    </div>
+  )
+}
+
+function Retry({ error, onRetry }: { error: UiError; onRetry: () => void }) {
+  return (
+    <div className="flex flex-col items-start gap-2">
+      <ErrorNotice error={error} />
+      <Button onClick={onRetry}>Thử lại</Button>
+    </div>
+  )
+}

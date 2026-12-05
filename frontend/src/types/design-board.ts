@@ -1,0 +1,241 @@
+/** What the design board reads and sends (`vet_workspace/screens/design_board.py`, `vet_design/design_task.py`). */
+
+/** The states of `core/design_task_flow.py`; a void task is in no column of the board. */
+export type DesignTaskStatus = 'todo' | 'in_progress' | 'submitted' | 'returned' | 'done' | 'paused' | 'void'
+
+/** The columns of the board, in the server's order (`design_board.COLUMNS`). */
+export type DesignColumnStatus = Exclude<DesignTaskStatus, 'void'>
+
+/** `order` is only on rows taken over from Lark's order-return table. */
+export type DesignWorkType = 'design' | 'video' | 'order'
+
+/** The moves `design_board.task` says the person may take now, each with the reason when not. */
+export type DesignTaskAction =
+  | 'claim'
+  | 'submit'
+  | 'approve'
+  | 'return'
+  | 'assign'
+  | 'update'
+  | 'pause'
+  | 'resume'
+  | 'void'
+  | 'annotate'
+  | 'void_sku'
+  | 'revise'
+
+export interface DesignActionState {
+  allowed: boolean
+  reason: string | null
+}
+
+/** One card of the board (`CARD_FIELDS` with the category's and designer's names and whether it is late). */
+export interface DesignTaskCard {
+  name: string
+  sku: string
+  design_store: string
+  work_type: DesignWorkType
+  category: string | null
+  designer: string | null
+  /** Server datetime. */
+  deadline: string | null
+  status: DesignTaskStatus
+  rounds_count: number
+  has_sales: 0 | 1
+  is_legacy: 0 | 1
+  category_name: string | null
+  designer_name: string | null
+  overdue: boolean
+}
+
+/** One row of the list view: a card and what the list adds (`ROW_FIELDS`). */
+export interface DesignTaskRow extends DesignTaskCard {
+  product: string | null
+  quantity: number | null
+  requested_by: string | null
+  requested_by_name: string | null
+  requested_at: string | null
+  done_day: string | null
+  points: number | null
+}
+
+export interface DesignBoardColumn {
+  count: number
+  cards: DesignTaskCard[]
+}
+
+export interface DesignBoardColumns {
+  columns: Record<DesignColumnStatus, DesignBoardColumn>
+}
+
+export interface DesignTaskRows {
+  rows: DesignTaskRow[]
+  total: number
+}
+
+/** The filters the screen sends; a key left out is no filter (`design_board.FILTERS`). */
+export interface DesignBoardFilters {
+  design_store?: string
+  designer?: string
+  work_type?: DesignWorkType
+  status?: DesignTaskStatus
+  due?: 'overdue' | 'today' | 'week'
+  mine?: 1
+  legacy?: 1
+  q?: string
+  all_done?: 1
+}
+
+export interface DesignStoreOption {
+  name: string
+  label: string | null
+  /** A legacy store only shows its Lark history; tasks are made in live stores. */
+  status: 'live' | 'legacy'
+}
+
+export interface DesignCategoryOption {
+  name: string
+  category_name: string
+  product: string | null
+  points: number
+  group_name: string | null
+}
+
+export interface DesignBoardOptions {
+  stores: DesignStoreOption[]
+  categories: DesignCategoryOption[]
+  video_products: { name: string; label: string | null }[]
+  designers: { name: string; full_name: string | null }[]
+  /** The person's design feature keys. */
+  features: string[]
+}
+
+export interface DesignTaskRound {
+  round_no: number
+  designer: string
+  submitted_at: string
+  result_links: string | null
+  /** Private file URLs, one a line. */
+  result_files: string | null
+  decision: 'approved' | 'returned' | null
+  decided_by: string | null
+  decided_at: string | null
+  return_reason: string | null
+  designer_name?: string | null
+  decided_by_name?: string | null
+}
+
+export type DesignTaskEventKind =
+  | 'created'
+  | 'updated'
+  | 'assigned'
+  | 'claimed'
+  | 'submitted'
+  | 'approved'
+  | 'returned'
+  | 'paused'
+  | 'resumed'
+  | 'voided'
+  | 'sku_voided'
+  | 'revised'
+  | 'category_changed'
+  | 'points_locked'
+  | 'annotated'
+  | 'imported'
+
+export interface DesignTaskEvent {
+  idx: number
+  event: DesignTaskEventKind
+  by_user: string | null
+  at: string | null
+  note: string | null
+  by_user_name?: string | null
+}
+
+export interface DesignTaskLink {
+  name: string
+  sku: string
+  status: DesignTaskStatus
+}
+
+export type AmazonListing = 'allowed' | 'not_allowed'
+export type CreativeRatio = 'original' | 'redesign_70' | 'redesign_50' | 'redesign_under_50' | 'not_listed'
+export type VideoReview = 'analyzed' | 'awaiting_analysis' | 'tracking' | 'not_run'
+
+/** The fields of the task the sheet reads (`design_board.task`, the record without its child tables). */
+export interface DesignTaskFields {
+  name: string
+  sku: string
+  sku_ref: string | null
+  design_store: string
+  work_type: DesignWorkType
+  category: string | null
+  product: string | null
+  personalized: 0 | 1
+  quantity: number | null
+  theme: string | null
+  deadline: string | null
+  request_text: string | null
+  reference_links: string | null
+  status: DesignTaskStatus
+  designer: string | null
+  first_designer: string | null
+  requested_by: string | null
+  requested_at: string | null
+  done_day: string | null
+  points: number | null
+  points_status: 'open' | 'locked' | null
+  rounds_count: number
+  events_count: number
+  has_sales: 0 | 1
+  amazon_listing: AmazonListing | null
+  creative_ratio: CreativeRatio | null
+  video_review: VideoReview | null
+  revision_of: string | null
+  replaces: string | null
+  void_reason: string | null
+  is_legacy: 0 | 1
+  legacy_url: string | null
+  designer_name?: string | null
+  first_designer_name?: string | null
+  requested_by_name?: string | null
+}
+
+/**
+ * The person fields come with `<field>_name`. To a design partner each person field is a key (`p-…`) that the server
+ * takes back, never a user id (an e-mail).
+ */
+export interface DesignTaskSheet {
+  task: DesignTaskFields
+  /** File URLs of the brief's images. */
+  reference_files: string[]
+  rounds: DesignTaskRound[]
+  events: DesignTaskEvent[]
+  related: {
+    parent: DesignTaskLink[]
+    revisions: DesignTaskLink[]
+    siblings: DesignTaskLink[]
+    replaces: DesignTaskLink[]
+    replaced_by: DesignTaskLink[]
+  }
+  actions: Record<DesignTaskAction, DesignActionState>
+}
+
+/** An active SKU `design_sku.lookup` finds. */
+export interface DesignSkuMatch {
+  name: string
+  sku: string
+  origin: 'minted' | 'sibling' | 'legacy'
+  design_store: string
+  seq: number | null
+  design_code: string | null
+  product: string | null
+  personalized: 0 | 1
+  work_type: 'design' | 'video'
+}
+
+/** What `create` and `revise` answer. */
+export interface DesignTaskCreated {
+  task: string
+  sku: string
+}

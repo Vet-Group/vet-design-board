@@ -1,0 +1,601 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { CategoryStep, DecisionStep, ReasonStep, ReviseStep, type NameOf, type ReasonAction } from '@/components/design-task-decide-dialogs'
+import { AnnotateStep, AssignStep, EditBriefStep, SubmitStep, type TaskPrefill } from '@/components/design-task-dialogs'
+import { ErrorNotice } from '@/components/error-notice'
+import { FieldRow } from '@/components/field-row'
+import { Thumb } from '@/components/line-files'
+import { QueryState } from '@/components/query-state'
+import { Badge, type Tone } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Dialog, DialogBody, DialogContent } from '@/components/ui/dialog'
+import { Notice } from '@/components/ui/notice'
+import {
+  AMAZON_LISTING_LABEL,
+  CREATIVE_RATIO_LABEL,
+  DESIGN_EVENT_LABEL,
+  DESIGN_FEATURE,
+  DESIGN_STATUS_LABEL,
+  DESIGN_WORK_TYPE_LABEL,
+  VIDEO_REVIEW_LABEL,
+  useClaimDesignTask,
+  useDesignTask,
+  useLockDesignPoints,
+  useResumeDesignTask,
+  type MoveRunner,
+} from '@/lib/design-board-api'
+import type { UiError } from '@/lib/errors'
+import { formatNumber, formatServerDatetime, parseServerDatetime } from '@/lib/format'
+import { useDesignTaskChanged } from '@/lib/realtime'
+import type { DesignActionState, DesignBoardOptions, DesignTaskLink, DesignTaskSheet as SheetData, DesignTaskStatus } from '@/types/design-board'
+
+export const STATUS_TONE: Record<DesignTaskStatus, Tone> = {
+  todo: 'info',
+  in_progress: 'review',
+  submitted: 'attention',
+  returned: 'blocked',
+  done: 'success',
+  paused: 'neutral',
+  void: 'neutral',
+}
+
+/** Whole days a task is late, at least one: a deadline passed this morning reads "Quá hạn 1 ngày". */
+export function lateDays(deadline: string, now: Date = new Date()): number {
+  return Math.max(1, Math.ceil((now.getTime() - parseServerDatetime(deadline).getTime()) / 86_400_000))
+}
+
+/** The answer `lock_points` gives for a task changed meanwhile (`design_points.MOVED`). */
+const MOVED = 'Task đã đổi trạng thái, tải lại để xem.'
+
+/**
+ * Reasons that say only that the person never takes this move, or not in this state (`design_board._actions`): such a
+ * button is left out rather than shown disabled. Any other reason (given to someone else, not your own round) stands
+ * beside its disabled button.
+ */
+const QUIET_REASONS = new Set(['Bạn không có quyền này.', 'Không làm được ở trạng thái này.', 'Task nhập từ Lark chỉ để xem.'])
+
+type Step = 'decide' | 'submit' | 'assign' | 'update' | 'annotate' | 'revise' | 'category' | ReasonAction
+type ButtonKey = Step | 'claim' | 'resume' | 'sibling' | 'lock'
+
+/** The buttons of the sheet in the order they stand, with their words. */
+const BUTTONS: readonly { key: ButtonKey; label: string; variant?: 'primary' | 'danger' }[] = [
+  { key: 'claim', label: 'Nhận việc', variant: 'primary' },
+  { key: 'submit', label: 'Nộp bài', variant: 'primary' },
+  { key: 'decide', label: 'Duyệt bài nộp', variant: 'primary' },
+  { key: 'assign', label: 'Giao cho' },
+  { key: 'update', label: 'Sửa yêu cầu' },
+  { key: 'pause', label: 'Tạm ngưng' },
+  { key: 'resume', label: 'Tiếp tục' },
+  { key: 'revise', label: 'Yêu cầu sửa thêm' },
+  { key: 'sibling', label: 'Thêm SKU sản phẩm khác' },
+  { key: 'annotate', label: 'Cập nhật kết quả' },
+  { key: 'category', label: 'Đổi loại thiết kế' },
+  { key: 'lock', label: 'Chốt điểm' },
+  { key: 'void', label: 'Huỷ số', variant: 'danger' },
+  { key: 'void_sku', label: 'Huỷ SKU', variant: 'danger' },
+]
+
+const ALLOWED: DesignActionState = { allowed: true, reason: null }
+const shown = (state: DesignActionState): DesignActionState | null => (state.allowed || !state.reason || !QUIET_REASONS.has(state.reason) ? state : null)
+
+/**
+ * What each button is for this person on this task: the server's answer for its moves, and for what the board adds
+ * (another product of the SKU, the points of a done task) the person's features and the task's state. Null: no button.
+ */
+export function buttonStates(data: SheetData, features: readonly string[]): Record<ButtonKey, DesignActionState | null> {
+  const { task, actions } = data
+  const has = (key: string) => features.includes(key)
+  const scoring = has(DESIGN_FEATURE.pointsManage) && task.status === 'done' && !task.is_legacy && task.points_status === 'open'
+  const decide = actions.approve.allowed || actions.return.allowed ? ALLOWED : shown(actions.approve)
+  return {
+    claim: shown(actions.claim),
+    submit: shown(actions.submit),
+    decide: data.rounds.length ? decide : null,
+    assign: shown(actions.assign),
+    update: shown(actions.update),
+    pause: shown(actions.pause),
+    resume: shown(actions.resume),
+    void: shown(actions.void),
+    revise: shown(actions.revise),
+    sibling: has(DESIGN_FEATURE.create) && !task.is_legacy && task.status !== 'void' && task.sku_ref ? ALLOWED : null,
+    annotate: shown(actions.annotate),
+    category: scoring ? ALLOWED : null,
+    lock: scoring ? ALLOWED : null,
+    void_sku: shown(actions.void_sku),
+  }
+}
+
+/**
+ * The sheet of one design task over the board (`?task=`), as a dialog: its SKU and state, the moves the server lets the
+ * person take (a disabled one says why beside it), the brief, the rounds newest first, the notes of a done task, its
+ * history and the tasks around it. A move asks what it needs inside the same dialog. `decide` opens "Duyệt bài nộp"
+ * at once when the person may decide; otherwise only the sheet.
+ */
+export function DesignTaskSheet(props: {
+  task: string | null
+  decide: boolean
+  options: DesignBoardOptions | null
+  features: readonly string[]
+  move: MoveRunner
+  onClose: () => void
+  onOpenTask: (name: string) => void
+  onCreateFrom: (prefill: TaskPrefill) => void
+  onDone: (message: string) => void
+}) {
+  return props.task ? <OpenSheet key={props.task} {...props} task={props.task} /> : null
+}
+
+/** Back on the board, focus goes to the card the sheet was opened from, when it is still there. */
+function focusCard(event: Event, task: string) {
+  const card = Array.from(document.querySelectorAll<HTMLElement>('[data-task]')).find((element) => element.dataset.task === task)
+  if (!card) return
+  event.preventDefault()
+  card.focus()
+}
+
+function OpenSheet({
+  task,
+  decide,
+  options,
+  features,
+  move,
+  onClose,
+  onOpenTask,
+  onCreateFrom,
+  onDone,
+}: Parameters<typeof DesignTaskSheet>[0] & { task: string }) {
+  const sheet = useDesignTask(task)
+  useDesignTaskChanged(sheet.reload)
+  const [said, setSaid] = useState('')
+  const data = sheet.data
+  return (
+    <Dialog open onOpenChange={(next) => (!next ? onClose() : undefined)}>
+      <DialogContent
+        placement="center"
+        size="wide"
+        title={data?.task.sku ?? 'Task thiết kế'}
+        description={data ? `${storeText(options, data.task.design_store)} · ${DESIGN_WORK_TYPE_LABEL[data.task.work_type]}` : undefined}
+        onCloseAutoFocus={(event) => focusCard(event, task)}
+      >
+        <DialogBody>
+          {/* The board's toast sits under this modal, out of sight and hidden from a screen reader, so the sheet says what was done. */}
+          <p
+            role="status"
+            aria-label="Kết quả thao tác"
+            className={said ? 'm-0 break-words rounded-control bg-success-bg px-3.5 py-2.5 font-medium text-success' : 'sr-only'}
+          >
+            {said}
+          </p>
+          <QueryState query={sheet} rows={6}>
+            {(loaded) => (
+              <SheetBody
+                data={loaded}
+                decide={decide}
+                options={options}
+                features={features}
+                move={move}
+                onOpenTask={onOpenTask}
+                onCreateFrom={onCreateFrom}
+                onDone={(message) => {
+                  setSaid(message)
+                  sheet.reload()
+                  onDone(message)
+                }}
+              />
+            )}
+          </QueryState>
+        </DialogBody>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+const storeText = (options: DesignBoardOptions | null, store: string): string =>
+  options?.stores.find((entry) => entry.name === store)?.label || store
+
+function SheetBody({
+  data,
+  decide,
+  options,
+  features,
+  move,
+  onOpenTask,
+  onCreateFrom,
+  onDone,
+}: {
+  data: SheetData
+  decide: boolean
+  options: DesignBoardOptions | null
+  features: readonly string[]
+  move: MoveRunner
+  onOpenTask: (name: string) => void
+  onCreateFrom: (prefill: TaskPrefill) => void
+  onDone: (message: string) => void
+}) {
+  const { task } = data
+  const [asking, setAsking] = useState<Step | null>(null)
+  const [dismissed, setDismissed] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [failure, setFailure] = useState<UiError | null>(null)
+  const claim = useClaimDesignTask()
+  const resume = useResumeDesignTask()
+  const lock = useLockDesignPoints()
+  const bar = useRef<HTMLDivElement>(null)
+  const opener = useRef<ButtonKey | null>(null)
+  const states = buttonStates(data, features)
+  const lastRound = data.rounds.at(-1) ?? null
+  // A link from a submission's notice opens the decision at once, for a person who may decide; once only.
+  const step: Step | null = asking ?? (decide && !dismissed && data.actions.approve.allowed && lastRound ? 'decide' : null)
+  const names = peopleNames(data)
+  const nameOf: NameOf = (user) => (user ? names.get(user) || options?.designers.find((entry) => entry.name === user)?.full_name || user : '—')
+
+  useEffect(() => {
+    if (step || !opener.current) return
+    bar.current?.querySelector<HTMLElement>(`[data-action="${opener.current}"]`)?.focus()
+    opener.current = null
+  }, [step])
+
+  const back = () => {
+    setAsking(null)
+    setDismissed(true)
+  }
+  const done = (message: string) => {
+    back()
+    onDone(message)
+  }
+  const direct = async (work: () => Promise<string>) => {
+    setBusy(true)
+    setFailure(null)
+    try {
+      onDone(await work())
+    } catch (error) {
+      setFailure(error as UiError)
+    } finally {
+      setBusy(false)
+    }
+  }
+  const press = (key: ButtonKey) => {
+    opener.current = key
+    if (key === 'claim') {
+      void direct(async () => {
+        await move(task.name, 'in_progress', () => claim.run({ task: task.name, seen_status: task.status }))
+        return `Đã nhận việc ${task.sku}`
+      })
+    } else if (key === 'resume') {
+      void direct(async () => {
+        await resume.run({ task: task.name })
+        return `Đã tiếp tục ${task.sku}`
+      })
+    } else if (key === 'lock') {
+      void direct(async () => {
+        const answer = await lock.run({ tasks: JSON.stringify([task.name]) })
+        if (!answer.locked.includes(task.name)) throw { kind: 'server', status: 0, title: 'Máy chủ báo lỗi', detail: MOVED } satisfies UiError
+        return `Đã chốt điểm ${task.sku}`
+      })
+    } else if (key === 'sibling') {
+      onCreateFrom({
+        work_type: task.work_type === 'video' ? 'video' : 'design',
+        design_store: task.design_store,
+        personalized: task.personalized,
+        reuse: { name: task.sku_ref ?? '', sku: task.sku },
+      })
+    } else {
+      setFailure(null)
+      setAsking(key)
+    }
+  }
+
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-2">
+        <Badge tone={STATUS_TONE[task.status]}>{DESIGN_STATUS_LABEL[task.status]}</Badge>
+        {task.has_sales ? <Badge tone="success">Có Sales</Badge> : null}
+        {task.is_legacy ? <Badge tone="line">Lark</Badge> : null}
+      </div>
+      {task.is_legacy ? (
+        <Notice
+          tone="info"
+          title="Task nhập từ Lark, chỉ xem."
+          action={
+            task.legacy_url ? (
+              <Button size="sm" asChild>
+                <a href={task.legacy_url} target="_blank" rel="noreferrer noopener">
+                  Mở trên Lark
+                </a>
+              </Button>
+            ) : undefined
+          }
+        />
+      ) : null}
+      {task.status === 'void' ? <Notice tone="warn" title={`Đã huỷ số: ${task.void_reason ?? ''}`} /> : null}
+      {failure ? <ErrorNotice error={failure} /> : null}
+      {step && options ? (
+        <StepView
+          step={step}
+          data={data}
+          options={options}
+          nameOf={nameOf}
+          move={move}
+          onBack={back}
+          onDone={done}
+          onCreateFrom={onCreateFrom}
+        />
+      ) : (
+        <ActionBar barRef={bar} states={states} busy={busy || !options} onPress={press} />
+      )}
+      <BriefBlock data={data} options={options} nameOf={nameOf} />
+      <RoundsBlock data={data} nameOf={nameOf} />
+      {task.status === 'done' ? <ResultBlock data={data} /> : null}
+      <HistoryBlock data={data} nameOf={nameOf} />
+      <RelatedBlock data={data} onOpenTask={onOpenTask} />
+    </>
+  )
+}
+
+function StepView({
+  step,
+  data,
+  options,
+  nameOf,
+  move,
+  onBack,
+  onDone,
+  onCreateFrom,
+}: {
+  step: Step
+  data: SheetData
+  options: DesignBoardOptions
+  nameOf: NameOf
+  move: MoveRunner
+  onBack: () => void
+  onDone: (message: string) => void
+  onCreateFrom: (prefill: TaskPrefill) => void
+}) {
+  const { task } = data
+  const round = data.rounds.at(-1)
+  switch (step) {
+    case 'decide':
+      return round ? <DecisionStep task={task} round={round} nameOf={nameOf} move={move} onBack={onBack} onDone={onDone} /> : null
+    case 'submit':
+      return <SubmitStep task={task} move={move} onBack={onBack} onDone={onDone} />
+    case 'assign':
+      return <AssignStep task={task} options={options} onBack={onBack} onDone={onDone} />
+    case 'update':
+      return <EditBriefStep task={task} options={options} onBack={onBack} onDone={onDone} />
+    case 'annotate':
+      return <AnnotateStep task={task} onBack={onBack} onDone={onDone} />
+    case 'revise':
+      return <ReviseStep task={task} options={options} onBack={onBack} onDone={onDone} />
+    case 'category':
+      return <CategoryStep task={task} options={options} onBack={onBack} onDone={onDone} />
+    default:
+      return <ReasonStep action={step} task={task} move={move} onBack={onBack} onDone={onDone} onReplace={onCreateFrom} />
+  }
+}
+
+function ActionBar({
+  barRef,
+  states,
+  busy,
+  onPress,
+}: {
+  barRef: React.RefObject<HTMLDivElement | null>
+  states: Record<ButtonKey, DesignActionState | null>
+  busy: boolean
+  onPress: (key: ButtonKey) => void
+}) {
+  const buttons = BUTTONS.filter((entry) => states[entry.key])
+  if (!buttons.length) return null
+  return (
+    <div ref={barRef} role="group" aria-label="Thao tác" className="flex flex-wrap items-start gap-2">
+      {buttons.map((entry) => {
+        const state = states[entry.key] as DesignActionState
+        return (
+          <span key={entry.key} className="inline-flex max-w-full flex-wrap items-center gap-1.5">
+            <Button
+              size="sm"
+              data-action={entry.key}
+              variant={state.allowed ? (entry.variant ?? 'secondary') : 'secondary'}
+              disabled={!state.allowed || busy}
+              onClick={() => onPress(entry.key)}
+            >
+              {entry.label}
+            </Button>
+            {state.allowed ? null : <span className="text-[12.5px] text-muted">{state.reason}</span>}
+          </span>
+        )
+      })}
+    </div>
+  )
+}
+
+function Block({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section aria-label={title} className="flex flex-col gap-1">
+      <h3 className="m-0 text-[12px] font-semibold uppercase tracking-[0.06em] text-muted">{title}</h3>
+      {children}
+    </section>
+  )
+}
+
+const isLink = (value: string): boolean => /^https?:\/\/\S+$/i.test(value)
+
+/** Links typed one a line (or separated by spaces): each a link that opens in a new tab, anything else as it was typed. */
+function Links({ text }: { text: string | null }) {
+  const parts = (text ?? '').split(/\s+/).filter(Boolean)
+  if (!parts.length) return <>—</>
+  return (
+    <span className="flex flex-col gap-0.5">
+      {parts.map((part, index) =>
+        isLink(part) ? (
+          <a key={`${index}-${part}`} href={part} target="_blank" rel="noreferrer noopener" className="underline [overflow-wrap:anywhere]">
+            {part}
+          </a>
+        ) : (
+          <span key={`${index}-${part}`} className="[overflow-wrap:anywhere]">
+            {part}
+          </span>
+        ),
+      )}
+    </span>
+  )
+}
+
+/** The names the server gives beside each person field of the sheet, by the value of that field. */
+function peopleNames({ task, rounds, events }: SheetData): Map<string, string> {
+  const pairs: [string | null | undefined, string | null | undefined][] = [
+    [task.designer, task.designer_name],
+    [task.first_designer, task.first_designer_name],
+    [task.requested_by, task.requested_by_name],
+    ...rounds.flatMap((round): [string | null, string | null | undefined][] => [
+      [round.designer, round.designer_name],
+      [round.decided_by, round.decided_by_name],
+    ]),
+    ...events.map((event): [string | null, string | null | undefined] => [event.by_user, event.by_user_name]),
+  ]
+  return new Map(pairs.filter((pair): pair is [string, string] => Boolean(pair[0] && pair[1])))
+}
+
+const dash = (value: string | number | null | undefined): ReactNode => (value === null || value === undefined || value === '' ? '—' : value)
+
+function BriefBlock({ data, options, nameOf }: { data: SheetData; options: DesignBoardOptions | null; nameOf: NameOf }) {
+  const { task } = data
+  const category = options?.categories.find((entry) => entry.name === task.category)?.category_name ?? task.category
+  const late = task.deadline && ['todo', 'in_progress', 'submitted', 'returned'].includes(task.status) && parseServerDatetime(task.deadline) < new Date()
+  return (
+    <Block title="Yêu cầu">
+      <FieldRow label="Store">{storeText(options, task.design_store)}</FieldRow>
+      <FieldRow label="Loại thiết kế">{dash(category)}</FieldRow>
+      <FieldRow label="Sản phẩm">{dash(task.product)}</FieldRow>
+      <FieldRow label="Personalized">{task.personalized ? 'Có' : 'Không'}</FieldRow>
+      <FieldRow label="Số lượng">{task.quantity === null ? '—' : formatNumber(task.quantity)}</FieldRow>
+      <FieldRow label="Chủ đề">{dash(task.theme)}</FieldRow>
+      <FieldRow label="Hạn">
+        {task.deadline ? formatServerDatetime(task.deadline) : '—'}
+        {late && task.deadline ? <span className="font-medium text-danger-strong"> · Quá hạn {lateDays(task.deadline)} ngày</span> : null}
+      </FieldRow>
+      <FieldRow label="Người yêu cầu">{nameOf(task.requested_by)}</FieldRow>
+      <FieldRow label="Lúc yêu cầu">{task.requested_at ? formatServerDatetime(task.requested_at) : '—'}</FieldRow>
+      <FieldRow label="Designer">{task.designer ? nameOf(task.designer) : 'Chưa giao'}</FieldRow>
+      <FieldRow label="Người vẽ đầu tiên">{nameOf(task.first_designer)}</FieldRow>
+      <FieldRow label="Người vẽ gần nhất">{nameOf(data.rounds.at(-1)?.designer)}</FieldRow>
+      <FieldRow label="Điểm">{task.points === null || task.status !== 'done' ? '—' : formatNumber(task.points)}</FieldRow>
+      <FieldRow label="Yêu cầu thiết kế">
+        <span className="whitespace-pre-wrap">{dash(task.request_text)}</span>
+      </FieldRow>
+      <FieldRow label="Link tham khảo">
+        <Links text={task.reference_links} />
+      </FieldRow>
+      {data.reference_files.length ? (
+        <FieldRow label="Ảnh tham khảo">
+          <div className="flex flex-wrap gap-2">
+            {data.reference_files.map((url, index) => (
+              <Thumb key={url} small label={`Ảnh tham khảo ${index + 1}`} url={url} missing="" />
+            ))}
+          </div>
+        </FieldRow>
+      ) : null}
+    </Block>
+  )
+}
+
+function RoundsBlock({ data, nameOf }: { data: SheetData; nameOf: NameOf }) {
+  if (!data.rounds.length) return null
+  return (
+    <Block title="Bài nộp">
+      <ol className="m-0 flex list-none flex-col gap-3 p-0">
+        {[...data.rounds].reverse().map((round) => {
+          const files = (round.result_files ?? '').split('\n').filter(Boolean)
+          return (
+            <li key={round.round_no} className="flex flex-col gap-1.5 rounded-card border border-line p-2.5">
+              <p className="m-0 text-[13px] font-medium">
+                Lần {round.round_no} · {nameOf(round.designer)} · {formatServerDatetime(round.submitted_at)}
+              </p>
+              {round.result_links ? <Links text={round.result_links} /> : null}
+              {files.length ? (
+                <div className="flex flex-wrap gap-2">
+                  {files.map((url, index) => (
+                    <Thumb key={url} small label={`Lần ${round.round_no} · ảnh ${index + 1}`} url={url} missing="" />
+                  ))}
+                </div>
+              ) : null}
+              {round.decision === 'approved' ? (
+                <p className="m-0 text-[13px] text-success">
+                  Đã duyệt · {nameOf(round.decided_by)} · {round.decided_at ? formatServerDatetime(round.decided_at) : '—'}
+                </p>
+              ) : null}
+              {round.decision === 'returned' ? (
+                <>
+                  <p className="m-0 text-[13px]">
+                    Trả sửa · {nameOf(round.decided_by)} · {round.decided_at ? formatServerDatetime(round.decided_at) : '—'}
+                  </p>
+                  <FieldRow as="section" aria-label={`Lý do trả sửa lần ${round.round_no}`} tone="info" label="Lý do">
+                    <span className="whitespace-pre-wrap">{round.return_reason ?? '—'}</span>
+                  </FieldRow>
+                </>
+              ) : null}
+            </li>
+          )
+        })}
+      </ol>
+    </Block>
+  )
+}
+
+function ResultBlock({ data }: { data: SheetData }) {
+  const { task } = data
+  return (
+    <Block title="Kết quả">
+      <FieldRow label="Có Sales">{task.has_sales ? 'Có' : 'Không'}</FieldRow>
+      <FieldRow label="Đăng Amazon">{task.amazon_listing ? AMAZON_LISTING_LABEL[task.amazon_listing] : '—'}</FieldRow>
+      <FieldRow label="Mức sáng tạo">{task.creative_ratio ? CREATIVE_RATIO_LABEL[task.creative_ratio] : '—'}</FieldRow>
+      {task.work_type === 'video' ? (
+        <FieldRow label="Đánh giá video">{task.video_review ? VIDEO_REVIEW_LABEL[task.video_review] : '—'}</FieldRow>
+      ) : null}
+    </Block>
+  )
+}
+
+function HistoryBlock({ data, nameOf }: { data: SheetData; nameOf: NameOf }) {
+  if (!data.events.length) return null
+  return (
+    <Block title="Lịch sử">
+      <ol className="m-0 flex list-none flex-col gap-1 p-0 text-[13px]">
+        {[...data.events].reverse().map((event) => (
+          <li key={event.idx} className="flex flex-col">
+            <span>
+              {DESIGN_EVENT_LABEL[event.event] ?? event.event} · {nameOf(event.by_user)}
+              {event.at ? ` · ${formatServerDatetime(event.at)}` : ''}
+            </span>
+            {event.note ? <span className="whitespace-pre-wrap text-[12.5px] text-muted [overflow-wrap:anywhere]">{event.note}</span> : null}
+          </li>
+        ))}
+      </ol>
+    </Block>
+  )
+}
+
+function RelatedBlock({ data, onOpenTask }: { data: SheetData; onOpenTask: (name: string) => void }) {
+  const groups: [string, DesignTaskLink[]][] = [
+    ['Task gốc', data.related.parent],
+    [`Task sửa thêm (${data.related.revisions.length})`, data.related.revisions],
+    [`SKU cùng mã design (${data.related.siblings.length})`, data.related.siblings],
+    ['Thay cho', data.related.replaces],
+  ]
+  const filled = groups.filter(([, links]) => links.length)
+  if (!filled.length) return null
+  return (
+    <Block title="Liên quan">
+      {filled.map(([label, links]) => (
+        <FieldRow key={label} label={label}>
+          <span className="flex flex-wrap gap-1.5">
+            {links.map((link) => (
+              <Button key={link.name} size="sm" variant="ghost" className="font-mono" onClick={() => onOpenTask(link.name)}>
+                {link.sku} · {DESIGN_STATUS_LABEL[link.status]}
+              </Button>
+            ))}
+          </span>
+        </FieldRow>
+      ))}
+    </Block>
+  )
+}

@@ -1,0 +1,143 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { mockViewport } from '@/test-support/screen-support'
+import { DESIGNER, fields, options, round } from '@/test-support/design-board-fixtures'
+import { CategoryStep, DecisionStep, ReasonStep, ReviseStep } from './design-task-decide-dialogs'
+
+const runs = { approve: vi.fn(), giveBack: vi.fn(), pause: vi.fn(), voidTask: vi.fn(), voidSku: vi.fn(), revise: vi.fn(), change: vi.fn() }
+vi.mock('@/lib/design-board-api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/design-board-api')>()),
+  useApproveDesignTask: () => ({ run: runs.approve, busy: false }),
+  useReturnDesignTask: () => ({ run: runs.giveBack, busy: false }),
+  usePauseDesignTask: () => ({ run: runs.pause, busy: false }),
+  useVoidDesignTask: () => ({ run: runs.voidTask, busy: false }),
+  useVoidDesignSku: () => ({ run: runs.voidSku, busy: false }),
+  useReviseDesignTask: () => ({ run: runs.revise, busy: false }),
+  useChangeDesignCategory: () => ({ run: runs.change, busy: false }),
+}))
+
+const move = vi.fn((_task: string, _to: unknown, run: () => Promise<unknown>) => run())
+const nameOf = (user: string | null | undefined) => (user === DESIGNER ? 'Designer One' : (user ?? '—'))
+const button = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement
+
+beforeEach(() => {
+  mockViewport(1440)
+  move.mockClear()
+  for (const run of Object.values(runs)) run.mockReset()
+})
+afterEach(cleanup)
+
+describe('DecisionStep', () => {
+  const task = fields({ status: 'submitted', designer: DESIGNER })
+  const show = () => {
+    const onDone = vi.fn()
+    render(<DecisionStep task={task} round={round({ round_no: 2 })} nameOf={nameOf} move={move as never} onBack={vi.fn()} onDone={onDone} />)
+    return onDone
+  }
+
+  it('reads in the order of a decision box: the change, who handed in what, then the note and the buttons', () => {
+    show()
+    const step = screen.getByRole('region', { name: 'Duyệt bài nộp' })
+    const change = within(step).getByRole('region', { name: 'Thay đổi' })
+    expect(change.textContent).toContain('Trạng thái')
+    expect(change.textContent).toContain('Chờ duyệt')
+    expect(change.textContent).toContain('Xong')
+    expect(within(step).getByText('Designer One')).toBeTruthy()
+    const text = step.textContent ?? ''
+    expect(text.indexOf('Thay đổi')).toBeLessThan(text.indexOf('Người nộp'))
+    expect(text.indexOf('Người nộp')).toBeLessThan(text.indexOf('Ghi chú'))
+  })
+
+  it('needs a note only to send the work back', async () => {
+    runs.giveBack.mockResolvedValue('returned')
+    const onDone = show()
+    expect(button('Duyệt').disabled).toBe(false)
+    expect(button('Trả sửa').disabled).toBe(true)
+    await userEvent.type(screen.getByRole('textbox', { name: 'Ghi chú' }), 'Màu chưa đúng')
+    await userEvent.click(button('Trả sửa'))
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith('Đã trả sửa MUG-ABC61'))
+    expect(move.mock.calls[0]?.slice(0, 2)).toEqual(['DT-0001', 'returned'])
+    expect(runs.giveBack).toHaveBeenCalledWith({ task: 'DT-0001', seen_round: 2, reason: 'Màu chưa đúng' })
+  })
+
+  it('keeps a refused decision in the step, in the server words', async () => {
+    runs.approve.mockRejectedValue({ kind: 'server', status: 417, title: 'Máy chủ báo lỗi', detail: 'Đã có lần nộp mới hơn.' })
+    const onDone = show()
+    await userEvent.click(button('Duyệt'))
+    expect(await screen.findByText('Đã có lần nộp mới hơn.')).toBeTruthy()
+    expect(onDone).not.toHaveBeenCalled()
+  })
+})
+
+describe('ReasonStep', () => {
+  it('pauses a task only with a reason', async () => {
+    runs.pause.mockResolvedValue('paused')
+    const onDone = vi.fn()
+    render(<ReasonStep action="pause" task={fields({ status: 'in_progress' })} move={move as never} onBack={vi.fn()} onDone={onDone} onReplace={vi.fn()} />)
+    expect(button('Tạm ngưng').disabled).toBe(true)
+    await userEvent.type(screen.getByRole('textbox', { name: 'Lý do' }), 'Chờ khách')
+    await userEvent.click(button('Tạm ngưng'))
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith('Đã tạm ngưng MUG-ABC61'))
+    expect(runs.pause).toHaveBeenCalledWith({ task: 'DT-0001', seen_status: 'in_progress', reason: 'Chờ khách' })
+  })
+
+  it('voids the number and starts a task with a new number for the same brief when asked', async () => {
+    runs.voidTask.mockResolvedValue('void')
+    const onReplace = vi.fn()
+    const onDone = vi.fn()
+    render(<ReasonStep action="void" task={fields()} move={move as never} onBack={vi.fn()} onDone={onDone} onReplace={onReplace} />)
+    await userEvent.type(screen.getByRole('textbox', { name: 'Lý do' }), 'Sai store')
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Tạo task mới với số mới' }))
+    await userEvent.click(button('Huỷ số'))
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith('Đã huỷ số MUG-ABC61'))
+    expect(move.mock.calls[0]?.slice(0, 2)).toEqual(['DT-0001', 'void'])
+    expect(onReplace).toHaveBeenCalledWith(expect.objectContaining({ replaces: 'DT-0001', design_store: 'E2EDS', category: 'CAT-WRAP', theme: 'Cats' }))
+  })
+
+  it('voids the SKU of a task with a reason, without a new task', async () => {
+    runs.voidSku.mockResolvedValue('done')
+    const onReplace = vi.fn()
+    render(<ReasonStep action="void_sku" task={fields({ status: 'done' })} move={move as never} onBack={vi.fn()} onDone={vi.fn()} onReplace={onReplace} />)
+    expect(screen.queryByRole('checkbox', { name: 'Tạo task mới với số mới' })).toBeNull()
+    await userEvent.type(screen.getByRole('textbox', { name: 'Lý do' }), 'Không bán nữa')
+    await userEvent.click(button('Huỷ SKU'))
+    await waitFor(() => expect(runs.voidSku).toHaveBeenCalledWith({ task: 'DT-0001', reason: 'Không bán nữa' }))
+    expect(onReplace).not.toHaveBeenCalled()
+  })
+})
+
+describe('ReviseStep', () => {
+  it('asks what to change and names the new task', async () => {
+    runs.revise.mockResolvedValue({ task: 'DT-0010', sku: 'MUG-ABC61' })
+    const onDone = vi.fn()
+    render(<ReviseStep task={fields({ status: 'done', designer: DESIGNER })} options={options()} onBack={vi.fn()} onDone={onDone} />)
+    expect(button('Tạo task sửa').disabled).toBe(true)
+    await userEvent.type(screen.getByRole('textbox', { name: 'Yêu cầu sửa' }), 'Đổi chữ')
+    await userEvent.click(button('Tạo task sửa'))
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith('Đã tạo task sửa MUG-ABC61'))
+    expect(runs.revise).toHaveBeenCalledWith({ task: 'DT-0001', request_text: 'Đổi chữ', category: 'CAT-WRAP', deadline: undefined, designer: DESIGNER })
+  })
+})
+
+describe('CategoryStep', () => {
+  it('shows the category and points before and after, and needs a reason', async () => {
+    runs.change.mockResolvedValue('done')
+    const onDone = vi.fn()
+    render(<CategoryStep task={fields({ status: 'done', points: 2 })} options={options()} onBack={vi.fn()} onDone={onDone} />)
+    const category = screen.getByRole('combobox', { name: 'Loại thiết kế' })
+    // Only the categories of the task's product.
+    expect(within(category).queryByRole('option', { name: /Tee front/ })).toBeNull()
+    await userEvent.selectOptions(category, 'CAT-FULL')
+    const change = screen.getByRole('region', { name: 'Thay đổi' })
+    expect(change.textContent).toContain('Mug wrap')
+    expect(change.textContent).toContain('Mug full print')
+    expect(change.textContent).toContain('tăng 1,5')
+    expect(button('Đổi loại thiết kế').disabled).toBe(true)
+    await userEvent.type(screen.getByRole('textbox', { name: 'Lý do' }), 'Khó hơn')
+    await userEvent.click(button('Đổi loại thiết kế'))
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith('Đã đổi loại thiết kế MUG-ABC61'))
+    expect(runs.change).toHaveBeenCalledWith({ task: 'DT-0001', category: 'CAT-FULL', reason: 'Khó hơn' })
+  })
+})

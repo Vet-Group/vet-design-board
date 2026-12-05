@@ -1,0 +1,291 @@
+import { useCallback } from 'react'
+import { useSWRConfig } from 'swr'
+import { toUiError } from './errors'
+import { useMutation, useQuery, type Mutation, type Query } from './frappe'
+import { postForm } from './orders-api'
+import type {
+  AmazonListing,
+  CreativeRatio,
+  DesignBoardColumn,
+  DesignBoardColumns,
+  DesignBoardFilters,
+  DesignBoardOptions,
+  DesignColumnStatus,
+  DesignSkuMatch,
+  DesignTaskCreated,
+  DesignTaskEventKind,
+  DesignTaskRows,
+  DesignTaskSheet,
+  DesignTaskStatus,
+  DesignWorkType,
+  VideoReview,
+} from '@/types/design-board'
+
+const SCREEN = 'vet_erp.vet_workspace.screens.design_board'
+const TASK = 'vet_erp.vet_design.design_task'
+
+/** Server methods of the design board: the reads of the screen, the moves of a task, and the points a Creative Lead keeps. */
+export const DESIGN_BOARD_METHOD = {
+  options: `${SCREEN}.options`,
+  board: `${SCREEN}.board`,
+  column: `${SCREEN}.column`,
+  rows: `${SCREEN}.rows`,
+  task: `${SCREEN}.task`,
+  create: `${TASK}.create`,
+  update: `${TASK}.update`,
+  assign: `${TASK}.assign`,
+  claim: `${TASK}.claim`,
+  submit: `${TASK}.submit`,
+  approve: `${TASK}.approve`,
+  return: `${TASK}.return_`,
+  pause: `${TASK}.pause`,
+  resume: `${TASK}.resume`,
+  void: `${TASK}.void`,
+  voidSku: `${TASK}.void_sku`,
+  revise: `${TASK}.revise`,
+  annotate: `${TASK}.annotate`,
+  changeCategory: 'vet_erp.vet_design.design_points.change_category',
+  lockPoints: 'vet_erp.vet_design.design_points.lock_points',
+  lookup: 'vet_erp.vet_design.design_sku.lookup',
+} as const
+
+/** The ToDo of a design task names the task; My Work opens it on the board. */
+export const DESIGN_TASK_REFERENCE = 'VET Design Task'
+
+export const DESIGN_BOARD_PATH = '/design/board'
+
+/** The board with the sheet of `task` open (`notifications.design_task_link`); `decide` opens the decision box too. */
+export const designTaskPath = (task: string, decide = false): string =>
+  `${DESIGN_BOARD_PATH}?task=${encodeURIComponent(task)}${decide ? '&decide=1' : ''}`
+
+/** The feature keys of the design board (`core/feature_access.py`). */
+export const DESIGN_FEATURE = {
+  read: 'design.board.read',
+  create: 'design.task.create',
+  manage: 'design.task.manage',
+  work: 'design.task.work',
+  decide: 'design.task.decide',
+  pointsRead: 'design.points.read',
+  pointsManage: 'design.points.manage',
+} as const
+
+export const DESIGN_COLUMNS: readonly DesignColumnStatus[] = ['todo', 'in_progress', 'submitted', 'returned', 'done', 'paused']
+
+export const DESIGN_STATUS_LABEL: Record<DesignTaskStatus, string> = {
+  todo: 'Chờ làm',
+  in_progress: 'Đang thiết kế',
+  submitted: 'Chờ duyệt',
+  returned: 'Cần sửa',
+  done: 'Xong',
+  paused: 'Tạm ngưng',
+  void: 'Đã huỷ số',
+}
+
+export const DESIGN_WORK_TYPE_LABEL: Record<DesignWorkType, string> = {
+  design: 'Thiết kế',
+  video: 'Video',
+  order: 'Trả đơn',
+}
+
+export const DESIGN_EVENT_LABEL: Record<DesignTaskEventKind, string> = {
+  created: 'Tạo task',
+  updated: 'Sửa yêu cầu',
+  assigned: 'Giao việc',
+  claimed: 'Nhận việc',
+  submitted: 'Nộp bài',
+  approved: 'Duyệt',
+  returned: 'Trả sửa',
+  paused: 'Tạm ngưng',
+  resumed: 'Tiếp tục',
+  voided: 'Huỷ số',
+  sku_voided: 'Huỷ SKU',
+  revised: 'Tạo task sửa',
+  category_changed: 'Đổi loại thiết kế',
+  points_locked: 'Chốt điểm',
+  annotated: 'Cập nhật kết quả',
+  imported: 'Nhập từ Lark',
+}
+
+/** The choices of the notes on a done task, in the words of the Lark Base they come from. */
+export const AMAZON_LISTING_LABEL: Record<AmazonListing, string> = { allowed: 'Được phép', not_allowed: 'Không được phép' }
+export const CREATIVE_RATIO_LABEL: Record<CreativeRatio, string> = {
+  original: 'Sáng tạo 100%',
+  redesign_70: 'Redesign trên 70%',
+  redesign_50: 'Redesign trên 50%',
+  redesign_under_50: 'Redesign dưới 50%',
+  not_listed: 'Chưa listing',
+}
+export const VIDEO_REVIEW_LABEL: Record<VideoReview, string> = {
+  analyzed: 'Đã phân tích chỉ số',
+  awaiting_analysis: 'Chờ phân tích chỉ số',
+  tracking: 'Đang theo dõi kết quả',
+  not_run: 'Chưa chạy',
+}
+
+/** Rows a page of the list view holds (the server's default page). */
+export const DESIGN_ROWS_PAGE = 50
+
+/** The parameters of a read that filters, as the screen and the cache key both write them. */
+const filterParams = (filters: DesignBoardFilters) => ({ filters: JSON.stringify(filters) })
+
+/** The cache key `useQuery` gives a read: an optimistic move writes the same entry. */
+export const queryKey = (method: string, params: Record<string, unknown>): string => JSON.stringify([method, params])
+
+export const boardKey = (filters: DesignBoardFilters): string => queryKey(DESIGN_BOARD_METHOD.board, filterParams(filters))
+
+export const useDesignBoardOptions = (enabled = true): Query<DesignBoardOptions> =>
+  useQuery(DESIGN_BOARD_METHOD.options, undefined, enabled)
+
+export const useDesignBoard = (filters: DesignBoardFilters, enabled = true): Query<DesignBoardColumns> =>
+  useQuery(DESIGN_BOARD_METHOD.board, filterParams(filters), enabled, { keepPrevious: true })
+
+export const designRowsParams = (filters: DesignBoardFilters, page: number, sort: string) => ({
+  ...filterParams(filters),
+  start: (page - 1) * DESIGN_ROWS_PAGE,
+  page_length: DESIGN_ROWS_PAGE,
+  order_by: sort || 'deadline',
+})
+
+export const useDesignRows = (filters: DesignBoardFilters, page: number, sort: string, enabled = true): Query<DesignTaskRows> =>
+  useQuery(DESIGN_BOARD_METHOD.rows, designRowsParams(filters, page, sort), enabled, { keepPrevious: true })
+
+/** The next cards of one column ("Xem thêm"). */
+export const useDesignColumnPage = (): Mutation<{ status: DesignColumnStatus; filters: string; start: number }, DesignBoardColumn> =>
+  useMutation(DESIGN_BOARD_METHOD.column)
+
+export const useDesignTask = (name: string | null): Query<DesignTaskSheet> =>
+  useQuery(DESIGN_BOARD_METHOD.task, name ? { name } : undefined, name !== null)
+
+/** Active SKUs that start with `query`, in the person's stores; nothing is asked for an empty query. */
+export const useSkuLookup = (query: string): Query<DesignSkuMatch[]> =>
+  useQuery(DESIGN_BOARD_METHOD.lookup, { query }, query.trim() !== '')
+
+export interface CreateArgs extends Record<string, unknown> {
+  work_type: 'design' | 'video'
+  design_store: string
+  category: string
+  personalized: 0 | 1
+  quantity: number
+  deadline?: string
+  theme?: string
+  request_text?: string
+  reference_links?: string
+  /** A JSON list of the person's own File names, uploaded before (`uploadPrivateImage`). */
+  reference_files?: string
+  designer?: string
+  product?: string
+  reuse_sku?: string
+  replaces?: string
+}
+
+/** The brief fields `update` takes; files are added, never removed. */
+export interface BriefChanges {
+  category?: string
+  quantity?: number
+  theme?: string
+  deadline?: string | null
+  request_text?: string
+  reference_links?: string
+  reference_files?: string[]
+}
+
+export const useCreateDesignTask = (): Mutation<CreateArgs, DesignTaskCreated> => useMutation(DESIGN_BOARD_METHOD.create)
+export const useUpdateDesignTask = (): Mutation<{ task: string; seen_status: string; changes: string }, DesignTaskStatus> =>
+  useMutation(DESIGN_BOARD_METHOD.update)
+export const useAssignDesignTask = (): Mutation<{ task: string; designer: string; seen_status: string }, DesignTaskStatus> =>
+  useMutation(DESIGN_BOARD_METHOD.assign)
+export const useClaimDesignTask = (): Mutation<{ task: string; seen_status: string }, DesignTaskStatus> =>
+  useMutation(DESIGN_BOARD_METHOD.claim)
+export const useSubmitDesignTask = (): Mutation<
+  { task: string; seen_status: string; result_links?: string; result_files?: string },
+  DesignTaskStatus
+> => useMutation(DESIGN_BOARD_METHOD.submit)
+export const useApproveDesignTask = (): Mutation<{ task: string; seen_round: number }, DesignTaskStatus> =>
+  useMutation(DESIGN_BOARD_METHOD.approve)
+export const useReturnDesignTask = (): Mutation<{ task: string; seen_round: number; reason: string }, DesignTaskStatus> =>
+  useMutation(DESIGN_BOARD_METHOD.return)
+export const usePauseDesignTask = (): Mutation<{ task: string; seen_status: string; reason: string }, DesignTaskStatus> =>
+  useMutation(DESIGN_BOARD_METHOD.pause)
+export const useResumeDesignTask = (): Mutation<{ task: string }, DesignTaskStatus> => useMutation(DESIGN_BOARD_METHOD.resume)
+export const useVoidDesignTask = (): Mutation<{ task: string; seen_status: string; reason: string }, DesignTaskStatus> =>
+  useMutation(DESIGN_BOARD_METHOD.void)
+export const useVoidDesignSku = (): Mutation<{ task: string; reason: string }, DesignTaskStatus> => useMutation(DESIGN_BOARD_METHOD.voidSku)
+export const useReviseDesignTask = (): Mutation<
+  { task: string; request_text: string; category?: string; deadline?: string; designer?: string },
+  DesignTaskCreated
+> => useMutation(DESIGN_BOARD_METHOD.revise)
+export const useAnnotateDesignTask = (): Mutation<{ task: string; field: string; value: string | number }, DesignTaskStatus> =>
+  useMutation(DESIGN_BOARD_METHOD.annotate)
+export const useChangeDesignCategory = (): Mutation<{ task: string; category: string; reason: string }, DesignTaskStatus> =>
+  useMutation(DESIGN_BOARD_METHOD.changeCategory)
+export const useLockDesignPoints = (): Mutation<{ tasks: string }, { locked: string[]; skipped: string[] }> =>
+  useMutation(DESIGN_BOARD_METHOD.lockPoints)
+
+/**
+ * Uploads a picked image as the person's own private File and answers its name, which `create`, `update` and `submit`
+ * attach. Only the file and `is_private` are sent: a design partner's account is refused any other upload.
+ */
+export async function uploadPrivateImage(file: File): Promise<string> {
+  if (!navigator.onLine) throw toUiError({ httpStatus: 0 }, false)
+  const body = new FormData()
+  body.set('file', file, file.name)
+  body.set('is_private', '1')
+  const answer = await postForm('/api/method/upload_file', body)
+  const name = (answer.message as { name?: unknown } | undefined)?.name
+  if (typeof name !== 'string') throw toUiError({ httpStatus: 500, message: 'Máy chủ không trả tên file đã tải lên' }, true)
+  return name
+}
+
+/** Uploads each image in turn and answers the JSON list of their File names, or undefined when there is none. */
+export async function uploadImages(files: readonly File[]): Promise<string | undefined> {
+  const names: string[] = []
+  for (const file of files) names.push(await uploadPrivateImage(file))
+  return names.length ? JSON.stringify(names) : undefined
+}
+
+/**
+ * The board as it stands once `task` moves to `to`: its card leaves its column (one less there) and heads the column
+ * of `to` (one more there); a void task leaves the board. The board itself when the card is not on it or stays.
+ */
+export function moveCard(board: DesignBoardColumns, task: string, to: DesignTaskStatus): DesignBoardColumns {
+  const from = DESIGN_COLUMNS.find((status) => board.columns[status].cards.some((card) => card.name === task))
+  if (!from || from === to) return board
+  const card = board.columns[from].cards.find((entry) => entry.name === task)
+  if (!card) return board
+  const columns = { ...board.columns }
+  columns[from] = { count: Math.max(0, columns[from].count - 1), cards: columns[from].cards.filter((entry) => entry.name !== task) }
+  if (to !== 'void') columns[to] = { count: columns[to].count + 1, cards: [{ ...card, status: to }, ...columns[to].cards] }
+  return { columns }
+}
+
+export type MoveRunner = <R>(task: string, to: DesignTaskStatus | null, run: () => Promise<R>) => Promise<R>
+
+/**
+ * Runs a move while the open board already shows the card where the move takes it. A refused move puts the board
+ * back and rejects with the server's words; either way the board is read again. Without a board open, or for a move
+ * that keeps the status, it only runs.
+ */
+export function useOptimisticMove(key: string | null): MoveRunner {
+  const { mutate } = useSWRConfig()
+  return useCallback(
+    async <R,>(task: string, to: DesignTaskStatus | null, run: () => Promise<R>): Promise<R> => {
+      if (!key || !to) return run()
+      let answer: R | undefined
+      await mutate<{ message: DesignBoardColumns } | undefined>(
+        key,
+        async () => {
+          answer = await run()
+          return undefined
+        },
+        {
+          optimisticData: (current) => (current ? { message: moveCard(current.message, task, to) } : current),
+          rollbackOnError: true,
+          populateCache: false,
+          revalidate: true,
+        },
+      )
+      return answer as R
+    },
+    [key, mutate],
+  )
+}
