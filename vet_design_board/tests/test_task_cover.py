@@ -82,7 +82,7 @@ class TestPick(CoverCase):
 		task = self.new(reference_files=[brief.name])["task"]
 		self.attach("lark_customer_photo", "customer.jpg", image("JPEG", color=(23, 24, 25)), task=task)
 		self.attach("lark_result_video", "result.mp4", b"\x00\x00\x00\x18ftypmp42", task=task)
-		self.attach("lark_result", "result.pdf", b"%PDF-1.4\n", task=task)
+		self.attach("lark_result", "result.pdf", image("PDF", color=(29, 30, 31)), task=task)
 		self.assertIsNone(task_cover.pick(task))
 		reference = self.attach(
 			"lark_reference", "reference.gif", image("GIF", color=(26, 27, 28)), task=task
