@@ -16,6 +16,7 @@ board's own tasks; on: only the rows taken over from Lark), `q` (start of the SK
 """
 
 import json
+import re
 from datetime import timedelta
 
 import frappe
@@ -23,8 +24,9 @@ from frappe import _
 from frappe.utils import cint, get_datetime, now_datetime
 
 from vet_erp.core import design_task_flow as flow
+from vet_erp.vet_design import design_task
 from vet_erp.vet_design.design_board_setup import CATEGORY, PRODUCT, SKU, STORE, TASK
-from vet_erp.vet_governance import feature_access
+from vet_erp.vet_governance import feature_access, partner_access
 from vet_erp.vet_workspace.screens import base
 
 READ = "design.board.read"
@@ -48,6 +50,17 @@ CARD_FIELDS = [
 	"is_legacy",
 ]
 ROW_FIELDS = [*CARD_FIELDS, "product", "quantity", "requested_by", "requested_at", "done_day"]
+ROUND_FIELDS = (
+	"round_no",
+	"designer",
+	"submitted_at",
+	"result_links",
+	"result_files",
+	"decision",
+	"decided_by",
+	"decided_at",
+	"return_reason",
+)
 SORTS = ("deadline", "requested_at", "done_day", "sku")
 # The key each move of `design_task` checks first, as its method does.
 FEATURE_OF = {
@@ -64,6 +77,9 @@ FEATURE_OF = {
 	"void_sku": "design.points.manage",
 	"revise": "design.task.create",
 }
+PEOPLE = frozenset({"designer", "first_designer", "requested_by", "has_sales_by", "decided_by", "by_user"})
+# A user id in the note of a move (`assign` writes "designer: <old> → <new>").
+USER_ID = re.compile(r"[^\s:→,]+@[^\s:→,]+")
 NO_RIGHT = "Bạn không có quyền này."
 NOT_NOW = "Không làm được ở trạng thái này."
 READ_ONLY = "Task nhập từ Lark chỉ để xem."
@@ -94,6 +110,9 @@ def _where(given: dict) -> tuple[list, list]:
 			continue
 		if not isinstance(value, str):
 			frappe.throw(_("Bộ lọc không hợp lệ."))
+		if field == "designer" and partner_access.is_partner(frappe.session.user):
+			# A partner filters by the key they read; a key that names no designer matches no task.
+			value = partner_access.person_of(value, design_task.workers()) or "-"
 		where.append([field, "=", value])
 	now = now_datetime()
 	due = given.get("due")
@@ -128,8 +147,37 @@ def _count(where: list, either: list) -> int:
 	return int(rows[0].total) if rows else 0
 
 
+def _people(rows: list) -> list:
+	"""Beside each person field of `rows`, `<field>_name`. A partner never reads a user id, which is the person's
+	e-mail: to them the field is a key that names nobody (`partner_access.person_key`, what `design_task` takes back
+	from them), and a user id in a note becomes the person's name."""
+	partner = partner_access.is_partner(frappe.session.user)
+	ids = {row[field] for row in rows for field in PEOPLE & set(row) if row[field]}
+	if partner:
+		ids |= {found for row in rows for found in USER_ID.findall(row.get("note") or "")}
+	names = (
+		{
+			u.name: u.full_name
+			for u in frappe.get_all(
+				"User", filters={"name": ["in", sorted(ids)]}, fields=["name", "full_name"]
+			)
+		}
+		if ids
+		else {}
+	)
+	for row in rows:
+		for field in PEOPLE & set(row):
+			user = row[field]
+			row[f"{field}_name"] = (names.get(user) or (None if partner else user)) if user else None
+			if partner and user:
+				row[field] = partner_access.person_key(user)
+		if partner and row.get("note"):
+			row["note"] = USER_ID.sub(lambda found: names.get(found.group()) or "?", row["note"])
+	return rows
+
+
 def _cards(rows: list) -> list[dict]:
-	"""Rows with the category's name, the designer's name and whether the task is late."""
+	"""Rows with the category's name, the names of the people and whether the task is late."""
 	categories = {
 		c.name: c.category_name
 		for c in frappe.get_all(
@@ -138,22 +186,13 @@ def _cards(rows: list) -> list[dict]:
 			fields=["name", "category_name"],
 		)
 	}
-	designers = {
-		u.name: u.full_name or u.name
-		for u in frappe.get_all(
-			"User",
-			filters={"name": ["in", sorted({r.designer for r in rows if r.designer})]},
-			fields=["name", "full_name"],
-		)
-	}
 	now = now_datetime()
 	for row in rows:
 		row["category_name"] = categories.get(row.category)
-		row["designer_name"] = designers.get(row.designer)
 		row["overdue"] = flow.is_overdue(
 			get_datetime(row.deadline) if row.deadline else None, row.status, now
 		)
-	return rows
+	return _people(rows)
 
 
 def _page(where: list, either: list, status: str, start: int) -> list[dict]:
@@ -174,17 +213,17 @@ def _page(where: list, either: list, status: str, start: int) -> list[dict]:
 @frappe.whitelist()
 def options() -> dict:
 	feature_access.require(READ)
-	workers = {
-		row.parent
-		for row in frappe.get_all(
-			"Has Role",
-			filters={
-				"parenttype": "User",
-				"role": ["in", sorted(feature_access.roles_of("design.task.work"))],
-			},
-			fields=["parent"],
-		)
-	}
+	designers = frappe.get_all(
+		"User",
+		filters={"name": ["in", sorted(design_task.workers()) or [""]], "enabled": 1},
+		fields=["name", "full_name"],
+		order_by="full_name asc",
+	)
+	if partner_access.is_partner(frappe.session.user):
+		# Every designer, by name only; the value a partner sends back is the key `design_task` reads.
+		designers = [
+			{"name": partner_access.person_key(d.name), "full_name": d.full_name or ""} for d in designers
+		]
 	return {
 		"stores": frappe.get_list(
 			STORE,
@@ -203,12 +242,7 @@ def options() -> dict:
 		"video_products": frappe.get_list(
 			PRODUCT, filters={"active": 1, "for_video": 1}, fields=["name", "label"], limit_page_length=0
 		),
-		"designers": frappe.get_all(
-			"User",
-			filters={"name": ["in", sorted(workers) or [""]], "enabled": 1},
-			fields=["name", "full_name"],
-			order_by="full_name asc",
-		),
+		"designers": designers,
 		"features": [
 			key for key in feature_access.features_of(frappe.session.user) if key.startswith("design.")
 		],
@@ -335,25 +369,11 @@ def task(name: str) -> dict:
 	fields = {k: v for k, v in doc.as_dict(no_default_fields=True).items() if k not in ("rounds", "events")}
 	fields["name"] = doc.name
 	return {
-		"task": fields,
-		"rounds": [
-			{
-				k: r.get(k)
-				for k in (
-					"round_no",
-					"designer",
-					"submitted_at",
-					"result_links",
-					"result_files",
-					"decision",
-					"decided_by",
-					"decided_at",
-					"return_reason",
-				)
-			}
-			for r in doc.rounds
-		],
-		"events": [{k: e.get(k) for k in ("idx", "event", "by_user", "at", "note")} for e in doc.events],
+		"task": _people([fields])[0],
+		"rounds": _people([{k: r.get(k) for k in ROUND_FIELDS} for r in doc.rounds]),
+		"events": _people(
+			[{k: e.get(k) for k in ("idx", "event", "by_user", "at", "note")} for e in doc.events]
+		),
 		"related": _related(doc),
 		"actions": _actions(doc),
 	}

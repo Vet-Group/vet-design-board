@@ -120,6 +120,39 @@ def _overlaps(codes: list[str]) -> list[list[str]]:
 	]
 
 
+def held_by(ctx: frappe._dict) -> dict[str, set[str]]:
+	"""The tables that hold each store code, from every design and video record, skipped ones included."""
+	tables: dict[str, set[str]] = {}
+	for row in ctx.numbers:
+		if row["store_code"]:
+			tables.setdefault(row["store_code"], set()).add(row["legacy_key"].split(":", 1)[0])
+	return tables
+
+
+def partner_codes(ctx: frappe._dict, tables: dict[str, set[str]]) -> tuple[set[str], list[str]]:
+	"""(the codes of partner stores, the codes a partner table and a VET table both hold that the config leaves open).
+	A code a partner table holds is a partner's store unless the owner gave it to VET (`mixed_stores`: `vet`)."""
+	partner_tables = set(ctx.conf.get("partner_tables") or ())
+	decided = ctx.conf.get("mixed_stores") or {}
+	partner, unsettled = set(), []
+	for code, held in tables.items():
+		if not held & partner_tables:
+			continue
+		if held - partner_tables and decided.get(code) not in ("partner", "vet"):
+			unsettled.append(code)
+		if decided.get(code) != "vet":
+			partner.add(code)
+	return partner, sorted(unsettled)
+
+
+def shared_channel_stores(ctx: frappe._dict, partner: set[str]) -> list[str]:
+	"""The codes outside `partner` given a channel store (`channel_stores`) that a partner code has: their tasks would
+	open to that partner."""
+	channels = ctx.conf.get("channel_stores") or {}
+	theirs = {channels[code] for code in partner if channels.get(code)}
+	return sorted(code for code, channel in channels.items() if code not in partner and channel in theirs)
+
+
 def stores(ctx: frappe._dict) -> None:
 	"""One design store per Lark store code, `legacy` (label: the first store name Lark gave the code). The code is
 	kept verbatim; a code the store grammar refuses takes its live code from the config, with the Lark code as
@@ -129,12 +162,9 @@ def stores(ctx: frappe._dict) -> None:
 	by_code: dict[str, list[dict]] = {}
 	for store in sorted(ctx.stores_in, key=lambda s: s["created_ms"]):
 		by_code.setdefault(store["code"], []).append(store)
-	tables: dict[str, set[str]] = {}
-	for row in ctx.numbers:  # every design and video record, skipped ones included
-		if row["store_code"]:
-			tables.setdefault(row["store_code"], set()).add(row["legacy_key"].split(":", 1)[0])
+	tables = held_by(ctx)
 	partner_tables = set(ctx.conf.get("partner_tables") or ())
-	partner = {code for code, held in tables.items() if held & partner_tables}
+	partner, _unsettled = partner_codes(ctx, tables)
 	channels = ctx.conf.get("channel_stores") or {}
 	out = ctx.report["stores"] = {
 		"created": [],
@@ -148,7 +178,10 @@ def stores(ctx: frappe._dict) -> None:
 		"names": {code: sorted({s["name"] for s in rows}) for code, rows in by_code.items() if len(rows) > 1},
 		"tables": {code: sorted(held) for code, held in sorted(tables.items())},
 		"partner": sorted(partner),
-		"partner_and_internal": sorted(code for code in partner if tables[code] - partner_tables),
+		"partner_and_internal": sorted(
+			code for code, held in tables.items() if held & partner_tables and held - partner_tables
+		),
+		"shared_channel_stores": shared_channel_stores(ctx, partner),
 	}
 	_known_stores(ctx)
 	for code in sorted(by_code):

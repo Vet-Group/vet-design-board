@@ -133,6 +133,24 @@ class TestApplyGuards(ImportCase):
 				self.apply(self.dump_copy(dumped_at=moment))
 		self.assertEqual(frappe.db.count(TASK), before)
 
+	def test_apply_is_refused_until_the_partner_stores_are_settled(self):
+		before = frappe.db.count(TASK)
+		conf = config()
+		conf["channel_stores"] = {**conf["channel_stores"], "PTN": conf["channel_stores"]["ABC"]}
+		with self.assertRaisesRegex(frappe.ValidationError, "the channel store of a partner store: ABC"):
+			lark_board_import.run(str(DUMP), conf, str(self.report), apply=1, confirm=frappe.local.site)
+		conf = config()
+		conf["partner_tables"] = [*conf["partner_tables"], DESIGN_A]
+		with self.assertRaisesRegex(
+			frappe.ValidationError, "without a decision in config.mixed_stores: "
+		) as caught:
+			lark_board_import.run(str(DUMP), conf, str(self.report), apply=1, confirm=frappe.local.site)
+		mixed = str(caught.exception).split("mixed_stores: ", 1)[1].split(";", 1)[0].split(", ")
+		self.assertEqual(frappe.db.count(TASK), before)
+		conf["mixed_stores"] = dict.fromkeys(mixed, "vet")
+		lark_board_import.run(str(DUMP), conf, str(self.report), apply=1, confirm=frappe.local.site)
+		self.assertEqual(set(self.report_data()["stores"]["partner"]) & set(mixed), set())
+
 	def test_apply_is_refused_on_a_dump_older_than_one_applied(self):
 		self.apply(SECOND)
 		with self.assertRaisesRegex(frappe.ValidationError, "older than one already applied"):

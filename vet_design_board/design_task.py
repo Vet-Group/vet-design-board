@@ -41,7 +41,7 @@ from vet_erp.vet_design.design_board_setup import (
 	TASK_WRITE,
 	writing,
 )
-from vet_erp.vet_governance import feature_access
+from vet_erp.vet_governance import feature_access, partner_access
 from vet_erp.vet_governance.sensitive import log_sensitive_action
 from vet_erp.vet_stock.make_requests import one_at_a_time
 
@@ -233,6 +233,13 @@ def _brief(values: dict) -> dict:
 			out[field] = _text(value)
 			if field == "theme" and len(out[field] or "") > THEME_LENGTH:
 				frappe.throw(_("Chủ đề dài quá {0} ký tự.").format(THEME_LENGTH))
+			# A link opens from the board: a `javascript:` or `data:` one would run there.
+			if field == "reference_links" and any(
+				not line.strip().lower().startswith(("http://", "https://"))
+				for line in (out[field] or "").splitlines()
+				if line.strip()
+			):
+				frappe.throw(_("Link tham khảo phải bắt đầu bằng http:// hoặc https://, mỗi dòng một link."))
 	return out
 
 
@@ -265,8 +272,19 @@ def _product(work_type: str, category: frappe._dict, product) -> str:
 	return category.product
 
 
+def workers() -> set[str]:
+	"""The people who hold a role that works design tasks."""
+	roles = sorted(feature_access.roles_of("design.task.work"))
+	return set(
+		frappe.get_all("Has Role", filters={"parenttype": "User", "role": ["in", roles]}, pluck="parent")
+	)
+
+
 def _designer(user, store: str) -> str:
-	"""A person who works design tasks and sees `store`, so the task given to them is one they can open."""
+	"""A person who works design tasks and sees `store`, so the task given to them is one they can open. A partner
+	names them by the key they read (`partner_access.person_key`), never by an e-mail."""
+	if partner_access.is_partner(frappe.session.user):
+		user = partner_access.person_of(user, workers())
 	if (
 		not isinstance(user, str)
 		or not frappe.db.get_value("User", user, "enabled")
