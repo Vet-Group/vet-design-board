@@ -18,10 +18,12 @@ import { NO_MOVE } from './board-drag'
 const state: {
   board: Query<DesignBoardColumns>
   rows: Query<DesignTaskRows>
+  /** The rows of the Lark history, when a test tells them apart from the others. */
+  larkRows: Query<DesignTaskRows> | null
   sheet: DesignTaskSheet | null
   boardAsked: DesignBoardFilters[]
   rowsAsked: { filters: DesignBoardFilters; page: number; sort: string }[]
-} = { board: query<DesignBoardColumns>(null), rows: query<DesignTaskRows>(null), sheet: null, boardAsked: [], rowsAsked: [] }
+} = { board: query<DesignBoardColumns>(null), rows: query<DesignTaskRows>(null), larkRows: null, sheet: null, boardAsked: [], rowsAsked: [] }
 const columnRun = vi.fn()
 const createRun = vi.fn()
 const readRun = vi.fn()
@@ -39,7 +41,7 @@ vi.mock('@/lib/design-board-api', async (importOriginal) => ({
   },
   useDesignRows: (filters: DesignBoardFilters, page: number, sort: string, enabled: boolean) => {
     if (enabled) state.rowsAsked.push({ filters, page, sort })
-    return state.rows
+    return (filters.legacy && state.larkRows) || state.rows
   },
   useDesignTaskRead: () => ({ run: readRun, busy: false }),
   useDesignColumnPage: () => ({ run: columnRun, busy: false }),
@@ -84,6 +86,7 @@ beforeEach(() => {
   mockViewport(1440)
   state.board = query(board())
   state.rows = query({ rows: [], total: 0 })
+  state.larkRows = null
   state.sheet = null
   state.boardAsked = []
   state.rowsAsked = []
@@ -344,5 +347,42 @@ describe('DesignBoard drag and drop', () => {
     renderBoard('/design/board')
     expect(screen.getByRole('button', { name: /MUG-ABC61/ }).closest('li')?.getAttribute('draggable')).toBe('true')
     expect(screen.getByRole('button', { name: /MUG-OLD19/ }).closest('li')?.hasAttribute('draggable')).toBe(false)
+  })
+})
+
+describe('DesignBoard palette', () => {
+  beforeEach(() => {
+    // cmdk measures its list and scrolls the chosen row into view; jsdom does neither.
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
+    Element.prototype.scrollIntoView = vi.fn()
+  })
+
+  it('finds a task by the start of its SKU with Ctrl+K and opens its sheet', async () => {
+    state.board = query(board([card()]))
+    state.rows = query({ rows: [row({ name: 'DT-0007', sku: 'MUG-ABC77', status: 'submitted' })], total: 1 })
+    state.larkRows = query({ rows: [], total: 0 })
+    state.sheet = sheet({ task: fields({ name: 'DT-0007', sku: 'MUG-ABC77' }) })
+    renderBoard('/design/board')
+    await userEvent.keyboard('{Control>}k{/Control}')
+    const palette = await screen.findByRole('dialog', { name: 'Tìm task' })
+    await userEvent.type(within(palette).getByRole('combobox'), 'MUG-ABC7')
+    await waitFor(() => expect(state.rowsAsked.map((asked) => asked.filters)).toEqual(expect.arrayContaining([{ q: 'MUG-ABC7' }, { q: 'MUG-ABC7', legacy: 1 }])))
+    await userEvent.click(await within(palette).findByRole('option', { name: /MUG-ABC77/ }))
+    expect(await screen.findByRole('dialog', { name: 'MUG-ABC77' })).toBeTruthy()
+    expect(screen.queryByRole('dialog', { name: 'Tìm task' })).toBeNull()
+    await waitFor(() => expect(new URLSearchParams(window.location.search).get('task')).toBe('DT-0007'))
+  })
+
+  it('opens a task by its id, and the same keys close the palette', async () => {
+    renderBoard('/design/board')
+    await userEvent.keyboard('{Control>}k{/Control}')
+    expect(document.activeElement).toBe(within(await screen.findByRole('dialog', { name: 'Tìm task' })).getByRole('combobox'))
+    await userEvent.keyboard('{Control>}k{/Control}')
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Tìm task' })).toBeNull())
+    await userEvent.keyboard('{Meta>}k{/Meta}')
+    const palette = await screen.findByRole('dialog', { name: 'Tìm task' })
+    await userEvent.type(within(palette).getByRole('combobox'), 'a1b2c3d4e5')
+    await userEvent.click(await within(palette).findByRole('option', { name: 'Mở task mã a1b2c3d4e5' }))
+    await waitFor(() => expect(new URLSearchParams(window.location.search).get('task')).toBe('a1b2c3d4e5'))
   })
 })

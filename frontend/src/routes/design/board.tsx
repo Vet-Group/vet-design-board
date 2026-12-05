@@ -37,6 +37,7 @@ import { useBoot } from '@/lib/frappe'
 import { useDesignTaskChanged } from '@/lib/realtime'
 import { NotFound } from '@/routes/not-found'
 import { DragCard, DropColumn, useBoardDrag, type BoardDrag } from './board-drag'
+import { TaskPalette } from './task-palette'
 import type {
   DesignBoardColumns,
   DesignBoardFilters,
@@ -321,8 +322,8 @@ function withMore(board: DesignBoardColumns, more: MoreCards | null): ColumnView
 /**
  * Bảng thiết kế (`/design/board`): every design task of the person's stores by status, or as a list, under filters kept
  * in the address. A card opens the task's sheet (`?task=`); a move made there shows on the board at once and comes
- * back if the server refuses it. A card dragged onto another column takes the move that leads there. "Tạo task" for
- * people who ask for design.
+ * back if the server refuses it. A card dragged onto another column takes the move that leads there, and Ctrl+K finds a
+ * task. "Tạo task" for people who ask for design.
  */
 export function DesignBoard() {
   const boot = useBoot()
@@ -580,6 +581,7 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
           reload()
         }}
       />
+      <TaskPalette enabled={!url.task && creating === null} options={options.data} onOpen={open} />
       <ActionToast toast={toast} onNext={() => setToast(null)} onClose={() => setToast(null)} />
     </div>
   )
