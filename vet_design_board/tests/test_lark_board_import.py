@@ -289,6 +289,17 @@ class TestReimport(ImportCase):
 		self.assertEqual(task_of("recFakeA007").sku, "MUG-ABC65-DA")
 		self.assertFalse(frappe.db.exists(SKU, {"sku": "MUG-ABC70-DA"}))
 
+	def test_a_row_that_moved_store_is_a_conflict_and_leaves_the_task_alone(self):
+		task = task_of("recFakeA005")
+		other = frappe.get_all(STORE, filters={"name": ["!=", task.design_store]}, pluck="name", limit=1)[0]
+		frappe.db.set_value(TASK, task.name, "design_store", other)  # as if the dump now named another store
+		summary = self.apply(SECOND)
+		moved = {c["legacy_key"] for c in self.report_data()["conflicts"] if c["kind"] == "store_changed"}
+		self.assertEqual(moved, {f"{DESIGN_A}:recFakeA005"})
+		self.assertEqual(summary["conflict_counts"]["store_changed"], 1)
+		kept = task_of("recFakeA005")
+		self.assertEqual((kept.design_store, kept.points), (other, 1))
+
 	def test_a_refresh_racing_a_month_close_is_a_conflict(self):
 		read = lark_board_import._known
 

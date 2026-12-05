@@ -235,7 +235,16 @@ def _refuse(ctx: frappe._dict, apply: bool, confirm: str | None) -> None:
 def _known(ctx: frappe._dict) -> None:
 	"""What the task steps match against: legacy tasks by key with their annotated fields, the registry by SKU key,
 	the (Lark code, number) pairs the ERP gave, and the months."""
-	fields = ["name", "legacy_key", "sku", "sku_ref", "points_status", "events_count", *REFRESH]
+	fields = [
+		"name",
+		"legacy_key",
+		"sku",
+		"sku_ref",
+		"design_store",
+		"points_status",
+		"events_count",
+		*REFRESH,
+	]
 	ctx.tasks = {t.legacy_key: t for t in frappe.get_all(TASK, filters={"is_legacy": 1}, fields=fields)}
 	ctx.annotated = {}
 	for parent, note in frappe.db.sql(
@@ -410,6 +419,11 @@ def _tasks(ctx: frappe._dict, kinds: tuple[str, ...]) -> None:
 			continue
 		annotated = ctx.annotated.get(old.name, set())
 		values = _values(ctx, row)
+		if values.get("design_store") != old.design_store:
+			# The store decides who reads the task: a row that moved store on Lark is never written into the old one.
+			_skip(ctx, table, "conflict")
+			ctx.conflicts.append(_conflict(row, "store_changed"))
+			continue
 		diff = {
 			field: values.get(field)
 			for field in REFRESH
@@ -441,18 +455,20 @@ def _tasks(ctx: frappe._dict, kinds: tuple[str, ...]) -> None:
 			ctx.report["tables"][table][outcome] += 1
 		elif outcome in ("sku_taken", "changed_meanwhile"):
 			_skip(ctx, table, "conflict")
-			ctx.conflicts.append(
-				{
-					"kind": outcome,
-					"legacy_key": row["legacy_key"],
-					"store_code": row["store_code"],
-					"seq": row["seq"],
-					"month": core.month_of(row.get("done_day")),
-					"points": str(row["points"]),
-				}
-			)
+			ctx.conflicts.append(_conflict(row, outcome))
 		else:
 			_skip(ctx, table, outcome)
+
+
+def _conflict(row: dict, kind: str) -> dict:
+	return {
+		"kind": kind,
+		"legacy_key": row["legacy_key"],
+		"store_code": row["store_code"],
+		"seq": row["seq"],
+		"month": core.month_of(row.get("done_day")),
+		"points": str(row["points"]),
+	}
 
 
 def store_tasks(ctx: frappe._dict) -> None:
