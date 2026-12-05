@@ -197,7 +197,6 @@ describe('DesignTaskSheet states', () => {
     const lark_files = [{ field: 'lark_result', label: 'Ảnh kết quả', files: [{ url: '/private/files/result-a1b2.png', name: 'result.png' }] }]
     renderSheet(
       sheet({ task: fields({ is_legacy: 1, legacy_url: 'https://lark.example.test/record/1', status: 'done' }), lark_files, actions: actions([], {}, READ_ONLY) }),
-      PERSONA.seller,
     )
     expect(screen.getByRole('link', { name: 'Mở trên Lark' })).toBeTruthy()
     expect(within(screen.getByRole('region', { name: 'Tệp từ Lark' })).getByText('Ảnh kết quả')).toBeTruthy()
