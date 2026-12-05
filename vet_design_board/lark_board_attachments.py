@@ -218,7 +218,8 @@ def _insert(task: str, field: str, name: str, path: Path, row: dict, url: str) -
 		)
 		doc.flags.copy_from_existing_file = True  # the bytes stay where `_store` put them
 		doc.insert(ignore_permissions=True)
-		if field in task_cover.LARK_FIELDS:
+		# A customer photo too: it may be a copy of the image the cover was just made from.
+		if field in (*task_cover.LARK_FIELDS, task_cover.CUSTOMER_FIELD):
 			task_cover.queue(task)
 	except (frappe.ValidationError, OSError, storage.StorageUnavailable) as e:
 		frappe.db.rollback(save_point=SAVEPOINT)

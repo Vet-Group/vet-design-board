@@ -18,6 +18,7 @@ from frappe.utils import now_datetime
 from vet_erp import files, storage
 from vet_erp.tests.test_files_r2 import NAMESPACE, marked, use_stub_r2
 from vet_erp.vet_design import lark_board_attachments as copy
+from vet_erp.vet_design import task_cover
 from vet_erp.vet_design.design_board_setup import IMPORT_FLAG, TASK, TASK_WRITE, writing
 from vet_erp.vet_design.tests.design_board_testing import SELLER_A, SELLER_B
 from vet_erp.vet_design.tests.test_design_task_flow import TaskCase
@@ -143,6 +144,19 @@ class TestAttach(AttachCase):
 		shutil.rmtree(self.folder / TABLE)  # the download folder removed after the copy
 		gone = self.attach(dry_run=0)
 		self.assertEqual({k: gone[k] for k in COUNTS if gone[k]}, {**expected, "already_there": 3})
+
+	def test_a_customer_photo_refreshes_the_cover_and_its_copy_in_another_column_is_never_one(self):
+		task = self.legacy("recFake0003")
+		photo = PNG + b"the same customer photo"
+		self.file("recFake0003", "Ảnh tham khảo", "ref.jpeg", photo)
+		self.file("recFake0003", "Ảnh khách", "customer.jpg", photo)
+		with patch.object(task_cover, "queue") as queued:
+			self.assertEqual(self.attach(dry_run=0)["attached"], 2)
+		self.assertEqual([call.args for call in queued.call_args_list], [(task,), (task,)])
+		urls = {f.attached_to_field: f.file_url for f in self.files_of(task)}
+		# The same bytes, named by their digest with the extension of each Lark name.
+		self.assertNotEqual(urls["lark_reference"], urls["lark_customer_photo"])
+		self.assertIsNone(task_cover.pick(task))
 
 	def test_a_run_refuses_to_start_while_another_holds_the_lock_and_runs_again_once_it_is_free(self):
 		task = self.legacy("recFake0009")

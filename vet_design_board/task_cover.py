@@ -4,9 +4,9 @@ bucket (`thumb_store`, secret `r2_thumbs`), so the board shows a picture without
 - `pick(task)`: the image, images only (`IMAGE_EXTENSIONS`, any case), from the first source that has one: the newest
   round handed in on the ERP with an image result, then the Lark columns "Ảnh kết quả", "Mẫu gốc", "Ảnh tham khảo".
   Never the customer's photo (`lark_customer_photo`) nor an image of the brief: either may be a photo of the customer.
-  An image whose URL is also the customer's photo is passed over too (a Lark file's URL is the digest of its bytes,
-  and Frappe gives an upload of the same bytes the same URL). Only Files attached to the task count, and a file above
-  `MAX_BYTES` is passed over.
+  An image whose URL, extension aside, is also the customer's photo is passed over too (a Lark file's URL is the
+  digest of its bytes, and Frappe gives an upload of the same bytes the same URL). Only Files attached to the task
+  count, and a file above `MAX_BYTES` is passed over.
 - `refresh(task)`: makes the preview of the picked image once it changed, and keeps on the task its private URL
   (`cover_source`) and the object key of the preview (`cover_thumb`). The key is `<namespace>/<sha256 of the source
   bytes>/cover/1.webp`: nobody guesses it from outside, and the same image makes the same object. An image that cannot
@@ -14,8 +14,9 @@ bucket (`thumb_store`, secret `r2_thumbs`), so the board shows a picture without
   placeholder), an Error Log of the task's name only, and its URL as `cover_source`, so it is not read again until the
   task has another image. A bucket that is down raises `StorageUnavailable` and keeps the cover the task had. A site
   without the bucket does nothing.
-- Queued (`queue`) when the Lark copy attaches a file to a task (`lark_board_attachments`) and when
-  `design_task.submit` attaches the results of a round.
+- Queued (`queue`) when the Lark copy attaches a file to a task (`lark_board_attachments`; a customer photo too, so a
+  cover made from a copy of it before it arrived is replaced) and when `design_task.submit` attaches the results of a
+  round.
 - `backfill(limit)` refreshes every task that has an image a cover may come from or a cover; `enqueue_backfill()` runs
   it on the long queue (`docs/runbooks/design-board.md`).
 """
@@ -58,6 +59,10 @@ def _is_image(url: str | None) -> bool:
 	return os.path.splitext(url or "")[1].lower() in IMAGE_EXTENSIONS
 
 
+def _stem(url: str | None) -> str:
+	return os.path.splitext(url or "")[0]
+
+
 def _source(task: str) -> frappe._dict | None:
 	"""The File the cover of `task` is made from (`pick`)."""
 	attached = frappe.get_all(
@@ -66,11 +71,13 @@ def _source(task: str) -> frappe._dict | None:
 		fields=["name", "file_url", "file_size", "attached_to_field"],
 		order_by="creation asc",
 	)
-	customer = {f.file_url for f in attached if f.attached_to_field == CUSTOMER_FIELD}
+	# By the URL without its extension: a Lark copy is named by the digest of its bytes plus the extension of its Lark
+	# name, so the same photo may be ".jpg" in one column and ".jpeg" in another.
+	customer = {_stem(f.file_url) for f in attached if f.attached_to_field == CUSTOMER_FIELD}
 	files = [
 		f
 		for f in attached
-		if _is_image(f.file_url) and (f.file_size or 0) <= MAX_BYTES and f.file_url not in customer
+		if _is_image(f.file_url) and (f.file_size or 0) <= MAX_BYTES and _stem(f.file_url) not in customer
 	]
 	by_url = {f.file_url: f for f in files}
 	rounds = frappe.get_all(
