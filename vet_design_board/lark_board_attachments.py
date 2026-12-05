@@ -14,8 +14,9 @@ downloaded them into (`docs/runbooks/design-board.md`).
   megabytes. `attached_to_field` holds the key `FIELDS` gives the Lark column: the sheet groups the files by it
   (`design_board.task`), and it keeps them out of the brief's images. Only the task's readers read them.
 - A file is already there when its task holds a File of the same column at the URL of the manifest's SHA-256: a second
-  run attaches nothing twice and reads no file it attached before. The bytes read are checked against the manifest's
-  size and SHA-256 before anything is stored.
+  run attaches nothing twice and reads no file it attached before, and counts them even once the folder is gone. The
+  bytes read are checked against the manifest's size and SHA-256 before anything is stored. The File has no
+  `content_hash`, so Frappe never de-duplicates an upload onto these bytes; the object keeps its digests (`storage.put`).
 - Size: a file above `MAX_BYTES` is counted `too_big` and never read; its task keeps its Lark link. Files are read
   into memory one at a time.
 - `dry_run=1` (the default) reads the manifest, finds the tasks and checks the files' sizes on disk, and writes
@@ -108,6 +109,16 @@ def attach(folder: str, manifest: str | None = None, dry_run: int = 1, limit: in
 			stats["unknown_field"] += 1
 		elif not tasks[key]:
 			stats["no_task"] += 1
+		elif url and frappe.db.exists(
+			"File",
+			{
+				"attached_to_doctype": TASK,
+				"attached_to_name": tasks[key],
+				"attached_to_field": field,
+				"file_url": url,
+			},
+		):
+			stats["already_there"] += 1  # before the folder is looked at: it may be gone by now
 		elif (
 			not url
 			or not path
@@ -118,16 +129,6 @@ def attach(folder: str, manifest: str | None = None, dry_run: int = 1, limit: in
 			stats["missing_file"] += 1
 		elif size > MAX_BYTES:
 			stats["too_big"] += 1
-		elif frappe.db.exists(
-			"File",
-			{
-				"attached_to_doctype": TASK,
-				"attached_to_name": tasks[key],
-				"attached_to_field": field,
-				"file_url": url,
-			},
-		):
-			stats["already_there"] += 1
 		elif dry_run:
 			stats["attached"] += 1
 		else:
@@ -163,12 +164,12 @@ def _insert(task: str, field: str, name: str, path: Path, row: dict, url: str) -
 	"""One private File of the task at `url`, its bytes stored first unless the site has them: `attached`,
 	`missing_file` (the bytes are not the manifest's), or the type of the error, after which nothing of it is
 	kept but a mark for removal of bytes it stored."""
-	content = path.read_bytes()
-	if len(content) != cint(row.get("size")) or hashlib.sha256(content).hexdigest() != row["sha256"]:
-		return "missing_file"
 	frappe.db.savepoint(SAVEPOINT)
 	stored = None
 	try:
+		content = path.read_bytes()
+		if len(content) != cint(row.get("size")) or hashlib.sha256(content).hexdigest() != row["sha256"]:
+			return "missing_file"
 		stored = _store(url, content)
 		doc = frappe.get_doc(
 			{
@@ -177,7 +178,6 @@ def _insert(task: str, field: str, name: str, path: Path, row: dict, url: str) -
 				"file_url": url,
 				"is_private": 1,
 				"file_size": len(content),
-				"content_hash": hashlib.md5(content, usedforsecurity=False).hexdigest(),
 				"attached_to_doctype": TASK,
 				"attached_to_name": task,
 				"attached_to_field": field,

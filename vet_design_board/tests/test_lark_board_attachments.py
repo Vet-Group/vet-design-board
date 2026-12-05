@@ -15,6 +15,8 @@ import frappe
 from frappe.core.api.file import get_max_file_size
 from frappe.utils import now_datetime
 
+from vet_erp import files, storage
+from vet_erp.tests.test_files_r2 import NAMESPACE, marked, use_stub_r2
 from vet_erp.vet_design import lark_board_attachments as copy
 from vet_erp.vet_design.design_board_setup import IMPORT_FLAG, TASK, TASK_WRITE, writing
 from vet_erp.vet_design.tests.design_board_testing import SELLER_A, SELLER_B
@@ -35,6 +37,13 @@ class AttachCase(TaskCase):
 		self.folder = Path(tempfile.mkdtemp())
 		self.addCleanup(shutil.rmtree, self.folder, True)
 		self.lines: list[dict] = []
+		self.site_files = Path(frappe.get_site_path("private", "files"))
+		self.addCleanup(self.remove_copies, set(self.site_files.glob("lark-*")))
+
+	def remove_copies(self, before: set[Path]) -> None:
+		"""The bytes stored in the site's files folder outlive the test's rollback."""
+		for path in set(self.site_files.glob("lark-*")) - before:
+			path.unlink()
 
 	def legacy(self, record: str) -> str:
 		with writing(TASK_WRITE), writing(IMPORT_FLAG):
@@ -131,6 +140,46 @@ class TestAttach(AttachCase):
 		self.assertEqual({k: again[k] for k in COUNTS if again[k]}, {**expected, "already_there": 3})
 		self.assertEqual(len(self.files_of(task)), 3)
 
+		shutil.rmtree(self.folder / TABLE)  # the download folder removed after the copy
+		gone = self.attach(dry_run=0)
+		self.assertEqual({k: gone[k] for k in COUNTS if gone[k]}, {**expected, "already_there": 3})
+
+	def test_a_file_that_cannot_be_read_is_an_error_named_by_its_type_only(self):
+		task = self.legacy("recFake0006")
+		self.file("recFake0006", "Ảnh kết quả", "unreadable.png")
+		self.file("recFake0006", "Ảnh tham khảo", "readable.png")
+		real = Path.read_bytes
+
+		def read(path: Path) -> bytes:
+			if path.name.endswith("unreadable.png"):
+				raise PermissionError(13, "Permission denied", str(path))
+			return real(path)
+
+		with patch.object(Path, "read_bytes", read):
+			out = self.attach(dry_run=0)
+		self.assertEqual(
+			(out["attached"], out["errors"], out["failed_keys"]),
+			(1, {"PermissionError": 1}, [f"{TABLE}:recFake0006"]),
+		)
+		self.assertNotIn("unreadable", json.dumps(out))
+		self.assertEqual([f.file_name for f in self.files_of(task)], ["readable.png"])
+
+	def test_an_upload_of_the_same_bytes_is_not_pointed_at_the_copy(self):
+		"""A store-limited uploader whose bytes match a Lark file of another store would be refused that File."""
+		self.legacy("recFake0008")
+		line = self.file("recFake0008", "Ảnh kết quả", "same.bin")
+		self.attach(dry_run=0)
+		upload = frappe.get_doc(
+			{
+				"doctype": "File",
+				"file_name": "same.bin",
+				"content": (self.folder / line["path"]).read_bytes(),
+				"is_private": 1,
+			}
+		).insert(ignore_permissions=True)
+		self.addCleanup(Path(frappe.get_site_path(upload.file_url.lstrip("/"))).unlink, True)
+		self.assertNotEqual(upload.file_url, f"/private/files/lark-{line['sha256']}.bin")
+
 	def test_the_last_line_of_a_file_counts(self):
 		task = self.legacy("recFake0002")
 		retried = self.file("recFake0002", "Ảnh kết quả", "retried.png")
@@ -185,8 +234,69 @@ class TestSize(AttachCase):
 		out = self.attach(dry_run=0)
 		self.assertEqual((out["attached"], out["errors"]), (1, {}))
 		(big,) = self.files_of(task)
-		self.addCleanup(Path(frappe.get_site_path(big.file_url.lstrip("/"))).unlink, True)
 		self.assertEqual(big.file_size, size)
+
+
+class TestR2(AttachCase):
+	"""Production and staging keep the bytes in R2, here the in-memory endpoint of the R2 tests."""
+
+	def setUp(self):
+		super().setUp()
+		self.r2 = use_stub_r2(self)
+		self.addCleanup(frappe.db.delete, files.REMOVAL, {"object_key": ("like", f"{NAMESPACE}/%")})
+
+	def key(self, line: dict) -> str:
+		return storage.object_key(f"/private/files/lark-{line['sha256']}{Path(line['name']).suffix}")
+
+	def put_before(self, line: dict) -> None:
+		self.r2.objects[self.key(line)] = {"body": (self.folder / line["path"]).read_bytes(), "meta": {}}
+
+	def test_the_bytes_are_put_with_their_digests_and_read_back(self):
+		task = self.legacy("recFake0030")
+		line = self.file("recFake0030", "Ảnh kết quả", "result.png")
+		before = set(self.site_files.iterdir())
+		self.assertEqual(self.attach(dry_run=0)["attached"], 1)
+		content = (self.folder / line["path"]).read_bytes()
+		# The endpoint refuses a PUT whose Content-MD5 is not its body's.
+		stored = self.r2.objects[self.key(line)]
+		self.assertEqual(stored["body"], content)
+		self.assertEqual(stored["meta"]["x-amz-meta-sha256"], line["sha256"])
+		self.assertEqual(stored["meta"]["x-amz-meta-content-hash"], hashlib.md5(content).hexdigest())
+		self.assertEqual(set(self.site_files.iterdir()), before)
+		(file,) = self.files_of(task)
+		doc = frappe.get_doc("File", file.name)
+		self.assertEqual(doc.get_content(encodings=[]), content)
+		self.assertFalse(doc.content_hash)
+
+	def test_bytes_r2_has_are_not_put_again_and_their_removal_is_cancelled(self):
+		self.legacy("recFake0031")
+		line = self.file("recFake0031", "Mẫu gốc", "master.tif", b"II*\x00" + os.urandom(64))
+		self.put_before(line)
+		files.mark_for_removal(self.key(line))  # the File of another task with these bytes was deleted
+		self.assertEqual(self.attach(dry_run=0)["attached"], 1)
+		self.assertNotIn(("PUT", self.key(line)), self.r2.calls)
+		self.assertFalse(marked(self.key(line)))
+
+	def test_a_failed_file_marks_only_the_bytes_this_run_put(self):
+		self.legacy("recFake0032")
+		new = self.file("recFake0032", "Ảnh kết quả", "new.png")
+		old = self.file("recFake0032", "Ảnh tham khảo", "old.png")
+		self.put_before(old)
+		with patch.object(files.VetFile, "validate", side_effect=frappe.ValidationError):
+			out = self.attach(dry_run=0)
+		self.assertEqual((out["attached"], out["errors"]), (0, {"ValidationError": 2}))
+		self.assertEqual(out["failed_keys"], [f"{TABLE}:recFake0032"] * 2)
+		self.assertTrue(marked(self.key(new)))
+		self.assertFalse(marked(self.key(old)))
+		self.assertIn(self.key(old), self.r2.objects)
+
+	def test_r2_out_of_reach_is_counted_as_an_error(self):
+		task = self.legacy("recFake0033")
+		self.file("recFake0033", "Ảnh kết quả", "result.png")
+		self.r2.fail_with = 503
+		out = self.attach(dry_run=0)
+		self.assertEqual((out["attached"], out["errors"]), (0, {"StorageUnavailable": 1}))
+		self.assertEqual(self.files_of(task), [])
 
 
 class TestSheet(AttachCase):
