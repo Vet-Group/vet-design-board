@@ -14,9 +14,10 @@ written as read-only legacy rows, with a JSON report.
   failed step), and the counters stay locked only during the floor step.
 - `dev_users=1` (a disposable site only) points the designer map at made-up users, `designer-NN@example.test`.
 - The config (a JSON file or a dict; `docs/runbooks/design-board.md`): `tables` (table id → role of `core.ROLES`),
-  `sleeping`, `partner_tables` (design or video tables counted as `partner_pending`, not imported: they move with the
-  partner logins; their numbers still count for the floors), `live_codes`, `channel_stores`, `designers` (legacy code → ERP user), `lark_users` (Lark person id → ERP user),
-  `outsourced`, `base_url` and `time_zone`, the Base's zone, in which a Lark date is a day.
+  `sleeping`, `partner_tables` (design or video tables of the partners: imported like the others, and the stores
+  whose codes they hold are made partner stores), `live_codes`, `channel_stores`, `designers` (legacy code → ERP
+  user), `lark_users` (Lark person id → ERP user), `outsourced`, `base_url` and `time_zone`, the Base's zone, in
+  which a Lark date is a day.
 - Steps: products, categories, designers and stores (`lark_board_import_masters`); store and video tasks with their
   legacy registry rows; order-return tasks; legacy tasks the dump no longer holds (reported, kept); floors, from every
   Lark number, SKU and `VET Design` name; the months Lark paid; reconciliation.
@@ -115,10 +116,8 @@ def _users(mapping: dict, ctx: frappe._dict) -> dict:
 
 
 def _read(ctx: frappe._dict) -> None:
-	"""Every table of the dump into rows, before anything is written. A partner table is counted (`partner_pending`)
-	and its rows kept for their points only: they move with the partner logins, not with this import. The store code,
-	number and SKU of every design, video and partner record are kept apart (`ctx.numbers`), skipped records included:
-	Lark used those numbers."""
+	"""Every table of the dump into rows, before anything is written. The store code, number and SKU of every design
+	and video record are kept apart (`ctx.numbers`), skipped records included: Lark used those numbers."""
 	conf, dump = ctx.conf, ctx.dump
 	roles, sleeping, partners = (
 		conf["tables"],
@@ -142,8 +141,6 @@ def _read(ctx: frappe._dict) -> None:
 			"without_store": 0,
 			"skipped": {},
 		}
-		if table["id"] in partners:
-			role = "partner_pending"
 		if role != "skip" and not missing:
 			by_role.setdefault(role, []).append(table["id"])
 
@@ -169,15 +166,6 @@ def _read(ctx: frappe._dict) -> None:
 	ctx.stores_in = [
 		_kept(ctx, table_id, core.store_of(record, ctx.maps)) for table_id, record in store_records
 	]
-	ctx.partner_rows = []  # their numbers were used on Lark: they count for the floors and the freeze list
-	for table_id, record in each("partner_pending"):
-		_skip(ctx, table_id, "partner_pending")
-		ctx.report["partner_pending"][table_id] = ctx.report["tables"][table_id]["read"]
-		kind = roles[table_id]
-		ctx.numbers.append(core.record_number(kind, table_id, record, ctx.maps))
-		row = core.legacy_task(kind, table_id, record, ctx.maps)
-		if not isinstance(row, core.Skip):
-			ctx.partner_rows.append(row)
 	ctx.categories_in = []
 	for table_id, record in each("categories"):
 		ctx.categories_in.append(_kept(ctx, table_id, core.category_of(record)))
@@ -617,7 +605,7 @@ def _summary(ctx: frappe._dict) -> dict:
 		"conflict_counts": kinds,
 		"duplicate_skus": len(report["sku"].get("duplicates", [])),
 		"order_after_fence": report.get("order_after_fence"),
-		"partner_pending": sum(report["partner_pending"].values()),
+		"partner_stores": len(report.get("stores", {}).get("partner", [])),
 		"without_store": sum(t["without_store"] for t in tables),
 		"missing_from_dump": report.get("missing_from_dump", {}).get("count"),
 		"stores_created": len(report.get("stores", {}).get("created", [])),
@@ -674,7 +662,6 @@ def run(
 		"dumped_at": dump["dumped_at"],
 		"last_lark_month": ctx.last_lark_month,
 		"tables": {},
-		"partner_pending": {},
 		"sku": {"registry_created": 0},
 		"months": {"rows_without_user": 0},
 	}

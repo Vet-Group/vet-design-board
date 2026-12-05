@@ -104,11 +104,9 @@ def _per_month(lark: dict, ours: dict, month_of_key) -> dict:
 
 
 def reconcile(ctx: frappe._dict) -> None:
-	"""Legacy rows only: the dump's points by designer code against Lark's daily and month tables and its bonus (the
-	partner tables included, as Lark counts them), and the imported tasks against the dump's other rows (through the
-	settings' legacy codes)."""
-	ours = core.points_by_code(ctx.rows)
-	dump_points = core.points_by_code([*ctx.rows, *ctx.partner_rows])
+	"""Legacy rows only: the dump's points by designer code against Lark's daily and month tables and its bonus, and
+	the imported tasks against the dump's rows (through the settings' legacy codes)."""
+	dump_points = core.points_by_code(ctx.rows)
 	ours_months = core.by_month(dump_points)
 	params = core_points.Params()
 	lark_points = {(r["code"], ym): r["points"] for ym, m in ctx.lark_months.items() for r in m["rows"]}
@@ -132,5 +130,5 @@ def reconcile(ctx: frappe._dict) -> None:
 		"lark_daily": _per_month(ctx.lark_daily, dump_points, by_day),
 		"lark_month_points": _per_month(lark_points, ours_months, by_code_month),
 		"lark_bonus": _per_month(lark_bonus, our_bonus, by_code_month),
-		"imported": _per_month(ours, erp, by_day),
+		"imported": _per_month(dump_points, erp, by_day),
 	}

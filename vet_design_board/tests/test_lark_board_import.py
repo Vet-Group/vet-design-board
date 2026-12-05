@@ -148,13 +148,14 @@ class TestApply(ImportCase):
 		self.assertEqual((stores["ABX"].legacy_code, stores["ABC"].channel_store), ("AB1", CHANNEL_A))
 		self.assertEqual(stores["ABC"].label, "Test Store ABC")
 		legacy = frappe.get_all(TASK, filters={"is_legacy": 1}, fields=["name", "work_type", "sku_ref"])
-		self.assertEqual(len(legacy), 20)
+		self.assertEqual(len(legacy), 21)
 		self.assertTrue(all(events_in_order(t.name) for t in legacy))
 		self.assertEqual({t.sku_ref for t in legacy if t.work_type == "order"}, {None})
-		self.assertEqual(frappe.db.count(SKU, {"origin": "legacy"}), 17)
-		# The partner table moves with the partner logins: read and counted, nothing imported.
-		self.assertIsNone(task_of("recFakeP001", "tblFakePartner01"))
-		self.assertEqual(summary["partner_pending"], 1)
+		self.assertEqual(frappe.db.count(SKU, {"origin": "legacy"}), 18)
+		# A partner table is imported like the others, and the stores of its codes are partner stores.
+		self.assertEqual(task_of("recFakeP001", "tblFakePartner01").design_store, "PTN")
+		self.assertEqual((stores["PTN"].partner, stores["ABC"].partner), (1, 0))
+		self.assertEqual(summary["partner_stores"], 1)
 		gone = task_of("recFakeB002", "tblFakeDesignB01")
 		self.assertEqual((gone.design_store, gone.sku), (None, "MUG-QRS9-DB"))
 		shared = frappe.get_doc(SKU, {"sku": "MUG-ABC61-DA"})
@@ -190,14 +191,15 @@ class TestApply(ImportCase):
 		self.assertEqual(summary["order_after_fence"], {"count": 1, "points": "1.5"})
 		self.assertEqual(design_points.points_by_day("2026-07"), [])
 		self.assertEqual((summary["conflicts"], summary["conflict_counts"]), (1, {"order_after_fence": 1}))
-		self.assertEqual((summary["duplicate_skus"], summary["rows"]["imported"]), (1, 20))
+		self.assertEqual((summary["duplicate_skus"], summary["rows"]["imported"]), (1, 21))
 		report = self.report_data()
 		self.assertEqual(report["tables"][DESIGN_A]["skipped"], {"empty": 1, "unknown_status": 1})
 		self.assertEqual(report["tables"]["tblFakeDesignB01"]["without_store"], 1)
-		self.assertEqual(report["partner_pending"], {"tblFakePartner01": 1})
-		# Its numbers were used on Lark all the same: they raise the floor and put the table on the freeze list.
 		self.assertEqual(self.counter("PTN").legacy_floor, 4)
 		self.assertEqual(report["stores"]["tables"]["PTN"], ["tblFakePartner01"])
+		self.assertEqual(
+			(report["stores"]["partner"], report["stores"]["partner_and_internal"]), (["PTN"], [])
+		)
 		self.assertEqual(report["stores"]["unmapped"], ["AB1", "LKQ", "PTN", "XYZ"])
 		self.assertEqual(report["designers"]["unmapped"], {"OUTS": 1})
 		self.assertEqual(report["stores"]["names"], {"ABC": ["Test Store ABC", "Test Store ABC renamed"]})
@@ -208,7 +210,7 @@ class TestApply(ImportCase):
 		self.assertEqual(report["months"]["skipped_erp"], ["2026-06", "2026-07"])
 		imported = report["reconciliation"]["imported"]["2026-03"]
 		self.assertEqual(imported["different"], [])
-		# Lark's daily table counts the partner rows too; the outsourced designer has no daily row.
+		# The outsourced designer has no daily row.
 		daily = report["reconciliation"]["lark_daily"]["2026-03"]
 		self.assertEqual(
 			(daily["different"], daily["only_lark"], daily["only_ours"]), ([], [], ["OUTS 2026-03-17"])
@@ -223,7 +225,7 @@ class TestApply(ImportCase):
 		modified = frappe.get_all(TASK, filters={"is_legacy": 1}, pluck="modified", order_by="name")
 		rows = self.apply()["rows"]
 		self.assertEqual(
-			[rows[k] for k in ("imported", "updated", "sku_changed", "unchanged")], [0, 0, 0, 20]
+			[rows[k] for k in ("imported", "updated", "sku_changed", "unchanged")], [0, 0, 0, 21]
 		)
 		self.assertEqual({doctype: frappe.db.count(doctype) for doctype in counts}, counts)
 		self.assertEqual(
