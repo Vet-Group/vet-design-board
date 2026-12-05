@@ -54,6 +54,8 @@ const QUIET_REASONS = new Set(['Bạn không có quyền này.', 'Không làm đ
 
 type Step = 'decide' | 'submit' | 'assign' | 'update' | 'annotate' | 'revise' | 'category' | ReasonAction
 type ButtonKey = Step | 'claim' | 'resume' | 'sibling' | 'lock'
+/** The steps a link may open the sheet at besides the decision (`?step=`): a card dropped on "Chờ duyệt" or "Tạm ngưng". */
+export type OpenStep = 'submit' | 'pause'
 
 /** The buttons of the sheet in the order they stand, with their words. */
 const BUTTONS: readonly { key: ButtonKey; label: string; variant?: 'primary' | 'danger' }[] = [
@@ -104,11 +106,13 @@ export function buttonStates(data: SheetData): Record<ButtonKey, DesignActionSta
  * The sheet of one design task over the board (`?task=`), as a dialog: its SKU and state, the moves the server lets the
  * person take (a disabled one says why beside it), the brief, the rounds newest first, the notes of a done task, its
  * history and the tasks around it. A move asks what it needs inside the same dialog. `decide` opens "Duyệt bài nộp"
- * at once when the person may decide; otherwise only the sheet.
+ * at once when the person may decide, and `step` the step of its move ("Nộp bài", "Tạm ngưng") when the person may
+ * take it; otherwise only the sheet.
  */
 export function DesignTaskSheet(props: {
   task: string | null
   decide: boolean
+  step?: OpenStep | null
   options: DesignBoardOptions | null
   move: MoveRunner
   onClose: () => void
@@ -130,6 +134,7 @@ function focusCard(event: Event, task: string) {
 function OpenSheet({
   task,
   decide,
+  step = null,
   options,
   move,
   onClose,
@@ -166,6 +171,7 @@ function OpenSheet({
               <SheetBody
                 data={loaded}
                 decide={decide}
+                opening={step}
                 options={options}
                 move={move}
                 onOpenTask={onOpenTask}
@@ -190,6 +196,7 @@ const storeText = (options: DesignBoardOptions | null, store: string): string =>
 function SheetBody({
   data,
   decide,
+  opening,
   options,
   move,
   onOpenTask,
@@ -198,6 +205,7 @@ function SheetBody({
 }: {
   data: SheetData
   decide: boolean
+  opening: OpenStep | null
   options: DesignBoardOptions | null
   move: MoveRunner
   onOpenTask: (name: string) => void
@@ -216,8 +224,10 @@ function SheetBody({
   const opener = useRef<ButtonKey | null>(null)
   const states = buttonStates(data)
   const lastRound = data.rounds.at(-1) ?? null
-  // A link from a submission's notice opens the decision at once, for a person who may decide; once only.
-  const step: Step | null = asking ?? (decide && !dismissed && data.actions.approve.allowed && lastRound ? 'decide' : null)
+  // A link from a submission's notice opens the decision at once, for a person who may decide, and a card dropped on a
+  // column opens the step of its move, for a person who may take it; once only.
+  const asked = decide ? (data.actions.approve.allowed && lastRound ? 'decide' : null) : opening && data.actions[opening].allowed ? opening : null
+  const step: Step | null = asking ?? (dismissed ? null : asked)
   const names = peopleNames(data)
   const nameOf: NameOf = (user) => (user ? names.get(user) || options?.designers.find((entry) => entry.name === user)?.full_name || user : '—')
 

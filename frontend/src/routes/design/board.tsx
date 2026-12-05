@@ -36,6 +36,7 @@ import { formatNumber, formatServerDatetime } from '@/lib/format'
 import { useBoot } from '@/lib/frappe'
 import { useDesignTaskChanged } from '@/lib/realtime'
 import { NotFound } from '@/routes/not-found'
+import { DragCard, DropColumn, useBoardDrag, type BoardDrag } from './board-drag'
 import type {
   DesignBoardColumns,
   DesignBoardFilters,
@@ -63,7 +64,8 @@ const NO_MATCH = 'Không có task khớp bộ lọc.'
 /**
  * What the address carries (`?store=&designer=&type=&due=&mine=1&legacy=1&q=&view=list&task=&decide=1`): a link from the
  * bell, Web Push or a Lark card opens the same board, list and sheet for whoever receives it. `done=all` lifts the 30
- * days of "Xong" on the board; `status`, `page` and `sort` belong to the list.
+ * days of "Xong" on the board; `status`, `page` and `sort` belong to the list; `step` opens the sheet at the step a card
+ * dropped on a column asks for.
  */
 const urlParsers = {
   view: parseAsStringLiteral(['list'] as const),
@@ -80,6 +82,7 @@ const urlParsers = {
   sort: parseAsString,
   task: parseAsString,
   decide: parseAsInteger,
+  step: parseAsStringLiteral(['submit', 'pause'] as const),
 }
 
 interface FilterValues {
@@ -158,18 +161,20 @@ interface ColumnView {
 
 /**
  * The six columns, or on a phone one at a time behind a tab of its label and count. Each column says how many tasks it
- * holds under the filters and offers "Xem thêm" while it shows fewer.
+ * holds under the filters and offers "Xem thêm" while it shows fewer. A card can be dragged to another column.
  */
 function Board({
   columns,
   options,
   loadingMore,
+  drag,
   onMore,
   onOpen,
 }: {
   columns: ColumnView[]
   options: DesignBoardOptions | null
   loadingMore: DesignColumnStatus | null
+  drag: BoardDrag
   onMore: (status: DesignColumnStatus, start: number) => void
   onOpen: (name: string) => void
 }) {
@@ -195,8 +200,10 @@ function Board({
       </div>
       <div className="grid min-w-0 grid-cols-6 gap-3 mobile:grid-cols-1">
         {columns.map((column) => (
-          <section
+          <DropColumn
             key={column.status}
+            status={column.status}
+            drag={drag}
             id={`design-column-${column.status}`}
             aria-label={`${DESIGN_STATUS_LABEL[column.status]}, ${column.count}`}
             className={cn('flex min-w-0 flex-col gap-2 rounded-card border border-divider p-2 mobile:border-0 mobile:p-0', tab === column.status ? null : 'mobile:hidden')}
@@ -208,9 +215,9 @@ function Board({
             {column.cards.length ? (
               <ul className="m-0 flex list-none flex-col gap-2 p-0">
                 {column.cards.map((card) => (
-                  <li key={card.name}>
+                  <DragCard key={card.name} card={card} drag={drag}>
                     <TaskCard card={card} options={options} onOpen={onOpen} />
-                  </li>
+                  </DragCard>
                 ))}
               </ul>
             ) : (
@@ -221,7 +228,7 @@ function Board({
                 {loadingMore === column.status ? 'Đang tải…' : 'Xem thêm'}
               </Button>
             ) : null}
-          </section>
+          </DropColumn>
         ))}
       </div>
     </>
@@ -314,7 +321,8 @@ function withMore(board: DesignBoardColumns, more: MoreCards | null): ColumnView
 /**
  * Bảng thiết kế (`/design/board`): every design task of the person's stores by status, or as a list, under filters kept
  * in the address. A card opens the task's sheet (`?task=`); a move made there shows on the board at once and comes
- * back if the server refuses it. "Tạo task" for people who ask for design.
+ * back if the server refuses it. A card dragged onto another column takes the move that leads there. "Tạo task" for
+ * people who ask for design.
  */
 export function DesignBoard() {
   const boot = useBoot()
@@ -364,7 +372,16 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
   }, [toast])
 
   const say = (text: string) => setToast({ id: Date.now(), text })
-  const open = (name: string | null) => void setUrl({ task: name, decide: null })
+  const open = (name: string | null) => void setUrl({ task: name, decide: null, step: null })
+  const drag = useBoardDrag({
+    move,
+    onSay: say,
+    onStep: (task, step) => void setUrl(step === 'decide' ? { task, decide: 1, step: null } : { task, decide: null, step }),
+    onDone: (message) => {
+      say(message)
+      reload()
+    },
+  })
   const setFilter = (patch: Partial<FilterValues>) => void setUrl({ ...patch, page: 1 })
   const clear = () => void setUrl({ ...CLEARED, page: 1 })
 
@@ -526,11 +543,19 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
       ) : boardEmpty ? (
         <div className="rounded-card border border-line p-4 text-[13.5px] text-fg-2">{empty}</div>
       ) : (
-        <Board columns={columns} options={options.data} loadingMore={loadingMore} onMore={(status, start) => void loadMore(status, start)} onOpen={open} />
+        <Board
+          columns={columns}
+          options={options.data}
+          loadingMore={loadingMore}
+          drag={drag}
+          onMore={(status, start) => void loadMore(status, start)}
+          onOpen={open}
+        />
       )}
       <DesignTaskSheet
         task={url.task}
         decide={url.decide === 1}
+        step={url.step}
         options={options.data}
         move={move}
         onClose={() => open(null)}

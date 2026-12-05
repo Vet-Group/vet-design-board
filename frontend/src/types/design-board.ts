@@ -183,6 +183,8 @@ export interface DesignTaskFields {
   request_text: string | null
   reference_links: string | null
   status: DesignTaskStatus
+  /** Where `resume` takes a paused task back to. */
+  paused_from: DesignTaskStatus | null
   designer: string | null
   first_designer: string | null
   requested_by: string | null

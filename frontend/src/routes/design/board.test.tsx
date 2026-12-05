@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NuqsAdapter } from 'nuqs/adapters/react-router/v7'
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
@@ -8,11 +8,12 @@ import { SessionProvider } from '@/layout/session-context'
 import type { UiError } from '@/lib/errors'
 import type { Query } from '@/lib/frappe'
 import { bootOf, bootState } from '@/test-support/boot-support'
-import { actions, board, card, fields, options, round, row, sheet, DESIGNER } from '@/test-support/design-board-fixtures'
+import { actions, board, card, fields, options, round, row, sheet, DESIGNER, NOT_NOW, NO_RIGHT } from '@/test-support/design-board-fixtures'
 import { settleThenCleanup } from '@/test-support/nuqs-support'
 import { mockViewport, query } from '@/test-support/screen-support'
 import type { DesignBoardColumns, DesignBoardFilters, DesignTaskRows, DesignTaskSheet } from '@/types/design-board'
 import { DesignBoard } from './board'
+import { NO_MOVE } from './board-drag'
 
 const state: {
   board: Query<DesignBoardColumns>
@@ -23,6 +24,9 @@ const state: {
 } = { board: query<DesignBoardColumns>(null), rows: query<DesignTaskRows>(null), sheet: null, boardAsked: [], rowsAsked: [] }
 const columnRun = vi.fn()
 const createRun = vi.fn()
+const readRun = vi.fn()
+const claimRun = vi.fn()
+const resumeRun = vi.fn()
 
 vi.mock('frappe-react-sdk', () => ({ useFrappeEventListener: () => undefined }))
 vi.mock('@/lib/frappe', async (original) => (await import('@/test-support/boot-support')).withBoot(await original<typeof import('@/lib/frappe')>()))
@@ -37,6 +41,7 @@ vi.mock('@/lib/design-board-api', async (importOriginal) => ({
     if (enabled) state.rowsAsked.push({ filters, page, sort })
     return state.rows
   },
+  useDesignTaskRead: () => ({ run: readRun, busy: false }),
   useDesignColumnPage: () => ({ run: columnRun, busy: false }),
   useDesignTask: (name: string | null) => query(name && state.sheet?.task.name === name ? state.sheet : null),
   useOptimisticMove: () => (_task: string, _to: unknown, run: () => Promise<unknown>) => run(),
@@ -48,6 +53,8 @@ vi.mock('@/lib/design-board-api', async (importOriginal) => ({
       .concat(['useVoidDesignSku', 'useLockDesignPoints', 'useChangeDesignCategory'])
       .map((hook) => [hook, () => ({ run: vi.fn(), busy: false })]),
   ),
+  useClaimDesignTask: () => ({ run: claimRun, busy: false }),
+  useResumeDesignTask: () => ({ run: resumeRun, busy: false }),
 }))
 
 const READ = 'design.board.read'
@@ -82,6 +89,9 @@ beforeEach(() => {
   state.rowsAsked = []
   columnRun.mockReset()
   createRun.mockReset()
+  readRun.mockReset()
+  claimRun.mockReset()
+  resumeRun.mockReset()
 })
 afterEach(settleThenCleanup)
 
@@ -256,5 +266,83 @@ describe('DesignBoard create', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Tạo task' }))
     expect(await screen.findByText('Đã tạo task MUG-ABC70')).toBeTruthy()
     expect(screen.queryByRole('dialog', { name: 'Tạo task' })).toBeNull()
+  })
+})
+
+describe('DesignBoard drag and drop', () => {
+  /** The data transfer of a browser drag, which jsdom does not have. */
+  const transfer = () => ({ setData: vi.fn(), getData: () => '', clearData: vi.fn(), setDragImage: vi.fn(), types: [], items: [], files: [], dropEffect: 'none', effectAllowed: 'all' })
+  const pick = async (sku: RegExp) => {
+    fireEvent.dragStart(screen.getByRole('button', { name: sku }).closest('li') as HTMLElement, { dataTransfer: transfer() })
+    await waitFor(() => expect(readRun).toHaveBeenCalled())
+  }
+  /** Drags over `target` and lets go; whether it took the drag over as a drop target (it cancels the event). */
+  const dropOn = (target: HTMLElement): boolean => {
+    fireEvent.dragEnter(target, { dataTransfer: transfer() })
+    const taken = !fireEvent.dragOver(target, { dataTransfer: transfer() })
+    fireEvent.drop(target, { dataTransfer: transfer() })
+    return taken
+  }
+  const toast = () => screen.getByRole('status', { name: 'Kết quả thao tác' })
+
+  it('claims a task dropped on "Đang thiết kế" through the call of the sheet', async () => {
+    state.board = query(board([card()]))
+    readRun.mockResolvedValue(sheet({ actions: actions(['claim'], { submit: { allowed: false, reason: 'Chỉ designer của task mới nộp bài được.' } }, NOT_NOW) }))
+    claimRun.mockResolvedValue('in_progress')
+    renderBoard('/design/board')
+    await pick(/MUG-ABC61/)
+    expect(readRun).toHaveBeenCalledWith({ name: 'DT-0001' })
+    // While the card moves, a column whose move is closed says why.
+    expect(await within(column(/^Chờ duyệt/)).findByText('Chỉ designer của task mới nộp bài được.')).toBeTruthy()
+    expect(dropOn(column(/^Đang thiết kế/))).toBe(true)
+    await waitFor(() => expect(claimRun).toHaveBeenCalledWith({ task: 'DT-0001', seen_status: 'todo' }))
+    expect(await within(toast()).findByText('Đã nhận việc MUG-ABC61')).toBeTruthy()
+    expect(within(column(/^Chờ duyệt/)).queryByText('Chỉ designer của task mới nộp bài được.')).toBeNull()
+  })
+
+  it('takes no drop on a column the server refuses, and says its reason', async () => {
+    state.board = query(board([card()]))
+    readRun.mockResolvedValue(sheet({ actions: actions([], { claim: { allowed: false, reason: 'Task đã giao cho người khác.' } }, NOT_NOW) }))
+    renderBoard('/design/board')
+    await pick(/MUG-ABC61/)
+    const target = column(/^Đang thiết kế/)
+    expect(await within(target).findByText('Task đã giao cho người khác.')).toBeTruthy()
+    expect(dropOn(target)).toBe(false)
+    expect(await within(toast()).findByText('Task đã giao cho người khác.')).toBeTruthy()
+    expect(claimRun).not.toHaveBeenCalled()
+    expect(within(target).queryByText('Task đã giao cho người khác.')).toBeNull()
+  })
+
+  it('opens the sheet at "Nộp bài" for a card dropped on "Chờ duyệt", a move that asks for files', async () => {
+    const inHand = sheet({ task: fields({ status: 'in_progress', designer: DESIGNER }), actions: actions(['submit']) })
+    state.board = query(board([card({ status: 'in_progress', designer: DESIGNER })]))
+    state.sheet = inHand
+    readRun.mockResolvedValue(inHand)
+    renderBoard('/design/board')
+    await pick(/MUG-ABC61/)
+    expect(await within(column(/^Xong/)).findByText(NO_RIGHT)).toBeTruthy()
+    expect(dropOn(column(/^Chờ duyệt/))).toBe(true)
+    const dialog = await screen.findByRole('dialog', { name: 'MUG-ABC61' })
+    expect(within(dialog).getByRole('region', { name: 'Nộp bài' })).toBeTruthy()
+    await waitFor(() => expect(new URLSearchParams(window.location.search).get('step')).toBe('submit'))
+  })
+
+  it('resumes a paused task dropped on the column it was paused from', async () => {
+    state.board = query(board([card({ status: 'paused' })]))
+    readRun.mockResolvedValue(sheet({ task: fields({ status: 'paused', paused_from: 'returned' }), actions: actions(['resume'], {}, NOT_NOW) }))
+    resumeRun.mockResolvedValue('returned')
+    renderBoard('/design/board')
+    await pick(/MUG-ABC61/)
+    expect(await within(column(/^Chờ làm/)).findByText(NO_MOVE)).toBeTruthy()
+    expect(dropOn(column(/^Cần sửa/))).toBe(true)
+    await waitFor(() => expect(resumeRun).toHaveBeenCalledWith({ task: 'DT-0001' }))
+    expect(await within(toast()).findByText('Đã tiếp tục MUG-ABC61')).toBeTruthy()
+  })
+
+  it('lets a card be dragged, but not a task from Lark', () => {
+    state.board = query(board([card(), card({ name: 'DT-0009', sku: 'MUG-OLD19', is_legacy: 1, status: 'done' })]))
+    renderBoard('/design/board')
+    expect(screen.getByRole('button', { name: /MUG-ABC61/ }).closest('li')?.getAttribute('draggable')).toBe('true')
+    expect(screen.getByRole('button', { name: /MUG-OLD19/ }).closest('li')?.hasAttribute('draggable')).toBe(false)
   })
 })
