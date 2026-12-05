@@ -89,3 +89,65 @@ def test_an_unknown_event_or_work_type_raises(event, work_type):
 def test_a_link_is_only_to_a_task_of_the_board(event, link):
 	with pytest.raises(ValueError):
 		lc.card(event, **INPUTS, link=link)
+
+
+DIGEST_LINK = "https://erp.example.test/workspace/design/board?store=ABC&due=overdue"
+
+
+def late(n: int, **values) -> dict:
+	return {
+		"sku": f"MUG-ABC{n}",
+		"work_type": "design",
+		"category": "Cốc in",
+		"deadline": "01/12/2026",
+		"days_late": 4,
+		"round_no": 2,
+		**values,
+	}
+
+
+def test_a_digest_lists_each_late_task_with_its_fields_and_a_link_to_the_store_board():
+	card = lc.overdue_digest(
+		store_code="ABC",
+		tasks=[late(1), late(2, work_type="video", category="", days_late=0, round_no=0)],
+		link=DIGEST_LINK,
+	)
+	assert card["header"]["title"]["content"] == lc.DIGEST_TITLE
+	assert fields(card) == [
+		"Store ABC: 2 task quá hạn",
+		"MUG-ABC1 · Thiết kế · Cốc in · Hạn 01/12/2026 (trễ 4 ngày) · Đã nộp 2 lần",
+		"MUG-ABC2 · Video · - · Hạn 01/12/2026 (hết hạn hôm nay) · Đã nộp 0 lần",
+	]
+	button = card["body"]["elements"][-1]
+	assert button["behaviors"] == [{"type": "open_url", "default_url": DIGEST_LINK}]
+	assert [set(element) for element in card["body"]["elements"][:-1]] == [{"tag", "text"}] * 3
+	json.dumps(card)
+
+
+def test_a_digest_lists_at_most_the_limit_and_counts_the_rest():
+	tasks = [late(n) for n in range(lc.DIGEST_ROWS + 3)]
+	listed = fields(lc.overdue_digest(store_code="ABC", tasks=tasks, link=DIGEST_LINK))
+	assert listed[0] == f"Store ABC: {lc.DIGEST_ROWS + 3} task quá hạn"
+	assert len(listed) == 1 + lc.DIGEST_ROWS + 1
+	assert listed[-2].startswith(f"MUG-ABC{lc.DIGEST_ROWS - 1} ")
+	assert listed[-1] == "và 3 task khác"
+	exact = fields(lc.overdue_digest(store_code="ABC", tasks=tasks[: lc.DIGEST_ROWS], link=DIGEST_LINK))
+	assert not [line for line in exact if line.startswith("và ")]
+
+
+@pytest.mark.parametrize(
+	"tasks, link",
+	[
+		([], DIGEST_LINK),
+		([late(1)], "http://erp.example.test/workspace/design/board?store=ABC&due=overdue"),
+		([late(1)], "https://erp.example.test/workspace/design/board?store=ABC&due=today"),
+		(
+			[late(1)],
+			"https://erp.example.test/workspace/design/board?store=ABC&due=overdue&next=https://x.test",
+		),
+		([late(1)], "https://erp.example.test/workspace/design/board?task=a1b2c3d4e5"),
+	],
+)
+def test_a_digest_needs_a_late_task_and_a_link_to_the_late_tasks_of_a_store(tasks, link):
+	with pytest.raises(ValueError):
+		lc.overdue_digest(store_code="ABC", tasks=tasks, link=link)
