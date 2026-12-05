@@ -58,7 +58,7 @@ const errorText = (error: UiError): string => error.detail || error.title
 
 /** Null on the card's own column: no move, nothing to say. */
 function stateOf(column: DesignColumnStatus, drag: Drag | null): DropState | null {
-  if (!drag || column === drag.card.status) return null
+  if (!drag || column === (drag.sheet?.task.status ?? drag.card.status)) return null
   if (drag.error) return { allowed: false, reason: errorText(drag.error), lead: null }
   return drag.sheet ? dropState(column, drag.sheet) : { allowed: false, reason: CHECKING, lead: null }
 }

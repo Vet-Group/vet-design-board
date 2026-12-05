@@ -13,7 +13,7 @@ import { settleThenCleanup } from '@/test-support/nuqs-support'
 import { mockViewport, query } from '@/test-support/screen-support'
 import type { DesignBoardColumns, DesignBoardFilters, DesignTaskRows, DesignTaskSheet } from '@/types/design-board'
 import { DesignBoard } from './board'
-import { NO_MOVE } from './board-drag'
+import { CHECKING, NO_MOVE } from './board-drag'
 
 const state: {
   board: Query<DesignBoardColumns>
@@ -316,6 +316,16 @@ describe('DesignBoard drag and drop', () => {
     expect(within(target).queryByText('Task đã giao cho người khác.')).toBeNull()
   })
 
+  it('runs no move for a card let go before the server answered', async () => {
+    state.board = query(board([card()]))
+    readRun.mockReturnValue(new Promise(() => {}))
+    renderBoard('/design/board')
+    await pick(/MUG-ABC61/)
+    expect(dropOn(column(/^Đang thiết kế/))).toBe(false)
+    expect(await within(toast()).findByText(CHECKING)).toBeTruthy()
+    expect(claimRun).not.toHaveBeenCalled()
+  })
+
   it('opens the sheet at "Nộp bài" for a card dropped on "Chờ duyệt", a move that asks for files', async () => {
     const inHand = sheet({ task: fields({ status: 'in_progress', designer: DESIGNER }), actions: actions(['submit']) })
     state.board = query(board([card({ status: 'in_progress', designer: DESIGNER })]))
@@ -351,10 +361,24 @@ describe('DesignBoard drag and drop', () => {
 })
 
 describe('DesignBoard palette', () => {
+  const scrollIntoView = Element.prototype.scrollIntoView
   beforeEach(() => {
     // cmdk measures its list and scrolls the chosen row into view; jsdom does neither.
     vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
     Element.prototype.scrollIntoView = vi.fn()
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    Element.prototype.scrollIntoView = scrollIntoView
+  })
+
+  it('keeps Ctrl+K to the sheet while a sheet is open', async () => {
+    state.board = query(board([card()]))
+    state.sheet = sheet()
+    renderBoard('/design/board?task=DT-0001')
+    await screen.findByRole('dialog', { name: 'MUG-ABC61' })
+    await userEvent.keyboard('{Control>}k{/Control}')
+    expect(screen.queryByRole('dialog', { name: 'Tìm task' })).toBeNull()
   })
 
   it('finds a task by the start of its SKU with Ctrl+K and opens its sheet', async () => {

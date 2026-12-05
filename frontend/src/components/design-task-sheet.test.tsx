@@ -49,8 +49,9 @@ function renderSheet(data: SheetData, decide = false) {
     onDone: vi.fn(),
     move: vi.fn((_task: string, _to: unknown, run: () => Promise<unknown>) => run()),
   }
-  render(<DesignTaskSheet task={data.task.name} decide={decide} options={options()} {...props} move={props.move as never} />)
-  return props
+  const sheetOf = () => <DesignTaskSheet task={data.task.name} decide={decide} options={options()} {...props} move={props.move as never} />
+  const view = render(sheetOf())
+  return { ...props, rerender: () => view.rerender(sheetOf()) }
 }
 
 const bar = () => screen.queryByRole('group', { name: 'Thao tác' })
@@ -283,6 +284,9 @@ describe('DesignTaskSheet pictures', () => {
       expect(current()).toBe('Lần 1 · ảnh 2')
     })
     fireEvent.keyDown(keys, { key: 'ArrowRight' })
+    expect(current()).toBe('Lần 1 · ảnh 2')
+    // A render of the sheet under it (the board reloads) keeps the picture the person is on.
+    props.rerender()
     expect(current()).toBe('Lần 1 · ảnh 2')
     expect(document.querySelector('img[alt="Lần 2 · ảnh 1"].yarl__slide_image')).toBeNull()
     await userEvent.click(within(lightbox).getByRole('button', { name: 'Ảnh trước' }))

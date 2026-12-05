@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import Lightbox from 'yet-another-react-lightbox'
 import Zoom from 'yet-another-react-lightbox/plugins/zoom'
 import 'yet-another-react-lightbox/styles.css'
@@ -23,14 +24,17 @@ const none = () => null
  * and the arrow keys or the side buttons move between them; Escape closes it. Loaded only when a picture is pressed.
  */
 export default function DesignLightbox({ pictures, index, onClose }: { pictures: { url: string; label: string }[]; index: number; onClose: () => void }) {
-  const single = pictures.length < 2
+  // Fixed while it is open: new slides send the lightbox back to `index` and drop the zoom on every render of the sheet.
+  const [slides] = useState(() => pictures.map((picture) => ({ src: picture.url, alt: picture.label })))
+  const single = slides.length < 2
   return (
     <Lightbox
       open
       close={onClose}
       index={index}
-      slides={pictures.map((picture) => ({ src: picture.url, alt: picture.label }))}
+      slides={slides}
       plugins={[Zoom]}
+      zoom={{ scrollToZoom: true }}
       labels={LABELS}
       carousel={{ finite: true, imageProps: { referrerPolicy: 'no-referrer' } }}
       render={single ? { buttonPrev: none, buttonNext: none } : undefined}
