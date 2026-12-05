@@ -183,6 +183,37 @@ describe('DesignBoard columns and cards', () => {
     expect(within(column(/^Xong/)).getByText('Lark')).toBeTruthy()
   })
 
+  it('switches the cards between wide and compact and remembers the choice of the person', async () => {
+    window.localStorage.clear()
+    state.board = query(board([card()]))
+    const first = renderBoard('/design/board')
+    const opener = () => screen.getByRole('button', { name: /MUG-ABC61/ })
+    const choice = (label: string) => within(screen.getByRole('group', { name: 'Kiểu thẻ' })).getByRole('button', { name: label })
+    expect(choice('Rộng').getAttribute('aria-pressed')).toBe('true')
+    expect(opener().className).toContain('flex-col')
+    await userEvent.click(choice('Gọn'))
+    expect(choice('Gọn').getAttribute('aria-pressed')).toBe('true')
+    expect(opener().className).not.toContain('flex-col')
+    expect(window.localStorage.getItem('vet.design-card:seller@example.test')).toBe('compact')
+    first.unmount()
+    renderBoard('/design/board')
+    expect(choice('Gọn').getAttribute('aria-pressed')).toBe('true')
+    expect(opener().className).not.toContain('flex-col')
+  })
+
+  it('draws wide cards when the browser keeps no preference, and offers the choice on the board only', () => {
+    const blocked = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new Error('blocked')
+    })
+    state.board = query(board([card()]))
+    const view = renderBoard('/design/board')
+    expect(screen.getByRole('button', { name: /MUG-ABC61/ }).className).toContain('flex-col')
+    blocked.mockRestore()
+    view.unmount()
+    renderBoard('/design/board?view=list')
+    expect(screen.queryByRole('group', { name: 'Kiểu thẻ' })).toBeNull()
+  })
+
   it('gives a phone one tab per column, with its count', async () => {
     mockViewport(400)
     state.board = query(board(cards))

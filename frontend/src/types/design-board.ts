@@ -49,6 +49,10 @@ export interface DesignTaskCard {
   category_name: string | null
   designer_name: string | null
   overdue: boolean
+  /** Public URL of the card's small preview (`task_cover`); null: the card shows its placeholder. */
+  cover: string | null
+  /** Private URL of the image the preview was made from, for the quick look; null when the card has no cover. */
+  cover_full: string | null
 }
 
 /** One row of the list view: a card and what the list adds (`ROW_FIELDS`). */

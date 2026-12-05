@@ -36,6 +36,8 @@ export const card = (extra: Partial<DesignTaskCard> = {}): DesignTaskCard => ({
   category_name: 'Mug wrap',
   designer_name: null,
   overdue: false,
+  cover: null,
+  cover_full: null,
   ...extra,
 })
 

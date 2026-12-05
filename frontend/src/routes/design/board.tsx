@@ -36,6 +36,7 @@ import { formatNumber, formatServerDatetime } from '@/lib/format'
 import { useBoot } from '@/lib/frappe'
 import { useDesignTaskChanged } from '@/lib/realtime'
 import { NotFound } from '@/routes/not-found'
+import { BoardCard, CARD_DENSITIES, CardBody, storeLabel, useCardDensity, type CardDensity } from './board-card'
 import { DragCard, DropColumn, useBoardDrag, type BoardDrag } from './board-drag'
 import type {
   DesignBoardColumns,
@@ -106,53 +107,6 @@ function DueText({ card }: { card: DesignTaskCard }) {
   return <span>Hạn {formatServerDatetime(card.deadline).slice(0, 5)}</span>
 }
 
-const storeLabel = (options: DesignBoardOptions | null, store: string): string =>
-  options?.stores.find((entry) => entry.name === store)?.label || store
-
-/** What a card and a phone row of the list show: the SKU, where and what, the category, who, the deadline, the round and chips. */
-function CardBody({ card, options }: { card: DesignTaskCard; options: DesignBoardOptions | null }) {
-  return (
-    <span className="flex min-w-0 flex-col gap-0.5 text-left text-[12.5px]">
-      <span className="font-mono text-[13px] font-semibold text-fg [word-break:break-all]">{card.sku}</span>
-      <span className="line-clamp-2 text-muted [overflow-wrap:anywhere]" title={`${storeLabel(options, card.design_store)} · ${DESIGN_WORK_TYPE_LABEL[card.work_type]}`}>
-        {storeLabel(options, card.design_store)} · {DESIGN_WORK_TYPE_LABEL[card.work_type]}
-      </span>
-      {card.category_name ? (
-        <span className="line-clamp-2 [overflow-wrap:anywhere]" title={card.category_name}>
-          {card.category_name}
-        </span>
-      ) : null}
-      <span className={cn('[overflow-wrap:anywhere]', card.designer ? null : 'text-muted')}>{card.designer ? card.designer_name || card.designer : 'Chưa giao'}</span>
-      {card.deadline || card.rounds_count > 1 ? (
-        <span className="flex flex-wrap gap-x-2 tabular-nums">
-          <DueText card={card} />
-          {card.rounds_count > 1 ? <span>Lần {formatNumber(card.rounds_count)}</span> : null}
-        </span>
-      ) : null}
-      {card.has_sales || card.is_legacy ? (
-        <span className="mt-0.5 flex flex-wrap gap-1">
-          {card.has_sales ? <Badge tone="success">Có Sales</Badge> : null}
-          {card.is_legacy ? <Badge tone="line">Lark</Badge> : null}
-        </span>
-      ) : null}
-    </span>
-  )
-}
-
-/** A card of the board: a button that opens the task's sheet; `data-task` lets the sheet give focus back to it. */
-function TaskCard({ card, options, onOpen }: { card: DesignTaskCard; options: DesignBoardOptions | null; onOpen: (name: string) => void }) {
-  return (
-    <button
-      type="button"
-      data-task={card.name}
-      onClick={() => onOpen(card.name)}
-      className="w-full rounded-card border border-line bg-surface p-2.5 text-left transition-colors hover:bg-selected motion-reduce:transition-none"
-    >
-      <CardBody card={card} options={options} />
-    </button>
-  )
-}
-
 interface ColumnView {
   status: DesignColumnStatus
   count: number
@@ -166,6 +120,7 @@ interface ColumnView {
 function Board({
   columns,
   options,
+  density,
   loadingMore,
   drag,
   onMore,
@@ -173,6 +128,7 @@ function Board({
 }: {
   columns: ColumnView[]
   options: DesignBoardOptions | null
+  density: CardDensity
   loadingMore: DesignColumnStatus | null
   drag: BoardDrag
   onMore: (status: DesignColumnStatus, start: number) => void
@@ -216,7 +172,7 @@ function Board({
               <ul className="m-0 flex list-none flex-col gap-2 p-0">
                 {column.cards.map((card) => (
                   <DragCard key={card.name} card={card} drag={drag}>
-                    <TaskCard card={card} options={options} onOpen={onOpen} />
+                    <BoardCard card={card} options={options} density={density} onOpen={onOpen} />
                   </DragCard>
                 ))}
               </ul>
@@ -335,6 +291,7 @@ export function DesignBoard() {
 function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
   const session = useSession()
   const [density] = useDensity(session.user, session.roles)
+  const [cardDensity, setCardDensity] = useCardDensity(session.user)
   const [url, setUrl] = useQueryStates(urlParsers, { history: 'push' })
   const [toast, setToast] = useState<Toast | null>(null)
   const [creating, setCreating] = useState<{ prefill: TaskPrefill | null } | null>(null)
@@ -505,6 +462,15 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
             Xong 30 ngày
           </Toggle>
         )}
+        {list ? null : (
+          <div role="group" aria-label="Kiểu thẻ" className="flex gap-1">
+            {CARD_DENSITIES.map((entry) => (
+              <Button key={entry.key} size="sm" variant={cardDensity === entry.key ? 'ink' : 'secondary'} aria-pressed={cardDensity === entry.key} onClick={() => setCardDensity(entry.key)}>
+                {entry.label}
+              </Button>
+            ))}
+          </div>
+        )}
         <div className="flex flex-1 mobile:basis-full">
           <SearchBox value={url.q ?? ''} onSearch={(text) => void setUrl({ q: text.trim() || null, page: 1 }, { history: 'replace' })} label="Tìm SKU" placeholder="Tìm SKU" />
         </div>
@@ -546,6 +512,7 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
         <Board
           columns={columns}
           options={options.data}
+          density={cardDensity}
           loadingMore={loadingMore}
           drag={drag}
           onMore={(status, start) => void loadMore(status, start)}
