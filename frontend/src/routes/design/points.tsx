@@ -357,12 +357,64 @@ function DesignerPanel({
   )
 }
 
+type WorkRow = { key: string; code: string; task: string | null; category: string | null; points: number; day: string; rounds: number | null }
+
+/** The work one list counts, with its own points subtotal. An order-bound request has a design code, no board task and no submissions. */
+function WorkTable({ title, rows, linksBoard, bound }: { title: string; rows: WorkRow[]; linksBoard: boolean; bound: boolean }) {
+  return (
+    <Block title={title}>
+      {rows.length === 0 ? (
+        <p className="m-0 text-[13px] text-muted">—</p>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full border-collapse text-[13px]">
+            <thead className="text-muted">
+              <tr>
+                <th className={cellClass}>{bound ? 'Mã thiết kế' : 'SKU'}</th>
+                <th className={cellClass}>Loại thiết kế</th>
+                <th className={`${cellClass} text-right`}>Điểm</th>
+                <th className={cellClass}>Ngày xong</th>
+                {bound ? null : <th className={`${cellClass} text-right`}>Lần nộp</th>}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((item) => (
+                <tr key={item.key}>
+                  <td className="border-b border-divider px-2 py-1.5 font-mono [word-break:break-all]">
+                    {!bound && item.task && linksBoard ? (
+                      <Link to={designTaskPath(item.task)} className="underline">
+                        {item.code}
+                      </Link>
+                    ) : (
+                      item.code
+                    )}
+                  </td>
+                  <td className="border-b border-divider px-2 py-1.5 [overflow-wrap:anywhere]">{item.category ?? '—'}</td>
+                  <td className="border-b border-divider px-2 py-1.5 text-right tabular-nums">{formatNumber(item.points)}</td>
+                  <td className="whitespace-nowrap border-b border-divider px-2 py-1.5 tabular-nums">{formatDate(item.day)}</td>
+                  {bound ? null : <td className="border-b border-divider px-2 py-1.5 text-right tabular-nums">{item.rounds ?? '—'}</td>}
+                </tr>
+              ))}
+            </tbody>
+            <tfoot>
+              <tr className="font-semibold">
+                <th scope="row" className="px-2 py-1.5 text-left font-semibold" colSpan={2}>
+                  Tổng điểm
+                </th>
+                <td className="px-2 py-1.5 text-right tabular-nums">{formatNumber(rows.reduce((sum, item) => sum + item.points, 0))}</td>
+                <td colSpan={bound ? 1 : 2} />
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      )}
+    </Block>
+  )
+}
+
 function DesignerDetail({ data, linksBoard }: { data: DesignerMonth; linksBoard: boolean }) {
-  // An order-bound request has no SKU of its own: its design code stands in, with no link and no submissions.
-  const work = [
-    ...data.tasks.map((task) => ({ key: task.name, code: task.sku, task: task.name, category: task.category_name, points: task.points, day: task.day, rounds: task.rounds || null })),
-    ...data.requests.map((request) => ({ key: request.name, code: request.design, task: null, category: request.category_name, points: request.points, day: request.day, rounds: null })),
-  ]
+  const tasks = data.tasks.map((task) => ({ key: task.name, code: task.sku, task: task.name, category: task.category_name, points: task.points, day: task.day, rounds: task.rounds || null }))
+  const requests = data.requests.map((request) => ({ key: request.name, code: request.design, task: null, category: request.category_name, points: request.points, day: request.day, rounds: null }))
   return (
     <>
       <Block title="Điểm theo ngày">
@@ -378,44 +430,8 @@ function DesignerDetail({ data, linksBoard }: { data: DesignerMonth; linksBoard:
           </dl>
         )}
       </Block>
-      <Block title="Task tính điểm">
-        {work.length === 0 ? (
-          <p className="m-0 text-[13px] text-muted">—</p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-[13px]">
-              <thead className="text-muted">
-                <tr>
-                  <th className={cellClass}>SKU</th>
-                  <th className={cellClass}>Loại thiết kế</th>
-                  <th className={`${cellClass} text-right`}>Điểm</th>
-                  <th className={cellClass}>Ngày xong</th>
-                  <th className={`${cellClass} text-right`}>Lần nộp</th>
-                </tr>
-              </thead>
-              <tbody>
-                {work.map((item) => (
-                  <tr key={item.key}>
-                    <td className="border-b border-divider px-2 py-1.5 font-mono [word-break:break-all]">
-                      {item.task && linksBoard ? (
-                        <Link to={designTaskPath(item.task)} className="underline">
-                          {item.code}
-                        </Link>
-                      ) : (
-                        item.code
-                      )}
-                    </td>
-                    <td className="border-b border-divider px-2 py-1.5 [overflow-wrap:anywhere]">{item.category ?? '—'}</td>
-                    <td className="border-b border-divider px-2 py-1.5 text-right tabular-nums">{formatNumber(item.points)}</td>
-                    <td className="whitespace-nowrap border-b border-divider px-2 py-1.5 tabular-nums">{formatDate(item.day)}</td>
-                    <td className="border-b border-divider px-2 py-1.5 text-right tabular-nums">{item.rounds ?? '—'}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </Block>
+      <WorkTable title="Task thiết kế" rows={tasks} linksBoard={linksBoard} bound={false} />
+      <WorkTable title="Yêu cầu theo đơn" rows={requests} linksBoard={linksBoard} bound />
       <Block title="Chất lượng duyệt">
         <dl className="m-0 flex flex-col gap-1">
           <Fact label="Duyệt lần đầu">{formatNumber(data.quality.first)}</Fact>
