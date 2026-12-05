@@ -1,0 +1,113 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "creation": "2026-12-05 18:00:00.000000",
+ "description": "One designer in a month: the inputs set by hand (workdays, leave, required points) and, once the month is closed, the points and bonus it paid.",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "designer",
+  "override_workdays",
+  "workdays",
+  "leave_days",
+  "override_required",
+  "required_points",
+  "points",
+  "excess",
+  "ratio",
+  "tier",
+  "bonus_points",
+  "bonus_amount",
+  "outsourced"
+ ],
+ "fields": [
+  {
+   "fieldname": "designer",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Designer",
+   "options": "User"
+  },
+  {
+   "fieldname": "override_workdays",
+   "fieldtype": "Check",
+   "label": "Đặt ngày công bằng tay"
+  },
+  {
+   "fieldname": "workdays",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Ngày công"
+  },
+  {
+   "fieldname": "leave_days",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Ngày nghỉ"
+  },
+  {
+   "fieldname": "override_required",
+   "fieldtype": "Check",
+   "label": "Đặt điểm phải đạt bằng tay"
+  },
+  {
+   "fieldname": "required_points",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Điểm phải đạt"
+  },
+  {
+   "fieldname": "points",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Điểm"
+  },
+  {
+   "fieldname": "excess",
+   "fieldtype": "Float",
+   "label": "Điểm vượt"
+  },
+  {
+   "fieldname": "ratio",
+   "fieldtype": "Float",
+   "label": "Tỉ lệ vượt"
+  },
+  {
+   "fieldname": "tier",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Bậc",
+   "options": "none\ntier1\ntier2\ntier3"
+  },
+  {
+   "fieldname": "bonus_points",
+   "fieldtype": "Float",
+   "label": "Điểm thưởng"
+  },
+  {
+   "fieldname": "bonus_amount",
+   "fieldtype": "Int",
+   "in_list_view": 1,
+   "label": "Tiền thưởng"
+  },
+  {
+   "fieldname": "outsourced",
+   "fieldtype": "Check",
+   "label": "Thuê ngoài"
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-05 18:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "VET Design",
+ "name": "VET Design Month Designer",
+ "owner": "Administrator",
+ "permissions": [],
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
+}

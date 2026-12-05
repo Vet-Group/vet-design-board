@@ -7,6 +7,7 @@ seller's decision on it. The moves are those of `core.design_task_flow`.
   same statement bumps `events_count` (and `rounds_count` for a submission); the event (and the round) is inserted at
   that index. The UPDATE holds the task row, so no other writer of the task comes between, and nothing reads the
   index of the child rows (a locking read there takes a gap lock that two tasks can deadlock on).
+  `set_month_points_status` is the other UPDATE: the close and reopening of a month lock or open its points at once.
 - A move never saves the task document. `create` and `revise` insert a whole new task under the write flag.
 - `create` and `revise` run in `one_at_a_time`: the mint's locking read can take a gap lock that reaches another
   store's numbers, so a rare deadlock of two mints says to try again and InnoDB has rolled the whole write back.
@@ -115,6 +116,17 @@ def write(
 		_add_row(name, ROUND, {"designer": user, "submitted_at": now, **new_round})
 	_add_row(name, EVENT, {"by_user": user, "at": now, **event})
 	return True
+
+
+def set_month_points_status(first_day, last_day, status: str) -> int:
+	"""Set `points_status` on every task whose points count on a day from `first_day` to `last_day`, in one statement
+	and without an event: the close of a month (`design_points`) holds the rows it read until it commits. The number
+	of tasks changed."""
+	frappe.db.sql(
+		"update `tabVET Design Task` set points_status = %s where done_day between %s and %s",
+		(status, first_day, last_day),
+	)
+	return frappe.db._cursor.rowcount
 
 
 def _add_row(name: str, child: str, values: dict) -> None:

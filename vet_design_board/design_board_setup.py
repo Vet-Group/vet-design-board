@@ -1,6 +1,7 @@
 """The names every file of the design board shares, the write gates of its service-only DocTypes, and what is still
 missing before a store can work on the board (`readiness`)."""
 
+import re
 from collections.abc import Generator
 from contextlib import contextmanager
 
@@ -19,11 +20,16 @@ STORE, COUNTER, PRODUCT, CATEGORY, SKU = (
 	"VET Design SKU",
 )
 TASK, ROUND, EVENT = "VET Design Task", "VET Design Task Round", "VET Design Task Event"
+SETTINGS, MONTH = "VET Design Board Settings", "VET Design Month"
+REQUEST = "VET Design Request"
 CREATIVE_LEAD, HR = "VET Creative Lead", "VET HR"
 
 # A service-only DocType saves only while its flag is up; Desk, REST and scripts are refused.
 COUNTER_WRITE, SKU_WRITE = "in_design_counter_write", "in_design_sku_write"
 TASK_WRITE = "in_design_task_write"
+MONTH_WRITE = "in_design_month_write"
+# A month of the points: `YYYY-MM`, so that months sort as text.
+YEAR_MONTH = re.compile(r"\d{4}-(0[1-9]|1[0-2])")
 # A task taken over from Lark is written by the import alone, which also holds the task flag.
 IMPORT_FLAG = "in_design_import"
 
@@ -49,8 +55,9 @@ def refuse_delete() -> None:
 
 
 def missing() -> list[str]:
-	"""What keeps the board from working: live stores without a counter, a channel store or a valid code, and
-	products that categories use but that are inactive."""
+	"""What keeps the board from working: live stores without a counter, a channel store or a valid code, products
+	that categories use but that are inactive, and points settings without a team leader or a designer list that
+	misses someone with points."""
 	stores = frappe.get_all(STORE, fields=["name", "store_code", "legacy_code", "status", "channel_store"])
 	counters = set(frappe.get_all(COUNTER, pluck="name"))
 	found = []
@@ -69,6 +76,22 @@ def missing() -> list[str]:
 	used = set(frappe.get_all(CATEGORY, filters={"product": ["is", "set"]}, pluck="product"))
 	for product in sorted(set(frappe.get_all(PRODUCT, filters={"active": 0}, pluck="name")) & used):
 		found.append(_("Sản phẩm {0} đang có loại thiết kế dùng nhưng đã tắt.").format(product))
+	settings = frappe.get_single(SETTINGS)
+	if not settings.team_leader:
+		found.append(_("Cài đặt bảng thiết kế chưa có trưởng nhóm."))
+	if not settings.designers:
+		found.append(_("Cài đặt bảng thiết kế chưa có designer nào."))
+	listed = {row.user for row in settings.designers}
+	scored = set(
+		frappe.get_all(TASK, filters={"status": "done", "points": [">", 0]}, pluck="designer", distinct=True)
+	)
+	scored |= set(
+		frappe.get_all(
+			REQUEST, filters={"status": "Accepted", "points": [">", 0]}, pluck="designer", distinct=True
+		)
+	)
+	for designer in sorted(scored - listed - {None, ""}):
+		found.append(_("Designer {0} có điểm nhưng chưa có trong cài đặt bảng thiết kế.").format(designer))
 	return found
 
 
