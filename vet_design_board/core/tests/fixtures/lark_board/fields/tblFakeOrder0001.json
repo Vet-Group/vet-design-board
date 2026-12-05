@@ -1,0 +1,61 @@
+{
+ "_meta": {
+  "provenance": "Invented for the Lark board import tests; codes, people and records are made up, no Lark data."
+ },
+ "ok": true,
+ "data": {
+  "fields": [
+   {
+    "id": "fld001",
+    "name": "Mã đơn hàng",
+    "type": "text"
+   },
+   {
+    "id": "fld002",
+    "name": "Mã SKU sản phẩm",
+    "type": "text"
+   },
+   {
+    "id": "fld003",
+    "name": "SKU Fulfillment",
+    "type": "text"
+   },
+   {
+    "id": "fld004",
+    "name": "Trạng thái",
+    "type": "text"
+   },
+   {
+    "id": "fld005",
+    "name": "ID Desnginer",
+    "type": "text"
+   },
+   {
+    "id": "fld006",
+    "name": "Loại Thiết Kế (tính điểm)",
+    "type": "text"
+   },
+   {
+    "id": "fld007",
+    "name": "Điểm",
+    "type": "text"
+   },
+   {
+    "id": "fld008",
+    "name": "Ngày hoàn thành",
+    "type": "text"
+   },
+   {
+    "id": "fld009",
+    "name": "Xác nhận của khách",
+    "type": "text"
+   },
+   {
+    "id": "fld010",
+    "name": "Ghi chú",
+    "type": "text"
+   }
+  ],
+  "total": 10
+ }
+}

@@ -1,0 +1,21 @@
+{
+ "_meta": {
+  "provenance": "Invented for the Lark board import tests; codes, people and records are made up, no Lark data."
+ },
+ "ok": true,
+ "data": {
+  "fields": [
+   {
+    "id": "fld001",
+    "name": "Year-Month",
+    "type": "text"
+   },
+   {
+    "id": "fld002",
+    "name": "Điểm",
+    "type": "text"
+   }
+  ],
+  "total": 2
+ }
+}

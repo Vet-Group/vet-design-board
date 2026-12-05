@@ -1,0 +1,44 @@
+{
+ "_meta": {
+  "provenance": "Invented for the Lark board import tests; codes, people and records are made up, no Lark data."
+ },
+ "tables": {
+  "tblFakeStores001": "stores",
+  "tblFakeCategor01": "categories",
+  "tblFakeDesigne01": "designers",
+  "tblFakeDesignA01": "design",
+  "tblFakeDesignB01": "design",
+  "tblFakePartner01": "design",
+  "tblFakeVideo0001": "video",
+  "tblFakeOrder0001": "order",
+  "tblFakeMonthT001": "month_team",
+  "tblFakeMonthL001": "month_leader",
+  "tblFakeDaily0001": "daily",
+  "tblFakeKpiOld001": "skip"
+ },
+ "sleeping": [
+  "tblFakeDesignB01"
+ ],
+ "partner_tables": [
+  "tblFakePartner01"
+ ],
+ "live_codes": {
+  "AB1": "ABX"
+ },
+ "channel_stores": {
+  "ABC": "DESBOARD-A",
+  "AB-C": "DESBOARD-B"
+ },
+ "designers": {
+  "DA": "lark-da@example.test",
+  "DB": "lark-db@example.test"
+ },
+ "lark_users": {
+  "ou_fake_seller": "lark-seller@example.test"
+ },
+ "outsourced": [
+  "OUTS"
+ ],
+ "base_url": "https://example.test/base/bascnFakeBase01",
+ "time_zone": "Asia/Bangkok"
+}
