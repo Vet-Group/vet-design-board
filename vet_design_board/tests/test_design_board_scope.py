@@ -67,6 +67,7 @@ class TestBoardScope(DesignBoardCase):
 			self.as_user(LEAD, design_board_setup.readiness)
 
 	def test_readiness_names_what_a_live_store_lacks(self):
+		frappe.db.set_value(STORE, "ABC", {"new_task_chat_id": "oc_new", "return_chat_id": "oc_return"})
 		found = self.as_user(LEAD, design_board_setup.readiness)
 		self.assertTrue(any("NOCH" in line for line in found))
 		self.assertFalse(any("ABC" in line for line in found))
