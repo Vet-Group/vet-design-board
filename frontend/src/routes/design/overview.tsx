@@ -94,11 +94,14 @@ function Count({ value, to, label }: { value: number; to: string | null; label: 
 export function DesignOverview() {
   const boot = useBoot()
   if (!boot.data) return boot.error ? <ErrorNotice error={boot.error} /> : <LoadingRows rows={6} />
-  if (!hasFeature(boot.data, DESIGN_FEATURE.read)) return <NotFound />
-  return <OverviewScreen canStats={hasFeature(boot.data, DESIGN_FEATURE.pointsRead)} />
+  // HR reads the performance of the designers without the board: the page then holds only that view.
+  const canBoard = hasFeature(boot.data, DESIGN_FEATURE.read)
+  const canStats = hasFeature(boot.data, DESIGN_FEATURE.pointsRead)
+  if (!canBoard && !canStats) return <NotFound />
+  return <OverviewScreen canBoard={canBoard} canStats={canStats} />
 }
 
-function OverviewScreen({ canStats }: { canStats: boolean }) {
+function OverviewScreen({ canBoard, canStats }: { canBoard: boolean; canStats: boolean }) {
   const [url, setUrl] = useQueryStates(urlParsers, { history: 'push' })
   const month = url.month && YEAR_MONTH.test(url.month) ? url.month : todayInVietnam().slice(0, 7)
   const params: DesignOverviewQuery = {
@@ -107,10 +110,10 @@ function OverviewScreen({ canStats }: { canStats: boolean }) {
     ...(url.store ? { design_store: url.store } : {}),
     ...(url.legacy ? { legacy: 1 as const } : {}),
   }
-  const overview = useDesignOverview(params)
-  const performance = canStats && url.tab === 'performance'
+  const overview = useDesignOverview(params, canBoard)
+  const performance = canStats && (url.tab === 'performance' || !canBoard)
   const stats = useDesignerStats(params, performance)
-  const options = useDesignBoardOptions()
+  const options = useDesignBoardOptions(canBoard)
   const stores = options.data?.stores ?? []
   const storeLabel = (store: string) => stores.find((entry) => entry.name === store)?.label || store
   const count = url.count
@@ -142,14 +145,16 @@ function OverviewScreen({ canStats }: { canStats: boolean }) {
             </option>
           ))}
         </Select>
-        <Select aria-label="Store" className={FILTER_SELECT} value={url.store ?? ''} onChange={(event) => void setUrl({ store: event.target.value || null })}>
-          <option value="">Mọi store</option>
-          {stores.map((store) => (
-            <option key={store.name} value={store.name}>
-              {store.label || store.name}
-            </option>
-          ))}
-        </Select>
+        {canBoard ? (
+          <Select aria-label="Store" className={FILTER_SELECT} value={url.store ?? ''} onChange={(event) => void setUrl({ store: event.target.value || null })}>
+            <option value="">Mọi store</option>
+            {stores.map((store) => (
+              <option key={store.name} value={store.name}>
+                {store.label || store.name}
+              </option>
+            ))}
+          </Select>
+        ) : null}
         <Input
           aria-label="Tháng tính task xong"
           type="month"
@@ -161,7 +166,7 @@ function OverviewScreen({ canStats }: { canStats: boolean }) {
           Lịch sử Lark
         </Toggle>
       </div>
-      {canStats ? (
+      {canBoard && canStats ? (
         <div role="group" aria-label="Chế độ xem" className="flex flex-wrap gap-1">
           <Button size="sm" variant={performance ? 'secondary' : 'ink'} aria-pressed={!performance} onClick={() => void setUrl({ tab: null })}>
             Số task

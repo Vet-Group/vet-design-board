@@ -14,9 +14,10 @@ import { mockViewport, query } from '@/test-support/screen-support'
 import type { DesignOverview as Overview, DesignOverviewCell, DesignOverviewQuery, DesignerStats, DesignerStatsRow } from '@/types/design-board'
 import { DesignOverview } from './overview'
 
-const state: { overview: Query<Overview>; asked: DesignOverviewQuery[]; stats: Query<DesignerStats>; askedStats: { params: DesignOverviewQuery; enabled: boolean }[] } = {
+const state: { overview: Query<Overview>; asked: DesignOverviewQuery[]; askedOverview: boolean[]; stats: Query<DesignerStats>; askedStats: { params: DesignOverviewQuery; enabled: boolean }[] } = {
   overview: query<Overview>(null),
   asked: [],
+  askedOverview: [],
   stats: query<DesignerStats>(null),
   askedStats: [],
 }
@@ -26,8 +27,9 @@ vi.mock('@/lib/frappe', async (original) => (await import('@/test-support/boot-s
 vi.mock('@/lib/design-board-api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/design-board-api')>()),
   useDesignBoardOptions: () => query(options()),
-  useDesignOverview: (params: DesignOverviewQuery) => {
+  useDesignOverview: (params: DesignOverviewQuery, enabled = true) => {
     state.asked.push(params)
+    state.askedOverview.push(enabled)
     return state.overview
   },
   useDesignerStats: (params: DesignOverviewQuery, enabled: boolean) => {
@@ -87,6 +89,7 @@ beforeEach(() => {
   mockViewport(1440)
   state.overview = query({ month: '2026-12', cells: CELLS })
   state.asked = []
+  state.askedOverview = []
   state.stats = query({ month: '2026-11', rows: STATS })
   state.askedStats = []
 })
@@ -225,6 +228,27 @@ describe('DesignOverview', () => {
       expect(screen.queryByRole('table')).toBeNull()
       await userEvent.click(screen.getByRole('button', { name: 'Xoá bộ lọc' }))
       await waitFor(() => expect(search().toString()).toBe('tab=performance'))
+    })
+
+    it('gives HR, who reads the points without the board, only this view and never asks for the counts or the stores', () => {
+      state.overview = query<Overview>(null)
+      renderOverview('/design/overview?month=2026-11', ['design.points.read'])
+      expect(screen.getByRole('heading', { name: 'Tổng quan thiết kế' })).toBeTruthy()
+      expect(screen.getByRole('table', { name: 'Hiệu suất designer 11/2026' })).toBeTruthy()
+      expect(state.askedOverview.every((enabled) => !enabled)).toBe(true)
+      expect(state.askedStats.at(-1)).toEqual({ params: { month: '2026-11' }, enabled: true })
+      expect(screen.queryByRole('group', { name: 'Chế độ xem' })).toBeNull()
+      expect(screen.queryByRole('group', { name: 'Đếm theo' })).toBeNull()
+      expect(screen.queryByRole('combobox', { name: 'Store' })).toBeNull()
+      // The month and the work type still narrow it.
+      expect(screen.getByLabelText('Tháng tính task xong')).toBeTruthy()
+      expect(screen.getByRole('combobox', { name: 'Loại việc' })).toBeTruthy()
+    })
+
+    it('shows a person who reads neither the board nor the points the not-found page', () => {
+      renderOverview('/design/overview', ['design.catalog.manage'])
+      expect(screen.queryByRole('heading', { name: 'Tổng quan thiết kế' })).toBeNull()
+      expect(state.askedStats).toEqual([])
     })
   })
 })

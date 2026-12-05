@@ -175,8 +175,8 @@ export const useSkuLookup = (query: string): Query<DesignSkuMatch[]> =>
 export const DESIGN_OVERVIEW_PATH = '/design/overview'
 
 /** The board's tasks counted per designer and store (`design_overview.overview`). */
-export const useDesignOverview = (params: DesignOverviewQuery): Query<DesignOverview> =>
-  useQuery(DESIGN_BOARD_METHOD.overview, params, true, { keepPrevious: true })
+export const useDesignOverview = (params: DesignOverviewQuery, enabled = true): Query<DesignOverview> =>
+  useQuery(DESIGN_BOARD_METHOD.overview, params, enabled, { keepPrevious: true })
 
 /** How many days back a task may be the same work as a new brief (`design_board.DUPLICATE_DAYS`). */
 export const DESIGN_DUPLICATE_DAYS = 90
