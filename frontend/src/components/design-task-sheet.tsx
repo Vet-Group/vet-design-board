@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { CategoryStep, DecisionStep, ReasonStep, ReviseStep, type NameOf, type ReasonAction } from '@/components/design-task-decide-dialogs'
 import { AnnotateStep, AssignStep, EditBriefStep, SubmitStep, type TaskPrefill } from '@/components/design-task-dialogs'
+import { Pictures, RoundCompare, roundPictures } from '@/components/design-round-images'
 import { ErrorNotice } from '@/components/error-notice'
 import { FieldRow } from '@/components/field-row'
-import { Thumb } from '@/components/line-files'
 import { QueryState } from '@/components/query-state'
 import { Badge, type Tone } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -149,6 +149,8 @@ function OpenSheet({
         title={data?.task.sku ?? 'Task thiết kế'}
         description={data ? `${storeText(options, data.task.design_store)} · ${DESIGN_WORK_TYPE_LABEL[data.task.work_type]}` : undefined}
         onCloseAutoFocus={(event) => focusCard(event, task)}
+        // Escape in the lightbox of a picture closes the lightbox only.
+        onEscapeKeyDown={(event) => (event.target instanceof Element && event.target.closest('.yarl__portal') ? event.preventDefault() : undefined)}
       >
         <DialogBody>
           {/* The board's toast sits under this modal, out of sight and hidden from a screen reader, so the sheet says what was done. */}
@@ -478,11 +480,7 @@ function BriefBlock({ data, options, nameOf }: { data: SheetData; options: Desig
       </FieldRow>
       {data.reference_files.length ? (
         <FieldRow label="Ảnh tham khảo">
-          <div className="flex flex-wrap gap-2">
-            {data.reference_files.map((url, index) => (
-              <Thumb key={url} small label={`Ảnh tham khảo ${index + 1}`} url={url} missing="" />
-            ))}
-          </div>
+          <Pictures pictures={data.reference_files.map((url, index) => ({ url, label: `Ảnh tham khảo ${index + 1}` }))} />
         </FieldRow>
       ) : null}
     </Block>
@@ -490,25 +488,25 @@ function BriefBlock({ data, options, nameOf }: { data: SheetData; options: Desig
 }
 
 function RoundsBlock({ data, nameOf }: { data: SheetData; nameOf: NameOf }) {
+  const [comparing, setComparing] = useState(false)
   if (!data.rounds.length) return null
   return (
     <Block title="Bài nộp">
+      {data.rounds.length > 1 ? (
+        <Button size="sm" className="self-start" aria-pressed={comparing} onClick={() => setComparing(!comparing)}>
+          So sánh các lần nộp
+        </Button>
+      ) : null}
+      {comparing ? <RoundCompare rounds={data.rounds} /> : null}
       <ol className="m-0 flex list-none flex-col gap-3 p-0">
         {[...data.rounds].reverse().map((round) => {
-          const files = (round.result_files ?? '').split('\n').filter(Boolean)
           return (
             <li key={round.round_no} className="flex flex-col gap-1.5 rounded-card border border-line p-2.5">
               <p className="m-0 text-[13px] font-medium">
                 Lần {round.round_no} · {nameOf(round.designer)} · {formatServerDatetime(round.submitted_at)}
               </p>
               {round.result_links ? <Links text={round.result_links} /> : null}
-              {files.length ? (
-                <div className="flex flex-wrap gap-2">
-                  {files.map((url, index) => (
-                    <Thumb key={url} small label={`Lần ${round.round_no} · ảnh ${index + 1}`} url={url} missing="" />
-                  ))}
-                </div>
-              ) : null}
+              <Pictures pictures={roundPictures(round)} />
               {round.decision === 'approved' ? (
                 <p className="m-0 text-[13px] text-success">
                   Đã duyệt · {nameOf(round.decided_by)} · {round.decided_at ? formatServerDatetime(round.decided_at) : '—'}
