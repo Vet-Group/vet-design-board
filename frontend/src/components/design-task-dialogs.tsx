@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { DuplicateNotice } from '@/components/design-duplicate-notice'
 import { ErrorNotice } from '@/components/error-notice'
 import { FieldRow } from '@/components/field-row'
 import { Button } from '@/components/ui/button'
@@ -227,25 +228,28 @@ export function CreateTaskDialog({
   prefill,
   onClose,
   onCreated,
+  onOpenTask,
 }: {
   open: boolean
   options: DesignBoardOptions | null
   prefill: TaskPrefill | null
   onClose: () => void
   onCreated: (created: DesignTaskCreated, prefill: TaskPrefill | null) => void
+  /** A task the duplicate notice links to: the screen closes this dialog and opens the task's sheet. */
+  onOpenTask: (task: string) => void
 }) {
   return (
     <Dialog open={open && options !== null} onOpenChange={(next) => (!next ? onClose() : undefined)}>
       {open && options ? (
         <DialogContent title="Tạo task" size="wide">
-          <CreateForm options={options} prefill={prefill} onClose={onClose} onCreated={(created) => onCreated(created, prefill)} />
+          <CreateForm options={options} prefill={prefill} onClose={onClose} onCreated={(created) => onCreated(created, prefill)} onOpenTask={onOpenTask} />
         </DialogContent>
       ) : null}
     </Dialog>
   )
 }
 
-function CreateForm({ options, prefill, onClose, onCreated }: { options: DesignBoardOptions; prefill: TaskPrefill | null; onClose: () => void; onCreated: (created: DesignTaskCreated) => void }) {
+function CreateForm({ options, prefill, onClose, onCreated, onOpenTask }: { options: DesignBoardOptions; prefill: TaskPrefill | null; onClose: () => void; onCreated: (created: DesignTaskCreated) => void; onOpenTask: (task: string) => void }) {
   const live = options.stores.filter((store) => store.status === 'live')
   const [workType, setWorkType] = useState<'design' | 'video'>(prefill?.work_type ?? 'design')
   const [store, setStore] = useState(prefill?.design_store ?? (live.length === 1 ? (live[0]?.name ?? '') : ''))
@@ -383,6 +387,7 @@ function CreateForm({ options, prefill, onClose, onCreated }: { options: DesignB
           files={files}
           onFiles={setFiles}
         />
+        {store && category ? <DuplicateNotice key={`${store}|${category}`} store={store} category={category} theme={theme} onOpenTask={onOpenTask} /> : null}
         <p className="m-0 text-[13px] text-muted">SKU: cấp khi lưu</p>
       </DialogBody>
       <DialogFooter>

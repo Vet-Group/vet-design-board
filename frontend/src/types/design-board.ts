@@ -237,6 +237,16 @@ export interface DesignTaskSheet {
   actions: Record<DesignTaskAction, DesignActionState>
 }
 
+/** A recent task that may be the same work as a brief being filled in (`design_board.duplicates`). */
+export interface DesignDuplicate {
+  name: string
+  sku: string
+  theme: string | null
+  status: DesignTaskStatus
+  designer_name: string | null
+  creation: string
+}
+
 /** An active SKU `design_sku.lookup` finds. */
 export interface DesignSkuMatch {
   name: string
