@@ -123,14 +123,18 @@ def _overlaps(codes: list[str]) -> list[list[str]]:
 def stores(ctx: frappe._dict) -> None:
 	"""One design store per Lark store code, `legacy` (label: the first store name Lark gave the code). The code is
 	kept verbatim; a code the store grammar refuses takes its live code from the config, with the Lark code as
-	`legacy_code`. Task rows take their codes from the store table, so every code a row holds is here."""
+	`legacy_code`. Task rows take their codes from the store table, so every code a row holds is here. A store whose
+	code a partner table holds is made a partner store (`partner`); a code that a VET table holds too is reported
+	(`partner_and_internal`) for the owner to settle."""
 	by_code: dict[str, list[dict]] = {}
 	for store in sorted(ctx.stores_in, key=lambda s: s["created_ms"]):
 		by_code.setdefault(store["code"], []).append(store)
 	tables: dict[str, set[str]] = {}
-	for row in ctx.numbers:  # every design, video and partner record, skipped ones included
+	for row in ctx.numbers:  # every design and video record, skipped ones included
 		if row["store_code"]:
 			tables.setdefault(row["store_code"], set()).add(row["legacy_key"].split(":", 1)[0])
+	partner_tables = set(ctx.conf.get("partner_tables") or ())
+	partner = {code for code, held in tables.items() if held & partner_tables}
 	channels = ctx.conf.get("channel_stores") or {}
 	out = ctx.report["stores"] = {
 		"created": [],
@@ -143,6 +147,8 @@ def stores(ctx: frappe._dict) -> None:
 		"overlaps": [],
 		"names": {code: sorted({s["name"] for s in rows}) for code, rows in by_code.items() if len(rows) > 1},
 		"tables": {code: sorted(held) for code, held in sorted(tables.items())},
+		"partner": sorted(partner),
+		"partner_and_internal": sorted(code for code in partner if tables[code] - partner_tables),
 	}
 	_known_stores(ctx)
 	for code in sorted(by_code):
@@ -170,6 +176,7 @@ def stores(ctx: frappe._dict) -> None:
 				"label": first["name"],
 				"status": "legacy",
 				"channel_store": channel,
+				"partner": 1 if code in partner else 0,
 				"platform": first["platform"],
 				"new_task_chat_id": first["new_task_chat_id"],
 				"return_chat_id": first["return_chat_id"],
