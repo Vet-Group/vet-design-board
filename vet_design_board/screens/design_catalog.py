@@ -289,6 +289,13 @@ def save_category(values: dict | str, name: str | None = None, image_file: str |
 	# The unique index ignores case and accents, and so does this lookup.
 	if frappe.db.exists(CATEGORY, {"category_name": doc.category_name, "name": ["!=", doc.name or ""]}):
 		frappe.throw(_("Đã có loại thiết kế tên {0}.").format(doc.category_name))
+	for file, _url in files:
+		# Held until the request ends: of two saves sending the same upload, the second finds it taken.
+		if not frappe.db.sql(
+			"select name from `tabFile` where name = %s and ifnull(attached_to_name, '') = '' for update",
+			file,
+		):
+			frappe.throw(_("Tải ảnh lên trước rồi mới lưu."))
 	if name:
 		# The Version says who changed what; `save` skips it under tests unless asked.
 		doc.save(ignore_version=False)

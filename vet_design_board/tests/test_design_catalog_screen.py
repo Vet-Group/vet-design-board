@@ -212,6 +212,15 @@ class TestCategoryWrites(CatalogCase):
 		self.save({"image": ""}, self.mug)
 		self.assertIsNone(frappe.db.get_value(CATEGORY, self.mug, "image"))
 
+	def test_a_picture_another_request_attached_first_is_not_taken_over(self):
+		mine = self.as_user(LEAD, self.private_file)
+		self.save({}, self.mug, image_file=mine.name)
+		# Both requests passed the check before either attached the file.
+		with patch.object(design_task, "_own_files", return_value=[(mine.name, mine.file_url)]):
+			self.assertRaises(frappe.ValidationError, self.save, {}, self.tee, image_file=mine.name)
+		attached = frappe.db.get_value("File", mine.name, ["attached_to_name", "attached_to_field"])
+		self.assertEqual(attached, (self.mug, "image"))
+
 
 class TestProductWrites(CatalogCase):
 	def test_the_catalog_staff_create_and_change_a_product_but_never_its_code(self):
