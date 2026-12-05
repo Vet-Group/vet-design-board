@@ -128,6 +128,24 @@ def test_numbers_people_and_times_of_cells():
 	assert lbi.day_of(None, TZ) is None
 
 
+def test_the_emails_of_people_come_from_who_made_a_record_and_its_person_cells():
+	record = {
+		"created_by": {"id": "ou_a", "name": "A", "email": " A@Example.Test"},
+		"fields": {
+			"Designer": [{"id": "ou_b", "name": "B", "email": "b@example.test"}],
+			"Formula": {"type": 11, "users": [{"id": "ou_c", "email": "c@example.test"}]},
+			"Chat": [{"id": "oc_chat", "name": "Group"}],
+			"Link": {"text": "x", "link": "https://example.test"},
+			"No email": [{"id": "ou_d", "name": "D", "email": ""}],
+		},
+	}
+	assert lbi.person_emails([record, {"fields": {}}]) == {
+		"ou_a": "a@example.test",
+		"ou_b": "b@example.test",
+		"ou_c": "c@example.test",
+	}
+
+
 def test_a_locked_number_wins_over_the_moving_one():
 	assert lbi.seq_of({"Khoá STT": 5, "STT": 7}) == 5
 	assert lbi.seq_of({"STT": "7"}) == 7
