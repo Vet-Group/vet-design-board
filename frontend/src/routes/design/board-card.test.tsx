@@ -37,31 +37,34 @@ describe('BoardCard', () => {
     expect(img.className).toContain('opacity-0')
     fireEvent.load(img)
     expect(img.className).toContain('opacity-100')
-    expect(opener.className).toContain('flex-col')
+    expect(opener.className).not.toContain('p-2.5')
     // The card is still named by its SKU, not by the picture or the avatar.
     expect(opener.getAttribute('aria-keyshortcuts')).toBe('Space')
   })
 
-  it('shows a tint of the category with the start of the SKU without a cover, and when the cover fails', () => {
+  it('shows a short strip with the start of the SKU without a cover, and drops the quick look when the cover fails', () => {
     const { container, unmount } = renderCard()
     expect(container.querySelector('img')).toBeNull()
-    expect(screen.getByText('MUG')).toBeTruthy()
-    const tint = personColours('CAT-WRAP')
-    const placeholder = screen.getByText('MUG').parentElement as HTMLElement
-    expect([placeholder.style.color, placeholder.style.background]).toEqual([tint.color, tint.background])
+    const strip = screen.getByText('MUG').parentElement as HTMLElement
+    expect(strip.className).toContain('h-7')
+    expect(strip.className).not.toContain('aspect-[16/10]')
     expect(screen.queryByRole('button', { name: /Xem nhanh/ })).toBeNull()
     unmount()
 
     const failed = renderCard({ cover: COVER, cover_full: FULL })
+    expect(screen.getByRole('button', { name: /Xem nhanh/ })).toBeTruthy()
     fireEvent.error(failed.container.querySelector('img') as HTMLImageElement)
     expect(failed.container.querySelector('img')).toBeNull()
-    expect(screen.getByText('MUG')).toBeTruthy()
+    expect(screen.getByText('MUG').parentElement?.className).toContain('h-7')
+    expect(screen.queryByRole('button', { name: /Xem nhanh/ })).toBeNull()
+    expect(failed.opener.getAttribute('aria-keyshortcuts')).toBeNull()
   })
 
-  it('puts a small square beside the words in the compact density', () => {
-    const { opener } = renderCard({ cover: COVER, cover_full: FULL }, 'compact')
-    expect(opener.className).not.toContain('flex-col')
+  it('puts a small square beside the words in the compact density, with the chips under both at full width', () => {
+    const { opener } = renderCard({ cover: COVER, cover_full: FULL, deadline: '2099-12-24 17:00:00', has_sales: 1 }, 'compact')
     expect(opener.querySelector('[aria-hidden]')?.className).toContain('size-14')
+    expect(screen.getByText('Hạn 24/12').parentElement?.parentElement).toBe(opener)
+    expect(screen.getByText('Có Sales')).toBeTruthy()
   })
 
   it('names the designer beside an avatar of their initials, and says when nobody has the task', () => {
@@ -70,6 +73,8 @@ describe('BoardCard', () => {
     const avatar = screen.getByText('BP')
     expect(avatar.getAttribute('aria-hidden')).toBe('true')
     expect(avatar.style.color).toBe(personColours('phuong@example.test').color)
+    // One line: a long name ends in an ellipsis and is read in full from its title.
+    expect(screen.getByTitle('Trần Thị Bích Phượng').className).toContain('truncate')
     unmount()
     expect(renderCard().opener.textContent).toContain('Chưa giao')
   })
@@ -86,6 +91,12 @@ describe('BoardCard', () => {
     expect(screen.getByText('Hạn 24/12').className).toContain('text-neutral')
     expect(screen.getByText('Lần 2')).toBeTruthy()
     expect(screen.getByText('Lark').className).toContain('text-[11px]')
+  })
+
+  it('shows no deadline on a done task', () => {
+    renderCard({ deadline: '2026-11-01 10:00:00', status: 'done', rounds_count: 2 })
+    expect(screen.queryByText(/Hạn|Quá hạn/)).toBeNull()
+    expect(screen.getByText('Lần 2')).toBeTruthy()
   })
 
   it('opens the sheet on a click or Enter, and the picture large on Space or the quick look button', async () => {

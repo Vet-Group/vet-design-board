@@ -53,22 +53,43 @@ export function nameInitials(name: string): string {
 export const storeLabel = (options: DesignBoardOptions | null, store: string): string =>
   options?.stores.find((entry) => entry.name === store)?.label || store
 
-/** The deadline as a chip: late in red with how late, due today in amber, else the day. Colour is never the only sign. */
+/** The deadline of a task still to finish: late in red with how late, due today in amber, else the day. Colour is never the only sign. */
 function DueChip({ card }: { card: DesignTaskCard }) {
-  if (!card.deadline) return null
+  if (!card.deadline || card.status === 'done') return null
   if (card.overdue) return <Badge tone="danger">Quá hạn {lateDays(card.deadline)} ngày</Badge>
   const when = formatServerDatetime(card.deadline)
   if (card.deadline.slice(0, 10) === todayInVietnam() && !RESTING.has(card.status)) return <Badge tone="warn">Hạn hôm nay {when.slice(6, 11)}</Badge>
   return <Badge tone="neutral">Hạn {when.slice(0, 5)}</Badge>
 }
 
-/** What a card and a phone row of the list show: the SKU, where and what, the category, who, the deadline, the round and chips. */
-export function CardBody({ card, options }: { card: DesignTaskCard; options: DesignBoardOptions | null }) {
+/** The chips of a card: the deadline (none once done), the round, sales and the Lark origin. */
+function CardChips({ card }: { card: DesignTaskCard }) {
+  const due = Boolean(card.deadline) && card.status !== 'done'
+  if (!due && card.rounds_count <= 1 && !card.has_sales && !card.is_legacy) return null
+  return (
+    <span className="mt-0.5 flex flex-wrap gap-1 text-left text-[12.5px] tabular-nums">
+      <DueChip card={card} />
+      {card.rounds_count > 1 ? <Badge tone="neutral">Lần {formatNumber(card.rounds_count)}</Badge> : null}
+      {card.has_sales ? <Badge tone="success">Có Sales</Badge> : null}
+      {card.is_legacy ? (
+        <Badge tone="line" className="px-1.5 text-[11px] text-muted">
+          Lark
+        </Badge>
+      ) : null}
+    </span>
+  )
+}
+
+/**
+ * What a card and a phone row of the list show: the SKU, where and what, the category, who, then the chips unless
+ * `chips` is false (the compact card puts them under its picture, where they have the card's whole width).
+ */
+export function CardBody({ card, options, chips = true }: { card: DesignTaskCard; options: DesignBoardOptions | null; chips?: boolean }) {
   const designer = card.designer_name || card.designer
   const tone = card.designer ? personColours(card.designer) : null
   return (
     <span className="flex min-w-0 flex-col gap-1 text-left text-[12.5px]">
-      <span className="font-mono text-[13px] font-semibold text-fg [word-break:break-all]">{card.sku}</span>
+      <span className="font-mono text-[13px] font-semibold text-fg [overflow-wrap:anywhere]">{card.sku}</span>
       <span className="line-clamp-2 text-muted [overflow-wrap:anywhere]" title={`${storeLabel(options, card.design_store)} · ${DESIGN_WORK_TYPE_LABEL[card.work_type]}`}>
         {storeLabel(options, card.design_store)} · {DESIGN_WORK_TYPE_LABEL[card.work_type]}
       </span>
@@ -86,45 +107,38 @@ export function CardBody({ card, options }: { card: DesignTaskCard; options: Des
           >
             {nameInitials(designer)}
           </span>
-          <span className="min-w-0 [overflow-wrap:anywhere]">{designer}</span>
+          <span className="min-w-0 truncate" title={designer}>
+            {designer}
+          </span>
         </span>
       ) : (
         <span className="text-muted">Chưa giao</span>
       )}
-      {card.deadline || card.rounds_count > 1 || card.has_sales || card.is_legacy ? (
-        <span className="mt-0.5 flex flex-wrap gap-1 tabular-nums">
-          <DueChip card={card} />
-          {card.rounds_count > 1 ? <Badge tone="neutral">Lần {formatNumber(card.rounds_count)}</Badge> : null}
-          {card.has_sales ? <Badge tone="success">Có Sales</Badge> : null}
-          {card.is_legacy ? (
-            <Badge tone="line" className="px-1.5 text-[11px] text-muted">
-              Lark
-            </Badge>
-          ) : null}
-        </span>
-      ) : null}
+      {chips ? <CardChips card={card} /> : null}
     </span>
   )
 }
 
 /**
- * The picture of a card: its cover fading in once loaded, or a tint of the category (of the kind of work when it has
- * none) with the start of the SKU while there is none or it fails to load. Never a broken image.
+ * The picture of a card: its cover fading in once loaded. Without one, or when it fails to load, the start of the SKU
+ * on a quiet strip (a square in "Gọn"), so the cards with real pictures stand out. Never a broken image.
  */
-function Cover({ card, compact }: { card: DesignTaskCard; compact: boolean }) {
+function Cover({ card, compact, onFail }: { card: DesignTaskCard; compact: boolean; onFail: () => void }) {
   const [shown, setShown] = useState<'loading' | 'loaded' | 'failed'>('loading')
-  const tint = personColours(card.category ?? card.work_type)
+  const picture = shown === 'failed' ? null : card.cover
   const prefix = card.sku.split('-')[0]
   return (
     <span
       aria-hidden
-      style={{ color: tint.color, background: tint.background }}
-      className={cn('relative grid flex-none place-items-center overflow-hidden', compact ? 'size-14 rounded-[8px]' : 'aspect-[16/10] w-full')}
+      className={cn(
+        'relative grid flex-none place-items-center overflow-hidden bg-app text-muted',
+        compact ? 'size-14 rounded-[8px]' : picture ? 'aspect-[16/10] w-full' : 'h-7 w-full border-b border-divider',
+      )}
     >
-      {prefix ? <span className={cn('max-w-full truncate px-1 font-mono font-semibold', compact ? 'text-[12px]' : 'text-[18px]')}>{prefix}</span> : <ImageIcon className="size-5" />}
-      {card.cover && shown !== 'failed' ? (
+      {prefix ? <span className="max-w-full truncate px-1 font-mono text-[12px] font-semibold">{prefix}</span> : <ImageIcon className="size-4" />}
+      {picture ? (
         <img
-          src={card.cover}
+          src={picture}
           alt=""
           width={640}
           height={400}
@@ -132,7 +146,10 @@ function Cover({ card, compact }: { card: DesignTaskCard; compact: boolean }) {
           decoding="async"
           referrerPolicy="no-referrer"
           onLoad={() => setShown('loaded')}
-          onError={() => setShown('failed')}
+          onError={() => {
+            setShown('failed')
+            onFail()
+          }}
           className={cn(
             'absolute inset-0 size-full object-cover transition-opacity duration-200 ease-out motion-reduce:transition-none',
             shown === 'loaded' ? 'opacity-100' : 'opacity-0',
@@ -159,8 +176,11 @@ export function BoardCard({
   onOpen: (name: string) => void
 }) {
   const [looking, setLooking] = useState(false)
+  // The cover that failed to load: no quick look on an image that is not there.
+  const [failed, setFailed] = useState<string | null>(null)
   const compact = density === 'compact'
-  const full = card.cover_full
+  const full = card.cover && card.cover !== failed ? card.cover_full : null
+  const cover = <Cover key={card.cover ?? ''} card={card} compact={compact} onFail={() => setFailed(card.cover)} />
   // The space bar of a focused button clicks it on release; with a quick look it opens the image, not the sheet.
   const onSpace = (event: KeyboardEvent<HTMLButtonElement>) => {
     if (event.key !== ' ' || !full) return
@@ -177,14 +197,28 @@ export function BoardCard({
         onKeyUp={onSpace}
         aria-keyshortcuts={full ? 'Space' : undefined}
         className={cn(
-          'flex w-full overflow-hidden rounded-card border border-line bg-surface text-left transition-[box-shadow,background-color] duration-150 ease-out hover:bg-selected group-hover:shadow-raised motion-reduce:transition-none',
-          compact ? 'items-start gap-2.5 p-2.5' : 'flex-col',
+          'flex w-full flex-col overflow-hidden rounded-card border border-line bg-surface text-left transition-[box-shadow,border-color] duration-150 ease-out hover:border-line-strong group-hover:shadow-raised motion-reduce:transition-none',
+          compact && 'gap-1.5 p-2.5',
         )}
       >
-        <Cover key={card.cover ?? ''} card={card} compact={compact} />
-        <span className={cn('min-w-0', compact ? 'flex-1' : 'p-2.5')}>
-          <CardBody card={card} options={options} />
-        </span>
+        {compact ? (
+          <>
+            <span className="flex items-start gap-2.5">
+              {cover}
+              <span className="min-w-0 flex-1">
+                <CardBody card={card} options={options} chips={false} />
+              </span>
+            </span>
+            <CardChips card={card} />
+          </>
+        ) : (
+          <>
+            {cover}
+            <span className="min-w-0 p-2.5">
+              <CardBody card={card} options={options} />
+            </span>
+          </>
+        )}
       </button>
       {full ? (
         <button
