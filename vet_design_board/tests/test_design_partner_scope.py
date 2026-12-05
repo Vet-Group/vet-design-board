@@ -6,7 +6,7 @@ import json
 import frappe
 
 from vet_erp.api import files
-from vet_erp.vet_design import design_task
+from vet_erp.vet_design import design_sku, design_task
 from vet_erp.vet_design.design_board_setup import SKU, STORE, TASK
 from vet_erp.vet_design.tests.design_board_testing import DRAWER, LEAD, SELLER_A, channel_store
 from vet_erp.vet_design.tests.test_design_task_flow import DRAWER_2, LINK, TaskCase
@@ -79,6 +79,10 @@ class TestPartnerScope(TaskCase):
 		)
 		skus = {frappe.db.get_value(TASK, task, "sku_ref") for task in (mine, self.theirs, self.vets)}
 		self.assertEqual(self.names(PARTNER_A, SKU) & skus, {frappe.db.get_value(TASK, mine, "sku_ref")})
+		for task in (mine, self.theirs, self.vets):
+			sku = frappe.db.get_value(TASK, task, "sku")
+			found = [row.sku for row in self.as_user(PARTNER_A, design_sku.lookup, sku)]
+			self.assertEqual(found, [sku] if task == mine else [], sku)
 		for task in (self.theirs, self.vets):
 			self.assertRaises(frappe.PermissionError, self.as_user, PARTNER_A, design_board.task, task)
 		for store in ("PTB", "ABC"):

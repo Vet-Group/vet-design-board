@@ -111,6 +111,23 @@ class TestSheet(BoardCase):
 		self.assertEqual(sheet["task"]["name"], self.returned)
 		self.assertEqual([(r["round_no"], r["decision"]) for r in sheet["rounds"]], [(1, "returned")])
 		self.assertEqual(sheet["events"][-1]["event"], "returned")
+		self.assertEqual(sheet["reference_files"], [])
+		row = next(
+			r for r in self.as_user(SELLER_A, design_board.rows, None, 0, 100)["rows"] if r.name == self.done
+		)
+		self.assertEqual(row.points, frappe.db.get_value(TASK, self.done, "points"))
+
+	def test_the_sheet_shows_the_brief_images_apart_from_the_results(self):
+		brief = self.as_user(SELLER_A, self.private_file)
+		task = self.new(reference_files=[brief.name])["task"]
+		result = self.as_user(DRAWER, self.private_file, b"result")
+		self.as_user(DRAWER, design_task.claim, task, "todo")
+		self.as_user(DRAWER, design_task.submit, task, "in_progress", result_files=[result.name])
+		sheet = self.as_user(SELLER_A, design_board.task, task)
+		self.assertEqual(sheet["reference_files"], [frappe.db.get_value("File", brief.name, "file_url")])
+		self.assertIn(
+			frappe.db.get_value("File", result.name, "file_url"), sheet["rounds"][0]["result_files"]
+		)
 
 	def test_each_move_says_whether_the_person_may_take_it_and_why_not(self):
 		seller = self.allowed(SELLER_A, self.handed_in)
