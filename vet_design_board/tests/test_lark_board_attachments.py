@@ -1,0 +1,223 @@
+"""The copy of the Lark attachments onto the legacy tasks, from a made-up download folder: tiny PNG bytes and a fake
+video blob, a manifest written here. Each file lands once on its task, byte for byte, by Lark column, for the task's
+readers only."""
+
+import hashlib
+import json
+import os
+import shutil
+import tempfile
+import unicodedata
+from pathlib import Path
+from unittest.mock import patch
+
+import frappe
+from frappe.core.api.file import get_max_file_size
+from frappe.utils import now_datetime
+
+from vet_erp.vet_design import lark_board_attachments as copy
+from vet_erp.vet_design.design_board_setup import IMPORT_FLAG, TASK, TASK_WRITE, writing
+from vet_erp.vet_design.tests.design_board_testing import SELLER_A, SELLER_B
+from vet_erp.vet_design.tests.test_design_task_flow import TaskCase
+from vet_erp.vet_workspace.screens import design_board
+
+TABLE = "tblFakeDesignA01"
+PNG = b"\x89PNG\r\n\x1a\n"
+COUNTS = ("attached", "already_there", "no_task", "missing_file", "too_big", "unknown_field")
+
+
+class AttachCase(TaskCase):
+	def setUp(self):
+		super().setUp()
+		commit = patch.object(copy, "_commit")
+		commit.start()
+		self.addCleanup(commit.stop)
+		self.folder = Path(tempfile.mkdtemp())
+		self.addCleanup(shutil.rmtree, self.folder, True)
+		self.lines: list[dict] = []
+
+	def legacy(self, record: str) -> str:
+		with writing(TASK_WRITE), writing(IMPORT_FLAG):
+			return (
+				frappe.get_doc(
+					{
+						"doctype": TASK,
+						"work_type": "design",
+						"design_store": "ABC",
+						"sku": f"MUG-ABC-{record}",
+						"status": "done",
+						"is_legacy": 1,
+						"legacy_key": f"{TABLE}:{record}",
+						"legacy_url": f"https://lark.example.test/base?table={TABLE}&record={record}",
+						"events_count": 1,
+						"events": [{"event": "imported", "by_user": "Administrator", "at": now_datetime()}],
+					}
+				)
+				.insert(ignore_permissions=True)
+				.name
+			)
+
+	def file(self, record: str, field: str, name: str, content: bytes | None = None, **values) -> dict:
+		"""A downloaded file and its manifest line, laid out as the download script does."""
+		token = f"box{frappe.generate_hash(length=10)}"
+		content = PNG + frappe.generate_hash().encode() if content is None else content
+		rel = f"{TABLE}/{record}/{field}/{token}-{name}"
+		(self.folder / rel).parent.mkdir(parents=True, exist_ok=True)
+		(self.folder / rel).write_bytes(content)
+		line = {
+			"table_id": TABLE,
+			"record_id": record,
+			"field": field,
+			"file_token": token,
+			"name": name,
+			"size": len(content),
+			"path": rel,
+			"sha256": hashlib.sha256(content).hexdigest(),
+			**values,
+		}
+		self.lines.append(line)
+		return line
+
+	def attach(self, **kwargs) -> dict:
+		with (self.folder / "manifest.jsonl").open("w", encoding="utf-8") as manifest:
+			manifest.writelines(json.dumps(line, ensure_ascii=False) + "\n" for line in self.lines)
+		return copy.attach(str(self.folder), **kwargs)
+
+	def files_of(self, task: str) -> list[frappe._dict]:
+		return frappe.get_all(
+			"File",
+			filters={"attached_to_doctype": TASK, "attached_to_name": task},
+			fields=["name", "file_name", "file_url", "is_private", "attached_to_field", "file_size"],
+			order_by="creation asc",
+		)
+
+
+class TestAttach(AttachCase):
+	def test_each_file_lands_once_on_its_task_by_column_and_a_rerun_attaches_nothing(self):
+		task = self.legacy("recFake0001")
+		self.file("recFake0001", "Ảnh kết quả", "result.png")
+		self.file("recFake0001", "Ảnh tham khảo", "ref.png")
+		clip = b"\x00\x00\x00\x18ftypmp42" + os.urandom(2048)
+		self.file("recFake0001", "Video kết quả", "clip.mp4", clip)
+		self.file("recNoTask0001", "Ảnh kết quả", "orphan.png")  # a record the import made no task of
+		self.file("recFake0001", "Ghi chú", "note.png")  # a column the copy does not know
+		gone = self.file("recFake0001", "Ảnh kết quả", "gone.png")
+		(self.folder / gone["path"]).unlink()
+		self.file("recFake0001", "Ảnh kết quả", "failed.png", path=None, sha256=None, error="timeout")
+		self.file("recFake0001", "Ảnh kết quả", "outside.png", path="../outside.png")
+		expected = {"no_task": 1, "missing_file": 3, "unknown_field": 1}
+
+		planned = self.attach()
+		self.assertEqual(planned["mode"], "dry-run")
+		self.assertEqual({k: planned[k] for k in COUNTS if planned[k]}, {**expected, "attached": 3})
+		self.assertEqual(self.files_of(task), [])
+
+		done = self.attach(dry_run=0)
+		self.assertEqual({k: done[k] for k in COUNTS if done[k]}, {**expected, "attached": 3})
+		self.assertEqual(done["errors"], {})
+		files = self.files_of(task)
+		self.assertEqual(
+			[(f.file_name, f.attached_to_field, f.is_private) for f in files],
+			[
+				("result.png", "lark_result", 1),
+				("ref.png", "lark_reference", 1),
+				("clip.mp4", "lark_result_video", 1),
+			],
+		)
+		self.assertEqual(files[2].file_url, f"/private/files/lark-{hashlib.sha256(clip).hexdigest()}.mp4")
+		self.assertEqual(frappe.get_doc("File", files[2].name).get_content(), clip)  # byte for byte
+
+		again = self.attach(dry_run=0)
+		self.assertEqual({k: again[k] for k in COUNTS if again[k]}, {**expected, "already_there": 3})
+		self.assertEqual(len(self.files_of(task)), 3)
+
+	def test_the_last_line_of_a_file_counts(self):
+		task = self.legacy("recFake0002")
+		retried = self.file("recFake0002", "Ảnh kết quả", "retried.png")
+		self.lines.insert(0, {**retried, "path": None, "error": "timeout"})  # failed first, then downloaded
+		broken = self.file("recFake0002", "Ảnh kết quả", "broken.png")
+		self.lines.append({**broken, "path": None, "error": "timeout"})  # downloaded, then failed again
+		out = self.attach(dry_run=0)
+		self.assertEqual((out["lines"], out["attached"], out["missing_file"]), (2, 1, 1))
+		self.assertEqual([f.file_name for f in self.files_of(task)], ["retried.png"])
+
+	def test_bytes_that_are_not_the_manifests_are_not_kept(self):
+		task = self.legacy("recFake0003")
+		line = self.file("recFake0003", "Ảnh kết quả", "changed.png")
+		(self.folder / line["path"]).write_bytes(
+			PNG + b"x" * (line["size"] - len(PNG))
+		)  # same size, other bytes
+		out = self.attach(dry_run=0)
+		self.assertEqual((out["attached"], out["missing_file"]), (0, 1))
+		self.assertEqual(self.files_of(task), [])
+
+	def test_files_are_told_apart_by_their_bytes_not_their_names(self):
+		first, second = self.legacy("recFake0004"), self.legacy("recFake0005")
+		self.file("recFake0004", "Ảnh kết quả", "image.png")
+		self.file("recFake0005", "Ảnh kết quả", "image.png")
+		# Two pasted pictures of one name and size in one cell.
+		self.file("recFake0005", "Ảnh kết quả", "image.png", PNG + b"a" * 32)
+		self.file("recFake0005", "Ảnh kết quả", "image.png", PNG + b"b" * 32)
+		self.assertEqual(self.attach(dry_run=0)["attached"], 4)
+		self.assertEqual((len(self.files_of(first)), len(self.files_of(second))), (1, 3))
+		again = self.attach(dry_run=0)
+		self.assertEqual((again["attached"], again["already_there"]), (0, 4))
+
+	def test_the_columns_are_written_as_lark_writes_them(self):
+		self.assertTrue(all(unicodedata.is_normalized("NFC", label) for label in copy.FIELDS))
+
+
+class TestSize(AttachCase):
+	def test_a_file_above_the_ceiling_is_counted_and_never_read(self):
+		task = self.legacy("recFake0010")
+		self.file("recFake0010", "Video kết quả", "big.mp4", b"\x00" * 64)
+		with patch.object(copy, "MAX_BYTES", 32), patch.object(Path, "read_bytes") as read:
+			out = self.attach(dry_run=0)
+		self.assertEqual((out["too_big"], out["attached"], out["limit_bytes"]), (1, 0, 32))
+		read.assert_not_called()
+		self.assertEqual(self.files_of(task), [])
+
+	def test_a_video_above_the_web_upload_limit_is_attached(self):
+		"""A person's upload stops at the site's limit (25 MB unless set); the copy does not go through it."""
+		size = get_max_file_size() + 1024
+		task = self.legacy("recFake0011")
+		self.file("recFake0011", "Video kết quả", "long.mp4", os.urandom(size))
+		out = self.attach(dry_run=0)
+		self.assertEqual((out["attached"], out["errors"]), (1, {}))
+		(big,) = self.files_of(task)
+		self.addCleanup(Path(frappe.get_site_path(big.file_url.lstrip("/"))).unlink, True)
+		self.assertEqual(big.file_size, size)
+
+
+class TestSheet(AttachCase):
+	def test_the_sheet_shows_the_copied_files_by_column_to_the_task_readers_only(self):
+		task = self.legacy("recFake0020")
+		self.file("recFake0020", "Ảnh tham khảo", "ref.png")
+		self.file("recFake0020", "Ảnh kết quả", "result.png")
+		self.file("recFake0020", "Mẫu gốc", "master.tif", b"II*\x00" + os.urandom(64))
+		self.attach(dry_run=0)
+		sheet = self.as_user(SELLER_A, design_board.task, task)
+		self.assertEqual(
+			[(g["field"], g["label"], [f["name"] for f in g["files"]]) for g in sheet["lark_files"]],
+			[
+				("lark_result", "Ảnh kết quả", ["result.png"]),
+				("lark_original", "Mẫu gốc", ["master.tif"]),
+				("lark_reference", "Ảnh tham khảo", ["ref.png"]),
+			],
+		)
+		self.assertEqual(sheet["reference_files"], [])
+		self.assertEqual(sheet["task"]["legacy_url"], frappe.db.get_value(TASK, task, "legacy_url"))
+		self.assertRaises(frappe.PermissionError, self.as_user, SELLER_B, design_board.task, task)
+		for name in (f.name for f in self.files_of(task)):
+			self.assertTrue(
+				self.as_user(SELLER_A, lambda n=name: frappe.get_doc("File", n).is_downloadable())
+			)
+			self.assertFalse(
+				self.as_user(SELLER_B, lambda n=name: frappe.get_doc("File", n).is_downloadable())
+			)
+
+	def test_a_legacy_task_without_copies_keeps_only_its_lark_link(self):
+		task = self.legacy("recFake0021")
+		sheet = self.as_user(SELLER_A, design_board.task, task)
+		self.assertEqual(sheet["lark_files"], [])
+		self.assertTrue(sheet["task"]["legacy_url"])

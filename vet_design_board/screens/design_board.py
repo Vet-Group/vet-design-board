@@ -6,8 +6,8 @@
   the filter `all_done` is on; a void task is in no column;
 - `column(status, filters, start)`: the next `PAGE` cards of one column;
 - `rows(filters, start, page_length, order_by)`: one page of the list view and its total;
-- `task(name)`: the sheet of one task: its fields, rounds, history, related tasks, and each move with whether the
-  person may take it now and why not.
+- `task(name)`: the sheet of one task: its fields, rounds, history, related tasks, the files copied from Lark by
+  column (`lark_board_attachments`), and each move with whether the person may take it now and why not.
 
 Every read is `frappe.get_list`, so the DocPerms and the store register decide what is seen before any limit: a task of
 another store is counted nowhere and answers as one that does not exist. Filters: `design_store`, `designer`,
@@ -26,6 +26,7 @@ from frappe.utils import cint, get_datetime, now_datetime
 from vet_erp.core import design_task_flow as flow
 from vet_erp.vet_design import design_points, design_task
 from vet_erp.vet_design.design_board_setup import CATEGORY, PRODUCT, SKU, STORE, TASK
+from vet_erp.vet_design.lark_board_attachments import LABELS as LARK_LABELS
 from vet_erp.vet_governance import feature_access, partner_access
 from vet_erp.vet_workspace.screens import base
 
@@ -410,17 +411,31 @@ def task(name: str) -> dict:
 	doc.apply_fieldlevel_read_permissions()
 	fields = {k: v for k, v in doc.as_dict(no_default_fields=True).items() if k not in ("rounds", "events")}
 	fields["name"] = doc.name
-	# Files on the task are the brief's images and the rounds' results; the brief's are the rest.
+	# Files on the task are the brief's images, the rounds' results and the files copied from Lark (by column); the
+	# brief's are the rest.
 	results = {url for r in doc.rounds for url in (r.result_files or "").split("\n")}
 	attached = frappe.get_all(
 		"File",
 		filters={"attached_to_doctype": TASK, "attached_to_name": doc.name},
-		pluck="file_url",
+		fields=["file_url", "file_name", "attached_to_field"],
 		order_by="creation asc",
 	)
+	lark = {
+		field: [{"url": f.file_url, "name": f.file_name} for f in attached if f.attached_to_field == field]
+		for field in LARK_LABELS
+	}
 	return {
 		"task": _people([fields])[0],
-		"reference_files": [url for url in attached if url and url not in results],
+		"reference_files": [
+			f.file_url
+			for f in attached
+			if f.file_url and f.file_url not in results and f.attached_to_field not in LARK_LABELS
+		],
+		"lark_files": [
+			{"field": field, "label": label, "files": lark[field]}
+			for field, label in LARK_LABELS.items()
+			if lark[field]
+		],
 		"rounds": _people([{k: r.get(k) for k in ROUND_FIELDS} for r in doc.rounds]),
 		"events": _people(
 			[{k: e.get(k) for k in ("idx", "event", "by_user", "at", "note")} for e in doc.events]
