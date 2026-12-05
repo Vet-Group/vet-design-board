@@ -17,15 +17,17 @@ written as read-only legacy rows, with a JSON report.
   `sleeping`, `partner_tables` (design or video tables of the partners: imported like the others, and the stores
   whose codes they hold are made partner stores), `live_codes`, `channel_stores`, `designers` (legacy code → ERP
   user), `lark_users` (Lark person id → ERP user), `outsourced`, `base_url` and `time_zone`, the Base's zone, in
-  which a Lark date is a day.
+  which a Lark date is a day. Without them a Lark person is the enabled ERP user of their Lark e-mail, and a designer
+  code the user of its designer (`_people`); nobody is ever created.
 - Steps: products, categories, designers and stores (`lark_board_import_masters`); store and video tasks with their
   legacy registry rows; order-return tasks; legacy tasks the dump no longer holds (reported, kept); floors, from every
   Lark number, SKU and `VET Design` name; the months Lark paid; reconciliation.
 - A task is matched by `legacy_key`: a new one is inserted with its `imported` event; a known one whose points are
   still open and whose Lark values changed is refreshed through `design_task.write` (a field annotated in the ERP is
   kept); one whose SKU changed is repointed to a legacy registry row of the new SKU (`sku_changed`), voiding the old
-  row when no other task holds it. A row `core.conflicts` names is skipped and reported, and its number still raises
-  the floor. A second run on the same dump changes nothing.
+  row when no other task holds it. A known task with no designer or requester gets the one an account was found for
+  since (`people`), whatever its points. A row `core.conflicts` names is skipped and reported, and its number still
+  raises the floor. A second run on the same dump changes nothing.
 - The report holds counts, codes, SKUs and record ids; never a person's name or e-mail.
 """
 
@@ -75,9 +77,14 @@ REFRESH = (
 	"started_at",
 	"done_at",
 )
+# Who did a task and who asked for it: put on a known task when it has nobody there and the import now finds the
+# person's ERP account, whatever its points.
+PEOPLE = ("designer", "requested_by")
 SKU_CHANGED = "SKU changed in Lark"
 STALE_DAYS = 14
 ROW = "lark_import_row"
+# What a row's write reports when it wrote.
+WRITTEN = ("imported", "updated", "sku_changed", "people")
 
 
 def _commit() -> None:
@@ -115,6 +122,39 @@ def _users(mapping: dict, ctx: frappe._dict) -> dict:
 	return known
 
 
+def _people(ctx: frappe._dict, by_role: dict[str, list[str]], codes: dict[str, str]) -> tuple[dict, dict]:
+	"""ERP users by legacy designer code and by Lark person id. A Lark person whose e-mail is an enabled ERP user's (a
+	staff member's first sign-in through Keycloak makes it) is that user, and a designer code goes to the user of its
+	designer; the config's `lark_users` and `designers` win over both. Nobody is created: a person without an account
+	stays unmapped (a designer keeps their legacy code) until a later import finds one."""
+	emails = core.person_emails(
+		record
+		for tables in by_role.values()
+		for table_id in tables
+		for record in core.records(ctx.dump, table_id)
+	)
+	users = {
+		user.email.lower(): user.name
+		for user in frappe.get_all(
+			"User",
+			filters={"enabled": 1, "email": ["in", sorted(set(emails.values())) or [""]]},
+			fields=["name", "email"],
+		)
+	}
+	by_email = {key: users[email] for key, email in emails.items() if email in users}
+	lark_users = {**by_email, **_users(ctx.conf.get("lark_users"), ctx)}
+	by_person: dict[str, str] = {}
+	for key, user in lark_users.items():
+		if code := codes.get(key):
+			by_person.setdefault(code, user)
+	ctx.report["people"] = {
+		"lark_people": len(emails),
+		"by_email": len(by_email),
+		"designer_codes_by_person": len(by_person),
+	}
+	return {**by_person, **_users(ctx.conf.get("designers"), ctx)}, lark_users
+
+
 def _read(ctx: frappe._dict) -> None:
 	"""Every table of the dump into rows, before anything is written. The store code, number and SKU of every design
 	and video record are kept apart (`ctx.numbers`), skipped records included: Lark used those numbers."""
@@ -138,6 +178,7 @@ def _read(ctx: frappe._dict) -> None:
 			"updated": 0,
 			"unchanged": 0,
 			"sku_changed": 0,
+			"people": 0,
 			"without_store": 0,
 			"skipped": {},
 		}
@@ -158,7 +199,7 @@ def _read(ctx: frappe._dict) -> None:
 	if ctx.dev_users:
 		designers, lark_users = masters.dev_users(list(codes.values())), {}
 	else:
-		designers, lark_users = _users(conf.get("designers"), ctx), _users(conf.get("lark_users"), ctx)
+		designers, lark_users = _people(ctx, by_role, codes)
 	store_records = list(each("stores"))
 	names = core.store_names(record for _table, record in store_records)
 	ctx.ambiguous_names = core.ambiguous_store_names(record for _table, record in store_records)
@@ -181,6 +222,9 @@ def _read(ctx: frappe._dict) -> None:
 			ctx.rows.append(row)
 	ctx.stores_in, ctx.categories_in, ctx.rows = (
 		[r for r in rows if r] for rows in (ctx.stores_in, ctx.categories_in, ctx.rows)
+	)
+	ctx.report.setdefault("people", {})["tasks_without_requester"] = sum(
+		1 for r in ctx.rows if r["work_type"] != "order" and not r.get("requested_by")
 	)
 	ctx.lark_months, left_out = core.lark_months(
 		[r for _t, r in each("month_team")], [r for _t, r in each("month_leader")], codes
@@ -263,6 +307,7 @@ def _known(ctx: frappe._dict) -> None:
 		"design_store",
 		"points_status",
 		"events_count",
+		"requested_by",
 		*REFRESH,
 	]
 	ctx.tasks = {t.legacy_key: t for t in frappe.get_all(TASK, filters={"is_legacy": 1}, fields=fields)}
@@ -407,6 +452,21 @@ def _refresh(ctx: frappe._dict, row: dict, old: frappe._dict, diff: dict, sku_mo
 	return "sku_changed"
 
 
+def _attach(ctx: frappe._dict, row: dict, old: frappe._dict, people: dict) -> str:
+	"""Put the people found since the task's import on it, while it still has nobody there; nothing else of the task
+	changes, its points (open or locked) included."""
+	moved = design_task.write(
+		old.name,
+		(old.status,),
+		old.status,
+		event={"event": "imported", "note": ", ".join(sorted(people))},
+		where={**{field: ("",) for field in people}, "events_count": (cint(old.events_count),)},
+		allow_legacy=True,
+		**people,
+	)
+	return "people" if moved else "changed_meanwhile"
+
+
 def _guarded(ctx: frappe._dict, work, *args) -> str:
 	"""One row's writes, all or nothing: a refused write rolls back to before the row and is reported as a skip."""
 	known = set(ctx.skus)
@@ -416,7 +476,7 @@ def _guarded(ctx: frappe._dict, work, *args) -> str:
 		outcome = work(ctx, *args)
 	except (frappe.ValidationError, frappe.DuplicateEntryError) as e:
 		outcome = f"invalid ({type(e).__name__})"
-	if outcome in ("imported", "updated", "sku_changed"):
+	if outcome in WRITTEN:
 		return outcome
 	frappe.db.rollback(save_point=ROW)
 	del frappe.local.message_log[logged:]
@@ -427,7 +487,7 @@ def _guarded(ctx: frappe._dict, work, *args) -> str:
 
 def _tasks(ctx: frappe._dict, kinds: tuple[str, ...]) -> None:
 	rows = [row for row in ctx.rows if row["work_type"] in kinds]
-	fresh, changed = [], []
+	fresh, changed, attach = [], [], []
 	for row in rows:
 		table = row["legacy_key"].split(":", 1)[0]
 		if row["store_code"] in ctx.needs_live_code:
@@ -452,12 +512,22 @@ def _tasks(ctx: frappe._dict, kinds: tuple[str, ...]) -> None:
 			and not _same(field, old.get(field), values.get(field))
 		}
 		sku_moved = row["work_type"] != "order" and core.sku_key(old.sku) != core.sku_key(row["sku"])
+		people = {
+			field: row[field]
+			for field in PEOPLE
+			if row.get(field) and not old.get(field) and field not in annotated
+		}
 		if not diff and not sku_moved:
-			ctx.report["tables"][table]["unchanged"] += 1
+			if people:
+				attach.append((row, old, people))
+			else:
+				ctx.report["tables"][table]["unchanged"] += 1
 		elif old.points_status != "open":
 			_skip(ctx, table, "points_locked")
+			if people:
+				attach.append((row, old, people))
 		else:
-			changed.append((row, old, diff, sku_moved))
+			changed.append((row, old, {**people, **diff}, sku_moved))
 	fresh.sort(
 		key=lambda r: (r.get("created_ms") or 0, r["legacy_key"])
 	)  # the oldest record is a SKU's first task
@@ -468,13 +538,14 @@ def _tasks(ctx: frappe._dict, kinds: tuple[str, ...]) -> None:
 	blocked = {c["legacy_key"] for c in found}
 	work = [(row, _insert, (row,)) for row in fresh]
 	work += [(c[0], _refresh, c) for c in changed]
+	work += [(a[0], _attach, a) for a in attach]
 	for row, step, args in work:
 		table = row["legacy_key"].split(":", 1)[0]
 		if row["legacy_key"] in blocked:
 			_skip(ctx, table, "conflict")
 			continue
 		outcome = _guarded(ctx, step, *args)
-		if outcome in ("imported", "updated", "sku_changed"):
+		if outcome in WRITTEN:
 			ctx.report["tables"][table][outcome] += 1
 		elif outcome in ("sku_taken", "changed_meanwhile"):
 			_skip(ctx, table, "conflict")
@@ -598,7 +669,7 @@ def _summary(ctx: frappe._dict) -> dict:
 		"seconds": report["seconds"],
 		"rows": {
 			key: sum(t[key] for t in tables)
-			for key in ("read", "imported", "updated", "unchanged", "sku_changed")
+			for key in ("read", "imported", "updated", "unchanged", "sku_changed", "people")
 		},
 		"skipped": sum(sum(t["skipped"].values()) for t in tables),
 		"conflicts": len(ctx.conflicts),

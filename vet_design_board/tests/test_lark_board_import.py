@@ -291,6 +291,62 @@ class TestApply(ImportCase):
 		)
 
 
+class TestPeople(ImportCase):
+	"""A Lark person is the ERP user of their Lark e-mail, and a later import puts an account found since on the tasks
+	that have nobody there, whatever their points. The fixture's people have `@example.test` e-mails no user holds."""
+
+	OUTS, SELLER = "designer-outs@example.test", "seller@example.test"
+
+	def user(self, email: str, role: str) -> str:
+		return (
+			frappe.get_doc(
+				{
+					"doctype": "User",
+					"email": email,
+					"first_name": "Lark",
+					"send_welcome_email": 0,
+					"user_type": "System User",
+					"roles": [{"role": role}],
+				}
+			)
+			.insert(ignore_permissions=True)
+			.name
+		)
+
+	def run_without_lark_users(self) -> dict:
+		conf = config()
+		conf["lark_users"] = {}
+		return lark_board_import.run(str(DUMP), conf, str(self.report), apply=1, confirm=frappe.local.site)
+
+	def test_a_lark_person_whose_email_is_an_erp_user_is_that_user(self):
+		outs = self.user(self.OUTS, "VET Designer")
+		self.apply()
+		report = self.report_data()
+		self.assertEqual(report["designers"]["unmapped"], {})
+		self.assertEqual((report["people"]["by_email"], report["people"]["designer_codes_by_person"]), (1, 1))
+		self.assertEqual(task_of("recFakeA017").designer, outs)
+		self.assertNotIn(self.OUTS, report_text(self.report))
+
+	def test_a_reimport_puts_an_account_found_since_on_tasks_with_locked_points(self):
+		self.run_without_lark_users()
+		before = self.report_data()["people"]["tasks_without_requester"]
+		task = task_of("recFakeA017")
+		self.assertEqual((task.designer, task.requested_by, task.legacy_designer_code), (None, None, "OUTS"))
+		frappe.db.set_value(TASK, task.name, "points_status", "locked", update_modified=False)
+		outs, seller = self.user(self.OUTS, "VET Designer"), self.user(self.SELLER, "VET Seller")
+		summary = self.run_without_lark_users()
+		after = task_of("recFakeA017")
+		self.assertEqual(
+			(after.designer, after.requested_by, after.points_status, after.points),
+			(outs, seller, "locked", task.points),
+		)
+		self.assertTrue(events_in_order(after.name))
+		self.assertEqual(task_of("recFakeA001").requested_by, seller)
+		self.assertGreater(summary["rows"]["people"], 0)
+		self.assertLess(self.report_data()["people"]["tasks_without_requester"], before)
+		self.assertEqual(self.run_without_lark_users()["rows"]["people"], 0)
+
+
 class TestReimport(ImportCase):
 	def setUp(self):
 		super().setUp()

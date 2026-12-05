@@ -259,6 +259,30 @@ def user_keys_of(value) -> list[str]:
 	return []
 
 
+def person_emails(records: Iterable[dict]) -> dict[str, str]:
+	"""The e-mail (lower case) of each Lark person a record names, by Lark id: who made it and its person cells,
+	formulas included. Used only to find the person's ERP account; never stored."""
+	emails: dict[str, str] = {}
+
+	def walk(value) -> None:
+		if isinstance(value, list):
+			for item in value:
+				walk(item)
+		elif isinstance(value, dict):
+			if "users" in value:
+				walk(value["users"])
+				return
+			key, email = value.get("id"), value.get("email")
+			if isinstance(key, str) and key and isinstance(email, str) and "@" in email:
+				emails[key] = email.strip().lower()
+
+	for record in records:
+		walk(record.get("created_by"))
+		for value in (record.get("fields") or {}).values():
+			walk(value)
+	return emails
+
+
 def moment_of(epoch_ms, tz: str) -> datetime | None:
 	"""A Lark time (epoch milliseconds) as the naive site time it was."""
 	number = number_of(epoch_ms)
