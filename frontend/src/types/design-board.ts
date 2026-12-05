@@ -208,6 +208,13 @@ export interface DesignTaskFields {
   requested_by_name?: string | null
 }
 
+/** One Lark column of a legacy task: its label as Lark shows it and its files (private File URLs). */
+export interface DesignTaskLarkFiles {
+  field: string
+  label: string
+  files: { url: string; name: string }[]
+}
+
 /**
  * The person fields come with `<field>_name`. To a design partner each person field is a key (`p-…`) that the server
  * takes back, never a user id (an e-mail).
@@ -216,6 +223,8 @@ export interface DesignTaskSheet {
   task: DesignTaskFields
   /** File URLs of the brief's images. */
   reference_files: string[]
+  /** The files copied from Lark onto a legacy task, by Lark column; only the columns that have files. */
+  lark_files: DesignTaskLarkFiles[]
   rounds: DesignTaskRound[]
   events: DesignTaskEvent[]
   related: {
