@@ -78,6 +78,8 @@ describe('DesignOverview', () => {
     const one = rowNamed('Designer One')
     expect(within(one).getAllByRole('cell').map((td) => td.textContent)).toEqual(['2', '0', '2'])
     expect(within(one).getAllByRole('link')[0]?.getAttribute('href')).toBe(`/design/board?view=list&status=todo&store=E2EDS&designer=${encodeURIComponent(DESIGNER)}`)
+    expect(within(one).getByRole('link', { name: '2 task chờ làm, Designer One, Demo design store' })).toBeTruthy()
+    expect(within(table).getByRole('link', { name: '7 task chờ làm, mọi designer, mọi store' })).toBeTruthy()
     // The tasks nobody holds have no filter of their own on the board: their counts open nothing.
     expect(within(rowNamed('Chưa giao')).queryAllByRole('link')).toEqual([])
     const total = rowNamed('Tổng')
@@ -102,6 +104,13 @@ describe('DesignOverview', () => {
       `/design/board?view=list&due=overdue&store=E2EDS&designer=${encodeURIComponent(DESIGNER)}&type=video&legacy=1`,
     )
     expect(within(table).getAllByRole('link').at(-1)?.getAttribute('href')).toBe('/design/board?view=list&due=overdue&store=E2EDS&type=video&legacy=1')
+  })
+
+  it('shows the done counts of the month without a link, since the board lists the done tasks of every month', () => {
+    renderOverview('/design/overview?count=done')
+    const table = screen.getByRole('table', { name: /^Xong .* theo designer và store$/ })
+    expect(within(rowNamed('Designer One')).getAllByRole('cell').map((td) => td.textContent)).toEqual(['3', '0', '3'])
+    expect(within(table).queryAllByRole('link')).toEqual([])
   })
 
   it('says when nothing matches and clears the filters', async () => {

@@ -71,6 +71,7 @@ export const DESIGN_FEATURE = {
   pointsRead: 'design.points.read',
   pointsManage: 'design.points.manage',
   catalogManage: 'design.catalog.manage',
+  productManage: 'design.product.manage',
 } as const
 
 export const DESIGN_COLUMNS: readonly DesignColumnStatus[] = ['todo', 'in_progress', 'submitted', 'returned', 'done', 'paused']

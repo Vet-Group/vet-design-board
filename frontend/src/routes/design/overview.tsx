@@ -68,10 +68,10 @@ const sum = (cells: Iterable<DesignOverviewCell | undefined>, count: DesignOverv
 }
 
 /** A count that opens the list of the board on those tasks, or a plain number when there is nothing to open. */
-function Count({ value, to }: { value: number; to: string | null }) {
+function Count({ value, to, label }: { value: number; to: string | null; label: string }) {
   if (value === 0) return <span className="text-muted">0</span>
   return to ? (
-    <Link to={to} className="font-medium underline">
+    <Link to={to} aria-label={label} className="font-medium underline">
       {formatNumber(value)}
     </Link>
   ) : (
@@ -108,8 +108,10 @@ function OverviewScreen() {
   const cells = overview.data?.cells ?? []
   const filtered = Boolean(url.type || url.store || url.legacy)
 
-  // The list of the board under the same filters, narrowed to a store, a designer and the status counted.
-  const boardLink = (store: string | null, designer: string | null): string => {
+  // The list of the board under the same filters, narrowed to a store, a designer and the status counted. The board
+  // has no month, so its done list would hold more than the done count of the month: that count opens nothing.
+  const boardLink = (store: string | null, designer: string | null): string | null => {
+    if (count === 'done') return null
     const query = new URLSearchParams({ view: 'list', ...(count === 'overdue' ? { due: 'overdue' } : { status: count }) })
     const where = store ?? url.store
     if (where) query.set('store', where)
@@ -191,9 +193,12 @@ function Matrix({
   caption: string
   count: DesignOverviewCount
   storeLabel: (store: string) => string
-  boardLink: (store: string | null, designer: string | null) => string
+  boardLink: (store: string | null, designer: string | null) => string | null
 }) {
   const { people, stores } = matrix(cells)
+  // What a screen reader says of a count link: "3 task chờ làm, <designer>, <store>".
+  const what = count === 'overdue' ? 'quá hạn' : DESIGN_STATUS_LABEL[count].toLowerCase()
+  const name = (value: number, person: string, store: string) => `${formatNumber(value)} task ${what}, ${person}, ${store}`
   const ordered = [...stores].sort((a, b) => storeLabel(a).localeCompare(storeLabel(b), 'vi'))
   const head = (children: ReactNode, key?: string) => (
     <th key={key} scope="col" className={`${cellClass} font-medium`}>
@@ -221,11 +226,19 @@ function Matrix({
               </th>
               {ordered.map((store) => (
                 <td key={store} className={cellClass}>
-                  <Count value={person.cells.get(store)?.[count] ?? 0} to={person.designer ? boardLink(store, person.designer) : null} />
+                  <Count
+                    value={person.cells.get(store)?.[count] ?? 0}
+                    to={person.designer ? boardLink(store, person.designer) : null}
+                    label={name(person.cells.get(store)?.[count] ?? 0, person.name, storeLabel(store))}
+                  />
                 </td>
               ))}
               <td className={`${cellClass} font-semibold`}>
-                <Count value={sum(person.cells.values(), count)} to={person.designer ? boardLink(null, person.designer) : null} />
+                <Count
+                  value={sum(person.cells.values(), count)}
+                  to={person.designer ? boardLink(null, person.designer) : null}
+                  label={name(sum(person.cells.values(), count), person.name, 'mọi store')}
+                />
               </td>
             </tr>
           ))}
@@ -237,11 +250,15 @@ function Matrix({
             </th>
             {ordered.map((store) => (
               <td key={store} className={cellClass}>
-                <Count value={sum(cells.filter((cell) => cell.design_store === store), count)} to={boardLink(store, null)} />
+                <Count
+                  value={sum(cells.filter((cell) => cell.design_store === store), count)}
+                  to={boardLink(store, null)}
+                  label={name(sum(cells.filter((cell) => cell.design_store === store), count), 'mọi designer', storeLabel(store))}
+                />
               </td>
             ))}
             <td className={cellClass}>
-              <Count value={sum(cells, count)} to={boardLink(null, null)} />
+              <Count value={sum(cells, count)} to={boardLink(null, null)} label={name(sum(cells, count), 'mọi designer', 'mọi store')} />
             </td>
           </tr>
         </tfoot>

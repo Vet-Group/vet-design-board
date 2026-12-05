@@ -14,14 +14,15 @@ import { Dialog, DialogBody, DialogContent, DialogFooter } from '@/components/ui
 import { Field, Input, Select, Textarea } from '@/components/ui/field'
 import { useSession } from '@/layout/session-context'
 import { DESIGN_FEATURE, uploadPrivateImage } from '@/lib/design-board-api'
-import { CATEGORY_PAGE, useCategoryPage, useDesignCatalogOptions, useSaveCategory, useSaveProduct } from '@/lib/design-catalog-api'
+import { CATEGORY_PAGE, useCategoryPage, useDesignCatalogOptions, usePointsImpact, useSaveCategory, useSaveProduct } from '@/lib/design-catalog-api'
 import { useDensity } from '@/lib/density'
 import type { UiError } from '@/lib/errors'
 import { hasFeature } from '@/lib/features'
-import { formatNumber } from '@/lib/format'
+import { formatNumber, formatServerDatetime } from '@/lib/format'
 import { useBoot } from '@/lib/frappe'
 import { NotFound } from '@/routes/not-found'
-import type { DesignCategoryFilters, DesignCategoryRow, DesignProductRow, DesignSupplierRef } from '@/types/design-catalog'
+import type { DesignCategoryFilters, DesignCategoryRow, DesignProductLine, DesignProductRow, DesignSupplierRef } from '@/types/design-catalog'
+import { Toggle } from './board'
 
 const TOAST_MS = 6000
 const FILTER_SELECT = 'w-auto max-w-[220px] mobile:w-[calc(50%-4px)] mobile:max-w-none'
@@ -30,9 +31,10 @@ const NO_MATCH = 'Không có loại thiết kế khớp bộ lọc.'
 /** What a new value of the points changes (`design_catalog.py`): a task takes its points when it is approved. */
 const POINTS_NOTE = 'Điểm mới chỉ tính cho task duyệt sau khi lưu. Task đã xong giữ điểm cũ, tháng đã chốt không đổi.'
 
-/** What the address carries (`?tab=products&q=&product=&group=&active=&page=&sort=`). */
+/** What the address carries (`?tab=products&noline=1&q=&product=&group=&active=&page=&sort=`). */
 const urlParsers = {
   tab: parseAsStringLiteral(['products'] as const),
+  noline: parseAsInteger,
   q: parseAsString,
   product: parseAsString,
   group: parseAsString,
@@ -73,6 +75,7 @@ function productColumns(onEdit: ((row: DesignProductRow) => void) | null): Colum
   const out: ColumnDef<DesignProductRow>[] = [
     { id: 'name', header: 'Mã sản phẩm', enableSorting: false, cell: ({ row }) => <span className="font-mono">{row.original.name}</span> },
     { id: 'label', header: 'Tên', enableSorting: false, cell: ({ row }) => row.original.label ?? '—' },
+    { id: 'product_line', header: 'Dòng sản phẩm', enableSorting: false, cell: ({ row }) => row.original.product_line ?? '—' },
     { id: 'for_video', header: 'Video', enableSorting: false, cell: ({ row }) => (row.original.for_video ? 'Có' : '—') },
     { id: 'active', header: 'Trạng thái', enableSorting: false, cell: ({ row }) => <ActiveBadge active={row.original.active} /> },
   ]
@@ -94,17 +97,18 @@ function productColumns(onEdit: ((row: DesignProductRow) => void) | null): Colum
 
 /**
  * Danh mục thiết kế (`/design/catalog`): the design categories with their points, and the products whose codes start a
- * SKU. The board's readers read it; a Creative Lead adds and changes a record, and turns it off rather than deleting it.
- * Filters, the tab and the page stay in the address.
+ * SKU. The board's readers and Fulfillment's catalog staff read it. The Creative Lead changes the categories, Fulfillment
+ * the product codes (`options().can` says which); a record is turned off rather than deleted. Filters, the tab and the
+ * page stay in the address.
  */
 export function DesignCatalog() {
   const boot = useBoot()
   if (!boot.data) return boot.error ? <ErrorNotice error={boot.error} /> : <LoadingRows rows={6} />
-  if (!hasFeature(boot.data, DESIGN_FEATURE.read)) return <NotFound />
-  return <CatalogScreen mayWrite={hasFeature(boot.data, DESIGN_FEATURE.catalogManage)} />
+  if (!hasFeature(boot.data, DESIGN_FEATURE.read) && !hasFeature(boot.data, DESIGN_FEATURE.productManage)) return <NotFound />
+  return <CatalogScreen />
 }
 
-function CatalogScreen({ mayWrite }: { mayWrite: boolean }) {
+function CatalogScreen() {
   const session = useSession()
   const [density] = useDensity(session.user, session.roles)
   const [url, setUrl] = useQueryStates(urlParsers, { history: 'push' })
@@ -136,7 +140,11 @@ function CatalogScreen({ mayWrite }: { mayWrite: boolean }) {
   const setFilter = (patch: Partial<{ q: string | null; product: string | null; group: string | null; active: number | null }>) =>
     void setUrl({ ...patch, page: 1 })
   const filtered = Object.keys(filters).length > 0 || q !== ''
+  // A person the server refuses the catalog (a design partner who typed the address) sees no screen at all.
+  if (options.error?.kind === 'permission') return <NotFound />
   const allProducts = options.data?.products ?? []
+  const can = options.data?.can ?? { categories: false, products: false }
+  const mayWrite = products ? can.products : can.categories
 
   return (
     <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
@@ -167,30 +175,40 @@ function CatalogScreen({ mayWrite }: { mayWrite: boolean }) {
       />
       {products ? (
         <QueryState query={options} rows={6}>
-          {(data) => (
-            <DataTable<DesignProductRow>
-              label="Sản phẩm thiết kế"
-              columns={productColumns(mayWrite ? setProduct : null)}
-              rows={data.products}
-              total={data.products.length}
-              page={1}
-              pageSize={Math.max(data.products.length, 1)}
-              onPageChange={() => undefined}
-              getRowId={(row) => row.name}
-              density={density}
-              pager={false}
-              renderCard={(row) => (
-                <span className="flex min-w-0 flex-col gap-0.5 text-left text-[13px]">
-                  <span className="font-mono font-semibold">{row.name}</span>
-                  <span className="text-muted">{[row.label, row.for_video ? 'Video' : null].filter(Boolean).join(' · ') || '—'}</span>
-                  <ActiveBadge active={row.active} />
-                </span>
-              )}
-              onOpenRow={mayWrite ? (name) => setProduct(data.products.find((row) => row.name === name) ?? null) : undefined}
-              openOnRowClick={mayWrite}
-              empty="Chưa có sản phẩm nào."
-            />
-          )}
+          {(data) => {
+            const rows = url.noline ? data.products.filter((row) => !row.product_line) : data.products
+            return (
+              <>
+                <div role="group" aria-label="Bộ lọc" className="flex flex-wrap items-center gap-2">
+                  <Toggle pressed={Boolean(url.noline)} onChange={(next) => void setUrl({ noline: next ? 1 : null })}>
+                    Chưa có dòng sản phẩm
+                  </Toggle>
+                </div>
+                <DataTable<DesignProductRow>
+                  label="Sản phẩm thiết kế"
+                  columns={productColumns(mayWrite ? setProduct : null)}
+                  rows={rows}
+                  total={rows.length}
+                  page={1}
+                  pageSize={Math.max(rows.length, 1)}
+                  onPageChange={() => undefined}
+                  getRowId={(row) => row.name}
+                  density={density}
+                  pager={false}
+                  renderCard={(row) => (
+                    <span className="flex min-w-0 flex-col gap-0.5 text-left text-[13px]">
+                      <span className="font-mono font-semibold">{row.name}</span>
+                      <span className="text-muted">{[row.label, row.product_line, row.for_video ? 'Video' : null].filter(Boolean).join(' · ') || '—'}</span>
+                      <ActiveBadge active={row.active} />
+                    </span>
+                  )}
+                  onOpenRow={mayWrite ? (name) => setProduct(data.products.find((row) => row.name === name) ?? null) : undefined}
+                  openOnRowClick={mayWrite}
+                  empty={url.noline ? 'Mã nào cũng đã có dòng sản phẩm.' : 'Chưa có sản phẩm nào.'}
+                />
+              </>
+            )
+          }}
         </QueryState>
       ) : (
         <>
@@ -273,18 +291,20 @@ function CatalogScreen({ mayWrite }: { mayWrite: boolean }) {
           row={category === 'new' ? null : category}
           products={allProducts}
           groups={options.data?.groups ?? []}
-          readOnly={!mayWrite}
+          readOnly={!can.categories}
           onClose={() => setCategory(null)}
           onDone={done}
         />
       ) : null}
-      {product ? <ProductDialog row={product === 'new' ? null : product} onClose={() => setProduct(null)} onDone={done} /> : null}
+      {product ? <ProductDialog row={product === 'new' ? null : product} lines={options.data?.lines ?? []} onClose={() => setProduct(null)} onDone={done} /> : null}
       <ActionToast toast={toast} onNext={() => setToast(null)} onClose={() => setToast(null)} />
     </div>
   )
 }
 
-const pointsOk = (text: string): boolean => text.trim() !== '' && Number.isFinite(Number(text)) && Number(text) >= 0
+/** The most a unit of design work is worth (`VET Design Category`'s `MAX_POINTS`). */
+const MAX_POINTS = 1000
+const pointsOk = (text: string): boolean => text.trim() !== '' && Number.isFinite(Number(text)) && Number(text) >= 0 && Number(text) <= MAX_POINTS
 
 function CategoryDialog({
   row,
@@ -302,6 +322,7 @@ function CategoryDialog({
   onDone: (text: string) => void
 }) {
   const save = useSaveCategory()
+  const impact = usePointsImpact(row && !readOnly ? row.name : null)
   const [text, setText] = useState({
     category_name: row?.category_name ?? '',
     design_kind: row?.design_kind ?? '',
@@ -315,11 +336,16 @@ function CategoryDialog({
   const [refs, setRefs] = useState<DesignSupplierRef[]>(row?.supplier_refs ?? [])
   const [active, setActive] = useState(row ? row.active === 1 : true)
   const [picture, setPicture] = useState<File | null>(null)
+  // The upload of a save that failed, reused when the person tries again with the same picture.
+  const [uploaded, setUploaded] = useState<{ file: File; name: string } | null>(null)
   const [dropPicture, setDropPicture] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<UiError | null>(null)
   const ready = text.category_name.trim() !== '' && pointsOk(text.points)
   const set = (field: keyof typeof text) => (event: { target: { value: string } }) => setText((current) => ({ ...current, [field]: event.target.value }))
+  const productChanges = row !== null && text.product !== (row.product ?? '')
+  const turnsOff = row !== null && row.active === 1 && !active
+  const pointsTooHigh = Number(text.points) > MAX_POINTS
   // A category keeps a product that was turned off; a new link takes a product in use.
   const choices = products.filter((entry) => entry.active || entry.name === row?.product)
 
@@ -327,14 +353,20 @@ function CategoryDialog({
     setError(null)
     setBusy(true)
     try {
-      const imageFile = picture ? await uploadPrivateImage(picture) : undefined
-      const values = {
+      let imageFile: string | undefined
+      if (picture) {
+        imageFile = uploaded?.file === picture ? uploaded.name : await uploadPrivateImage(picture)
+        setUploaded({ file: picture, name: imageFile })
+      }
+      const all = {
         ...text,
         points: Number(text.points),
         active: active ? 1 : 0,
         supplier_refs: refs,
         ...(dropPicture && !picture ? { image: '' } : {}),
       }
+      // A change sends only what the person changed, so the Version holds only that.
+      const values = row ? Object.fromEntries(Object.entries(all).filter(([field, value]) => changed(row, field, value))) : all
       await save.run({ values: JSON.stringify(values), ...(row ? { name: row.name } : {}), ...(imageFile ? { image_file: imageFile } : {}) })
       onDone(`Đã lưu ${text.category_name.trim()}`)
     } catch (failure) {
@@ -367,9 +399,22 @@ function CategoryDialog({
             <Field label="Nhóm">
               <Input value={text.group_name} maxLength={140} list="design-category-groups" onChange={set('group_name')} />
             </Field>
-            <Field label="Điểm" hint={POINTS_NOTE} className="col-span-2 mobile:col-span-1">
-              <Input type="number" inputMode="decimal" min={0} step="0.1" className="max-w-[160px]" value={text.points} onChange={set('points')} />
+            <Field
+              label="Điểm"
+              hint={POINTS_NOTE}
+              error={pointsTooHigh ? `Điểm tối đa là ${formatNumber(MAX_POINTS)} cho mỗi đơn vị.` : null}
+              className="col-span-2 mobile:col-span-1"
+            >
+              <Input type="number" inputMode="decimal" min={0} max={MAX_POINTS} step="0.1" className="max-w-[160px]" value={text.points} onChange={set('points')} />
             </Field>
+            {impact.data ? <PointsImpact waiting={impact.data.waiting} history={impact.data.history} /> : null}
+            {impact.data && impact.data.done > 0 && (productChanges || turnsOff) ? (
+              <p role="alert" className="col-span-2 m-0 rounded-control border border-line bg-selected p-3 text-[13px] mobile:col-span-1">
+                {`${formatNumber(impact.data.done)} task đã duyệt dùng loại này. ${
+                  turnsOff ? 'Tắt loại' : 'Đổi sản phẩm'
+                } thì các task đó không sửa lại được nữa: task sửa lại cần loại đang dùng và cùng sản phẩm với SKU.`}
+              </p>
+            ) : null}
             <Field label="Kiểu thiết kế">
               <Input value={text.design_kind} maxLength={140} onChange={set('design_kind')} />
             </Field>
@@ -408,6 +453,39 @@ function CategoryDialog({
       </DialogContent>
     </Dialog>
   )
+}
+
+/** Before a change of the points: the open tasks that will copy the new value at approval, and the changes before. */
+function PointsImpact({ waiting, history }: { waiting: number; history: { at: string; by: string; old: number; new: number }[] }) {
+  return (
+    <section aria-label="Ảnh hưởng của điểm mới" className="col-span-2 flex flex-col gap-1 rounded-control border border-line p-3 text-[13px] mobile:col-span-1">
+      <p className="m-0">
+        {waiting === 0
+          ? 'Không có task đang mở nào thuộc loại này.'
+          : `${formatNumber(waiting)} task đang mở sẽ lấy điểm mới khi được duyệt.`}
+      </p>
+      {history.length > 0 ? (
+        <>
+          <p className="m-0 font-medium">Lịch sử đổi điểm</p>
+          <ul className="m-0 flex list-none flex-col gap-0.5 p-0 text-muted">
+            {history.map((change) => (
+              <li key={`${change.at}-${change.new}`} className="tabular-nums">
+                {formatServerDatetime(change.at)} · {change.by}: {formatNumber(change.old)} → {formatNumber(change.new)}
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : null}
+    </section>
+  )
+}
+
+/** Whether `field` of the form differs from the category as saved; an empty text equals no value. */
+function changed(row: DesignCategoryRow, field: string, value: unknown): boolean {
+  if (field === 'supplier_refs') return JSON.stringify(value) !== JSON.stringify(row.supplier_refs)
+  if (field === 'image') return true
+  const saved = row[field as keyof DesignCategoryRow]
+  return typeof value === 'string' ? value.trim() !== ((saved as string | null) ?? '').trim() : value !== saved
 }
 
 function PictureField({
@@ -465,17 +543,28 @@ function RefsField({ refs, onChange }: { refs: DesignSupplierRef[]; onChange: (r
   )
 }
 
-function ProductDialog({ row, onClose, onDone }: { row: DesignProductRow | null; onClose: () => void; onDone: (text: string) => void }) {
+function ProductDialog({
+  row,
+  lines,
+  onClose,
+  onDone,
+}: {
+  row: DesignProductRow | null
+  lines: DesignProductLine[]
+  onClose: () => void
+  onDone: (text: string) => void
+}) {
   const save = useSaveProduct()
   const [code, setCode] = useState(row?.name ?? '')
   const [label, setLabel] = useState(row?.label ?? '')
+  const [line, setLine] = useState(row?.product_line ?? '')
   const [video, setVideo] = useState(row?.for_video === 1)
   const [active, setActive] = useState(row ? row.active === 1 : true)
   const [error, setError] = useState<UiError | null>(null)
   const submit = async () => {
     setError(null)
     try {
-      const values = { ...(row ? {} : { product_code: code.trim() }), label, for_video: video ? 1 : 0, active: active ? 1 : 0 }
+      const values = { ...(row ? {} : { product_code: code.trim() }), label, product_line: line, for_video: video ? 1 : 0, active: active ? 1 : 0 }
       await save.run({ values: JSON.stringify(values), ...(row ? { name: row.name } : {}) })
       onDone(`Đã lưu sản phẩm ${row?.name ?? code.trim()}`)
     } catch (failure) {
@@ -494,10 +583,20 @@ function ProductDialog({ row, onClose, onDone }: { row: DesignProductRow | null;
         <DialogBody>
           {error ? <ErrorNotice error={error} /> : null}
           <Field label="Mã sản phẩm" hint={row ? 'Mã đã có trong SKU nên không đổi được.' : 'Chữ in hoa và số, nối bằng dấu gạch ngang.'}>
-            <Input value={code} disabled={row !== null} maxLength={140} autoCapitalize="characters" onChange={(event) => setCode(event.target.value.toUpperCase())} />
+            <Input value={code} disabled={row !== null} maxLength={40} autoCapitalize="characters" onChange={(event) => setCode(event.target.value.toUpperCase())} />
           </Field>
           <Field label="Tên">
             <Input value={label} maxLength={140} onChange={(event) => setLabel(event.target.value)} />
+          </Field>
+          <Field label="Dòng sản phẩm" hint="Để trống với mã video và mockup.">
+            <Select value={line} onChange={(event) => setLine(event.target.value)}>
+              <option value="">Không thuộc dòng nào</option>
+              {lines.map((entry) => (
+                <option key={entry.name} value={entry.name}>
+                  {entry.title ? `${entry.name} · ${entry.title}` : entry.name}
+                </option>
+              ))}
+            </Select>
           </Field>
           {box('Dùng cho video', video, setVideo)}
           {box('Đang dùng', active, setActive)}

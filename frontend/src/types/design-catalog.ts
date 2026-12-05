@@ -28,12 +28,33 @@ export interface DesignProductRow {
   label: string | null
   for_video: 0 | 1
   active: 0 | 1
+  /** The Fulfillment product line the code belongs to; none for video and mockup codes. */
+  product_line: string | null
+}
+
+export interface DesignProductLine {
+  name: string
+  title: string
 }
 
 export interface DesignCatalogOptions {
   products: DesignProductRow[]
   /** The group names categories use. */
   groups: string[]
+  /** The product lines to pick from; empty for who may not change the products. */
+  lines: DesignProductLine[]
+  /** What the person may change: the categories and their points (Creative Lead), the product codes (Fulfillment). */
+  can: { categories: boolean; products: boolean }
+}
+
+/**
+ * Before a change of a category: the open tasks that will copy new points at approval, the approved ones a revision
+ * needs the category in use and with the same product for, and the changes of the points before.
+ */
+export interface DesignPointsImpact {
+  waiting: number
+  done: number
+  history: { at: string; by: string; old: number; new: number }[]
 }
 
 /** The filters of the category list; a key left out is no filter (`design_catalog.FILTERS`). */
@@ -64,4 +85,5 @@ export interface DesignProductValues {
   label?: string
   for_video?: 0 | 1
   active?: 0 | 1
+  product_line?: string
 }
