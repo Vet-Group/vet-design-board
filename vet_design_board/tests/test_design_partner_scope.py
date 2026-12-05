@@ -77,6 +77,18 @@ class TestPartnerScope(TaskCase):
 		self.assertEqual(
 			{card.name for c in cards.values() for card in c["cards"]} & {self.theirs, self.vets}, set()
 		)
+		alike = self.as_user(PARTNER_A, design_board.duplicates, "PTA", self.mug, None)
+		self.assertEqual([row["name"] for row in alike], [mine])
+		for store in ("PTB", "ABC"):
+			self.assertRaises(
+				frappe.PermissionError,
+				self.as_user,
+				PARTNER_A,
+				design_board.duplicates,
+				store,
+				self.mug,
+				None,
+			)
 		skus = {frappe.db.get_value(TASK, task, "sku_ref") for task in (mine, self.theirs, self.vets)}
 		self.assertEqual(self.names(PARTNER_A, SKU) & skus, {frappe.db.get_value(TASK, mine, "sku_ref")})
 		for task in (mine, self.theirs, self.vets):
