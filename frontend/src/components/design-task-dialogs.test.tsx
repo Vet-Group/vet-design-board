@@ -1,15 +1,17 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mockViewport, query } from '@/test-support/screen-support'
 import { DESIGNER, OTHER_DESIGNER, fields, options } from '@/test-support/design-board-fixtures'
-import type { DesignSkuMatch } from '@/types/design-board'
+import type { DesignDuplicate, DesignSkuMatch } from '@/types/design-board'
 import { replacementOf } from './design-task-decide-dialogs'
 import { AnnotateStep, AssignStep, CreateTaskDialog, EditBriefStep, SubmitStep, type TaskPrefill } from './design-task-dialogs'
 
 const runs = { create: vi.fn(), update: vi.fn(), assign: vi.fn(), submit: vi.fn(), annotate: vi.fn() }
 const lookup: { matches: DesignSkuMatch[] } = { matches: [] }
+const duplicates = { found: [] as DesignDuplicate[], ask: vi.fn() }
 vi.mock('@/lib/design-board-api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/design-board-api')>()),
   useCreateDesignTask: () => ({ run: runs.create, busy: false }),
@@ -18,6 +20,10 @@ vi.mock('@/lib/design-board-api', async (importOriginal) => ({
   useSubmitDesignTask: () => ({ run: runs.submit, busy: false }),
   useAnnotateDesignTask: () => ({ run: runs.annotate, busy: false }),
   useSkuLookup: (q: string) => query(q ? lookup.matches : null),
+  useDesignDuplicates: (...asked: string[]) => {
+    duplicates.ask(...asked)
+    return query(duplicates.found)
+  },
 }))
 
 const match = (extra: Partial<DesignSkuMatch> = {}): DesignSkuMatch => ({
@@ -33,16 +39,33 @@ const match = (extra: Partial<DesignSkuMatch> = {}): DesignSkuMatch => ({
   ...extra,
 })
 
+const duplicate = (extra: Partial<DesignDuplicate> = {}): DesignDuplicate => ({
+  name: 'DT-0007',
+  sku: 'MUG-ABC55',
+  theme: 'Cats and dogs',
+  status: 'in_progress',
+  designer_name: 'Lan Designer',
+  creation: '2026-11-20 09:15:00.123456',
+  ...extra,
+})
+
 function openCreate(prefill: TaskPrefill | null = null, given = options()) {
   const onCreated = vi.fn()
-  render(<CreateTaskDialog open options={given} prefill={prefill} onClose={vi.fn()} onCreated={onCreated} />)
-  return { onCreated, dialog: screen.getByRole('dialog', { name: 'Tạo task' }) }
+  const onOpenTask = vi.fn()
+  render(
+    <MemoryRouter>
+      <CreateTaskDialog open options={given} prefill={prefill} onClose={vi.fn()} onCreated={onCreated} onOpenTask={onOpenTask} />
+    </MemoryRouter>,
+  )
+  return { onCreated, onOpenTask, dialog: screen.getByRole('dialog', { name: 'Tạo task' }) }
 }
 const createButton = () => screen.getByRole('button', { name: 'Tạo task' }) as HTMLButtonElement
 
 beforeEach(() => {
   mockViewport(1440)
   lookup.matches = []
+  duplicates.found = []
+  duplicates.ask.mockReset()
   for (const run of Object.values(runs)) run.mockReset()
   runs.create.mockResolvedValue({ task: 'DT-0009', sku: 'MUG-ABC70' })
 })
@@ -89,6 +112,45 @@ describe('CreateTaskDialog', () => {
     await userEvent.type(quantity, '0')
     expect(within(dialog).getByText('Từ 1 đến 1000')).toBeTruthy()
     expect(createButton().disabled).toBe(true)
+  })
+
+  it('warns of likely duplicate briefs once a store and a category are chosen, and still lets the brief be created', async () => {
+    duplicates.found = [duplicate(), duplicate({ name: 'DT-0008', sku: 'MUG-ABC56', theme: null, status: 'done', designer_name: null })]
+    const { onOpenTask, dialog } = openCreate()
+    // Nothing is asked until a category is chosen.
+    expect(duplicates.ask).not.toHaveBeenCalled()
+    expect(within(dialog).queryByText('Có thể đã có task này')).toBeNull()
+    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Loại thiết kế' }), 'CAT-WRAP')
+    expect(await within(dialog).findByText('Có thể đã có task này')).toBeTruthy()
+    expect(duplicates.ask).toHaveBeenCalledWith('E2EDS', 'CAT-WRAP', '')
+    // The list is announced politely and holds what a card shows.
+    const region = within(dialog).getByRole('status')
+    expect(region.getAttribute('aria-live')).toBe('polite')
+    expect(within(region).getByText('Cats and dogs · Đang thiết kế · Lan Designer · 20/11/2026')).toBeTruthy()
+    expect(within(region).getByText('Chưa có chủ đề · Xong · 20/11/2026')).toBeTruthy()
+    // A link is reachable by keyboard and opens the sheet of the task instead of creating a second one.
+    const link = within(region).getByRole('link', { name: 'MUG-ABC55' })
+    expect(link.getAttribute('href')).toBe('/design/board?task=DT-0007')
+    expect(createButton().disabled).toBe(false)
+    await userEvent.click(link)
+    expect(onOpenTask).toHaveBeenCalledWith('DT-0007')
+  })
+
+  it('shows no notice, and keeps its region, when nothing looks like a duplicate', async () => {
+    const { dialog } = openCreate()
+    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Loại thiết kế' }), 'CAT-WRAP')
+    expect(within(dialog).getByRole('status').childElementCount).toBe(0)
+    expect(within(dialog).queryByText('Có thể đã có task này')).toBeNull()
+  })
+
+  it('asks for the theme only once typing stops, and for the new category when it changes', async () => {
+    const { dialog } = openCreate()
+    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Loại thiết kế' }), 'CAT-WRAP')
+    await userEvent.type(within(dialog).getByRole('textbox', { name: 'Chủ đề' }), 'Cats')
+    expect(duplicates.ask).not.toHaveBeenCalledWith('E2EDS', 'CAT-WRAP', 'Ca')
+    await waitFor(() => expect(duplicates.ask).toHaveBeenLastCalledWith('E2EDS', 'CAT-WRAP', 'Cats'))
+    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Loại thiết kế' }), 'CAT-TEE')
+    expect(duplicates.ask).toHaveBeenLastCalledWith('E2EDS', 'CAT-TEE', 'Cats')
   })
 
   it('reuses the design code of a SKU of the same store and work type found by its start', async () => {

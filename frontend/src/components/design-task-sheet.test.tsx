@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { UiError } from '@/lib/errors'
 import { mockViewport, query } from '@/test-support/screen-support'
+import { allowForLoadedMachine } from '@/test-support/load-tolerance'
 import { DESIGNER, NOT_NOW, READ_ONLY, SELLER, actions, fields, options, round, sheet } from '@/test-support/design-board-fixtures'
 import type { DesignTaskSheet as SheetData } from '@/types/design-board'
 import { DesignTaskSheet } from './design-task-sheet'
@@ -39,6 +40,8 @@ vi.mock('@/lib/design-board-api', async (importOriginal) => ({
   useChangeDesignCategory: () => idle(),
   useSkuLookup: () => query(null),
 }))
+
+allowForLoadedMachine()
 
 function renderSheet(data: SheetData, decide = false) {
   state.sheet = data
@@ -270,6 +273,12 @@ describe('DesignTaskSheet states', () => {
 })
 
 describe('DesignTaskSheet pictures', () => {
+  // The lightbox is a lazy chunk: its first import transforms the whole library, which on a loaded machine takes longer
+  // than the one second `findBy*` waits. Importing it here keeps that cost out of the first test's wait for the dialog.
+  beforeAll(async () => {
+    await import('./design-lightbox')
+  })
+
   const twoRounds = () =>
     submitted({
       rounds: [

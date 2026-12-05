@@ -241,6 +241,16 @@ export interface DesignTaskSheet {
   actions: Record<DesignTaskAction, DesignActionState>
 }
 
+/** A recent task that may be the same work as a brief being filled in (`design_board.duplicates`). */
+export interface DesignDuplicate {
+  name: string
+  sku: string
+  theme: string | null
+  status: DesignTaskStatus
+  designer_name: string | null
+  creation: string
+}
+
 /** An active SKU `design_sku.lookup` finds. */
 export interface DesignSkuMatch {
   name: string
@@ -281,4 +291,27 @@ export type DesignOverviewQuery = {
   work_type?: 'design' | 'video'
   design_store?: string
   legacy?: 1
+}
+
+/** One designer's month in `design_overview.designer_stats`; a metric the tasks cannot give is null, never a wrong number. */
+export interface DesignerStatsRow {
+  /** A user id, or for a design partner the key `designers` lists. */
+  designer: string
+  designer_name: string | null
+  /** Tasks approved in the month. */
+  done: number
+  /** Done tasks that had a deadline and an approval moment, and how many of them were at or before the deadline. */
+  with_deadline: number
+  on_time: number
+  /** `on_time / with_deadline`, 0 to 1; null when no done task had a deadline. */
+  on_time_rate: number | null
+  /** Returns before the approval, on average per done task. */
+  avg_revisions: number | null
+  /** Days from the claim to the approval, on average, to one decimal. */
+  avg_lead_days: number | null
+}
+
+export interface DesignerStats {
+  month: string
+  rows: DesignerStatsRow[]
 }

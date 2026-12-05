@@ -12,6 +12,7 @@ import {
   DESIGN_STATUS_LABEL,
   DESIGN_WORK_TYPE_LABEL,
   useDesignBoardOptions,
+  useDesignerStats,
   useDesignOverview,
 } from '@/lib/design-board-api'
 import { YEAR_MONTH, monthLabel } from '@/lib/design-points-api'
@@ -21,22 +22,28 @@ import { useBoot } from '@/lib/frappe'
 import { NotFound } from '@/routes/not-found'
 import type { DesignOverviewCell, DesignOverviewCount, DesignOverviewQuery } from '@/types/design-board'
 import { Toggle } from './board'
+import { DesignerPerformance } from './designer-performance'
 
 const COUNTS: DesignOverviewCount[] = ['todo', 'in_progress', 'submitted', 'returned', 'paused', 'done', 'overdue']
 const WORK_TYPES = ['design', 'video'] as const
+const TABS = ['counts', 'performance'] as const
 const FILTER_SELECT = 'w-auto max-w-[220px] mobile:w-[calc(50%-4px)] mobile:max-w-none'
 const EMPTY = 'Không có task nào khớp bộ lọc.'
+const EMPTY_STATS = 'Không có task nào xong trong tháng này theo bộ lọc.'
 const NOBODY = 'Chưa giao'
 const cellClass = 'whitespace-nowrap border-b border-divider px-3 py-2 text-right'
 const firstClass = 'sticky left-0 z-[1] min-w-[140px] border-b border-divider bg-surface px-3 py-2 text-left font-normal [overflow-wrap:anywhere]'
 
-/** What the address carries (`?type=&month=&store=&legacy=1&count=`): `count` is the status the table counts. */
+/** What the address carries (`?type=&month=&store=&legacy=1&count=&tab=`): `count` is the status the table counts, `tab`
+ * says whether the page shows those counts or the performance of the designers (`performance`, which only a person with
+ * `design.points.read` gets). */
 const urlParsers = {
   type: parseAsStringLiteral(WORK_TYPES),
   month: parseAsString,
   store: parseAsString,
   legacy: parseAsInteger,
   count: parseAsStringLiteral(COUNTS).withDefault('todo'),
+  tab: parseAsStringLiteral(TABS).withDefault('counts'),
 }
 
 const countLabel = (count: DesignOverviewCount, month: string): string =>
@@ -87,11 +94,14 @@ function Count({ value, to, label }: { value: number; to: string | null; label: 
 export function DesignOverview() {
   const boot = useBoot()
   if (!boot.data) return boot.error ? <ErrorNotice error={boot.error} /> : <LoadingRows rows={6} />
-  if (!hasFeature(boot.data, DESIGN_FEATURE.read)) return <NotFound />
-  return <OverviewScreen />
+  // HR reads the performance of the designers without the board: the page then holds only that view.
+  const canBoard = hasFeature(boot.data, DESIGN_FEATURE.read)
+  const canStats = hasFeature(boot.data, DESIGN_FEATURE.pointsRead)
+  if (!canBoard && !canStats) return <NotFound />
+  return <OverviewScreen canBoard={canBoard} canStats={canStats} />
 }
 
-function OverviewScreen() {
+function OverviewScreen({ canBoard, canStats }: { canBoard: boolean; canStats: boolean }) {
   const [url, setUrl] = useQueryStates(urlParsers, { history: 'push' })
   const month = url.month && YEAR_MONTH.test(url.month) ? url.month : todayInVietnam().slice(0, 7)
   const params: DesignOverviewQuery = {
@@ -100,8 +110,10 @@ function OverviewScreen() {
     ...(url.store ? { design_store: url.store } : {}),
     ...(url.legacy ? { legacy: 1 as const } : {}),
   }
-  const overview = useDesignOverview(params)
-  const options = useDesignBoardOptions()
+  const overview = useDesignOverview(params, canBoard)
+  const performance = canStats && (url.tab === 'performance' || !canBoard)
+  const stats = useDesignerStats(params, performance)
+  const options = useDesignBoardOptions(canBoard)
   const stores = options.data?.stores ?? []
   const storeLabel = (store: string) => stores.find((entry) => entry.name === store)?.label || store
   const count = url.count
@@ -133,14 +145,16 @@ function OverviewScreen() {
             </option>
           ))}
         </Select>
-        <Select aria-label="Store" className={FILTER_SELECT} value={url.store ?? ''} onChange={(event) => void setUrl({ store: event.target.value || null })}>
-          <option value="">Mọi store</option>
-          {stores.map((store) => (
-            <option key={store.name} value={store.name}>
-              {store.label || store.name}
-            </option>
-          ))}
-        </Select>
+        {canBoard ? (
+          <Select aria-label="Store" className={FILTER_SELECT} value={url.store ?? ''} onChange={(event) => void setUrl({ store: event.target.value || null })}>
+            <option value="">Mọi store</option>
+            {stores.map((store) => (
+              <option key={store.name} value={store.name}>
+                {store.label || store.name}
+              </option>
+            ))}
+          </Select>
+        ) : null}
         <Input
           aria-label="Tháng tính task xong"
           type="month"
@@ -152,32 +166,62 @@ function OverviewScreen() {
           Lịch sử Lark
         </Toggle>
       </div>
-      <div role="group" aria-label="Đếm theo" className="flex flex-wrap gap-1">
-        {COUNTS.map((entry) => (
-          <Button key={entry} size="sm" variant={count === entry ? 'ink' : 'secondary'} aria-pressed={count === entry} onClick={() => void setUrl({ count: entry })}>
-            {countLabel(entry, month)}
-            {/* The space keeps the label and the number apart in the name a screen reader says; the flex gap draws it. */}
-            {overview.data ? <> <span className="tabular-nums">{formatNumber(sum(cells, entry))}</span></> : null}
+      {canBoard && canStats ? (
+        <div role="group" aria-label="Chế độ xem" className="flex flex-wrap gap-1">
+          <Button size="sm" variant={performance ? 'secondary' : 'ink'} aria-pressed={!performance} onClick={() => void setUrl({ tab: null })}>
+            Số task
           </Button>
-        ))}
-      </div>
+          <Button size="sm" variant={performance ? 'ink' : 'secondary'} aria-pressed={performance} onClick={() => void setUrl({ tab: 'performance' })}>
+            Hiệu suất designer
+          </Button>
+        </div>
+      ) : null}
+      {performance ? null : (
+        <div role="group" aria-label="Đếm theo" className="flex flex-wrap gap-1">
+          {COUNTS.map((entry) => (
+            <Button key={entry} size="sm" variant={count === entry ? 'ink' : 'secondary'} aria-pressed={count === entry} onClick={() => void setUrl({ count: entry })}>
+              {countLabel(entry, month)}
+              {/* The space keeps the label and the number apart in the name a screen reader says; the flex gap draws it. */}
+              {overview.data ? <> <span className="tabular-nums">{formatNumber(sum(cells, entry))}</span></> : null}
+            </Button>
+          ))}
+        </div>
+      )}
       {options.error ? <ErrorNotice error={options.error} /> : null}
-      <QueryState query={overview} rows={6}>
-        {(data) =>
-          data.cells.length === 0 ? (
-            <div className="flex flex-col items-start gap-2 rounded-card border border-line p-4 text-[13.5px] text-fg-2">
-              {EMPTY}
-              {filtered ? (
-                <Button size="sm" onClick={() => void setUrl({ type: null, store: null, legacy: null })}>
-                  Xoá bộ lọc
-                </Button>
-              ) : null}
-            </div>
-          ) : (
-            <Matrix cells={data.cells} caption={`${countLabel(count, month)} theo designer và store`} count={count} storeLabel={storeLabel} boardLink={boardLink} />
-          )
-        }
-      </QueryState>
+      {performance ? (
+        <QueryState query={stats} rows={6}>
+          {(data) =>
+            data.rows.length === 0 ? (
+              <EmptyNotice text={EMPTY_STATS} filtered={filtered} onClear={() => void setUrl({ type: null, store: null, legacy: null })} />
+            ) : (
+              <DesignerPerformance rows={data.rows} caption={`Hiệu suất designer ${monthLabel(month)}`} />
+            )
+          }
+        </QueryState>
+      ) : (
+        <QueryState query={overview} rows={6}>
+          {(data) =>
+            data.cells.length === 0 ? (
+              <EmptyNotice text={EMPTY} filtered={filtered} onClear={() => void setUrl({ type: null, store: null, legacy: null })} />
+            ) : (
+              <Matrix cells={data.cells} caption={`${countLabel(count, month)} theo designer và store`} count={count} storeLabel={storeLabel} boardLink={boardLink} />
+            )
+          }
+        </QueryState>
+      )}
+    </div>
+  )
+}
+
+function EmptyNotice({ text, filtered, onClear }: { text: string; filtered: boolean; onClear: () => void }) {
+  return (
+    <div className="flex flex-col items-start gap-2 rounded-card border border-line p-4 text-[13.5px] text-fg-2">
+      {text}
+      {filtered ? (
+        <Button size="sm" onClick={onClear}>
+          Xoá bộ lọc
+        </Button>
+      ) : null}
     </div>
   )
 }

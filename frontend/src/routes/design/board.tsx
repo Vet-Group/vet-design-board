@@ -546,6 +546,10 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
           say(`Đã tạo task ${created.sku}`)
           reload()
         }}
+        onOpenTask={(task) => {
+          setCreating(null)
+          open(task)
+        }}
       />
       <ActionToast toast={toast} onNext={() => setToast(null)} onClose={() => setToast(null)} />
     </div>

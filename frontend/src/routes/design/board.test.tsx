@@ -13,7 +13,7 @@ import { bootOf, bootState } from '@/test-support/boot-support'
 import { actions, board, card, fields, options, round, row, sheet, DESIGNER, NOT_NOW, NO_RIGHT } from '@/test-support/design-board-fixtures'
 import { settleThenCleanup } from '@/test-support/nuqs-support'
 import { mockViewport, query } from '@/test-support/screen-support'
-import type { DesignBoardColumns, DesignBoardFilters, DesignTaskRows, DesignTaskSheet } from '@/types/design-board'
+import type { DesignBoardColumns, DesignBoardFilters, DesignDuplicate, DesignTaskRows, DesignTaskSheet } from '@/types/design-board'
 import { DesignBoard } from './board'
 import { CHECKING, NO_MOVE } from './board-drag'
 
@@ -23,9 +23,11 @@ const state: {
   /** The rows of the Lark history, when a test tells them apart from the others. */
   larkRows: Query<DesignTaskRows> | null
   sheet: DesignTaskSheet | null
+  /** What the duplicate notice of the create dialog is told. */
+  duplicates: DesignDuplicate[]
   boardAsked: DesignBoardFilters[]
   rowsAsked: { filters: DesignBoardFilters; page: number; sort: string }[]
-} = { board: query<DesignBoardColumns>(null), rows: query<DesignTaskRows>(null), larkRows: null, sheet: null, boardAsked: [], rowsAsked: [] }
+} = { board: query<DesignBoardColumns>(null), rows: query<DesignTaskRows>(null), larkRows: null, sheet: null, duplicates: [], boardAsked: [], rowsAsked: [] }
 const columnRun = vi.fn()
 const createRun = vi.fn()
 const readRun = vi.fn()
@@ -51,6 +53,7 @@ vi.mock('@/lib/design-board-api', async (importOriginal) => ({
   useOptimisticMove: () => (_task: string, _to: unknown, run: () => Promise<unknown>) => run(),
   useCreateDesignTask: () => ({ run: createRun, busy: false }),
   useSkuLookup: () => query(null),
+  useDesignDuplicates: () => query(state.duplicates),
   ...Object.fromEntries(
     ['Claim', 'Resume', 'Approve', 'Return', 'Assign', 'Update', 'Submit', 'Pause', 'Void', 'Revise', 'Annotate']
       .map((move) => `use${move}DesignTask`)
@@ -90,6 +93,7 @@ beforeEach(() => {
   state.rows = query({ rows: [], total: 0 })
   state.larkRows = null
   state.sheet = null
+  state.duplicates = []
   state.boardAsked = []
   state.rowsAsked = []
   columnRun.mockReset()
@@ -302,6 +306,18 @@ describe('DesignBoard create', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Tạo task' }))
     expect(await screen.findByText('Đã tạo task MUG-ABC70')).toBeTruthy()
     expect(screen.queryByRole('dialog', { name: 'Tạo task' })).toBeNull()
+  })
+
+  it('closes the dialog and opens the sheet of a likely duplicate the notice links to', async () => {
+    state.duplicates = [{ name: 'DT-0007', sku: 'MUG-ABC55', theme: 'Cats', status: 'todo', designer_name: null, creation: '2026-11-20 09:15:00' }]
+    renderBoard('/design/board')
+    await userEvent.click(screen.getByRole('button', { name: 'Tạo task' }))
+    const dialog = screen.getByRole('dialog', { name: 'Tạo task' })
+    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Loại thiết kế' }), 'CAT-WRAP')
+    await userEvent.click(await within(dialog).findByRole('link', { name: 'MUG-ABC55' }))
+    await waitFor(() => expect(new URLSearchParams(window.location.search).get('task')).toBe('DT-0007'))
+    expect(screen.queryByRole('dialog', { name: 'Tạo task' })).toBeNull()
+    expect(createRun).not.toHaveBeenCalled()
   })
 })
 
