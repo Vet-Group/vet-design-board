@@ -358,6 +358,20 @@ class TestDigest(LarkCase):
 		design_lark.send_digests()
 		self.assertEqual(self.calls, [])
 
+	def test_a_revision_starts_its_clock_when_it_is_asked_for(self):
+		self.configure()
+		task = self.new()["task"]
+		with patch.object(frappe, "enqueue"):
+			self.as_user(DRAWER, design_task.claim, task, "todo")
+			self.as_user(DRAWER, design_task.submit, task, "in_progress", result_links=LINK)
+			self.as_user(SELLER_A, design_task.approve, task, 1)
+			self.idle(task, 9)
+			revision = self.as_user(SELLER_A, design_task.revise, task, "Thêm chữ")["task"]
+		design_lark.send_digests()
+		self.assertEqual(self.calls, [])
+		self.idle(revision, 4)
+		self.assertEqual(self.one_card()[1], "Task nằm im từ 3 ngày: 1 task")
+
 	def test_a_task_returned_three_times_is_listed_and_one_returned_twice_is_not(self):
 		self.configure()
 		often = self.returned(3)
