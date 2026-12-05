@@ -170,6 +170,16 @@ class TestPartnerScope(TaskCase):
 		# Staff read the user id, as before.
 		self.assertEqual(self.as_user(LEAD, design_board.task, task)["task"]["designer"], DRAWER_2)
 
+	def test_a_partner_reads_the_default_designer_of_a_store_by_key_and_never_an_email(self):
+		def default() -> str | None:
+			options = self.as_user(PARTNER_A, design_board.options)
+			self.assertNotIn("@", json.dumps(options, default=str))
+			return next(s.default_designer for s in options["stores"] if s.name == "PTA")
+
+		self.assertIsNone(default())
+		frappe.db.set_value(STORE, "PTA", "default_designer", DRAWER)
+		self.assertEqual(default(), partner_access.person_key(DRAWER))
+
 	def test_a_partner_opens_its_own_files_and_those_of_its_tasks_only(self):
 		mine = self.as_user(PARTNER_A, self.private_file)
 		task = self.new(user=PARTNER_A, design_store="PTA", reference_files=[mine.name])["task"]

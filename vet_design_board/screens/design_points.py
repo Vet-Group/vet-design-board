@@ -6,7 +6,7 @@ every row and the leader's bonus, and exports. Nothing here writes but the expor
 amounts are pay data.
 
 - `month(year_month)`: status, who closed it and when, the rows, the leader block, the number of accepted requests
-  nobody scored yet (`design.points.manage`), and what the person may do now;
+  nobody scored yet and those requests (`design.points.manage`), and what the person may do now;
 - `designer_month(year_month, designer)`: the designer's points per day, the tasks and requests they come from, and
   how many submissions their tasks took (`core.design_task_flow.approval_bucket`);
 - `export_month(year_month)`: the table and the leader block as CSV.
@@ -101,7 +101,27 @@ def month(year_month: str) -> dict:
 			"rate": data["leader_rate"],
 			"bonus": data["leader_bonus"],
 		}
-	people = {row["designer"] for row in out["rows"]} | {data["closed_by"]}
+	manage = everyone and feature_access.allows(MANAGE)
+	unscored = []
+	if manage:
+		start, end = design_points.times(year_month)
+		filters = [
+			["status", "=", "Accepted"],
+			["decided_at", ">=", start],
+			["decided_at", "<", end],
+			["category", "is", "not set"],
+		]
+		out["unscored_requests"] = frappe.db.count(REQUEST, filters)
+		# The limit holds the rows to the count whatever is accepted in between; 0 would lift it.
+		if out["unscored_requests"]:
+			unscored = frappe.get_all(
+				REQUEST,
+				filters=filters,
+				fields=["name", "order", "design", "decided_at", "designer"],
+				order_by="decided_at asc, name asc",
+				limit=out["unscored_requests"],
+			)
+	people = {row["designer"] for row in out["rows"]} | {data["closed_by"]} | {r.designer for r in unscored}
 	if everyone:
 		people.add(data["leader"])
 	people.discard(None)
@@ -113,17 +133,18 @@ def month(year_month: str) -> dict:
 			as_list=True,
 		)
 	)
-	if everyone and feature_access.allows(MANAGE):
-		start, end = design_points.times(year_month)
-		out["unscored_requests"] = frappe.db.count(
-			REQUEST,
-			[
-				["status", "=", "Accepted"],
-				["decided_at", ">=", start],
-				["decided_at", "<", end],
-				["category", "is", "not set"],
-			],
-		)
+	if manage:
+		out["unscored_rows"] = [
+			{
+				"name": r.name,
+				"order": r.order,
+				"design": r.design,
+				"day": getdate(r.decided_at),
+				"designer": r.designer,
+				"designer_name": out["names"].get(r.designer),
+			}
+			for r in unscored
+		]
 	return out
 
 

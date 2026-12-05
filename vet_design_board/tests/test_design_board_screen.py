@@ -2,14 +2,14 @@
 is in no column, row or sheet; the Lark rows show apart and take no move; each move says whether the person may take
 it and why not."""
 
-from datetime import timedelta
+from datetime import date, timedelta
 from unittest.mock import patch
 
 import frappe
 from frappe.utils import getdate
 
-from vet_erp.vet_design import design_task
-from vet_erp.vet_design.design_board_setup import TASK
+from vet_erp.vet_design import design_points, design_task
+from vet_erp.vet_design.design_board_setup import SETTINGS, SKU, STORE, TASK
 from vet_erp.vet_design.tests.design_board_testing import CHANNEL_B, DRAWER, LEAD, SELLER_A, SELLER_B
 from vet_erp.vet_design.tests.test_design_task_flow import DRAWER_2, LINK, SELLER_DRAWER, TaskCase
 from vet_erp.vet_workspace.screens import design_board
@@ -90,6 +90,16 @@ class TestColumns(BoardCase):
 		self.assertEqual(actions["void"]["reason"], design_board.READ_ONLY)
 
 
+class TestOptions(BoardCase):
+	def test_a_store_carries_its_default_designer_and_a_store_without_one_carries_none(self):
+		frappe.db.set_value(STORE, "ABC", "default_designer", DRAWER)
+		for user in (LEAD, SELLER_A):
+			stores = {s.name: s.default_designer for s in self.as_user(user, design_board.options)["stores"]}
+			self.assertEqual(stores["ABC"], DRAWER, user)
+		stores = {s.name: s.default_designer for s in self.as_user(LEAD, design_board.options)["stores"]}
+		self.assertIsNone(stores["XYZ"])
+
+
 class TestOtherStore(BoardCase):
 	def test_a_task_of_another_store_is_in_no_list_and_answers_as_missing(self):
 		listed = self.as_user(SELLER_A, design_board.rows, None, 0, 100)
@@ -151,3 +161,72 @@ class TestSheet(BoardCase):
 		self.as_user(SELLER_DRAWER, design_task.submit, task, "in_progress", LINK)
 		self.assertEqual(self.allowed(SELLER_DRAWER, task)["approve"], "Không tự duyệt bài mình nộp.")
 		self.assertIsNone(self.allowed(SELLER_A, task)["approve"])
+
+
+class TestPointsAndSiblingMoves(BoardCase):
+	"""Re-scoring and locking points, and a task of another product on the design code, as the server refuses them."""
+
+	def allowed(self, user, task) -> dict:
+		return {a: v["reason"] for a, v in self.as_user(user, design_board.task, task)["actions"].items()}
+
+	def fence(self, month: str = "2026-05") -> None:
+		doc = frappe.get_single(SETTINGS)
+		doc.last_lark_month = month
+		doc.save(ignore_permissions=True)
+
+	def test_the_points_moves_are_the_creative_leads_on_a_done_task_whose_points_are_open(self):
+		for action in ("change_category", "lock_points"):
+			with self.subTest(action=action):
+				self.assertEqual(self.allowed(LEAD, self.done)[action], design_points.NO_FENCE)
+		self.fence()
+		for user, reason in (
+			(LEAD, None),
+			(SELLER_A, design_board.NO_RIGHT),
+			(DRAWER, design_board.NO_RIGHT),
+		):
+			seen = self.allowed(user, self.done)
+			with self.subTest(user=user):
+				self.assertEqual((seen["change_category"], seen["lock_points"]), (reason, reason))
+		seen = self.allowed(LEAD, self.handed_in)
+		self.assertEqual((seen["change_category"], seen["lock_points"]), (design_board.NOT_NOW,) * 2)
+		seen = self.allowed(LEAD, self.legacy_task())
+		self.assertEqual((seen["change_category"], seen["lock_points"]), (design_board.READ_ONLY,) * 2)
+
+	def test_the_points_moves_refuse_a_month_lark_paid_and_locked_points(self):
+		self.fence()
+		frappe.db.set_value(TASK, self.done, "done_day", date(2026, 4, 20))
+		seen = self.allowed(LEAD, self.done)
+		self.assertEqual(seen["lock_points"], design_points.LARK_MONTH.format("2026-04"))
+		self.assertEqual(seen["change_category"], design_points.LARK_MONTH.format("2026-04"))
+		with self.assertRaises(frappe.ValidationError):
+			self.as_user(LEAD, design_points.lock_points, [self.done])
+		frappe.db.set_value(TASK, self.done, "done_day", getdate())
+		self.assertIsNone(self.allowed(LEAD, self.done)["change_category"])
+		self.assertEqual(self.as_user(LEAD, design_points.lock_points, [self.done])["locked"], [self.done])
+		seen = self.allowed(LEAD, self.done)
+		self.assertEqual((seen["change_category"], seen["lock_points"]), (design_board.POINTS_LOCKED,) * 2)
+		with self.assertRaises(frappe.ValidationError):
+			self.as_user(LEAD, design_points.change_category, self.done, self.mug, "x")
+
+	def test_a_task_of_another_product_on_the_design_code_follows_the_sku_and_the_role(self):
+		for user, reason in ((SELLER_A, None), (LEAD, None), (DRAWER, design_board.NO_RIGHT)):
+			with self.subTest(user=user):
+				self.assertEqual(self.allowed(user, self.todo)["sibling"], reason)
+		self.assertEqual(self.allowed(SELLER_A, self.voided)["sibling"], design_board.NOT_NOW)
+		self.assertEqual(self.allowed(SELLER_A, self.legacy_task())["sibling"], design_board.READ_ONLY)
+		sku = frappe.db.get_value(TASK, self.todo, "sku_ref")
+		self.assertTrue(self.new(user=SELLER_A, reuse_sku=sku, category=self.tee)["task"])
+		frappe.db.set_value(SKU, sku, "design_code", "")
+		self.assertEqual(self.allowed(SELLER_A, self.todo)["sibling"], "SKU này không có mã design.")
+		frappe.db.set_value(SKU, sku, "design_code", "ABC1")
+		frappe.db.set_value(STORE, "ABC", "status", "legacy")
+		self.assertEqual(
+			self.allowed(SELLER_A, self.todo)["sibling"], "Store này chưa dùng bảng thiết kế trên ERP."
+		)
+		frappe.db.set_value(STORE, "ABC", "status", "live")
+		self.as_user(LEAD, design_task.void_sku, self.done, "Trùng mẫu")
+		self.assertEqual(self.allowed(SELLER_A, self.done)["sibling"], design_board.SKU_VOID)
+		with self.assertRaises(frappe.ValidationError):
+			self.new(
+				user=SELLER_A, reuse_sku=frappe.db.get_value(TASK, self.done, "sku_ref"), category=self.tee
+			)

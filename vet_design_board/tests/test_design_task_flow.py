@@ -253,6 +253,9 @@ class TestNumbers(TaskCase):
 		self.assertEqual((again["sku"], self.field(again["task"], "replaces")), ("MUG-ABC2", first["task"]))
 		with self.assertRaisesRegex(frappe.ValidationError, "đã huỷ số"):
 			self.new(replaces=again["task"])
+		with self.assertRaisesRegex(frappe.ValidationError, "đã có task thay"):
+			self.new(replaces=first["task"])
+		self.assertEqual(frappe.db.count(TASK, {"replaces": first["task"]}), 1)
 
 	def test_a_done_task_keeps_its_points_when_its_sku_is_voided(self):
 		task = self.done_task(quantity=2)

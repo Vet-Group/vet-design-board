@@ -26,7 +26,8 @@ class TestPointsScreen(PointsCase):
 		self.done("2026-06-11", 20, DRAWER, rounds_count=3)
 		self.done("2026-06-11", 5, DESIGNER_B, rounds_count=5)
 		self.request(DRAWER, decided_at="2026-06-12 09:00:00", points=1.5, category=self.mug)
-		self.request(DRAWER, decided_at="2026-06-12 09:30:00")  # accepted, nobody scored it
+		self.unscored = self.request(DRAWER, decided_at="2026-06-12 09:30:00")  # accepted, nobody scored it
+		self.request(DESIGNER_B, decided_at="2026-07-01 09:00:00")  # unscored, but of the next month
 
 	def test_a_designer_reads_their_own_row_and_days_only(self):
 		month = self.as_user(DRAWER, screen.month, JUNE)
@@ -35,6 +36,7 @@ class TestPointsScreen(PointsCase):
 		self.assertEqual(set(month["names"]), {DRAWER})
 		self.assertNotIn("leader", month)
 		self.assertNotIn("unscored_requests", month)
+		self.assertNotIn("unscored_rows", month)
 		self.assertEqual(
 			month["can"], {"set_inputs": False, "close": False, "reopen": False, "export": False}
 		)
@@ -64,6 +66,7 @@ class TestPointsScreen(PointsCase):
 			{u: frappe.db.get_value("User", u, "full_name") for u in (DRAWER, DESIGNER_B, LEAD)},
 		)
 		self.assertNotIn("unscored_requests", month)
+		self.assertNotIn("unscored_rows", month)
 		self.assertEqual(month["can"], {"set_inputs": False, "close": False, "reopen": False, "export": True})
 		theirs = self.as_user(HR_USER, screen.designer_month, JUNE, DESIGNER_B)
 		self.assertEqual(theirs["quality"], {"first": 0, "few": 0, "many": 1})
@@ -105,6 +108,20 @@ class TestPointsScreen(PointsCase):
 	def test_the_creative_lead_sees_unscored_requests_and_may_close_a_past_month(self):
 		month = self.as_user(LEAD, screen.month, JUNE)
 		self.assertEqual(month["unscored_requests"], 1)
+		self.assertEqual(
+			month["unscored_rows"],
+			[
+				{
+					"name": self.unscored,
+					"order": "TEST-ORDER",
+					"design": "TEST-DESIGN",
+					"day": date(2026, 6, 12),
+					"designer": DRAWER,
+					"designer_name": frappe.db.get_value("User", DRAWER, "full_name"),
+				}
+			],
+		)
+		self.assertEqual(self.as_user(LEAD, screen.month, "2026-08")["unscored_rows"], [])
 		self.assertEqual(month["can"], {"set_inputs": True, "close": True, "reopen": False, "export": True})
 		self.assertFalse(self.as_user(LEAD, screen.month, FENCE)["can"]["set_inputs"])
 		self.as_user(LEAD, design_points.close_month, JUNE)

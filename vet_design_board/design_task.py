@@ -383,7 +383,7 @@ def create(
 	replaces: str | None = None,
 ) -> dict:
 	"""A new task of a live store with a SKU minted from the store's counter, or, with `reuse_sku` (a registry row of
-	the same store), the design code of that SKU on another product. `replaces` names a voided task it takes over."""
+	the same store), the design code of that SKU on another product. `replaces` names a voided task it takes over, once."""
 	feature_access.require("design.task.create")
 	if work_type not in WORK_TYPES:
 		frappe.throw(_("Loại việc không hợp lệ."))
@@ -424,6 +424,14 @@ def create(
 		):
 			frappe.throw(_("Chỉ dùng lại được SKU cùng store và cùng loại việc."))
 	with one_at_a_time():
+		if replaces:
+			# The lock on the old row lets one replacement at a time through; the locking read sees what the other
+			# one committed, which a plain read after the reads above would not.
+			frappe.db.sql("select name from `tabVET Design Task` where name = %s for update", (replaces,))
+			if frappe.db.sql(
+				"select name from `tabVET Design Task` where replaces = %s limit 1 for update", (replaces,)
+			):
+				frappe.throw(_("Task đã huỷ số này đã có task thay."))
 		if reuse_sku:
 			row = design_sku.sibling(reuse_sku, sku_product, personalized)
 		else:

@@ -24,7 +24,7 @@ from frappe import _
 from frappe.utils import cint, get_datetime, now_datetime
 
 from vet_erp.core import design_task_flow as flow
-from vet_erp.vet_design import design_task
+from vet_erp.vet_design import design_points, design_task
 from vet_erp.vet_design.design_board_setup import CATEGORY, PRODUCT, SKU, STORE, TASK
 from vet_erp.vet_governance import feature_access, partner_access
 from vet_erp.vet_workspace.screens import base
@@ -76,6 +76,9 @@ FEATURE_OF = {
 	"annotate": "design.task.manage",
 	"void_sku": "design.points.manage",
 	"revise": "design.task.create",
+	"change_category": "design.points.manage",
+	"lock_points": "design.points.manage",
+	"sibling": "design.task.create",
 }
 PEOPLE = frozenset({"designer", "first_designer", "requested_by", "has_sales_by", "decided_by", "by_user"})
 # A user id in the note of a move (`assign` writes "designer: <old> → <new>").
@@ -83,6 +86,8 @@ USER_ID = re.compile(r"[^\s:→,]+@[^\s:→,]+")
 NO_RIGHT = "Bạn không có quyền này."
 NOT_NOW = "Không làm được ở trạng thái này."
 READ_ONLY = "Task nhập từ Lark chỉ để xem."
+SKU_VOID = "SKU của task này đã huỷ."
+POINTS_LOCKED = "Điểm đã chốt."
 
 
 def _parse(raw) -> dict:
@@ -219,19 +224,24 @@ def options() -> dict:
 		fields=["name", "full_name"],
 		order_by="full_name asc",
 	)
+	stores = frappe.get_list(
+		STORE,
+		filters={"status": ["in", ["live", "legacy"]]},
+		fields=["name", "label", "status", "default_designer"],
+		order_by="name asc",
+		limit_page_length=0,
+	)
 	if partner_access.is_partner(frappe.session.user):
 		# Every designer, by name only; the value a partner sends back is the key `design_task` reads.
 		designers = [
 			{"name": partner_access.person_key(d.name), "full_name": d.full_name or ""} for d in designers
 		]
+		for store in stores:
+			store.default_designer = (
+				partner_access.person_key(store.default_designer) if store.default_designer else None
+			)
 	return {
-		"stores": frappe.get_list(
-			STORE,
-			filters={"status": ["in", ["live", "legacy"]]},
-			fields=["name", "label", "status"],
-			order_by="name asc",
-			limit_page_length=0,
-		),
+		"stores": stores,
 		"categories": frappe.get_list(
 			CATEGORY,
 			filters={"active": 1},
@@ -329,11 +339,39 @@ def _related(doc) -> dict:
 	}
 
 
+def _points_problem(doc) -> str | None:
+	"""Why the points of this done task may not be re-scored or locked, as `design_points` refuses it."""
+	if not doc.done_day:
+		return NOT_NOW
+	if doc.points_status != "open":
+		return POINTS_LOCKED
+	# A closed month has locked every task of it, so the points status already says so.
+	return design_points.fence(design_points.month_of(doc.done_day))
+
+
+def _sibling_problem(doc, sku) -> str | None:
+	"""Why no task of another product may take the design code of this one, as `design_task.create` refuses it."""
+	if doc.status == flow.VOID or not sku:
+		return NOT_NOW
+	if sku.status != "active":
+		return SKU_VOID
+	if not sku.design_code:
+		return "SKU này không có mã design."
+	if frappe.db.get_value(STORE, doc.design_store, "status") != "live":
+		return "Store này chưa dùng bảng thiết kế trên ERP."
+	return None
+
+
 def _actions(doc) -> dict:
 	"""Each move with whether the person may take it now, and the reason when not."""
 	user = frappe.session.user
 	last = doc.rounds[-1].designer if doc.rounds else None
-	sku_active = bool(doc.sku_ref) and frappe.db.get_value(SKU, doc.sku_ref, "status") == "active"
+	sku = (
+		frappe.db.get_value(SKU, doc.sku_ref, ["status", "design_code"], as_dict=True)
+		if doc.sku_ref
+		else None
+	)
+	sku_active = bool(sku) and sku.status == "active"
 	found = {}
 	for action, feature in FEATURE_OF.items():
 		reason = None
@@ -341,7 +379,7 @@ def _actions(doc) -> dict:
 			reason = NO_RIGHT
 		elif doc.is_legacy and not (action == "annotate" and doc.status == flow.DONE):
 			reason = READ_ONLY
-		elif action != "revise" and doc.status not in flow.MOVES[action][0]:
+		elif action in flow.MOVES and doc.status not in flow.MOVES[action][0]:
 			reason = NOT_NOW
 		elif action == "resume" and doc.paused_from not in flow.MOVES["pause"][0]:
 			reason = NOT_NOW
@@ -352,7 +390,11 @@ def _actions(doc) -> dict:
 		elif action in ("approve", "return") and last == user:
 			reason = "Không tự duyệt bài mình nộp."
 		elif action == "revise" and (doc.status != flow.DONE or not sku_active):
-			reason = NOT_NOW if doc.status != flow.DONE else "SKU của task này đã huỷ."
+			reason = NOT_NOW if doc.status != flow.DONE else SKU_VOID
+		elif action in ("change_category", "lock_points"):
+			reason = _points_problem(doc)
+		elif action == "sibling":
+			reason = _sibling_problem(doc, sku)
 		found[action] = {"allowed": reason is None, "reason": _(reason) if reason else None}
 	return found
 
