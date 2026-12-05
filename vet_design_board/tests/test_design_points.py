@@ -205,6 +205,11 @@ class TestMonth(PointsCase):
 			design_points.set_inputs(FEB, DESIGNER_A, override_workdays=1)
 		with self.assertRaisesRegex(frappe.ValidationError, "âm"):
 			design_points.set_inputs(FEB, DESIGNER_A, leave_days=-1)
+		with self.assertRaisesRegex(frappe.ValidationError, "nhỏ hơn số ngày nghỉ"):
+			design_points.set_inputs(FEB, DESIGNER_A, override_workdays=1, workdays=1, leave_days=2)
+		self.assertEqual(
+			frappe.db.count(LOG_DOCTYPE, {"action": "design_month_inputs_set", "target": f"{MONTH}/{FEB}"}), 3
+		)
 
 	def test_the_leader_is_paid_on_the_excess_of_the_team_without_outsourced_designers(self):
 		self.done("2026-02-10", 168 + 120, DESIGNER_A)
@@ -516,6 +521,30 @@ class TestCloseAcrossConnections(IntegrationTestCase):
 			design_points.close_month(self.MONTH)
 			self.assertEqual(frappe.db.get_value(TASK, late, "points_status"), "locked")
 			self.assertEqual(self.points(), Decimal(13))  # 2 + 4 + 7
+		finally:
+			frappe.db.rollback()
+			frappe.db.sql("set session innodb_snapshot_isolation = DEFAULT")
+
+	def test_hand_inputs_committed_after_the_first_read_of_the_close_reach_its_snapshot(self):
+		frappe.db.sql("set session innodb_snapshot_isolation = OFF")
+		try:
+			self.assertFalse(frappe.db.exists(MONTH, self.MONTH))  # the close's first read
+			given = on_another_connection(
+				lambda: design_points.set_inputs(
+					self.MONTH, self.DESIGNER, override_required=1, required_points=1
+				)
+			)
+			self.assertNotIn("error", given)
+			design_points.close_month(self.MONTH)
+			self.assertEqual(
+				frappe.get_all(
+					"VET Design Month Designer",
+					filters={"parent": self.MONTH, "designer": self.DESIGNER},
+					fields=["override_required", "required_points"],
+					as_list=True,
+				),
+				((1, 1.0),),
+			)
 		finally:
 			frappe.db.rollback()
 			frappe.db.sql("set session innodb_snapshot_isolation = DEFAULT")

@@ -26,6 +26,7 @@ from vet_erp.core.fulfillment_cost import _csv_text as csv_text
 from vet_erp.vet_design import design_points
 from vet_erp.vet_design.design_board_setup import CATEGORY, MONTH, REQUEST, TASK
 from vet_erp.vet_governance import feature_access
+from vet_erp.vet_governance.permissions import UNSCOPED, store_scope
 from vet_erp.vet_governance.sensitive import log_sensitive_action
 
 READ, MANAGE, WORK = "design.points.read", "design.points.manage", "design.task.work"
@@ -50,8 +51,9 @@ BUCKETS = ("first", "few", "many")
 
 
 def _require_reader() -> bool:
-	"""True for a person who reads every designer; False for a designer, who reads their own; anyone else is refused."""
-	if feature_access.allows(READ):
+	"""True for a person who reads every designer; False for a designer, who reads their own; anyone else is refused.
+	A month holds the work of every store, so a reader limited to some stores reads it no more than anyone else."""
+	if feature_access.allows(READ) and store_scope() is UNSCOPED:
 		return True
 	if feature_access.allows(WORK):
 		return False
@@ -69,7 +71,10 @@ def month(year_month: str) -> dict:
 	user = frappe.session.user
 	closed = data["status"] == "closed"
 	writable = (
-		feature_access.allows(MANAGE) and data["source"] == "erp" and not design_points.fence(year_month)
+		everyone
+		and feature_access.allows(MANAGE)
+		and data["source"] == "erp"
+		and not design_points.fence(year_month)
 	)
 	out = {
 		"year_month": year_month,
@@ -96,7 +101,7 @@ def month(year_month: str) -> dict:
 			"rate": data["leader_rate"],
 			"bonus": data["leader_bonus"],
 		}
-	if feature_access.allows(MANAGE):
+	if everyone and feature_access.allows(MANAGE):
 		start, end = design_points.times(year_month)
 		out["unscored_requests"] = frappe.db.count(
 			REQUEST,
@@ -190,6 +195,7 @@ def export_month(year_month: str) -> None:
 	"""The month's table and leader block as a CSV file (UTF-8 with a byte order mark, so a spreadsheet reads the
 	Vietnamese); a cell a spreadsheet would run as a formula is quoted."""
 	feature_access.require(READ)
+	design_points.require_every_store()
 	data = design_points.compute_month(year_month)
 	out = io.StringIO()
 	writer = csv.writer(out)
@@ -205,6 +211,7 @@ def export_month(year_month: str) -> None:
 	):
 		writer.writerow([_(label), _cell(field, value)])
 	log_sensitive_action("design_points_exported", f"{MONTH}/{year_month}", f"{len(data['rows'])} rows")
+	frappe.local.flags.commit = True  # Frappe rolls a GET back, and the log row of the export with it
 	frappe.local.response.update(
 		{
 			"type": "download",

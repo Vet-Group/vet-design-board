@@ -1,6 +1,7 @@
 """The designers' points and monthly bonus read from the board (the Lark formulas of `core.design_points`), and the
 writes of a month: its hand inputs, its close and reopening, a category changed after approval, and points locked
-before the close. Every write needs `design.points.manage`; reopening a month is a System Manager's.
+before the close. Every write needs `design.points.manage`; reopening a month is a System Manager's. A month covers
+every store, so only a person who sees every store changes it (`require_every_store`).
 
 - Points count on the approval day of a done task (rows taken over from Lark included, order rows too) and on the
   acceptance day of a scored order-bound request (`request_points`), site time. Every number read from the database
@@ -31,6 +32,7 @@ from vet_erp.core import design_task_flow as flow
 from vet_erp.vet_design import design_task
 from vet_erp.vet_design.design_board_setup import MONTH, MONTH_WRITE, SETTINGS, TASK, YEAR_MONTH, writing
 from vet_erp.vet_governance import feature_access
+from vet_erp.vet_governance.permissions import UNSCOPED, store_scope
 from vet_erp.vet_governance.sensitive import log_sensitive_action
 
 MANAGE = "design.points.manage"
@@ -42,6 +44,13 @@ MAX_TASKS = 500
 # The columns of a designer's row of a month, by the kind of value they hold.
 DECIMALS = ("workdays", "leave_days", "required_points", "points", "excess", "ratio", "bonus_points")
 INTS = ("override_workdays", "override_required", "bonus_amount", "outsourced")
+
+
+def require_every_store() -> None:
+	"""A month holds the work of every store: a person limited to some stores reads it whole or changes it no more than
+	`design_board_setup.readiness` lets them."""
+	if store_scope() is not UNSCOPED:
+		raise frappe.PermissionError
 
 
 def _dec(value) -> Decimal:
@@ -134,7 +143,9 @@ def compute_month(year_month: str, *, lock: bool = False) -> dict:
 	and the leader's bonus on the excess of the team's own designers. A closed month gives its snapshot. Every number
 	is a `Decimal` or an int."""
 	first, _last = bounds(year_month)
-	doc = frappe.get_doc(MONTH, year_month, for_update=lock) if frappe.db.exists(MONTH, year_month) else None
+	# A locking read: the close's first read may predate a month row another write committed since.
+	present = _locked(year_month) if lock else frappe.db.exists(MONTH, year_month)
+	doc = frappe.get_doc(MONTH, year_month, for_update=lock) if present else None
 	if doc and doc.status == "closed":
 		return _snapshot(doc)
 	settings = frappe.get_single(SETTINGS)
@@ -219,14 +230,14 @@ def lock_month(year_month: str) -> frappe._dict:
 	bounds(year_month)
 	if problem := fence(year_month):
 		frappe.throw(problem)
-	row = _locked(year_month)
-	if not row:
+	if not frappe.db.exists(MONTH, year_month):
 		with writing(MONTH_WRITE):
-			# Of two requests making the month, the second finds the first's row and locks it.
+			# Inserting before any locking read takes no gap lock: of two requests making the month, the second waits
+			# for the first's row instead of deadlocking with it, then finds it and locks it.
 			frappe.get_doc({"doctype": MONTH, "year_month": year_month}).insert(
 				ignore_permissions=True, ignore_if_duplicate=True
 			)
-		row = _locked(year_month)
+	row = _locked(year_month)
 	if row.source == "lark":
 		frappe.throw(_(LARK_MONTH).format(year_month))
 	return row
@@ -261,6 +272,7 @@ def set_inputs(
 	"""A designer's hand inputs of an open month: leave days, and the workdays or required points set by hand, each
 	counting only while its box is ticked."""
 	feature_access.require(MANAGE)
+	require_every_store()
 	if not isinstance(designer, str) or not frappe.db.exists("User", designer):
 		frappe.throw(_("Không tìm thấy designer này."))
 	numbers = {}
@@ -277,6 +289,9 @@ def set_inputs(
 		frappe.throw(_("Cần ghi số ngày công."))
 	if cint(override_required) and numbers["required_points"] is None:
 		frappe.throw(_("Cần ghi số điểm phải đạt."))
+	# Fewer workdays than leave days would owe negative points and pay the leader on points nobody made.
+	if cint(override_workdays) and numbers["workdays"] < (numbers["leave_days"] or 0):
+		frappe.throw(_("Số ngày công đặt tay không được nhỏ hơn số ngày nghỉ."))
 	open_month(year_month)
 	doc = frappe.get_doc(MONTH, year_month, for_update=True)
 	row = next((r for r in doc.designers if r.designer == designer), None) or doc.append(
@@ -292,6 +307,12 @@ def set_inputs(
 		}
 	)
 	_save(doc)
+	log_sensitive_action(
+		"design_month_inputs_set",
+		f"{MONTH}/{year_month}",
+		f"{designer}: workdays {numbers['workdays'] if cint(override_workdays) else '-'}, "
+		f"leave {numbers['leave_days'] or 0}, required {numbers['required_points'] if cint(override_required) else '-'}",
+	)
 
 
 @frappe.whitelist(methods=["POST"])
@@ -299,6 +320,7 @@ def close_month(year_month: str) -> dict:
 	"""Close a past month: lock its tasks' points, compute it with locking reads, and keep the rows, the leader's
 	bonus and the parameters used. A closed month never changes until a System Manager reopens it."""
 	feature_access.require(MANAGE)
+	require_every_store()
 	first, last = bounds(year_month)
 	if last >= getdate():
 		frappe.throw(_("Chỉ chốt tháng đã qua."))
@@ -335,6 +357,7 @@ def close_month(year_month: str) -> dict:
 def reopen_month(year_month: str, reason: str) -> None:
 	"""Open a closed month again, with a reason; its tasks' points unlock. A System Manager's only: HR paid from it."""
 	feature_access.require(MANAGE)
+	require_every_store()
 	frappe.only_for("System Manager")
 	text = reason.strip() if isinstance(reason, str) else ""
 	if not text:

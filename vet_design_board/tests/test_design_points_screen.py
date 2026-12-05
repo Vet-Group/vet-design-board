@@ -9,7 +9,7 @@ import frappe
 
 from vet_erp.vet_design import design_points
 from vet_erp.vet_design.design_board_setup import MONTH
-from vet_erp.vet_design.tests.design_board_testing import DRAWER, HR_USER, LEAD, OUTSIDER, SELLER_A
+from vet_erp.vet_design.tests.design_board_testing import CHANNEL_A, DRAWER, HR_USER, LEAD, OUTSIDER, SELLER_A
 from vet_erp.vet_design.tests.test_design_points import DESIGNER_B, FENCE, PointsCase
 from vet_erp.vet_governance.sensitive import LOG_DOCTYPE
 from vet_erp.vet_workspace.screens import design_points as screen
@@ -61,7 +61,9 @@ class TestPointsScreen(PointsCase):
 		self.assertEqual(month["can"], {"set_inputs": False, "close": False, "reopen": False, "export": True})
 		theirs = self.as_user(HR_USER, screen.designer_month, JUNE, DESIGNER_B)
 		self.assertEqual(theirs["quality"], {"first": 0, "few": 0, "many": 1})
+		self.addCleanup(frappe.local.flags.pop, "commit", None)
 		self.as_user(HR_USER, screen.export_month, JUNE)
+		self.assertTrue(frappe.local.flags.commit)  # a GET keeps the log row of the export
 		lines = list(csv.reader(io.StringIO(frappe.local.response["filecontent"].decode("utf-8-sig"))))
 		table = lines[1 : lines.index([])]
 		self.assertEqual(lines[0][:2], ["Designer", "Ngày công"])
@@ -76,6 +78,22 @@ class TestPointsScreen(PointsCase):
 		):
 			with self.subTest(call=call.__name__), self.assertRaises(frappe.PermissionError):
 				self.as_user(HR_USER, call, *args)
+		self.assertFalse(frappe.db.exists(MONTH, JUNE))
+
+	def test_a_creative_lead_limited_to_one_store_reads_and_changes_no_month(self):
+		frappe.get_doc(
+			{"doctype": "User Permission", "user": LEAD, "allow": "VET Channel Store", "for_value": CHANNEL_A}
+		).insert(ignore_permissions=True)
+		self.addCleanup(frappe.clear_cache, user=LEAD)  # Frappe caches user permissions past the rollback
+		for call, args in (
+			(screen.month, (JUNE,)),
+			(screen.designer_month, (JUNE, DESIGNER_B)),
+			(screen.export_month, (JUNE,)),
+			(design_points.set_inputs, (JUNE, DRAWER)),
+			(design_points.close_month, (JUNE,)),
+		):
+			with self.subTest(call=call.__name__), self.assertRaises(frappe.PermissionError):
+				self.as_user(LEAD, call, *args)
 		self.assertFalse(frappe.db.exists(MONTH, JUNE))
 
 	def test_the_creative_lead_sees_unscored_requests_and_may_close_a_past_month(self):
