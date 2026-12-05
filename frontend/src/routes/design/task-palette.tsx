@@ -1,4 +1,5 @@
 import { Command } from 'cmdk'
+import type { ReactNode } from 'react'
 import { STATUS_TONE } from '@/components/design-task-sheet'
 import { ErrorNotice } from '@/components/error-notice'
 import { Badge } from '@/components/ui/badge'
@@ -13,24 +14,28 @@ const TASK_ID = /^[0-9a-z]{10}$/i
  * The design tasks of the Ctrl+K palette (`layout/command-palette.tsx`), for a person who has the design board: the
  * tasks whose SKU starts with `text`, among the board's tasks and the Lark history (the list's own search, so a person
  * only finds the tasks of their stores), and the task whose whole id it is. `item` and `heading` are the palette's
- * classes; choosing a task gives its name.
+ * classes, `empty` its empty state, shown only once the search has answered; choosing a task gives its name.
  */
 export function DesignTaskResults({
   text,
   item,
   heading,
+  empty,
   onChoose,
 }: {
   text: string
   item: string
   heading: string
+  empty: ReactNode
   onChoose: (task: string) => void
 }) {
-  const q = useDebounced(text.trim(), 250)
+  const typed = text.trim()
+  const q = useDebounced(typed, 250)
   const tasks = useDesignRows({ q }, 1, '', q !== '')
   const lark = useDesignRows({ q, legacy: 1 }, 1, '', q !== '')
   const options = useDesignBoardOptions(q !== '')
-  const loading = q !== '' && (tasks.loading || lark.loading)
+  // Until the text has settled and both lists have answered, "no result" would be a lie.
+  const pending = typed !== '' && (q !== typed || tasks.loading || lark.loading)
   const error = tasks.error ?? lark.error
   const storeOf = (store: string) => options.data?.stores.find((entry) => entry.name === store)?.label || store
   const group = (title: string, rows: DesignTaskRow[] | undefined) =>
@@ -51,7 +56,7 @@ export function DesignTaskResults({
   return (
     <>
       {error ? <ErrorNotice error={error} /> : null}
-      {loading ? <Command.Loading label="Đang tìm task">Đang tìm task…</Command.Loading> : null}
+      {pending ? <Command.Loading label="Đang tìm task">Đang tìm task…</Command.Loading> : empty}
       {group('Task thiết kế', tasks.data?.rows)}
       {group('Lịch sử Lark', lark.data?.rows)}
       {TASK_ID.test(q) ? (
