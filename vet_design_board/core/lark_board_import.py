@@ -177,7 +177,7 @@ def load_dump(path) -> dict:
 		tables.extend(json.loads(page.read_text(encoding="utf-8"))["data"]["tables"])
 	# A table id names files of the dump: one that is not a Lark id could point outside it.
 	if bad := [t["id"] for t in tables if not TABLE_ID.fullmatch(str(t["id"]))]:
-		raise ValueError(f"not a Lark table id: {', '.join(map(str, bad))}")
+		raise ValueError(f"not a Lark table id: {', '.join(str(b) for b in bad)}")
 	columns = {}
 	for table in tables:
 		spec = root / "fields" / f"{table['id']}.json"
