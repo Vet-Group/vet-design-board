@@ -129,6 +129,12 @@ def set_month_points_status(first_day, last_day, status: str) -> int:
 	return frappe.db._cursor.rowcount
 
 
+def set_cover(name: str, source: str | None, key: str | None) -> None:
+	"""Keep the cover of the card of task `name` (`task_cover`): the image it was made from and the object key of its
+	preview. Not a move: no event, and the task's modified time stays."""
+	frappe.db.set_value(TASK, name, {"cover_source": source, "cover_thumb": key}, update_modified=False)
+
+
 def _add_row(name: str, child: str, values: dict) -> None:
 	"""Insert a round or an event of the task at the index its counter just reached."""
 	field, counter = CHILD[child]
@@ -539,6 +545,10 @@ def submit(
 		first_designer=doc.first_designer or user,
 	)
 	_attach(doc.name, files)
+	if files:
+		from vet_erp.vet_design import task_cover  # it imports this module
+
+		task_cover.queue(doc.name)  # the UPDATE of `_attach` runs no File event
 	return to
 
 

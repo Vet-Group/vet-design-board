@@ -43,6 +43,7 @@ from frappe.utils import cint
 from redis.exceptions import LockError, RedisError
 
 from vet_erp import files, storage
+from vet_erp.vet_design import task_cover
 from vet_erp.vet_design.design_board_setup import TASK
 
 # The attachment columns of the Lark task tables, as the sheet shows them, and the `attached_to_field` of their Files.
@@ -217,6 +218,8 @@ def _insert(task: str, field: str, name: str, path: Path, row: dict, url: str) -
 		)
 		doc.flags.copy_from_existing_file = True  # the bytes stay where `_store` put them
 		doc.insert(ignore_permissions=True)
+		if field in task_cover.LARK_FIELDS:
+			task_cover.queue(task)
 	except (frappe.ValidationError, OSError, storage.StorageUnavailable) as e:
 		frappe.db.rollback(save_point=SAVEPOINT)
 		if stored:

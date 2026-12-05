@@ -51,6 +51,8 @@
   "legacy_sku_fulfillment",
   "customer_confirmation",
   "legacy_data",
+  "cover_source",
+  "cover_thumb",
   "rounds",
   "events"
  ],
@@ -324,6 +326,24 @@
    "permlevel": 1
   },
   {
+   "description": "The private URL of the image the card's cover was made from (`task_cover`).",
+   "fieldname": "cover_source",
+   "fieldtype": "Small Text",
+   "hidden": 1,
+   "label": "Nguồn ảnh bìa",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "description": "The object key of the card's cover in the public preview bucket (`thumb_store`).",
+   "fieldname": "cover_thumb",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Ảnh bìa",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
    "fieldname": "rounds",
    "fieldtype": "Table",
    "label": "Các lần nộp",
@@ -338,7 +358,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-06 09:00:00.000000",
+ "modified": "2026-12-06 16:00:00.000000",
  "modified_by": "Administrator",
  "module": "VET Design",
  "name": "VET Design Task",
