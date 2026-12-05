@@ -1,4 +1,5 @@
 import json
+from datetime import datetime, timedelta
 
 import pytest
 
@@ -89,3 +90,131 @@ def test_an_unknown_event_or_work_type_raises(event, work_type):
 def test_a_link_is_only_to_a_task_of_the_board(event, link):
 	with pytest.raises(ValueError):
 		lc.card(event, **INPUTS, link=link)
+
+
+STORE_LINK = "https://erp.example.test/workspace/design/board?store=ABC"
+OVERDUE_LINK = STORE_LINK + "&due=overdue"
+
+
+def late(n: int, **values) -> dict:
+	return {
+		"sku": f"MUG-ABC{n}",
+		"work_type": "design",
+		"category": "Cốc in",
+		"status": "in_progress",
+		"deadline": "01/12/2026",
+		"days_late": 4,
+		"round_no": 2,
+		**values,
+	}
+
+
+def still(n: int, **values) -> dict:
+	return {**late(n), "status": "todo", "days_idle": 5, **values}
+
+
+def often(n: int, **values) -> dict:
+	return {**late(n), "status": "returned", "returns": 3, **values}
+
+
+def digest(sections: dict, store_link: str = STORE_LINK, overdue_link: str = OVERDUE_LINK) -> dict:
+	"""`sections` hold the rows of a section, or (rows, how many it has in all)."""
+	counted = {
+		name: rows if isinstance(rows, tuple) else (rows, len(rows)) for name, rows in sections.items()
+	}
+	return lc.digest(store_code="ABC", sections=counted, store_link=store_link, overdue_link=overdue_link)
+
+
+def buttons(card: dict) -> list[tuple[str, str]]:
+	return [
+		(element["text"]["content"], element["behaviors"][0]["default_url"])
+		for element in card["body"]["elements"]
+		if element["tag"] == "button"
+	]
+
+
+def test_a_digest_lists_each_section_with_its_own_fields_and_one_card_for_all():
+	card = digest(
+		{
+			lc.OVERDUE: [late(1), late(2, work_type="video", category="", days_late=1, round_no=0)],
+			lc.STILL: [still(3)],
+			lc.RETURNED: [often(4)],
+		}
+	)
+	assert card["header"]["title"]["content"] == lc.DIGEST_TITLE
+	assert fields(card) == [
+		"Store ABC",
+		"Quá hạn: 2 task",
+		"MUG-ABC1 · Thiết kế · Cốc in · Hạn 01/12/2026 (trễ 4 ngày) · Đã nộp 2 lần",
+		"MUG-ABC2 · Video · - · Hạn 01/12/2026 (trễ 1 ngày) · Đã nộp 0 lần",
+		"Task nằm im từ 3 ngày: 1 task",
+		"MUG-ABC3 · Thiết kế · Cốc in · Chờ nhận · 5 ngày chưa có việc mới",
+		"Trả nhiều lần (từ 3 lần): 1 task",
+		"MUG-ABC4 · Thiết kế · Cốc in · Cần sửa · Đã trả 3 lần",
+	]
+	# The board filters late tasks only: the other sections open the board of the store.
+	assert buttons(card) == [("Mở task quá hạn", OVERDUE_LINK), ("Mở bảng của store", STORE_LINK)]
+	assert [set(element) for element in card["body"]["elements"][:-2]] == [{"tag", "text"}] * 8
+	json.dumps(card)
+
+
+def test_a_section_without_tasks_is_left_out_and_the_buttons_follow_the_sections():
+	only_late = digest({lc.OVERDUE: [late(1)], lc.STILL: [], lc.RETURNED: []})
+	assert fields(only_late) == ["Store ABC", "Quá hạn: 1 task", fields(only_late)[2]]
+	assert buttons(only_late) == [("Mở task quá hạn", OVERDUE_LINK)]
+	only_returned = digest({lc.OVERDUE: [], lc.RETURNED: [often(1)]})
+	assert fields(only_returned)[:2] == ["Store ABC", "Trả nhiều lần (từ 3 lần): 1 task"]
+	assert buttons(only_returned) == [("Mở bảng của store", STORE_LINK)]
+
+
+def test_a_section_lists_at_most_the_limit_and_counts_the_rest():
+	tasks = [late(n) for n in range(lc.DIGEST_ROWS + 3)]
+	listed = fields(digest({lc.OVERDUE: tasks, lc.STILL: [still(99)]}))
+	assert listed[:2] == ["Store ABC", f"Quá hạn: {lc.DIGEST_ROWS + 3} task"]
+	assert listed[2 + lc.DIGEST_ROWS - 1].startswith(f"MUG-ABC{lc.DIGEST_ROWS - 1} ")
+	assert listed[2 + lc.DIGEST_ROWS] == "và 3 task khác"
+	assert listed[-2:] == ["Task nằm im từ 3 ngày: 1 task", listed[-1]]
+	exact = fields(digest({lc.OVERDUE: tasks[: lc.DIGEST_ROWS]}))
+	assert not [line for line in exact if line.startswith("và ")]
+
+
+def test_a_section_read_with_a_limit_still_says_how_many_it_has():
+	listed = fields(digest({lc.OVERDUE: ([late(n) for n in range(lc.DIGEST_ROWS)], 40)}))
+	assert listed[1] == "Quá hạn: 40 task"
+	assert listed[-1] == "và 25 task khác"
+
+
+@pytest.mark.parametrize(
+	"hours, days",
+	[(-5, 1), (0, 1), (0.5, 1), (23, 1), (24, 1), (24.01, 2), (47, 2), (48, 2), (48.5, 3), (24 * 30, 30)],
+)
+def test_the_days_late_follow_the_board_at_least_one_and_a_part_of_a_day_counts_whole(hours, days):
+	now = datetime(2026, 12, 6, 9, 0)
+	assert lc.late_days(now - timedelta(hours=hours), now) == days
+
+
+@pytest.mark.parametrize(
+	"sections, store_link, overdue_link",
+	[
+		({}, STORE_LINK, OVERDUE_LINK),
+		({lc.OVERDUE: ([], 3)}, STORE_LINK, OVERDUE_LINK),
+		({lc.OVERDUE: ([late(1), late(2)], 1)}, STORE_LINK, OVERDUE_LINK),
+		({lc.OVERDUE: [], lc.STILL: []}, STORE_LINK, OVERDUE_LINK),
+		({"unknown": [late(1)]}, STORE_LINK, OVERDUE_LINK),
+		({lc.OVERDUE: [late(1)]}, STORE_LINK.replace("https", "http"), OVERDUE_LINK.replace("https", "http")),
+		({lc.OVERDUE: [late(1)]}, STORE_LINK, STORE_LINK + "&due=today"),
+		(
+			{lc.OVERDUE: [late(1)]},
+			STORE_LINK + "&next=https://x.test",
+			STORE_LINK + "&next=https://x.test&due=overdue",
+		),
+		(
+			{lc.OVERDUE: [late(1)]},
+			"https://erp.example.test/workspace/design/board?task=a1b2c3d4e5",
+			OVERDUE_LINK,
+		),
+	],
+)
+def test_a_digest_needs_a_task_to_show_and_links_to_the_board_of_a_store(sections, store_link, overdue_link):
+	with pytest.raises(ValueError):
+		digest(sections, store_link, overdue_link)

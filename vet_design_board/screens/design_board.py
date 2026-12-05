@@ -7,7 +7,9 @@
 - `column(status, filters, start)`: the next `PAGE` cards of one column;
 - `rows(filters, start, page_length, order_by)`: one page of the list view and its total;
 - `task(name)`: the sheet of one task: its fields, rounds, history, related tasks, the files copied from Lark by
-  column (`lark_board_attachments`), and each move with whether the person may take it now and why not.
+  column (`lark_board_attachments`), and each move with whether the person may take it now and why not;
+- `duplicates(design_store, category, theme)`: for a person who may create a task in that store, the few recent tasks
+  of the same store and category (and theme, when one is typed) that may be the same work.
 
 Every read is `frappe.get_list`, so the DocPerms and the store register decide what is seen before any limit: a task of
 another store is counted nowhere and answers as one that does not exist. Filters: `design_store`, `designer`,
@@ -17,6 +19,7 @@ board's own tasks; on: only the rows taken over from Lark), `q` (start of the SK
 
 import json
 import re
+import unicodedata
 from datetime import timedelta
 
 import frappe
@@ -91,6 +94,10 @@ NOT_NOW = "Không làm được ở trạng thái này."
 READ_ONLY = "Task nhập từ Lark chỉ để xem."
 SKU_VOID = "SKU của task này đã huỷ."
 POINTS_LOCKED = "Điểm đã chốt."
+# `duplicates`: how far back a task may be the same work, how many are shown, and how many of the newest tasks of the
+# store and category are read to match a theme. shortcut: a theme is matched among those newest only, so an older
+# match goes unseen; raise the scan if a store and category ever hold more than that in `DUPLICATE_DAYS`.
+DUPLICATE_DAYS, DUPLICATE_LIMIT, DUPLICATE_SCAN = 90, 5, 200
 
 
 def _parse(raw) -> dict:
@@ -456,3 +463,40 @@ def task(name: str) -> dict:
 		"related": _related(doc),
 		"actions": _actions(doc),
 	}
+
+
+def _fold(text: str) -> str:
+	"""A text as a person typing without Vietnamese marks would write it: no marks, `đ` as `d`, lower case."""
+	plain = "".join(c for c in unicodedata.normalize("NFD", text) if not unicodedata.combining(c))
+	return " ".join(plain.replace("đ", "d").replace("Đ", "D").lower().split())
+
+
+@frappe.whitelist()
+def duplicates(design_store: str, category: str, theme: str | None = None) -> list[dict]:
+	"""Up to `DUPLICATE_LIMIT` tasks of the store and category made in the last `DUPLICATE_DAYS` days that are not
+	voided, newest first, that may be the same work as a brief about to be created. With a theme, only tasks whose theme
+	contains it or is contained in it, ignoring case and Vietnamese marks. Tasks taken over from Lark are left out: their
+	creation day is the day of the import. A store the person may not see answers as one that does not exist."""
+	feature_access.require("design.task.create")
+	if not frappe.db.exists(STORE, design_store) or not frappe.has_permission(STORE, "read", design_store):
+		raise frappe.PermissionError
+	key = _fold((theme or "")[: design_task.THEME_LENGTH])
+	found = frappe.get_list(
+		TASK,
+		filters=[
+			["design_store", "=", design_store],
+			["category", "=", category],
+			["is_legacy", "=", 0],
+			["status", "!=", flow.VOID],
+			["creation", ">=", now_datetime() - timedelta(days=DUPLICATE_DAYS)],
+		],
+		fields=["name", "sku", "theme", "status", "designer", "creation"],
+		order_by="creation desc, name desc",
+		limit_page_length=DUPLICATE_SCAN if key else DUPLICATE_LIMIT,
+	)
+	if key:
+		found = [row for row in found if (own := _fold(row.theme or "")) and (key in own or own in key)]
+	return [
+		{field: row[field] for field in ("name", "sku", "theme", "status", "designer_name", "creation")}
+		for row in _people(found[:DUPLICATE_LIMIT])
+	]
