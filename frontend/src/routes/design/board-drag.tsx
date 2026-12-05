@@ -1,0 +1,209 @@
+import { draggable, dropTargetForElements, monitorForElements } from '@atlaskit/pragmatic-drag-and-drop/element/adapter'
+import { useCallback, useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
+import { cn } from '@/lib/cn'
+import { useClaimDesignTask, useDesignTaskRead, useResumeDesignTask, type MoveRunner } from '@/lib/design-board-api'
+import type { UiError } from '@/lib/errors'
+import type { DesignActionState, DesignColumnStatus, DesignTaskAction, DesignTaskCard, DesignTaskSheet } from '@/types/design-board'
+
+/** The step of the sheet a dropped card opens, for a move that asks for files, a decision or a reason. */
+export type DropStep = 'submit' | 'decide' | 'pause'
+
+interface Lead {
+  action: DesignTaskAction
+  /** Null: the move asks for nothing and runs as the card drops. */
+  step: DropStep | null
+}
+
+/**
+ * The moves of `core/design_task_flow.py` that end in each column, in the order they are tried; `resume` only leads to
+ * the column the task was paused from. Whether the person may take one is the server's answer, never worked out here.
+ */
+const LEADS_TO: Record<DesignColumnStatus, readonly Lead[]> = {
+  todo: [{ action: 'resume', step: null }],
+  in_progress: [
+    { action: 'claim', step: null },
+    { action: 'resume', step: null },
+  ],
+  submitted: [{ action: 'submit', step: 'submit' }],
+  returned: [
+    { action: 'return', step: 'decide' },
+    { action: 'resume', step: null },
+  ],
+  done: [{ action: 'approve', step: 'decide' }],
+  paused: [{ action: 'pause', step: 'pause' }],
+}
+
+export const CHECKING = 'Đang kiểm tra task…'
+export const NO_MOVE = 'Không có bước nào chuyển task sang cột này.'
+
+type DropState = DesignActionState & { lead: Lead | null }
+
+/** What dropping the task on `column` does, by the server's answer for each move: the first move it allows, or why not. */
+export function dropState(column: DesignColumnStatus, sheet: DesignTaskSheet): DropState {
+  const leads = LEADS_TO[column].filter((lead) => lead.action !== 'resume' || sheet.task.paused_from === column)
+  const lead = leads.find((entry) => sheet.actions[entry.action].allowed)
+  if (lead) return { allowed: true, reason: null, lead }
+  return { allowed: false, reason: (leads[0] && sheet.actions[leads[0].action].reason) || NO_MOVE, lead: null }
+}
+
+interface Drag {
+  card: DesignTaskCard
+  sheet: DesignTaskSheet | null
+  error: UiError | null
+}
+
+const CARD = 'designTaskCard'
+const cardOf = (data: Record<string | symbol, unknown>): DesignTaskCard | null => (data[CARD] as DesignTaskCard | undefined) ?? null
+const errorText = (error: UiError): string => error.detail || error.title
+
+/** Null on the card's own column: no move, nothing to say. */
+function stateOf(column: DesignColumnStatus, drag: Drag | null): DropState | null {
+  if (!drag || column === (drag.sheet?.task.status ?? drag.card.status)) return null
+  if (drag.error) return { allowed: false, reason: errorText(drag.error), lead: null }
+  return drag.sheet ? dropState(column, drag.sheet) : { allowed: false, reason: CHECKING, lead: null }
+}
+
+/** The column of the board an element of the page is in, if any. */
+function columnAt(target: EventTarget | null): DesignColumnStatus | null {
+  const element = target instanceof Element ? target : target instanceof Node ? target.parentElement : null
+  return (element?.closest<HTMLElement>('[data-column]')?.dataset.column as DesignColumnStatus | undefined) ?? null
+}
+
+/**
+ * Dragging a card of the board onto another column. As a card starts to move its sheet is read, so each column knows
+ * from the server whether its move is open: a column it is not is no drop target and shows the reason, which is also
+ * said when the card is let go over it. A move that asks for nothing (claim, resume) runs through the same call as the
+ * button of the sheet; one that asks for files, a decision or a reason opens the sheet at that step. The buttons of the
+ * sheet stay the way for a keyboard and a screen reader.
+ */
+export function useBoardDrag(handlers: {
+  move: MoveRunner
+  onSay: (text: string) => void
+  onStep: (task: string, step: DropStep) => void
+  onDone: (message: string) => void
+}) {
+  const [drag, setDrag] = useState<Drag | null>(null)
+  const [over, setOver] = useState<DesignColumnStatus | null>(null)
+  const read = useDesignTaskRead().run
+  const claim = useClaimDesignTask().run
+  const resume = useResumeDesignTask().run
+  // What the listeners of the drag, bound once, read when they fire.
+  const latest = useRef({ drag, over, handlers, read, claim, resume })
+  useEffect(() => {
+    latest.current = { ...latest.current, drag, handlers, read, claim, resume }
+  })
+
+  useEffect(() => {
+    const start = (card: DesignTaskCard) => {
+      setDrag({ card, sheet: null, error: null })
+      latest.current.read({ name: card.name }).then(
+        (sheet) => setDrag((current) => (current?.card.name === card.name ? { ...current, sheet } : current)),
+        (error: UiError) => setDrag((current) => (current?.card.name === card.name ? { ...current, error } : current)),
+      )
+    }
+    const land = async (card: DesignTaskCard, sheet: DesignTaskSheet, column: DesignColumnStatus, lead: Lead) => {
+      const { handlers: on, claim: claimRun, resume: resumeRun } = latest.current
+      if (lead.step) return on.onStep(card.name, lead.step)
+      try {
+        if (lead.action === 'claim') {
+          await on.move(card.name, 'in_progress', () => claimRun({ task: card.name, seen_status: sheet.task.status }))
+          on.onDone(`Đã nhận việc ${card.sku}`)
+        } else {
+          await on.move(card.name, column, () => resumeRun({ task: card.name }))
+          on.onDone(`Đã tiếp tục ${card.sku}`)
+        }
+      } catch (error) {
+        on.onSay(errorText(error as UiError))
+      }
+    }
+    const finish = (dropped: DesignColumnStatus | null) => {
+      const { drag: current, over: under } = latest.current
+      latest.current.over = null
+      setDrag(null)
+      setOver(null)
+      // A drop lands only on a column whose move is open; let go over another column, the card says why it stayed.
+      const column = dropped ?? under
+      const state = column ? stateOf(column, current) : null
+      if (!current || !column || !state) return
+      if (dropped && state.lead && current.sheet) void land(current.card, current.sheet, column, state.lead)
+      else if (!state.allowed && state.reason) latest.current.handlers.onSay(state.reason)
+    }
+    const track = (event: DragEvent) => {
+      const column = columnAt(event.target)
+      latest.current.over = column
+      setOver(column)
+    }
+    const stop = monitorForElements({
+      canMonitor: ({ source }) => cardOf(source.data) !== null,
+      onDragStart: ({ source }) => {
+        const card = cardOf(source.data)
+        if (card) start(card)
+      },
+      onDrop: ({ location }) => finish((location.current.dropTargets[0]?.data.column as DesignColumnStatus | undefined) ?? null),
+    })
+    window.addEventListener('dragenter', track, true)
+    return () => {
+      stop()
+      window.removeEventListener('dragenter', track, true)
+    }
+  }, [])
+
+  /** Whether the card being dragged may drop on `column` now; the drop targets ask it again as the card moves. */
+  const allows = useCallback((column: DesignColumnStatus) => stateOf(column, latest.current.drag)?.allowed ?? false, [])
+  return { dragging: drag?.card.name ?? null, over, stateOf: (column: DesignColumnStatus) => stateOf(column, drag), allows }
+}
+
+export type BoardDrag = ReturnType<typeof useBoardDrag>
+
+/** A card of the board that can be dragged to another column; a task taken over from Lark only shows. */
+export function DragCard({ card, drag, children }: { card: DesignTaskCard; drag: BoardDrag; children: ReactNode }) {
+  const ref = useRef<HTMLLIElement>(null)
+  useEffect(() => {
+    const element = ref.current
+    if (!element || card.is_legacy) return undefined
+    return draggable({ element, getInitialData: () => ({ [CARD]: card }) })
+  }, [card])
+  return (
+    <li ref={ref} className={drag.dragging === card.name ? 'opacity-50' : undefined}>
+      {children}
+    </li>
+  )
+}
+
+/**
+ * A column of the board as a drop target. While a card is dragged, a column its move is open to is outlined (filled
+ * under the pointer), and any other one shows the server's reason over its top. Nothing animates.
+ */
+export function DropColumn({
+  status,
+  drag,
+  className,
+  children,
+  ...props
+}: { status: DesignColumnStatus; drag: BoardDrag } & ComponentProps<'section'>) {
+  const ref = useRef<HTMLElement>(null)
+  const { allows } = drag
+  useEffect(() => {
+    const element = ref.current
+    if (!element) return undefined
+    return dropTargetForElements({
+      element,
+      canDrop: ({ source }) => cardOf(source.data) !== null && allows(status),
+      getData: () => ({ column: status }),
+    })
+  }, [allows, status])
+  const state = drag.stateOf(status)
+  return (
+    <section
+      ref={ref}
+      data-column={status}
+      className={cn('relative', className, state?.allowed && 'border-dashed border-line-strong', state?.allowed && drag.over === status && 'bg-selected')}
+      {...props}
+    >
+      {children}
+      {state && !state.allowed ? (
+        <p className="absolute inset-x-1.5 top-9 z-10 m-0 rounded-control border border-line bg-surface px-2 py-1.5 text-[12px] text-muted shadow-pop">{state.reason}</p>
+      ) : null}
+    </section>
+  )
+}

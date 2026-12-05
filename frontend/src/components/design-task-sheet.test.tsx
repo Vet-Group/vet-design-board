@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { UiError } from '@/lib/errors'
@@ -49,8 +49,9 @@ function renderSheet(data: SheetData, decide = false) {
     onDone: vi.fn(),
     move: vi.fn((_task: string, _to: unknown, run: () => Promise<unknown>) => run()),
   }
-  render(<DesignTaskSheet task={data.task.name} decide={decide} options={options()} {...props} move={props.move as never} />)
-  return props
+  const sheetOf = () => <DesignTaskSheet task={data.task.name} decide={decide} options={options()} {...props} move={props.move as never} />
+  const view = render(sheetOf())
+  return { ...props, rerender: () => view.rerender(sheetOf()) }
 }
 
 const bar = () => screen.queryByRole('group', { name: 'Thao tác' })
@@ -255,5 +256,73 @@ describe('DesignTaskSheet states', () => {
     const brief = screen.getByRole('region', { name: 'Yêu cầu' })
     expect(within(brief).getByText('Chưa giao')).toBeTruthy()
     expect(within(brief).getByText(/Quá hạn \d+ ngày/)).toBeTruthy()
+  })
+})
+
+describe('DesignTaskSheet pictures', () => {
+  const twoRounds = () =>
+    submitted({
+      rounds: [
+        round({ decision: 'returned', result_files: '/private/files/r1-a.png\n/private/files/r1-b.png' }),
+        round({ round_no: 2, submitted_at: '2026-12-03 09:00:00', result_files: '/private/files/r2-a.png' }),
+      ],
+    })
+  const current = () => document.querySelector('.yarl__slide_current img')?.getAttribute('alt')
+
+  it('opens a picture of a round large and pages through the pictures of that round only', async () => {
+    const props = renderSheet(twoRounds())
+    await userEvent.click(screen.getByRole('button', { name: 'Xem lớn: Lần 1 · ảnh 1' }))
+    const lightbox = await screen.findByRole('dialog', { name: 'Xem ảnh lớn' })
+    expect(current()).toBe('Lần 1 · ảnh 1')
+    expect(within(lightbox).getByRole('button', { name: 'Phóng to' })).toBeTruthy()
+    // jsdom has no `inert`, so the sheet's focus trap takes focus back from the lightbox, which a browser cannot do:
+    // the keys are pressed on the lightbox itself. The lightbox listens for them from an effect that a busy run may
+    // not have run yet when it shows, so the first press is repeated until it lands; the last picture stops it.
+    const keys = document.querySelector('.yarl__container') as HTMLElement
+    await waitFor(() => {
+      fireEvent.keyDown(keys, { key: 'ArrowRight' })
+      expect(current()).toBe('Lần 1 · ảnh 2')
+    })
+    fireEvent.keyDown(keys, { key: 'ArrowRight' })
+    expect(current()).toBe('Lần 1 · ảnh 2')
+    // A render of the sheet under it (the board reloads) keeps the picture the person is on.
+    props.rerender()
+    expect(current()).toBe('Lần 1 · ảnh 2')
+    expect(document.querySelector('img[alt="Lần 2 · ảnh 1"].yarl__slide_image')).toBeNull()
+    await userEvent.click(within(lightbox).getByRole('button', { name: 'Ảnh trước' }))
+    await waitFor(() => expect(current()).toBe('Lần 1 · ảnh 1'))
+    // Escape closes the lightbox and leaves the sheet open.
+    fireEvent.keyDown(keys, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Xem ảnh lớn' })).toBeNull())
+    expect(props.onClose).not.toHaveBeenCalled()
+  })
+
+  it('opens a brief image large, without arrows when it is the only one', async () => {
+    renderSheet(sheet({ reference_files: ['/private/files/brief.png'] }))
+    await userEvent.click(screen.getByRole('button', { name: 'Xem lớn: Ảnh tham khảo 1' }))
+    const lightbox = await screen.findByRole('dialog', { name: 'Xem ảnh lớn' })
+    expect(current()).toBe('Ảnh tham khảo 1')
+    expect(within(lightbox).queryByRole('button', { name: 'Ảnh sau' })).toBeNull()
+  })
+
+  it('compares two rounds side by side, the last two to start', async () => {
+    renderSheet(sheet({ ...twoRounds(), rounds: [...twoRounds().rounds, round({ round_no: 3, result_files: '/private/files/r3-a.png' })] }))
+    expect(screen.queryByRole('region', { name: 'So sánh các lần nộp' })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'So sánh các lần nộp' }))
+    const compare = screen.getByRole('region', { name: 'So sánh các lần nộp' })
+    const left = within(compare).getByRole('combobox', { name: 'Lần bên trái' }) as HTMLSelectElement
+    expect(left.value).toBe('2')
+    expect((within(compare).getByRole('combobox', { name: 'Lần bên phải' }) as HTMLSelectElement).value).toBe('3')
+    expect(within(compare).getByRole('button', { name: 'Xem lớn: Lần 2 · ảnh 1' })).toBeTruthy()
+    await userEvent.selectOptions(left, '1')
+    expect(within(compare).getAllByRole('button', { name: /^Xem lớn: Lần 1/ })).toHaveLength(2)
+    await userEvent.click(within(compare).getByRole('button', { name: 'Xem lớn: Lần 3 · ảnh 1' }))
+    await screen.findByRole('dialog', { name: 'Xem ảnh lớn' })
+    expect(current()).toBe('Lần 3 · ảnh 1')
+  })
+
+  it('offers no comparison for a single round', () => {
+    renderSheet(submitted())
+    expect(screen.queryByRole('button', { name: 'So sánh các lần nộp' })).toBeNull()
   })
 })

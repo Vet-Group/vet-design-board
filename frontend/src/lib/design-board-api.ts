@@ -156,6 +156,9 @@ export const useDesignColumnPage = (): Mutation<{ status: DesignColumnStatus; fi
 export const useDesignTask = (name: string | null): Query<DesignTaskSheet> =>
   useQuery(DESIGN_BOARD_METHOD.task, name ? { name } : undefined, name !== null)
 
+/** The sheet of a card read as it starts to be dragged: the server's answer for each move says where it may drop. */
+export const useDesignTaskRead = (): Mutation<{ name: string }, DesignTaskSheet> => useMutation(DESIGN_BOARD_METHOD.task)
+
 /** Active SKUs that start with `query`, in the person's stores; nothing is asked for an empty query. */
 export const useSkuLookup = (query: string): Query<DesignSkuMatch[]> =>
   useQuery(DESIGN_BOARD_METHOD.lookup, { query }, query.trim() !== '')

@@ -97,6 +97,7 @@ export const fields = (extra: Partial<DesignTaskFields> = {}): DesignTaskFields 
   request_text: 'Cat on a mug',
   reference_links: 'https://example.test/ref-1',
   status: 'todo',
+  paused_from: null,
   designer: null,
   first_designer: null,
   requested_by: SELLER,

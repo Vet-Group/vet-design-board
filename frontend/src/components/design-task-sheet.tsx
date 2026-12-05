@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { CategoryStep, DecisionStep, ReasonStep, ReviseStep, type NameOf, type ReasonAction } from '@/components/design-task-decide-dialogs'
 import { AnnotateStep, AssignStep, EditBriefStep, SubmitStep, type TaskPrefill } from '@/components/design-task-dialogs'
+import { Pictures, RoundCompare, roundPictures } from '@/components/design-round-images'
 import { ErrorNotice } from '@/components/error-notice'
 import { FieldRow } from '@/components/field-row'
-import { Thumb } from '@/components/line-files'
 import { QueryState } from '@/components/query-state'
 import { Badge, type Tone } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -54,6 +54,8 @@ const QUIET_REASONS = new Set(['Bạn không có quyền này.', 'Không làm đ
 
 type Step = 'decide' | 'submit' | 'assign' | 'update' | 'annotate' | 'revise' | 'category' | ReasonAction
 type ButtonKey = Step | 'claim' | 'resume' | 'sibling' | 'lock'
+/** The steps a link may open the sheet at besides the decision (`?step=`): a card dropped on "Chờ duyệt" or "Tạm ngưng". */
+export type OpenStep = 'submit' | 'pause'
 
 /** The buttons of the sheet in the order they stand, with their words. */
 const BUTTONS: readonly { key: ButtonKey; label: string; variant?: 'primary' | 'danger' }[] = [
@@ -104,11 +106,13 @@ export function buttonStates(data: SheetData): Record<ButtonKey, DesignActionSta
  * The sheet of one design task over the board (`?task=`), as a dialog: its SKU and state, the moves the server lets the
  * person take (a disabled one says why beside it), the brief, the rounds newest first, the notes of a done task, its
  * history and the tasks around it. A move asks what it needs inside the same dialog. `decide` opens "Duyệt bài nộp"
- * at once when the person may decide; otherwise only the sheet.
+ * at once when the person may decide, and `step` the step of its move ("Nộp bài", "Tạm ngưng") when the person may
+ * take it; otherwise only the sheet.
  */
 export function DesignTaskSheet(props: {
   task: string | null
   decide: boolean
+  step?: OpenStep | null
   options: DesignBoardOptions | null
   move: MoveRunner
   onClose: () => void
@@ -130,6 +134,7 @@ function focusCard(event: Event, task: string) {
 function OpenSheet({
   task,
   decide,
+  step = null,
   options,
   move,
   onClose,
@@ -149,6 +154,8 @@ function OpenSheet({
         title={data?.task.sku ?? 'Task thiết kế'}
         description={data ? `${storeText(options, data.task.design_store)} · ${DESIGN_WORK_TYPE_LABEL[data.task.work_type]}` : undefined}
         onCloseAutoFocus={(event) => focusCard(event, task)}
+        // Escape in the lightbox of a picture closes the lightbox only.
+        onEscapeKeyDown={(event) => (event.target instanceof Element && event.target.closest('.yarl__portal') ? event.preventDefault() : undefined)}
       >
         <DialogBody>
           {/* The board's toast sits under this modal, out of sight and hidden from a screen reader, so the sheet says what was done. */}
@@ -164,6 +171,7 @@ function OpenSheet({
               <SheetBody
                 data={loaded}
                 decide={decide}
+                opening={step}
                 options={options}
                 move={move}
                 onOpenTask={onOpenTask}
@@ -188,6 +196,7 @@ const storeText = (options: DesignBoardOptions | null, store: string): string =>
 function SheetBody({
   data,
   decide,
+  opening,
   options,
   move,
   onOpenTask,
@@ -196,6 +205,7 @@ function SheetBody({
 }: {
   data: SheetData
   decide: boolean
+  opening: OpenStep | null
   options: DesignBoardOptions | null
   move: MoveRunner
   onOpenTask: (name: string) => void
@@ -214,8 +224,10 @@ function SheetBody({
   const opener = useRef<ButtonKey | null>(null)
   const states = buttonStates(data)
   const lastRound = data.rounds.at(-1) ?? null
-  // A link from a submission's notice opens the decision at once, for a person who may decide; once only.
-  const step: Step | null = asking ?? (decide && !dismissed && data.actions.approve.allowed && lastRound ? 'decide' : null)
+  // A link from a submission's notice opens the decision at once, for a person who may decide, and a card dropped on a
+  // column opens the step of its move, for a person who may take it; once only.
+  const asked = decide ? (data.actions.approve.allowed && lastRound ? 'decide' : null) : opening && data.actions[opening].allowed ? opening : null
+  const step: Step | null = asking ?? (dismissed ? null : asked)
   const names = peopleNames(data)
   const nameOf: NameOf = (user) => (user ? names.get(user) || options?.designers.find((entry) => entry.name === user)?.full_name || user : '—')
 
@@ -478,11 +490,7 @@ function BriefBlock({ data, options, nameOf }: { data: SheetData; options: Desig
       </FieldRow>
       {data.reference_files.length ? (
         <FieldRow label="Ảnh tham khảo">
-          <div className="flex flex-wrap gap-2">
-            {data.reference_files.map((url, index) => (
-              <Thumb key={url} small label={`Ảnh tham khảo ${index + 1}`} url={url} missing="" />
-            ))}
-          </div>
+          <Pictures pictures={data.reference_files.map((url, index) => ({ url, label: `Ảnh tham khảo ${index + 1}` }))} />
         </FieldRow>
       ) : null}
     </Block>
@@ -490,25 +498,25 @@ function BriefBlock({ data, options, nameOf }: { data: SheetData; options: Desig
 }
 
 function RoundsBlock({ data, nameOf }: { data: SheetData; nameOf: NameOf }) {
+  const [comparing, setComparing] = useState(false)
   if (!data.rounds.length) return null
   return (
     <Block title="Bài nộp">
+      {data.rounds.length > 1 ? (
+        <Button size="sm" className="self-start" aria-pressed={comparing} onClick={() => setComparing(!comparing)}>
+          So sánh các lần nộp
+        </Button>
+      ) : null}
+      {comparing ? <RoundCompare rounds={data.rounds} /> : null}
       <ol className="m-0 flex list-none flex-col gap-3 p-0">
         {[...data.rounds].reverse().map((round) => {
-          const files = (round.result_files ?? '').split('\n').filter(Boolean)
           return (
             <li key={round.round_no} className="flex flex-col gap-1.5 rounded-card border border-line p-2.5">
               <p className="m-0 text-[13px] font-medium">
                 Lần {round.round_no} · {nameOf(round.designer)} · {formatServerDatetime(round.submitted_at)}
               </p>
               {round.result_links ? <Links text={round.result_links} /> : null}
-              {files.length ? (
-                <div className="flex flex-wrap gap-2">
-                  {files.map((url, index) => (
-                    <Thumb key={url} small label={`Lần ${round.round_no} · ảnh ${index + 1}`} url={url} missing="" />
-                  ))}
-                </div>
-              ) : null}
+              <Pictures pictures={roundPictures(round)} />
               {round.decision === 'approved' ? (
                 <p className="m-0 text-[13px] text-success">
                   Đã duyệt · {nameOf(round.decided_by)} · {round.decided_at ? formatServerDatetime(round.decided_at) : '—'}
