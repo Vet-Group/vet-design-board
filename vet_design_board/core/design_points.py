@@ -2,7 +2,8 @@
 
 A done task is worth its category's points times its quantity (at least 1), counted on the day it was approved; a
 day's points are rounded to 0.01. A designer owes `points_per_workday` for each workday of the month (days that are not
-Sundays) less their leave, at most `max_leave_days` of it; either number can be set by hand for one designer. The points
+Sundays, a Saturday counting half from November 2026) less their leave, at most `max_leave_days` of it; either number
+can be set by hand for one designer. The points
 above that are the excess; its ratio to the required points picks a tier, and a tier's rate times its multiplier pays
 each excess point, rounded to the dong. The team leader is paid on the excess of the team.
 
@@ -73,8 +74,20 @@ def sundays(year: int, month: int) -> int:
 	return (calendar.monthrange(year, month)[1] + date(year, month, 1).weekday()) // 7
 
 
-def workdays(year: int, month: int) -> int:
-	return calendar.monthrange(year, month)[1] - sundays(year, month)
+def saturdays(year: int, month: int) -> int:
+	"""floor((days in the month + days from the Sunday before its first day) / 7)."""
+	return (calendar.monthrange(year, month)[1] + (date(year, month, 1).weekday() + 1) % 7) // 7
+
+
+# From November 2026 only Saturday mornings are worked: the HR Base's standard workdays count a Saturday as half a day.
+HALF_SATURDAYS_FROM = (2026, 11)
+
+
+def workdays(year: int, month: int) -> Decimal:
+	days = Decimal(calendar.monthrange(year, month)[1] - sundays(year, month))
+	if (year, month) >= HALF_SATURDAYS_FROM:
+		days -= Decimal(saturdays(year, month)) / 2
+	return days
 
 
 def required(

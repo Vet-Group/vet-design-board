@@ -38,6 +38,18 @@ def test_sundays_and_workdays():
 	assert dp.sundays(2026, 8) == 5  # August 2026: 31 days from a Saturday
 
 
+def test_a_saturday_counts_half_a_workday_from_november_2026():
+	# The standard workdays of the HR Base for November 2026 to February 2027: 23, 25, 23.5 and 22.
+	assert [dp.saturdays(y, m) for y, m in ((2026, 11), (2026, 12), (2027, 1), (2027, 2))] == [4, 4, 5, 4]
+	assert dp.saturdays(2026, 8) == 5  # 31 days from a Saturday
+	assert dp.workdays(2026, 10) == 27  # before the change a Saturday is a full day
+	assert dp.workdays(2026, 11) == 23
+	assert dp.workdays(2026, 12) == 25
+	assert dp.workdays(2027, 1) == Decimal("23.5")
+	assert dp.workdays(2027, 2) == 22
+	assert dp.required(P, dp.workdays(2026, 11), 1) == Decimal("154.0")
+
+
 def test_required_points():
 	assert dp.required(P, 24, 3) == 154  # leave counts up to two days
 	assert dp.required(P, 24, 1) == 161
