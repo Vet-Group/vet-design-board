@@ -139,8 +139,8 @@ def _snapshot(doc: Document) -> dict:
 
 
 def compute_month(year_month: str, *, lock: bool = False) -> dict:
-	"""The month as the formulas give it now: a row per active designer of the settings and per designer with points,
-	and the leader's bonus on the excess of the team's own designers. A closed month gives its snapshot. Every number
+	"""The month as the formulas give it now: a row per active designer of the settings and per other designer with
+	points who is not switched off there, and the leader's bonus on the excess of the team's own designers. A closed month gives its snapshot. Every number
 	is a `Decimal` or an int."""
 	first, _last = bounds(year_month)
 	# A locking read: the close's first read may predate a month row another write committed since.
@@ -157,7 +157,9 @@ def compute_month(year_month: str, *, lock: bool = False) -> dict:
 	inputs = {row.designer: row for row in doc.designers} if doc else {}
 	base = core.workdays(first.year, first.month)
 	rows, team_excess = [], Decimal(0)
-	for who in sorted({user for user, row in listed.items() if row.active} | set(totals)):
+	# A designer switched off in the settings is not scored even with points, like the team leader's own tasks.
+	off = {user for user, row in listed.items() if not row.active}
+	for who in sorted({user for user, row in listed.items() if row.active} | (set(totals) - off)):
 		given = inputs.get(who) or frappe._dict()
 		# A check box beside a value: the value counts only while the box is ticked.
 		workdays = _dec(given.workdays) if given.override_workdays else None
