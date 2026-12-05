@@ -144,6 +144,29 @@ class TestAttach(AttachCase):
 		gone = self.attach(dry_run=0)
 		self.assertEqual({k: gone[k] for k in COUNTS if gone[k]}, {**expected, "already_there": 3})
 
+	def test_a_run_refuses_to_start_while_another_holds_the_lock_and_runs_again_once_it_is_free(self):
+		task = self.legacy("recFake0009")
+		self.file("recFake0009", "Ảnh kết quả", "result.png")
+		other = frappe.cache.lock(frappe.cache.make_key(copy.LOCK), timeout=30)
+		self.assertTrue(other.acquire(blocking=False))
+		try:
+			for dry_run in (1, 0):
+				with self.assertRaises(frappe.ValidationError):
+					self.attach(dry_run=dry_run)
+			self.assertEqual(self.files_of(task), [])
+		finally:
+			other.release()
+		self.assertEqual(self.attach(dry_run=0)["attached"], 1)
+		self.assertEqual(len(self.files_of(task)), 1)
+		self.assertEqual(self.attach(dry_run=0)["already_there"], 1)  # the run let the lock go
+
+	def test_the_lock_is_let_go_when_a_run_raises(self):
+		self.legacy("recFake0010")
+		self.file("recFake0010", "Ảnh kết quả", "result.png")
+		with patch.object(copy, "_insert", side_effect=RuntimeError("boom")), self.assertRaises(RuntimeError):
+			self.attach(dry_run=0)
+		self.assertEqual(self.attach(dry_run=0)["attached"], 1)
+
 	def test_a_file_that_cannot_be_read_is_an_error_named_by_its_type_only(self):
 		task = self.legacy("recFake0006")
 		self.file("recFake0006", "Ảnh kết quả", "unreadable.png")

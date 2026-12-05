@@ -22,6 +22,8 @@ downloaded them into (`docs/runbooks/design-board.md`).
 - `dry_run=1` (the default) reads the manifest, finds the tasks and checks the files' sizes on disk, and writes
   nothing. Otherwise one commit per `BATCH` files, so a run that stops resumes where it stopped; bytes stored for a
   File that then failed are marked for removal (`files.mark_for_removal`). `limit` stops after that many lines.
+- One run at a time per site: while another run, dry or not, holds a Redis lock, `attach` refuses to start and
+  attaches nothing. The lock is released when the run ends or raises, and frees itself half an hour after a run died.
 - Returns the summary. It holds counts and record keys only: no file name or path (a customer photo's name can be a
   person's).
 """
@@ -36,7 +38,9 @@ from collections import Counter
 from pathlib import Path
 
 import frappe
+from frappe import _
 from frappe.utils import cint
+from redis.exceptions import LockError, RedisError
 
 from vet_erp import files, storage
 from vet_erp.vet_design.design_board_setup import TASK
@@ -58,6 +62,8 @@ NAME_LENGTH = 140  # File.file_name
 SHA256 = re.compile(r"[0-9a-f]{64}")
 SAVEPOINT = "lark_attachment"
 FAILED_KEYS = 20  # record keys of failed lines the summary names; the count covers the rest
+LOCK = "vet_lark_attach"  # one run at a time per site, dry or not
+LOCK_SECONDS = 1800  # renewed at every line, so it frees itself half an hour after a run died
 
 
 def _commit() -> None:
@@ -91,7 +97,23 @@ def _url(row: dict) -> str | None:
 
 
 def attach(folder: str, manifest: str | None = None, dry_run: int = 1, limit: int | None = None) -> dict:
-	"""Attach the downloaded files of `folder` to their legacy tasks; returns the summary."""
+	"""Attach the downloaded files of `folder` to their legacy tasks; returns the summary. Refuses to start while
+	another run, dry or not, holds the site's lock."""
+	lock = frappe.cache.lock(frappe.cache.make_key(LOCK), timeout=LOCK_SECONDS)
+	if not lock.acquire(blocking=False):
+		frappe.throw(_("Một lần chạy attach khác đang chạy trên site này, hãy đợi nó xong."))
+	try:
+		return _attach(lock, folder, manifest, dry_run, limit)
+	finally:
+		try:
+			lock.release()
+		except (
+			RedisError
+		):  # it expired while the run was going, or Redis is gone: the run's own error comes first
+			pass
+
+
+def _attach(lock, folder: str, manifest: str | None, dry_run: int, limit: int | None) -> dict:
 	dry_run = bool(cint(dry_run))
 	root = Path(folder).resolve()
 	rows = _rows(Path(manifest) if manifest else root / "manifest.jsonl")
@@ -99,6 +121,16 @@ def attach(folder: str, manifest: str | None = None, dry_run: int = 1, limit: in
 		rows = rows[: cint(limit)]
 	stats, errors, failed, tasks = Counter(), Counter(), [], {}
 	for row in rows:
+		# A line reads one file, so the lock outlives the run but not a hung one.
+		try:
+			lock.extend(LOCK_SECONDS, replace_ttl=True)
+		except LockError:
+			# The key is gone (cache cleared, Redis restarted): stop, a second run could start now.
+			frappe.throw(
+				_(
+					"Khoá của lần chạy attach đã mất nên lần chạy dừng lại. Chạy lại lệnh, nó làm tiếp chỗ đã dừng."
+				)
+			)
 		key = f"{row['table_id']}:{row['record_id']}"
 		field = FIELDS.get(unicodedata.normalize("NFC", row["field"]))
 		if key not in tasks:
