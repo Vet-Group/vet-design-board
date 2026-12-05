@@ -144,6 +144,8 @@ function Cover({ card, compact, onFail }: { card: DesignTaskCard; compact: boole
           height={400}
           loading="lazy"
           decoding="async"
+          // A drag from the picture moves the card, not the image's URL.
+          draggable={false}
           referrerPolicy="no-referrer"
           onLoad={() => setShown('loaded')}
           onError={() => {
@@ -229,7 +231,7 @@ export function BoardCard({
           className={cn(
             'absolute grid place-items-center rounded-control border border-line bg-surface/90 text-fg shadow-card hover:bg-selected',
             // In "Gọn", over the bottom right corner of the 56px picture (inside the card's border and padding).
-            compact ? 'left-[39px] top-[39px] size-7' : 'right-1.5 top-1.5 size-8 mobile:size-10',
+            compact ? 'left-[39px] top-[39px] size-7 mobile:left-[31px] mobile:top-[31px] mobile:size-9' : 'right-1.5 top-1.5 size-8 mobile:size-10',
           )}
         >
           <Maximize2 className="size-3.5" aria-hidden />
