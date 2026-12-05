@@ -11,6 +11,7 @@ import type {
   DesignBoardFilters,
   DesignBoardOptions,
   DesignColumnStatus,
+  DesignerStats,
   DesignOverview,
   DesignOverviewQuery,
   DesignDuplicate,
@@ -52,6 +53,7 @@ export const DESIGN_BOARD_METHOD = {
   lockPoints: 'vet_erp.vet_design.design_points.lock_points',
   lookup: 'vet_erp.vet_design.design_sku.lookup',
   overview: 'vet_erp.vet_workspace.screens.design_overview.overview',
+  designerStats: 'vet_erp.vet_workspace.screens.design_overview.designer_stats',
 } as const
 
 /** The ToDo of a design task names the task; My Work opens it on the board. */
@@ -185,6 +187,11 @@ export const DESIGN_DUPLICATE_DAYS = 90
  */
 export const useDesignDuplicates = (store: string, category: string, theme: string): Query<DesignDuplicate[]> =>
   useQuery(DESIGN_BOARD_METHOD.duplicates, { design_store: store, category, theme: theme || undefined }, true, { keepPrevious: true })
+
+/** The performance of each designer in a month (`design_overview.designer_stats`); asked only while `enabled`, which is
+ * for a person with `design.points.read` looking at it. */
+export const useDesignerStats = (params: DesignOverviewQuery, enabled: boolean): Query<DesignerStats> =>
+  useQuery(DESIGN_BOARD_METHOD.designerStats, params, enabled, { keepPrevious: true })
 
 export interface CreateArgs extends Record<string, unknown> {
   work_type: 'design' | 'video'
