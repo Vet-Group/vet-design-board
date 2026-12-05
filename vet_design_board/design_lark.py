@@ -9,12 +9,14 @@ revision stay on the ERP (bell and Web Push, `design_task_notice`).
   Outside production the chat must be in site config `vet_design_lark_test_chats`. A failure goes to the Error Log
   with the task, the event and the status or the kind of error, never the card, the body or a token. No retry: the
   task and its in-app notices exist, a missed card is no lost work.
-- `send_overdue_digests` is the daily job (hooks.py, 09:00): to the store group of each live store, one card listing the
-  tasks past their deadline (the board's `due=overdue`, ERP tasks only), through the same `_post`. A store that fails
+- `send_digests` is the daily job (hooks.py, 09:00): to the store group of each live store, one card of the ERP tasks
+  that need a look, through the same `_post`: past their deadline (the board's `due=overdue`), without work for
+  `STALE_DAYS` days, or returned `RETURNED_ROUNDS` times or more. A store with none gets no card; a store that fails
   never stops the next one, and a failure is logged with the store and the kind of error only.
 """
 
 import json
+from datetime import timedelta
 from urllib.parse import quote
 
 import frappe
@@ -24,6 +26,7 @@ from frappe.utils import cint, get_url, getdate, now_datetime
 from redis.exceptions import RedisError
 
 from vet_erp.core import design_lark_card, egress
+from vet_erp.core import design_task_flow as flow
 from vet_erp.error_log import log_error_without_locals
 from vet_erp.integrations import http
 from vet_erp.secrets import SecretBackendUnavailable, get_secret
@@ -121,18 +124,18 @@ def send(task: str, kind: str, round_no: int = 0) -> None:
 	_post(title, chat_id, content)
 
 
-def send_overdue_digests() -> None:
-	"""The 09:00 job: one card of the late tasks to the store group of each live store that has some. A store that
-	fails is logged by its code and never stops the next one."""
+def send_digests() -> None:
+	"""The 09:00 job: one card to the store group of each live store that has tasks to look at. A store that fails is
+	logged by its code and never stops the next one."""
 	for store in frappe.get_all(STORE, filters={"status": "live"}, pluck="name", order_by="store_code"):
 		try:
-			_send_overdue_digest(store)
+			_send_digest(store)
 		except Exception as e:
-			_error(f"design lark overdue digest {store} not sent: {type(e).__name__}")
+			_error(f"design lark digest {store} not sent: {type(e).__name__}")
 
 
-def _send_overdue_digest(store: str) -> None:
-	title = f"design lark overdue digest {store}"
+def _send_digest(store: str) -> None:
+	title = f"design lark digest {store}"
 	if shadow.kill_switch_on():
 		frappe.logger("vet_design").warning(f"{title} not sent: kill switch")
 		return
@@ -143,36 +146,88 @@ def _send_overdue_digest(store: str) -> None:
 	# the board imports `design_task`, which reaches this module.
 	from vet_erp.vet_workspace.screens.design_board import overdue_filters
 
-	rows = frappe.get_all(
-		TASK,
-		filters=[["design_store", "=", store], ["is_legacy", "=", 0], *overdue_filters(now_datetime())],
-		fields=["sku", "work_type", "category", "deadline", "rounds_count"],
-		order_by="deadline asc, name asc",
+	now = now_datetime()
+	own = [["design_store", "=", store], ["is_legacy", "=", 0]]
+	fields = ["name", "sku", "work_type", "category", "status", "deadline", "rounds_count"]
+	late = frappe.get_all(
+		TASK, filters=[*own, *overdue_filters(now)], fields=fields, order_by="deadline asc, name asc"
 	)
-	if not rows:
+	active = frappe.get_all(
+		TASK,
+		filters=[*own, ["status", "not in", list(flow.NOT_ACTIVE)]],
+		fields=fields,
+		order_by="name asc",
+	)
+	activity = _activity([task.name for task in active])
+	cutoff = now - timedelta(days=design_lark_card.STALE_DAYS)
+	still, returned = [], []
+	for task in active:
+		last_work, returns = activity.get(task.name, (None, 0))
+		if last_work and last_work < cutoff:
+			still.append((last_work, task))
+		if returns >= design_lark_card.RETURNED_ROUNDS:
+			returned.append((returns, task))
+	still.sort(key=lambda pair: pair[0])  # the longest still first
+	returned.sort(key=lambda pair: -pair[0])  # the most returned first; a tie keeps the order of the names
+	if not (late or still or returned):
 		return
-	today = getdate()
 	names = dict(frappe.get_all(CATEGORY, fields=["name", "category_name"], as_list=True))
+
+	def row(task, **extra) -> dict:
+		return {
+			"sku": task.sku,
+			"work_type": task.work_type,
+			"category": names.get(task.category) or "",
+			"status": task.status,
+			**extra,
+		}
+
+	today = getdate()
 	try:
-		content = design_lark_card.overdue_digest(
+		link = get_url(f"/workspace/design/board?store={quote(store, safe='')}")
+		content = design_lark_card.digest(
 			store_code=store_code,
-			tasks=[
-				{
-					"sku": row.sku,
-					"work_type": row.work_type,
-					"category": names.get(row.category) or "",
-					"deadline": getdate(row.deadline).strftime("%d/%m/%Y"),
-					"days_late": (today - getdate(row.deadline)).days,
-					"round_no": cint(row.rounds_count),
-				}
-				for row in rows
-			],
-			link=get_url(f"/workspace/design/board?store={quote(store, safe='')}&due=overdue"),
+			sections={
+				design_lark_card.OVERDUE: [
+					row(
+						task,
+						deadline=getdate(task.deadline).strftime("%d/%m/%Y"),
+						days_late=(today - getdate(task.deadline)).days,
+						round_no=cint(task.rounds_count),
+					)
+					for task in late
+				],
+				design_lark_card.STILL: [
+					row(task, days_idle=(now - last_work).days) for last_work, task in still
+				],
+				design_lark_card.RETURNED: [row(task, returns=returns) for returns, task in returned],
+			},
+			store_link=link,
+			overdue_link=link + design_lark_card.OVERDUE_SUFFIX,
 		)
 	except (frappe.ValidationError, ValueError) as e:
 		_error(f"{title} not sent: {type(e).__name__}")
 		return
 	_post(title, chat_id, content)
+
+
+# What counts as work on a task is an event of it, never `modified`, which any save bumps. `design_task.write` adds one
+# event to every move, so the newest of these is the last claim, submission, return, approval or resume; the creation
+# starts the clock of a task nobody has taken. Assigning and editing the brief are the seller's, not work on the task,
+# and a design task has no comment of its own. The same rows count the returns, in one query for the whole store.
+WORK_EVENTS = ("created", "claimed", "submitted", "returned", "approved", "resumed")
+
+
+def _activity(tasks: list[str]) -> dict[str, tuple]:
+	"""Task -> (time of its last work, how many times it was returned), for the tasks given."""
+	if not tasks:
+		return {}
+	rows = frappe.db.sql(
+		"""select parent, max(case when event in %(work)s then `at` end), sum(event = 'returned')
+		from `tabVET Design Task Event` where parenttype = %(task)s and parent in %(tasks)s group by parent""",
+		{"work": WORK_EVENTS, "task": TASK, "tasks": tuple(tasks)},
+	)
+	return {parent: (last_work, cint(returns)) for parent, last_work, returns in rows}
 
 
 def _post(title: str, chat_id: str, content: dict) -> None:

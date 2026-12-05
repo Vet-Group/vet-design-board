@@ -15,7 +15,7 @@ from vet_erp import secrets
 from vet_erp.core import design_lark_card
 from vet_erp.vet_connect import shadow
 from vet_erp.vet_design import design_board_setup, design_lark, design_task
-from vet_erp.vet_design.design_board_setup import STORE, TASK
+from vet_erp.vet_design.design_board_setup import EVENT, STORE, TASK
 from vet_erp.vet_design.tests.design_board_testing import DRAWER, SELLER_A
 from vet_erp.vet_design.tests.test_design_task_flow import LINK, TaskCase
 from vet_erp.vet_supplier.tests.helpers import set_conf
@@ -253,17 +253,40 @@ class TestSend(LarkCase):
 		self.no_secret_logged()
 
 
-class TestOverdueDigest(LarkCase):
+class TestDigest(LarkCase):
 	def late(self, days: int = 3, **values) -> str:
 		"""A task of the store `ABC` whose deadline passed `days` days ago; returns its SKU."""
 		task = self.new(**values)["task"]
 		frappe.db.set_value(TASK, task, "deadline", add_to_date(now_datetime(), days=-days))
 		return frappe.db.get_value(TASK, task, "sku")
 
+	def idle(self, task: str, days: int) -> str:
+		"""Make the last work on `task` `days` days old; returns its SKU."""
+		frappe.db.set_value(EVENT, {"parent": task}, "at", add_to_date(now_datetime(), days=-days))
+		return frappe.db.get_value(TASK, task, "sku")
+
+	def returned(self, times: int) -> str:
+		"""A task of the store `ABC` its seller sent back `times` times; returns its name."""
+		task = self.new()["task"]
+		with patch.object(frappe, "enqueue"):
+			self.as_user(DRAWER, design_task.claim, task, "todo")
+			seen = "in_progress"
+			for round_no in range(1, times + 1):
+				self.as_user(DRAWER, design_task.submit, task, seen, result_links=LINK)
+				self.as_user(SELLER_A, design_task.return_, task, round_no, "Sửa màu")
+				seen = "returned"
+		return task
+
 	def sent(self) -> list[tuple[str, list[str]]]:
 		"""(chat, lines of the card) of every card sent."""
 		bodies = [json.loads(kw["data"]) for _m, url, kw in self.calls if "messages" in url]
 		return [(body["receive_id"], lines(json.loads(body["content"]))) for body in bodies]
+
+	def one_card(self) -> list[str]:
+		design_lark.send_digests()
+		((chat, card_lines),) = self.sent()
+		self.assertEqual(chat, RETURN_CHAT)
+		return card_lines
 
 	def test_a_store_with_late_tasks_gets_one_card_with_their_skus_and_no_names(self):
 		self.configure()
@@ -273,13 +296,13 @@ class TestOverdueDigest(LarkCase):
 		frappe.db.set_value(TASK, on_time, "deadline", add_to_date(now_datetime(), days=3))
 		no_deadline = self.new()["task"]
 		self.assertIsNone(frappe.db.get_value(TASK, no_deadline, "deadline"))
-		design_lark.send_overdue_digests()
+		design_lark.send_digests()
 		((chat, card_lines),) = self.sent()
 		self.assertEqual(chat, RETURN_CHAT)
-		self.assertEqual(card_lines[0], "Store ABC: 2 task quá hạn")
-		self.assertEqual(len(card_lines), 4)  # the summary, two tasks, the button
-		self.assertTrue(card_lines[1].startswith(first) and "trễ 5 ngày" in card_lines[1])
-		self.assertTrue(card_lines[2].startswith(second) and "trễ 1 ngày" in card_lines[2])
+		self.assertEqual(card_lines[:2], ["Store ABC", "Quá hạn: 2 task"])
+		self.assertEqual(len(card_lines), 5)  # the store, the heading, two tasks, the button
+		self.assertTrue(card_lines[2].startswith(first) and "trễ 5 ngày" in card_lines[2])
+		self.assertTrue(card_lines[3].startswith(second) and "trễ 1 ngày" in card_lines[3])
 		for task in (on_time, no_deadline):  # not late: a deadline ahead, and no deadline at all
 			self.assertNotIn(frappe.db.get_value(TASK, task, "sku"), " ".join(card_lines))
 		body = json.loads(self.calls[1][2]["data"])
@@ -292,59 +315,132 @@ class TestOverdueDigest(LarkCase):
 			self.assertNotIn(private, body["content"])
 		self.assertEqual(self.errors, [])
 
-	def test_legacy_and_finished_tasks_and_a_store_still_on_lark_get_no_card(self):
-		self.configure()
-		for task in (self.legacy_task(), self.done_task()):
-			frappe.db.set_value(TASK, task, "deadline", add_to_date(now_datetime(), days=-4))
-		design_lark.send_overdue_digests()
-		self.assertEqual(self.calls, [])
-		self.late()
-		frappe.db.set_value(STORE, "ABC", "status", "legacy")
-		design_lark.send_overdue_digests()
-		self.assertEqual(self.calls, [])
-		self.assertEqual(self.errors, [])
-
 	def test_a_task_without_a_deadline_is_never_listed(self):
 		self.configure()
 		task = self.new()["task"]
 		self.assertIsNone(frappe.db.get_value(TASK, task, "deadline"))
-		design_lark.send_overdue_digests()
+		design_lark.send_digests()
 		self.assertEqual(self.calls, [])
+
+	def test_a_store_with_only_still_tasks_gets_a_card_with_that_one_section(self):
+		self.configure()
+		still = self.idle(self.new()["task"], 4)
+		recent = self.idle(self.new()["task"], 2)
+		card_lines = self.one_card()
+		self.assertEqual(card_lines[:2], ["Store ABC", "Task nằm im từ 3 ngày: 1 task"])
+		self.assertTrue(card_lines[2].startswith(still) and "Chờ nhận" in card_lines[2])
+		self.assertIn("4 ngày chưa có việc mới", card_lines[2])
+		self.assertNotIn(recent, " ".join(card_lines))
+		# Empty sections are left out, and the board has no filter for this one: the button opens the store.
+		self.assertEqual(len(card_lines), 4)
+		self.assertNotIn("Quá hạn", " ".join(card_lines))
+		self.assertNotIn("Trả nhiều lần", " ".join(card_lines))
+		body = json.loads(self.calls[1][2]["data"])
+		buttons = [e for e in json.loads(body["content"])["body"]["elements"] if e["tag"] == "button"]
+		self.assertEqual(
+			[b["behaviors"][0]["default_url"] for b in buttons], [f"{HOST}/workspace/design/board?store=ABC"]
+		)
+
+	def test_work_is_an_event_of_the_task_and_not_its_modified_time(self):
+		self.configure()
+		task = self.new()["task"]
+		self.idle(task, 5)
+		frappe.db.set_value(TASK, task, "modified", now_datetime())  # any save does this
+		self.assertEqual(self.one_card()[1], "Task nằm im từ 3 ngày: 1 task")
+
+	def test_a_claim_or_a_submission_ends_the_stillness(self):
+		self.configure()
+		task = self.new()["task"]
+		self.idle(task, 5)
+		with patch.object(frappe, "enqueue"):
+			self.as_user(DRAWER, design_task.claim, task, "todo")
+		design_lark.send_digests()
+		self.assertEqual(self.calls, [])
+
+	def test_a_task_returned_three_times_is_listed_and_one_returned_twice_is_not(self):
+		self.configure()
+		often = self.returned(3)
+		twice = self.returned(2)
+		card_lines = self.one_card()
+		self.assertEqual(card_lines[:2], ["Store ABC", "Trả nhiều lần (từ 3 lần): 1 task"])
+		self.assertEqual(len(card_lines), 4)
+		self.assertTrue(card_lines[2].startswith(frappe.db.get_value(TASK, often, "sku")))
+		self.assertIn("Cần sửa", card_lines[2])
+		self.assertIn("Đã trả 3 lần", card_lines[2])
+		self.assertNotIn(frappe.db.get_value(TASK, twice, "sku"), " ".join(card_lines))
+
+	def test_a_task_can_be_in_several_sections_and_each_is_capped(self):
+		self.configure()
+		both = self.new()["task"]
+		frappe.db.set_value(TASK, both, "deadline", add_to_date(now_datetime(), days=-2))
+		self.idle(both, 6)
+		often = self.returned(3)
+		self.idle(often, 4)
+		frappe.db.set_value(TASK, often, "deadline", add_to_date(now_datetime(), days=-1))
+		with patch.object(design_lark_card, "DIGEST_ROWS", 1):
+			card_lines = self.one_card()
+		sku = frappe.db.get_value(TASK, both, "sku")
+		self.assertEqual(
+			[line for line in card_lines if line.endswith(" task")],
+			["Quá hạn: 2 task", "Task nằm im từ 3 ngày: 2 task", "Trả nhiều lần (từ 3 lần): 1 task"],
+		)
+		self.assertEqual(card_lines.count("và 1 task khác"), 2)  # late and still; returned has one row
+		self.assertEqual(len([line for line in card_lines if line.startswith(sku)]), 2)  # late, still
+		body = json.loads(self.calls[1][2]["data"])
+		buttons = [e for e in json.loads(body["content"])["body"]["elements"] if e["tag"] == "button"]
+		self.assertEqual(
+			[b["behaviors"][0]["default_url"] for b in buttons],
+			[
+				f"{HOST}/workspace/design/board?store=ABC&due=overdue",
+				f"{HOST}/workspace/design/board?store=ABC",
+			],
+		)
+
+	def test_legacy_and_finished_tasks_and_a_store_still_on_lark_get_no_card(self):
+		self.configure()
+		legacy = self.legacy_task()
+		for task in (legacy, self.done_task()):
+			frappe.db.set_value(TASK, task, "deadline", add_to_date(now_datetime(), days=-4))
+		self.idle(legacy, 9)
+		design_lark.send_digests()
+		self.assertEqual(self.calls, [])
+		self.late()
+		frappe.db.set_value(STORE, "ABC", "status", "legacy")
+		design_lark.send_digests()
+		self.assertEqual(self.calls, [])
+		self.assertEqual(self.errors, [])
 
 	def test_a_store_without_its_groups_or_the_bot_gets_no_card(self):
 		self.late()
-		design_lark.send_overdue_digests()  # the bot is not set up
+		design_lark.send_digests()  # the bot is not set up
 		self.assertEqual(self.calls, [])
 		self.configure()
 		frappe.db.set_value(STORE, "ABC", "return_chat_id", None)
-		design_lark.send_overdue_digests()
+		design_lark.send_digests()
 		self.assertEqual(self.calls, [])
 
 	def test_the_kill_switch_sends_nothing(self):
 		self.configure()
 		self.late()
 		with patch.object(shadow, "kill_switch_on", return_value=True):
-			design_lark.send_overdue_digests()
+			design_lark.send_digests()
 		self.assertEqual(self.calls, [])
 
 	def test_outside_production_a_chat_off_the_test_list_is_refused_before_any_request(self):
 		self.configure(test_chats=["oc_other"])
 		self.late()
-		design_lark.send_overdue_digests()
+		design_lark.send_digests()
 		self.assertEqual(self.calls, [])
-		self.assertEqual(
-			[e["title"] for e in self.errors], ["design lark overdue digest ABC not sent: EgressDenied"]
-		)
+		self.assertEqual([e["title"] for e in self.errors], ["design lark digest ABC not sent: EgressDenied"])
 
 	def test_the_tasks_beyond_the_limit_are_only_counted(self):
 		self.configure()
 		skus = [self.late(days) for days in (4, 3, 2)]
 		with patch.object(design_lark_card, "DIGEST_ROWS", 2):
-			design_lark.send_overdue_digests()
-		((_chat, card_lines),) = self.sent()
-		self.assertEqual(card_lines[0], "Store ABC: 3 task quá hạn")
-		self.assertTrue(card_lines[1].startswith(skus[0]) and card_lines[2].startswith(skus[1]))
-		self.assertEqual(card_lines[3], "và 1 task khác")
+			card_lines = self.one_card()
+		self.assertEqual(card_lines[:2], ["Store ABC", "Quá hạn: 3 task"])
+		self.assertTrue(card_lines[2].startswith(skus[0]) and card_lines[3].startswith(skus[1]))
+		self.assertEqual(card_lines[4], "và 1 task khác")
 		self.assertNotIn(skus[2], " ".join(card_lines))
 
 	def test_a_store_that_fails_does_not_stop_the_next_one(self):
@@ -354,13 +450,20 @@ class TestOverdueDigest(LarkCase):
 		self.late()
 		self.late(design_store="DEF")
 		with patch.object(design_lark, "_post", side_effect=[RuntimeError("boom card text"), None]) as post:
-			design_lark.send_overdue_digests()
+			design_lark.send_digests()
 		self.assertEqual([call.args[1] for call in post.call_args_list], [RETURN_CHAT, other_chat])
-		self.assertEqual(
-			[e["title"] for e in self.errors], ["design lark overdue digest ABC not sent: RuntimeError"]
-		)
+		self.assertEqual([e["title"] for e in self.errors], ["design lark digest ABC not sent: RuntimeError"])
 		self.assertNotIn("boom", json.dumps(self.errors))
+
+	def test_a_store_costs_a_bounded_number_of_queries(self):
+		self.configure()
+		for _n in range(4):
+			self.idle(self.new()["task"], 5)
+		with patch.object(design_lark, "_activity", wraps=design_lark._activity) as activity:
+			design_lark.send_digests()
+		self.assertEqual(activity.call_count, 1)  # one query for every task of the store, not one a task
+		self.assertEqual(len(activity.call_args.args[0]), 4)
 
 	def test_the_hook_runs_the_digest_every_morning_at_nine(self):
 		cron = frappe.get_hooks("scheduler_events")["cron"]
-		self.assertIn("vet_erp.vet_design.design_lark.send_overdue_digests", cron["0 9 * * *"])
+		self.assertIn("vet_erp.vet_design.design_lark.send_digests", cron["0 9 * * *"])

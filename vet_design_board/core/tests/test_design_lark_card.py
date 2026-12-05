@@ -91,7 +91,8 @@ def test_a_link_is_only_to_a_task_of_the_board(event, link):
 		lc.card(event, **INPUTS, link=link)
 
 
-DIGEST_LINK = "https://erp.example.test/workspace/design/board?store=ABC&due=overdue"
+STORE_LINK = "https://erp.example.test/workspace/design/board?store=ABC"
+OVERDUE_LINK = STORE_LINK + "&due=overdue"
 
 
 def late(n: int, **values) -> dict:
@@ -99,6 +100,7 @@ def late(n: int, **values) -> dict:
 		"sku": f"MUG-ABC{n}",
 		"work_type": "design",
 		"category": "Cốc in",
+		"status": "in_progress",
 		"deadline": "01/12/2026",
 		"days_late": 4,
 		"round_no": 2,
@@ -106,48 +108,91 @@ def late(n: int, **values) -> dict:
 	}
 
 
-def test_a_digest_lists_each_late_task_with_its_fields_and_a_link_to_the_store_board():
-	card = lc.overdue_digest(
-		store_code="ABC",
-		tasks=[late(1), late(2, work_type="video", category="", days_late=0, round_no=0)],
-		link=DIGEST_LINK,
+def still(n: int, **values) -> dict:
+	return {**late(n), "status": "todo", "days_idle": 5, **values}
+
+
+def often(n: int, **values) -> dict:
+	return {**late(n), "status": "returned", "returns": 3, **values}
+
+
+def digest(sections: dict, store_link: str = STORE_LINK, overdue_link: str = OVERDUE_LINK) -> dict:
+	return lc.digest(store_code="ABC", sections=sections, store_link=store_link, overdue_link=overdue_link)
+
+
+def buttons(card: dict) -> list[tuple[str, str]]:
+	return [
+		(element["text"]["content"], element["behaviors"][0]["default_url"])
+		for element in card["body"]["elements"]
+		if element["tag"] == "button"
+	]
+
+
+def test_a_digest_lists_each_section_with_its_own_fields_and_one_card_for_all():
+	card = digest(
+		{
+			lc.OVERDUE: [late(1), late(2, work_type="video", category="", days_late=0, round_no=0)],
+			lc.STILL: [still(3)],
+			lc.RETURNED: [often(4)],
+		}
 	)
 	assert card["header"]["title"]["content"] == lc.DIGEST_TITLE
 	assert fields(card) == [
-		"Store ABC: 2 task quá hạn",
+		"Store ABC",
+		"Quá hạn: 2 task",
 		"MUG-ABC1 · Thiết kế · Cốc in · Hạn 01/12/2026 (trễ 4 ngày) · Đã nộp 2 lần",
 		"MUG-ABC2 · Video · - · Hạn 01/12/2026 (hết hạn hôm nay) · Đã nộp 0 lần",
+		"Task nằm im từ 3 ngày: 1 task",
+		"MUG-ABC3 · Thiết kế · Cốc in · Chờ nhận · 5 ngày chưa có việc mới",
+		"Trả nhiều lần (từ 3 lần): 1 task",
+		"MUG-ABC4 · Thiết kế · Cốc in · Cần sửa · Đã trả 3 lần",
 	]
-	button = card["body"]["elements"][-1]
-	assert button["behaviors"] == [{"type": "open_url", "default_url": DIGEST_LINK}]
-	assert [set(element) for element in card["body"]["elements"][:-1]] == [{"tag", "text"}] * 3
+	# The board filters late tasks only: the other sections open the board of the store.
+	assert buttons(card) == [("Mở task quá hạn", OVERDUE_LINK), ("Mở bảng của store", STORE_LINK)]
+	assert [set(element) for element in card["body"]["elements"][:-2]] == [{"tag", "text"}] * 8
 	json.dumps(card)
 
 
-def test_a_digest_lists_at_most_the_limit_and_counts_the_rest():
+def test_a_section_without_tasks_is_left_out_and_the_buttons_follow_the_sections():
+	only_late = digest({lc.OVERDUE: [late(1)], lc.STILL: [], lc.RETURNED: []})
+	assert fields(only_late) == ["Store ABC", "Quá hạn: 1 task", fields(only_late)[2]]
+	assert buttons(only_late) == [("Mở task quá hạn", OVERDUE_LINK)]
+	only_returned = digest({lc.OVERDUE: [], lc.RETURNED: [often(1)]})
+	assert fields(only_returned)[:2] == ["Store ABC", "Trả nhiều lần (từ 3 lần): 1 task"]
+	assert buttons(only_returned) == [("Mở bảng của store", STORE_LINK)]
+
+
+def test_a_section_lists_at_most_the_limit_and_counts_the_rest():
 	tasks = [late(n) for n in range(lc.DIGEST_ROWS + 3)]
-	listed = fields(lc.overdue_digest(store_code="ABC", tasks=tasks, link=DIGEST_LINK))
-	assert listed[0] == f"Store ABC: {lc.DIGEST_ROWS + 3} task quá hạn"
-	assert len(listed) == 1 + lc.DIGEST_ROWS + 1
-	assert listed[-2].startswith(f"MUG-ABC{lc.DIGEST_ROWS - 1} ")
-	assert listed[-1] == "và 3 task khác"
-	exact = fields(lc.overdue_digest(store_code="ABC", tasks=tasks[: lc.DIGEST_ROWS], link=DIGEST_LINK))
+	listed = fields(digest({lc.OVERDUE: tasks, lc.STILL: [still(99)]}))
+	assert listed[:2] == ["Store ABC", f"Quá hạn: {lc.DIGEST_ROWS + 3} task"]
+	assert listed[2 + lc.DIGEST_ROWS - 1].startswith(f"MUG-ABC{lc.DIGEST_ROWS - 1} ")
+	assert listed[2 + lc.DIGEST_ROWS] == "và 3 task khác"
+	assert listed[-2:] == ["Task nằm im từ 3 ngày: 1 task", listed[-1]]
+	exact = fields(digest({lc.OVERDUE: tasks[: lc.DIGEST_ROWS]}))
 	assert not [line for line in exact if line.startswith("và ")]
 
 
 @pytest.mark.parametrize(
-	"tasks, link",
+	"sections, store_link, overdue_link",
 	[
-		([], DIGEST_LINK),
-		([late(1)], "http://erp.example.test/workspace/design/board?store=ABC&due=overdue"),
-		([late(1)], "https://erp.example.test/workspace/design/board?store=ABC&due=today"),
+		({}, STORE_LINK, OVERDUE_LINK),
+		({lc.OVERDUE: [], lc.STILL: []}, STORE_LINK, OVERDUE_LINK),
+		({"unknown": [late(1)]}, STORE_LINK, OVERDUE_LINK),
+		({lc.OVERDUE: [late(1)]}, STORE_LINK.replace("https", "http"), OVERDUE_LINK.replace("https", "http")),
+		({lc.OVERDUE: [late(1)]}, STORE_LINK, STORE_LINK + "&due=today"),
 		(
-			[late(1)],
-			"https://erp.example.test/workspace/design/board?store=ABC&due=overdue&next=https://x.test",
+			{lc.OVERDUE: [late(1)]},
+			STORE_LINK + "&next=https://x.test",
+			STORE_LINK + "&next=https://x.test&due=overdue",
 		),
-		([late(1)], "https://erp.example.test/workspace/design/board?task=a1b2c3d4e5"),
+		(
+			{lc.OVERDUE: [late(1)]},
+			"https://erp.example.test/workspace/design/board?task=a1b2c3d4e5",
+			OVERDUE_LINK,
+		),
 	],
 )
-def test_a_digest_needs_a_late_task_and_a_link_to_the_late_tasks_of_a_store(tasks, link):
+def test_a_digest_needs_a_task_to_show_and_links_to_the_board_of_a_store(sections, store_link, overdue_link):
 	with pytest.raises(ValueError):
-		lc.overdue_digest(store_code="ABC", tasks=tasks, link=link)
+		digest(sections, store_link, overdue_link)
