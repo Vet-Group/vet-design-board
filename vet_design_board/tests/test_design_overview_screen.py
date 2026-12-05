@@ -233,6 +233,8 @@ class TestDesignerStats(BoardCase):
 		for user in (LEAD, HR_USER):
 			with self.subTest(user=user):
 				self.assertEqual(self.stats(user)[DRAWER]["done"], 3)
+		# HR reads the performance and nothing else of the overview: its counts are the board's readers'.
+		self.assertRaises(frappe.PermissionError, self.as_user, HR_USER, design_overview.overview)
 
 	def test_a_person_who_sees_some_stores_counts_only_those(self):
 		self.seed()
@@ -247,8 +249,12 @@ class TestDesignerStats(BoardCase):
 		self.assertEqual(self.stats(work_type="video"), {})
 		self.assertEqual(self.stats(work_type="design")[DRAWER]["done"], 3)
 		self.assertEqual(self.stats(design_store="ABC")[DRAWER]["done"], 3)
-		for bad in ({"month": "2026-13"}, {"work_type": "x"}, {"design_store": ["ABC"]}):
+		for bad in ({"month": "2026-13"}, {"work_type": "x"}):
 			with self.subTest(bad=bad):
 				self.assertRaises(
 					frappe.ValidationError, self.as_user, LEAD, design_overview.designer_stats, **bad
 				)
+		# A store that is not text never reaches the endpoint: its type hints refuse it first.
+		self.assertRaises(
+			frappe.FrappeTypeError, self.as_user, LEAD, design_overview.designer_stats, design_store=["ABC"]
+		)
