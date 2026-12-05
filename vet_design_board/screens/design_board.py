@@ -24,7 +24,7 @@ from frappe import _
 from frappe.utils import cint, get_datetime, now_datetime
 
 from vet_erp.core import design_task_flow as flow
-from vet_erp.vet_design import design_points, design_task
+from vet_erp.vet_design import design_points, design_task, thumb_store
 from vet_erp.vet_design.design_board_setup import CATEGORY, PRODUCT, SKU, STORE, TASK
 from vet_erp.vet_design.lark_board_attachments import LABELS as LARK_LABELS
 from vet_erp.vet_governance import feature_access, partner_access
@@ -49,6 +49,8 @@ CARD_FIELDS = [
 	"rounds_count",
 	"has_sales",
 	"is_legacy",
+	"cover_thumb",
+	"cover_source",
 ]
 ROW_FIELDS = [*CARD_FIELDS, "product", "quantity", "requested_by", "requested_at", "done_day", "points"]
 ROUND_FIELDS = (
@@ -189,7 +191,8 @@ def _people(rows: list) -> list:
 
 
 def _cards(rows: list) -> list[dict]:
-	"""Rows with the category's name, the names of the people and whether the task is late."""
+	"""Rows with the category's name, the names of the people, whether the task is late, and the cover: the public URL
+	of its preview (`cover`) and the private URL of the image it was made from (`cover_full`), never the object key."""
 	categories = {
 		c.name: c.category_name
 		for c in frappe.get_all(
@@ -199,7 +202,11 @@ def _cards(rows: list) -> list[dict]:
 		)
 	}
 	now = now_datetime()
+	base = thumb_store.public_base() if any(row.get("cover_thumb") for row in rows) else None
 	for row in rows:
+		key, source = row.pop("cover_thumb", None), row.pop("cover_source", None)
+		row["cover"] = thumb_store.url_for(base, key) if base and key else None
+		row["cover_full"] = source if row["cover"] else None
 		row["category_name"] = categories.get(row.category)
 		row["overdue"] = flow.is_overdue(
 			get_datetime(row.deadline) if row.deadline else None, row.status, now

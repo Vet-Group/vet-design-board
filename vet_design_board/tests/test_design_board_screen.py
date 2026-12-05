@@ -8,7 +8,7 @@ from unittest.mock import patch
 import frappe
 from frappe.utils import getdate
 
-from vet_erp.vet_design import design_points, design_task
+from vet_erp.vet_design import design_points, design_task, thumb_store
 from vet_erp.vet_design.design_board_setup import SETTINGS, SKU, STORE, TASK
 from vet_erp.vet_design.tests.design_board_testing import CHANNEL_B, DRAWER, LEAD, SELLER_A, SELLER_B
 from vet_erp.vet_design.tests.test_design_task_flow import DRAWER_2, LINK, SELLER_DRAWER, TaskCase
@@ -230,3 +230,23 @@ class TestPointsAndSiblingMoves(BoardCase):
 			self.new(
 				user=SELLER_A, reuse_sku=frappe.db.get_value(TASK, self.done, "sku_ref"), category=self.tee
 			)
+
+
+class TestCover(BoardCase):
+	def test_a_card_carries_the_public_preview_and_the_private_image_never_the_object_key(self):
+		design_task.set_cover(self.todo, "/private/files/result.png", "site/abc/cover/1.webp")
+		with patch.object(thumb_store, "public_base", return_value="https://thumb.example.test"):
+			board = self.as_user(SELLER_A, design_board.board)["columns"]
+			rows = self.as_user(SELLER_A, design_board.rows, None, 0, 100)["rows"]
+		cards = {card.name: card for column in board.values() for card in column["cards"]}
+		for found in (cards, {row.name: row for row in rows}):
+			self.assertEqual(found[self.todo]["cover"], "https://thumb.example.test/site/abc/cover/1.webp")
+			self.assertEqual(found[self.todo]["cover_full"], "/private/files/result.png")
+			self.assertEqual((found[self.working]["cover"], found[self.working]["cover_full"]), (None, None))
+			for card in found.values():
+				self.assertFalse({"cover_thumb", "cover_source"} & set(card))
+		# A site without the public bucket shows no cover, and so offers no quick look either.
+		with patch.object(thumb_store, "public_base", return_value=None):
+			cards = self.as_user(SELLER_A, design_board.column, "todo")["cards"]
+		card = next(card for card in cards if card.name == self.todo)
+		self.assertEqual((card["cover"], card["cover_full"]), (None, None))
