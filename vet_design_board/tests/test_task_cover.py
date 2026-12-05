@@ -91,6 +91,26 @@ class TestPick(CoverCase):
 			self.assertIsNone(task_cover.pick(task))
 		self.assertEqual(task_cover.pick(task), reference.file_url)
 
+	def test_never_an_image_that_is_also_the_customer_photo(self):
+		customer = self.attach("lark_customer_photo", "customer.jpg", image("JPEG", color=(50, 51, 52)))
+		# The same bytes in the column of references: a Lark file's URL is the digest of its bytes.
+		same = frappe.get_doc(
+			{
+				"doctype": "File",
+				"file_name": "reference.jpg",
+				"file_url": customer.file_url,
+				"is_private": 1,
+				"attached_to_doctype": TASK,
+				"attached_to_name": self.task,
+				"attached_to_field": "lark_reference",
+			}
+		)
+		same.flags.copy_from_existing_file = True
+		same.insert(ignore_permissions=True)
+		self.assertIsNone(task_cover.pick(self.task))
+		original = self.attach("lark_original", "original.png", image(color=(53, 54, 55)))
+		self.assertEqual(task_cover.pick(self.task), original.file_url)
+
 
 class TestRefresh(CoverCase):
 	def setUp(self):
@@ -132,15 +152,43 @@ class TestRefresh(CoverCase):
 		self.assertEqual(task_cover.refresh(self.task), "cleared")
 		self.assertEqual(self.cover(), (None, None))
 
-	def test_an_unreadable_image_leaves_no_cover_and_logs_the_task_only(self):
-		self.attach("lark_result", "result.png", b"not an image at all")
+	def test_an_unreadable_image_leaves_no_preview_logs_the_task_only_and_is_not_read_again(self):
+		bad = self.attach("lark_result", "result.png", b"not an image at all")
 		with patch.object(frappe, "log_error") as logged:
 			self.assertEqual(task_cover.refresh(self.task), "failed")
-		self.assertEqual(self.cover(), (None, None))
+			self.assertEqual(task_cover.refresh(self.task), "unchanged")
+		self.assertEqual(self.cover(), (bad.file_url, None))
 		self.put.assert_not_called()
+		logged.assert_called_once()
 		message = logged.call_args.kwargs["message"]
 		self.assertTrue(message.startswith(f"{self.task}: "))
 		self.assertNotIn("result", message)
+
+	def test_an_image_with_more_pixels_than_a_print_file_is_not_decoded(self):
+		self.attach("lark_result", "result.png", image(size=(300, 200)))
+		with patch.object(task_cover, "MAX_PIXELS", 300 * 200 - 1), patch.object(frappe, "log_error"):
+			self.assertEqual(task_cover.refresh(self.task), "failed")
+		self.put.assert_not_called()
+
+	def test_a_16_bit_grey_image_keeps_its_grey_and_a_transparent_colour_its_transparency(self):
+		grey = io.BytesIO()
+		Image.new("I;16", (400, 200), 32768).save(grey, "PNG")
+		with Image.open(io.BytesIO(task_cover._webp(grey.getvalue()))) as made:
+			self.assertAlmostEqual(made.convert("L").getpixel((200, 100)), 128, delta=2)
+		keyed = io.BytesIO()
+		Image.new("RGB", (400, 200), (255, 255, 255)).save(keyed, "PNG", transparency=(255, 255, 255))
+		with Image.open(io.BytesIO(task_cover._webp(keyed.getvalue()))) as made:
+			self.assertEqual(made.convert("RGBA").getpixel((200, 100))[3], 0)
+
+	def test_a_bucket_that_is_down_keeps_the_cover_the_task_had(self):
+		self.attach("lark_reference", "reference.png", image(color=(60, 61, 62)))
+		self.assertEqual(task_cover.refresh(self.task), "made")
+		before = self.cover()
+		self.attach("lark_result", "result.png", image(color=(63, 64, 65)))
+		self.put.side_effect = storage.StorageUnavailable("down")
+		with self.assertRaises(storage.StorageUnavailable):
+			task_cover.refresh(self.task)
+		self.assertEqual(self.cover(), before)
 
 	def test_the_bytes_of_an_image_in_r2_are_read_there(self):
 		use_stub_r2(self)
@@ -184,6 +232,31 @@ class TestRefresh(CoverCase):
 		self.assertEqual(self.cover(stale), (None, None))
 		self.assertIsNotNone(self.cover(with_image)[1])
 
+	def test_the_backfill_passes_a_task_that_fails_and_stops_when_the_bucket_is_down(self):
+		first = self.attach("lark_original", "original.png", image(color=(70, 71, 72))).attached_to_name
+		second = self.new()["task"]
+		self.attach("lark_original", "original.png", image(color=(73, 74, 75)), task=second)
+		real = task_cover.refresh
+
+		def flaky(task):
+			if task == first:
+				raise KeyError("broken EXIF")
+			return real(task)
+
+		with (
+			patch.object(task_cover, "refresh", side_effect=flaky),
+			patch.object(frappe, "log_error") as logged,
+		):
+			counts = task_cover.backfill()
+		self.assertGreaterEqual(counts["failed"], 1)
+		self.assertTrue(any(call.kwargs["message"] == f"{first}: KeyError" for call in logged.call_args_list))
+		self.assertIsNotNone(self.cover(second)[1])
+
+		self.put.side_effect = storage.StorageUnavailable("down")
+		design_task.set_cover(second, None, None)
+		with self.assertRaises(storage.StorageUnavailable):
+			task_cover.backfill()
+
 
 class TestNoBucket(CoverCase):
 	def test_a_site_without_the_preview_bucket_makes_and_queues_nothing(self):
@@ -202,7 +275,7 @@ class TestNoBucket(CoverCase):
 
 
 class TestQueue(CoverCase):
-	def test_one_job_a_task_after_the_commit_and_a_queue_down_is_no_error(self):
+	def test_a_job_after_the_commit_and_a_queue_down_is_no_error(self):
 		with (
 			patch.object(thumb_store, "enabled", return_value=True),
 			patch.object(frappe, "enqueue") as enqueue,
@@ -210,15 +283,8 @@ class TestQueue(CoverCase):
 			task_cover.queue(self.task)
 			enqueue.side_effect = RedisError("down")
 			task_cover.queue(self.task)
-		kwargs = enqueue.call_args_list[0].kwargs
 		self.assertEqual(enqueue.call_args_list[0].args, ("vet_erp.vet_design.task_cover.refresh",))
 		self.assertEqual(
-			{k: kwargs[k] for k in ("queue", "job_id", "deduplicate", "enqueue_after_commit", "task")},
-			{
-				"queue": "short",
-				"job_id": f"design-cover:{self.task}",
-				"deduplicate": True,
-				"enqueue_after_commit": True,
-				"task": self.task,
-			},
+			enqueue.call_args_list[0].kwargs,
+			{"queue": "short", "enqueue_after_commit": True, "task": self.task},
 		)

@@ -429,7 +429,9 @@ def task(name: str) -> dict:
 	if not frappe.has_permission(TASK, "read", doc=doc):
 		raise frappe.PermissionError
 	doc.apply_fieldlevel_read_permissions()
-	fields = {k: v for k, v in doc.as_dict(no_default_fields=True).items() if k not in ("rounds", "events")}
+	# The cover is the board card's (`_cards`): never its object key here.
+	hidden = ("rounds", "events", "cover_thumb", "cover_source")
+	fields = {k: v for k, v in doc.as_dict(no_default_fields=True).items() if k not in hidden}
 	fields["name"] = doc.name
 	# Files on the task are the brief's images, the rounds' results and the files copied from Lark (by column); the
 	# brief's are the rest.

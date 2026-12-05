@@ -245,6 +245,10 @@ class TestCover(BoardCase):
 			self.assertEqual((found[self.working]["cover"], found[self.working]["cover_full"]), (None, None))
 			for card in found.values():
 				self.assertFalse({"cover_thumb", "cover_source"} & set(card))
+		self.assertFalse(
+			{"cover_thumb", "cover_source"}
+			& set(self.as_user(SELLER_A, design_board.task, self.todo)["task"])
+		)
 		# A site without the public bucket shows no cover, and so offers no quick look either.
 		with patch.object(thumb_store, "public_base", return_value=None):
 			cards = self.as_user(SELLER_A, design_board.column, "todo")["cards"]

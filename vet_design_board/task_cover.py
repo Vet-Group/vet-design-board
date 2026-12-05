@@ -4,12 +4,16 @@ bucket (`thumb_store`, secret `r2_thumbs`), so the board shows a picture without
 - `pick(task)`: the image, images only (`IMAGE_EXTENSIONS`, any case), from the first source that has one: the newest
   round handed in on the ERP with an image result, then the Lark columns "Ảnh kết quả", "Mẫu gốc", "Ảnh tham khảo".
   Never the customer's photo (`lark_customer_photo`) nor an image of the brief: either may be a photo of the customer.
-  Only Files attached to the task count, and a file above `MAX_BYTES` is passed over.
+  An image whose URL is also the customer's photo is passed over too (a Lark file's URL is the digest of its bytes,
+  and Frappe gives an upload of the same bytes the same URL). Only Files attached to the task count, and a file above
+  `MAX_BYTES` is passed over.
 - `refresh(task)`: makes the preview of the picked image once it changed, and keeps on the task its private URL
   (`cover_source`) and the object key of the preview (`cover_thumb`). The key is `<namespace>/<sha256 of the source
   bytes>/cover/1.webp`: nobody guesses it from outside, and the same image makes the same object. An image that cannot
-  be read leaves the task with no cover (the card shows its placeholder) and an Error Log of the task's name only. A
-  site without the bucket does nothing.
+  be read (or has more than `print_preflight.MAX_PIXELS`) leaves the task with no preview (the card shows its
+  placeholder), an Error Log of the task's name only, and its URL as `cover_source`, so it is not read again until the
+  task has another image. A bucket that is down raises `StorageUnavailable` and keeps the cover the task had. A site
+  without the bucket does nothing.
 - Queued (`queue`) when the Lark copy attaches a file to a task (`lark_board_attachments`) and when
   `design_task.submit` attaches the results of a round.
 - `backfill(limit)` refreshes every task that has an image a cover may come from or a cover; `enqueue_backfill()` runs
@@ -25,6 +29,7 @@ import frappe
 from PIL import Image, ImageOps, UnidentifiedImageError
 from redis.exceptions import RedisError
 
+from vet_erp.core.print_preflight import MAX_PIXELS
 from vet_erp.storage import StorageUnavailable
 from vet_erp.vet_design import design_task, thumb_store
 from vet_erp.vet_design.design_board_setup import ROUND, TASK
@@ -32,11 +37,11 @@ from vet_erp.vet_design.design_board_setup import ROUND, TASK
 IMAGE_EXTENSIONS = frozenset({".png", ".jpg", ".jpeg", ".webp", ".gif"})
 # The Lark columns a cover may come from, in order; never "Ảnh khách" (`lark_customer_photo`).
 LARK_FIELDS = ("lark_result", "lark_original", "lark_reference")
+CUSTOMER_FIELD = "lark_customer_photo"
 MAX_BYTES = 40 * 1024 * 1024
 SIDE = 640
 QUALITY = 72
 SIZE, VERSION, CONTENT_TYPE = "cover", "1", "image/webp"
-CHUNK = 50  # tasks of the backfill per commit
 BACKFILL_SECONDS = 6 * 3600
 QUEUE_ERRORS = (RedisError, frappe.exceptions.QueueOverloaded)
 UNREADABLE = (
@@ -46,7 +51,6 @@ UNREADABLE = (
 	OSError,
 	SyntaxError,
 	ValueError,
-	StorageUnavailable,
 )
 
 
@@ -56,15 +60,17 @@ def _is_image(url: str | None) -> bool:
 
 def _source(task: str) -> frappe._dict | None:
 	"""The File the cover of `task` is made from (`pick`)."""
+	attached = frappe.get_all(
+		"File",
+		filters={"attached_to_doctype": TASK, "attached_to_name": task, "is_folder": 0},
+		fields=["name", "file_url", "file_size", "attached_to_field"],
+		order_by="creation asc",
+	)
+	customer = {f.file_url for f in attached if f.attached_to_field == CUSTOMER_FIELD}
 	files = [
 		f
-		for f in frappe.get_all(
-			"File",
-			filters={"attached_to_doctype": TASK, "attached_to_name": task, "is_folder": 0},
-			fields=["name", "file_url", "file_size", "attached_to_field"],
-			order_by="creation asc",
-		)
-		if _is_image(f.file_url) and (f.file_size or 0) <= MAX_BYTES
+		for f in attached
+		if _is_image(f.file_url) and (f.file_size or 0) <= MAX_BYTES and f.file_url not in customer
 	]
 	by_url = {f.file_url: f for f in files}
 	rounds = frappe.get_all(
@@ -91,27 +97,36 @@ def pick(task: str) -> str | None:
 
 
 def _has_alpha(image: Image.Image) -> bool:
-	return image.mode in ("RGBA", "LA", "PA") or (image.mode == "P" and "transparency" in image.info)
+	return image.mode in ("RGBA", "LA", "PA") or "transparency" in image.info
 
 
 def _webp(data: bytes) -> bytes:
-	"""The preview of an image: upright, within `SIDE` x `SIDE`, WebP."""
+	"""The preview of an image: upright, within `SIDE` x `SIDE`, WebP. Shrunk before any copy of it is made, so a
+	large print file costs about one decoded image of memory."""
 	with warnings.catch_warnings():
 		warnings.simplefilter("error", Image.DecompressionBombWarning)
 		with Image.open(io.BytesIO(data)) as opened:
+			if opened.width * opened.height > MAX_PIXELS:  # read from the header, before decoding
+				raise ValueError("too many pixels for a cover")
 			opened.draft("RGB", (SIDE, SIDE))  # a JPEG is decoded at a fraction of its size
-			upright = ImageOps.exif_transpose(opened)
+			image = opened
+			if image.mode.startswith("I"):  # 16 or 32 bit grey: to 8 bits, or the preview comes out white
+				image = image.convert("I").point(lambda v: v / 256).convert("L")
+			elif _has_alpha(image) and image.mode != "RGBA":
+				# A palette or a transparent colour, before the resize blends it.
+				image = image.convert("RGBA")
+			image.thumbnail((SIDE, SIDE))
+			upright = ImageOps.exif_transpose(image)
 			image = upright.convert("RGBA" if _has_alpha(upright) else "RGB")
-	image.thumbnail((SIDE, SIDE))
 	out = io.BytesIO()
 	image.save(out, "WEBP", quality=QUALITY)
 	return out.getvalue()
 
 
 def refresh(task: str) -> str | None:
-	"""Make the cover of `task` from the image `pick` names, unless it is the one the cover was made from. Returns
-	`made`, `cleared` (no image any more), `failed` (the image could not be read or stored: no cover) or
-	`unchanged`; None when the site has no preview bucket or no such task."""
+	"""Make the cover of `task` from the image `pick` names, unless it is the one the cover was made from (or failed
+	to be). Returns `made`, `cleared` (no image any more), `failed` (the image could not be read: no preview) or
+	`unchanged`; None when the site has no preview bucket or no such task. Raises `StorageUnavailable`."""
 	if not thumb_store.enabled():
 		return None
 	stored = frappe.db.get_value(TASK, task, ["name", "cover_source"], as_dict=True)
@@ -133,23 +148,21 @@ def refresh(task: str) -> str | None:
 	except UNREADABLE as error:
 		# The task's name only: the URL of an upload keeps its file name.
 		frappe.log_error(title="Design card cover not made", message=f"{task}: {type(error).__name__}")
-		design_task.set_cover(task, None, None)
+		design_task.set_cover(task, url, None)
 		return "failed"
 	design_task.set_cover(task, url, key)
 	return "made"
 
 
 def queue(task: str) -> None:
-	"""Refresh the cover of `task` after the commit, once however many files arrive meanwhile. Nothing when the site has
-	no preview bucket; a queue that is down only leaves the cover to the backfill."""
+	"""Refresh the cover of `task` after the commit: a job each time, since a job already running may have picked its
+	image before this commit (`refresh` is cheap when nothing changed). Nothing when the site has no preview bucket."""
 	if not thumb_store.enabled():
 		return
 	try:
 		frappe.enqueue(
 			"vet_erp.vet_design.task_cover.refresh",
 			queue="short",
-			job_id=f"design-cover:{task}",
-			deduplicate=True,
 			enqueue_after_commit=True,
 			task=task,
 		)
@@ -158,12 +171,13 @@ def queue(task: str) -> None:
 
 
 def _commit() -> None:
-	frappe.db.commit()  # nosemgrep: frappe-manual-commit -- one chunk of a backfill that resumes where it stopped
+	frappe.db.commit()  # nosemgrep: frappe-manual-commit -- each task of a backfill, so no row stays locked meanwhile
 
 
 def backfill(limit: int | None = None) -> dict:
-	"""Refresh the cover of every task with an image a cover may come from, or with a cover; a commit every `CHUNK`
-	tasks. Run again, it makes only what changed since. Counts only; all zero on a site without the bucket."""
+	"""Refresh the cover of every task with an image a cover may come from, or with a cover, committing each task it
+	wrote. A task that fails for any other reason is logged, counted as failed and passed; a bucket that is down stops
+	the run. Run again, it makes only what changed since. Counts only; all zero on a site without the bucket."""
 	counts = dict.fromkeys(("checked", "made", "cleared", "failed", "unchanged"), 0)
 	if not thumb_store.enabled():
 		return counts
@@ -180,14 +194,19 @@ def backfill(limit: int | None = None) -> dict:
 		)
 		| set(frappe.get_all(TASK, filters={"cover_source": ["is", "set"]}, pluck="name"))
 	)
-	for done, task in enumerate(tasks[:limit] if limit else tasks, 1):
-		outcome = refresh(task)
+	for task in tasks[:limit] if limit else tasks:
+		try:
+			outcome = refresh(task)
+		except StorageUnavailable:
+			raise
+		except Exception as error:  # one bad task must not stop every later run at the same place
+			frappe.log_error(title="Design card cover not made", message=f"{task}: {type(error).__name__}")
+			outcome = "failed"
 		counts["checked"] += 1
 		if outcome:
 			counts[outcome] += 1
-		if done % CHUNK == 0:
+		if outcome in ("made", "cleared", "failed"):
 			_commit()
-	_commit()
 	return counts
 
 
