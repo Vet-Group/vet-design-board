@@ -32,6 +32,7 @@ class TestPointsScreen(PointsCase):
 		month = self.as_user(DRAWER, screen.month, JUNE)
 		self.assertEqual([row["designer"] for row in month["rows"]], [DRAWER])
 		self.assertEqual(month["rows"][0]["points"], 201.5)
+		self.assertEqual(set(month["names"]), {DRAWER})
 		self.assertNotIn("leader", month)
 		self.assertNotIn("unscored_requests", month)
 		self.assertEqual(
@@ -57,6 +58,11 @@ class TestPointsScreen(PointsCase):
 		month = self.as_user(HR_USER, screen.month, JUNE)
 		self.assertEqual([row["designer"] for row in month["rows"]], sorted([DRAWER, DESIGNER_B]))
 		self.assertEqual(month["leader"]["leader"], LEAD)
+		# HR reads no design board, so the month names its people itself.
+		self.assertEqual(
+			month["names"],
+			{u: frappe.db.get_value("User", u, "full_name") for u in (DRAWER, DESIGNER_B, LEAD)},
+		)
 		self.assertNotIn("unscored_requests", month)
 		self.assertEqual(month["can"], {"set_inputs": False, "close": False, "reopen": False, "export": True})
 		theirs = self.as_user(HR_USER, screen.designer_month, JUNE, DESIGNER_B)
