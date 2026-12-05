@@ -140,8 +140,8 @@ def _snapshot(doc: Document) -> dict:
 
 def compute_month(year_month: str, *, lock: bool = False) -> dict:
 	"""The month as the formulas give it now: a row per active designer of the settings and per other designer with
-	points who is not switched off there, and the leader's bonus on the excess of the team's own designers. A closed month gives its snapshot. Every number
-	is a `Decimal` or an int."""
+	points who is not switched off there, and the leader's bonus on the excess of the team's own designers. A closed
+	month gives its snapshot. Every number is a `Decimal` or an int."""
 	first, _last = bounds(year_month)
 	# A locking read: the close's first read may predate a month row another write committed since.
 	present = _locked(year_month) if lock else frappe.db.exists(MONTH, year_month)

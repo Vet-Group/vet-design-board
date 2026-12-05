@@ -231,7 +231,13 @@ class TestMonth(PointsCase):
 		self.done("2026-02-10", 168 + 50, DESIGNER_B)
 		self.done("2026-02-10", 10, OUTSOURCED)  # not in the settings: still scored
 		month = design_points.compute_month(FEB)
-		self.assertEqual({row["designer"] for row in month["rows"]}, {DESIGNER_A, OUTSOURCED})
+		rows = {row["designer"]: row for row in month["rows"]}
+		self.assertEqual(set(rows), {DESIGNER_A, OUTSOURCED})
+		unlisted = rows[OUTSOURCED]  # scored as before: the month's workdays, one of the team
+		self.assertEqual(
+			(unlisted["points"], unlisted["required_points"], unlisted["outsourced"]),
+			(Decimal(10), Decimal(168), 0),
+		)
 		self.assertEqual(month["team_excess"], Decimal(120))
 
 	def test_numbers_read_from_the_database_reach_the_formulas_as_decimals(self):
