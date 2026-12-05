@@ -49,7 +49,7 @@ CARD_FIELDS = [
 	"has_sales",
 	"is_legacy",
 ]
-ROW_FIELDS = [*CARD_FIELDS, "product", "quantity", "requested_by", "requested_at", "done_day"]
+ROW_FIELDS = [*CARD_FIELDS, "product", "quantity", "requested_by", "requested_at", "done_day", "points"]
 ROUND_FIELDS = (
 	"round_no",
 	"designer",
@@ -368,8 +368,17 @@ def task(name: str) -> dict:
 	doc.apply_fieldlevel_read_permissions()
 	fields = {k: v for k, v in doc.as_dict(no_default_fields=True).items() if k not in ("rounds", "events")}
 	fields["name"] = doc.name
+	# Files on the task are the brief's images and the rounds' results; the brief's are the rest.
+	results = {url for r in doc.rounds for url in (r.result_files or "").split("\n")}
+	attached = frappe.get_all(
+		"File",
+		filters={"attached_to_doctype": TASK, "attached_to_name": doc.name},
+		pluck="file_url",
+		order_by="creation asc",
+	)
 	return {
 		"task": _people([fields])[0],
+		"reference_files": [url for url in attached if url and url not in results],
 		"rounds": _people([{k: r.get(k) for k in ROUND_FIELDS} for r in doc.rounds]),
 		"events": _people(
 			[{k: e.get(k) for k in ("idx", "event", "by_user", "at", "note")} for e in doc.events]
