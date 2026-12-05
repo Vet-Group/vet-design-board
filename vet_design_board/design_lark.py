@@ -12,7 +12,8 @@ revision stay on the ERP (bell and Web Push, `design_task_notice`).
 - `send_digests` is the daily job (hooks.py, 09:00): to the store group of each live store, one card of the ERP tasks
   that need a look, through the same `_post`: past their deadline (the board's `due=overdue`), without work for
   `STALE_DAYS` days, or returned `RETURNED_ROUNDS` times or more. A store with none gets no card; a store that fails
-  never stops the next one, and a failure is logged with the store and the kind of error only.
+  never stops the next one, and a failure is logged with the store, the frames and the class of the error (its message
+  only when the app wrote it), never the card or a token. The bot's token is asked once for the run.
 """
 
 import json
@@ -24,10 +25,11 @@ import requests
 from frappe import _
 from frappe.utils import cint, get_url, getdate, now_datetime
 from redis.exceptions import RedisError
+from rq.timeouts import JobTimeoutException
 
 from vet_erp.core import design_lark_card, egress
 from vet_erp.core import design_task_flow as flow
-from vet_erp.error_log import log_error_without_locals
+from vet_erp.error_log import log_error_without_locals, traceback_without_message
 from vet_erp.integrations import http
 from vet_erp.secrets import SecretBackendUnavailable, get_secret
 from vet_erp.vet_connect import shadow
@@ -126,15 +128,22 @@ def send(task: str, kind: str, round_no: int = 0) -> None:
 
 def send_digests() -> None:
 	"""The 09:00 job: one card to the store group of each live store that has tasks to look at. A store that fails is
-	logged by its code and never stops the next one."""
+	logged by its code and never stops the next one; the category names and the bot's token are read once for the run."""
+	names = dict(frappe.get_all(CATEGORY, fields=["name", "category_name"], as_list=True))
+	tokens: dict = {}
 	for store in frappe.get_all(STORE, filters={"status": "live"}, pluck="name", order_by="store_code"):
 		try:
-			_send_digest(store)
+			_send_digest(store, names, tokens)
+		except JobTimeoutException:
+			raise  # the job stops, it is not one more failed store
 		except Exception as e:
-			_error(f"design lark digest {store} not sent: {type(e).__name__}")
+			# The frames and the class, the message only when the app wrote it: a library error may quote a request.
+			log_error_without_locals(
+				f"design lark digest {store} not sent: {type(e).__name__}", trace=traceback_without_message(e)
+			)
 
 
-def _send_digest(store: str) -> None:
+def _send_digest(store: str, names: dict, tokens: dict) -> None:
 	title = f"design lark digest {store}"
 	if shadow.kill_switch_on():
 		frappe.logger("vet_design").warning(f"{title} not sent: kill switch")
@@ -146,32 +155,30 @@ def _send_digest(store: str) -> None:
 	# the board imports `design_task`, which reaches this module.
 	from vet_erp.vet_workspace.screens.design_board import overdue_filters
 
-	now = now_datetime()
+	now, rows = now_datetime(), design_lark_card.DIGEST_ROWS
 	own = [["design_store", "=", store], ["is_legacy", "=", 0]]
 	fields = ["name", "sku", "work_type", "category", "status", "deadline", "rounds_count"]
+	# Each section reads the rows it lists and counts the rest: a store with hundreds of late tasks costs the same.
+	late_filters = [*own, *overdue_filters(now)]
 	late = frappe.get_all(
-		TASK, filters=[*own, *overdue_filters(now)], fields=fields, order_by="deadline asc, name asc"
+		TASK, filters=late_filters, fields=fields, order_by="deadline asc, name asc", limit_page_length=rows
 	)
-	active = frappe.get_all(
-		TASK,
-		filters=[*own, ["status", "not in", list(flow.NOT_ACTIVE)]],
-		fields=fields,
-		order_by="name asc",
-	)
-	activity = _activity([task.name for task in active])
+	late_total = len(late) if len(late) < rows else frappe.db.count(TASK, late_filters)
 	cutoff = now - timedelta(days=design_lark_card.STALE_DAYS)
-	still, returned = [], []
-	for task in active:
-		last_work, returns = activity.get(task.name, (None, 0))
-		if last_work and last_work < cutoff:
-			still.append((last_work, task))
-		if returns >= design_lark_card.RETURNED_ROUNDS:
-			returned.append((returns, task))
-	still.sort(key=lambda pair: pair[0])  # the longest still first
-	returned.sort(key=lambda pair: -pair[0])  # the most returned first; a tie keeps the order of the names
-	if not (late or still or returned):
-		return
-	names = dict(frappe.get_all(CATEGORY, fields=["name", "category_name"], as_list=True))
+	activity = _activity(store, cutoff)
+	still = sorted(
+		(r for r in activity if r[1] and r[1] < cutoff), key=lambda r: (r[1], r[0])
+	)  # longest first
+	often = sorted(
+		(r for r in activity if r[2] >= design_lark_card.RETURNED_ROUNDS), key=lambda r: (-r[2], r[0])
+	)
+	listed = {name for name, _last, _returns in [*still[:rows], *often[:rows]]}
+	detail = {}
+	if listed:
+		detail = {
+			task.name: task
+			for task in frappe.get_all(TASK, filters=[["name", "in", sorted(listed)]], fields=fields)
+		}
 
 	def row(task, **extra) -> dict:
 		return {
@@ -182,82 +189,107 @@ def _send_digest(store: str) -> None:
 			**extra,
 		}
 
-	today = getdate()
+	sections = {
+		design_lark_card.OVERDUE: (
+			[
+				row(
+					task,
+					deadline=getdate(task.deadline).strftime("%d/%m/%Y"),
+					days_late=design_lark_card.late_days(task.deadline, now),
+					round_no=cint(task.rounds_count),
+				)
+				for task in late
+			],
+			late_total,
+		),
+		design_lark_card.STILL: (
+			[row(detail[name], days_idle=(now - last_work).days) for name, last_work, _ in still[:rows]],
+			len(still),
+		),
+		design_lark_card.RETURNED: (
+			[row(detail[name], returns=returns) for name, _, returns in often[:rows]],
+			len(often),
+		),
+	}
+	if not any(total for _tasks, total in sections.values()):
+		return
 	try:
 		link = get_url(f"/workspace/design/board?store={quote(store, safe='')}")
 		content = design_lark_card.digest(
 			store_code=store_code,
-			sections={
-				design_lark_card.OVERDUE: [
-					row(
-						task,
-						deadline=getdate(task.deadline).strftime("%d/%m/%Y"),
-						days_late=(today - getdate(task.deadline)).days,
-						round_no=cint(task.rounds_count),
-					)
-					for task in late
-				],
-				design_lark_card.STILL: [
-					row(task, days_idle=(now - last_work).days) for last_work, task in still
-				],
-				design_lark_card.RETURNED: [row(task, returns=returns) for returns, task in returned],
-			},
+			sections=sections,
 			store_link=link,
 			overdue_link=link + design_lark_card.OVERDUE_SUFFIX,
 		)
 	except (frappe.ValidationError, ValueError) as e:
 		_error(f"{title} not sent: {type(e).__name__}")
 		return
-	_post(title, chat_id, content)
+	_post(title, chat_id, content, tokens)
 
 
 # What counts as work on a task is an event of it, never `modified`, which any save bumps. `design_task.write` adds one
 # event to every move, so the newest of these is the last claim, submission, return, approval or resume; the creation
 # starts the clock of a task nobody has taken. Assigning and editing the brief are the seller's, not work on the task,
-# and a design task has no comment of its own. The same rows count the returns, in one query for the whole store.
+# and a design task has no comment of its own. The same rows count the returns.
 WORK_EVENTS = ("created", "claimed", "submitted", "returned", "approved", "resumed")
 
 
-def _activity(tasks: list[str]) -> dict[str, tuple]:
-	"""Task -> (time of its last work, how many times it was returned), for the tasks given."""
-	if not tasks:
-		return {}
+def _activity(store: str, cutoff) -> list[tuple]:
+	"""(task, time of its last work, times it was returned) of the open ERP tasks of `store` with no work since `cutoff`
+	or returned `RETURNED_ROUNDS` times: one query for the store, whatever the number of its tasks."""
 	rows = frappe.db.sql(
-		"""select parent, max(case when event in %(work)s then `at` end), sum(event = 'returned')
-		from `tabVET Design Task Event` where parenttype = %(task)s and parent in %(tasks)s group by parent""",
-		{"work": WORK_EVENTS, "task": TASK, "tasks": tuple(tasks)},
+		"""select t.name, max(case when e.event in %(work)s then e.`at` end) as last_work,
+			sum(e.event = 'returned') as times_returned
+		from `tabVET Design Task` t
+		join `tabVET Design Task Event` e on e.parent = t.name and e.parenttype = %(task)s
+		where t.design_store = %(store)s and t.is_legacy = 0 and t.status not in %(inactive)s
+		group by t.name
+		having last_work < %(cutoff)s or times_returned >= %(rounds)s""",
+		{
+			"work": WORK_EVENTS,
+			"task": TASK,
+			"store": store,
+			"inactive": tuple(flow.NOT_ACTIVE),
+			"cutoff": cutoff,
+			"rounds": design_lark_card.RETURNED_ROUNDS,
+		},
 	)
-	return {parent: (last_work, cint(returns)) for parent, last_work, returns in rows}
+	return [(name, last_work, cint(times)) for name, last_work, times in rows]
 
 
-def _post(title: str, chat_id: str, content: dict) -> None:
+def _tenant_token(title: str, gates: dict) -> str | None:
+	"""A tenant token of the bot, through the egress guard; None (logged) when Lark refuses it."""
+	secret_bot = get_secret(frappe.conf.get(SECRET_REF_KEY) or "")
+	if not isinstance(secret_bot, dict) or not secret_bot.get("app_id") or not secret_bot.get("secret_app"):
+		raise SecretBackendUnavailable("not an app id and secret")
+	response = http.request(
+		"POST",
+		API + TOKEN_PATH,
+		target_kind=egress.LARK_IM,
+		gates=gates,
+		headers={"Content-Type": "application/json; charset=utf-8"},
+		data=http.HiddenBytes(
+			json.dumps({"app_id": secret_bot["app_id"], "app_secret": secret_bot["secret_app"]}).encode()
+		),
+		timeout=TIMEOUT,
+		allow_redirects=False,
+	)
+	secret_tenant_token = _answer(response).get("tenant_access_token") if response.ok else None
+	if not secret_tenant_token:
+		_log(title, response)
+	return secret_tenant_token
+
+
+def _post(title: str, chat_id: str, content: dict, tokens: dict | None = None) -> None:
 	"""The bot's token and the card to `chat_id`, both through the egress guard; outside production only to a chat of
-	`TEST_CHATS_KEY`."""
+	`TEST_CHATS_KEY`. A job that sends several cards passes `tokens`, a dict that keeps the token after the first."""
 	gates = {"feature_enabled": True, "host_allowed": chat_id in (frappe.conf.get(TEST_CHATS_KEY) or [])}
 	try:
-		secret_bot = get_secret(frappe.conf.get(SECRET_REF_KEY) or "")
-		if (
-			not isinstance(secret_bot, dict)
-			or not secret_bot.get("app_id")
-			or not secret_bot.get("secret_app")
-		):
-			raise SecretBackendUnavailable("not an app id and secret")
-		response = http.request(
-			"POST",
-			API + TOKEN_PATH,
-			target_kind=egress.LARK_IM,
-			gates=gates,
-			headers={"Content-Type": "application/json; charset=utf-8"},
-			data=http.HiddenBytes(
-				json.dumps({"app_id": secret_bot["app_id"], "app_secret": secret_bot["secret_app"]}).encode()
-			),
-			timeout=TIMEOUT,
-			allow_redirects=False,
-		)
-		secret_tenant_token = _answer(response).get("tenant_access_token") if response.ok else None
+		secret_tenant_token = (tokens or {}).get("tenant") or _tenant_token(title, gates)
 		if not secret_tenant_token:
-			_log(title, response)
 			return
+		if tokens is not None:
+			tokens["tenant"] = secret_tenant_token
 		secret_headers = {
 			"Authorization": f"Bearer {secret_tenant_token}",
 			"Content-Type": "application/json; charset=utf-8",

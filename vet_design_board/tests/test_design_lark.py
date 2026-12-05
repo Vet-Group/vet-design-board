@@ -10,12 +10,13 @@ import frappe
 import redis
 import requests
 from frappe.utils import add_to_date, now_datetime
+from rq.timeouts import JobTimeoutException
 
 from vet_erp import secrets
 from vet_erp.core import design_lark_card
 from vet_erp.vet_connect import shadow
 from vet_erp.vet_design import design_board_setup, design_lark, design_task
-from vet_erp.vet_design.design_board_setup import EVENT, STORE, TASK
+from vet_erp.vet_design.design_board_setup import CATEGORY, EVENT, STORE, TASK
 from vet_erp.vet_design.tests.design_board_testing import DRAWER, SELLER_A
 from vet_erp.vet_design.tests.test_design_task_flow import LINK, TaskCase
 from vet_erp.vet_supplier.tests.helpers import set_conf
@@ -254,10 +255,10 @@ class TestSend(LarkCase):
 
 
 class TestDigest(LarkCase):
-	def late(self, days: int = 3, **values) -> str:
-		"""A task of the store `ABC` whose deadline passed `days` days ago; returns its SKU."""
+	def late(self, hours: float = 72, **values) -> str:
+		"""A task of the store `ABC` whose deadline passed `hours` hours ago; returns its SKU."""
 		task = self.new(**values)["task"]
-		frappe.db.set_value(TASK, task, "deadline", add_to_date(now_datetime(), days=-days))
+		frappe.db.set_value(TASK, task, "deadline", add_to_date(now_datetime(), hours=-hours))
 		return frappe.db.get_value(TASK, task, "sku")
 
 	def idle(self, task: str, days: int) -> str:
@@ -290,8 +291,8 @@ class TestDigest(LarkCase):
 
 	def test_a_store_with_late_tasks_gets_one_card_with_their_skus_and_no_names(self):
 		self.configure()
-		first = self.late(5, request_text="Khách Nguyễn Văn A muốn chữ đỏ")
-		second = self.late(1)
+		first = self.late(100, request_text="Khách Nguyễn Văn A muốn chữ đỏ")
+		second = self.late(3)
 		on_time = self.new()["task"]
 		frappe.db.set_value(TASK, on_time, "deadline", add_to_date(now_datetime(), days=3))
 		no_deadline = self.new()["task"]
@@ -435,7 +436,7 @@ class TestDigest(LarkCase):
 
 	def test_the_tasks_beyond_the_limit_are_only_counted(self):
 		self.configure()
-		skus = [self.late(days) for days in (4, 3, 2)]
+		skus = [self.late(hours) for hours in (96, 72, 48)]
 		with patch.object(design_lark_card, "DIGEST_ROWS", 2):
 			card_lines = self.one_card()
 		self.assertEqual(card_lines[:2], ["Store ABC", "Quá hạn: 3 task"])
@@ -453,7 +454,92 @@ class TestDigest(LarkCase):
 			design_lark.send_digests()
 		self.assertEqual([call.args[1] for call in post.call_args_list], [RETURN_CHAT, other_chat])
 		self.assertEqual([e["title"] for e in self.errors], ["design lark digest ABC not sent: RuntimeError"])
-		self.assertNotIn("boom", json.dumps(self.errors))
+		self.assertIn("Traceback", self.errors[0]["message"])  # the frames, without the values of the locals
+		self.assertIn("RuntimeError", self.errors[0]["message"])
+		self.assertNotIn("boom", json.dumps(self.errors))  # a builtin error may quote what it was given
+
+	def test_a_job_timeout_stops_the_run_instead_of_failing_one_store(self):
+		self.configure(test_chats=(RETURN_CHAT, "oc_returns_def"))
+		self.store("DEF", new_task_chat_id=NEW_CHAT, return_chat_id="oc_returns_def")
+		with patch.object(design_lark, "_send_digest", side_effect=JobTimeoutException) as send:
+			with self.assertRaises(JobTimeoutException):
+				design_lark.send_digests()
+		self.assertEqual(send.call_count, 1)
+		self.assertEqual(self.errors, [])
+
+	def test_two_stores_in_a_run_share_one_token_and_one_read_of_the_categories(self):
+		other_chat = "oc_returns_def"
+		self.configure(test_chats=(RETURN_CHAT, other_chat))
+		self.store("DEF", new_task_chat_id=NEW_CHAT, return_chat_id=other_chat)
+		self.late()
+		self.late(design_store="DEF")
+		self.replies = [
+			answer(200, {"code": 0, "tenant_access_token": TENANT_TOKEN}),
+			answer(200, {"code": 0}),
+			answer(200, {"code": 0}),
+		]
+		with patch.object(frappe, "get_all", wraps=frappe.get_all) as get_all:
+			design_lark.send_digests()
+		self.assertEqual(
+			[(method, url) for method, url, _ in self.calls],
+			[
+				("POST", design_lark.API + design_lark.TOKEN_PATH),
+				("POST", design_lark.API + design_lark.MESSAGE_PATH),
+				("POST", design_lark.API + design_lark.MESSAGE_PATH),
+			],
+		)
+		self.assertEqual(
+			[json.loads(kw["data"])["receive_id"] for _m, url, kw in self.calls if "messages" in url],
+			[RETURN_CHAT, other_chat],
+		)
+		for _m, _url, kw in self.calls[1:]:
+			self.assertEqual(kw["headers"]["Authorization"], f"Bearer {TENANT_TOKEN}")
+		self.assertEqual(len([c for c in get_all.call_args_list if c.args[:1] == (CATEGORY,)]), 1)
+		self.assertEqual(self.errors, [])
+		self.no_secret_logged()
+
+	def test_a_lark_error_is_logged_with_the_store_status_and_code_only(self):
+		self.configure()
+		self.late()
+		self.replies[1] = answer(200, {"code": 230002, "msg": "Bot is not in the chat"})
+		design_lark.send_digests()
+		title = "design lark digest ABC not sent: HTTP 200 code 230002"
+		self.assertEqual(self.errors, [{"title": title, "message": title}])
+		self.no_secret_logged()
+
+	def test_the_days_late_are_those_of_the_board(self):
+		self.configure()
+		# The board shows whole days rounded up, at least one: a few hours late is one day, a day and a bit is two.
+		skus = [self.late(hours) for hours in (50, 30, 3)]
+		card_lines = self.one_card()
+		for sku, days in zip(skus, (3, 2, 1), strict=True):
+			(line,) = [line for line in card_lines if line.startswith(sku)]
+			self.assertIn(f"(trễ {days} ngày)", line)
+		self.assertNotIn("hết hạn hôm nay", " ".join(card_lines))
+
+	def test_each_section_reads_only_the_rows_it_lists_and_counts_the_rest(self):
+		self.configure()
+		for _n in range(3):
+			self.late()
+		for _n in range(3):
+			self.idle(self.new()["task"], 5)
+		with (
+			patch.object(design_lark_card, "DIGEST_ROWS", 2),
+			patch.object(frappe, "get_all", wraps=frappe.get_all) as get_all,
+		):
+			card_lines = self.one_card()
+		self.assertIn("Quá hạn: 3 task", card_lines)
+		self.assertIn("Task nằm im từ 3 ngày: 3 task", card_lines)
+		self.assertEqual(card_lines.count("và 1 task khác"), 2)
+		reads = [c.kwargs for c in get_all.call_args_list if c.args[:1] == (TASK,)]
+		limits = [r["limit_page_length"] for r in reads if r.get("limit_page_length")]
+		self.assertTrue(limits and max(limits) == 2)  # the late tasks are read with a limit
+		(detail,) = [
+			r
+			for r in reads
+			if isinstance(r.get("filters"), list) and r["filters"] and r["filters"][0][:2] == ["name", "in"]
+		]
+		self.assertEqual(len(detail["filters"][0][2]), 2)  # the rows of the section, not the 3 still tasks
 
 	def test_a_store_costs_a_bounded_number_of_queries(self):
 		self.configure()
@@ -462,7 +548,7 @@ class TestDigest(LarkCase):
 		with patch.object(design_lark, "_activity", wraps=design_lark._activity) as activity:
 			design_lark.send_digests()
 		self.assertEqual(activity.call_count, 1)  # one query for every task of the store, not one a task
-		self.assertEqual(len(activity.call_args.args[0]), 4)
+		self.assertEqual(activity.call_args.args[0], "ABC")
 
 	def test_the_hook_runs_the_digest_every_morning_at_nine(self):
 		cron = frappe.get_hooks("scheduler_events")["cron"]

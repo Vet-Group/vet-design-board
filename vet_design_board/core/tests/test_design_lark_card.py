@@ -1,4 +1,5 @@
 import json
+from datetime import datetime, timedelta
 
 import pytest
 
@@ -117,7 +118,11 @@ def often(n: int, **values) -> dict:
 
 
 def digest(sections: dict, store_link: str = STORE_LINK, overdue_link: str = OVERDUE_LINK) -> dict:
-	return lc.digest(store_code="ABC", sections=sections, store_link=store_link, overdue_link=overdue_link)
+	"""`sections` hold the rows of a section, or (rows, how many it has in all)."""
+	counted = {
+		name: rows if isinstance(rows, tuple) else (rows, len(rows)) for name, rows in sections.items()
+	}
+	return lc.digest(store_code="ABC", sections=counted, store_link=store_link, overdue_link=overdue_link)
 
 
 def buttons(card: dict) -> list[tuple[str, str]]:
@@ -131,7 +136,7 @@ def buttons(card: dict) -> list[tuple[str, str]]:
 def test_a_digest_lists_each_section_with_its_own_fields_and_one_card_for_all():
 	card = digest(
 		{
-			lc.OVERDUE: [late(1), late(2, work_type="video", category="", days_late=0, round_no=0)],
+			lc.OVERDUE: [late(1), late(2, work_type="video", category="", days_late=1, round_no=0)],
 			lc.STILL: [still(3)],
 			lc.RETURNED: [often(4)],
 		}
@@ -141,7 +146,7 @@ def test_a_digest_lists_each_section_with_its_own_fields_and_one_card_for_all():
 		"Store ABC",
 		"Quá hạn: 2 task",
 		"MUG-ABC1 · Thiết kế · Cốc in · Hạn 01/12/2026 (trễ 4 ngày) · Đã nộp 2 lần",
-		"MUG-ABC2 · Video · - · Hạn 01/12/2026 (hết hạn hôm nay) · Đã nộp 0 lần",
+		"MUG-ABC2 · Video · - · Hạn 01/12/2026 (trễ 1 ngày) · Đã nộp 0 lần",
 		"Task nằm im từ 3 ngày: 1 task",
 		"MUG-ABC3 · Thiết kế · Cốc in · Chờ nhận · 5 ngày chưa có việc mới",
 		"Trả nhiều lần (từ 3 lần): 1 task",
@@ -173,10 +178,27 @@ def test_a_section_lists_at_most_the_limit_and_counts_the_rest():
 	assert not [line for line in exact if line.startswith("và ")]
 
 
+def test_a_section_read_with_a_limit_still_says_how_many_it_has():
+	listed = fields(digest({lc.OVERDUE: ([late(n) for n in range(lc.DIGEST_ROWS)], 40)}))
+	assert listed[1] == "Quá hạn: 40 task"
+	assert listed[-1] == "và 25 task khác"
+
+
+@pytest.mark.parametrize(
+	"hours, days",
+	[(-5, 1), (0, 1), (0.5, 1), (23, 1), (24, 1), (24.01, 2), (47, 2), (48, 2), (48.5, 3), (24 * 30, 30)],
+)
+def test_the_days_late_follow_the_board_at_least_one_and_a_part_of_a_day_counts_whole(hours, days):
+	now = datetime(2026, 12, 6, 9, 0)
+	assert lc.late_days(now - timedelta(hours=hours), now) == days
+
+
 @pytest.mark.parametrize(
 	"sections, store_link, overdue_link",
 	[
 		({}, STORE_LINK, OVERDUE_LINK),
+		({lc.OVERDUE: ([], 3)}, STORE_LINK, OVERDUE_LINK),
+		({lc.OVERDUE: ([late(1), late(2)], 1)}, STORE_LINK, OVERDUE_LINK),
 		({lc.OVERDUE: [], lc.STILL: []}, STORE_LINK, OVERDUE_LINK),
 		({"unknown": [late(1)]}, STORE_LINK, OVERDUE_LINK),
 		({lc.OVERDUE: [late(1)]}, STORE_LINK.replace("https", "http"), OVERDUE_LINK.replace("https", "http")),

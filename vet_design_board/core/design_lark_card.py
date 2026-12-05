@@ -3,7 +3,9 @@ one button to the task on the ERP. `digest` is the daily card of one store: up t
 look (late, still, returned often), a line per task and a button to the board. Only the inputs below reach a card, as
 plain text: no free text of the task, no person names, no customer data."""
 
+import math
 import re
+from datetime import datetime
 
 CREATED, SUBMITTED = "created", "submitted"
 OVERDUE, STILL, RETURNED = "overdue", "still", "returned"
@@ -91,40 +93,51 @@ def card(
 	}
 
 
+def late_days(deadline: datetime, now: datetime) -> int:
+	"""Whole days a task is late, at least one: the rule of the board (`lateDays` in design-task-sheet.tsx), so a
+	deadline passed this morning reads one day there and on the card."""
+	return max(1, math.ceil((now - deadline).total_seconds() / 86400))
+
+
 def _digest_line(section: str, task: dict) -> str:
 	head = f"{task['sku']} · {WORK_TYPES[task['work_type']]} · {task['category'] or '-'}"
 	if section == OVERDUE:
-		late = f"trễ {task['days_late']} ngày" if task["days_late"] > 0 else "hết hạn hôm nay"
-		return f"{head} · Hạn {task['deadline']} ({late}) · Đã nộp {task['round_no']} lần"
+		return (
+			f"{head} · Hạn {task['deadline']} (trễ {task['days_late']} ngày) · Đã nộp {task['round_no']} lần"
+		)
 	status = STATUS_LABELS[task["status"]]
 	if section == STILL:
 		return f"{head} · {status} · {task['days_idle']} ngày chưa có việc mới"
 	return f"{head} · {status} · Đã trả {task['returns']} lần"
 
 
-def digest(*, store_code: str, sections: dict[str, list[dict]], store_link: str, overdue_link: str) -> dict:
-	"""The daily card of a store: a block for each of `sections` (section -> its tasks, in the order to show them) that
-	has tasks, and a button to the board for the late ones (`overdue_link`) and one for the others (`store_link`). The
-	first `DIGEST_ROWS` of a section are listed and the rest only counted. A task holds `sku`, `work_type` and `category`,
-	and by section: `deadline` (text), `days_late`, `round_no` for late ones; `status`, `days_idle` for still ones;
-	`status`, `returns` for returned ones."""
-	shown = {section: tasks for section, tasks in sections.items() if tasks}
+def digest(
+	*, store_code: str, sections: dict[str, tuple[list[dict], int]], store_link: str, overdue_link: str
+) -> dict:
+	"""The daily card of a store: a block for each of `sections` (section -> its first tasks in the order to show them,
+	and how many it has in all) that has tasks, and a button to the board for the late ones (`overdue_link`) and one
+	for the others (`store_link`). At most `DIGEST_ROWS` of a section are listed and the rest only counted. A task holds
+	`sku`, `work_type` and `category`, and by section: `deadline` (text), `days_late`, `round_no` for late ones;
+	`status`, `days_idle` for still ones; `status`, `returns` for returned ones."""
+	shown = {section: (tasks, total) for section, (tasks, total) in sections.items() if total > 0}
 	if (
 		not shown
 		or not set(shown) <= set(SECTION_TITLES)
+		or any(not tasks or len(tasks) > total for tasks, total in shown.values())
 		or not STORE_LINK.fullmatch(store_link)
 		or overdue_link != store_link + OVERDUE_SUFFIX
 	):
 		raise ValueError("no task to show, or not a link to the board of a store")
 	lines = [f"Store {store_code}"]
 	for section in SECTION_TITLES:
-		tasks = shown.get(section)
-		if not tasks:
+		if section not in shown:
 			continue
-		lines.append(f"{SECTION_TITLES[section]}: {len(tasks)} task")
-		lines.extend(_digest_line(section, task) for task in tasks[:DIGEST_ROWS])
-		if len(tasks) > DIGEST_ROWS:
-			lines.append(f"và {len(tasks) - DIGEST_ROWS} task khác")
+		tasks, total = shown[section]
+		listed = tasks[:DIGEST_ROWS]
+		lines.append(f"{SECTION_TITLES[section]}: {total} task")
+		lines.extend(_digest_line(section, task) for task in listed)
+		if total > len(listed):
+			lines.append(f"và {total - len(listed)} task khác")
 	buttons = []
 	if OVERDUE in shown:
 		buttons.append((DIGEST_BUTTONS[OVERDUE], overdue_link))
