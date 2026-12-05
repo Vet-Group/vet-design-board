@@ -82,6 +82,13 @@ class ImportCase(DesignBoardCase):
 	def report_data(self) -> dict:
 		return json.loads(report_text(self.report))
 
+	def dump_copy(self, source: Path = DUMP, dumped_at: str | None = None) -> Path:
+		copy = Path(tempfile.mkdtemp(dir=self.folder))
+		shutil.copytree(source, copy, dirs_exist_ok=True, ignore=shutil.ignore_patterns("second"))
+		if dumped_at:
+			(copy / "_meta.json").write_text(json.dumps({"dumped_at": dumped_at}), encoding="utf-8")
+		return copy
+
 
 class TestApplyGuards(ImportCase):
 	def test_apply_is_refused_without_its_guards(self):
@@ -104,6 +111,32 @@ class TestApplyGuards(ImportCase):
 			self.apply()
 		self.assertEqual(frappe.db.count(TASK), before)
 		self.assertFalse(self.report.exists())
+
+	def test_apply_is_refused_on_a_dump_it_cannot_trust(self):
+		before = frappe.db.count(TASK)
+		conf = config()
+		del conf["tables"]["tblFakeDashbrd01"]
+		with self.assertRaisesRegex(frappe.ValidationError, "tables not in config.tables: tblFakeDashbrd01"):
+			lark_board_import.run(str(DUMP), conf, str(self.report), apply=1, confirm=frappe.local.site)
+		needs = {"video": (*lark_board_import.core.NEEDS["video"], "A new column")}
+		with patch.dict(lark_board_import.core.NEEDS, needs):
+			with self.assertRaisesRegex(frappe.ValidationError, "tables missing columns: tblFakeVideo0001"):
+				self.apply()
+		two_codes = {"Test Store": ["ABC", "ABD"]}
+		with patch.object(lark_board_import.core, "ambiguous_store_names", return_value=two_codes):
+			with self.assertRaisesRegex(frappe.ValidationError, "more than one code: Test Store"):
+				self.apply()
+		for moment in ("2026-07-01T10:00:00+07:00", "2099-01-01T10:00:00+07:00"):
+			with self.assertRaisesRegex(
+				frappe.ValidationError, "before a record's last edit or in the future"
+			):
+				self.apply(self.dump_copy(dumped_at=moment))
+		self.assertEqual(frappe.db.count(TASK), before)
+
+	def test_apply_is_refused_on_a_dump_older_than_one_applied(self):
+		self.apply(SECOND)
+		with self.assertRaisesRegex(frappe.ValidationError, "older than one already applied"):
+			self.apply()
 
 
 class TestApply(ImportCase):
@@ -138,8 +171,10 @@ class TestApply(ImportCase):
 		self.assertEqual(task_of("recFakeA011").design_store, "ABX")
 		self.assertTrue(frappe.db.exists(PRODUCT, "TSHIRT"))
 		self.assertFalse(frappe.db.exists(PRODUCT, "VIDEO"))
+		# Lark used 99 on a row the import leaves out (unknown status): it still counts.
 		counter = self.counter("ABC")
-		self.assertEqual((counter.legacy_floor, counter.last_seq), (74, 0))
+		self.assertEqual((counter.legacy_floor, counter.last_seq), (99, 0))
+		self.assertEqual(summary["missing_from_dump"], 0)
 		self.assertEqual(get_datetime(counter.floor_set_at), site_time("2026-07-15T10:00:00+07:00"))
 		self.assertEqual(self.counter("XYZ").legacy_floor, 105)
 		designers = {row.legacy_code: row for row in frappe.get_single(SETTINGS).designers}
@@ -197,6 +232,17 @@ class TestApply(ImportCase):
 		report = self.report_data()
 		self.assertEqual((report["sku"]["registry_created"], report["months"]["written"]), (0, []))
 		self.assertEqual(report["stores"]["created"], [])
+
+	def test_a_category_differing_only_in_accents_is_the_existing_one(self):
+		existing = frappe.get_doc(
+			{"doctype": CATEGORY, "category_name": "Ao thun test", "points": 1, "active": 1}
+		).insert(ignore_permissions=True)
+		self.apply()
+		self.assertIn("Áo thun test", self.report_data()["categories"]["duplicates"])
+		self.assertEqual(
+			frappe.get_all(CATEGORY, filters={"category_name": ["like", "%thun test"]}, pluck="name"),
+			[existing.name],
+		)
 
 	def test_legacy_rows_refuse_moves(self):
 		self.apply()
@@ -260,6 +306,7 @@ class TestReimport(ImportCase):
 		self.assertEqual(self.report_data()["tables"][DESIGN_A]["skipped"]["points_locked"], 1)
 		done = task_of("recFakeA002")
 		self.assertEqual((done.status, done.done_day), ("done", date(2026, 4, 20)))
+		self.assertIsNotNone(done.done_at)
 		self.assertEqual(task_of("recFakeA005").points, 1.5)
 		kept = task_of("recFakeA004")
 		self.assertEqual((kept.amazon_listing, kept.creative_ratio), (None, "not_listed"))
@@ -299,6 +346,23 @@ class TestReimport(ImportCase):
 		self.assertEqual(summary["conflict_counts"]["store_changed"], 1)
 		kept = task_of("recFakeA005")
 		self.assertEqual((kept.design_store, kept.points), (other, 1))
+
+	def test_a_sku_voided_on_erp_is_never_given_back(self):
+		self.apply(SECOND)  # recFakeA003 moved to MUG-ABC62-DB and MUG-ABC62-DA was voided
+		self.apply(self.dump_copy(dumped_at="2026-07-21T10:00:00+07:00"))  # and Lark moved it back
+		back = {c["legacy_key"] for c in self.report_data()["conflicts"] if c["kind"] == "sku_taken"}
+		self.assertIn(f"{DESIGN_A}:recFakeA003", back)
+		self.assertEqual(task_of("recFakeA003").sku, "MUG-ABC62-DB")
+
+	def test_a_record_gone_from_the_dump_is_reported_and_kept(self):
+		copy = self.dump_copy()
+		records = copy / "records" / f"{DESIGN_A}.jsonl"
+		lines = records.read_text(encoding="utf-8").splitlines()
+		records.write_text("\n".join(r for r in lines if '"recFakeA004"' not in r) + "\n", encoding="utf-8")
+		summary = self.apply(copy)
+		self.assertEqual(summary["missing_from_dump"], 1)
+		self.assertEqual(self.report_data()["missing_from_dump"]["keys"], [f"{DESIGN_A}:recFakeA004"])
+		self.assertIsNotNone(task_of("recFakeA004"))
 
 	def test_a_refresh_racing_a_month_close_is_a_conflict(self):
 		read = lark_board_import._known
@@ -391,3 +455,15 @@ class TestDryRun(IntegrationTestCase):
 		text = report_text(folder / "report.json")
 		self.assertNotIn("@", text)
 		self.assertNotIn("Test Designer", text)
+
+	def test_the_report_names_the_step_that_failed(self):
+		def explode(_ctx):
+			raise RuntimeError("made up")
+
+		folder = Path(tempfile.mkdtemp())
+		self.addCleanup(shutil.rmtree, folder, True)
+		with patch.object(lark_board_import, "STEPS", (lark_board_import.STEPS[0], explode)):
+			with self.assertRaises(RuntimeError):
+				lark_board_import.run(str(DUMP), config(), str(folder / "report.json"), dev_users=1)
+		report = json.loads(report_text(folder / "report.json"))
+		self.assertEqual(report["failed_step"], "explode: RuntimeError")

@@ -179,6 +179,11 @@ class TestGoLive(DesignBoardCase):
 		with self.assertRaisesRegex(frappe.ValidationError, "Lark đã cấp SKU"):
 			self.store("ABC")
 
+	def test_a_new_store_is_refused_when_a_lark_sku_with_a_designer_suffix_carries_its_code(self):
+		self.legacy_row("MUG-ABC7-D12")
+		with self.assertRaisesRegex(frappe.ValidationError, "Lark đã cấp SKU"):
+			self.store("ABC")
+
 	def test_a_collision_with_a_store_the_person_cannot_see_does_not_name_it(self):
 		self.store("ABC", CHANNEL_B)
 		frappe.get_doc(

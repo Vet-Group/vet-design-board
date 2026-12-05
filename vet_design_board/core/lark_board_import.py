@@ -131,6 +131,7 @@ ORDER_FIELDS = frozenset(
 )
 # Keys of a parsed row that are not task fields: how the import matches, orders and dates it.
 META = frozenset({"store_code", "seq", "created_ms", "edited_ms"})
+TABLE_ID = re.compile(r"tbl[0-9A-Za-z]+")
 THEME_LENGTH = 140
 
 
@@ -174,6 +175,9 @@ def load_dump(path) -> dict:
 	tables = []
 	for page in sorted(root.glob("tables-*.json")):
 		tables.extend(json.loads(page.read_text(encoding="utf-8"))["data"]["tables"])
+	# A table id names files of the dump: one that is not a Lark id could point outside it.
+	if bad := [t["id"] for t in tables if not TABLE_ID.fullmatch(str(t["id"]))]:
+		raise ValueError(f"not a Lark table id: {', '.join(map(str, bad))}")
 	columns = {}
 	for table in tables:
 		spec = root / "fields" / f"{table['id']}.json"
@@ -312,8 +316,32 @@ def store_names(rows: Iterable[dict]) -> dict[str, str]:
 	return names
 
 
-def _record_id(record: dict) -> str:
-	return record.get("record_id") or record.get("id") or ""
+def ambiguous_store_names(rows: Iterable[dict]) -> dict[str, list[str]]:
+	"""Store names the store table gives more than one code: a task row of such a name has no single store."""
+	codes: dict[str, set[str]] = {}
+	for record in rows:
+		f = record.get("fields") or {}
+		if (code := store_code_of(f)) and (name := text_of(f.get("Store"))):
+			codes.setdefault(name, set()).add(code)
+	return {name: sorted(held) for name, held in sorted(codes.items()) if len(held) > 1}
+
+
+def legacy_key(table_id: str, record: dict) -> str:
+	return f"{table_id}:{record.get('record_id') or record.get('id') or ''}"
+
+
+def record_number(kind: str, table_id: str, record: dict, maps: Maps) -> dict:
+	"""The store code, number and SKU of a design or video record, whatever else it holds: Lark used the number even
+	when the import leaves the record out, so the floors and the freeze list read these, not the imported rows."""
+	f = record.get("fields") or {}
+	store = task_store_code(f, maps)
+	return {
+		"work_type": kind,
+		"legacy_key": legacy_key(table_id, record),
+		"store_code": store,
+		"seq": seq_of(f) if store else 0,
+		"sku": text_of(f.get("Mã SKU sản phẩm")),
+	}
 
 
 def _url(maps: Maps, table_id: str, record_id: str) -> str | None:
@@ -339,13 +367,13 @@ def legacy_task(kind: str, table_id: str, record: dict, maps: Maps) -> dict | Sk
 		return Skip("empty")
 	status = STATUS.get(label, "todo")
 	done = status == "done"
-	record_id = _record_id(record)
+	key = legacy_key(table_id, record)
 	designer = maps.designers.get(code) or maps.person(f.get("Designer (User Lark)"))
 	row = {
 		"work_type": kind,
 		"is_legacy": 1,
-		"legacy_key": f"{table_id}:{record_id}",
-		"legacy_url": _url(maps, table_id, record_id),
+		"legacy_key": key,
+		"legacy_url": _url(maps, table_id, key.split(":", 1)[1]),
 		"sku": sku or None,
 		"category": category or None,
 		"points": number_of(f.get("Điểm")) or Decimal(0),

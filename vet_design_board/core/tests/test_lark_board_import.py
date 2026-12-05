@@ -90,6 +90,14 @@ def test_meta_keys_are_not_data(tmp_path):
 	assert list(lbi.records(loaded, "tblYes")) == []
 
 
+def test_a_table_id_that_is_not_a_lark_id_is_refused(tmp_path):
+	(tmp_path / "tables-0.json").write_text(
+		json.dumps({"data": {"tables": [{"id": "../tblOut", "name": "X"}]}}), encoding="utf-8"
+	)
+	with pytest.raises(ValueError, match="not a Lark table id"):
+		lbi.load_dump(tmp_path)
+
+
 @pytest.mark.parametrize(
 	("value", "text"),
 	[
@@ -194,6 +202,28 @@ def test_a_lark_date_is_a_day_of_the_base_and_a_time_is_site_time(dump):
 def test_empty_and_unknown_rows_are_skipped(dump):
 	skips = task_rows(dump, maps(dump))[1]
 	assert sorted(s.reason for s in skips) == ["empty", "unknown_status"]
+
+
+def test_a_skipped_row_still_gives_its_number(dump):
+	record = next(r for _t, r in by_role(dump, "design") if r["record_id"] == "recFakeA016")
+	assert isinstance(lbi.legacy_task("design", DESIGN_A, record, maps(dump)), lbi.Skip)
+	assert lbi.record_number("design", DESIGN_A, record, maps(dump)) == {
+		"work_type": "design",
+		"legacy_key": f"{DESIGN_A}:recFakeA016",
+		"store_code": "ABC",
+		"seq": 99,
+		"sku": "MUG-ABC99-DA",
+	}
+
+
+def test_a_store_name_given_two_codes_is_ambiguous():
+	stores = [
+		{"fields": {"ID Store": "ABC", "Store": "Shared"}},
+		{"fields": {"ID Store": "ABD", "Store": "Shared"}},
+		{"fields": {"ID Store": "XYZ", "Store": "Alone"}},
+		{"fields": {"ID Store": "XYZ", "Store": "Alone"}},
+	]
+	assert lbi.ambiguous_store_names(stores) == {"Shared": ["ABC", "ABD"]}
 
 
 def test_an_order_row_keeps_only_its_fixed_fields(rows):

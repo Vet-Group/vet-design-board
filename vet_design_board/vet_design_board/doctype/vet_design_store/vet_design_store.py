@@ -50,10 +50,11 @@ class VETDesignStore(Document):
 		) or frappe._dict(last_seq=0, legacy_floor=0, floor_set_at=None)
 		problems = [p for p in (core_sku.code_problem(self.store_code, store=True), self._overlap()) if p]
 		if self.no_lark_history:
-			# A Lark row with no store still carries the code in its SKU: `[VIDEO-]<product>-<code><number>[#]`.
+			# A Lark row with no store still carries the code in its SKU:
+			# `[VIDEO-]<product>-<code><number>[-<designer>][#]`.
 			if frappe.db.sql(
 				"select name from `tabVET Design SKU` where sku regexp %s limit 1",
-				(f"-{self.store_code}[0-9]+#?$",),
+				(f"-{self.store_code}[0-9]+(-|#|$)",),
 			):
 				problems.append(_("Lark đã cấp SKU mang mã này"))
 		else:

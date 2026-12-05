@@ -14,7 +14,8 @@
   "tblFakeMonthT001": "month_team",
   "tblFakeMonthL001": "month_leader",
   "tblFakeDaily0001": "daily",
-  "tblFakeKpiOld001": "skip"
+  "tblFakeKpiOld001": "skip",
+  "tblFakeDashbrd01": "skip"
  },
  "sleeping": [
   "tblFakeDesignB01"

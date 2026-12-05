@@ -8,16 +8,18 @@ written as read-only legacy rows, with a JSON report.
   (the floors are read and reported, not raised), so the ERP keeps minting while it runs.
 - `apply=1` needs `confirm` equal to the site name, the dump's `_meta.json` (`dumped_at` dates the floors, not the
   run), `last_lark_month` in the board settings (the one fence of the import and the ERP's month writes) and, on a
-  production site, site config `vet_design_import_allowed`. Each step commits, so a run that stops resumes where it
-  stopped, and the counters stay locked only during the floor step.
+  production site, site config `vet_design_import_allowed`. It is refused on a dump it cannot trust: a table missing
+  from `tables` or missing columns, a store name with two codes, a `dumped_at` before a record's last edit or older
+  than a dump already applied. Each step commits, so a run that stops resumes where it stopped (the report names the
+  failed step), and the counters stay locked only during the floor step.
 - `dev_users=1` (a disposable site only) points the designer map at made-up users, `designer-NN@example.test`.
 - The config (a JSON file or a dict; `docs/runbooks/design-board.md`): `tables` (table id → role of `core.ROLES`),
-  `sleeping`, `partner_tables` (counted as `partner_pending`, not imported: they move with the partner logins; their
-  numbers still count for the floors),
-  `live_codes`, `channel_stores`, `designers` (legacy code → ERP user), `lark_users` (Lark person id → ERP user),
+  `sleeping`, `partner_tables` (design or video tables counted as `partner_pending`, not imported: they move with the
+  partner logins; their numbers still count for the floors), `live_codes`, `channel_stores`, `designers` (legacy code → ERP user), `lark_users` (Lark person id → ERP user),
   `outsourced`, `base_url` and `time_zone`, the Base's zone, in which a Lark date is a day.
 - Steps: products, categories, designers and stores (`lark_board_import_masters`); store and video tasks with their
-  legacy registry rows; order-return tasks; floors; the months Lark paid; reconciliation.
+  legacy registry rows; order-return tasks; legacy tasks the dump no longer holds (reported, kept); floors, from every
+  Lark number, SKU and `VET Design` name; the months Lark paid; reconciliation.
 - A task is matched by `legacy_key`: a new one is inserted with its `imported` event; a known one whose points are
   still open and whose Lark values changed is refreshed through `design_task.write` (a field annotated in the ERP is
   kept); one whose SKU changed is repointed to a legacy registry row of the new SKU (`sku_changed`), voiding the old
@@ -28,7 +30,6 @@ written as read-only legacy rows, with a JSON report.
 
 import json
 import time
-from dataclasses import asdict
 from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
@@ -37,17 +38,16 @@ from zoneinfo import ZoneInfo
 import frappe
 from frappe.utils import cint, flt, get_datetime, get_system_timezone, getdate, now_datetime
 
-from vet_erp.core import design_points as core_points
 from vet_erp.core import design_sku as core_sku
 from vet_erp.core import design_task_flow as flow
 from vet_erp.core import lark_board_import as core
 from vet_erp.install import require_disposable_site
-from vet_erp.vet_design import design_points, design_sku, design_task
+from vet_erp.vet_design import design_sku, design_task
 from vet_erp.vet_design import lark_board_import_masters as masters
+from vet_erp.vet_design import lark_board_import_months as import_months
 from vet_erp.vet_design.design_board_setup import (
 	IMPORT_FLAG,
 	MONTH,
-	MONTH_WRITE,
 	SETTINGS,
 	SKU,
 	SKU_WRITE,
@@ -71,6 +71,8 @@ REFRESH = (
 	"legacy_designer_code",
 	"customer_confirmation",
 	"legacy_data",
+	"started_at",
+	"done_at",
 )
 SKU_CHANGED = "SKU changed in Lark"
 STALE_DAYS = 14
@@ -89,6 +91,11 @@ def _config(config: str | dict) -> dict:
 	roles = data.get("tables") or {}
 	if not roles or set(roles.values()) - set(core.ROLES):
 		raise frappe.ValidationError(f"config.tables must give each table id one of {', '.join(core.ROLES)}")
+	# Their numbers count for the floors only through a store role.
+	if bad := sorted(t for t in data.get("partner_tables") or () if roles.get(t) not in core.STORE_ROLES):
+		raise frappe.ValidationError(
+			f"config.partner_tables must be design or video tables: {', '.join(bad)}"
+		)
 	return data
 
 
@@ -109,7 +116,9 @@ def _users(mapping: dict, ctx: frappe._dict) -> dict:
 
 def _read(ctx: frappe._dict) -> None:
 	"""Every table of the dump into rows, before anything is written. A partner table is counted (`partner_pending`)
-	and its rows kept for their numbers only: they move with the partner logins, not with this import."""
+	and its rows kept for their points only: they move with the partner logins, not with this import. The store code,
+	number and SKU of every design, video and partner record are kept apart (`ctx.numbers`), skipped records included:
+	Lark used those numbers."""
 	conf, dump = ctx.conf, ctx.dump
 	roles, sleeping, partners = (
 		conf["tables"],
@@ -138,10 +147,13 @@ def _read(ctx: frappe._dict) -> None:
 		if role != "skip" and not missing:
 			by_role.setdefault(role, []).append(table["id"])
 
+	ctx.numbers, ctx.keys_read, ctx.last_edit_ms = [], set(), 0
+
 	def each(role: str):
 		for table_id in by_role.get(role, ()):
 			for record in core.records(dump, table_id):
 				ctx.report["tables"][table_id]["read"] += 1
+				ctx.last_edit_ms = max(ctx.last_edit_ms, cint(record.get("last_modified_time")))
 				yield table_id, record
 
 	designer_records = [record for _table, record in each("designers")]
@@ -152,6 +164,7 @@ def _read(ctx: frappe._dict) -> None:
 		designers, lark_users = _users(conf.get("designers"), ctx), _users(conf.get("lark_users"), ctx)
 	store_records = list(each("stores"))
 	names = core.store_names(record for _table, record in store_records)
+	ctx.ambiguous_names = core.ambiguous_store_names(record for _table, record in store_records)
 	ctx.maps = core.Maps(ctx.tz, conf.get("base_url") or "", designers, lark_users, codes, ctx.day_tz, names)
 	ctx.stores_in = [
 		_kept(ctx, table_id, core.store_of(record, ctx.maps)) for table_id, record in store_records
@@ -160,9 +173,10 @@ def _read(ctx: frappe._dict) -> None:
 	for table_id, record in each("partner_pending"):
 		_skip(ctx, table_id, "partner_pending")
 		ctx.report["partner_pending"][table_id] = ctx.report["tables"][table_id]["read"]
-		kind = roles.get(table_id)
-		row = core.legacy_task(kind, table_id, record, ctx.maps) if kind in core.STORE_ROLES else None
-		if row and not isinstance(row, core.Skip):
+		kind = roles[table_id]
+		ctx.numbers.append(core.record_number(kind, table_id, record, ctx.maps))
+		row = core.legacy_task(kind, table_id, record, ctx.maps)
+		if not isinstance(row, core.Skip):
 			ctx.partner_rows.append(row)
 	ctx.categories_in = []
 	for table_id, record in each("categories"):
@@ -170,6 +184,9 @@ def _read(ctx: frappe._dict) -> None:
 	ctx.rows = []
 	for kind in core.TASK_ROLES:
 		for table_id, record in each(kind):
+			ctx.keys_read.add(core.legacy_key(table_id, record))
+			if kind in core.STORE_ROLES:
+				ctx.numbers.append(core.record_number(kind, table_id, record, ctx.maps))
 			row = _kept(ctx, table_id, core.legacy_task(kind, table_id, record, ctx.maps))
 			if row and kind in core.STORE_ROLES and not row["store_code"]:
 				ctx.report["tables"][table_id]["without_store"] += 1
@@ -225,6 +242,21 @@ def _refuse(ctx: frappe._dict, apply: bool, confirm: str | None) -> None:
 		problems.append(
 			f"store codes without a live code in the config: {', '.join(sorted(ctx.needs_live_code))}"
 		)
+	# A table left out is a table whose numbers miss the floors: every table is named, a dead one as `skip`.
+	tables = ctx.report["tables"]
+	if unnamed := sorted(t for t in tables if t not in ctx.conf["tables"]):
+		problems.append(f"tables not in config.tables: {', '.join(unnamed)}")
+	if short := sorted(t for t, v in tables.items() if v["missing_columns"]):
+		problems.append(f"tables missing columns: {', '.join(short)}")
+	if ctx.ambiguous_names:
+		problems.append(f"store names with more than one code: {', '.join(ctx.ambiguous_names)}")
+	if ctx.dumped_at:
+		last_edit = core.moment_of(ctx.last_edit_ms, ctx.tz) if ctx.last_edit_ms else None
+		if (last_edit and ctx.dumped_at < last_edit) or ctx.dumped_at > now_datetime():
+			problems.append("dumped_at is before a record's last edit or in the future")
+		applied = frappe.db.sql("select max(floor_set_at) from `tabVET Design Counter`")[0][0]
+		if applied and ctx.dumped_at < get_datetime(applied):
+			problems.append(f"the dump is older than one already applied ({applied})")
 	if problems:
 		raise frappe.ValidationError("Lark import refused: " + "; ".join(problems))
 
@@ -270,7 +302,7 @@ def _known(ctx: frappe._dict) -> None:
 def _same(field: str, old, new) -> bool:
 	if field == "points":
 		return flt(old, 6) == flt(new, 6)
-	if field == "deadline":
+	if field in ("deadline", "started_at", "done_at"):
 		return (get_datetime(old) if old else None) == (new or None)
 	if field == "done_day":
 		return (getdate(old) if old else None) == (new or None)
@@ -294,7 +326,7 @@ def _sku_ref(ctx: frappe._dict, key: str) -> str | None:
 	belongs to a SKU the ERP gave."""
 	held = ctx.skus.get(key)
 	if held:
-		return held.name if held.origin == "legacy" else None
+		return held.name if held.origin == "legacy" and held.status != "void" else None
 	group = ctx.groups[key]
 	first = group[0]
 	code, seq = first["store_code"], first["seq"]
@@ -438,6 +470,9 @@ def _tasks(ctx: frappe._dict, kinds: tuple[str, ...]) -> None:
 			_skip(ctx, table, "points_locked")
 		else:
 			changed.append((row, old, diff, sku_moved))
+	fresh.sort(
+		key=lambda r: (r.get("created_ms") or 0, r["legacy_key"])
+	)  # the oldest record is a SKU's first task
 	found = core.conflicts(
 		[*fresh, *(c[0] for c in changed)], ctx.registry, ctx.stores, ctx.months, ctx.last_lark_month
 	)
@@ -484,6 +519,17 @@ def store_tasks(ctx: frappe._dict) -> None:
 	_tasks(ctx, core.STORE_ROLES)
 
 
+def missing_from_dump(ctx: frappe._dict) -> None:
+	"""Legacy tasks of the tables read whose record the dump no longer holds (deleted on Lark): reported, kept."""
+	read = {t for t, v in ctx.report["tables"].items() if v["read"] and v["role"] in core.TASK_ROLES}
+	gone = sorted(
+		key
+		for key in frappe.get_all(TASK, filters={"is_legacy": 1}, pluck="legacy_key")
+		if key.split(":", 1)[0] in read and key not in ctx.keys_read
+	)
+	ctx.report["missing_from_dump"] = {"count": len(gone), "keys": gone[:100]}
+
+
 def order_tasks(ctx: frappe._dict) -> None:
 	"""Order-return rows as legacy tasks of type `order`: no registry row (their SKUs hold an order code) and never a
 	design request."""
@@ -495,17 +541,18 @@ def order_tasks(ctx: frappe._dict) -> None:
 	}
 
 
-# ---------------------------------------------------------------- floors, months, reconciliation
+# ---------------------------------------------------------------- floors
 
 
 def floors(ctx: frappe._dict) -> None:
-	"""Each store's floor: the highest number of any Lark row of its code (skipped ones included) or of a `VET
-	Design` name. A dry-run reads the counters and reports; an apply raises them, dated by the dump."""
-	numbered = [*ctx.rows, *ctx.partner_rows]
-	lark = core.floors(numbered)
+	"""Each store's floor: the highest number of any Lark record of its code (skipped ones included), of a Lark SKU
+	(a record whose store did not resolve still carries its code there) or of a `VET Design` name. A dry-run reads the
+	counters and reports; an apply raises them, dated by the dump."""
+	lark = core.floors(ctx.numbers)
 	codes = {s.store_code for s in ctx.stores.values()} | set(ctx.stores)
+	skus = core.floors_from_names([n["sku"] for n in ctx.numbers if n["sku"]], codes)
 	names = core.floors_from_names(frappe.get_all("VET Design", pluck="name"), codes)
-	seen = {s["code"] for s in ctx.stores_in} | {row["store_code"] for row in numbered if row["store_code"]}
+	seen = {s["code"] for s in ctx.stores_in} | {n["store_code"] for n in ctx.numbers if n["store_code"]}
 	out = ctx.report["floors"] = {}
 	for code in sorted(seen & set(ctx.stores)):
 		store = ctx.stores[code]
@@ -514,137 +561,16 @@ def floors(ctx: frappe._dict) -> None:
 			store.name,
 			as_dict=True,
 		)
-		final = max(lark.get(code, 0), names.get(code, 0), names.get(store.store_code, 0))
+		final = max(lark.get(code, 0), skus.get(code, 0), names.get(code, 0), names.get(store.store_code, 0))
 		out[store.store_code] = {
 			"lark": lark.get(code, 0),
+			"skus": skus.get(code, 0),
 			"names": max(names.get(code, 0), names.get(store.store_code, 0)),
 			"final": final,
 			"counter_floor": cint(counter[0].legacy_floor) if counter else None,
 			"last_seq": cint(counter[0].last_seq) if counter else None,
 			"raised": bool(ctx.apply) and design_sku.raise_floor(store.name, final, ctx.dumped_at),
 		}
-
-
-def _month_rows(ctx: frappe._dict, month: dict) -> list[dict]:
-	rows = []
-	for row in month["rows"]:
-		if user := ctx.maps.designers.get(row["code"]):
-			values = {k: float(v) if isinstance(v, Decimal) else v for k, v in row.items() if k != "code"}
-			rows.append({"designer": user, **values, "outsourced": int(row["code"] in ctx.outsourced)})
-		else:
-			ctx.report["months"]["rows_without_user"] += 1
-	return rows
-
-
-def _month_state(designers: list, values: dict) -> tuple:
-	"""What a month holds, to tell a changed month from an unchanged one."""
-	rows = sorted(
-		(
-			row.get("designer"),
-			row.get("tier") or core_points.NONE,
-			*(flt(row.get(f), 6) for f in design_points.DECIMALS),
-			*(cint(row.get(f)) for f in design_points.INTS),
-		)
-		for row in designers
-	)
-	return (
-		tuple(rows),
-		flt(values.get("team_excess"), 6),
-		values.get("leader") or None,
-		cint(values.get("leader_rate")),
-		cint(values.get("leader_bonus")),
-	)
-
-
-def months(ctx: frappe._dict) -> None:
-	"""The months Lark paid (up to `last_lark_month`) as closed months with Lark's numbers as their snapshot. A month
-	is made when missing and changed only while it is Lark's; an ERP month, or one past the fence, is never written."""
-	out = ctx.report["months"]
-	out.update(written=[], unchanged=[], skipped_erp=[])
-	params = json.dumps(asdict(core_points.Params()), default=str)
-	for year_month, month in sorted(ctx.lark_months.items()):
-		held = frappe.db.get_value(MONTH, year_month, "source")
-		if not ctx.last_lark_month or year_month > ctx.last_lark_month or (held and held != "lark"):
-			out["skipped_erp"].append(year_month)
-			continue
-		designers = _month_rows(ctx, month)
-		values = {
-			"team_excess": float(month["team_excess"]),
-			"leader": ctx.maps.designers.get(month["leader_code"] or ""),
-			"leader_rate": month["leader_rate"],
-			"leader_bonus": month["leader_bonus"],
-		}
-		doc = frappe.get_doc(MONTH, year_month) if held else None
-		if doc and _month_state(doc.designers, doc.as_dict()) == _month_state(designers, values):
-			out["unchanged"].append(year_month)
-			continue
-		closing = {
-			"status": "closed",
-			"closed_by": frappe.session.user,
-			"closed_at": ctx.dumped_at or now_datetime(),
-		}
-		with writing(MONTH_WRITE):
-			if doc:
-				doc.update({**values, **closing})
-				doc.set("designers", designers)
-				doc.save(ignore_permissions=True)
-			else:
-				frappe.get_doc(
-					{
-						"doctype": MONTH,
-						"year_month": year_month,
-						"source": "lark",
-						"params_json": params,
-						**values,
-						**closing,
-						"designers": designers,
-					}
-				).insert(ignore_permissions=True)
-		out["written"].append(year_month)
-
-
-def _per_month(lark: dict, ours: dict, month_of_key) -> dict:
-	months = sorted({month_of_key(key) for key in lark})
-	return {
-		month: core.reconcile(
-			{k: v for k, v in lark.items() if month_of_key(k) == month},
-			{k: v for k, v in ours.items() if month_of_key(k) == month},
-		)
-		for month in months
-	}
-
-
-def reconcile(ctx: frappe._dict) -> None:
-	"""Legacy rows only: the dump's points by designer code against Lark's daily and month tables and its bonus (the
-	partner tables included, as Lark counts them), and the imported tasks against the dump's other rows (through the
-	settings' legacy codes)."""
-	ours = core.points_by_code(ctx.rows)
-	dump_points = core.points_by_code([*ctx.rows, *ctx.partner_rows])
-	ours_months = core.by_month(dump_points)
-	params = core_points.Params()
-	lark_points = {(r["code"], ym): r["points"] for ym, m in ctx.lark_months.items() for r in m["rows"]}
-	lark_bonus = {(r["code"], ym): r["bonus_amount"] for ym, m in ctx.lark_months.items() for r in m["rows"]}
-	required = {(r["code"], ym): r["required_points"] for ym, m in ctx.lark_months.items() for r in m["rows"]}
-	our_bonus = {
-		key: core_points.bonus(params, ours_months.get(key, Decimal(0)), owed).amount
-		for key, owed in required.items()
-	}
-	erp: dict = {}
-	for designer, day, points in frappe.db.sql(
-		"select designer, done_day, points from `tabVET Design Task` where is_legacy = 1 and status = 'done' "
-		"and done_day is not null and ifnull(designer, '') != ''"
-	):
-		if code := ctx.code_of_user.get(designer):
-			erp.setdefault((code, getdate(day)), []).append(Decimal(str(points or 0)))
-	erp = {key: core_points.day_points(values) for key, values in erp.items()}
-	by_day = lambda key: core.month_of(key[1])  # noqa: E731
-	by_code_month = lambda key: key[1]  # noqa: E731
-	ctx.report["reconciliation"] = {
-		"lark_daily": _per_month(ctx.lark_daily, dump_points, by_day),
-		"lark_month_points": _per_month(lark_points, ours_months, by_code_month),
-		"lark_bonus": _per_month(lark_bonus, our_bonus, by_code_month),
-		"imported": _per_month(ours, erp, by_day),
-	}
 
 
 # ---------------------------------------------------------------- the run
@@ -693,6 +619,7 @@ def _summary(ctx: frappe._dict) -> dict:
 		"order_after_fence": report.get("order_after_fence"),
 		"partner_pending": sum(report["partner_pending"].values()),
 		"without_store": sum(t["without_store"] for t in tables),
+		"missing_from_dump": report.get("missing_from_dump", {}).get("count"),
 		"stores_created": len(report.get("stores", {}).get("created", [])),
 		"months_written": len(report["months"].get("written", [])),
 		"report": ctx.report_path,
@@ -706,9 +633,10 @@ STEPS = (
 	masters.stores,
 	store_tasks,
 	order_tasks,
+	missing_from_dump,
 	floors,
-	months,
-	reconcile,
+	import_months.months,
+	import_months.reconcile,
 )
 
 
@@ -752,13 +680,16 @@ def run(
 	}
 	_read(ctx)
 	_refuse(ctx, apply, confirm)
+	step = None
 	try:
 		for step in STEPS:
 			step(ctx)
 			if apply:
 				_commit()
-	except Exception:
+	except Exception as e:
 		frappe.db.rollback()
+		# The counts of this step were rolled back with it; earlier steps of an apply stay committed.
+		ctx.report["failed_step"] = f"{step.__name__ if step else '-'}: {type(e).__name__}"
 		raise
 	finally:
 		ctx.report["open_rows"] = _open_rows(ctx)

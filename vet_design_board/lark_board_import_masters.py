@@ -74,20 +74,28 @@ def categories(ctx: frappe._dict) -> None:
 			out["without_product"] += not product
 			refs = [r for r in category["supplier_refs"] if len(r["ref"]) <= REF_LENGTH]
 			out["long_refs"] += len(category["supplier_refs"]) - len(refs)
-			doc = (
-				frappe.get_doc(
-					{
-						"doctype": CATEGORY,
-						**{k: v for k, v in category.items() if k not in ("product_code", "points")},
-						"supplier_refs": refs,
-						"product": product,
-						"points": float(category["points"]),
-						"active": 1,
-					}
+			frappe.db.savepoint("design_category")
+			try:
+				doc = (
+					frappe.get_doc(
+						{
+							"doctype": CATEGORY,
+							**{k: v for k, v in category.items() if k not in ("product_code", "points")},
+							"supplier_refs": refs,
+							"product": product,
+							"points": float(category["points"]),
+							"active": 1,
+						}
+					)
+					.insert(ignore_permissions=True)
+					.name
 				)
-				.insert(ignore_permissions=True)
-				.name
-			)
+			except (frappe.DuplicateEntryError, frappe.UniqueValidationError):
+				# The unique index ignores accents too: a name that differs from another only in them is that category.
+				frappe.db.rollback(save_point="design_category")
+				out["duplicates"].append(name)
+				known[name.casefold()] = frappe.db.get_value(CATEGORY, {"category_name": name})
+				continue
 			out["created"] += 1
 			known[name.casefold()] = doc
 
@@ -120,7 +128,7 @@ def stores(ctx: frappe._dict) -> None:
 	for store in sorted(ctx.stores_in, key=lambda s: s["created_ms"]):
 		by_code.setdefault(store["code"], []).append(store)
 	tables: dict[str, set[str]] = {}
-	for row in [*ctx.rows, *ctx.partner_rows]:
+	for row in ctx.numbers:  # every design, video and partner record, skipped ones included
 		if row["store_code"]:
 			tables.setdefault(row["store_code"], set()).add(row["legacy_key"].split(":", 1)[0])
 	channels = ctx.conf.get("channel_stores") or {}
