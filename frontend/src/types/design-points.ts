@@ -30,6 +30,17 @@ export interface DesignPointsLeader {
   bonus: number
 }
 
+/** An accepted order-bound request of the month nobody gave a category yet. */
+export interface UnscoredRequest {
+  name: string
+  order: string
+  /** The design code of the request. */
+  design: string
+  day: string
+  designer: string | null
+  designer_name: string | null
+}
+
 export interface DesignPointsMonth {
   year_month: string
   status: 'open' | 'closed'
@@ -44,6 +55,8 @@ export interface DesignPointsMonth {
   leader?: DesignPointsLeader
   /** Accepted order-bound requests of the month nobody gave a category yet; only for a person who closes months. */
   unscored_requests?: number
+  /** Those requests, never more than `unscored_requests`; the same audience. */
+  unscored_rows?: UnscoredRequest[]
 }
 
 export interface DesignerMonthTask {

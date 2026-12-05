@@ -13,7 +13,6 @@ import {
   AMAZON_LISTING_LABEL,
   CREATIVE_RATIO_LABEL,
   DESIGN_EVENT_LABEL,
-  DESIGN_FEATURE,
   DESIGN_STATUS_LABEL,
   DESIGN_WORK_TYPE_LABEL,
   VIDEO_REVIEW_LABEL,
@@ -51,7 +50,7 @@ const MOVED = 'Task đã đổi trạng thái, tải lại để xem.'
  * button is left out rather than shown disabled. Any other reason (given to someone else, not your own round) stands
  * beside its disabled button.
  */
-const QUIET_REASONS = new Set(['Bạn không có quyền này.', 'Không làm được ở trạng thái này.', 'Task nhập từ Lark chỉ để xem.'])
+const QUIET_REASONS = new Set(['Bạn không có quyền này.', 'Không làm được ở trạng thái này.', 'Task nhập từ Lark chỉ để xem.', 'Điểm đã chốt.'])
 
 type Step = 'decide' | 'submit' | 'assign' | 'update' | 'annotate' | 'revise' | 'category' | ReasonAction
 type ButtonKey = Step | 'claim' | 'resume' | 'sibling' | 'lock'
@@ -78,13 +77,10 @@ const ALLOWED: DesignActionState = { allowed: true, reason: null }
 const shown = (state: DesignActionState): DesignActionState | null => (state.allowed || !state.reason || !QUIET_REASONS.has(state.reason) ? state : null)
 
 /**
- * What each button is for this person on this task: the server's answer for its moves, and for what the board adds
- * (another product of the SKU, the points of a done task) the person's features and the task's state. Null: no button.
+ * What each button is for this person on this task: the server's answer for its move. Null: no button.
  */
-export function buttonStates(data: SheetData, features: readonly string[]): Record<ButtonKey, DesignActionState | null> {
-  const { task, actions } = data
-  const has = (key: string) => features.includes(key)
-  const scoring = has(DESIGN_FEATURE.pointsManage) && task.status === 'done' && !task.is_legacy && task.points_status === 'open'
+export function buttonStates(data: SheetData): Record<ButtonKey, DesignActionState | null> {
+  const { actions } = data
   const decide = actions.approve.allowed || actions.return.allowed ? ALLOWED : shown(actions.approve)
   return {
     claim: shown(actions.claim),
@@ -96,10 +92,10 @@ export function buttonStates(data: SheetData, features: readonly string[]): Reco
     resume: shown(actions.resume),
     void: shown(actions.void),
     revise: shown(actions.revise),
-    sibling: has(DESIGN_FEATURE.create) && !task.is_legacy && task.status !== 'void' && task.sku_ref ? ALLOWED : null,
+    sibling: shown(actions.sibling),
     annotate: shown(actions.annotate),
-    category: scoring ? ALLOWED : null,
-    lock: scoring ? ALLOWED : null,
+    category: shown(actions.change_category),
+    lock: shown(actions.lock_points),
     void_sku: shown(actions.void_sku),
   }
 }
@@ -114,7 +110,6 @@ export function DesignTaskSheet(props: {
   task: string | null
   decide: boolean
   options: DesignBoardOptions | null
-  features: readonly string[]
   move: MoveRunner
   onClose: () => void
   onOpenTask: (name: string) => void
@@ -136,7 +131,6 @@ function OpenSheet({
   task,
   decide,
   options,
-  features,
   move,
   onClose,
   onOpenTask,
@@ -171,7 +165,6 @@ function OpenSheet({
                 data={loaded}
                 decide={decide}
                 options={options}
-                features={features}
                 move={move}
                 onOpenTask={onOpenTask}
                 onCreateFrom={onCreateFrom}
@@ -196,7 +189,6 @@ function SheetBody({
   data,
   decide,
   options,
-  features,
   move,
   onOpenTask,
   onCreateFrom,
@@ -205,7 +197,6 @@ function SheetBody({
   data: SheetData
   decide: boolean
   options: DesignBoardOptions | null
-  features: readonly string[]
   move: MoveRunner
   onOpenTask: (name: string) => void
   onCreateFrom: (prefill: TaskPrefill) => void
@@ -221,7 +212,7 @@ function SheetBody({
   const lock = useLockDesignPoints()
   const bar = useRef<HTMLDivElement>(null)
   const opener = useRef<ButtonKey | null>(null)
-  const states = buttonStates(data, features)
+  const states = buttonStates(data)
   const lastRound = data.rounds.at(-1) ?? null
   // A link from a submission's notice opens the decision at once, for a person who may decide; once only.
   const step: Step | null = asking ?? (decide && !dismissed && data.actions.approve.allowed && lastRound ? 'decide' : null)

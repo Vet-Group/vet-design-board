@@ -33,8 +33,9 @@ import type { UiError } from '@/lib/errors'
 import { formatDate, formatNumber, formatPercent, formatServerDatetime, todayInVietnam } from '@/lib/format'
 import { useBoot } from '@/lib/frappe'
 import { MOBILE_QUERY, useMediaQuery } from '@/lib/media-query'
+import { orderLink } from '@/lib/order-route'
 import { NotFound } from '@/routes/not-found'
-import type { DesignPointsMonth, DesignPointsRow, DesignerMonth } from '@/types/design-points'
+import type { DesignPointsMonth, DesignPointsRow, DesignerMonth, UnscoredRequest } from '@/types/design-points'
 
 const TOAST_MS = 6000
 const EMPTY = 'Chưa có điểm trong tháng này.'
@@ -220,6 +221,7 @@ function PointsScreen({ everyone, readsBoard }: { everyone: boolean; readsBoard:
                   month={month}
                   row={open}
                   unscored={page.unscored_requests}
+                  unscoredRows={page.unscored_rows ?? []}
                   linksBoard={readsBoard}
                   onEdit={can?.set_inputs && phone ? () => setEditing(open) : null}
                 />
@@ -312,12 +314,14 @@ function DesignerPanel({
   month,
   row,
   unscored,
+  unscoredRows,
   linksBoard,
   onEdit,
 }: {
   month: string
   row: DesignPointsRow
   unscored: number | undefined
+  unscoredRows: UnscoredRequest[]
   linksBoard: boolean
   onEdit: (() => void) | null
 }) {
@@ -333,7 +337,21 @@ function DesignerPanel({
         {(data) => <DesignerDetail data={data} linksBoard={linksBoard} />}
       </QueryState>
       {unscored !== undefined ? (
-        <p className="m-0 text-[13px] font-semibold">Yêu cầu theo đơn chưa có loại thiết kế ({formatNumber(unscored)})</p>
+        <Block title={`Yêu cầu theo đơn chưa có loại thiết kế (${formatNumber(unscored)})`}>
+          {unscoredRows.length ? (
+            <ul className="m-0 flex list-none flex-col gap-1 p-0 text-[13px]">
+              {unscoredRows.map((request) => (
+                <li key={request.name} className="flex flex-wrap gap-x-2">
+                  <Link to={orderLink(request.order, { design_request: request.name })} className="font-mono underline [word-break:break-all]">
+                    {request.design}
+                  </Link>
+                  <span className="tabular-nums text-muted">{formatDate(request.day)}</span>
+                  <span className="text-muted [overflow-wrap:anywhere]">{request.designer_name ?? '—'}</span>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </Block>
       ) : null}
     </div>
   )

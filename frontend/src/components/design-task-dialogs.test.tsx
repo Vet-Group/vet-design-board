@@ -33,9 +33,9 @@ const match = (extra: Partial<DesignSkuMatch> = {}): DesignSkuMatch => ({
   ...extra,
 })
 
-function openCreate(prefill: TaskPrefill | null = null) {
+function openCreate(prefill: TaskPrefill | null = null, given = options()) {
   const onCreated = vi.fn()
-  render(<CreateTaskDialog open options={options()} prefill={prefill} onClose={vi.fn()} onCreated={onCreated} />)
+  render(<CreateTaskDialog open options={given} prefill={prefill} onClose={vi.fn()} onCreated={onCreated} />)
   return { onCreated, dialog: screen.getByRole('dialog', { name: 'Tạo task' }) }
 }
 const createButton = () => screen.getByRole('button', { name: 'Tạo task' }) as HTMLButtonElement
@@ -101,6 +101,26 @@ describe('CreateTaskDialog', () => {
     await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Loại thiết kế' }), 'CAT-TEE')
     await userEvent.click(createButton())
     await waitFor(() => expect(runs.create).toHaveBeenCalledWith(expect.objectContaining({ reuse_sku: 'SKU-0001', category: 'CAT-TEE' })))
+  })
+
+  it("starts the designer from the store's own until the person picks one", async () => {
+    const live = (name: string, default_designer: string | null) => ({ name, label: name, status: 'live' as const, default_designer })
+    const { dialog } = openCreate(null, options({ stores: [live('E2EDS', DESIGNER), live('E2ESECOND', OTHER_DESIGNER), live('E2EBARE', null), live('E2EGHOST', 'ghost@example.test')] }))
+    const store = within(dialog).getByRole('combobox', { name: 'Store' })
+    const designer = within(dialog).getByRole('combobox', { name: 'Designer' }) as HTMLSelectElement
+    expect(designer.value).toBe('')
+    await userEvent.selectOptions(store, 'E2EDS')
+    expect(designer.value).toBe(DESIGNER)
+    // The store's own follows a change of store; one nobody may give the task to is left out.
+    await userEvent.selectOptions(store, 'E2ESECOND')
+    expect(designer.value).toBe(OTHER_DESIGNER)
+    await userEvent.selectOptions(store, 'E2EGHOST')
+    expect(designer.value).toBe('')
+    await userEvent.selectOptions(store, 'E2EDS')
+    // A designer the person picked stays.
+    await userEvent.selectOptions(designer, OTHER_DESIGNER)
+    await userEvent.selectOptions(store, 'E2EBARE')
+    expect(designer.value).toBe(OTHER_DESIGNER)
   })
 
   it('says when no SKU matches what was typed', async () => {

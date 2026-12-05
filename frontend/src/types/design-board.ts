@@ -23,6 +23,9 @@ export type DesignTaskAction =
   | 'annotate'
   | 'void_sku'
   | 'revise'
+  | 'change_category'
+  | 'lock_points'
+  | 'sibling'
 
 export interface DesignActionState {
   allowed: boolean
@@ -91,6 +94,8 @@ export interface DesignStoreOption {
   label: string | null
   /** A legacy store only shows its Lark history; tasks are made in live stores. */
   status: 'live' | 'legacy'
+  /** The designer a new task of the store starts with: a user id, or for a design partner the key `designers` lists. */
+  default_designer: string | null
 }
 
 export interface DesignCategoryOption {

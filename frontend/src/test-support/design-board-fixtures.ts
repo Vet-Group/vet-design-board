@@ -64,8 +64,8 @@ export function board(cards: DesignTaskCard[] = [], counts: Partial<Record<Desig
 
 export const options = (extra: Partial<DesignBoardOptions> = {}): DesignBoardOptions => ({
   stores: [
-    { name: 'E2EDS', label: 'Demo design store', status: 'live' },
-    { name: 'E2EOLD', label: 'Old Lark store', status: 'legacy' },
+    { name: 'E2EDS', label: 'Demo design store', status: 'live', default_designer: null },
+    { name: 'E2EOLD', label: 'Old Lark store', status: 'legacy', default_designer: null },
   ],
   categories: [
     { name: 'CAT-WRAP', category_name: 'Mug wrap', product: 'MUG', points: 2, group_name: null },
@@ -131,7 +131,7 @@ export const round = (extra: Partial<DesignTaskRound> = {}): DesignTaskRound => 
   ...extra,
 })
 
-const ACTIONS: DesignTaskAction[] = ['claim', 'submit', 'approve', 'return', 'assign', 'update', 'pause', 'resume', 'void', 'annotate', 'void_sku', 'revise']
+const ACTIONS: DesignTaskAction[] = ['claim', 'submit', 'approve', 'return', 'assign', 'update', 'pause', 'resume', 'void', 'annotate', 'void_sku', 'revise', 'change_category', 'lock_points', 'sibling']
 
 /** Every move refused with `reason`, except those `allowed` lists or `given` states. */
 export function actions(

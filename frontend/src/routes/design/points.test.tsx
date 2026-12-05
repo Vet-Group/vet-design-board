@@ -74,6 +74,10 @@ const monthOf = (extra: Partial<DesignPointsMonth> = {}): DesignPointsMonth => (
   names: {},
   leader: { leader: DESIGNER, team_excess: 25.2, rate: 50000, bonus: 1260000 },
   unscored_requests: 2,
+  unscored_rows: [
+    { name: 'DRQ-00002', order: 'SO-0001', design: 'TEE-CAT', day: '2026-11-04', designer: DESIGNER, designer_name: 'Designer One' },
+    { name: 'DRQ-00003', order: 'SO 0002', design: 'MUG-DOG', day: '2026-11-05', designer: null, designer_name: null },
+  ],
   ...extra,
 })
 
@@ -241,6 +245,7 @@ describe('DesignPoints', () => {
     const own = monthOf({ rows: [pointsRow()], can: { set_inputs: false, close: false, reopen: false, export: false } })
     delete own.leader
     delete own.unscored_requests
+    delete own.unscored_rows
     state.month = query(own)
     renderPoints(`/design/points?month=${MONTH}`, DESIGNER_KEYS, ['VET Designer'])
     expect(screen.getAllByRole('row')).toHaveLength(2)
@@ -288,7 +293,10 @@ describe('DesignPoints', () => {
     const quality = within(panel).getByRole('region', { name: 'Chất lượng duyệt' })
     expect(quality.textContent).toContain('Duyệt lần đầu3')
     expect(quality.textContent).toContain('Duyệt 2-3 lần1')
-    expect(panel.textContent).toContain('Yêu cầu theo đơn chưa có loại thiết kế (2)')
+    const unscored = within(panel).getByRole('region', { name: 'Yêu cầu theo đơn chưa có loại thiết kế (2)' })
+    expect(within(unscored).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['TEE-CAT04/11/2026Designer One', 'MUG-DOG05/11/2026—'])
+    expect(within(unscored).getByRole('link', { name: 'TEE-CAT' }).getAttribute('href')).toBe('/fulfillment/orders/SO-0001?design_request=DRQ-00002')
+    expect(within(unscored).getByRole('link', { name: 'MUG-DOG' }).getAttribute('href')).toBe('/fulfillment/orders/SO%200002?design_request=DRQ-00003')
     expect(new URLSearchParams(window.location.search).get('designer')).toBe(DESIGNER)
   })
 })

@@ -318,14 +318,13 @@ function withMore(board: DesignBoardColumns, more: MoreCards | null): ColumnView
  */
 export function DesignBoard() {
   const boot = useBoot()
-  const features = boot.data?.user.features ?? []
   const allowed = hasFeature(boot.data, DESIGN_FEATURE.read)
   if (!boot.data) return boot.error ? <ErrorNotice error={boot.error} /> : <BoardSkeleton />
   if (!allowed) return <NotFound />
-  return <BoardScreen features={features} mayCreate={hasFeature(boot.data, DESIGN_FEATURE.create)} />
+  return <BoardScreen mayCreate={hasFeature(boot.data, DESIGN_FEATURE.create)} />
 }
 
-function BoardScreen({ features, mayCreate }: { features: readonly string[]; mayCreate: boolean }) {
+function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
   const session = useSession()
   const [density] = useDensity(session.user, session.roles)
   const [url, setUrl] = useQueryStates(urlParsers, { history: 'push' })
@@ -533,7 +532,6 @@ function BoardScreen({ features, mayCreate }: { features: readonly string[]; may
         task={url.task}
         decide={url.decide === 1}
         options={options.data}
-        features={features}
         move={move}
         onClose={() => open(null)}
         onOpenTask={open}

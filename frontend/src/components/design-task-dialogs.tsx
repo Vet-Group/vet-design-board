@@ -249,6 +249,11 @@ function CreateForm({ options, prefill, onClose, onCreated }: { options: DesignB
   const live = options.stores.filter((store) => store.status === 'live')
   const [workType, setWorkType] = useState<'design' | 'video'>(prefill?.work_type ?? 'design')
   const [store, setStore] = useState(prefill?.design_store ?? (live.length === 1 ? (live[0]?.name ?? '') : ''))
+  // The store's own designer, when the person may give them the task.
+  const defaultDesigner = (name: string): string => {
+    const given = options.stores.find((entry) => entry.name === name)?.default_designer
+    return given && options.designers.some((entry) => entry.name === given) ? given : ''
+  }
   const [category, setCategory] = useState(prefill?.category ?? '')
   const [product, setProduct] = useState(prefill?.product ?? '')
   const [personalized, setPersonalized] = useState(prefill?.personalized === 1)
@@ -256,7 +261,7 @@ function CreateForm({ options, prefill, onClose, onCreated }: { options: DesignB
   const [quantity, setQuantity] = useState(String(prefill?.quantity ?? 1))
   const [theme, setTheme] = useState(prefill?.theme ?? '')
   const [deadline, setDeadline] = useState(localOf(prefill?.deadline))
-  const [designer, setDesigner] = useState(prefill?.designer ?? '')
+  const [designer, setDesigner] = useState(prefill?.designer ?? defaultDesigner(store))
   const [requestText, setRequestText] = useState(prefill?.request_text ?? '')
   const [links, setLinks] = useState(prefill?.reference_links ?? '')
   const [files, setFiles] = useState<File[]>([])
@@ -321,6 +326,8 @@ function CreateForm({ options, prefill, onClose, onCreated }: { options: DesignB
             value={store}
             disabled={Boolean(fixed)}
             onChange={(event) => {
+              // A designer the person did not pick follows the store: none yet, or the last store's own.
+              setDesigner((now) => (now === '' || now === defaultDesigner(store) ? defaultDesigner(event.target.value) : now))
               setStore(event.target.value)
               setReuse(null)
             }}
