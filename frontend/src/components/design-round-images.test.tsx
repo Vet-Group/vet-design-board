@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 import { round } from '@/test-support/design-board-fixtures'
-import { RoundFileCheck, roundPictures } from './design-round-images'
+import { RoundCompare, RoundFileCheck, roundPictures } from './design-round-images'
 
 afterEach(cleanup)
 
@@ -64,5 +64,59 @@ describe('roundPictures', () => {
       },
     ])
     expect(roundPictures(round({ result_files: '/private/files/a.png' }))).toEqual([{ url: '/private/files/a.png', label: 'Lần 1 · ảnh 1' }])
+  })
+})
+
+describe('RoundCompare', () => {
+  const pin = { x: 0.2, y: 0.5, author: 'a', creation: '2026-12-02 10:00:00', mine: 0 as const, file_url: '/private/files/r2.png' }
+  const rounds = [
+    round({ round_no: 1, result_files: '/private/files/r1.png' }),
+    round({
+      round_no: 2,
+      result_files: '/private/files/r2.png\n/private/files/r2.mp4',
+      pins: [
+        { ...pin, name: 'p1', note: 'Trái' },
+        { ...pin, name: 'p2', x: 0.8, note: 'Phải' },
+      ],
+    }),
+  ]
+
+  it('shows the two last rounds side by side first', () => {
+    render(<RoundCompare rounds={rounds} />)
+    expect(screen.getByRole('button', { name: 'Cạnh nhau' }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByRole('button', { name: 'Xem lớn: Lần 1 · ảnh 1' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Xem lớn: Lần 2 · ảnh 1' })).toBeTruthy()
+    expect(screen.queryByRole('slider')).toBeNull()
+  })
+
+  it('clips the left round at the divider and keeps only the pins of the right round right of it', () => {
+    render(<RoundCompare rounds={rounds} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Thanh trượt' }))
+    const left = screen.getByRole('img', { name: 'Lần 1 · ảnh 1' })
+    expect(left.style.clipPath).toBe('inset(0 50% 0 0)')
+    expect(screen.queryByText('Ghim 1: Trái')).toBeNull()
+    expect(screen.getByText('Ghim 2: Phải')).toBeTruthy()
+    fireEvent.change(screen.getByRole('slider', { name: 'Vị trí thanh chia' }), { target: { value: '10' } })
+    expect(left.style.clipPath).toBe('inset(0 90% 0 0)')
+    expect(screen.getByText('Ghim 1: Trái')).toBeTruthy()
+    // The video of round 2 is no picture to lay over another: only one picture to choose, so no picker.
+    expect(screen.queryByRole('combobox', { name: 'Ảnh so sánh' })).toBeNull()
+  })
+
+  it('lays the right round over the left one at the chosen opacity, with all its pins', () => {
+    render(<RoundCompare rounds={rounds} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Chồng ảnh' }))
+    const right = screen.getByRole('img', { name: 'Lần 2 · ảnh 1' })
+    expect(right.style.opacity).toBe('0.5')
+    fireEvent.change(screen.getByRole('slider', { name: 'Độ hiện của lần bên phải' }), { target: { value: '80' } })
+    expect(right.style.opacity).toBe('0.8')
+    expect(screen.getByText('Ghim 1: Trái')).toBeTruthy()
+    expect(screen.getByText('Ghim 2: Phải')).toBeTruthy()
+  })
+
+  it('says so when one round has no picture at that place', () => {
+    render(<RoundCompare rounds={[round({ round_no: 1, result_files: null }), round({ round_no: 2, result_files: '/private/files/r2.png' })]} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Thanh trượt' }))
+    expect(screen.getByText('Một trong hai lần không có ảnh này.')).toBeTruthy()
   })
 })

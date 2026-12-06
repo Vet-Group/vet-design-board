@@ -2,7 +2,8 @@
 import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import DesignLightbox, { videoType } from './design-lightbox'
+import DesignLightbox from './design-lightbox'
+import { videoType } from './design-round-images'
 
 afterEach(() => {
   cleanup()

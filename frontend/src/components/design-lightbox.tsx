@@ -7,7 +7,7 @@ import Zoom from 'yet-another-react-lightbox/plugins/zoom'
 import 'yet-another-react-lightbox/styles.css'
 import 'yet-another-react-lightbox/plugins/captions.css'
 import 'yet-another-react-lightbox/plugins/thumbnails.css'
-import type { PicturePin } from '@/components/design-round-images'
+import { videoType, type PicturePin } from '@/components/design-round-images'
 
 /** A picture with pins: its own slide type, so the pins are drawn on it and move with it as it zooms. */
 interface PinnedSlide extends GenericSlide {
@@ -37,14 +37,6 @@ const LABELS = {
   'Zoom out': 'Thu nhỏ',
   Thumbnails: 'Các ảnh của lần này',
   Caption: 'Chú thích',
-}
-
-/** A file of a round the browser plays as a video, by its extension; anything else shows as a picture. */
-const VIDEO_TYPES: Record<string, string> = { mp4: 'video/mp4', m4v: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime' }
-
-export function videoType(url: string): string | null {
-  const extension = /\.([a-z0-9]+)(?:[?#]|$)/i.exec(url)?.[1]?.toLowerCase()
-  return (extension && VIDEO_TYPES[extension]) || null
 }
 
 const none = () => null
