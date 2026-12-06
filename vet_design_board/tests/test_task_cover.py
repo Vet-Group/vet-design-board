@@ -170,6 +170,17 @@ class TestRefresh(CoverCase):
 			self.assertEqual(task_cover.refresh(self.task), "failed")
 		self.put.assert_not_called()
 
+	def test_a_jpeg_over_the_pixel_cap_is_read_at_the_size_its_draft_decodes(self):
+		self.attach("lark_result", "result.jpg", image("JPEG", size=(2000, 1500)))
+		# Over the cap, and over Pillow's warning size too, at its own size; 1000 x 750 once drafted.
+		with (
+			patch.object(task_cover, "MAX_PIXELS", 2000 * 1500 - 1),
+			patch.object(Image, "MAX_IMAGE_PIXELS", 2000 * 1500 - 1),
+		):
+			self.assertEqual(task_cover.refresh(self.task), "made")
+		with Image.open(io.BytesIO(self.put.call_args.args[1])) as made:
+			self.assertEqual((made.format, made.size), ("WEBP", (640, 480)))
+
 	def test_a_16_bit_grey_image_keeps_its_grey_and_a_transparent_colour_its_transparency(self):
 		grey = io.BytesIO()
 		Image.new("I;16", (400, 200), 32768).save(grey, "PNG")
