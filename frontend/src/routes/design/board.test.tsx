@@ -444,6 +444,10 @@ describe('DesignBoard create', () => {
 })
 
 describe('DesignBoard drag and drop', () => {
+  // The window auto-scroll reads elementsFromPoint on each frame of a drag; jsdom has none.
+  beforeEach(() => {
+    document.elementsFromPoint = () => []
+  })
   /** The data transfer of a browser drag, which jsdom does not have. */
   const transfer = () => ({ setData: vi.fn(), getData: () => '', clearData: vi.fn(), setDragImage: vi.fn(), types: [], items: [], files: [], dropEffect: 'none', effectAllowed: 'all' })
   const pick = async (sku: RegExp) => {
