@@ -187,6 +187,10 @@ class TestApply(ImportCase):
 		self.assertEqual(
 			(task.requested_by, task.category, task.done_day), (SELLER_A, category, date(2026, 3, 12))
 		)
+		self.assertEqual(
+			(task.request_text, task.reference_links, task.note),
+			("Test brief A004\nsecond line", "https://example.test/ref-a004", "Test note A004"),
+		)
 		self.assertEqual(task_of("recFakeA011").design_store, "ABX")
 		self.assertTrue(frappe.db.exists(PRODUCT, "TSHIRT"))
 		self.assertFalse(frappe.db.exists(PRODUCT, "VIDEO"))
@@ -401,6 +405,21 @@ class TestReimport(ImportCase):
 			self.assertTrue(events_in_order(task_of(record_id).name), record_id)
 		after = self.counter("ABC")
 		self.assertEqual((after.legacy_floor, after.last_seq), (counter.legacy_floor, counter.last_seq))
+
+	def test_a_reimport_fills_an_empty_brief_and_never_overwrites_one(self):
+		design_task.set_month_points_status(date(2026, 2, 1), date(2026, 2, 28), "locked")
+		edited = task_of("recFakeA006").name
+		frappe.db.set_value(TASK, edited, "request_text", "Brief written on ERP", update_modified=False)
+		summary = self.apply(SECOND)
+		locked = task_of("recFakeA001")
+		self.assertEqual((locked.note, locked.points), ("Test note added later A001", 2))
+		self.assertTrue(events_in_order(locked.name))
+		self.assertEqual(task_of("recFakeA005").request_text, "Test brief added later A005")
+		# A brief the task already has stays, whether Lark changed it or the ERP wrote it.
+		self.assertEqual(task_of("recFakeA004").request_text, "Test brief A004\nsecond line")
+		self.assertEqual(task_of("recFakeA006").request_text, "Brief written on ERP")
+		self.assertEqual(summary["rows"]["brief"], 1)
+		self.assertEqual(self.apply(SECOND)["rows"]["brief"], 0)
 
 	def test_a_changed_sku_that_hits_a_minted_pair_is_a_conflict(self):
 		with writing(SKU_WRITE):

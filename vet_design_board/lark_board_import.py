@@ -80,11 +80,14 @@ REFRESH = (
 # Who did a task and who asked for it: put on a known task when it has nobody there and the import now finds the
 # person's ERP account, whatever its points.
 PEOPLE = ("designer", "requested_by")
+# The brief Lark wrote for a task: put on a known task the same way, only where the ERP holds nothing, so a value on
+# the ERP is never overwritten.
+BRIEF = ("request_text", "reference_links", "note")
 SKU_CHANGED = "SKU changed in Lark"
 STALE_DAYS = 14
 ROW = "lark_import_row"
 # What a row's write reports when it wrote.
-WRITTEN = ("imported", "updated", "sku_changed", "people")
+WRITTEN = ("imported", "updated", "sku_changed", "people", "brief")
 
 
 def _commit() -> None:
@@ -179,6 +182,7 @@ def _read(ctx: frappe._dict) -> None:
 			"unchanged": 0,
 			"sku_changed": 0,
 			"people": 0,
+			"brief": 0,
 			"without_store": 0,
 			"skipped": {},
 		}
@@ -318,6 +322,7 @@ def _known(ctx: frappe._dict) -> None:
 		"points_status",
 		"events_count",
 		"requested_by",
+		*BRIEF,
 		*REFRESH,
 	]
 	ctx.tasks = {t.legacy_key: t for t in frappe.get_all(TASK, filters={"is_legacy": 1}, fields=fields)}
@@ -462,19 +467,21 @@ def _refresh(ctx: frappe._dict, row: dict, old: frappe._dict, diff: dict, sku_mo
 	return "sku_changed"
 
 
-def _attach(ctx: frappe._dict, row: dict, old: frappe._dict, people: dict) -> str:
-	"""Put the people found since the task's import on it, while it still has nobody there; nothing else of the task
-	changes, its points (open or locked) included."""
+def _attach(ctx: frappe._dict, row: dict, old: frappe._dict, fill: dict) -> str:
+	"""Put the people found and the brief written since the task's import on it, while it still has nothing there;
+	nothing else of the task changes, its points (open or locked) included."""
 	moved = design_task.write(
 		old.name,
 		(old.status,),
 		old.status,
-		event={"event": "imported", "note": ", ".join(sorted(people))},
-		where={**{field: ("",) for field in people}, "events_count": (cint(old.events_count),)},
+		event={"event": "imported", "note": ", ".join(sorted(fill))},
+		where={**{field: ("",) for field in fill}, "events_count": (cint(old.events_count),)},
 		allow_legacy=True,
-		**people,
+		**fill,
 	)
-	return "people" if moved else "changed_meanwhile"
+	if not moved:
+		return "changed_meanwhile"
+	return "people" if set(fill) & set(PEOPLE) else "brief"
 
 
 def _guarded(ctx: frappe._dict, work, *args) -> str:
@@ -522,22 +529,22 @@ def _tasks(ctx: frappe._dict, kinds: tuple[str, ...]) -> None:
 			and not _same(field, old.get(field), values.get(field))
 		}
 		sku_moved = row["work_type"] != "order" and core.sku_key(old.sku) != core.sku_key(row["sku"])
-		people = {
+		fill = {
 			field: row[field]
-			for field in PEOPLE
+			for field in (*PEOPLE, *BRIEF)
 			if row.get(field) and not old.get(field) and field not in annotated
 		}
 		if not diff and not sku_moved:
-			if people:
-				attach.append((row, old, people))
+			if fill:
+				attach.append((row, old, fill))
 			else:
 				ctx.report["tables"][table]["unchanged"] += 1
 		elif old.points_status != "open":
 			_skip(ctx, table, "points_locked")
-			if people:
-				attach.append((row, old, people))
+			if fill:
+				attach.append((row, old, fill))
 		else:
-			changed.append((row, old, {**people, **diff}, sku_moved))
+			changed.append((row, old, {**fill, **diff}, sku_moved))
 	fresh.sort(
 		key=lambda r: (r.get("created_ms") or 0, r["legacy_key"])
 	)  # the oldest record is a SKU's first task
@@ -679,7 +686,7 @@ def _summary(ctx: frappe._dict) -> dict:
 		"seconds": report["seconds"],
 		"rows": {
 			key: sum(t[key] for t in tables)
-			for key in ("read", "imported", "updated", "unchanged", "sku_changed", "people")
+			for key in ("read", "imported", "updated", "unchanged", "sku_changed", "people", "brief")
 		},
 		"skipped": sum(sum(t["skipped"].values()) for t in tables),
 		"conflicts": len(ctx.conflicts),

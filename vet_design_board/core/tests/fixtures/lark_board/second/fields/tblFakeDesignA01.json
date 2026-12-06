@@ -109,6 +109,21 @@
     "id": "fld021",
     "name": "Người tạo task",
     "type": "text"
+   },
+   {
+    "id": "fld022",
+    "name": "Yêu cầu thiết kế",
+    "type": "text"
+   },
+   {
+    "id": "fld023",
+    "name": "Link Tham Khảo",
+    "type": "text"
+   },
+   {
+    "id": "fld024",
+    "name": "Ghi chú dữ liệu",
+    "type": "text"
    }
   ],
   "total": 21

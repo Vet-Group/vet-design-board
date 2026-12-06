@@ -119,6 +119,16 @@
     "id": "fld023",
     "name": "Trạng thái Review Video",
     "type": "text"
+   },
+   {
+    "id": "fld024",
+    "name": "Yêu cầu Video",
+    "type": "text"
+   },
+   {
+    "id": "fld025",
+    "name": "Ghi chú mẫu",
+    "type": "text"
    }
   ],
   "total": 23

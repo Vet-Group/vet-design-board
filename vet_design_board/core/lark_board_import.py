@@ -133,6 +133,7 @@ ORDER_FIELDS = frozenset(
 META = frozenset({"store_code", "seq", "created_ms", "edited_ms"})
 TABLE_ID = re.compile(r"tbl[0-9A-Za-z]+")
 THEME_LENGTH = 140
+TEXT_LENGTH = 16383  # a TEXT column holds 65,535 bytes, and a character takes four at most
 
 
 @dataclass(frozen=True)
@@ -425,6 +426,10 @@ def legacy_task(kind: str, table_id: str, record: dict, maps: Maps) -> dict | Sk
 		personalized=1 if f.get("Personalized") else 0,
 		quantity=max(int(quantity), 1) if quantity is not None and quantity >= 1 else 1,
 		theme=text_of(f.get("Chủ đề"))[:THEME_LENGTH] or None,
+		request_text=text_of(f.get("Yêu cầu Video" if kind == "video" else "Yêu cầu thiết kế"))[:TEXT_LENGTH]
+		or None,
+		reference_links=text_of(f.get("Link Tham Khảo"))[:TEXT_LENGTH] or None,
+		note=(text_of(f.get("Ghi chú dữ liệu")) or text_of(f.get("Ghi chú mẫu")))[:TEXT_LENGTH] or None,
 		deadline=moment_of(f.get("Deadline"), maps.tz),
 		has_sales=1 if label == HAS_SALES else 0,
 		requested_by=maps.person(record.get("created_by") or f.get("Người tạo task")),

@@ -203,10 +203,24 @@ def test_a_store_row_becomes_a_legacy_task(rows):
 	assert task["designer"] == "lark-da@example.test"
 	assert task["requested_by"] == "lark-seller@example.test"
 	assert json.loads(task["legacy_data"]) == {"level": "Dễ"}
+	assert (task["request_text"], task["reference_links"], task["note"]) == (
+		"Test brief A004\nsecond line",
+		"https://example.test/ref-a004",
+		"Test note A004",
+	)
 	assert row(rows, "recFakeA003")["seq"] == 62  # unlocked: the moving number
 	assert row(rows, "recFakeA003")["done_day"] is None
+	assert (row(rows, "recFakeA003")["request_text"], row(rows, "recFakeA003")["note"]) == (None, None)
 	video = row(rows, "recFakeV001")
 	assert (video["work_type"], video["product"], video["video_review"]) == ("video", "MUG", "not_run")
+	# A video table names its brief and note columns its own way.
+	assert (video["request_text"], video["note"]) == ("Test video brief", "Test video note")
+
+
+def test_the_brief_of_a_row_is_cut_to_what_its_field_holds(dump):
+	record = next(r for _t, r in by_role(dump, "design") if r["record_id"] == "recFakeA004")
+	long = {**record, "fields": {**record["fields"], "Ghi chú dữ liệu": "x" * (lbi.TEXT_LENGTH + 5)}}
+	assert len(lbi.legacy_task("design", DESIGN_A, long, maps(dump))["note"]) == lbi.TEXT_LENGTH
 
 
 def test_a_lark_date_is_a_day_of_the_base_and_a_time_is_site_time(dump):
