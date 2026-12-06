@@ -10,10 +10,10 @@ bucket (`thumb_store`, secret `r2_thumbs`), so the board shows a picture without
 - `refresh(task)`: makes the preview of the picked image once it changed, and keeps on the task its private URL
   (`cover_source`) and the object key of the preview (`cover_thumb`). The key is `<namespace>/<sha256 of the source
   bytes>/cover/1.webp`: nobody guesses it from outside, and the same image makes the same object. An image that cannot
-  be read (or has more than `print_preflight.MAX_PIXELS`) leaves the task with no preview (the card shows its
-  placeholder), an Error Log of the task's name only, and its URL as `cover_source`, so it is not read again until the
-  task has another image. A bucket that is down raises `StorageUnavailable` and keeps the cover the task had. A site
-  without the bucket does nothing.
+  be read (or has more than `print_preflight.MAX_PIXELS` at the size it is decoded at, which for a JPEG in one scan
+  is down to an eighth of its own) leaves the task with no preview (the card shows its placeholder), an Error Log of the
+  task's name only, and its URL as `cover_source`, so it is not read again until the task has another image. A bucket
+  that is down raises `StorageUnavailable` and keeps the cover the task had. A site without the bucket does nothing.
 - Queued (`queue`) when the Lark copy attaches a file to a task (`lark_board_attachments`; a customer photo too, so a
   cover made from a copy of it before it arrived is replaced) and when `design_task.submit` attaches the results of a
   round.
@@ -45,9 +45,11 @@ QUALITY = 72
 SIZE, VERSION, CONTENT_TYPE = "cover", "1", "image/webp"
 BACKFILL_SECONDS = 6 * 3600
 QUEUE_ERRORS = (RedisError, frappe.exceptions.QueueOverloaded)
+# The JPEG markers with a length that may come before the first scan, a frame aside: tables, restart interval, comment,
+# APPn.
+JPEG_HEADERS = frozenset({0xC4, 0xCC, 0xDB, 0xDD, 0xFE, *range(0xE0, 0xF0)})
 UNREADABLE = (
 	Image.DecompressionBombError,
-	Image.DecompressionBombWarning,
 	UnidentifiedImageError,
 	OSError,
 	SyntaxError,
@@ -107,15 +109,44 @@ def _has_alpha(image: Image.Image) -> bool:
 	return image.mode in ("RGBA", "LA", "PA") or "transparency" in image.info
 
 
+def _one_scan(data: bytes, opened: Image.Image) -> bool:
+	"""A sequential JPEG whose first scan holds every colour component: libjpeg decodes it a few rows at a time, so a
+	draft bounds its memory. Any other image (a progressive JPEG, one scan per component, not a JPEG) is held whole
+	while it decodes. Read from the markers before the first scan, and False on anything it does not know: a marker
+	other than `JPEG_HEADERS`, a second frame, or a frame other than the one Pillow read (`opened`, not drafted)."""
+	if opened.format != "JPEG" or opened.info.get("progressive") or data[:2] != bytes([0xFF, 0xD8]):
+		return False
+	i, frame = 2, None
+	while i + 4 < len(data) and data[i] == 0xFF:
+		marker = data[i + 1]
+		if marker == 0xFF:  # fill byte
+			i += 1
+			continue
+		# The first sequential frame, Huffman coded: its width, height and number of components.
+		if marker in (0xC0, 0xC1) and frame is None and i + 10 <= len(data):
+			height = int.from_bytes(data[i + 5 : i + 7], "big")
+			frame = (int.from_bytes(data[i + 7 : i + 9], "big"), height, data[i + 9])
+		elif marker == 0xDA:  # the first scan
+			components = len(opened.getbands())
+			return frame == (*opened.size, components) and data[i + 4] == components
+		elif marker not in JPEG_HEADERS:
+			return False
+		i += 2 + int.from_bytes(data[i + 2 : i + 4], "big")
+	return False
+
+
 def _webp(data: bytes) -> bytes:
 	"""The preview of an image: upright, within `SIDE` x `SIDE`, WebP. Shrunk before any copy of it is made, so a
 	large print file costs about one decoded image of memory."""
 	with warnings.catch_warnings():
-		warnings.simplefilter("error", Image.DecompressionBombWarning)
+		# Pillow warns from the full size; the cap below is lower and counts a JPEG in one scan at its drafted size.
+		warnings.simplefilter("ignore", Image.DecompressionBombWarning)
 		with Image.open(io.BytesIO(data)) as opened:
-			if opened.width * opened.height > MAX_PIXELS:  # read from the header, before decoding
+			full, one_scan = opened.width * opened.height, _one_scan(data, opened)
+			opened.draft("RGB", (SIDE, SIDE))  # a JPEG is decoded smaller, and `size` now says so
+			pixels = opened.width * opened.height if one_scan else full
+			if pixels > MAX_PIXELS:  # read from the header, before decoding
 				raise ValueError("too many pixels for a cover")
-			opened.draft("RGB", (SIDE, SIDE))  # a JPEG is decoded at a fraction of its size
 			image = opened
 			if image.mode.startswith("I"):  # 16 or 32 bit grey: to 8 bits, or the preview comes out white
 				image = image.convert("I").point(lambda v: v / 256).convert("L")

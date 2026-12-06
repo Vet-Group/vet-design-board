@@ -170,6 +170,46 @@ class TestRefresh(CoverCase):
 			self.assertEqual(task_cover.refresh(self.task), "failed")
 		self.put.assert_not_called()
 
+	def test_a_jpeg_over_the_pixel_cap_is_read_at_the_size_its_draft_decodes(self):
+		self.attach("lark_result", "result.jpg", image("JPEG", size=(2000, 1500)))
+		# Over the cap, and over Pillow's warning size too, at its own size; 1000 x 750 once drafted.
+		with (
+			patch.object(task_cover, "MAX_PIXELS", 2000 * 1500 - 1),
+			patch.object(Image, "MAX_IMAGE_PIXELS", 2000 * 1500 - 1),
+		):
+			self.assertEqual(task_cover.refresh(self.task), "made")
+		with Image.open(io.BytesIO(self.put.call_args.args[1])) as made:
+			self.assertEqual((made.format, made.size), ("WEBP", (640, 480)))
+
+	def test_a_progressive_jpeg_over_the_pixel_cap_is_not_decoded(self):
+		progressive = io.BytesIO()
+		Image.new("RGB", (2000, 1500), (90, 91, 92)).save(progressive, "JPEG", progressive=True)
+		self.attach("lark_result", "result.jpg", progressive.getvalue())
+		with patch.object(task_cover, "MAX_PIXELS", 2000 * 1500 - 1), patch.object(frappe, "log_error"):
+			self.assertEqual(task_cover.refresh(self.task), "failed")
+		self.put.assert_not_called()
+
+	def test_only_a_jpeg_whose_first_scan_holds_every_component_is_one_scan(self):
+		def one_scan(data: bytes) -> bool:
+			with Image.open(io.BytesIO(data)) as opened:
+				return task_cover._one_scan(data, opened)
+
+		def saved(mode: str, **options) -> bytes:
+			out = io.BytesIO()
+			Image.new(mode, (64, 48)).save(out, "JPEG", **options)
+			return out.getvalue()
+
+		baseline = image("JPEG")
+		sos, sof = baseline.index(bytes([0xFF, 0xDA])), baseline.index(bytes([0xFF, 0xC0]))
+		self.assertTrue(one_scan(baseline))
+		self.assertTrue(one_scan(saved("L")))
+		# A scan per component, held whole while it decodes; Pillow reads only the markers before it.
+		self.assertFalse(one_scan(baseline[: sos + 4] + bytes([1]) + baseline[sos + 5 :]))
+		# A marker with no length before the frame: Pillow passes over it, the check does not guess.
+		self.assertFalse(one_scan(baseline[:sof] + bytes([0xFF, 0xD0]) + baseline[sof:]))
+		self.assertFalse(one_scan(saved("RGB", progressive=True)))
+		self.assertFalse(one_scan(image("PNG")))
+
 	def test_a_16_bit_grey_image_keeps_its_grey_and_a_transparent_colour_its_transparency(self):
 		grey = io.BytesIO()
 		Image.new("I;16", (400, 200), 32768).save(grey, "PNG")
