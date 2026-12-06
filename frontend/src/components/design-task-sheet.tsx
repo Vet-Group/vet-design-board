@@ -5,6 +5,7 @@ import { Pictures, RoundCompare, RoundFileCheck, roundPictures } from '@/compone
 import { RoundPins } from '@/components/design-round-pins'
 import { TaskComments } from '@/components/design-task-comments'
 import { LarkFilesBlock } from '@/components/design-task-lark-files'
+import { WithdrawStep } from '@/components/design-task-withdraw'
 import { ErrorNotice } from '@/components/error-notice'
 import { FieldRow } from '@/components/field-row'
 import { QueryState } from '@/components/query-state'
@@ -14,8 +15,10 @@ import { Dialog, DialogBody, DialogContent } from '@/components/ui/dialog'
 import { Select } from '@/components/ui/field'
 import { Notice } from '@/components/ui/notice'
 import { AMAZON_LISTING_LABEL, CREATIVE_RATIO_LABEL, DESIGN_EVENT_LABEL, DESIGN_PRIORITIES, DESIGN_PRIORITY_LABEL, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, type MoveRunner, skuLabel, useClaimDesignTask, useDesignTask, useLockDesignPoints, useResumeDesignTask, useSetDesignPriority, VIDEO_REVIEW_LABEL } from '@/lib/design-board-api'
+import { cn } from '@/lib/cn'
 import type { UiError } from '@/lib/errors'
 import { formatNumber, formatServerDatetime, parseServerDatetime } from '@/lib/format'
+import { MOBILE_QUERY, useMediaQuery } from '@/lib/media-query'
 import { useDesignTaskChanged } from '@/lib/realtime'
 import type { DesignActionState, DesignBoardOptions, DesignPriority, DesignTaskLink, DesignTaskSheet as SheetData, DesignTaskStatus } from '@/types/design-board'
 
@@ -65,7 +68,7 @@ const MOVED = 'Task đã đổi trạng thái, tải lại để xem.'
  */
 const QUIET_REASONS = new Set(['Bạn không có quyền này.', 'Không làm được ở trạng thái này.', 'Task nhập từ Lark chỉ để xem.', 'Điểm đã chốt.'])
 
-type Step = 'decide' | 'submit' | 'assign' | 'update' | 'annotate' | 'revise' | 'category' | ReasonAction
+type Step = 'decide' | 'submit' | 'assign' | 'update' | 'annotate' | 'revise' | 'category' | 'withdraw' | ReasonAction
 type ButtonKey = Step | 'claim' | 'resume' | 'sibling' | 'lock'
 /** The steps a link may open the sheet at besides the decision (`?step=`): a card dropped on "Chờ duyệt" or "Tạm ngưng". */
 export type OpenStep = 'submit' | 'pause'
@@ -84,11 +87,14 @@ const BUTTONS: readonly { key: ButtonKey; label: string; variant?: 'primary' | '
   { key: 'annotate', label: 'Cập nhật kết quả' },
   { key: 'category', label: 'Đổi loại thiết kế' },
   { key: 'lock', label: 'Chốt điểm' },
+  { key: 'withdraw', label: 'Rút yêu cầu', variant: 'danger' },
   { key: 'void', label: 'Huỷ số', variant: 'danger' },
   { key: 'void_sku', label: 'Huỷ SKU', variant: 'danger' },
 ]
 
 const ALLOWED: DesignActionState = { allowed: true, reason: null }
+/** The statuses in which nobody has handed in work yet: only there may the requester take a task back. */
+const WITHDRAWABLE = new Set<DesignTaskStatus>(['todo', 'in_progress', 'paused'])
 const shown = (state: DesignActionState): DesignActionState | null => (state.allowed || !state.reason || !QUIET_REASONS.has(state.reason) ? state : null)
 
 /**
@@ -97,6 +103,8 @@ const shown = (state: DesignActionState): DesignActionState | null => (state.all
 export function buttonStates(data: SheetData): Record<ButtonKey, DesignActionState | null> {
   const { actions } = data
   const decide = actions.approve.allowed || actions.return.allowed ? ALLOWED : shown(actions.approve)
+  // The same people as the priority (`design_withdraw`); the server refuses once a round exists, so the button is not offered then.
+  const withdraw = actions.priority.allowed && WITHDRAWABLE.has(data.task.status) && !data.rounds.length ? ALLOWED : null
   return {
     claim: shown(actions.claim),
     submit: shown(actions.submit),
@@ -105,6 +113,7 @@ export function buttonStates(data: SheetData): Record<ButtonKey, DesignActionSta
     update: shown(actions.update),
     pause: shown(actions.pause),
     resume: shown(actions.resume),
+    withdraw,
     void: shown(actions.void),
     revise: shown(actions.revise),
     sibling: shown(actions.sibling),
@@ -166,6 +175,7 @@ function OpenSheet({
         size="wide"
         title={data ? skuLabel(data.task.sku) : 'Task thiết kế'}
         description={data ? `${storeText(options, data.task.design_store)} · ${DESIGN_WORK_TYPE_LABEL[data.task.work_type]}` : undefined}
+        className={PHONE_SHEET}
         onCloseAutoFocus={(event) => focusCard(event, task)}
         // Escape in the lightbox of a picture closes the lightbox only, and in a new pin drops the pin only.
         onEscapeKeyDown={(event) =>
@@ -213,6 +223,10 @@ function OpenSheet({
   )
 }
 
+/** On a phone the sheet is the whole screen (its head and its main action stay in view, `DialogContent` and `ActionBar`). */
+const PHONE_SHEET =
+  'mobile:left-0 mobile:top-0 mobile:h-dvh mobile:max-h-none mobile:w-screen mobile:max-w-none mobile:translate-x-0 mobile:translate-y-0 mobile:overflow-x-hidden mobile:rounded-none mobile:border-0'
+
 const storeText = (options: DesignBoardOptions | null, store: string): string =>
   options?.stores.find((entry) => entry.name === store)?.label || store
 
@@ -248,7 +262,9 @@ function SheetBody({
   const resume = useResumeDesignTask()
   const lock = useLockDesignPoints()
   const setPriority = useSetDesignPriority()
+  const phone = useMediaQuery(MOBILE_QUERY)
   const bar = useRef<HTMLDivElement>(null)
+  const pinnedBar = useRef<HTMLDivElement>(null)
   const opener = useRef<ButtonKey | null>(null)
   const states = buttonStates(data)
   const lastRound = data.rounds.at(-1) ?? null
@@ -256,12 +272,16 @@ function SheetBody({
   // column opens the step of its move, for a person who may take it; once only.
   const asked = decide ? (data.actions.approve.allowed && lastRound ? 'decide' : null) : opening && data.actions[opening].allowed ? opening : null
   const step: Step | null = asking ?? (dismissed ? null : asked)
+  // On a phone the main moves of the person stand in a bar at the foot of the sheet, in sight whatever is scrolled.
+  const entries = BUTTONS.filter((entry) => states[entry.key])
+  const pinned = phone ? entries.filter((entry) => entry.variant === 'primary' && states[entry.key]?.allowed) : []
   const names = peopleNames(data)
   const nameOf: NameOf = (user) => (user ? names.get(user) || options?.designers.find((entry) => entry.name === user)?.full_name || user : '—')
 
   useEffect(() => {
     if (step || !opener.current) return
-    bar.current?.querySelector<HTMLElement>(`[data-action="${opener.current}"]`)?.focus()
+    const target = `[data-action="${opener.current}"]`
+    ;(bar.current?.querySelector<HTMLElement>(target) ?? pinnedBar.current?.querySelector<HTMLElement>(target))?.focus()
     opener.current = null
   }, [step])
 
@@ -348,7 +368,10 @@ function SheetBody({
           }
         />
       ) : null}
-      {task.status === 'void' ? <Notice tone="warn" title={`Đã huỷ số: ${task.void_reason ?? ''}`} /> : null}
+      <ReturnBanner data={data} nameOf={nameOf} />
+      {task.status === 'void' ? (
+        <Notice tone="warn" title={`${data.events.some((event) => event.event === 'withdrawn') ? 'Đã rút yêu cầu' : 'Đã huỷ số'}: ${task.void_reason ?? ''}`} />
+      ) : null}
       {failure ? <ErrorNotice error={failure} /> : null}
       {step && options ? (
         <StepView
@@ -362,7 +385,7 @@ function SheetBody({
           onCreateFrom={onCreateFrom}
         />
       ) : (
-        <ActionBar barRef={bar} states={states} busy={busy || !options} onPress={press} />
+        <ActionBar barRef={bar} entries={entries.filter((entry) => !pinned.includes(entry))} states={states} busy={busy || !options} onPress={press} />
       )}
       <BriefBlock data={data} options={options} nameOf={nameOf} onPriority={changePriority} />
       <LarkFilesBlock groups={data.lark_files} />
@@ -373,7 +396,26 @@ function SheetBody({
         <TaskComments task={task.name} comments={data.comments} closed={Boolean(task.is_legacy)} onAdded={onCommented} />
       </Block>
       <RelatedBlock data={data} onOpenTask={onOpenTask} />
+      {step ? null : <ActionBar pinned barRef={pinnedBar} entries={pinned} states={states} busy={busy || !options} onPress={press} />}
     </>
+  )
+}
+
+/**
+ * "Cần sửa", at the top of a returned task: who sent the last round back, when, and the reason the designer has to act on.
+ * A warning notice, which a screen reader announces when the sheet opens.
+ */
+function ReturnBanner({ data, nameOf }: { data: SheetData; nameOf: NameOf }) {
+  const round = data.rounds.at(-1)
+  if (data.task.status !== 'returned' || round?.decision !== 'returned') return null
+  return (
+    <Notice tone="warn" title="Cần sửa">
+      <p className="m-0">
+        Trả sửa lần {round.round_no} · {nameOf(round.decided_by)}
+        {round.decided_at ? ` · ${formatServerDatetime(round.decided_at)}` : ''}
+      </p>
+      <p className="m-0 mt-1 whitespace-pre-wrap font-medium">{round.return_reason ?? '—'}</p>
+    </Notice>
   )
 }
 
@@ -413,32 +455,50 @@ function StepView({
       return <ReviseStep task={task} options={options} onBack={onBack} onDone={onDone} />
     case 'category':
       return <CategoryStep task={task} options={options} onBack={onBack} onDone={onDone} />
+    case 'withdraw':
+      return <WithdrawStep task={task} move={move} onBack={onBack} onDone={onDone} />
     default:
       return <ReasonStep action={step} task={task} move={move} onBack={onBack} onDone={onDone} onReplace={onCreateFrom} />
   }
 }
 
+/**
+ * The buttons of the sheet. `pinned` is the bar of the main moves a phone keeps at the foot of the sheet (the last thing
+ * in the body, so that it sticks to the bottom of the scrolling dialog); every button is at least 44px high there.
+ */
 function ActionBar({
   barRef,
+  entries,
   states,
   busy,
   onPress,
+  pinned = false,
 }: {
   barRef: React.RefObject<HTMLDivElement | null>
+  entries: typeof BUTTONS
   states: Record<ButtonKey, DesignActionState | null>
   busy: boolean
   onPress: (key: ButtonKey) => void
+  pinned?: boolean
 }) {
-  const buttons = BUTTONS.filter((entry) => states[entry.key])
-  if (!buttons.length) return null
+  if (!entries.length) return null
   return (
-    <div ref={barRef} role="group" aria-label="Thao tác" className="flex flex-wrap items-start gap-2">
-      {buttons.map((entry) => {
+    <div
+      ref={barRef}
+      role="group"
+      aria-label={pinned ? 'Thao tác chính' : 'Thao tác'}
+      className={cn(
+        'flex flex-wrap items-start gap-2',
+        pinned && 'sticky bottom-0 z-10 -mx-[18px] -mb-4 border-t border-divider bg-surface px-[18px] pt-3 pb-[calc(12px+env(safe-area-inset-bottom))]',
+      )}
+    >
+      {entries.map((entry) => {
         const state = states[entry.key] as DesignActionState
         return (
-          <span key={entry.key} className="inline-flex max-w-full flex-wrap items-center gap-1.5">
+          <span key={entry.key} className={cn('inline-flex max-w-full flex-wrap items-center gap-1.5', pinned && 'flex-1')}>
             <Button
               size="sm"
+              className={cn('mobile:min-h-11', pinned && 'w-full')}
               data-action={entry.key}
               variant={state.allowed ? (entry.variant ?? 'secondary') : 'secondary'}
               disabled={!state.allowed || busy}

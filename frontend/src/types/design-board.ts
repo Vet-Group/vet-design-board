@@ -207,6 +207,7 @@ export type DesignTaskEventKind =
   | 'points_locked'
   | 'annotated'
   | 'prioritized'
+  | 'withdrawn'
   | 'imported'
 
 export interface DesignTaskEvent {

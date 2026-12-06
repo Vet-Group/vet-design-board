@@ -48,6 +48,7 @@ export const DESIGN_BOARD_METHOD = {
   resume: `${TASK}.resume`,
   void: `${TASK}.void`,
   voidSku: `${TASK}.void_sku`,
+  withdraw: 'vet_erp.vet_design.design_withdraw.withdraw',
   revise: `${TASK}.revise`,
   annotate: `${TASK}.annotate`,
   setPriority: `${TASK}.set_priority`,
@@ -125,6 +126,7 @@ export const DESIGN_EVENT_LABEL: Record<DesignTaskEventKind, string> = {
   points_locked: 'Chốt điểm',
   annotated: 'Cập nhật kết quả',
   prioritized: 'Đổi mức ưu tiên',
+  withdrawn: 'Rút yêu cầu',
   imported: 'Nhập từ Lark',
 }
 
@@ -256,6 +258,8 @@ export const usePauseDesignTask = (): Mutation<{ task: string; seen_status: stri
 export const useResumeDesignTask = (): Mutation<{ task: string }, DesignTaskStatus> => useMutation(DESIGN_BOARD_METHOD.resume)
 export const useVoidDesignTask = (): Mutation<{ task: string; seen_status: string; reason: string }, DesignTaskStatus> =>
   useMutation(DESIGN_BOARD_METHOD.void)
+export const useWithdrawDesignTask = (): Mutation<{ task: string; seen_status: string; reason: string }, DesignTaskStatus> =>
+  useMutation(DESIGN_BOARD_METHOD.withdraw)
 export const useVoidDesignSku = (): Mutation<{ task: string; reason: string }, DesignTaskStatus> => useMutation(DESIGN_BOARD_METHOD.voidSku)
 export const useReviseDesignTask = (): Mutation<
   { task: string; request_text: string; category?: string; deadline?: string; designer?: string },
