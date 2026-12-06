@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { personColours } from '@/lib/person-color'
 import { card, options } from '@/test-support/design-board-fixtures'
 import type { DesignTaskCard } from '@/types/design-board'
-import { BoardCard, nameInitials, type CardDensity } from './board-card'
+import { BoardCard, nameInitials, waiting, type CardDensity } from './board-card'
 
 afterEach(cleanup)
 
@@ -72,9 +72,18 @@ describe('BoardCard', () => {
 
   it('puts a small square beside the words in the compact density, with the chips under both at full width', () => {
     const { opener } = renderCard({ cover: COVER, cover_full: FULL, deadline: '2099-12-24 17:00:00', has_sales: 1 }, 'compact')
-    expect(opener.querySelector('[aria-hidden]')?.className).toContain('size-14')
+    expect(opener.querySelector('[aria-hidden]')?.className).toContain('size-10')
+    expect(opener.className).toContain('p-2')
     expect(screen.getByText('Hạn 24/12').parentElement?.parentElement).toBe(opener)
     expect(screen.getByText('Có Sales')).toBeTruthy()
+  })
+
+  it('keeps every line of a compact card to one, ending in an ellipsis', () => {
+    const { opener } = renderCard({ sku: 'MUG-ABC61-PERSONALIZED-EXTRA-LONG-SKU', category_name: 'A very long name of a design category' }, 'compact')
+    expect(opener.getAttribute('data-density')).toBe('compact')
+    expect(screen.getByText('MUG-ABC61-PERSONALIZED-EXTRA-LONG-SKU').className).toContain('truncate')
+    expect(screen.getByText('A very long name of a design category').className).toContain('truncate')
+    expect(screen.getByText('Demo design store · Thiết kế').className).toContain('truncate')
   })
 
   it('shows how many orders hold the SKU in place of the plain mark, and no count for an unsold SKU or a partner', () => {
@@ -168,5 +177,48 @@ describe('BoardCard', () => {
     await userEvent.keyboard(' ')
     expect(onOpen).toHaveBeenCalledWith('DT-0001')
     expect(screen.queryByRole('dialog', { name: 'Xem ảnh lớn' })).toBeNull()
+  })
+})
+
+describe('waiting', () => {
+  const since = '2026-12-06 08:00:00'
+  const after = (hours: number) => new Date(new Date('2026-12-06T08:00:00+07:00').getTime() + hours * 3_600_000)
+
+  it('counts hours up to a day and days after it, turning late only above 24 hours', () => {
+    expect(waiting(since, after(0.5))).toEqual({ text: 'chờ duyệt dưới 1 giờ', late: false })
+    expect(waiting(since, after(5.9))).toEqual({ text: 'chờ duyệt 5 giờ', late: false })
+    expect(waiting(since, after(24))).toEqual({ text: 'chờ duyệt 24 giờ', late: false })
+    expect(waiting(since, after(25))).toEqual({ text: 'chờ duyệt 1 ngày', late: true })
+    expect(waiting(since, after(24 * 3 + 5))).toEqual({ text: 'chờ duyệt 3 ngày', late: true })
+  })
+
+  it('never reads a negative wait', () => {
+    expect(waiting(since, after(-2)).text).toBe('chờ duyệt dưới 1 giờ')
+  })
+})
+
+describe('BoardCard wait chip', () => {
+  afterEach(() => vi.useRealTimers())
+  const waitingSince = (hours: number) => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-06T08:00:00+07:00').getTime() + hours * 3_600_000)
+    return renderCard({ status: 'submitted', last_submitted_at: '2026-12-06 08:00:00' })
+  }
+
+  it('says how long a task in review has waited, in the neutral tone within a day', () => {
+    waitingSince(5)
+    expect(screen.getByText('chờ duyệt 5 giờ').className).toContain('text-neutral')
+  })
+
+  it('turns to the warning tone and counts days after a day', () => {
+    waitingSince(50)
+    expect(screen.getByText('chờ duyệt 2 ngày').className).toContain('text-warn')
+  })
+
+  it('shows no wait for a task that is not in review or has no hand-in time', () => {
+    const inHand = renderCard({ status: 'in_progress', last_submitted_at: '2026-12-06 08:00:00' })
+    expect(inHand.opener.textContent).not.toContain('chờ duyệt')
+    inHand.unmount()
+    expect(renderCard({ status: 'submitted', last_submitted_at: null }).opener.textContent).not.toContain('chờ duyệt')
   })
 })

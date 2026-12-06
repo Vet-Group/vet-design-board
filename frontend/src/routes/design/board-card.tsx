@@ -4,23 +4,20 @@ import { lateDays, PriorityChip, SalesChip } from '@/components/design-task-shee
 import { Badge } from '@/components/ui/badge'
 import { cn } from '@/lib/cn'
 import { DESIGN_WORK_TYPE_LABEL, skuLabel } from '@/lib/design-board-api'
-import { formatNumber, formatServerDatetime, todayInVietnam } from '@/lib/format'
+import { formatNumber, formatServerDatetime, parseServerDatetime, todayInVietnam } from '@/lib/format'
 import { personColours } from '@/lib/person-color'
 import type { DesignBoardOptions, DesignTaskCard } from '@/types/design-board'
 
 const DesignLightbox = lazy(() => import('@/components/design-lightbox'))
 
-/** How the board draws its cards: "Rộng" puts the cover on top, "Gọn" a small square beside the words. */
+/** How the board draws its cards: wide puts the cover on top; compact ("Gọn") a small square beside one line of words each. */
 export type CardDensity = 'wide' | 'compact'
-
-export const CARD_DENSITIES: { key: CardDensity; label: string }[] = [
-  { key: 'wide', label: 'Rộng' },
-  { key: 'compact', label: 'Gọn' },
-]
 
 const CARD_DENSITY_KEY = 'vet.design-card:'
 /** A task that is not being worked on has no deadline to hurry for. */
 const RESTING = new Set(['done', 'paused', 'void'])
+const HOUR_MS = 3_600_000
+const DAY_MS = 24 * HOUR_MS
 
 function readCardDensity(user: string): CardDensity {
   try {
@@ -62,16 +59,26 @@ function DueChip({ card }: { card: DesignTaskCard }) {
   return <Badge tone="neutral">Hạn {when.slice(0, 5)}</Badge>
 }
 
-/** The chips of a card: the priority (only high and urgent), the deadline (none once done), the round, sales and the Lark origin. */
+/** How long a task in review has waited since its latest hand-in; past a day it counts in days and turns amber. */
+export function waiting(since: string, now: Date = new Date()): { text: string; late: boolean } {
+  const ms = Math.max(0, now.getTime() - parseServerDatetime(since).getTime())
+  if (ms > DAY_MS) return { text: `chờ duyệt ${Math.floor(ms / DAY_MS)} ngày`, late: true }
+  const hours = Math.floor(ms / HOUR_MS)
+  return { text: hours < 1 ? 'chờ duyệt dưới 1 giờ' : `chờ duyệt ${hours} giờ`, late: false }
+}
+
+/** The chips of a card: the priority (only high and urgent), the deadline (none once done), the wait for review, the round, sales and the Lark origin. */
 function CardChips({ card }: { card: DesignTaskCard }) {
   const due = Boolean(card.deadline) && card.status !== 'done'
   // A done task is no longer wanted by a date or a level.
   const priority = card.status === 'done' ? 0 : card.priority
-  if (!due && priority < 1 && card.rounds_count <= 1 && !card.has_sales && !card.sales && !card.is_legacy) return null
+  const wait = card.status === 'submitted' && card.last_submitted_at ? waiting(card.last_submitted_at) : null
+  if (!due && !wait && priority < 1 && card.rounds_count <= 1 && !card.has_sales && !card.sales && !card.is_legacy) return null
   return (
     <span className="mt-0.5 flex flex-wrap gap-1 text-left text-[12.5px] tabular-nums">
       <PriorityChip priority={priority} />
       <DueChip card={card} />
+      {wait ? <Badge tone={wait.late ? 'warn' : 'neutral'}>{wait.text}</Badge> : null}
       {card.rounds_count > 1 ? <Badge tone="neutral">Lần {formatNumber(card.rounds_count)}</Badge> : null}
       <SalesChip task={card} />
       {card.is_legacy ? (
@@ -85,19 +92,30 @@ function CardChips({ card }: { card: DesignTaskCard }) {
 
 /**
  * What a card and a phone row of the list show: the SKU, where and what, the category, who, then the chips unless
- * `chips` is false (the compact card puts them under its picture, where they have the card's whole width).
+ * `chips` is false (the compact card puts them under its picture, where they have the card's whole width). `compact`
+ * keeps each line to one, ending in an ellipsis.
  */
-export function CardBody({ card, options, chips = true }: { card: DesignTaskCard; options: DesignBoardOptions | null; chips?: boolean }) {
+export function CardBody({
+  card,
+  options,
+  chips = true,
+  compact = false,
+}: {
+  card: DesignTaskCard
+  options: DesignBoardOptions | null
+  chips?: boolean
+  compact?: boolean
+}) {
   const designer = card.designer_name || card.designer
   const tone = card.designer ? personColours(card.designer) : null
   return (
-    <span className="flex min-w-0 flex-col gap-1 text-left text-[12.5px]">
-      <span className={cn('text-[13px] font-semibold [overflow-wrap:anywhere]', card.sku ? 'font-mono text-fg' : 'text-muted')}>{skuLabel(card.sku)}</span>
-      <span className="line-clamp-2 text-muted [overflow-wrap:anywhere]" title={`${storeLabel(options, card.design_store)} · ${DESIGN_WORK_TYPE_LABEL[card.work_type]}`}>
+    <span className={cn('flex min-w-0 flex-col text-left text-[12.5px]', compact ? 'gap-0.5' : 'gap-1')}>
+      <span className={cn('text-[13px] font-semibold', compact ? 'truncate' : '[overflow-wrap:anywhere]', card.sku ? 'font-mono text-fg' : 'text-muted')}>{skuLabel(card.sku)}</span>
+      <span className={cn('text-muted', compact ? 'truncate' : 'line-clamp-2 [overflow-wrap:anywhere]')} title={`${storeLabel(options, card.design_store)} · ${DESIGN_WORK_TYPE_LABEL[card.work_type]}`}>
         {storeLabel(options, card.design_store)} · {DESIGN_WORK_TYPE_LABEL[card.work_type]}
       </span>
       {card.category_name ? (
-        <span className="line-clamp-2 [overflow-wrap:anywhere]" title={card.category_name}>
+        <span className={compact ? 'truncate' : 'line-clamp-2 [overflow-wrap:anywhere]'} title={card.category_name}>
           {card.category_name}
         </span>
       ) : null}
@@ -135,7 +153,7 @@ function Cover({ card, compact, onFail }: { card: DesignTaskCard; compact: boole
       aria-hidden
       className={cn(
         'relative grid flex-none place-items-center overflow-hidden bg-app text-muted',
-        compact ? 'size-14 rounded-[8px]' : picture ? 'aspect-[16/10] w-full' : 'h-7 w-full border-b border-divider',
+        compact ? 'size-10 rounded-[8px]' : picture ? 'aspect-[16/10] w-full' : 'h-7 w-full border-b border-divider',
       )}
     >
       {prefix ? <span className="max-w-full truncate px-1 font-mono text-[12px] font-semibold">{prefix}</span> : <ImageIcon className="size-4" />}
@@ -197,21 +215,22 @@ export function BoardCard({
       <button
         type="button"
         data-task={card.name}
+        data-density={density}
         onClick={() => onOpen(card.name)}
         onKeyDown={onSpace}
         onKeyUp={onSpace}
         aria-keyshortcuts={full ? 'Space' : undefined}
         className={cn(
           'flex w-full flex-col overflow-hidden rounded-card border border-line bg-surface text-left transition-[box-shadow,border-color] duration-150 ease-out hover:border-line-strong group-hover:shadow-raised motion-reduce:transition-none',
-          compact && 'gap-1.5 p-2.5',
+          compact && 'gap-1 p-2',
         )}
       >
         {compact ? (
           <>
-            <span className="flex items-start gap-2.5">
+            <span className="flex items-start gap-2">
               {cover}
-              <span className="min-w-0 flex-1">
-                <CardBody card={card} options={options} chips={false} />
+              <span className={cn('min-w-0 flex-1', full && 'pr-8 mobile:pr-11')}>
+                <CardBody card={card} options={options} chips={false} compact />
               </span>
             </span>
             <CardChips card={card} />
@@ -233,8 +252,8 @@ export function BoardCard({
           onClick={() => setLooking(true)}
           className={cn(
             'absolute grid place-items-center rounded-control border border-line bg-surface/90 text-fg shadow-card hover:bg-selected',
-            // In "Gọn", over the bottom right corner of the 56px picture (inside the card's border and padding).
-            compact ? 'left-[39px] top-[39px] size-7 mobile:left-[31px] mobile:top-[31px] mobile:size-9' : 'right-1.5 top-1.5 size-8 mobile:size-10',
+            // At the top right corner of the card; 44px to touch on a phone, where the words of "Gọn" leave it room.
+            compact ? 'right-1 top-1 size-7 mobile:size-11' : 'right-1.5 top-1.5 size-8 mobile:size-11',
           )}
         >
           <Maximize2 className="size-3.5" aria-hidden />

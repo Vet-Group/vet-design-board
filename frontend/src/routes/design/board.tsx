@@ -11,6 +11,7 @@ import { PageHeader } from '@/components/page-header'
 import { SearchBox } from '@/components/search-box'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Dialog, DialogBody, DialogClose, DialogContent, DialogFooter, DialogTrigger } from '@/components/ui/dialog'
 import { Select } from '@/components/ui/field'
 import { Skeleton } from '@/components/ui/skeleton'
 import { tabBarClass, tabClass } from '@/components/ui/tabs'
@@ -22,10 +23,12 @@ import type { UiError } from '@/lib/errors'
 import { hasFeature } from '@/lib/features'
 import { formatNumber, formatServerDatetime } from '@/lib/format'
 import { useBoot } from '@/lib/frappe'
+import { MOBILE_QUERY, useMediaQuery } from '@/lib/media-query'
 import { useDesignTaskChanged } from '@/lib/realtime'
 import { presetFor, readPresetChoice, writePresetChoice, type BoardPresetId } from '@/lib/remembered-design-board'
+import { withViewTransition } from '@/lib/view-transition'
 import { NotFound } from '@/routes/not-found'
-import { BoardCard, CARD_DENSITIES, CardBody, storeLabel, useCardDensity, type CardDensity } from './board-card'
+import { BoardCard, CardBody, storeLabel, useCardDensity, type CardDensity } from './board-card'
 import { DragCard, DropColumn, useBoardDrag, type BoardDrag } from './board-drag'
 import type {
   DesignBoardColumns,
@@ -59,15 +62,16 @@ const FILTER_SELECT = 'w-auto max-w-[220px] mobile:w-[calc(50%-4px)] mobile:max-
 const NO_MATCH = 'Không có task khớp bộ lọc.'
 
 /**
- * What the address carries (`?store=&designer=&type=&due=&priority=1|2&mine=1&legacy=1&q=&view=list&task=&decide=1`): a link from the
+ * What the address carries (`?store=&designer=&unassigned=1&type=&due=&priority=1|2&mine=1&legacy=1&q=&view=list|board&task=&decide=1`): a link from the
  * bell, Web Push or a Lark card opens the same board, list and sheet for whoever receives it. `done=all` lifts the 30
  * days of "Xong" on the board; `status`, `page` and `sort` belong to the list; `step` opens the sheet at the step a card
  * dropped on a column asks for.
  */
 const urlParsers = {
-  view: parseAsStringLiteral(['list'] as const),
+  view: parseAsStringLiteral(['list', 'board'] as const),
   store: parseAsString,
   designer: parseAsString,
+  unassigned: parseAsInteger,
   type: parseAsStringLiteral(WORK_TYPES),
   due: parseAsStringLiteral(DUE.map((entry) => entry.key)),
   priority: parseAsStringLiteral(PRIORITY_FILTER.map((entry) => entry.key)),
@@ -86,6 +90,7 @@ const urlParsers = {
 interface FilterValues {
   store: string | null
   designer: string | null
+  unassigned: number | null
   type: DesignWorkType | null
   due: DesignBoardFilters['due'] | null
   priority: '1' | '2' | null
@@ -100,13 +105,13 @@ interface FilterValues {
  * The first view by role (`presetFor`): what it sets in the address, what takes it off, and its label. "Của tôi" is
  * the filter of the tasks given to the person or asked by them, which is both a Designer's queue and a Seller's requests.
  */
-const PRESETS: Record<BoardPresetId, { label: string; on: Partial<FilterValues> & { view?: 'list' }; off: Partial<FilterValues>; active: (url: Pick<FilterValues, 'status' | 'mine'> & { view: 'list' | null }) => boolean }> = {
+const PRESETS: Record<BoardPresetId, { label: string; on: Partial<FilterValues> & { view?: 'list' }; off: Partial<FilterValues>; active: (url: Pick<FilterValues, 'status' | 'mine'> & { view: 'list' | 'board' | null }) => boolean }> = {
   review: { label: 'Chờ duyệt', on: { status: 'submitted', view: 'list' }, off: { status: null }, active: (url) => url.status === 'submitted' && url.view === 'list' },
   mine: { label: 'Việc của tôi', on: { mine: 1 }, off: { mine: null }, active: (url) => Boolean(url.mine) },
   requested: { label: 'Tôi yêu cầu', on: { mine: 1 }, off: { mine: null }, active: (url) => Boolean(url.mine) },
 }
 
-const CLEARED: FilterValues = { store: null, designer: null, type: null, due: null, priority: null, mine: null, legacy: null, q: null, status: null, done: null }
+const CLEARED: FilterValues = { store: null, designer: null, unassigned: null, type: null, due: null, priority: null, mine: null, legacy: null, q: null, status: null, done: null }
 
 /** "Hạn 05/12", or in words how late a task in hand is ("Quá hạn 3 ngày"): colour is never the only sign. */
 function DueText({ card }: { card: DesignTaskCard }) {
@@ -188,7 +193,7 @@ function Board({
               <p className="m-0 px-0.5 text-[12.5px] text-muted">—</p>
             )}
             {column.cards.length < column.count ? (
-              <Button size="sm" variant="ghost" disabled={loadingMore === column.status} onClick={() => onMore(column.status, column.cards.length)}>
+              <Button size="sm" variant="ghost" className="mobile:h-11" disabled={loadingMore === column.status} onClick={() => onMore(column.status, column.cards.length)}>
                 {loadingMore === column.status ? 'Đang tải…' : 'Xem thêm'}
               </Button>
             ) : null}
@@ -314,15 +319,18 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
   const [more, setMore] = useState<MoreCards | null>(null)
   const [loadingMore, setLoadingMore] = useState<DesignColumnStatus | null>(null)
   const [moreError, setMoreError] = useState<UiError | null>(null)
+  const phone = useMediaQuery(MOBILE_QUERY)
   const list = url.view === 'list'
   const presetId = presetFor(session.roles)
   const preset = presetId ? PRESETS[presetId] : null
   const presetOn = preset?.active(url) ?? false
-  const noFilter = !(url.store || url.designer || url.type || url.due || url.priority || url.mine || url.legacy || url.q?.trim() || url.status || url.done)
+  // An address that names a view (`?view=`) is as explicit as one that names a filter.
+  const noFilter = !(url.view || url.store || url.designer || url.unassigned || url.type || url.due || url.priority || url.mine || url.legacy || url.q?.trim() || url.status || url.done)
 
   const shared: DesignBoardFilters = {
     ...(url.store ? { design_store: url.store } : {}),
     ...(url.designer ? { designer: url.designer } : {}),
+    ...(url.unassigned ? { unassigned: 1 as const } : {}),
     ...(url.type ? { work_type: url.type } : {}),
     ...(url.due ? { due: url.due } : {}),
     ...(url.priority ? { priority: Number(url.priority) as 1 | 2 } : {}),
@@ -364,7 +372,9 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
       reload()
     },
   })
-  const setFilter = (patch: Partial<FilterValues>) => void setUrl({ ...patch, page: 1 })
+  // A change of view or of filters cross-fades where the browser can (`withViewTransition`); the rest is applied at once.
+  const go = (patch: Parameters<typeof setUrl>[0]) => withViewTransition(() => setUrl(patch))
+  const setFilter = (patch: Partial<FilterValues>) => go({ ...patch, page: 1 })
 
   // An address with no filter opens the view of the person's role, unless they chose "all" last time; an address that
   // names a filter or a task wins. It replaces the entry, so Back does not return to the empty board.
@@ -380,9 +390,9 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
   const choosePreset = (on: boolean) => {
     if (!preset) return
     writePresetChoice(session.user, on ? 'preset' : 'all')
-    void setUrl({ ...(on ? preset.on : preset.off), page: 1 })
+    go({ ...(on ? preset.on : preset.off), page: 1 })
   }
-  const clear = () => void setUrl({ ...CLEARED, page: 1 })
+  const clear = () => go({ ...CLEARED, page: 1 })
 
   const loadMore = async (status: DesignColumnStatus, start: number) => {
     const base = board.data
@@ -407,7 +417,7 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
   const empty = filtered ? (
     <span className="flex flex-col items-start gap-2">
       {NO_MATCH}
-      <Button size="sm" onClick={clear}>
+      <Button size="sm" className="mobile:h-11" onClick={clear}>
         Xoá bộ lọc
       </Button>
     </span>
@@ -417,8 +427,102 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
   const columns = board.data ? withMore(board.data, more) : null
   const boardEmpty = columns?.every((column) => column.count === 0) ?? false
 
+  const activeFilters = [url.store, url.designer, url.unassigned, url.type, url.due, url.priority, url.mine, url.legacy, list ? url.status : null, list ? null : url.done].filter(Boolean).length
+  const search = <SearchBox value={url.q ?? ''} onSearch={(text) => void setUrl({ q: text.trim() || null, page: 1 }, { history: 'replace' })} label="Tìm SKU" placeholder="Tìm SKU" />
+  // The same controls fill the row of a computer and the sheet "Bộ lọc" of a phone.
+  const controls = (
+    <>
+      {preset ? (
+        <div role="group" aria-label="Chế độ xem" className="flex gap-1">
+          <Button size="sm" className="mobile:h-11" variant={presetOn ? 'secondary' : 'ink'} aria-pressed={!presetOn} onClick={() => choosePreset(false)}>
+            Tất cả
+          </Button>
+          <Button size="sm" className="mobile:h-11" variant={presetOn ? 'ink' : 'secondary'} aria-pressed={presetOn} onClick={() => choosePreset(true)}>
+            {preset.label}
+          </Button>
+        </div>
+      ) : null}
+      <Select aria-label="Store" className={FILTER_SELECT} value={url.store ?? ''} onChange={(event) => setFilter({ store: event.target.value || null })}>
+        <option value="">Mọi store</option>
+        {stores.map((store) => (
+          <option key={store.name} value={store.name}>
+            {store.label || store.name}
+          </option>
+        ))}
+      </Select>
+      <Select aria-label="Designer" className={FILTER_SELECT} value={url.designer ?? ''} onChange={(event) => setFilter({ designer: event.target.value || null, unassigned: null })}>
+        <option value="">Mọi designer</option>
+        {designers.map((designer) => (
+          <option key={designer.name} value={designer.name}>
+            {designer.full_name || designer.name}
+          </option>
+        ))}
+      </Select>
+      <Toggle pressed={Boolean(url.unassigned)} onChange={(next) => setFilter({ unassigned: next ? 1 : null, designer: null })}>
+        Chưa giao
+      </Toggle>
+      <Select aria-label="Loại việc" className={FILTER_SELECT} value={url.type ?? ''} onChange={(event) => setFilter({ type: (event.target.value || null) as DesignWorkType | null })}>
+        <option value="">Mọi loại việc</option>
+        {WORK_TYPES.map((type) => (
+          <option key={type} value={type}>
+            {DESIGN_WORK_TYPE_LABEL[type]}
+          </option>
+        ))}
+      </Select>
+      <Select aria-label="Hạn" className={FILTER_SELECT} value={url.due ?? ''} onChange={(event) => setFilter({ due: (event.target.value || null) as DesignBoardFilters['due'] | null })}>
+        <option value="">Mọi hạn</option>
+        {DUE.map((entry) => (
+          <option key={entry.key} value={entry.key}>
+            {entry.label}
+          </option>
+        ))}
+      </Select>
+      {list ? (
+        <Select aria-label="Trạng thái" className={FILTER_SELECT} value={url.status ?? ''} onChange={(event) => setFilter({ status: (event.target.value || null) as DesignTaskStatus | null })}>
+          <option value="">Mọi trạng thái</option>
+          {STATUSES.map((status) => (
+            <option key={status} value={status}>
+              {DESIGN_STATUS_LABEL[status]}
+            </option>
+          ))}
+        </Select>
+      ) : null}
+      <Select aria-label="Mức ưu tiên" className={FILTER_SELECT} value={url.priority ?? ''} onChange={(event) => setFilter({ priority: (event.target.value || null) as '1' | '2' | null })}>
+        <option value="">Mọi mức ưu tiên</option>
+        {PRIORITY_FILTER.map((entry) => (
+          <option key={entry.key} value={entry.key}>
+            {entry.label}
+          </option>
+        ))}
+      </Select>
+      {preset?.on.mine ? null : (
+        <Toggle pressed={Boolean(url.mine)} onChange={(next) => setFilter({ mine: next ? 1 : null })}>
+          Của tôi
+        </Toggle>
+      )}
+      <Toggle pressed={Boolean(url.legacy)} onChange={(next) => setFilter({ legacy: next ? 1 : null })}>
+        Lịch sử Lark
+      </Toggle>
+      {list ? null : (
+        <Toggle pressed={url.sort === PRIORITY_FIRST} onChange={(next) => go({ sort: next ? PRIORITY_FIRST : null })}>
+          Ưu tiên trước
+        </Toggle>
+      )}
+      {list ? null : (
+        <Toggle pressed={url.done !== 'all'} onChange={(next) => setFilter({ done: next ? null : 'all' })}>
+          Xong 30 ngày
+        </Toggle>
+      )}
+      {list ? null : (
+        <Toggle pressed={cardDensity === 'compact'} onChange={(next) => setCardDensity(next ? 'compact' : 'wide')}>
+          Gọn
+        </Toggle>
+      )}
+    </>
+  )
+
   return (
-    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    <div className="vet-board-wide grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <PageHeader
         title="Bảng thiết kế"
         actions={
@@ -426,16 +530,17 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
             <div role="group" aria-label="Cách xem" className="flex gap-1">
               {(
                 [
-                  { view: null, label: 'Bảng' },
+                  { view: 'board', label: 'Bảng' },
                   { view: 'list', label: 'Danh sách' },
                 ] as const
               ).map((entry) => (
                 <Button
                   key={entry.label}
                   size="sm"
-                  variant={url.view === entry.view ? 'ink' : 'secondary'}
-                  aria-pressed={url.view === entry.view}
-                  onClick={() => void setUrl({ view: entry.view, page: 1 })}
+                  className="mobile:h-11"
+                  variant={(url.view ?? 'board') === entry.view ? 'ink' : 'secondary'}
+                  aria-pressed={(url.view ?? 'board') === entry.view}
+                  onClick={() => go({ view: entry.view, page: 1 })}
                 >
                   {entry.label}
                 </Button>
@@ -450,96 +555,35 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
           </>
         }
       />
-      <div role="group" aria-label="Bộ lọc" className="flex min-w-0 flex-wrap items-center gap-2">
-        {preset ? (
-          <div role="group" aria-label="Chế độ xem" className="flex gap-1">
-            <Button size="sm" variant={presetOn ? 'secondary' : 'ink'} aria-pressed={!presetOn} onClick={() => choosePreset(false)}>
-              Tất cả
-            </Button>
-            <Button size="sm" variant={presetOn ? 'ink' : 'secondary'} aria-pressed={presetOn} onClick={() => choosePreset(true)}>
-              {preset.label}
-            </Button>
-          </div>
-        ) : null}
-        <Select aria-label="Store" className={FILTER_SELECT} value={url.store ?? ''} onChange={(event) => setFilter({ store: event.target.value || null })}>
-          <option value="">Mọi store</option>
-          {stores.map((store) => (
-            <option key={store.name} value={store.name}>
-              {store.label || store.name}
-            </option>
-          ))}
-        </Select>
-        <Select aria-label="Designer" className={FILTER_SELECT} value={url.designer ?? ''} onChange={(event) => setFilter({ designer: event.target.value || null })}>
-          <option value="">Mọi designer</option>
-          {designers.map((designer) => (
-            <option key={designer.name} value={designer.name}>
-              {designer.full_name || designer.name}
-            </option>
-          ))}
-        </Select>
-        <Select aria-label="Loại việc" className={FILTER_SELECT} value={url.type ?? ''} onChange={(event) => setFilter({ type: (event.target.value || null) as DesignWorkType | null })}>
-          <option value="">Mọi loại việc</option>
-          {WORK_TYPES.map((type) => (
-            <option key={type} value={type}>
-              {DESIGN_WORK_TYPE_LABEL[type]}
-            </option>
-          ))}
-        </Select>
-        <Select aria-label="Hạn" className={FILTER_SELECT} value={url.due ?? ''} onChange={(event) => setFilter({ due: (event.target.value || null) as DesignBoardFilters['due'] | null })}>
-          <option value="">Mọi hạn</option>
-          {DUE.map((entry) => (
-            <option key={entry.key} value={entry.key}>
-              {entry.label}
-            </option>
-          ))}
-        </Select>
-        {list ? (
-          <Select aria-label="Trạng thái" className={FILTER_SELECT} value={url.status ?? ''} onChange={(event) => setFilter({ status: (event.target.value || null) as DesignTaskStatus | null })}>
-            <option value="">Mọi trạng thái</option>
-            {STATUSES.map((status) => (
-              <option key={status} value={status}>
-                {DESIGN_STATUS_LABEL[status]}
-              </option>
-            ))}
-          </Select>
-        ) : null}
-        <Select aria-label="Mức ưu tiên" className={FILTER_SELECT} value={url.priority ?? ''} onChange={(event) => setFilter({ priority: (event.target.value || null) as '1' | '2' | null })}>
-          <option value="">Mọi mức ưu tiên</option>
-          {PRIORITY_FILTER.map((entry) => (
-            <option key={entry.key} value={entry.key}>
-              {entry.label}
-            </option>
-          ))}
-        </Select>
-        <Toggle pressed={Boolean(url.mine)} onChange={(next) => setFilter({ mine: next ? 1 : null })}>
-          Của tôi
-        </Toggle>
-        <Toggle pressed={Boolean(url.legacy)} onChange={(next) => setFilter({ legacy: next ? 1 : null })}>
-          Lịch sử Lark
-        </Toggle>
-        {list ? null : (
-          <Toggle pressed={url.sort === PRIORITY_FIRST} onChange={(next) => void setUrl({ sort: next ? PRIORITY_FIRST : null })}>
-            Ưu tiên trước
-          </Toggle>
-        )}
-        {list ? null : (
-          <Toggle pressed={url.done !== 'all'} onChange={(next) => setFilter({ done: next ? null : 'all' })}>
-            Xong 30 ngày
-          </Toggle>
-        )}
-        {list ? null : (
-          <div role="group" aria-label="Kiểu thẻ" className="flex gap-1">
-            {CARD_DENSITIES.map((entry) => (
-              <Button key={entry.key} size="sm" variant={cardDensity === entry.key ? 'ink' : 'secondary'} aria-pressed={cardDensity === entry.key} onClick={() => setCardDensity(entry.key)}>
-                {entry.label}
-              </Button>
-            ))}
-          </div>
-        )}
-        <div className="flex flex-1 mobile:basis-full">
-          <SearchBox value={url.q ?? ''} onSearch={(text) => void setUrl({ q: text.trim() || null, page: 1 }, { history: 'replace' })} label="Tìm SKU" placeholder="Tìm SKU" />
+      {phone ? (
+        <div className="flex min-w-0 items-center gap-2">
+          <div className="flex min-w-0 flex-1">{search}</div>
+          <Dialog>
+            <DialogTrigger asChild>
+              <Button size="touch">{activeFilters ? `Bộ lọc (${activeFilters})` : 'Bộ lọc'}</Button>
+            </DialogTrigger>
+            <DialogContent placement="bottom" title="Bộ lọc">
+              <DialogBody>
+                <div role="group" aria-label="Bộ lọc" className="flex min-w-0 flex-wrap items-center gap-2">
+                  {controls}
+                </div>
+              </DialogBody>
+              <DialogFooter>
+                <DialogClose asChild>
+                  <Button size="lg" variant="primary">
+                    Xong
+                  </Button>
+                </DialogClose>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
         </div>
-      </div>
+      ) : (
+        <div role="group" aria-label="Bộ lọc" className="flex min-w-0 flex-wrap items-center gap-2">
+          {controls}
+          <div className="flex flex-1">{search}</div>
+        </div>
+      )}
       {options.error ? <ErrorNotice error={options.error} /> : null}
       {moreError ? <ErrorNotice error={moreError} /> : null}
       {list ? (
@@ -625,7 +669,7 @@ function Retry({ error, onRetry }: { error: UiError; onRetry: () => void }) {
   return (
     <div className="flex flex-col items-start gap-2">
       <ErrorNotice error={error} />
-      <Button onClick={onRetry}>Thử lại</Button>
+      <Button size="touch" onClick={onRetry}>Thử lại</Button>
     </div>
   )
 }

@@ -48,6 +48,8 @@ export interface DesignTaskCard {
   deadline: string | null
   priority: DesignPriority
   status: DesignTaskStatus
+  /** Server datetime of the latest hand-in: how long a task in review has waited. Null before the first one (and for Lark rows). */
+  last_submitted_at?: string | null
   rounds_count: number
   has_sales: 0 | 1
   /** Orders with an item of this SKU, cancelled items not counted; the server leaves it out for a design partner. */
@@ -95,6 +97,8 @@ export interface DesignBoardFilters {
   status?: DesignTaskStatus
   due?: 'overdue' | 'today' | 'week'
   mine?: 1
+  /** Tasks with no designer yet. */
+  unassigned?: 1
   legacy?: 1
   q?: string
   all_done?: 1
