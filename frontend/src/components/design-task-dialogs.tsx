@@ -6,22 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogBody, DialogContent, DialogFooter } from '@/components/ui/dialog'
 import { Field, Input, Select, Textarea } from '@/components/ui/field'
 import { Option } from '@/components/ui/option'
-import {
-  AMAZON_LISTING_LABEL,
-  CREATIVE_RATIO_LABEL,
-  DESIGN_WORK_TYPE_LABEL,
-  VIDEO_REVIEW_LABEL,
-  uploadImages,
-  useAnnotateDesignTask,
-  useAssignDesignTask,
-  useCreateDesignTask,
-  useSkuLookup,
-  useSubmitDesignTask,
-  useUpdateDesignTask,
-  type BriefChanges,
-  type CreateArgs,
-  type MoveRunner,
-} from '@/lib/design-board-api'
+import { AMAZON_LISTING_LABEL, type BriefChanges, type CreateArgs, CREATIVE_RATIO_LABEL, DESIGN_WORK_TYPE_LABEL, type MoveRunner, skuLabel, uploadImages, useAnnotateDesignTask, useAssignDesignTask, useCreateDesignTask, useSkuLookup, useSubmitDesignTask, useUpdateDesignTask, VIDEO_REVIEW_LABEL } from '@/lib/design-board-api'
 import type { UiError } from '@/lib/errors'
 import { formatNumber, fromDatetimeLocal, parseServerDatetime, toDatetimeLocal } from '@/lib/format'
 import { useDebounced } from '@/lib/use-debounced'
@@ -533,7 +518,7 @@ export function SubmitStep({ task, move, onBack, onDone }: { task: DesignTaskFie
       await move(task.name, 'submitted', () =>
         submit.run({ task: task.name, seen_status: task.status, result_links: links.trim() || undefined, result_files: resultFiles }),
       )
-      return `Đã nộp bài ${task.sku}`
+      return `Đã nộp bài ${skuLabel(task.sku)}`
     })
   return (
     <Step
@@ -579,7 +564,7 @@ export function AssignStep({ task, options, onBack, onDone }: { task: DesignTask
             onClick={() =>
               void step.run(async () => {
                 await assign.run({ task: task.name, designer, seen_status: task.status })
-                return `Đã giao ${task.sku} cho ${name}`
+                return `Đã giao ${skuLabel(task.sku)} cho ${name}`
               })
             }
           >

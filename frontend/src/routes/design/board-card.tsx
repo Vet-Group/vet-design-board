@@ -3,7 +3,7 @@ import { lazy, Suspense, useState, type KeyboardEvent } from 'react'
 import { lateDays, SalesChip } from '@/components/design-task-sheet'
 import { Badge } from '@/components/ui/badge'
 import { cn } from '@/lib/cn'
-import { DESIGN_WORK_TYPE_LABEL } from '@/lib/design-board-api'
+import { DESIGN_WORK_TYPE_LABEL, skuLabel } from '@/lib/design-board-api'
 import { formatNumber, formatServerDatetime, todayInVietnam } from '@/lib/format'
 import { personColours } from '@/lib/person-color'
 import type { DesignBoardOptions, DesignTaskCard } from '@/types/design-board'
@@ -89,7 +89,7 @@ export function CardBody({ card, options, chips = true }: { card: DesignTaskCard
   const tone = card.designer ? personColours(card.designer) : null
   return (
     <span className="flex min-w-0 flex-col gap-1 text-left text-[12.5px]">
-      <span className="font-mono text-[13px] font-semibold text-fg [overflow-wrap:anywhere]">{card.sku}</span>
+      <span className="font-mono text-[13px] font-semibold text-fg [overflow-wrap:anywhere]">{skuLabel(card.sku)}</span>
       <span className="line-clamp-2 text-muted [overflow-wrap:anywhere]" title={`${storeLabel(options, card.design_store)} · ${DESIGN_WORK_TYPE_LABEL[card.work_type]}`}>
         {storeLabel(options, card.design_store)} · {DESIGN_WORK_TYPE_LABEL[card.work_type]}
       </span>
@@ -126,7 +126,7 @@ export function CardBody({ card, options, chips = true }: { card: DesignTaskCard
 function Cover({ card, compact, onFail }: { card: DesignTaskCard; compact: boolean; onFail: () => void }) {
   const [shown, setShown] = useState<'loading' | 'loaded' | 'failed'>('loading')
   const picture = shown === 'failed' ? null : card.cover
-  const prefix = card.sku.split('-')[0]
+  const prefix = card.sku?.split('-')[0]
   return (
     <span
       aria-hidden
@@ -225,7 +225,7 @@ export function BoardCard({
       {full ? (
         <button
           type="button"
-          aria-label={`Xem nhanh ảnh ${card.sku}`}
+          aria-label={`Xem nhanh ảnh ${skuLabel(card.sku)}`}
           title="Xem nhanh (phím cách)"
           onClick={() => setLooking(true)}
           className={cn(
@@ -239,7 +239,7 @@ export function BoardCard({
       ) : null}
       {looking && full ? (
         <Suspense fallback={null}>
-          <DesignLightbox pictures={[{ url: full, label: card.sku }]} index={0} onClose={() => setLooking(false)} />
+          <DesignLightbox pictures={[{ url: full, label: skuLabel(card.sku) }]} index={0} onClose={() => setLooking(false)} />
         </Suspense>
       ) : null}
     </div>

@@ -90,6 +90,9 @@ export const DESIGN_STATUS_LABEL: Record<DesignTaskStatus, string> = {
   void: 'Đã huỷ số',
 }
 
+/** A task taken over from Lark may have no SKU. */
+export const skuLabel = (sku: string | null): string => sku || 'Chưa có SKU'
+
 export const DESIGN_WORK_TYPE_LABEL: Record<DesignWorkType, string> = {
   design: 'Thiết kế',
   video: 'Video',

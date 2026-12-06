@@ -17,19 +17,7 @@ import { tabBarClass, tabClass } from '@/components/ui/tabs'
 import { useSession } from '@/layout/session-context'
 import { cn } from '@/lib/cn'
 import { useDensity } from '@/lib/density'
-import {
-  DESIGN_COLUMNS,
-  DESIGN_FEATURE,
-  DESIGN_ROWS_PAGE,
-  DESIGN_STATUS_LABEL,
-  DESIGN_WORK_TYPE_LABEL,
-  boardKey,
-  useDesignBoard,
-  useDesignBoardOptions,
-  useDesignColumnPage,
-  useDesignRows,
-  useOptimisticMove,
-} from '@/lib/design-board-api'
+import { boardKey, DESIGN_COLUMNS, DESIGN_FEATURE, DESIGN_ROWS_PAGE, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, skuLabel, useDesignBoard, useDesignBoardOptions, useDesignColumnPage, useDesignRows, useOptimisticMove } from '@/lib/design-board-api'
 import type { UiError } from '@/lib/errors'
 import { hasFeature } from '@/lib/features'
 import { formatNumber, formatServerDatetime } from '@/lib/format'
@@ -219,7 +207,7 @@ function listColumns(options: DesignBoardOptions | null, onOpen: (name: string) 
       header: 'SKU',
       cell: ({ row }) => (
         <button type="button" data-task={row.original.name} onClick={() => onOpen(row.original.name)} className="text-left font-mono text-[13px] font-semibold [word-break:break-all]">
-          {row.original.sku}
+          {skuLabel(row.original.sku)}
         </button>
       ),
     },

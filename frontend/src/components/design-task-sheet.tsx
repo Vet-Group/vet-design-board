@@ -10,19 +10,7 @@ import { Badge, type Tone } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogBody, DialogContent } from '@/components/ui/dialog'
 import { Notice } from '@/components/ui/notice'
-import {
-  AMAZON_LISTING_LABEL,
-  CREATIVE_RATIO_LABEL,
-  DESIGN_EVENT_LABEL,
-  DESIGN_STATUS_LABEL,
-  DESIGN_WORK_TYPE_LABEL,
-  VIDEO_REVIEW_LABEL,
-  useClaimDesignTask,
-  useDesignTask,
-  useLockDesignPoints,
-  useResumeDesignTask,
-  type MoveRunner,
-} from '@/lib/design-board-api'
+import { AMAZON_LISTING_LABEL, CREATIVE_RATIO_LABEL, DESIGN_EVENT_LABEL, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, type MoveRunner, skuLabel, useClaimDesignTask, useDesignTask, useLockDesignPoints, useResumeDesignTask, VIDEO_REVIEW_LABEL } from '@/lib/design-board-api'
 import type { UiError } from '@/lib/errors'
 import { formatNumber, formatServerDatetime, parseServerDatetime } from '@/lib/format'
 import { useDesignTaskChanged } from '@/lib/realtime'
@@ -167,7 +155,7 @@ function OpenSheet({
       <DialogContent
         placement="center"
         size="wide"
-        title={data?.task.sku ?? 'Task thiết kế'}
+        title={data ? skuLabel(data.task.sku) : 'Task thiết kế'}
         description={data ? `${storeText(options, data.task.design_store)} · ${DESIGN_WORK_TYPE_LABEL[data.task.work_type]}` : undefined}
         onCloseAutoFocus={(event) => focusCard(event, task)}
         // Escape in the lightbox of a picture closes the lightbox only.
@@ -277,25 +265,25 @@ function SheetBody({
     if (key === 'claim') {
       void direct(async () => {
         await move(task.name, 'in_progress', () => claim.run({ task: task.name, seen_status: task.status }))
-        return `Đã nhận việc ${task.sku}`
+        return `Đã nhận việc ${skuLabel(task.sku)}`
       })
     } else if (key === 'resume') {
       void direct(async () => {
         await resume.run({ task: task.name })
-        return `Đã tiếp tục ${task.sku}`
+        return `Đã tiếp tục ${skuLabel(task.sku)}`
       })
     } else if (key === 'lock') {
       void direct(async () => {
         const answer = await lock.run({ tasks: JSON.stringify([task.name]) })
         if (!answer.locked.includes(task.name)) throw { kind: 'server', status: 0, title: 'Máy chủ báo lỗi', detail: MOVED } satisfies UiError
-        return `Đã chốt điểm ${task.sku}`
+        return `Đã chốt điểm ${skuLabel(task.sku)}`
       })
     } else if (key === 'sibling') {
       onCreateFrom({
         work_type: task.work_type === 'video' ? 'video' : 'design',
         design_store: task.design_store,
         personalized: task.personalized,
-        reuse: { name: task.sku_ref ?? '', sku: task.sku },
+        reuse: { name: task.sku_ref ?? '', sku: task.sku ?? '' },
       })
     } else {
       setFailure(null)
@@ -606,7 +594,7 @@ function RelatedBlock({ data, onOpenTask }: { data: SheetData; onOpenTask: (name
           <span className="flex flex-wrap gap-1.5">
             {links.map((link) => (
               <Button key={link.name} size="sm" variant="ghost" className="font-mono" onClick={() => onOpenTask(link.name)}>
-                {link.sku} · {DESIGN_STATUS_LABEL[link.status]}
+                {skuLabel(link.sku)} · {DESIGN_STATUS_LABEL[link.status]}
               </Button>
             ))}
           </span>
