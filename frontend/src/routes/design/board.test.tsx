@@ -262,8 +262,10 @@ describe('DesignBoard address', () => {
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Mức ưu tiên' }), '2')
     await userEvent.click(screen.getByRole('button', { name: 'Ưu tiên trước' }))
     await waitFor(() => expect(lastBoardFilters()).toEqual({ priority: 2, sort: 'priority' }))
-    const params = new URLSearchParams(window.location.search)
-    expect([params.get('priority'), params.get('sort')]).toEqual(['2', 'priority desc'])
+    await waitFor(() => {
+      const params = new URLSearchParams(window.location.search)
+      expect([params.get('priority'), params.get('sort')]).toEqual(['2', 'priority desc'])
+    })
   })
 
   it('searches the start of a SKU', async () => {
