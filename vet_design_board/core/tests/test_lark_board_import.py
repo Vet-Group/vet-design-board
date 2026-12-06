@@ -217,6 +217,16 @@ def test_a_store_row_becomes_a_legacy_task(rows):
 	assert (video["request_text"], video["note"]) == ("Test video brief", "Test video note")
 
 
+def test_free_text_keeps_its_spaces_and_a_link_its_target():
+	cell = [
+		{"text": " Mẫu ", "type": "text"},
+		{"text": "ref", "type": "url", "link": "https://example.test/ref"},
+	]
+	assert lbi.prose_of(cell) == "Mẫu ref"
+	assert lbi.prose_of(cell, links=True) == "Mẫu https://example.test/ref"
+	assert lbi.prose_of(" https://example.test/a ", links=True) == "https://example.test/a"
+
+
 def test_the_brief_of_a_row_is_cut_to_what_its_field_holds(dump):
 	record = next(r for _t, r in by_role(dump, "design") if r["record_id"] == "recFakeA004")
 	long = {**record, "fields": {**record["fields"], "Ghi chú dữ liệu": "x" * (lbi.TEXT_LENGTH + 5)}}

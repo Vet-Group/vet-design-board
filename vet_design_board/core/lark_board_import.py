@@ -235,6 +235,21 @@ def text_of(value) -> str:
 	return ""
 
 
+def prose_of(value, links: bool = False) -> str:
+	"""The text of a free-text cell as Lark shows it: its segments joined as they are, spaces kept; with `links`, a link
+	segment is written as its target, whatever title Lark shows for it."""
+	if isinstance(value, list) and value and all(isinstance(item, dict) for item in value):
+		return "".join(
+			str(
+				item["link"]
+				if links and item.get("type") == "url" and item.get("link")
+				else item.get("text") or ""
+			)
+			for item in value
+		).strip()
+	return text_of(value)
+
+
 def number_of(value) -> Decimal | None:
 	"""A cell's number (Lark sends some numbers as text), None when empty or not a number."""
 	text = text_of(value)
@@ -426,10 +441,10 @@ def legacy_task(kind: str, table_id: str, record: dict, maps: Maps) -> dict | Sk
 		personalized=1 if f.get("Personalized") else 0,
 		quantity=max(int(quantity), 1) if quantity is not None and quantity >= 1 else 1,
 		theme=text_of(f.get("Chủ đề"))[:THEME_LENGTH] or None,
-		request_text=text_of(f.get("Yêu cầu Video" if kind == "video" else "Yêu cầu thiết kế"))[:TEXT_LENGTH]
+		request_text=prose_of(f.get("Yêu cầu Video" if kind == "video" else "Yêu cầu thiết kế"))[:TEXT_LENGTH]
 		or None,
-		reference_links=text_of(f.get("Link Tham Khảo"))[:TEXT_LENGTH] or None,
-		note=(text_of(f.get("Ghi chú dữ liệu")) or text_of(f.get("Ghi chú mẫu")))[:TEXT_LENGTH] or None,
+		reference_links=prose_of(f.get("Link Tham Khảo"), links=True)[:TEXT_LENGTH] or None,
+		note=(prose_of(f.get("Ghi chú dữ liệu")) or prose_of(f.get("Ghi chú mẫu")))[:TEXT_LENGTH] or None,
 		deadline=moment_of(f.get("Deadline"), maps.tz),
 		has_sales=1 if label == HAS_SALES else 0,
 		requested_by=maps.person(record.get("created_by") or f.get("Người tạo task")),
