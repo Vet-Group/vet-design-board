@@ -14,9 +14,10 @@
 
 Every read is `frappe.get_list`, so the DocPerms and the store register decide what is seen before any limit: a task of
 another store is counted nowhere and answers as one that does not exist. Filters: `design_store`, `designer`,
-`work_type`, `status`, `due` (`overdue`, `today`, `week`), `mine` (given to me or asked by me), `legacy` (off: the
-board's own tasks; on: only the rows taken over from Lark), `q` (start of the SKU), `all_done`, `priority` (1: high and
-urgent, 2: urgent only) and `sort` (`priority`: the urgent ones first in each column). Nothing here writes.
+`work_type`, `status`, `due` (`overdue`, `today`, `week`), `mine` (given to me or asked by me), `unassigned` (no
+designer yet), `legacy` (off: the board's own tasks; on: only the rows taken over from Lark), `q` (start of the SKU),
+`all_done`, `priority` (1: high and urgent, 2: urgent only) and `sort` (`priority`: the urgent ones first in each
+column). Nothing here writes.
 """
 
 import json
@@ -51,6 +52,7 @@ FILTERS = frozenset(
 		"status",
 		"due",
 		"mine",
+		"unassigned",
 		"legacy",
 		"q",
 		"all_done",
@@ -68,6 +70,7 @@ CARD_FIELDS = [
 	"deadline",
 	"priority",
 	"status",
+	"last_submitted_at",
 	"rounds_count",
 	"has_sales",
 	"is_legacy",
@@ -178,6 +181,8 @@ def _where(given: dict) -> tuple[list, list]:
 		if priority not in (flow.HIGH, flow.URGENT, str(flow.HIGH), str(flow.URGENT)):
 			frappe.throw(_("Bộ lọc không hợp lệ."))
 		where.append(["priority", ">=", cint(priority)])
+	if cint(given.get("unassigned")):
+		where.append(["designer", "is", "not set"])
 	user = frappe.session.user
 	either = [["designer", "=", user], ["requested_by", "=", user]] if cint(given.get("mine")) else []
 	return where, either
