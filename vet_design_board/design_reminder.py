@@ -28,14 +28,13 @@ from vet_erp.core import design_task_flow as flow
 from vet_erp.error_log import log_error_without_locals, traceback_without_message
 from vet_erp.vet_design import design_lark
 from vet_erp.vet_design.design_board_setup import STORE, TASK
+from vet_erp.vet_design.design_lark import name_of
 from vet_erp.vet_workspace import notifications
 
 # Weekday (Monday 0) -> the hours of the day it reminds at.
 # The statuses in which the designer is the one to move the task.
 ACTIONABLE = [flow.TODO, flow.IN_PROGRESS, flow.RETURNED]
 SLOT_HOURS = {0: (9, 14), 1: (9, 14), 2: (9, 14), 3: (9, 14), 4: (9, 14), 5: (9,)}
-# What the card calls a designer who has no name: never the e-mail address that is their user id.
-NO_NAME = "Designer"
 CLAIM_PREFIX = "design_reminder:"
 CLAIM_SECONDS = 24 * 60 * 60
 BOARD = "/workspace/design/board?due="
@@ -150,21 +149,13 @@ def _by_chat(found: dict, users: dict) -> dict[str, list[dict]]:
 					)[kind].append(task)
 	return {
 		chat_id: [
-			{"name": _name_of(users[designer]), **kinds}
+			{"name": name_of(users[designer]), **kinds}
 			for designer, kinds in sorted(
-				by_designer.items(), key=lambda item: (_name_of(users[item[0]]), item[0])
+				by_designer.items(), key=lambda item: (name_of(users[item[0]]), item[0])
 			)
 		]
 		for chat_id, by_designer in chats.items()
 	}
-
-
-def _name_of(user) -> str:
-	"""The name the card shows: the full name, unless it is empty or is derived from the e-mail address (the sign-in
-	sets the first name to the part before the `@` when the identity provider gives none), which is `NO_NAME`."""
-	name = (user.full_name or "").strip()
-	local = (user.email or user.name).split("@")[0].strip().lower()
-	return NO_NAME if not name or "@" in name or name.lower() == local else name
 
 
 def _send_card(chat_id: str, designers: list[dict], now, slot: str, tokens: dict) -> None:

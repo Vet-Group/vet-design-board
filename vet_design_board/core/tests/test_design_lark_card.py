@@ -335,3 +335,29 @@ def test_a_reminder_with_nothing_to_show_is_refused(people):
 def test_a_reminder_links_only_to_the_board_of_the_site(link):
 	with pytest.raises(ValueError):
 		reminder([designer()], overdue_link=link)
+
+
+def test_a_comment_card_names_the_task_and_who_wrote_and_has_a_link_to_the_task():
+	card = lc.commented(sku="MUG-ABC61", store_code="ABC", commenter="Trần An", link=LINK)
+	assert card["header"]["title"]["content"] == lc.COMMENT_TITLE
+	assert fields(card) == ["SKU: MUG-ABC61", "Store: ABC", "Người bình luận: Trần An"]
+	assert [set(element) for element in card["body"]["elements"][:-1]] == [{"tag", "text"}] * 3
+	button = card["body"]["elements"][-1]
+	assert button["text"]["content"] == lc.COMMENT_BUTTON
+	assert button["behaviors"] == [{"type": "open_url", "default_url": LINK}]
+	words = {lc.COMMENT_TITLE, lc.COMMENT_BUTTON, *fields(card), LINK}
+	assert set(texts(card)) - STRUCTURE <= words
+
+
+@pytest.mark.parametrize(
+	("commenter", "link"),
+	[
+		("", LINK),
+		("Trần An", "http://erp.example.test/workspace/design/board?task=a1b2c3d4e5"),
+		("Trần An", "https://erp.example.test/workspace/design/board?task=a1b2c3d4e5&decide=1"),
+		("Trần An", "javascript:alert(1)"),
+	],
+)
+def test_a_comment_card_needs_a_name_and_a_link_to_a_task_of_the_board(commenter, link):
+	with pytest.raises(ValueError):
+		lc.commented(sku="MUG-ABC61", store_code="ABC", commenter=commenter, link=link)

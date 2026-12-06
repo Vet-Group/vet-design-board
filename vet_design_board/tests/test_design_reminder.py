@@ -264,7 +264,7 @@ class TestCard(ReminderCase):
 		self.replies_for(1)
 		self.run_job(TUESDAY_14)
 		((_chat, card),) = self.cards()
-		self.assertTrue(self.lines(card)[0].startswith(f"{design_reminder.NO_NAME}: "))
+		self.assertTrue(self.lines(card)[0].startswith(f"{design_lark.NO_NAME}: "))
 		self.assertNotIn(DRAWER, json.dumps(card, ensure_ascii=False))
 
 	def test_a_name_made_from_the_e_mail_address_is_never_shown(self):
@@ -272,9 +272,9 @@ class TestCard(ReminderCase):
 		for name in (local.upper(), f"  {local} ", DRAWER, "Ann@work", ""):
 			with self.subTest(name=name):
 				user = frappe._dict(full_name=name, email=DRAWER, name=DRAWER)
-				self.assertEqual(design_reminder._name_of(user), design_reminder.NO_NAME)
+				self.assertEqual(design_lark.name_of(user), design_lark.NO_NAME)
 		self.assertEqual(
-			design_reminder._name_of(frappe._dict(full_name="Trần An", email=DRAWER, name=DRAWER)), "Trần An"
+			design_lark.name_of(frappe._dict(full_name="Trần An", email=DRAWER, name=DRAWER)), "Trần An"
 		)
 
 	def test_a_card_does_not_show_a_designer_by_the_local_part_of_the_e_mail(self):
@@ -283,7 +283,7 @@ class TestCard(ReminderCase):
 		self.replies_for(1)
 		self.run_job(TUESDAY_14)
 		((_chat, card),) = self.cards()
-		self.assertTrue(self.lines(card)[0].startswith(f"{design_reminder.NO_NAME}: "))
+		self.assertTrue(self.lines(card)[0].startswith(f"{design_lark.NO_NAME}: "))
 		self.assertNotIn(DRAWER.split("@")[0], json.dumps(card, ensure_ascii=False).lower())
 
 	def test_each_store_group_gets_its_own_designers_and_stores_sharing_a_group_make_one_card(self):

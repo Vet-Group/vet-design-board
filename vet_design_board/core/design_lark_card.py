@@ -2,7 +2,8 @@
 one button to the task on the ERP. `digest` is the daily card of one store: up to three sections of tasks that need a
 look (late, still, returned often), a line per task and a button to the board. `reminder` is the card of the designers
 group: for each designer who has work due, their name, how many tasks are late and how many are due today, and a few
-of them. Only the inputs below reach a card, as plain text: no free text of the task, no customer data."""
+of them. `commented` is the card of a comment on a task: its SKU, store and who wrote, never what they wrote. Only the
+inputs below reach a card, as plain text: no free text of the task, no customer data."""
 
 import math
 import re
@@ -46,6 +47,8 @@ REMINDER_TITLE = "Nhắc việc thiết kế"
 REMINDER_LABELS = {OVERDUE: "quá hạn", TODAY: "đến hạn hôm nay"}
 REMINDER_BUTTONS = {OVERDUE: "Mở task quá hạn", TODAY: "Mở task đến hạn hôm nay"}
 REMINDER_LINK = re.compile(r"https://[a-z0-9.-]+(:\d+)?/workspace/design/board\?due=(overdue|today)")
+# The comment card: the task's sheet opens from its button.
+COMMENT_TITLE, COMMENT_BUTTON = "Bình luận mới trên task thiết kế", "Mở task"
 # At most this many designers on a card, and this many of the tasks of each.
 REMINDER_DESIGNERS, REMINDER_TASKS = 15, 3
 
@@ -158,6 +161,30 @@ def reminder(*, designers: list[dict], overdue_link: str, today_link: str) -> di
 					}
 					for label, link in buttons
 				),
+			]
+		},
+	}
+
+
+def commented(*, sku: str, store_code: str, commenter: str, link: str) -> dict:
+	"""The card of a comment on a task: its SKU and store, who wrote (`commenter`, a name and never an address) and a
+	button to the task. The comment itself never reaches the card, so it holds nothing a person typed but that name."""
+	if not commenter or not LINK.fullmatch(link):
+		raise ValueError("no one who commented, or not a link to a task of the design board")
+	lines = [f"SKU: {sku or '-'}", f"Store: {store_code or '-'}", f"Người bình luận: {commenter}"]
+	return {
+		"schema": "2.0",
+		"header": {"title": {"tag": "plain_text", "content": COMMENT_TITLE}, "template": "blue"},
+		"body": {
+			"elements": [
+				*({"tag": "div", "text": {"tag": "plain_text", "content": line}} for line in lines),
+				{
+					"tag": "button",
+					"text": {"tag": "plain_text", "content": COMMENT_BUTTON},
+					"type": "primary_filled",
+					"width": "fill",
+					"behaviors": [{"type": "open_url", "default_url": link}],
+				},
 			]
 		},
 	}

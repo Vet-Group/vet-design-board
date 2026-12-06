@@ -9,6 +9,10 @@ revision stay on the ERP (bell and Web Push, `design_task_notice`).
   Outside production the chat must be in site config `vet_design_lark_test_chats`. A failure goes to the Error Log
   with the task, the event and the status or the kind of error, never the card, the body or a token. No retry: the
   task and its in-app notices exist, a missed card is no lost work.
+- `queue_comment` and `send_comment` are the card of a comment on a task, to the designers group (`new_task_chat_id`):
+  at most one a task in `COMMENT_WINDOW` seconds, taken as a claim in the cache just before the card goes (`_claim_comment`),
+  so the kill switch or a missing bot never uses up the window. The card names the SKU and who wrote, never the text of
+  the comment (`design_lark_card.commented`), and goes through `send_to_chat` like every card of the designers group.
 - `send_digests` is the daily job (hooks.py, 09:00): to the store group of each live store, one card of the ERP tasks
   that need a look, through the same `_post`: past their deadline (the board's `due=overdue`), without work for
   `STALE_DAYS` days, or returned `RETURNED_ROUNDS` times or more. A store with none gets no card; a store that fails
@@ -43,6 +47,11 @@ TIMEOUT = 10
 SECRET_REF_KEY = "vet_design_lark_secret_ref"
 TEST_CHATS_KEY = "vet_design_lark_test_chats"
 JOB = "vet_erp.vet_design.design_lark.send"
+COMMENT_JOB = "vet_erp.vet_design.design_lark.send_comment"
+COMMENT_CLAIM_PREFIX = "design_comment_card:"
+COMMENT_WINDOW = 15 * 60
+# What the card calls a person who has no name: never the e-mail address that is their user id.
+NO_NAME = "Designer"
 CHAT_OF = {design_lark_card.CREATED: "new_task_chat_id", design_lark_card.SUBMITTED: "return_chat_id"}
 
 
@@ -59,6 +68,66 @@ def queue(name: str, event: str, round_no: int = 0) -> None:
 		# The queue is reached (and its size checked) at once, even for a job queued after the commit; as a push, a card
 		# never fails the move.
 		log_error_without_locals(f"design lark card {name} {event} not queued")
+
+
+def name_of(user) -> str:
+	"""The name a card or a list shows for `user` (a row with `name`, `full_name` and `email`): the full name, unless it
+	is empty or is derived from the e-mail address (the sign-in sets the first name to the part before the `@` when the
+	identity provider gives none), which is `NO_NAME`."""
+	name = (user.full_name or "").strip()
+	local = (user.email or user.name).split("@")[0].strip().lower()
+	return NO_NAME if not name or "@" in name or name.lower() == local else name
+
+
+def queue_comment(name: str, commenter: str) -> None:
+	"""Queue the card of a comment by `commenter` on task `name`, after the commit; nothing when the bot or the group of
+	the task's store is not set."""
+	store = frappe.db.get_value(TASK, name, "design_store")
+	if not store or _missing_bot() or not frappe.db.get_value(STORE, store, "new_task_chat_id"):
+		return
+	try:
+		frappe.enqueue(COMMENT_JOB, queue="short", task=name, commenter=commenter, enqueue_after_commit=True)
+	except (RedisError, OSError, frappe.exceptions.QueueOverloaded):
+		# As a push, a card never fails the comment.
+		log_error_without_locals(f"design lark comment card {name} not queued")
+
+
+def _claim_comment(task: str) -> bool:
+	"""True for the first call in `COMMENT_WINDOW` seconds for `task`, False for the others; False too when the cache
+	cannot say."""
+	key = frappe.cache.make_key(f"{COMMENT_CLAIM_PREFIX}{task}")
+	try:
+		# `key` comes from `make_key`: the site's own; set_value has no NX option.
+		return bool(frappe.cache.set(name=key, value=1, nx=True, ex=COMMENT_WINDOW))  # nosemgrep
+	except RedisError:
+		log_error_without_locals("design lark comment card: claim not taken, cache unreachable")
+		return False
+
+
+def send_comment(task: str, commenter: str) -> None:
+	"""The job of `queue_comment`: one card to the designers group of the task's store, at most one in a window."""
+	title = f"design lark comment card {task}"
+	if shadow.kill_switch_on():
+		frappe.logger("vet_design").warning(f"{title} not sent: kill switch")
+		return
+	row = frappe.db.get_value(TASK, task, ["design_store", "sku"], as_dict=True)
+	if not row:
+		return
+	store = frappe.db.get_value(STORE, row.design_store, ["store_code", "new_task_chat_id"], as_dict=True)
+	author = frappe.db.get_value("User", commenter, ["name", "full_name", "email"], as_dict=True)
+	if not store or not store.new_task_chat_id or not author or _missing_bot() or not _claim_comment(task):
+		return
+	try:
+		content = design_lark_card.commented(
+			sku=row.sku,
+			store_code=store.store_code,
+			commenter=name_of(author),
+			link=get_url(f"/workspace{notifications.design_task_link(task)}"),
+		)
+	except ValueError as e:
+		_error(f"{title} not sent: {type(e).__name__}")
+		return
+	send_to_chat(title, store.new_task_chat_id, content, {})
 
 
 def missing() -> list[str]:
@@ -230,7 +299,7 @@ def _send_digest(store: str, names: dict, tokens: dict) -> None:
 # What counts as work on a task is an event of it, never `modified`, which any save bumps. `design_task.write` adds one
 # event to every move, so the newest of these is the last claim, submission, return, approval or resume; the creation
 # (or the revision a task starts with) starts the clock of a task nobody has taken. Assigning and editing the brief are
-# the seller's, not work on the task, and a design task has no comment of its own. The same rows count the returns.
+# the seller's, not work on the task, and a comment is no event of the task. The same rows count the returns.
 WORK_EVENTS = ("created", "revised", "claimed", "submitted", "returned", "approved", "resumed")
 
 
