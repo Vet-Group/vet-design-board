@@ -34,6 +34,7 @@ class TestCustomerSupportScope(TaskCase):
 			(CS_PARTNER, ("VET CS",), (CHANNEL_PA,)),
 			(CS_DESIGNER, ("VET CS", "VET Designer"), (CHANNEL_A,)),
 			(CS_MOVED, ("VET Designer",), ()),
+			(CS_HAND, ("VET CS",), ()),
 		):
 			gt.make_user(user, roles)
 			sync_store_permissions(user, set(channels), DESIGN_STORE_DOCTYPE)
@@ -179,7 +180,6 @@ class TestCustomerSupportScope(TaskCase):
 
 	def test_a_partner_store_granted_for_every_doctype_is_still_not_theirs(self):
 		# What an administrator makes in the Desk: the default grant applies to every DocType.
-		gt.make_user(CS_HAND, ("VET CS",))
 		for channel in (CHANNEL_A, CHANNEL_PA):
 			frappe.get_doc(
 				{
