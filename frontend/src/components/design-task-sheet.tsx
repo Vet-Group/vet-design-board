@@ -472,12 +472,23 @@ function peopleNames({ task, rounds, events }: SheetData): Map<string, string> {
   return new Map(pairs.filter((pair): pair is [string, string] => Boolean(pair[0] && pair[1])))
 }
 
+/** The other Lark columns of a legacy task by key; nothing when the server sent none or they do not read as JSON. */
+function larkData(text: string | null | undefined): { level?: string; result_link?: string } {
+  try {
+    const data: unknown = JSON.parse(text || '{}')
+    return data && typeof data === 'object' ? data : {}
+  } catch {
+    return {}
+  }
+}
+
 const dash = (value: string | number | null | undefined): ReactNode => (value === null || value === undefined || value === '' ? '—' : value)
 
 function BriefBlock({ data, options, nameOf }: { data: SheetData; options: DesignBoardOptions | null; nameOf: NameOf }) {
   const { task } = data
   const category = options?.categories.find((entry) => entry.name === task.category)?.category_name ?? task.category
   const late = task.deadline && ['todo', 'in_progress', 'submitted', 'returned'].includes(task.status) && parseServerDatetime(task.deadline) < new Date()
+  const lark = larkData(task.legacy_data)
   return (
     <Block title="Yêu cầu">
       <FieldRow label="Store">{storeText(options, task.design_store)}</FieldRow>
@@ -502,6 +513,17 @@ function BriefBlock({ data, options, nameOf }: { data: SheetData; options: Desig
       <FieldRow label="Link tham khảo">
         <Links text={task.reference_links} />
       </FieldRow>
+      {task.note ? (
+        <FieldRow label="Ghi chú">
+          <span className="whitespace-pre-wrap">{task.note}</span>
+        </FieldRow>
+      ) : null}
+      {lark.result_link ? (
+        <FieldRow label="Link kết quả">
+          <Links text={lark.result_link} />
+        </FieldRow>
+      ) : null}
+      {lark.level ? <FieldRow label="Cấp độ">{lark.level}</FieldRow> : null}
       {data.reference_files.length ? (
         <FieldRow label="Ảnh tham khảo">
           <Pictures pictures={data.reference_files.map((url, index) => ({ url, label: `Ảnh tham khảo ${index + 1}` }))} />

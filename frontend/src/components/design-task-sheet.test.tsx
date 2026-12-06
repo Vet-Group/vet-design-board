@@ -215,6 +215,21 @@ describe('DesignTaskSheet states', () => {
     expect(within(screen.getByRole('region', { name: 'Tệp từ Lark' })).getByText('Ảnh kết quả')).toBeTruthy()
   })
 
+  it('shows the note and the Lark result link and level of a task in its brief, and nothing for an empty one', () => {
+    const legacy_data = JSON.stringify({ level: 'Dễ', result_link: 'https://example.test/result-1', approval_rate: '90%' })
+    renderSheet(sheet({ task: fields({ is_legacy: 1, status: 'done', note: 'Giữ màu cũ', legacy_data }), actions: actions([], {}, READ_ONLY) }))
+    const brief = within(screen.getByRole('region', { name: 'Yêu cầu' }))
+    expect(brief.getByText('Ghi chú')).toBeTruthy()
+    expect(brief.getByText('Giữ màu cũ')).toBeTruthy()
+    expect(brief.getByRole('link', { name: 'https://example.test/result-1' }).getAttribute('href')).toBe('https://example.test/result-1')
+    expect(brief.getByText('Cấp độ')).toBeTruthy()
+    expect(brief.getByText('Dễ')).toBeTruthy()
+    cleanup()
+    renderSheet(sheet({ task: fields({ is_legacy: 1, status: 'done' }), actions: actions([], {}, READ_ONLY) }))
+    const empty = within(screen.getByRole('region', { name: 'Yêu cầu' }))
+    for (const label of ['Ghi chú', 'Link kết quả', 'Cấp độ']) expect(empty.queryByText(label)).toBeNull()
+  })
+
   it('keeps "Cập nhật kết quả" for a done task from Lark', () => {
     renderSheet(sheet({ task: fields({ is_legacy: 1, status: 'done' }), actions: actions(['annotate'], {}, READ_ONLY) }))
     expect(barButtons()).toEqual(['Cập nhật kết quả'])

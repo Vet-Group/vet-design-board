@@ -222,6 +222,9 @@ export interface DesignTaskFields {
   deadline: string | null
   request_text: string | null
   reference_links: string | null
+  note: string | null
+  /** The other Lark columns of a legacy task, as JSON by key (`level`, `result_link`…); only for the roles that read them. */
+  legacy_data?: string | null
   status: DesignTaskStatus
   /** Where `resume` takes a paused task back to. */
   paused_from: DesignTaskStatus | null
