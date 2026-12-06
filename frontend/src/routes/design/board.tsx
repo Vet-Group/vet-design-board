@@ -25,12 +25,12 @@ import { formatNumber, formatServerDatetime } from '@/lib/format'
 import { useBoot } from '@/lib/frappe'
 import { MOBILE_QUERY, useMediaQuery } from '@/lib/media-query'
 import { useDesignTaskChanged } from '@/lib/realtime'
-import { presetFor, readPresetChoice, writePresetChoice, type BoardPresetId } from '@/lib/remembered-design-board'
+import { presetFor, readPresetChoice, REVIEW_ROLE, writePresetChoice, type BoardPresetId } from '@/lib/remembered-design-board'
 import { withViewTransition } from '@/lib/view-transition'
 import { NotFound } from '@/routes/not-found'
 import { BoardCard, CardBody, storeLabel, useCardDensity, type CardDensity } from './board-card'
 import { DragCard, DropColumn, useBoardDrag, useBoardScroll, type BoardDrag } from './board-drag'
-import { REVIEW_ROLE, ShortcutHint, useBoardKeys } from './board-keys'
+import { ShortcutHint, useBoardKeys } from './board-keys'
 import type {
   DesignBoardColumns,
   DesignBoardFilters,
@@ -656,6 +656,7 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
           open(null)
           setCreating({ prefill })
         }}
+        reviewer={mayDecide}
         onDone={(message) => {
           say(message)
           reload()

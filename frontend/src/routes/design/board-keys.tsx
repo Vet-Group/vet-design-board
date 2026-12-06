@@ -1,23 +1,23 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
-import { roundPictures, type Picture } from '@/components/design-round-images'
+import { roundPictures, type Picture, type Review } from '@/components/design-round-images'
 import { Button } from '@/components/ui/button'
 import { Kbd } from '@/components/ui/kbd'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { type MoveRunner, skuLabel, useApproveDesignTask, useDesignTaskRead } from '@/lib/design-board-api'
 import type { UiError } from '@/lib/errors'
-import { typing } from '@/routes/fulfillment/order-page'
 import type { DesignTaskCard, DesignTaskSheet } from '@/types/design-board'
 
 const DesignLightbox = lazy(() => import('@/components/design-lightbox'))
-
-/** The role whose keys A and R decide a round from the board. The server checks the person's right again on each call. */
-export const REVIEW_ROLE = 'VET Creative Lead'
 
 export type BoardKey = 'next' | 'prev' | 'look' | 'approve' | 'return' | 'help'
 
 /** What lies over the board and keeps the keys: a dialog (the sheet, the Ctrl+K palette, a form, this hint), the lightbox, a pin being placed. */
 const OVERLAY = '[role="dialog"], [role="alertdialog"], .yarl__portal, [data-pin-composer]'
 const CARD = '[data-column] [data-task]'
+
+/** A key typed into a field is text there, not a shortcut. */
+const typedIn = (target: EventTarget | null): boolean =>
+  target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))
 
 export const NO_PICTURE = 'Task chưa có ảnh để xem nhanh.'
 export const NEWER_ROUND = 'Task có lần nộp mới hơn trên bảng. Mở task để xem trước khi duyệt.'
@@ -30,7 +30,7 @@ type KeyPress = Pick<KeyboardEvent, 'key' | 'altKey' | 'ctrlKey' | 'metaKey' | '
  * the person is a Creative Lead on a card waiting for a decision. Enter needs no shortcut: it presses the focused card.
  */
 export function boardKey(event: KeyPress, focused: DesignTaskCard | null, mayDecide: boolean, root: ParentNode = document): BoardKey | null {
-  if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || typing(event.target)) return null
+  if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || typedIn(event.target)) return null
   if (root.querySelector(OVERLAY)) return null
   const decides = Boolean(focused && mayDecide && focused.status === 'submitted' && !focused.is_legacy)
   switch (event.key.toLowerCase()) {
@@ -62,6 +62,12 @@ function lookPictures(card: DesignTaskCard, sheet: DesignTaskSheet): Picture[] {
   return sheet.reference_files.map((url, index) => ({ url, label: `Ảnh tham khảo ${index + 1}` }))
 }
 
+/** The round the quick look shows, when it is the last one of a task waiting for a decision: the one "Duyệt" names. */
+function lookedRound(sheet: DesignTaskSheet): number | null {
+  const last = sheet.rounds.at(-1)
+  return sheet.task.status === 'submitted' && last && roundPictures(last).length ? last.round_no : null
+}
+
 const cardElements = (): HTMLElement[] =>
   Array.from(document.querySelectorAll<HTMLElement>(CARD)).filter((element) => (typeof element.checkVisibility === 'function' ? element.checkVisibility() : true))
 
@@ -90,9 +96,17 @@ export function useBoardKeys({
 }) {
   const read = useDesignTaskRead().run
   const approve = useApproveDesignTask().run
-  const [look, setLook] = useState<{ card: DesignTaskCard; pictures: Picture[] } | null>(null)
+  const [look, setLook] = useState<{ card: DesignTaskCard; pictures: Picture[]; review?: Review } | null>(null)
   const [help, setHelp] = useState(false)
 
+  const approveRound = async (card: DesignTaskCard, seen: number) => {
+    try {
+      await move(card.name, 'done', () => approve({ task: card.name, seen_round: seen }))
+      onDone(`Đã duyệt ${skuLabel(card.sku)}`)
+    } catch (error) {
+      onSay(errorText(error as UiError))
+    }
+  }
   const approveCard = async (card: DesignTaskCard) => {
     try {
       const sheet = await read({ name: card.name })
@@ -100,17 +114,26 @@ export function useBoardKeys({
       if (!sheet.actions.approve.allowed) return onSay(sheet.actions.approve.reason || 'Bạn không duyệt được task này.')
       // The round the person saw on the board: one handed in since is never decided unseen.
       if (!round || round.round_no !== card.rounds_count) return onSay(NEWER_ROUND)
-      await move(card.name, 'done', () => approve({ task: card.name, seen_round: round.round_no }))
-      onDone(`Đã duyệt ${skuLabel(card.sku)}`)
+      await approveRound(card, round.round_no)
     } catch (error) {
       onSay(errorText(error as UiError))
     }
   }
   const lookAt = async (card: DesignTaskCard) => {
     try {
-      const pictures = lookPictures(card, await read({ name: card.name }))
-      if (pictures.length) setLook({ card, pictures })
-      else onSay(NO_PICTURE)
+      const sheet = await read({ name: card.name })
+      const pictures = lookPictures(card, sheet)
+      if (!pictures.length) return onSay(NO_PICTURE)
+      // A Creative Lead decides the round they are looking at from the lightbox, as the server allows.
+      const seen = mayDecide ? lookedRound(sheet) : null
+      const review: Review | undefined =
+        seen === null
+          ? undefined
+          : {
+              onApprove: sheet.actions.approve.allowed ? () => void approveRound(card, seen) : undefined,
+              onReturn: sheet.actions.return.allowed ? () => onDecide(card.name) : undefined,
+            }
+      setLook({ card, pictures, review })
     } catch (error) {
       onSay(errorText(error as UiError))
     }
@@ -173,7 +196,7 @@ export function useBoardKeys({
   }
   const quickLook = look ? (
     <Suspense fallback={null}>
-      <DesignLightbox pictures={look.pictures} index={0} onClose={closeLook} />
+      <DesignLightbox pictures={look.pictures} index={0} onClose={closeLook} review={look.review} />
     </Suspense>
   ) : null
   return { quickLook, help, setHelp }

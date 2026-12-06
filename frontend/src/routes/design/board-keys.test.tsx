@@ -143,6 +143,32 @@ describe('the keys of the board', () => {
     expect(new URLSearchParams(window.location.search).get('task')).toBeNull()
   })
 
+  it('lets a Creative Lead approve the round of the quick look from the lightbox', async () => {
+    readRun.mockResolvedValue(reviewSheet())
+    approveRun.mockResolvedValue('done')
+    renderBoard()
+    cardButton('MUG-ABC62').focus()
+    press(' ')
+    await userEvent.click(await screen.findByRole('button', { name: 'Duyệt' }))
+    await waitFor(() => expect(approveRun).toHaveBeenCalledWith({ task: 'DT-0002', seen_round: 2 }))
+    expect(await screen.findByText('Đã duyệt MUG-ABC62')).toBeTruthy()
+  })
+
+  it('opens the return step from "Trả sửa" in the quick look, and offers no decision to another role', async () => {
+    readRun.mockResolvedValue(reviewSheet())
+    const { unmount } = renderBoard()
+    cardButton('MUG-ABC62').focus()
+    press(' ')
+    await userEvent.click(await screen.findByRole('button', { name: 'Trả sửa' }))
+    await waitFor(() => expect(new URLSearchParams(window.location.search).get('decide')).toBe('1'))
+    unmount()
+    renderBoard(['VET Seller'])
+    cardButton('MUG-ABC62').focus()
+    press(' ')
+    await screen.findByRole('img', { name: 'Lần 2 · ảnh 1' })
+    expect(screen.queryByRole('button', { name: 'Duyệt' })).toBeNull()
+  })
+
   it('says so when the card has no picture to look at', async () => {
     readRun.mockResolvedValue(sheet())
     renderBoard()

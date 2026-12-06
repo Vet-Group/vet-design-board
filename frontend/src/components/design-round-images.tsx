@@ -25,6 +25,15 @@ export interface PicturePin {
   note: string
 }
 
+/**
+ * What the lightbox of a round waiting for a decision offers a Creative Lead who may take it: "Duyệt" and "Trả sửa",
+ * each only when the server allows it. Both close the lightbox first.
+ */
+export interface Review {
+  onApprove?: () => void
+  onReturn?: () => void
+}
+
 export interface Picture {
   url: string
   label: string
@@ -48,7 +57,7 @@ export const roundPictures = (round: DesignTaskRound): Picture[] => {
  * keys move between the pictures of the same round. Small thumbnails with their download, or `large` tiles as wide as
  * their column for the comparison.
  */
-export function Pictures({ pictures, large = false }: { pictures: Picture[]; large?: boolean }) {
+export function Pictures({ pictures, large = false, review }: { pictures: Picture[]; large?: boolean; review?: Review }) {
   const [shown, setShown] = useState<number | null>(null)
   if (!pictures.length) return large ? <p className="m-0 text-[12.5px] text-muted">Lần này không có ảnh.</p> : null
   return (
@@ -71,7 +80,7 @@ export function Pictures({ pictures, large = false }: { pictures: Picture[]; lar
       )}
       {shown === null ? null : (
         <Suspense fallback={null}>
-          <DesignLightbox pictures={pictures} index={shown} onClose={() => setShown(null)} />
+          <DesignLightbox pictures={pictures} index={shown} onClose={() => setShown(null)} review={review} />
         </Suspense>
       )}
     </div>

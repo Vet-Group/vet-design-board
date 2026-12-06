@@ -45,6 +45,33 @@ describe('DesignLightbox', () => {
     expect(screen.queryByRole('button', { name: 'Ảnh sau' })).toBeNull()
   })
 
+  it('offers the decisions it is given, each closing the lightbox before it runs', async () => {
+    const calls: string[] = []
+    const review = { onApprove: () => calls.push('approve'), onReturn: () => calls.push('return') }
+    const { unmount } = render(<DesignLightbox pictures={[{ url: '/private/files/a.png', label: 'Ảnh 1' }]} index={0} onClose={() => calls.push('close')} review={review} />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Duyệt' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Trả sửa' }))
+    expect(calls).toEqual(['close', 'approve', 'close', 'return'])
+    unmount()
+    calls.length = 0
+    // The keys A and R do the same; a decision the server does not allow has no button and no key.
+    render(<DesignLightbox pictures={[{ url: '/private/files/a.png', label: 'Ảnh 1' }]} index={0} onClose={() => calls.push('close')} review={{ onReturn: review.onReturn }} />)
+    await screen.findByRole('button', { name: 'Trả sửa' })
+    expect(screen.queryByRole('button', { name: 'Duyệt' })).toBeNull()
+    await userEvent.keyboard('a')
+    await userEvent.keyboard('{Control>}r{/Control}')
+    expect(calls).toEqual([])
+    await userEvent.keyboard('r')
+    expect(calls).toEqual(['close', 'return'])
+  })
+
+  it('has no decision buttons without a review', async () => {
+    render(<DesignLightbox pictures={[{ url: '/private/files/a.png', label: 'Ảnh 1' }]} index={0} onClose={vi.fn()} />)
+    await screen.findByRole('img', { name: 'Ảnh 1' })
+    expect(screen.queryByRole('button', { name: 'Duyệt' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Trả sửa' })).toBeNull()
+  })
+
   it('tells a video from a picture by its extension', () => {
     expect(['a.mp4', 'b.webm#t=1', 'c.MOV', 'd.png', 'e.mp4.png', 'noext'].map(videoType)).toEqual(['video/mp4', 'video/webm', 'video/quicktime', null, null, null])
   })
