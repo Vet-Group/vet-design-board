@@ -3,6 +3,7 @@ video blob, a manifest written here. Each file lands once on its task, byte for 
 readers only."""
 
 import hashlib
+import io
 import json
 import os
 import shutil
@@ -14,11 +15,12 @@ from unittest.mock import patch
 import frappe
 from frappe.core.api.file import get_max_file_size
 from frappe.utils import now_datetime
+from PIL import Image
 
 from vet_erp import files, storage
 from vet_erp.tests.test_files_r2 import NAMESPACE, marked, use_stub_r2
+from vet_erp.vet_design import design_task, lark_compress, task_cover
 from vet_erp.vet_design import lark_board_attachments as copy
-from vet_erp.vet_design import task_cover
 from vet_erp.vet_design.design_board_setup import IMPORT_FLAG, TASK, TASK_WRITE, writing
 from vet_erp.vet_design.tests.design_board_testing import SELLER_A, SELLER_B
 from vet_erp.vet_design.tests.test_design_task_flow import TaskCase
@@ -368,3 +370,191 @@ class TestSheet(AttachCase):
 		sheet = self.as_user(SELLER_A, design_board.task, task)
 		self.assertEqual(sheet["lark_files"], [])
 		self.assertTrue(sheet["task"]["legacy_url"])
+
+
+def photo(size: tuple[int, int] = (1200, 900)) -> bytes:
+	"""A PNG of noise: real pixels, and a WebP of it is smaller."""
+	out = io.BytesIO()
+	Image.effect_noise(size, 64).convert("RGB").save(out, "PNG")
+	return out.getvalue()
+
+
+def webp_sha(content: bytes) -> str:
+	return hashlib.sha256(lark_compress.image(content)).hexdigest()
+
+
+class R2Case(AttachCase):
+	def setUp(self):
+		super().setUp()
+		self.r2 = use_stub_r2(self)
+		self.addCleanup(frappe.db.delete, files.REMOVAL, {"object_key": ("like", f"{NAMESPACE}/%")})
+		self.map_folder = Path(tempfile.mkdtemp())
+		self.addCleanup(shutil.rmtree, self.map_folder, True)
+
+	def stored(self, url: str) -> dict:
+		return self.r2.objects[storage.object_key(url)]
+
+
+class TestCompress(R2Case):
+	def test_images_land_as_a_smaller_webp_named_by_its_bytes_and_sources_stay_in_lark(self):
+		task = self.legacy("recFake0040")
+		image = photo()
+		line = self.file("recFake0040", "Ảnh kết quả", "result.png", image)
+		clip = b"\x00\x00\x00\x18ftypmp42" + os.urandom(2048)
+		self.file("recFake0040", "Video kết quả", "clip.mp4", clip)  # no ffmpeg given: kept as it is
+		self.file("recFake0040", "Mẫu gốc", "layers.psd", b"8BPS" + os.urandom(64))
+		self.file("recFake0040", "Mẫu gốc", "print.png", b"%PDF-1.7" + os.urandom(64))  # a PDF named as a PNG
+		planned = self.attach(compress=1)
+		self.assertEqual((planned["attached"], planned["not_copied"]), (2, 2))
+		self.assertEqual(self.files_of(task), [])
+
+		done = self.attach(dry_run=0, compress=1)
+		self.assertEqual(
+			(done["attached"], done["compressed"], done["not_copied"], done["errors"]), (2, 1, 2, {})
+		)
+		self.assertLess(done["stored_bytes"], done["original_bytes"])
+		small = lark_compress.image(image)
+		url = f"/private/files/lark-{hashlib.sha256(small).hexdigest()}.webp"
+		self.assertEqual(
+			[(f.file_name, f.file_url, f.file_size) for f in self.files_of(task)],
+			[
+				("result.webp", url, len(small)),
+				("clip.mp4", f"/private/files/lark-{hashlib.sha256(clip).hexdigest()}.mp4", len(clip)),
+			],
+		)
+		self.assertEqual(self.stored(url)["meta"]["x-amz-meta-original-sha256"], line["sha256"])
+		self.assertEqual(frappe.get_doc("File", self.files_of(task)[0].name).get_content(encodings=[]), small)
+
+		again = self.attach(dry_run=0, compress=1)
+		self.assertEqual((again["attached"], again["already_there"]), (0, 2))
+
+	def test_a_file_copied_byte_for_byte_before_is_already_there(self):
+		task = self.legacy("recFake0041")
+		self.file("recFake0041", "Ảnh kết quả", "result.png", photo())
+		self.assertEqual(self.attach(dry_run=0)["attached"], 1)
+		out = self.attach(dry_run=0, compress=1)
+		self.assertEqual((out["attached"], out["already_there"]), (0, 1))
+		self.assertEqual(len(self.files_of(task)), 1)
+
+	def test_a_customer_photo_and_its_copy_in_another_column_share_the_webp_and_make_no_cover(self):
+		task = self.legacy("recFake0042")
+		image = photo()
+		self.file("recFake0042", "Ảnh tham khảo", "ref.jpeg", image)
+		self.file("recFake0042", "Ảnh khách", "customer.jpg", image)
+		self.assertEqual(self.attach(dry_run=0, compress=1)["attached"], 2)
+		self.assertEqual(len({f.file_url for f in self.files_of(task)}), 1)
+		self.assertIsNone(task_cover.pick(task))
+
+	def test_an_ffmpeg_that_does_not_run_stops_the_run_before_it_starts(self):
+		self.legacy("recFake0043")
+		self.file("recFake0043", "Ảnh kết quả", "result.png", photo())
+		with self.assertRaises(frappe.ValidationError):
+			self.attach(dry_run=0, compress=1, ffmpeg="/nowhere/ffmpeg")
+
+
+class TestRecompress(R2Case):
+	def copied(self, record: str, field: str, name: str, content: bytes) -> tuple[str, str]:
+		"""A task with a file copied byte for byte, as before 07/12/2026: the task and the File's URL."""
+		task = self.legacy(record)
+		self.lines = []
+		line = self.file(record, field, name, content)
+		self.assertEqual(self.attach(dry_run=0)["attached"], 1)
+		return task, f"/private/files/lark-{line['sha256']}{Path(name).suffix}"
+
+	def recompress(self, **kwargs) -> dict:
+		with patch.object(task_cover, "queue"):
+			return copy.recompress(str(self.map_folder), **kwargs)
+
+	def test_phase_one_points_the_files_at_a_smaller_copy_keeps_the_old_bytes_and_writes_the_map(self):
+		base = self.recompress()  # Lark Files of other tests the site kept, if any
+		image = photo()
+		task, old = self.copied("recFake0050", "Ảnh kết quả", "result.png", image)
+		design_task.set_cover(task, old, "thumb-key")
+		self.copied("recFake0051", "Mẫu gốc", "layers.psd", b"8BPS" + os.urandom(64))
+		self.copied("recFake0052", "Ảnh tham khảo", "tiny.png", PNG + b"not an image")  # no smaller copy
+		self.lines = []
+		self.legacy("recFake0053")
+		self.file("recFake0053", "Ảnh kết quả", "new.png", photo())
+		self.attach(dry_run=0, compress=1)  # a copy made smaller already
+
+		planned = self.recompress()
+		self.assertEqual(
+			(planned["mode"], planned["objects"], planned["files"]),
+			("dry-run", base["objects"] + 4, base["files"] + 4),
+		)
+		self.assertEqual(frappe.db.get_value("File", {"file_url": old}, "attached_to_name"), task)
+
+		done = self.recompress(dry_run=0)
+		self.assertEqual(
+			{k: done[k] for k in ("replaced", "kept", "not_media", "already_small", "replaced_files")},
+			{"replaced": 1, "kept": 1, "not_media": 1, "already_small": 1, "replaced_files": 1},
+		)
+		new = f"/private/files/lark-{webp_sha(image)}.webp"
+		(file,) = self.files_of(task)
+		self.assertEqual((file.file_url, file.file_name), (new, "result.webp"))
+		self.assertEqual(
+			frappe.get_doc("File", file.name).get_content(encodings=[]), lark_compress.image(image)
+		)
+		self.assertEqual(
+			self.stored(new)["meta"]["x-amz-meta-original-sha256"], hashlib.sha256(image).hexdigest()
+		)
+		self.assertEqual(self.stored(old)["body"], image)  # phase one deletes nothing
+		self.assertFalse(marked(storage.object_key(old)))
+		cover = frappe.db.get_value(TASK, task, ["cover_source", "cover_thumb"], as_dict=True)
+		self.assertEqual((cover.cover_source, cover.cover_thumb), (new, "thumb-key"))
+		backup = copy._map(str(self.map_folder))
+		changed = [line for line in backup if line["old_url"] != line["new_url"]]
+		self.assertEqual(
+			[(c["file"], c["old_url"], c["new_url"], c["old_name"]) for c in changed],
+			[(file.name, old, new, "result.png")],
+		)
+		self.assertEqual(len(backup), 2)  # and the object with no smaller copy
+
+		again = self.recompress(dry_run=0)
+		self.assertEqual((again["replaced"], again["kept"]), (0, 0))
+		self.assertEqual(
+			copy.verify(str(self.map_folder)),
+			{
+				"map_lines": 2,
+				"replaced_objects": 1,
+				"files_on_old_urls": 0,
+				"files_on_new_urls": 1,
+				"copies_missing": 0,
+				"lark_objects_left": base["objects"] + 2,
+			},
+		)
+
+	def test_a_file_left_on_its_old_url_by_a_stopped_run_is_moved_on_the_next(self):
+		task, old = self.copied("recFake0054", "Ảnh kết quả", "result.png", photo())
+		self.assertEqual(self.recompress(dry_run=0)["replaced"], 1)
+		(file,) = self.files_of(task)
+		frappe.db.set_value("File", file.name, "file_url", old)  # the map line written, the commit never made
+		self.assertEqual(copy.verify(str(self.map_folder))["files_on_old_urls"], 1)
+		puts = self.r2.calls.count(("PUT", storage.object_key(file.file_url)))
+		self.assertEqual(self.recompress(dry_run=0)["replaced"], 1)
+		self.assertEqual(self.files_of(task)[0].file_url, file.file_url)
+		self.assertEqual(self.r2.calls.count(("PUT", storage.object_key(file.file_url))), puts)  # stored once
+
+	def test_phase_two_marks_only_old_objects_no_file_points_at(self):
+		_, old = self.copied("recFake0055", "Ảnh kết quả", "result.png", photo())
+		_, kept_old = self.copied("recFake0056", "Ảnh kết quả", "other.png", photo())
+		self.recompress(dry_run=0)
+		other = frappe.get_doc(
+			{"doctype": "File", "file_name": "x.png", "file_url": kept_old, "is_private": 1}
+		)  # another File still on an old object
+		other.flags.copy_from_existing_file = True
+		other.insert(ignore_permissions=True)
+
+		planned = copy.purge(str(self.map_folder))
+		self.assertEqual((planned["mode"], planned["marked"], planned["still_used"]), ("dry-run", 1, 1))
+		self.assertFalse(marked(storage.object_key(old)))
+
+		done = copy.purge(str(self.map_folder), dry_run=0)
+		self.assertEqual((done["marked"], done["still_used"]), (1, 1))
+		self.assertTrue(marked(storage.object_key(old)))
+		self.assertFalse(marked(storage.object_key(kept_old)))
+		self.assertIn(storage.object_key(old), self.r2.objects)  # removed a day later by remove_pending
+
+	def test_a_site_without_r2_refuses(self):
+		with patch.object(storage, "enabled", return_value=False), self.assertRaises(frappe.ValidationError):
+			copy.recompress(str(self.map_folder), dry_run=0)
