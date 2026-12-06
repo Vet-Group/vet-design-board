@@ -10,7 +10,14 @@ from frappe.utils import getdate
 
 from vet_erp.vet_design import design_points, design_task, thumb_store
 from vet_erp.vet_design.design_board_setup import SETTINGS, SKU, STORE, TASK
-from vet_erp.vet_design.tests.design_board_testing import CHANNEL_B, DRAWER, LEAD, SELLER_A, SELLER_B
+from vet_erp.vet_design.tests.design_board_testing import (
+	CHANNEL_B,
+	DRAWER,
+	LEAD,
+	SELLER_A,
+	SELLER_B,
+	order_item,
+)
 from vet_erp.vet_design.tests.test_design_task_flow import DRAWER_2, LINK, SELLER_DRAWER, TaskCase
 from vet_erp.vet_workspace.screens import design_board
 
@@ -230,6 +237,47 @@ class TestPointsAndSiblingMoves(BoardCase):
 			self.new(
 				user=SELLER_A, reuse_sku=frappe.db.get_value(TASK, self.done, "sku_ref"), category=self.tee
 			)
+
+
+class TestSales(BoardCase):
+	"""The orders that hold the SKU of a task, on its card, its row and its sheet."""
+
+	def sku(self, task: str) -> str:
+		return frappe.db.get_value(TASK, task, "sku")
+
+	def sold(self, user=SELLER_A) -> dict[str, int]:
+		"""`sales` of every card, row and sheet that carries it, by task; asserts that the three agree."""
+		columns = self.as_user(user, design_board.board)["columns"]
+		cards = {card.name: card for column in columns.values() for card in column["cards"]}
+		rows = {row.name: row for row in self.as_user(user, design_board.rows, None, 0, 100)["rows"]}
+		found = {name: card.sales for name, card in cards.items()}
+		self.assertEqual(found, {name: rows[name].sales for name in cards})
+		for name, sales in found.items():
+			self.assertEqual(self.as_user(user, design_board.task, name)["task"]["sales"], sales)
+		return found
+
+	def test_it_counts_the_orders_of_the_exact_sku_and_not_the_cancelled_items(self):
+		mine, other = self.sku(self.todo), self.sku(self.working)
+		order_item("SALES-O1", mine)
+		order_item("SALES-O1", mine, "Shipped")
+		order_item("SALES-O2", mine, "Done")
+		order_item("SALES-O3", mine, "Cancelled")
+		order_item("SALES-O4", other, "Cancelled")
+		order_item("SALES-O5", f"{mine}-X")
+		sold = self.sold()
+		self.assertEqual(sold[self.todo], 2)
+		self.assertEqual(sold[self.working], 0)
+		self.assertEqual(sold[self.done], 0)
+		self.assertEqual(self.sold(LEAD)[self.todo], 2)
+
+	def test_a_page_reads_the_orders_of_all_its_skus_in_one_go(self):
+		order_item("SALES-O1", self.sku(self.todo))
+		with patch.object(design_board, "_sales", wraps=design_board._sales) as read:
+			rows = self.as_user(SELLER_A, design_board.rows, None, 0, 100)["rows"]
+			self.assertEqual(read.call_count, 1)
+			self.assertGreater(len(rows), 1)
+			self.as_user(SELLER_A, design_board.column, "todo")
+			self.assertEqual(read.call_count, 2)
 
 
 class TestCover(BoardCase):

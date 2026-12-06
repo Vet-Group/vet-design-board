@@ -6,7 +6,7 @@
   the filter `all_done` is on; a void task is in no column;
 - `column(status, filters, start)`: the next `PAGE` cards of one column;
 - `rows(filters, start, page_length, order_by)`: one page of the list view and its total;
-- `task(name)`: the sheet of one task: its fields, rounds, history, related tasks, the files copied from Lark by
+- `task(name)`: the sheet of one task: its fields (with `sales`), rounds, history, related tasks, the files copied from Lark by
   column (`lark_board_attachments`), and each move with whether the person may take it now and why not;
 - `duplicates(design_store, category, theme)`: for a person who may create a task in that store, the few recent tasks
   of the same store and category (and theme, when one is typed) that may be the same work.
@@ -24,9 +24,11 @@ from datetime import timedelta
 
 import frappe
 from frappe import _
+from frappe.query_builder.functions import Count
 from frappe.utils import cint, get_datetime, now_datetime
 
 from vet_erp.core import design_task_flow as flow
+from vet_erp.core import line_state
 from vet_erp.vet_design import design_points, design_task, thumb_store
 from vet_erp.vet_design.design_board_setup import CATEGORY, PRODUCT, SKU, STORE, TASK
 from vet_erp.vet_design.lark_board_attachments import LABELS as LARK_LABELS
@@ -34,6 +36,7 @@ from vet_erp.vet_governance import feature_access, partner_access
 from vet_erp.vet_workspace.screens import base
 
 READ = "design.board.read"
+LINE = "VET Order Line"
 PAGE = 30
 DONE_DAYS = 30
 COLUMNS = (flow.TODO, flow.IN_PROGRESS, flow.SUBMITTED, flow.RETURNED, flow.DONE, flow.PAUSED)
@@ -197,9 +200,37 @@ def _people(rows: list) -> list:
 	return rows
 
 
+def _sales(skus) -> dict[str, int]:
+	"""Per SKU, the orders that have an item of exactly that SKU, whatever the store and not counting a cancelled item:
+	one grouped read for all the SKUs of a page. A SKU nobody ordered is not in the answer. Order volume is internal,
+	so no partner is given it (`_with_sales`)."""
+	skus = sorted({sku for sku in skus if sku})
+	if not skus:
+		return {}
+	line = frappe.qb.DocType(LINE)
+	found = (
+		frappe.qb.from_(line)
+		.select(line.sku, Count(line.order).distinct())
+		.where(line.sku.isin(skus) & (line.state != line_state.CANCELLED))
+		.groupby(line.sku)
+		.run()
+	)
+	return {sku: int(orders) for sku, orders in found}
+
+
+def _with_sales(rows: list) -> list:
+	"""`sales` on each of `rows`, for a person who is no partner."""
+	if not partner_access.is_partner(frappe.session.user):
+		sold = _sales(row["sku"] for row in rows)
+		for row in rows:
+			row["sales"] = sold.get(row["sku"], 0)
+	return rows
+
+
 def _cards(rows: list) -> list[dict]:
-	"""Rows with the category's name, the names of the people, whether the task is late, and the cover: the public URL
-	of its preview (`cover`) and the private URL of the image it was made from (`cover_full`), never the object key."""
+	"""Rows with the category's name, the names of the people, whether the task is late, how many orders hold its SKU
+	(`sales`) and the cover: the public URL of its preview (`cover`) and the private URL of the image it was made from
+	(`cover_full`), never the object key."""
 	categories = {
 		c.name: c.category_name
 		for c in frappe.get_all(
@@ -218,7 +249,7 @@ def _cards(rows: list) -> list[dict]:
 		row["overdue"] = flow.is_overdue(
 			get_datetime(row.deadline) if row.deadline else None, row.status, now
 		)
-	return _people(rows)
+	return _people(_with_sales(rows))
 
 
 def _page(where: list, either: list, status: str, start: int) -> list[dict]:
@@ -433,6 +464,7 @@ def task(name: str) -> dict:
 	hidden = ("rounds", "events", "cover_thumb", "cover_source")
 	fields = {k: v for k, v in doc.as_dict(no_default_fields=True).items() if k not in hidden}
 	fields["name"] = doc.name
+	_with_sales([fields])
 	# Files on the task are the brief's images, the rounds' results and the files copied from Lark (by column); the
 	# brief's are the rest.
 	results = {url for r in doc.rounds for url in (r.result_files or "").split("\n")}

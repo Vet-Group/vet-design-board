@@ -8,7 +8,13 @@ import frappe
 from vet_erp.api import files
 from vet_erp.vet_design import design_sku, design_task
 from vet_erp.vet_design.design_board_setup import SKU, STORE, TASK
-from vet_erp.vet_design.tests.design_board_testing import DRAWER, LEAD, SELLER_A, channel_store
+from vet_erp.vet_design.tests.design_board_testing import (
+	DRAWER,
+	LEAD,
+	SELLER_A,
+	channel_store,
+	order_item,
+)
 from vet_erp.vet_design.tests.test_design_task_flow import DRAWER_2, LINK, TaskCase
 from vet_erp.vet_governance import my_work, partner_access
 from vet_erp.vet_governance.partner_access import PARTNER_ROLE
@@ -181,6 +187,16 @@ class TestPartnerScope(TaskCase):
 			self.new(user=PARTNER_A, design_store="PTA", designer="Đức")
 		# Staff read the user id, as before.
 		self.assertEqual(self.as_user(LEAD, design_board.task, task)["task"]["designer"], DRAWER_2)
+
+	def test_a_partner_is_not_told_how_many_orders_hold_the_sku_of_a_task(self):
+		task = self.new(user=PARTNER_A, design_store="PTA")["task"]
+		order_item("SALES-O1", frappe.db.get_value(TASK, task, "sku"))
+		sheet = self.as_user(PARTNER_A, design_board.task, task)["task"]
+		listed = self.as_user(PARTNER_A, design_board.rows, None, 0, 100)["rows"]
+		cards = self.as_user(PARTNER_A, design_board.board)["columns"]["todo"]["cards"]
+		for found in (sheet, *listed, *cards):
+			self.assertNotIn("sales", found)
+		self.assertEqual(self.as_user(LEAD, design_board.task, task)["task"]["sales"], 1)
 
 	def test_a_partner_reads_the_default_designer_of_a_store_by_key_and_never_an_email(self):
 		def default() -> str | None:

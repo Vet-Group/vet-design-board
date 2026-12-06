@@ -39,6 +39,20 @@ def channel_store(code: str) -> None:
 		).insert(ignore_permissions=True)
 
 
+def order_item(order: str, sku: str, state: str = "Ready") -> None:
+	"""An item of `order` for `sku`, written as it is (no order, no hooks): what a SKU's sales are counted from."""
+	frappe.get_doc(
+		{
+			"doctype": "VET Order Line",
+			"order": order,
+			"channel_line_id": frappe.generate_hash(length=10),
+			"quantity": 1,
+			"sku": sku,
+			"state": state,
+		}
+	).db_insert()
+
+
 class DesignBoardCase(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
