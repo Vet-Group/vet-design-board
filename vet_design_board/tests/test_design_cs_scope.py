@@ -210,3 +210,22 @@ class TestCustomerSupportScope(TaskCase):
 		).db_insert()
 		self.addCleanup(frappe.clear_cache, user=CS_MOVED)
 		self.assertEqual(design_scope(CS_MOVED), set())
+
+	def test_notices_of_a_partner_task_stay_hidden_from_a_person_with_a_hand_made_grant(self):
+		for channel in (CHANNEL_A, CHANNEL_PA):
+			frappe.get_doc(
+				{
+					"doctype": "User Permission",
+					"user": CS_HAND,
+					"allow": "VET Channel Store",
+					"for_value": channel,
+				}
+			).insert(ignore_permissions=True)
+		self.addCleanup(frappe.clear_cache, user=CS_HAND)
+		ours, theirs = self.notice(CS_HAND, self.at_a), self.notice(CS_HAND, self.at_partner)
+		listed = set(
+			self.as_user(
+				CS_HAND, frappe.get_list, "Notification Log", filters={"for_user": CS_HAND}, pluck="name"
+			)
+		)
+		self.assertEqual(listed & {ours, theirs}, {ours})
