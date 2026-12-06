@@ -1,4 +1,4 @@
-import { useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { roundPictures } from '@/components/design-round-images'
 import { PICTURE } from '@/components/design-task-lark-files'
 import { ErrorNotice } from '@/components/error-notice'
@@ -41,12 +41,15 @@ export function RoundPins({ task, round, canPin, onChanged }: { task: string; ro
   const remove = useRemoveDesignPin()
   const pins = round.pins ?? []
   if (!pins.length && !canPin) return null
+  // Pinning ends when the right does (another reviewer decided the round and the sheet came back without it).
+  const on = pinning && canPin
+  const open = on ? draft : null
 
   const pictures = roundPictures(round)
     .map((picture, index) => ({ ...picture, k: index + 1 }))
     .filter((picture) => PICTURE.test(picture.url))
   const many = pictures.length > 1
-  const shown = pinning ? pictures : pictures.filter((picture) => pins.some((pin) => pin.file_url === picture.url))
+  const shown = on ? pictures : pictures.filter((picture) => pins.some((pin) => pin.file_url === picture.url))
   const itemId = (pin: DesignPin) => `pin-${round.round_no}-${pin.name}`
   const kOf = (url: string) => pictures.find((picture) => picture.url === url)?.k
 
@@ -61,6 +64,7 @@ export function RoundPins({ task, round, canPin, onChanged }: { task: string; ro
       return false
     }
   }
+  const toggleId = `pin-toggle-${round.round_no}`
   const save = async () => {
     if (!draft) return
     const n = pins.length + 1
@@ -84,10 +88,11 @@ export function RoundPins({ task, round, canPin, onChanged }: { task: string; ro
         <h4 className="m-0 text-[13px] font-medium">Ghim trên ảnh ({pins.length})</h4>
         {canPin ? (
           <Button
+            id={toggleId}
             size="sm"
-            aria-pressed={pinning}
+            aria-pressed={on}
             onClick={() => {
-              setPinning(!pinning)
+              setPinning(!on)
               cancel()
             }}
           >
@@ -96,15 +101,15 @@ export function RoundPins({ task, round, canPin, onChanged }: { task: string; ro
         ) : null}
       </div>
       {failure ? <ErrorNotice error={failure} /> : null}
-      {pinning && !pictures.length ? <p className="m-0 text-[12.5px] text-muted">Lần này không có ảnh để ghim.</p> : null}
+      {on && !pictures.length ? <p className="m-0 text-[12.5px] text-muted">Lần này không có ảnh để ghim.</p> : null}
       {shown.map((picture) => (
         <PinnedImage
           key={picture.url}
           url={picture.url}
           alt={picture.label}
           pins={pins.map((pin, index) => ({ pin, n: index + 1 })).filter(({ pin }) => pin.file_url === picture.url)}
-          pinning={pinning}
-          draft={draft?.url === picture.url ? draft : null}
+          pinning={on}
+          draft={open?.url === picture.url ? open : null}
           nextNumber={pins.length + 1}
           active={active}
           setActive={setActive}
@@ -112,7 +117,7 @@ export function RoundPins({ task, round, canPin, onChanged }: { task: string; ro
           onDraft={(next) => setDraft({ url: picture.url, ...next })}
           onCancel={cancel}
         >
-          {draft?.url === picture.url && draft.writing ? (
+          {open?.url === picture.url && open.writing ? (
             <form
               data-pin-composer
               className="flex flex-col gap-2"
@@ -167,7 +172,15 @@ export function RoundPins({ task, round, canPin, onChanged }: { task: string; ro
                 </span>
               </div>
               {pin.mine && canPin ? (
-                <Button size="sm" variant="ghost" disabled={remove.busy} onClick={() => void run(() => remove.run({ task, pin: pin.name }), 'Đã xoá ghim')}>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={remove.busy}
+                  onClick={async () => {
+                    // The button goes with its pin: the focus goes back to the toggle, not to the page.
+                    if (await run(() => remove.run({ task, pin: pin.name }), 'Đã xoá ghim')) document.getElementById(toggleId)?.focus()
+                  }}
+                >
                   Xoá ghim
                 </Button>
               ) : null}
@@ -209,6 +222,12 @@ function PinnedImage({
   const image = useRef<HTMLImageElement>(null)
   const imageButton = useRef<HTMLButtonElement>(null)
   const draftMarker = useRef<HTMLButtonElement>(null)
+  // Saving or dropping the new pin takes its note box (and the focus in it) away: the focus goes back to the image.
+  const hadDraft = useRef(false)
+  useEffect(() => {
+    if (hadDraft.current && !draft && document.activeElement === document.body) imageButton.current?.focus()
+    hadDraft.current = draft !== null
+  }, [draft])
   const place = (event: MouseEvent<HTMLButtonElement>) => {
     // A key press clicks with `detail` 0: the pin starts in the middle and the arrow keys move it.
     if (event.detail === 0 || !image.current) {

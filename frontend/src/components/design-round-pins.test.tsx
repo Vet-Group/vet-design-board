@@ -84,6 +84,22 @@ describe('RoundPins', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Lưu ghim' }))
     await waitFor(() => expect(onChanged).toHaveBeenCalledWith('Đã thêm ghim 1'))
     expect(runs.add).toHaveBeenCalledWith({ task: 'DT-0001', round_no: 2, file_url: A, x: 0.25, y: 0.75, note: 'Viền dày quá' })
+    // The note box is gone: the focus is back on the image, not lost to the page.
+    await waitFor(() => expect(screen.queryByRole('textbox')).toBeNull())
+    expect(document.activeElement).toBe(imageButton())
+  })
+
+  it('stops pinning when the right to pin goes while a pin is being written', async () => {
+    const props = { task: 'DT-0001', round: round({ round_no: 2, result_files: A, pins: [pin({})] }), onChanged: vi.fn() }
+    const { rerender } = render(<RoundPins {...props} canPin />)
+    await userEvent.click(screen.getByRole('button', { name: 'Ghim ý kiến' }))
+    fireEvent.click(imageButton(), { clientX: 0, clientY: 0, detail: 1 })
+    expect(screen.getByRole('textbox')).toBeTruthy()
+    rerender(<RoundPins {...props} canPin={false} />)
+    expect(screen.queryByRole('textbox')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Bấm vào ảnh để ghim, Enter để ghim ở giữa' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /^Ghim 2 mới/ })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Ghim 1: Chữ lệch' })).toBeTruthy()
   })
 
   it('drops a new pin on Escape without saving it', async () => {
@@ -123,6 +139,8 @@ describe('RoundPins', () => {
     await userEvent.click(remove[0]!)
     await waitFor(() => expect(onChanged).toHaveBeenCalledWith('Đã xoá ghim'))
     expect(runs.remove).toHaveBeenCalledWith({ task: 'DT-0001', pin: 'p1' })
+    // Its button goes with the pin: the focus is on the toggle, not lost to the page.
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Ghim ý kiến' }))
     cleanup()
     show({ pins: [pin({ mine: 1 })] })
     expect(screen.queryByRole('button', { name: 'Xoá ghim' })).toBeNull()
