@@ -16,6 +16,8 @@ import type { DesignBoardOptions, DesignCategoryOption, DesignPriority, DesignSk
 const THEME_LENGTH = 140
 const MAX_QUANTITY = 1000
 const MAX_IMAGES = 10
+/** The longest note that goes with a submission: a comment of the task (`design_comment.MAX_BODY`). */
+const MAX_NOTE = 2000
 
 /** What a step of the sheet says when it is done: the words of the toast. */
 export type StepDone = (message: string) => void
@@ -516,10 +518,11 @@ export function EditBriefStep({ task, options, onBack, onDone }: { task: DesignT
   )
 }
 
-/** "Nộp bài": the round's links, images, or both; one of them is needed, as the server asks. */
+/** "Nộp bài": the round's links, images, or both; one of them is needed, as the server asks. The note is optional. */
 export function SubmitStep({ task, move, onBack, onDone }: { task: DesignTaskFields; move: MoveRunner; onBack: () => void; onDone: StepDone }) {
   const [links, setLinks] = useState('')
   const [files, setFiles] = useState<File[]>([])
+  const [note, setNote] = useState('')
   const submit = useSubmitDesignTask()
   const step = useStepRun(onDone)
   const ready = links.trim() !== '' || files.length > 0
@@ -527,7 +530,7 @@ export function SubmitStep({ task, move, onBack, onDone }: { task: DesignTaskFie
     void step.run(async () => {
       const resultFiles = await uploadImages(files)
       await move(task.name, 'submitted', () =>
-        submit.run({ task: task.name, seen_status: task.status, result_links: links.trim() || undefined, result_files: resultFiles }),
+        submit.run({ task: task.name, seen_status: task.status, result_links: links.trim() || undefined, result_files: resultFiles, note: note.trim() || undefined }),
       )
       return `Đã nộp bài ${skuLabel(task.sku)}`
     })
@@ -550,6 +553,9 @@ export function SubmitStep({ task, move, onBack, onDone }: { task: DesignTaskFie
         <Textarea rows={3} value={links} onChange={(event) => setLinks(event.target.value)} spellCheck={false} />
       </Field>
       <ImagesField label="Ảnh kết quả" files={files} onChange={setFiles} />
+      <Field label="Ghi chú" hint="Không bắt buộc. Hiện thành bình luận đầu tiên của lần nộp này.">
+        <Textarea rows={3} maxLength={MAX_NOTE} value={note} onChange={(event) => setNote(event.target.value)} />
+      </Field>
     </Step>
   )
 }
