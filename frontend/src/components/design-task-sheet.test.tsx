@@ -166,15 +166,63 @@ describe('DesignTaskSheet per person', () => {
 describe('DesignTaskSheet priority', () => {
   const priorityControl = () => screen.queryByRole('combobox', { name: 'Mức ưu tiên' }) as HTMLSelectElement | null
 
-  it('gives the person who may change it a control with the three levels, set to the task level', async () => {
-    runs.priority.mockResolvedValue('todo')
-    const props = renderSheet(sheet({ task: fields({ priority: 1 }), actions: actions(['priority']) }))
+  it('gives the person who may change it a control with the three levels, set to the task level', () => {
+    renderSheet(sheet({ task: fields({ priority: 1 }), actions: actions(['priority']) }))
     const control = priorityControl() as HTMLSelectElement
     expect(control.value).toBe('1')
     expect(within(control).getAllByRole('option').map((option) => option.textContent)).toEqual(['Bình thường', 'Cao', 'Khẩn'])
-    await userEvent.selectOptions(control, 'Khẩn')
+  })
+
+  it('saves the picked level when the person leaves the control, once, and says so', async () => {
+    runs.priority.mockResolvedValue('todo')
+    const props = renderSheet(sheet({ task: fields({ priority: 1 }), actions: actions(['priority']) }))
+    await userEvent.selectOptions(priorityControl() as HTMLSelectElement, 'Khẩn')
+    expect(runs.priority).not.toHaveBeenCalled()
+    await userEvent.tab()
+    expect(runs.priority).toHaveBeenCalledTimes(1)
     expect(runs.priority).toHaveBeenCalledWith({ task: 'DT-0001', priority: 2 })
     await waitFor(() => expect(props.onDone).toHaveBeenCalledWith('Đã đổi mức ưu tiên MUG-ABC61: Khẩn'))
+  })
+
+  it('saves on Enter, and not at each step of the arrow keys', async () => {
+    runs.priority.mockResolvedValue('todo')
+    renderSheet(sheet({ task: fields({ priority: 0 }), actions: actions(['priority']) }))
+    const control = priorityControl() as HTMLSelectElement
+    control.focus()
+    fireEvent.change(control, { target: { value: '1' } })
+    fireEvent.change(control, { target: { value: '2' } })
+    expect(runs.priority).not.toHaveBeenCalled()
+    fireEvent.keyDown(control, { key: 'Enter' })
+    await waitFor(() => expect(runs.priority).toHaveBeenCalledTimes(1))
+    expect(runs.priority).toHaveBeenCalledWith({ task: 'DT-0001', priority: 2 })
+  })
+
+  it('saves nothing when the level is the one the server has', async () => {
+    renderSheet(sheet({ task: fields({ priority: 1 }), actions: actions(['priority']) }))
+    const control = priorityControl() as HTMLSelectElement
+    control.focus()
+    fireEvent.change(control, { target: { value: '2' } })
+    fireEvent.change(control, { target: { value: '1' } })
+    fireEvent.blur(control)
+    fireEvent.keyDown(control, { key: 'Enter' })
+    expect(runs.priority).not.toHaveBeenCalled()
+  })
+
+  it('keeps the control enabled while saving and ignores a second save in flight', async () => {
+    let finish: (status: string) => void = () => undefined
+    runs.priority.mockReturnValue(new Promise<string>((resolve) => (finish = resolve)))
+    renderSheet(sheet({ task: fields({ priority: 0 }), actions: actions(['priority']) }))
+    const control = priorityControl() as HTMLSelectElement
+    control.focus()
+    fireEvent.change(control, { target: { value: '2' } })
+    fireEvent.keyDown(control, { key: 'Enter' })
+    await waitFor(() => expect(runs.priority).toHaveBeenCalledTimes(1))
+    expect(control.disabled).toBe(false)
+    fireEvent.blur(control)
+    fireEvent.keyDown(control, { key: 'Enter' })
+    expect(runs.priority).toHaveBeenCalledTimes(1)
+    finish('todo')
+    await waitFor(() => expect(control.value).toBe('2'))
   })
 
   it('shows everyone else the level as words with no control, however high it is', () => {
@@ -196,8 +244,11 @@ describe('DesignTaskSheet priority', () => {
     runs.priority.mockRejectedValue({ kind: 'server', status: 403, title: 'Không có quyền', detail: 'Bạn không có quyền này.' } satisfies UiError)
     const props = renderSheet(sheet({ actions: actions(['priority']) }))
     await userEvent.selectOptions(priorityControl() as HTMLSelectElement, 'Cao')
+    await userEvent.tab()
     expect(await screen.findByText('Bạn không có quyền này.')).toBeTruthy()
     expect(props.onDone).not.toHaveBeenCalled()
+    // The control shows the server's level again, not the one that was refused.
+    expect((priorityControl() as HTMLSelectElement).value).toBe('0')
   })
 })
 

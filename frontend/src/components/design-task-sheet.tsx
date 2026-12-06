@@ -277,11 +277,16 @@ function SheetBody({
       setBusy(false)
     }
   }
-  const changePriority = (priority: DesignPriority) =>
-    void direct(async () => {
+  // True once the server has taken the level; a refusal is shown by `direct` and the control goes back to the server's.
+  const changePriority = async (priority: DesignPriority) => {
+    let saved = false
+    await direct(async () => {
       await setPriority.run({ task: task.name, priority })
+      saved = true
       return `Đã đổi mức ưu tiên ${skuLabel(task.sku)}: ${DESIGN_PRIORITY_LABEL[priority]}`
     })
+    return saved
+  }
   const press = (key: ButtonKey) => {
     opener.current = key
     if (key === 'claim') {
@@ -352,7 +357,7 @@ function SheetBody({
       ) : (
         <ActionBar barRef={bar} states={states} busy={busy || !options} onPress={press} />
       )}
-      <BriefBlock data={data} options={options} nameOf={nameOf} busy={busy} onPriority={changePriority} />
+      <BriefBlock data={data} options={options} nameOf={nameOf} onPriority={changePriority} />
       <LarkFilesBlock groups={data.lark_files} />
       <RoundsBlock data={data} nameOf={nameOf} onPinned={onPinned} />
       {task.status === 'done' ? <ResultBlock data={data} /> : null}
@@ -488,7 +493,51 @@ function peopleNames({ task, rounds, events }: SheetData): Map<string, string> {
 
 const dash = (value: string | number | null | undefined): ReactNode => (value === null || value === undefined || value === '' ? '—' : value)
 
-function BriefBlock({ data, options, nameOf, busy, onPriority }: { data: SheetData; options: DesignBoardOptions | null; nameOf: NameOf; busy: boolean; onPriority: (priority: DesignPriority) => void }) {
+/**
+ * The priority of a task as a select that saves when the person leaves it or presses Enter, not at each step: arrow keys on
+ * a closed select fire a change for every level they pass. It stays enabled while saving (a disabled control drops focus)
+ * and a second save is ignored while one is in flight. The picked level is local; it goes back to the server's when the
+ * server's changes or refuses.
+ */
+function PriorityControl({ value, onSave }: { value: DesignPriority; onSave: (priority: DesignPriority) => Promise<boolean> }) {
+  const [picked, setPicked] = useState(value)
+  const saving = useRef(false)
+  const [seen, setSeen] = useState(value)
+  if (seen !== value) {
+    setSeen(value)
+    setPicked(value)
+  }
+  const save = async () => {
+    if (picked === value || saving.current) return
+    saving.current = true
+    try {
+      if (!(await onSave(picked))) setPicked(value)
+    } finally {
+      saving.current = false
+    }
+  }
+  return (
+    <Select
+      aria-label="Mức ưu tiên"
+      value={String(picked)}
+      onChange={(event) => setPicked(Number(event.target.value) as DesignPriority)}
+      onBlur={() => void save()}
+      onKeyDown={(event) => {
+        if (event.key !== 'Enter') return
+        event.preventDefault()
+        void save()
+      }}
+    >
+      {DESIGN_PRIORITIES.map((level) => (
+        <option key={level} value={level}>
+          {DESIGN_PRIORITY_LABEL[level]}
+        </option>
+      ))}
+    </Select>
+  )
+}
+
+function BriefBlock({ data, options, nameOf, onPriority }: { data: SheetData; options: DesignBoardOptions | null; nameOf: NameOf; onPriority: (priority: DesignPriority) => Promise<boolean> }) {
   const { task } = data
   const category = options?.categories.find((entry) => entry.name === task.category)?.category_name ?? task.category
   const late = task.deadline && ['todo', 'in_progress', 'submitted', 'returned'].includes(task.status) && parseServerDatetime(task.deadline) < new Date()
@@ -506,13 +555,7 @@ function BriefBlock({ data, options, nameOf, busy, onPriority }: { data: SheetDa
       </FieldRow>
       <FieldRow label="Mức ưu tiên">
         {data.actions.priority.allowed ? (
-          <Select aria-label="Mức ưu tiên" value={String(task.priority)} disabled={busy} onChange={(event) => onPriority(Number(event.target.value) as DesignPriority)}>
-            {DESIGN_PRIORITIES.map((level) => (
-              <option key={level} value={level}>
-                {DESIGN_PRIORITY_LABEL[level]}
-              </option>
-            ))}
-          </Select>
+          <PriorityControl value={task.priority} onSave={onPriority} />
         ) : (
           DESIGN_PRIORITY_LABEL[task.priority]
         )}
