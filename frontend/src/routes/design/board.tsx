@@ -29,7 +29,7 @@ import { presetFor, readPresetChoice, REVIEW_ROLE, writePresetChoice, type Board
 import { withViewTransition } from '@/lib/view-transition'
 import { NotFound } from '@/routes/not-found'
 import { BoardCard, CardBody, storeLabel, useCardDensity, type CardDensity } from './board-card'
-import { DragCard, DropColumn, useBoardDrag, useBoardScroll, type BoardDrag } from './board-drag'
+import { DragCard, DropColumn, useBoardDrag, type BoardDrag } from './board-drag'
 import { ShortcutHint, useBoardKeys } from './board-keys'
 import type {
   DesignBoardColumns,
@@ -149,7 +149,6 @@ function Board({
   onOpen: (name: string) => void
 }) {
   const [tab, setTab] = useState<DesignColumnStatus>('todo')
-  const scroll = useBoardScroll()
   return (
     <>
       <div role="tablist" aria-label="Cột trạng thái" className={cn(tabBarClass, 'hidden mobile:flex')}>
@@ -169,7 +168,7 @@ function Board({
           </button>
         ))}
       </div>
-      <div ref={scroll} className="grid min-w-0 grid-cols-6 gap-3 mobile:grid-cols-1">
+      <div className="grid min-w-0 grid-cols-6 gap-3 mobile:grid-cols-1">
         {columns.map((column) => (
           <DropColumn
             key={column.status}

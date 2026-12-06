@@ -109,8 +109,9 @@ describe('boardKey', () => {
     expect(boardKey(on('a', { defaultPrevented: true }), focused, true)).toBeNull()
   })
 
-  it('keeps quiet while a dialog, the palette, the lightbox or a pin is open', () => {
-    for (const html of ['<div role="dialog"></div>', '<div role="alertdialog"></div>', '<div class="yarl__portal"></div>', '<div data-pin-composer></div>']) {
+  it('keeps quiet while a dialog, the palette, a menu or list, the lightbox or a pin is open', () => {
+    const open = ['<div role="dialog"></div>', '<div role="alertdialog"></div>', '<div role="menu"></div>', '<div role="listbox"></div>', '<div class="yarl__portal"></div>', '<div data-pin-composer></div>']
+    for (const html of open) {
       document.body.innerHTML = html
       expect(boardKey(on('j'), focused, true)).toBeNull()
       expect(boardKey(on('a'), focused, true)).toBeNull()
@@ -197,6 +198,37 @@ describe('the keys of the board', () => {
     press('a')
     expect(await screen.findByText(NEWER_ROUND)).toBeTruthy()
     expect(approveRun).not.toHaveBeenCalled()
+  })
+
+  it('sends one approval for a second A pressed while the first is on its way, then moves to the next card of the column', async () => {
+    state.board = query(board([...cards, card({ name: 'DT-0004', sku: 'MUG-ABC64', status: 'submitted', rounds_count: 2 })]))
+    readRun.mockResolvedValue(reviewSheet())
+    let finish!: (value: string) => void
+    approveRun.mockReturnValue(new Promise<string>((resolve) => (finish = resolve)))
+    renderBoard()
+    cardButton('MUG-ABC62').focus()
+    press('a')
+    await waitFor(() => expect(approveRun).toHaveBeenCalledTimes(1))
+    press('a')
+    finish('done')
+    expect(await screen.findByText('Đã duyệt MUG-ABC62')).toBeTruthy()
+    expect(approveRun).toHaveBeenCalledTimes(1)
+    expect(readRun).toHaveBeenCalledTimes(1)
+    expect(document.activeElement).toBe(cardButton('MUG-ABC64'))
+  })
+
+  it('drops a quick look that comes back after the person moved to another card', async () => {
+    let answer!: (value: unknown) => void
+    readRun.mockReturnValue(new Promise((resolve) => (answer = resolve)))
+    renderBoard()
+    cardButton('MUG-ABC62').focus()
+    press(' ')
+    press('k')
+    expect(document.activeElement).toBe(cardButton('MUG-ABC61'))
+    answer(reviewSheet())
+    await waitFor(() => expect(readRun).toHaveBeenCalledTimes(1))
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(screen.queryByRole('img', { name: 'Lần 2 · ảnh 1' })).toBeNull()
   })
 
   it('opens "Duyệt bài nộp" of the sheet on R, where sending back asks for a reason', async () => {

@@ -119,4 +119,15 @@ describe('RoundCompare', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Thanh trượt' }))
     expect(screen.getByText('Một trong hai lần không có ảnh này.')).toBeTruthy()
   })
+
+  it('falls back to the last picture there is when the chosen rounds have fewer', () => {
+    const two = '/private/files/a.png\n/private/files/b.png'
+    render(<RoundCompare rounds={[round({ round_no: 1, result_files: '/private/files/r1.png' }), round({ round_no: 2, result_files: two }), round({ round_no: 3, result_files: two })]} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Thanh trượt' }))
+    fireEvent.change(screen.getByRole('combobox', { name: 'Ảnh so sánh' }), { target: { value: '1' } })
+    fireEvent.change(screen.getByRole('combobox', { name: 'Lần bên trái' }), { target: { value: '1' } })
+    fireEvent.change(screen.getByRole('combobox', { name: 'Lần bên phải' }), { target: { value: '1' } })
+    expect(screen.queryByText('Một trong hai lần không có ảnh này.')).toBeNull()
+    expect(screen.getAllByRole('img', { name: 'Lần 1 · ảnh 1' })).toHaveLength(2)
+  })
 })

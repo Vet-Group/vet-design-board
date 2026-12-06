@@ -277,6 +277,22 @@ describe('steps of the sheet', () => {
     expect(screen.getByText('art.png, shot.jpg')).toBeTruthy()
   })
 
+  it('leaves text pasted into a field as text, even when the copy also carries a picture of it', () => {
+    render(<SubmitStep task={fields({ status: 'in_progress', designer: DESIGNER })} move={vi.fn() as never} onBack={vi.fn()} onDone={vi.fn()} />)
+    const field = screen.getByRole('textbox', { name: /^Link kết quả/ })
+    const cells = new File(['x'], 'cells.png', { type: 'image/png' })
+    // Excel and Word put the text and a bitmap of it on the clipboard together.
+    const kept = fireEvent.paste(field, { clipboardData: { types: ['text/plain', 'Files'], files: [cells], getData: () => 'https://example.test/sheet' } })
+    expect(kept).toBe(true)
+    expect(screen.queryByText('cells.png')).toBeNull()
+    // A paste another handler already took is left alone too.
+    const taken = new Event('paste', { bubbles: true, cancelable: true })
+    Object.assign(taken, { clipboardData: { types: ['Files'], files: [cells] } })
+    taken.preventDefault()
+    document.body.dispatchEvent(taken)
+    expect(screen.queryByText('cells.png')).toBeNull()
+  })
+
   it('adds dropped images up to the most the server takes, and only images', () => {
     const image = (name: string) => new File(['x'], name, { type: 'image/png' })
     const nine = Array.from({ length: 9 }, (_, index) => image(`${index}.png`))

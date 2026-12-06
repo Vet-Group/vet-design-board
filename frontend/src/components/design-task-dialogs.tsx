@@ -159,7 +159,9 @@ export function ImagesField({ label, files, onChange }: { label: string; files: 
   useEffect(() => {
     const onPaste = (event: ClipboardEvent) => {
       const pasted = Array.from(event.clipboardData?.files ?? [])
-      if (!pasted.length) return
+      // Text pasted into a field stays text there, even when the copy also carries a picture of it (Excel, Word).
+      const intoField = event.target instanceof HTMLElement && (event.target.isContentEditable || ['INPUT', 'TEXTAREA'].includes(event.target.tagName))
+      if (event.defaultPrevented || !pasted.length || (intoField && event.clipboardData?.types.includes('text/plain'))) return
       event.preventDefault()
       add(pasted)
     }

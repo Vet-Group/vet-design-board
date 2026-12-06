@@ -11,8 +11,8 @@ const DesignLightbox = lazy(() => import('@/components/design-lightbox'))
 
 export type BoardKey = 'next' | 'prev' | 'look' | 'approve' | 'return' | 'help'
 
-/** What lies over the board and keeps the keys: a dialog (the sheet, the Ctrl+K palette, a form, this hint), the lightbox, a pin being placed. */
-const OVERLAY = '[role="dialog"], [role="alertdialog"], .yarl__portal, [data-pin-composer]'
+/** What lies over the board and keeps the keys: a dialog (the sheet, the Ctrl+K palette, a form, this hint), an open menu or list, the lightbox, a pin being placed. */
+const OVERLAY = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], .yarl__portal, [data-pin-composer]'
 const CARD = '[data-column] [data-task]'
 
 /** A key typed into a field is text there, not a shortcut. */
@@ -68,6 +68,18 @@ function lookedRound(sheet: DesignTaskSheet): number | null {
   return sheet.task.status === 'submitted' && last && roundPictures(last).length ? last.round_no : null
 }
 
+const cardElement = (name: string): HTMLElement | undefined => Array.from(document.querySelectorAll<HTMLElement>(CARD)).find((element) => element.dataset.task === name)
+
+/** The card the focus goes to once `name` leaves its column: the one under it, else the one above. */
+function nextInColumn(name: string): string | null {
+  const element = cardElement(name)
+  const column = element?.closest('[data-column]')
+  if (!element || !column) return null
+  const list = Array.from(column.querySelectorAll<HTMLElement>(CARD))
+  const at = list.indexOf(element)
+  return (list[at + 1] ?? list[at - 1])?.dataset.task ?? null
+}
+
 const cardElements = (): HTMLElement[] =>
   Array.from(document.querySelectorAll<HTMLElement>(CARD)).filter((element) => (typeof element.checkVisibility === 'function' ? element.checkVisibility() : true))
 
@@ -98,30 +110,44 @@ export function useBoardKeys({
   const approve = useApproveDesignTask().run
   const [look, setLook] = useState<{ card: DesignTaskCard; pictures: Picture[]; review?: Review } | null>(null)
   const [help, setHelp] = useState(false)
+  // One decision at a time: a second A while the first is on its way sends nothing.
+  const deciding = useRef(false)
+  // The quick look last asked for: an answer to an older one, or one that comes after the person moved on, shows nothing.
+  const looking = useRef(0)
 
-  const approveRound = async (card: DesignTaskCard, seen: number) => {
+  const once = async (work: () => Promise<void>) => {
+    if (deciding.current) return
+    deciding.current = true
     try {
-      await move(card.name, 'done', () => approve({ task: card.name, seen_round: seen }))
-      onDone(`Đã duyệt ${skuLabel(card.sku)}`)
+      await work()
     } catch (error) {
       onSay(errorText(error as UiError))
+    } finally {
+      deciding.current = false
     }
   }
-  const approveCard = async (card: DesignTaskCard) => {
-    try {
+  const approveRound = async (card: DesignTaskCard, seen: number) => {
+    const next = nextInColumn(card.name)
+    await move(card.name, 'done', () => approve({ task: card.name, seen_round: seen }))
+    onDone(`Đã duyệt ${skuLabel(card.sku)}`)
+    // The approved card has left the column: the focus stays in it, on the card that took its place.
+    if (next) cardElement(next)?.focus()
+  }
+  const approveCard = (card: DesignTaskCard) =>
+    once(async () => {
       const sheet = await read({ name: card.name })
       const round = sheet.rounds.at(-1)
       if (!sheet.actions.approve.allowed) return onSay(sheet.actions.approve.reason || 'Bạn không duyệt được task này.')
       // The round the person saw on the board: one handed in since is never decided unseen.
       if (!round || round.round_no !== card.rounds_count) return onSay(NEWER_ROUND)
       await approveRound(card, round.round_no)
-    } catch (error) {
-      onSay(errorText(error as UiError))
-    }
-  }
+    })
   const lookAt = async (card: DesignTaskCard) => {
+    const asked = ++looking.current
     try {
       const sheet = await read({ name: card.name })
+      const focused = document.activeElement instanceof HTMLElement ? document.activeElement.closest<HTMLElement>(CARD)?.dataset.task : undefined
+      if (asked !== looking.current || focused !== card.name || document.querySelector(OVERLAY)) return
       const pictures = lookPictures(card, sheet)
       if (!pictures.length) return onSay(NO_PICTURE)
       // A Creative Lead decides the round they are looking at from the lightbox, as the server allows.
@@ -130,7 +156,7 @@ export function useBoardKeys({
         seen === null
           ? undefined
           : {
-              onApprove: sheet.actions.approve.allowed ? () => void approveRound(card, seen) : undefined,
+              onApprove: sheet.actions.approve.allowed ? () => void once(() => approveRound(card, seen)) : undefined,
               onReturn: sheet.actions.return.allowed ? () => onDecide(card.name) : undefined,
             }
       setLook({ card, pictures, review })
@@ -192,7 +218,7 @@ export function useBoardKeys({
     const name = look?.card.name
     setLook(null)
     // Back on the board, focus goes to the card the quick look was opened from.
-    if (name) Array.from(document.querySelectorAll<HTMLElement>(CARD)).find((element) => element.dataset.task === name)?.focus()
+    if (name) cardElement(name)?.focus()
   }
   const quickLook = look ? (
     <Suspense fallback={null}>

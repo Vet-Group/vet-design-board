@@ -143,6 +143,8 @@ export function RoundCompare({ rounds }: { rounds: DesignTaskRound[] }) {
   // Only pictures overlap: a video of the round stays in the side by side view and the lightbox.
   const images = pair.map((round) => roundPictures(round).filter((picture) => !videoType(picture.url)))
   const most = Math.max(...images.map((list) => list.length))
+  // Another round may have fewer pictures than the one chosen before.
+  const shownAt = Math.max(0, Math.min(index, most - 1))
   return (
     <section aria-label="So sánh các lần nộp" className="flex flex-col gap-3">
       <div role="group" aria-label="Cách so sánh" className="flex flex-wrap gap-1">
@@ -173,7 +175,7 @@ export function RoundCompare({ rounds }: { rounds: DesignTaskRound[] }) {
       {mode === 'side' ? null : (
         <>
           {most > 1 ? (
-            <Select aria-label="Ảnh so sánh" value={index} onChange={(event) => setIndex(Number(event.target.value))}>
+            <Select aria-label="Ảnh so sánh" value={shownAt} onChange={(event) => setIndex(Number(event.target.value))}>
               {Array.from({ length: most }, (_, at) => (
                 <option key={at} value={at}>
                   Ảnh {at + 1}
@@ -181,7 +183,7 @@ export function RoundCompare({ rounds }: { rounds: DesignTaskRound[] }) {
               ))}
             </Select>
           ) : null}
-          <Stacked before={images[0]![index]} after={images[1]![index]} mode={mode} at={at} onAt={setAt} />
+          <Stacked before={images[0]![shownAt]} after={images[1]![shownAt]} mode={mode} at={at} onAt={setAt} />
           <input
             type="range"
             min={0}
