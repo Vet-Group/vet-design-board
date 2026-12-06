@@ -522,7 +522,9 @@ class TestRecompress(R2Case):
 		self.assertEqual(len(backup), 2)  # and the object with no smaller copy
 
 		again = self.recompress(dry_run=0)
-		self.assertEqual((again["replaced"], again["kept"]), (0, 0))
+		self.assertEqual(
+			(again.get("replaced", 0), again.get("kept", 0)), (0, 0)
+		)  # a Counter leaves out a count of 0
 		self.assertEqual(
 			copy.verify(str(self.map_folder)),
 			{
