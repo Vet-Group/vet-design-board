@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { ChangeBlock } from '@/components/change-block'
+import { RoundFileCheck } from '@/components/design-round-images'
 import { CategoryPicker, DesignerSelect, Step, useStepRun, type StepDone, type TaskPrefill } from '@/components/design-task-dialogs'
 import { FieldRow } from '@/components/field-row'
 import { ReasonField } from '@/components/reason-dialog'
@@ -80,6 +81,7 @@ export function DecisionStep({
         <FieldRow label="Lúc nộp">{formatServerDatetime(round.submitted_at)}</FieldRow>
         <FieldRow label="Lần">{formatNumber(round.round_no)}</FieldRow>
       </div>
+      <RoundFileCheck round={round} />
       <ReasonField value={note} onChange={setNote} label="Ghi chú" />
     </Step>
   )

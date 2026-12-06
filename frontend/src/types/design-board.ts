@@ -132,8 +132,25 @@ export interface DesignTaskRound {
   decided_by: string | null
   decided_at: string | null
   return_reason: string | null
+  /** What the server read from each result image; null until its job ran (and on a round handed in before it). */
+  file_check?: DesignFileCheck[] | null
   designer_name?: string | null
   decided_by_name?: string | null
+}
+
+export type DesignFileWarning = 'low_dpi' | 'small' | 'unreadable'
+
+/** One result image as `file_check` read it; only `file` and `warnings` when it could not be opened. */
+export interface DesignFileCheck {
+  file: string
+  width?: number
+  height?: number
+  dpi?: number | null
+  mode?: string
+  format?: string
+  /** Null for an image too large to decode for the check. */
+  transparent?: boolean | null
+  warnings: DesignFileWarning[]
 }
 
 export type DesignTaskEventKind =

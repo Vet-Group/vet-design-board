@@ -1,9 +1,10 @@
 import { lazy, Suspense, useState } from 'react'
 import { CHECKER, FIT_IMAGE } from '@/components/image-zoom'
 import { Thumb } from '@/components/line-files'
+import { Badge } from '@/components/ui/badge'
 import { Select } from '@/components/ui/field'
 import { cn } from '@/lib/cn'
-import type { DesignTaskRound } from '@/types/design-board'
+import type { DesignFileCheck, DesignFileWarning, DesignTaskRound } from '@/types/design-board'
 
 const DesignLightbox = lazy(() => import('@/components/design-lightbox'))
 
@@ -51,6 +52,40 @@ export function Pictures({ pictures, large = false }: { pictures: Picture[]; lar
         </Suspense>
       )}
     </div>
+  )
+}
+
+const WARNING_LABEL: Record<DesignFileWarning, (check: DesignFileCheck) => string> = {
+  low_dpi: (check) => `DPI thấp (${check.dpi})`,
+  small: (check) => `Ảnh nhỏ (${Math.min(check.width ?? 0, check.height ?? 0)} px)`,
+  unreadable: () => 'Không mở được ảnh',
+}
+
+/**
+ * What the server read from each result image of a round, a line each: "art.png · 4500×5400 px · 300 DPI · nền trong
+ * suốt", then a chip per warning. Nothing before the check ran, nor for a round without images.
+ */
+export function RoundFileCheck({ round }: { round: DesignTaskRound }) {
+  if (!round.file_check?.length) return null
+  return (
+    <ul aria-label={`Kiểm tra ảnh lần ${round.round_no}`} className="m-0 flex list-none flex-col gap-1 p-0 text-[12.5px] text-muted">
+      {round.file_check.map((check, index) => (
+        <li key={index} className="flex flex-wrap items-center gap-1.5">
+          <span>
+            {[check.file, check.width ? `${check.width}×${check.height} px` : '', check.dpi ? `${check.dpi} DPI` : '', check.transparent ? 'nền trong suốt' : '']
+              .filter(Boolean)
+              .join(' · ')}
+          </span>
+          {check.warnings.length ? <span className="sr-only">: </span> : null}
+          {check.warnings.map((code) => (
+            <Badge key={code} tone="attention">
+              {/* A code from a newer server than this page shows as it is. */}
+              {(WARNING_LABEL as Partial<Record<string, (check: DesignFileCheck) => string>>)[code]?.(check) ?? code}
+            </Badge>
+          ))}
+        </li>
+      ))}
+    </ul>
   )
 }
 
