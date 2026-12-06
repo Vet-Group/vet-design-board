@@ -1,7 +1,7 @@
 import { draggable, dropTargetForElements, monitorForElements } from '@atlaskit/pragmatic-drag-and-drop/element/adapter'
 import { useCallback, useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { cn } from '@/lib/cn'
-import { useClaimDesignTask, useDesignTaskRead, useResumeDesignTask, type MoveRunner } from '@/lib/design-board-api'
+import { type MoveRunner, skuLabel, useClaimDesignTask, useDesignTaskRead, useResumeDesignTask } from '@/lib/design-board-api'
 import type { UiError } from '@/lib/errors'
 import type { DesignActionState, DesignColumnStatus, DesignTaskAction, DesignTaskCard, DesignTaskSheet } from '@/types/design-board'
 
@@ -107,10 +107,10 @@ export function useBoardDrag(handlers: {
       try {
         if (lead.action === 'claim') {
           await on.move(card.name, 'in_progress', () => claimRun({ task: card.name, seen_status: sheet.task.status }))
-          on.onDone(`Đã nhận việc ${card.sku}`)
+          on.onDone(`Đã nhận việc ${skuLabel(card.sku)}`)
         } else {
           await on.move(card.name, column, () => resumeRun({ task: card.name }))
-          on.onDone(`Đã tiếp tục ${card.sku}`)
+          on.onDone(`Đã tiếp tục ${skuLabel(card.sku)}`)
         }
       } catch (error) {
         on.onSay(errorText(error as UiError))

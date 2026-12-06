@@ -60,6 +60,14 @@ describe('BoardCard', () => {
     expect(failed.opener.getAttribute('aria-keyshortcuts')).toBeNull()
   })
 
+  it('draws a task taken over from Lark without a SKU, with or without a cover', () => {
+    const { unmount } = render(<BoardCard card={card({ sku: null, is_legacy: 1 })} options={options()} density="wide" onOpen={vi.fn()} />)
+    expect(screen.getByRole('button', { name: /^Chưa có SKU/ })).toBeTruthy()
+    unmount()
+    render(<BoardCard card={card({ sku: null, is_legacy: 1, cover: COVER, cover_full: FULL })} options={options()} density="compact" onOpen={vi.fn()} />)
+    expect(screen.getByRole('button', { name: 'Xem nhanh ảnh Chưa có SKU' })).toBeTruthy()
+  })
+
   it('puts a small square beside the words in the compact density, with the chips under both at full width', () => {
     const { opener } = renderCard({ cover: COVER, cover_full: FULL, deadline: '2099-12-24 17:00:00', has_sales: 1 }, 'compact')
     expect(opener.querySelector('[aria-hidden]')?.className).toContain('size-14')

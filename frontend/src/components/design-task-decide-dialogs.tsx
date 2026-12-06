@@ -5,17 +5,7 @@ import { FieldRow } from '@/components/field-row'
 import { ReasonField } from '@/components/reason-dialog'
 import { Button } from '@/components/ui/button'
 import { Field, Input, Textarea } from '@/components/ui/field'
-import {
-  DESIGN_STATUS_LABEL,
-  useApproveDesignTask,
-  useChangeDesignCategory,
-  usePauseDesignTask,
-  useReturnDesignTask,
-  useReviseDesignTask,
-  useVoidDesignSku,
-  useVoidDesignTask,
-  type MoveRunner,
-} from '@/lib/design-board-api'
+import { DESIGN_STATUS_LABEL, type MoveRunner, skuLabel, useApproveDesignTask, useChangeDesignCategory, usePauseDesignTask, useReturnDesignTask, useReviseDesignTask, useVoidDesignSku, useVoidDesignTask } from '@/lib/design-board-api'
 import { formatNumber, formatServerDatetime, fromDatetimeLocal } from '@/lib/format'
 import type { DesignBoardOptions, DesignTaskFields, DesignTaskRound } from '@/types/design-board'
 
@@ -60,7 +50,7 @@ export function DecisionStep({
             onClick={() =>
               void step.run(async () => {
                 await move(task.name, 'returned', () => giveBack.run({ task: task.name, seen_round: round.round_no, reason: note.trim() }))
-                return `Đã trả sửa ${task.sku}`
+                return `Đã trả sửa ${skuLabel(task.sku)}`
               })
             }
           >
@@ -72,7 +62,7 @@ export function DecisionStep({
             onClick={() =>
               void step.run(async () => {
                 await move(task.name, 'done', () => approve.run({ task: task.name, seen_round: round.round_no }))
-                return `Đã duyệt ${task.sku}`
+                return `Đã duyệt ${skuLabel(task.sku)}`
               })
             }
           >
@@ -130,15 +120,15 @@ export function ReasonStep({
       const text = reason.trim()
       if (action === 'pause') {
         await move(task.name, 'paused', () => pause.run({ task: task.name, seen_status: task.status, reason: text }))
-        return `Đã tạm ngưng ${task.sku}`
+        return `Đã tạm ngưng ${skuLabel(task.sku)}`
       }
       if (action === 'void_sku') {
         await voidSku.run({ task: task.name, reason: text })
-        return `Đã huỷ SKU ${task.sku}`
+        return `Đã huỷ SKU ${skuLabel(task.sku)}`
       }
       await move(task.name, 'void', () => voidTask.run({ task: task.name, seen_status: task.status, reason: text }))
       if (replace) onReplace(replacementOf(task))
-      return `Đã huỷ số ${task.sku}`
+      return `Đã huỷ số ${skuLabel(task.sku)}`
     })
   return (
     <Step
@@ -280,7 +270,7 @@ export function CategoryStep({ task, options, onBack, onDone }: { task: DesignTa
             onClick={() =>
               void step.run(async () => {
                 await change.run({ task: task.name, category, reason: reason.trim() })
-                return `Đã đổi loại thiết kế ${task.sku}`
+                return `Đã đổi loại thiết kế ${skuLabel(task.sku)}`
               })
             }
           >

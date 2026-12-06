@@ -35,7 +35,7 @@ export interface DesignActionState {
 /** One card of the board (`CARD_FIELDS` with the category's and designer's names and whether it is late). */
 export interface DesignTaskCard {
   name: string
-  sku: string
+  sku: string | null
   design_store: string
   work_type: DesignWorkType
   category: string | null
@@ -165,7 +165,7 @@ export interface DesignTaskEvent {
 
 export interface DesignTaskLink {
   name: string
-  sku: string
+  sku: string | null
   status: DesignTaskStatus
 }
 
@@ -176,7 +176,7 @@ export type VideoReview = 'analyzed' | 'awaiting_analysis' | 'tracking' | 'not_r
 /** The fields of the task the sheet reads (`design_board.task`, the record without its child tables). */
 export interface DesignTaskFields {
   name: string
-  sku: string
+  sku: string | null
   sku_ref: string | null
   design_store: string
   work_type: DesignWorkType

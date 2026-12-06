@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import { STATUS_TONE } from '@/components/design-task-sheet'
 import { ErrorNotice } from '@/components/error-notice'
 import { Badge } from '@/components/ui/badge'
-import { DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, useDesignBoardOptions, useDesignRows } from '@/lib/design-board-api'
+import { DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, skuLabel, useDesignBoardOptions, useDesignRows } from '@/lib/design-board-api'
 import { useDebounced } from '@/lib/use-debounced'
 import type { DesignTaskRow } from '@/types/design-board'
 
@@ -43,7 +43,7 @@ export function DesignTaskResults({
       <Command.Group heading={title} className={heading}>
         {rows.map((row) => (
           <Command.Item key={row.name} value={row.name} onSelect={onChoose} className={item}>
-            <span className="font-mono font-semibold [word-break:break-all]">{row.sku}</span>
+            <span className="font-mono font-semibold [word-break:break-all]">{skuLabel(row.sku)}</span>
             <Badge tone={STATUS_TONE[row.status]}>{DESIGN_STATUS_LABEL[row.status]}</Badge>
             <span className="basis-full text-[12.5px] text-muted">
               {storeOf(row.design_store)} · {DESIGN_WORK_TYPE_LABEL[row.work_type]}
