@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { CategoryStep, DecisionStep, ReasonStep, ReviseStep, type NameOf, type ReasonAction } from '@/components/design-task-decide-dialogs'
 import { AnnotateStep, AssignStep, EditBriefStep, SubmitStep, type TaskPrefill } from '@/components/design-task-dialogs'
-import { Pictures, RoundCompare, roundPictures } from '@/components/design-round-images'
+import { Pictures, RoundCompare, RoundFileCheck, roundPictures } from '@/components/design-round-images'
 import { LarkFilesBlock } from '@/components/design-task-lark-files'
 import { ErrorNotice } from '@/components/error-notice'
 import { FieldRow } from '@/components/field-row'
@@ -522,6 +522,7 @@ function RoundsBlock({ data, nameOf }: { data: SheetData; nameOf: NameOf }) {
               </p>
               {round.result_links ? <Links text={round.result_links} /> : null}
               <Pictures pictures={roundPictures(round)} />
+              <RoundFileCheck round={round} />
               {round.decision === 'approved' ? (
                 <p className="m-0 text-[13px] text-success">
                   Đã duyệt · {nameOf(round.decided_by)} · {round.decided_at ? formatServerDatetime(round.decided_at) : '—'}

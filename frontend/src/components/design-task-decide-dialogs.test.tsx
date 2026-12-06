@@ -62,6 +62,22 @@ describe('DecisionStep', () => {
     expect(runs.giveBack).toHaveBeenCalledWith({ task: 'DT-0001', seen_round: 2, reason: 'Màu chưa đúng' })
   })
 
+  it('shows the check of the round images before the decision', () => {
+    render(
+      <DecisionStep
+        task={task}
+        round={round({ round_no: 2, file_check: [{ file: 'shirt.jpg', width: 800, height: 600, dpi: 72, warnings: ['low_dpi', 'small'] }] })}
+        nameOf={nameOf}
+        move={move as never}
+        onBack={vi.fn()}
+        onDone={vi.fn()}
+      />,
+    )
+    const check = within(screen.getByRole('region', { name: 'Duyệt bài nộp' })).getByRole('list', { name: 'Kiểm tra ảnh lần 2' })
+    expect(within(check).getByText('DPI thấp (72)')).toBeTruthy()
+    expect(within(check).getByText('Ảnh nhỏ (600 px)')).toBeTruthy()
+  })
+
   it('keeps a refused decision in the step, in the server words', async () => {
     runs.approve.mockRejectedValue({ kind: 'server', status: 417, title: 'Máy chủ báo lỗi', detail: 'Đã có lần nộp mới hơn.' })
     const onDone = show()
