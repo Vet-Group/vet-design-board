@@ -12,6 +12,7 @@ from vet_erp.vet_design.tests.test_design_task_flow import SELLER_DRAWER, TaskCa
 from vet_erp.vet_governance.tests import governance_testing as gt
 from vet_erp.vet_workspace.screens import design_board
 
+REFUSED = (frappe.ValidationError, frappe.exceptions.FrappeTypeError)
 OPS_LEAD, ADMIN_USER = (gt.email(f"desboard-{n}") for n in ("ops-lead", "admin"))
 
 
@@ -40,9 +41,10 @@ class TestCreate(PriorityCase):
 
 	def test_an_unknown_level_makes_no_task(self):
 		before = frappe.db.count(TASK)
+		# A number off the scale is refused by the task; a word is refused by Frappe's check of the argument type.
 		for level in (3, -1, "high", None):
 			with self.subTest(level=level):
-				self.assertRaises(frappe.ValidationError, self.new, priority=level)
+				self.assertRaises(REFUSED, self.new, priority=level)
 		self.assertEqual(frappe.db.count(TASK), before)
 
 	def test_a_row_made_before_the_field_is_normal(self):
@@ -83,7 +85,7 @@ class TestWho(PriorityCase):
 		task = self.new()["task"]
 		for level in (3, -1, "urgent", None):
 			with self.subTest(level=level):
-				self.assertRaises(frappe.ValidationError, self.set_by, SELLER_A, task, level)
+				self.assertRaises(REFUSED, self.set_by, SELLER_A, task, level)
 
 	def test_the_brief_update_cannot_carry_it(self):
 		task = self.new()["task"]
