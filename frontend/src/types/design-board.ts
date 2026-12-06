@@ -9,6 +9,9 @@ export type DesignColumnStatus = Exclude<DesignTaskStatus, 'void'>
 /** `order` is only on rows taken over from Lark's order-return table. */
 export type DesignWorkType = 'design' | 'video' | 'order'
 
+/** How soon a task is wanted, as `core/design_task_flow.py` numbers it: 0 normal, 1 high, 2 urgent. */
+export type DesignPriority = 0 | 1 | 2
+
 /** The moves `design_board.task` says the person may take now, each with the reason when not. */
 export type DesignTaskAction =
   | 'claim'
@@ -26,6 +29,7 @@ export type DesignTaskAction =
   | 'change_category'
   | 'lock_points'
   | 'sibling'
+  | 'priority'
 
 export interface DesignActionState {
   allowed: boolean
@@ -42,6 +46,7 @@ export interface DesignTaskCard {
   designer: string | null
   /** Server datetime. */
   deadline: string | null
+  priority: DesignPriority
   status: DesignTaskStatus
   rounds_count: number
   has_sales: 0 | 1
@@ -93,6 +98,10 @@ export interface DesignBoardFilters {
   legacy?: 1
   q?: string
   all_done?: 1
+  /** 1: high and urgent, 2: urgent only. */
+  priority?: 1 | 2
+  /** The urgent ones first in each column of the board. */
+  sort?: 'priority'
 }
 
 export interface DesignStoreOption {
@@ -186,6 +195,7 @@ export type DesignTaskEventKind =
   | 'category_changed'
   | 'points_locked'
   | 'annotated'
+  | 'prioritized'
   | 'imported'
 
 export interface DesignTaskEvent {
@@ -220,6 +230,7 @@ export interface DesignTaskFields {
   quantity: number | null
   theme: string | null
   deadline: string | null
+  priority: DesignPriority
   request_text: string | null
   reference_links: string | null
   note: string | null

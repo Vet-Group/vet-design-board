@@ -10,12 +10,13 @@ import { QueryState } from '@/components/query-state'
 import { Badge, type Tone } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogBody, DialogContent } from '@/components/ui/dialog'
+import { Select } from '@/components/ui/field'
 import { Notice } from '@/components/ui/notice'
-import { AMAZON_LISTING_LABEL, CREATIVE_RATIO_LABEL, DESIGN_EVENT_LABEL, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, type MoveRunner, skuLabel, useClaimDesignTask, useDesignTask, useLockDesignPoints, useResumeDesignTask, VIDEO_REVIEW_LABEL } from '@/lib/design-board-api'
+import { AMAZON_LISTING_LABEL, CREATIVE_RATIO_LABEL, DESIGN_EVENT_LABEL, DESIGN_PRIORITIES, DESIGN_PRIORITY_LABEL, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, type MoveRunner, skuLabel, useClaimDesignTask, useDesignTask, useLockDesignPoints, useResumeDesignTask, useSetDesignPriority, VIDEO_REVIEW_LABEL } from '@/lib/design-board-api'
 import type { UiError } from '@/lib/errors'
 import { formatNumber, formatServerDatetime, parseServerDatetime } from '@/lib/format'
 import { useDesignTaskChanged } from '@/lib/realtime'
-import type { DesignActionState, DesignBoardOptions, DesignTaskLink, DesignTaskSheet as SheetData, DesignTaskStatus } from '@/types/design-board'
+import type { DesignActionState, DesignBoardOptions, DesignPriority, DesignTaskLink, DesignTaskSheet as SheetData, DesignTaskStatus } from '@/types/design-board'
 
 export const STATUS_TONE: Record<DesignTaskStatus, Tone> = {
   todo: 'info',
@@ -45,6 +46,12 @@ export function SalesChip({ task }: { task: { sales?: number; has_sales: 0 | 1 }
     )
   }
   return task.has_sales ? <Badge tone="success">Có Sales</Badge> : null
+}
+
+/** "Ưu tiên khẩn" or "Ưu tiên cao" on a task; a normal task shows nothing. The words say it, the tone only helps. */
+export function PriorityChip({ priority }: { priority: DesignPriority }) {
+  if (priority < 1) return null
+  return <Badge tone={priority === 2 ? 'critical' : 'attention'}>Ưu tiên {DESIGN_PRIORITY_LABEL[priority].toLowerCase()}</Badge>
 }
 
 /** The answer `lock_points` gives for a task changed meanwhile (`design_points.MOVED`). */
@@ -233,6 +240,7 @@ function SheetBody({
   const claim = useClaimDesignTask()
   const resume = useResumeDesignTask()
   const lock = useLockDesignPoints()
+  const setPriority = useSetDesignPriority()
   const bar = useRef<HTMLDivElement>(null)
   const opener = useRef<ButtonKey | null>(null)
   const states = buttonStates(data)
@@ -269,6 +277,16 @@ function SheetBody({
       setBusy(false)
     }
   }
+  // True once the server has taken the level; a refusal is shown by `direct` and the control goes back to the server's.
+  const changePriority = async (priority: DesignPriority) => {
+    let saved = false
+    await direct(async () => {
+      await setPriority.run({ task: task.name, priority })
+      saved = true
+      return `Đã đổi mức ưu tiên ${skuLabel(task.sku)}: ${DESIGN_PRIORITY_LABEL[priority]}`
+    })
+    return saved
+  }
   const press = (key: ButtonKey) => {
     opener.current = key
     if (key === 'claim') {
@@ -304,6 +322,7 @@ function SheetBody({
     <>
       <div className="flex flex-wrap items-center gap-2">
         <Badge tone={STATUS_TONE[task.status]}>{DESIGN_STATUS_LABEL[task.status]}</Badge>
+        <PriorityChip priority={task.priority} />
         <SalesChip task={task} />
         {task.is_legacy ? <Badge tone="line">Lark</Badge> : null}
       </div>
@@ -338,7 +357,7 @@ function SheetBody({
       ) : (
         <ActionBar barRef={bar} states={states} busy={busy || !options} onPress={press} />
       )}
-      <BriefBlock data={data} options={options} nameOf={nameOf} />
+      <BriefBlock data={data} options={options} nameOf={nameOf} onPriority={changePriority} />
       <LarkFilesBlock groups={data.lark_files} />
       <RoundsBlock data={data} nameOf={nameOf} onPinned={onPinned} />
       {task.status === 'done' ? <ResultBlock data={data} /> : null}
@@ -484,7 +503,51 @@ function larkData(text: string | null | undefined): { level?: string; result_lin
 
 const dash = (value: string | number | null | undefined): ReactNode => (value === null || value === undefined || value === '' ? '—' : value)
 
-function BriefBlock({ data, options, nameOf }: { data: SheetData; options: DesignBoardOptions | null; nameOf: NameOf }) {
+/**
+ * The priority of a task as a select that saves when the person leaves it or presses Enter, not at each step: arrow keys on
+ * a closed select fire a change for every level they pass. It stays enabled while saving (a disabled control drops focus)
+ * and a second save is ignored while one is in flight. The picked level is local; it goes back to the server's when the
+ * server's changes or refuses.
+ */
+function PriorityControl({ value, onSave }: { value: DesignPriority; onSave: (priority: DesignPriority) => Promise<boolean> }) {
+  const [picked, setPicked] = useState(value)
+  const saving = useRef(false)
+  const [seen, setSeen] = useState(value)
+  if (seen !== value) {
+    setSeen(value)
+    setPicked(value)
+  }
+  const save = async () => {
+    if (picked === value || saving.current) return
+    saving.current = true
+    try {
+      if (!(await onSave(picked))) setPicked(value)
+    } finally {
+      saving.current = false
+    }
+  }
+  return (
+    <Select
+      aria-label="Mức ưu tiên"
+      value={String(picked)}
+      onChange={(event) => setPicked(Number(event.target.value) as DesignPriority)}
+      onBlur={() => void save()}
+      onKeyDown={(event) => {
+        if (event.key !== 'Enter') return
+        event.preventDefault()
+        void save()
+      }}
+    >
+      {DESIGN_PRIORITIES.map((level) => (
+        <option key={level} value={level}>
+          {DESIGN_PRIORITY_LABEL[level]}
+        </option>
+      ))}
+    </Select>
+  )
+}
+
+function BriefBlock({ data, options, nameOf, onPriority }: { data: SheetData; options: DesignBoardOptions | null; nameOf: NameOf; onPriority: (priority: DesignPriority) => Promise<boolean> }) {
   const { task } = data
   const category = options?.categories.find((entry) => entry.name === task.category)?.category_name ?? task.category
   const late = task.deadline && ['todo', 'in_progress', 'submitted', 'returned'].includes(task.status) && parseServerDatetime(task.deadline) < new Date()
@@ -500,6 +563,13 @@ function BriefBlock({ data, options, nameOf }: { data: SheetData; options: Desig
       <FieldRow label="Hạn">
         {task.deadline ? formatServerDatetime(task.deadline) : '—'}
         {late && task.deadline ? <span className="font-medium text-danger-strong"> · Quá hạn {lateDays(task.deadline)} ngày</span> : null}
+      </FieldRow>
+      <FieldRow label="Mức ưu tiên">
+        {data.actions.priority.allowed ? (
+          <PriorityControl value={task.priority} onSave={onPriority} />
+        ) : (
+          DESIGN_PRIORITY_LABEL[task.priority]
+        )}
       </FieldRow>
       <FieldRow label="Người yêu cầu">{nameOf(task.requested_by)}</FieldRow>
       <FieldRow label="Lúc yêu cầu">{task.requested_at ? formatServerDatetime(task.requested_at) : '—'}</FieldRow>

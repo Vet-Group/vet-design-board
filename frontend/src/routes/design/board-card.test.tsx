@@ -117,6 +117,29 @@ describe('BoardCard', () => {
     expect(screen.getByText('Lark').className).toContain('text-[11px]')
   })
 
+  it('marks a high or urgent task in words beside the deadline, and a normal task not at all', () => {
+    const urgent = renderCard({ priority: 2, deadline: '2099-12-24 17:00:00' })
+    const mark = screen.getByText('Ưu tiên khẩn')
+    expect(mark.className).toContain('text-critical')
+    // The mark comes first, before the deadline, and the card is still opened by its SKU.
+    expect(mark.nextElementSibling?.textContent).toBe('Hạn 24/12')
+    urgent.unmount()
+    const high = renderCard({ priority: 1 })
+    expect(screen.getByText('Ưu tiên cao')).toBeTruthy()
+    high.unmount()
+    const normal = renderCard({ priority: 0, deadline: '2099-12-24 17:00:00' })
+    expect(normal.opener.textContent).not.toMatch(/Ưu tiên/)
+    normal.unmount()
+    // The compact card keeps it under the picture with the other chips.
+    renderCard({ priority: 2 }, 'compact')
+    expect(screen.getByText('Ưu tiên khẩn')).toBeTruthy()
+  })
+
+  it('shows no priority once the task is done', () => {
+    renderCard({ priority: 2, status: 'done' })
+    expect(screen.queryByText(/Ưu tiên/)).toBeNull()
+  })
+
   it('shows no deadline on a done task', () => {
     renderCard({ deadline: '2026-11-01 10:00:00', status: 'done', rounds_count: 2 })
     expect(screen.queryByText(/Hạn|Quá hạn/)).toBeNull()

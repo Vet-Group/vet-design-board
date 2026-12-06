@@ -57,7 +57,7 @@ vi.mock('@/lib/design-board-api', async (importOriginal) => ({
   ...Object.fromEntries(
     ['Claim', 'Resume', 'Approve', 'Return', 'Assign', 'Update', 'Submit', 'Pause', 'Void', 'Revise', 'Annotate']
       .map((move) => `use${move}DesignTask`)
-      .concat(['useVoidDesignSku', 'useLockDesignPoints', 'useChangeDesignCategory', 'useAddDesignPin', 'useRemoveDesignPin'])
+      .concat(['useVoidDesignSku', 'useLockDesignPoints', 'useChangeDesignCategory', 'useAddDesignPin', 'useRemoveDesignPin', 'useSetDesignPriority'])
       .map((hook) => [hook, () => ({ run: vi.fn(), busy: false })]),
   ),
   useClaimDesignTask: () => ({ run: claimRun, busy: false }),
@@ -257,6 +257,17 @@ describe('DesignBoard address', () => {
     })
   })
 
+  it('keeps the priority filter and the priority-first sort in the address and asks the server for them', async () => {
+    renderBoard('/design/board')
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Mức ưu tiên' }), '2')
+    await userEvent.click(screen.getByRole('button', { name: 'Ưu tiên trước' }))
+    await waitFor(() => expect(lastBoardFilters()).toEqual({ priority: 2, sort: 'priority' }))
+    await waitFor(() => {
+      const params = new URLSearchParams(window.location.search)
+      expect([params.get('priority'), params.get('sort')]).toEqual(['2', 'priority desc'])
+    })
+  })
+
   it('searches the start of a SKU', async () => {
     renderBoard('/design/board')
     await userEvent.type(screen.getByRole('searchbox', { name: 'Tìm SKU' }), 'MUG-ABC')
@@ -296,6 +307,7 @@ describe('DesignBoard list', () => {
       'Loại thiết kế',
       'Designer',
       'Trạng thái',
+      'Ưu tiên',
       'Hạn',
       'Lần nộp',
       'Điểm',
