@@ -16,6 +16,7 @@ ALLOWED = {
 	"pause": {"todo", "in_progress", "returned"},
 	"resume": {"paused"},
 	"void": {"todo", "in_progress", "submitted", "returned", "paused"},
+	"withdraw": {"todo", "in_progress", "paused"},
 	"void_sku": {"done"},
 	"change_category": {"done"},
 	"lock_points": {"done"},
@@ -29,6 +30,7 @@ TARGET = {
 	"return": "returned",
 	"pause": "paused",
 	"void": "void",
+	"withdraw": "void",
 }
 CASES = [(a, s) for a in ALLOWED for s in flow.STATUSES]
 
@@ -69,7 +71,7 @@ def test_a_required_reason_cannot_be_blank(action):
 
 
 def test_reasons():
-	assert flow.REASON_REQUIRED == {"return", "pause", "void", "void_sku", "change_category"}
+	assert flow.REASON_REQUIRED == {"return", "pause", "void", "withdraw", "void_sku", "change_category"}
 	assert flow.reason_problem("approve", "") is None
 	assert flow.reason_problem("approve", "x" * 1001) == flow.REASON_TOO_LONG
 	assert flow.reason_problem("return", "x" * 1000) is None

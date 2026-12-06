@@ -10,6 +10,9 @@ designers group of each store gets one card that lists them by designer (`design
 - Each notice is sent once per slot: `_claim` takes the slot of a designer (the bell) or of a group (the card) in the
   cache before anything is sent, so a retry or a second run of the same slot sends nothing more. shortcut: a flushed
   cache within the day can repeat a reminder; move the claim to a table if that ever matters.
+- The same slots nudge the Creative Leads: a task handed in more than `REVIEW_AFTER` ago and still waiting for the
+  seller's decision is counted, and each lead who may read it gets one bell notice a slot with the count (`review_waiting`,
+  `_notify_lead`), claimed like the designers'. No card, and no name or task in the words.
 - The card holds designers' names, counts, SKUs, deadlines and a link to the board, nothing a person typed
   (`design_lark_card.reminder`). The kill switch and the egress rules are those of every Lark card (`design_lark`); the
   bell is the ERP's own. A designer or a group that fails is logged by the slot and the class of the error and never
@@ -27,7 +30,7 @@ from vet_erp.core import design_lark_card
 from vet_erp.core import design_task_flow as flow
 from vet_erp.error_log import log_error_without_locals, traceback_without_message
 from vet_erp.vet_design import design_lark
-from vet_erp.vet_design.design_board_setup import STORE, TASK
+from vet_erp.vet_design.design_board_setup import CREATIVE_LEAD, STORE, TASK
 from vet_erp.vet_design.design_lark import name_of
 from vet_erp.vet_workspace import notifications
 
@@ -37,6 +40,8 @@ ACTIONABLE = [flow.TODO, flow.IN_PROGRESS, flow.RETURNED]
 SLOT_HOURS = {0: (9, 14), 1: (9, 14), 2: (9, 14), 3: (9, 14), 4: (9, 14), 5: (9,)}
 CLAIM_PREFIX = "design_reminder:"
 CLAIM_SECONDS = 24 * 60 * 60
+# How long a handed-in task waits for a decision before the Creative Leads are told.
+REVIEW_AFTER = timedelta(hours=24)
 BOARD = "/workspace/design/board?due="
 
 
@@ -74,6 +79,30 @@ def due_tasks(now) -> dict[str, dict[str, list]]:
 	return found
 
 
+def review_waiting(now) -> list:
+	"""Tasks handed in more than `REVIEW_AFTER` before `now` that still wait for a decision, the longest waiting first."""
+	return frappe.get_all(
+		TASK,
+		filters=[
+			["is_legacy", "=", 0],
+			["status", "=", flow.SUBMITTED],
+			["last_submitted_at", "<", now - REVIEW_AFTER],
+		],
+		fields=["name", "design_store"],
+		order_by="last_submitted_at asc, name asc",
+	)
+
+
+def _leads() -> list[str]:
+	"""The enabled people who hold the Creative Lead role."""
+	holders = frappe.get_all(
+		"Has Role", filters={"parenttype": "User", "role": CREATIVE_LEAD}, pluck="parent"
+	)
+	return frappe.get_all(
+		"User", filters={"name": ["in", holders], "enabled": 1}, pluck="name", order_by="name"
+	)
+
+
 def run(now=None) -> None:
 	"""The job: on a slot, notify each designer who has work due and send each designers group its card. A failure is
 	logged and never stops the next; the bot's token is asked once for the run."""
@@ -95,6 +124,9 @@ def run(now=None) -> None:
 		_guarded(slot, _notify, designer, tasks, slot)
 	for chat_id, designers in _by_chat(found, users).items():
 		_guarded(slot, _send_card, chat_id, designers, now, slot, tokens)
+	if waiting := review_waiting(now):
+		for lead in _leads():
+			_guarded(slot, _notify_lead, lead, waiting, slot)
 
 
 def _guarded(slot: str, step, *args) -> None:
@@ -126,6 +158,18 @@ def _notify(designer: str, found: dict, slot: str) -> None:
 		return
 	late, today = found[design_lark_card.OVERDUE], found[design_lark_card.TODAY]
 	notifications.notify_design_task(designer, (late or today)[0].name, _summary(len(late), len(today)))
+
+
+def _notify_lead(lead: str, waiting: list, slot: str) -> None:
+	"""One notice for `lead` with the count of the waiting tasks of the stores they may read, opening the oldest."""
+	stores = {
+		store: frappe.has_permission(STORE, "read", store, user=lead)
+		for store in {t.design_store for t in waiting}
+	}
+	seen = [task for task in waiting if stores[task.design_store]]
+	if not seen or not _claim(slot, f"review:{lead}"):
+		return
+	notifications.notify_design_task(lead, seen[0].name, _review_summary(len(seen)))
 
 
 def _by_chat(found: dict, users: dict) -> dict[str, list[dict]]:
@@ -196,3 +240,8 @@ def _summary(late: int, today: int) -> str:
 	"""The words of the bell: counts only."""
 	parts = [f"{count} {label}" for count, label in ((late, "quá hạn"), (today, "đến hạn hôm nay")) if count]
 	return "Task thiết kế cần làm: " + ", ".join(parts)
+
+
+def _review_summary(count: int) -> str:
+	"""The words of the bell for a lead: a count only."""
+	return f"Task thiết kế chờ duyệt quá 24 giờ: {count}"

@@ -32,13 +32,15 @@ MOVES: dict[str, tuple[frozenset[str], str | None]] = {
 	"pause": (frozenset({TODO, IN_PROGRESS, RETURNED}), PAUSED),
 	"resume": (frozenset({PAUSED}), None),
 	"void": (frozenset({TODO, IN_PROGRESS, SUBMITTED, RETURNED, PAUSED}), VOID),
+	# The requester takes a brief back before any round is handed in; a returned task has had one.
+	"withdraw": (frozenset({TODO, IN_PROGRESS, PAUSED}), VOID),
 	"void_sku": (frozenset({DONE}), None),
 	"change_category": (frozenset({DONE}), None),
 	"lock_points": (frozenset({DONE}), None),
 	"annotate": (frozenset({DONE}), None),
 	"priority": (frozenset({TODO, IN_PROGRESS, SUBMITTED, RETURNED, PAUSED}), None),
 }
-REASON_REQUIRED = frozenset({"return", "pause", "void", "void_sku", "change_category"})
+REASON_REQUIRED = frozenset({"return", "pause", "void", "withdraw", "void_sku", "change_category"})
 MAX_REASON = 1000
 NOT_ACTIVE = frozenset({DONE, VOID, PAUSED})
 # How soon a task is wanted, stored as a number so that a sort by it puts the urgent ones first.
