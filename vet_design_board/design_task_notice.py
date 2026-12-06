@@ -7,10 +7,13 @@
 - A notice in the bell (`notifications.notify_design_task`) and a Web Push, per move (`TOLD`), to a person who may
   read the task and did not make the move. A push that cannot be queued goes to the Error Log and never fails the
   move.
+- A comment tells the other party in the bell only (`TOLD`): the designer when anyone but the designer writes, the person
+  who asked when the designer does.
 - `vet_design_task` with the task's name only, after the commit, to every open board: each reads again through the
   read rules, so the event says nothing of a task a person may not see.
 - A card to the store's Lark groups (`design_lark`): to the designers group when a task is made (a sibling, a revision
-  and a replacement too), to the store group at every submission with that round's number. No other move sends one.
+  and a replacement too), to the store group at every submission with that round's number, and for a comment to the
+  designers group again, at most one a task in 15 minutes. No other move sends one.
 """
 
 import frappe
@@ -30,6 +33,8 @@ NEW, FIX, CHECK = "Task thiết kế mới", "Sửa thiết kế", "Duyệt thi�
 WAITS_CHANGE = frozenset(
 	{"create", "revise", "assign", "claim", "submit", "approve", "return", "pause", "resume", "void"}
 )
+# What a comment tells: the party the commenter is not (`_tell`).
+OTHER_PARTY = "other_party"
 # action -> (the task's field naming who is told, words of the bell or None, title of the push or None)
 TOLD = {
 	"create": ("designer", None, NEW),
@@ -41,6 +46,7 @@ TOLD = {
 	"return": ("designer", None, FIX),
 	"pause": ("designer", "Task tạm ngưng", None),
 	"void": ("designer", "Task đã huỷ số", None),
+	"comment": (OTHER_PARTY, "Bình luận mới", None),
 }
 
 
@@ -59,6 +65,8 @@ def after_move(name: str, action: str) -> None:
 		design_lark.queue(name, "created")
 	elif action == "submit":
 		design_lark.queue(name, "submitted", task.rounds_count)
+	elif action == "comment":
+		design_lark.queue_comment(name, frappe.session.user)
 	frappe.publish_realtime(REALTIME, {"task": name}, room=get_site_room(), after_commit=True)
 
 
@@ -106,6 +114,9 @@ def _todo(task) -> None:
 
 
 def _tell(task, action: str, field: str, bell: str | None, push: str | None) -> None:
+	if field == OTHER_PARTY:
+		# The designer's comment is for the person who asked, anyone else's for the designer; never for its author.
+		field = "requested_by" if frappe.session.user == task.designer else "designer"
 	user = task.get(field)
 	if (
 		not user

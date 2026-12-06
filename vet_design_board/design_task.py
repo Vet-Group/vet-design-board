@@ -556,9 +556,16 @@ def claim(task: str, seen_status: str) -> str:
 
 @frappe.whitelist(methods=["POST"])
 def submit(
-	task: str, seen_status: str, result_links: str | None = None, result_files: list | str | None = None
+	task: str,
+	seen_status: str,
+	result_links: str | None = None,
+	result_files: list | str | None = None,
+	note: str | None = None,
 ) -> str:
-	"""The designer of the task hands in a round: links, private images, or both."""
+	"""The designer of the task hands in a round: links, private images, or both, and a note that becomes the first
+	comment of the round."""
+	from vet_erp.vet_design import design_comment  # it imports this module
+
 	doc = _task(task, "design.task.work")
 	user = frappe.session.user
 	if doc.designer != user:
@@ -566,6 +573,7 @@ def submit(
 	links, files = _text(result_links), _own_files(result_files)
 	if not links and not files:
 		frappe.throw(_("Cần ít nhất một link hoặc ảnh kết quả."))
+	note = design_comment.note_of(note)
 	to = _move(
 		doc,
 		"submit",
@@ -576,6 +584,8 @@ def submit(
 		first_designer=doc.first_designer or user,
 	)
 	_attach(doc.name, files)
+	if note:
+		design_comment.write(doc.name, note)
 	if files:
 		from vet_erp.vet_design import file_check, task_cover  # they import this module
 
