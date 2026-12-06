@@ -76,9 +76,11 @@ export function RoundFileCheck({ round }: { round: DesignTaskRound }) {
               .filter(Boolean)
               .join(' · ')}
           </span>
+          {check.warnings.length ? <span className="sr-only">: </span> : null}
           {check.warnings.map((code) => (
             <Badge key={code} tone="attention">
-              {WARNING_LABEL[code](check)}
+              {/* A code from a newer server than this page shows as it is. */}
+              {(WARNING_LABEL as Partial<Record<string, (check: DesignFileCheck) => string>>)[code]?.(check) ?? code}
             </Badge>
           ))}
         </li>

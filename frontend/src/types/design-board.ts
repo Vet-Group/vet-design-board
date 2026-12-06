@@ -148,7 +148,8 @@ export interface DesignFileCheck {
   dpi?: number | null
   mode?: string
   format?: string
-  transparent?: boolean
+  /** Null for an image too large to decode for the check. */
+  transparent?: boolean | null
   warnings: DesignFileWarning[]
 }
 
