@@ -38,6 +38,8 @@ vi.mock('@/lib/design-board-api', async (importOriginal) => ({
   useReviseDesignTask: () => idle(),
   useAnnotateDesignTask: () => idle(),
   useChangeDesignCategory: () => idle(),
+  useAddDesignPin: () => idle(),
+  useRemoveDesignPin: () => idle(),
   useSkuLookup: () => query(null),
 }))
 

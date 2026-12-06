@@ -80,6 +80,7 @@ export function DecisionStep({
         <FieldRow label="Người nộp">{nameOf(round.designer)}</FieldRow>
         <FieldRow label="Lúc nộp">{formatServerDatetime(round.submitted_at)}</FieldRow>
         <FieldRow label="Lần">{formatNumber(round.round_no)}</FieldRow>
+        {round.pins?.length ? <FieldRow label="Ghim trên ảnh">{formatNumber(round.pins.length)}</FieldRow> : null}
       </div>
       <RoundFileCheck round={round} />
       <ReasonField value={note} onChange={setNote} label="Ghi chú" />

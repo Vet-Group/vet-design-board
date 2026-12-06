@@ -136,6 +136,23 @@ export interface DesignTaskRound {
   file_check?: DesignFileCheck[] | null
   designer_name?: string | null
   decided_by_name?: string | null
+  /** The notes reviewers pinned on its images, in the order they were added (`design_pins`). */
+  pins?: DesignPin[]
+}
+
+/** A note pinned on a point of one result image; `x` and `y` are fractions of its width and height. */
+export interface DesignPin {
+  name: string
+  file_url: string
+  x: number
+  y: number
+  note: string
+  /** The person's user id, or for a partner a key that names nobody. */
+  author: string
+  author_name?: string | null
+  creation: string
+  /** 1 when the person reading added it. */
+  mine: 0 | 1
 }
 
 export type DesignFileWarning = 'low_dpi' | 'small' | 'unreadable'

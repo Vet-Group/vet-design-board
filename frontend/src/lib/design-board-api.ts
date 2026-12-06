@@ -49,6 +49,8 @@ export const DESIGN_BOARD_METHOD = {
   voidSku: `${TASK}.void_sku`,
   revise: `${TASK}.revise`,
   annotate: `${TASK}.annotate`,
+  addPin: 'vet_erp.vet_design.design_pins.add_pin',
+  removePin: 'vet_erp.vet_design.design_pins.remove_pin',
   changeCategory: 'vet_erp.vet_design.design_points.change_category',
   lockPoints: 'vet_erp.vet_design.design_points.lock_points',
   lookup: 'vet_erp.vet_design.design_sku.lookup',
@@ -252,6 +254,9 @@ export const useReviseDesignTask = (): Mutation<
 > => useMutation(DESIGN_BOARD_METHOD.revise)
 export const useAnnotateDesignTask = (): Mutation<{ task: string; field: string; value: string | number }, DesignTaskStatus> =>
   useMutation(DESIGN_BOARD_METHOD.annotate)
+export const useAddDesignPin = (): Mutation<{ task: string; round_no: number; file_url: string; x: number; y: number; note: string }, string> =>
+  useMutation(DESIGN_BOARD_METHOD.addPin)
+export const useRemoveDesignPin = (): Mutation<{ task: string; pin: string }, null> => useMutation(DESIGN_BOARD_METHOD.removePin)
 export const useChangeDesignCategory = (): Mutation<{ task: string; category: string; reason: string }, DesignTaskStatus> =>
   useMutation(DESIGN_BOARD_METHOD.changeCategory)
 export const useLockDesignPoints = (): Mutation<{ tasks: string }, { locked: string[]; skipped: string[] }> =>

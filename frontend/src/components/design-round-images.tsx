@@ -8,17 +8,31 @@ import type { DesignFileCheck, DesignFileWarning, DesignTaskRound } from '@/type
 
 const DesignLightbox = lazy(() => import('@/components/design-lightbox'))
 
+/** A pin on a picture, numbered by its place among the pins of the round (`design-round-pins`). */
+export interface PicturePin {
+  n: number
+  x: number
+  y: number
+  note: string
+}
+
 export interface Picture {
   url: string
   label: string
+  pins?: PicturePin[]
 }
 
-/** The images a round sent (one URL a line), named by the round and their place. */
-export const roundPictures = (round: DesignTaskRound): Picture[] =>
-  (round.result_files ?? '')
+/** The images a round sent (one URL a line), named by the round and their place, each with the round's pins on it. */
+export const roundPictures = (round: DesignTaskRound): Picture[] => {
+  const pins = (round.pins ?? []).map((pin, index) => ({ url: pin.file_url, n: index + 1, x: pin.x, y: pin.y, note: pin.note }))
+  return (round.result_files ?? '')
     .split('\n')
     .filter(Boolean)
-    .map((url, index) => ({ url, label: `Lần ${round.round_no} · ảnh ${index + 1}` }))
+    .map((url, index) => {
+      const on = pins.filter((pin) => pin.url === url).map(({ n, x, y, note }) => ({ n, x, y, note }))
+      return { url, label: `Lần ${round.round_no} · ảnh ${index + 1}`, ...(on.length ? { pins: on } : {}) }
+    })
+}
 
 /**
  * The pictures of one round, or of the brief: pressing one opens them all in the lightbox from that one, so the arrow
