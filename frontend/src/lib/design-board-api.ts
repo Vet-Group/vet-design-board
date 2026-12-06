@@ -52,6 +52,7 @@ export const DESIGN_BOARD_METHOD = {
   annotate: `${TASK}.annotate`,
   setPriority: `${TASK}.set_priority`,
   addPin: 'vet_erp.vet_design.design_pins.add_pin',
+  addComment: 'vet_erp.vet_design.design_comment.add_comment',
   removePin: 'vet_erp.vet_design.design_pins.remove_pin',
   changeCategory: 'vet_erp.vet_design.design_points.change_category',
   lockPoints: 'vet_erp.vet_design.design_points.lock_points',
@@ -243,7 +244,7 @@ export const useAssignDesignTask = (): Mutation<{ task: string; designer: string
 export const useClaimDesignTask = (): Mutation<{ task: string; seen_status: string }, DesignTaskStatus> =>
   useMutation(DESIGN_BOARD_METHOD.claim)
 export const useSubmitDesignTask = (): Mutation<
-  { task: string; seen_status: string; result_links?: string; result_files?: string },
+  { task: string; seen_status: string; result_links?: string; result_files?: string; note?: string },
   DesignTaskStatus
 > => useMutation(DESIGN_BOARD_METHOD.submit)
 export const useApproveDesignTask = (): Mutation<{ task: string; seen_round: number }, DesignTaskStatus> =>
@@ -266,6 +267,7 @@ export const useAnnotateDesignTask = (): Mutation<{ task: string; field: string;
   useMutation(DESIGN_BOARD_METHOD.annotate)
 export const useAddDesignPin = (): Mutation<{ task: string; round_no: number; file_url: string; x: number; y: number; note: string }, string> =>
   useMutation(DESIGN_BOARD_METHOD.addPin)
+export const useAddDesignComment = (): Mutation<{ name: string; body: string }, string> => useMutation(DESIGN_BOARD_METHOD.addComment)
 export const useRemoveDesignPin = (): Mutation<{ task: string; pin: string }, null> => useMutation(DESIGN_BOARD_METHOD.removePin)
 export const useChangeDesignCategory = (): Mutation<{ task: string; category: string; reason: string }, DesignTaskStatus> =>
   useMutation(DESIGN_BOARD_METHOD.changeCategory)

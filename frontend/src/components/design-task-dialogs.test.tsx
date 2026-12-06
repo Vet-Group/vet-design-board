@@ -241,6 +241,26 @@ describe('steps of the sheet', () => {
     expect(runs.submit).toHaveBeenCalledWith({ task: 'DT-0001', seen_status: 'in_progress', result_links: 'https://example.test/done-1', result_files: undefined })
   })
 
+  it('hands in the optional note with the round, trimmed, and none when it is left empty', async () => {
+    runs.submit.mockResolvedValue('submitted')
+    render(<SubmitStep task={fields({ status: 'in_progress', designer: DESIGNER })} move={move as never} onBack={vi.fn()} onDone={vi.fn()} />)
+    const note = screen.getByRole('textbox', { name: /^Ghi chú/ })
+    expect(screen.getByText(/Không bắt buộc/)).toBeTruthy()
+    await userEvent.type(screen.getByRole('textbox', { name: /^Link kết quả/ }), 'https://example.test/done-2')
+    await userEvent.type(note, '  Đã đổi màu theo ý chị  ')
+    await userEvent.click(screen.getByRole('button', { name: 'Nộp bài' }))
+    await waitFor(() => expect(runs.submit).toHaveBeenCalled())
+    expect(runs.submit.mock.calls.at(-1)?.[0]).toMatchObject({ result_links: 'https://example.test/done-2', note: 'Đã đổi màu theo ý chị' })
+    cleanup()
+    runs.submit.mockClear()
+    render(<SubmitStep task={fields({ status: 'in_progress', designer: DESIGNER })} move={move as never} onBack={vi.fn()} onDone={vi.fn()} />)
+    await userEvent.type(screen.getByRole('textbox', { name: /^Link kết quả/ }), 'https://example.test/done-3')
+    await userEvent.type(screen.getByRole('textbox', { name: /^Ghi chú/ }), '   ')
+    await userEvent.click(screen.getByRole('button', { name: 'Nộp bài' }))
+    await waitFor(() => expect(runs.submit).toHaveBeenCalled())
+    expect(runs.submit.mock.calls.at(-1)?.[0].note).toBeUndefined()
+  })
+
   it('sends only the changed fields of the brief, then the new designer', async () => {
     runs.update.mockResolvedValue('todo')
     runs.assign.mockResolvedValue('todo')

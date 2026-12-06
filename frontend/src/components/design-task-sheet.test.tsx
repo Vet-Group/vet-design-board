@@ -41,6 +41,7 @@ vi.mock('@/lib/design-board-api', async (importOriginal) => ({
   useAnnotateDesignTask: () => idle(),
   useChangeDesignCategory: () => idle(),
   useAddDesignPin: () => idle(),
+  useAddDesignComment: () => idle(),
   useRemoveDesignPin: () => idle(),
   useSkuLookup: () => query(null),
 }))
@@ -274,6 +275,28 @@ describe('DesignTaskSheet decide link', () => {
     expect(runs.approve).toHaveBeenCalledWith({ task: 'DT-0001', seen_round: 1 })
     await waitFor(() => expect(props.onDone).toHaveBeenCalledWith('Đã duyệt MUG-ABC61'))
     expect(screen.queryByRole('region', { name: 'Duyệt bài nộp' })).toBeNull()
+  })
+})
+
+describe('DesignTaskSheet comments', () => {
+  it('lists the comments under the history, with the box to write one', () => {
+    renderSheet(
+      sheet({
+        comments: [{ name: 'c1', round_no: 0, author_name: 'Trần An', body: 'Chữ nhỏ quá', creation: '2026-12-01 10:00:00' }],
+      }),
+    )
+    const history = screen.getByRole('region', { name: 'Lịch sử' })
+    const comments = screen.getByRole('region', { name: 'Bình luận' })
+    expect(history.compareDocumentPosition(comments) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(within(comments).getByText('Chữ nhỏ quá')).toBeTruthy()
+    expect(within(comments).getByRole('textbox', { name: 'Viết bình luận' })).toBeTruthy()
+  })
+
+  it('says there is none and takes none on a task from Lark', () => {
+    renderSheet(sheet({ task: fields({ is_legacy: 1, status: 'done' }), actions: actions([], {}, READ_ONLY) }))
+    const comments = screen.getByRole('region', { name: 'Bình luận' })
+    expect(within(comments).getByText('Chưa có bình luận nào.')).toBeTruthy()
+    expect(within(comments).queryByRole('textbox')).toBeNull()
   })
 })
 

@@ -164,6 +164,17 @@ export interface DesignPin {
   mine: 0 | 1
 }
 
+/** A comment on a task: plain text, with the round the task was in when it was written. */
+export interface DesignTaskComment {
+  name: string
+  /** 0 before the first round was handed in. */
+  round_no: number
+  /** Always a name, never an e-mail address. */
+  author_name: string
+  body: string
+  creation: string
+}
+
 export type DesignFileWarning = 'low_dpi' | 'small' | 'unreadable'
 
 /** One result image as `file_check` read it; only `file` and `warnings` when it could not be opened. */
@@ -282,6 +293,8 @@ export interface DesignTaskSheet {
   /** The files copied from Lark onto a legacy task, by Lark column; only the columns that have files. */
   lark_files: DesignTaskLarkFiles[]
   rounds: DesignTaskRound[]
+  /** Oldest first, so the newest is last. */
+  comments: DesignTaskComment[]
   events: DesignTaskEvent[]
   related: {
     parent: DesignTaskLink[]

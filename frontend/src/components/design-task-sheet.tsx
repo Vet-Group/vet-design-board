@@ -3,6 +3,7 @@ import { CategoryStep, DecisionStep, ReasonStep, ReviseStep, type NameOf, type R
 import { AnnotateStep, AssignStep, EditBriefStep, SubmitStep, type TaskPrefill } from '@/components/design-task-dialogs'
 import { Pictures, RoundCompare, RoundFileCheck, roundPictures } from '@/components/design-round-images'
 import { RoundPins } from '@/components/design-round-pins'
+import { TaskComments } from '@/components/design-task-comments'
 import { LarkFilesBlock } from '@/components/design-task-lark-files'
 import { ErrorNotice } from '@/components/error-notice'
 import { FieldRow } from '@/components/field-row'
@@ -199,6 +200,10 @@ function OpenSheet({
                   setSaid(message)
                   sheet.reload()
                 }}
+                onCommented={(message) => {
+                  setSaid(message)
+                  sheet.reload()
+                }}
               />
             )}
           </QueryState>
@@ -221,6 +226,7 @@ function SheetBody({
   onCreateFrom,
   onDone,
   onPinned,
+  onCommented,
 }: {
   data: SheetData
   decide: boolean
@@ -231,6 +237,7 @@ function SheetBody({
   onCreateFrom: (prefill: TaskPrefill) => void
   onDone: (message: string) => void
   onPinned: (message: string) => void
+  onCommented: (message: string) => void
 }) {
   const { task } = data
   const [asking, setAsking] = useState<Step | null>(null)
@@ -362,6 +369,9 @@ function SheetBody({
       <RoundsBlock data={data} nameOf={nameOf} onPinned={onPinned} />
       {task.status === 'done' ? <ResultBlock data={data} /> : null}
       <HistoryBlock data={data} nameOf={nameOf} />
+      <Block title="Bình luận">
+        <TaskComments task={task.name} comments={data.comments} closed={Boolean(task.is_legacy)} onAdded={onCommented} />
+      </Block>
       <RelatedBlock data={data} onOpenTask={onOpenTask} />
     </>
   )
