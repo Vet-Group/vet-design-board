@@ -13,8 +13,9 @@ from vet_erp.vet_governance.sso import DESIGN_STORE_DOCTYPE, sync_store_permissi
 from vet_erp.vet_governance.tests import governance_testing as gt
 from vet_erp.vet_workspace.screens import design_board
 
-CS_A, CS_B, CS_NONE, CS_PARTNER, CS_DESIGNER = (
-	gt.email(f"desboard-{n}") for n in ("cs-a", "cs-b", "cs-none", "cs-partner", "cs-designer")
+CS_A, CS_B, CS_NONE, CS_PARTNER, CS_DESIGNER, CS_HAND, CS_MOVED = (
+	gt.email(f"desboard-{n}")
+	for n in ("cs-a", "cs-b", "cs-none", "cs-partner", "cs-designer", "cs-hand", "cs-moved")
 )
 CHANNEL_PA = "DESBOARD-CSPA"
 GATES = ("design.board.read", "design.task.create", "design.task.manage", "design.task.decide")
@@ -32,6 +33,7 @@ class TestCustomerSupportScope(TaskCase):
 			# Granted a partner's store by hand: the grant must show nothing of it.
 			(CS_PARTNER, ("VET CS",), (CHANNEL_PA,)),
 			(CS_DESIGNER, ("VET CS", "VET Designer"), (CHANNEL_A,)),
+			(CS_MOVED, ("VET Designer",), ()),
 		):
 			gt.make_user(user, roles)
 			sync_store_permissions(user, set(channels), DESIGN_STORE_DOCTYPE)
@@ -174,3 +176,37 @@ class TestCustomerSupportScope(TaskCase):
 			self.addCleanup(frappe.set_user, "Administrator")
 			self.assertEqual(file.is_downloadable(), allowed, task)
 			frappe.set_user("Administrator")
+
+	def test_a_partner_store_granted_for_every_doctype_is_still_not_theirs(self):
+		# What an administrator makes in the Desk: the default grant applies to every DocType.
+		gt.make_user(CS_HAND, ("VET CS",))
+		for channel in (CHANNEL_A, CHANNEL_PA):
+			frappe.get_doc(
+				{
+					"doctype": "User Permission",
+					"user": CS_HAND,
+					"allow": "VET Channel Store",
+					"for_value": channel,
+				}
+			).insert(ignore_permissions=True)
+		self.addCleanup(frappe.clear_cache, user=CS_HAND)
+		self.assertEqual(store_scope(CS_HAND), {CHANNEL_A, CHANNEL_PA})
+		self.assertEqual(design_scope(CS_HAND), {CHANNEL_A})
+		self.assertEqual(self.seen(CS_HAND), {self.at_a})
+		self.assertFalse(self.as_user(CS_HAND, frappe.has_permission, STORE, "read", "PTA"))
+
+	def test_a_person_moved_to_customer_support_is_limited_before_the_role_cache_clears(self):
+		self.assertIsNone(design_scope(CS_MOVED))
+		frappe.get_roles(CS_MOVED)  # the cache now holds the Designer role alone
+		frappe.db.delete("Has Role", {"parent": CS_MOVED, "parenttype": "User", "role": "VET Designer"})
+		frappe.get_doc(
+			{
+				"doctype": "Has Role",
+				"parent": CS_MOVED,
+				"parenttype": "User",
+				"parentfield": "roles",
+				"role": "VET CS",
+			}
+		).db_insert()
+		self.addCleanup(frappe.clear_cache, user=CS_MOVED)
+		self.assertEqual(design_scope(CS_MOVED), set())
