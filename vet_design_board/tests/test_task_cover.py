@@ -189,6 +189,19 @@ class TestRefresh(CoverCase):
 			self.assertEqual(task_cover.refresh(self.task), "failed")
 		self.put.assert_not_called()
 
+	def test_only_a_jpeg_whose_first_scan_holds_every_component_is_one_scan(self):
+		def jpeg(frame: int, components: int, scan: int) -> bytes:
+			"""The markers up to the first scan: a frame of `components`, then a scan of `scan` of them."""
+			sof = [0xFF, frame, 0, 8 + 3 * components, 8, 0, 16, 0, 16, components] + [0] * 3 * components
+			return bytes([0xFF, 0xD8, 0xFF, 0xE0, 0, 4, 0, 0, *sof, 0xFF, 0xDA, 0, 6 + 2 * scan, scan])
+
+		self.assertTrue(task_cover._one_scan(jpeg(0xC0, 3, 3)))
+		self.assertTrue(task_cover._one_scan(jpeg(0xC1, 1, 1)))
+		self.assertFalse(task_cover._one_scan(jpeg(0xC0, 3, 1)))  # a scan per component: buffered whole
+		self.assertFalse(task_cover._one_scan(jpeg(0xC2, 3, 3)))  # progressive
+		self.assertFalse(task_cover._one_scan(image("PNG")))
+		self.assertTrue(task_cover._one_scan(image("JPEG")))
+
 	def test_a_16_bit_grey_image_keeps_its_grey_and_a_transparent_colour_its_transparency(self):
 		grey = io.BytesIO()
 		Image.new("I;16", (400, 200), 32768).save(grey, "PNG")
