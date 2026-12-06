@@ -1,0 +1,92 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "autoname": "hash",
+ "creation": "2026-12-06 18:00:00.000000",
+ "description": "A note a reviewer pinned on a point of an image of a design task's round. Written only by vet_design.design_pins.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "task",
+  "round_no",
+  "file_url",
+  "x",
+  "y",
+  "note",
+  "author"
+ ],
+ "fields": [
+  {
+   "fieldname": "task",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Task",
+   "options": "VET Design Task",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "round_no",
+   "fieldtype": "Int",
+   "in_list_view": 1,
+   "label": "Lần nộp",
+   "reqd": 1
+  },
+  {
+   "description": "One of the round's result files.",
+   "fieldname": "file_url",
+   "fieldtype": "Small Text",
+   "label": "Ảnh",
+   "reqd": 1
+  },
+  {
+   "description": "Fraction of the image width, from 0 to 1.",
+   "fieldname": "x",
+   "fieldtype": "Float",
+   "label": "X",
+   "precision": "4",
+   "reqd": 1
+  },
+  {
+   "description": "Fraction of the image height, from 0 to 1.",
+   "fieldname": "y",
+   "fieldtype": "Float",
+   "label": "Y",
+   "precision": "4",
+   "reqd": 1
+  },
+  {
+   "fieldname": "note",
+   "fieldtype": "Small Text",
+   "label": "Ghi chú",
+   "reqd": 1
+  },
+  {
+   "fieldname": "author",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Người ghim",
+   "options": "User",
+   "reqd": 1
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-06 18:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "VET Design",
+ "name": "VET Design Pin",
+ "naming_rule": "Random",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "read": 1,
+   "report": 1,
+   "role": "System Manager"
+  }
+ ],
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "ASC",
+ "states": []
+}

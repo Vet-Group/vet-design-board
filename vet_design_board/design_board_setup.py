@@ -22,11 +22,13 @@ STORE, COUNTER, PRODUCT, CATEGORY, SKU = (
 TASK, ROUND, EVENT = "VET Design Task", "VET Design Task Round", "VET Design Task Event"
 SETTINGS, MONTH = "VET Design Board Settings", "VET Design Month"
 REQUEST = "VET Design Request"
+PIN = "VET Design Pin"
 CREATIVE_LEAD, HR = "VET Creative Lead", "VET HR"
 
 # A service-only DocType saves only while its flag is up; Desk, REST and scripts are refused.
 COUNTER_WRITE, SKU_WRITE = "in_design_counter_write", "in_design_sku_write"
 TASK_WRITE = "in_design_task_write"
+PIN_WRITE = "in_design_pin_write"
 MONTH_WRITE = "in_design_month_write"
 # A month of the points: `YYYY-MM`, so that months sort as text.
 YEAR_MONTH = re.compile(r"\d{4}-(0[1-9]|1[0-2])")

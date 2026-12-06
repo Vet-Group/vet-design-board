@@ -6,8 +6,9 @@
   the filter `all_done` is on; a void task is in no column;
 - `column(status, filters, start)`: the next `PAGE` cards of one column;
 - `rows(filters, start, page_length, order_by)`: one page of the list view and its total;
-- `task(name)`: the sheet of one task: its fields (with `sales`), rounds, history, related tasks, the files copied from Lark by
-  column (`lark_board_attachments`), and each move with whether the person may take it now and why not;
+- `task(name)`: the sheet of one task: its fields (with `sales`), rounds with the pins on their images (`design_pins`),
+  history, related tasks, the files copied from Lark by column (`lark_board_attachments`), and each move with whether
+  the person may take it now and why not;
 - `duplicates(design_store, category, theme)`: for a person who may create a task in that store, the few recent tasks
   of the same store and category (and theme, when one is typed) that may be the same work.
 
@@ -30,7 +31,7 @@ from frappe.utils import cint, get_datetime, now_datetime
 from vet_erp.core import design_task_flow as flow
 from vet_erp.core import line_state
 from vet_erp.vet_design import design_points, design_task, thumb_store
-from vet_erp.vet_design.design_board_setup import CATEGORY, PRODUCT, SKU, STORE, TASK
+from vet_erp.vet_design.design_board_setup import CATEGORY, PIN, PRODUCT, SKU, STORE, TASK
 from vet_erp.vet_design.lark_board_attachments import LABELS as LARK_LABELS
 from vet_erp.vet_governance import feature_access, partner_access
 from vet_erp.vet_workspace.screens import base
@@ -89,7 +90,9 @@ FEATURE_OF = {
 	"lock_points": "design.points.manage",
 	"sibling": "design.task.create",
 }
-PEOPLE = frozenset({"designer", "first_designer", "requested_by", "has_sales_by", "decided_by", "by_user"})
+PEOPLE = frozenset(
+	{"designer", "first_designer", "requested_by", "has_sales_by", "decided_by", "by_user", "author"}
+)
 # A user id in the note of a move (`assign` writes "designer: <old> → <new>").
 USER_ID = re.compile(r"[^\s:→,]+@[^\s:→,]+")
 NO_RIGHT = "Bạn không có quyền này."
@@ -491,18 +494,38 @@ def task(name: str) -> dict:
 			if lark[field]
 		],
 		# `file_check` stays None until the job of `file_check` has read the round's images.
-		"rounds": _people(
-			[
-				{**{k: r.get(k) for k in ROUND_FIELDS}, "file_check": _file_check(r.file_check)}
-				for r in doc.rounds
-			]
-		),
+		"rounds": _rounds(doc),
 		"events": _people(
 			[{k: e.get(k) for k in ("idx", "event", "by_user", "at", "note")} for e in doc.events]
 		),
 		"related": _related(doc),
 		"actions": _actions(doc),
 	}
+
+
+def _rounds(doc) -> list[dict]:
+	"""The rounds of the task, each with its pins (`design_pins`) in the order they were added; `mine` is a pin of the
+	person. The task's read was checked, which is what the store register asks of a pin."""
+	rounds = [
+		{**{k: r.get(k) for k in ROUND_FIELDS}, "file_check": _file_check(r.file_check)} for r in doc.rounds
+	]
+	pins = frappe.get_all(
+		PIN,
+		filters={"task": doc.name},
+		fields=["name", "round_no", "file_url", "x", "y", "note", "author", "creation"],
+		order_by="creation asc, name asc",
+	)
+	partner = partner_access.is_partner(frappe.session.user)
+	for pin in pins:
+		pin["mine"] = int(pin.author == frappe.session.user)
+		# A note is free text: to a partner a user id in it names nobody, rather than being looked up by `_people`,
+		# which would tell them whether that user exists and their name.
+		if partner:
+			pin["note"] = USER_ID.sub("?", pin.note)
+	_people([*rounds, *pins])
+	for row in rounds:
+		row["pins"] = [pin for pin in pins if pin.round_no == row["round_no"]]
+	return rounds
 
 
 def _file_check(value: str | None) -> list | None:

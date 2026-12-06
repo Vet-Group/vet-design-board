@@ -6,8 +6,8 @@ import json
 import frappe
 
 from vet_erp.api import files
-from vet_erp.vet_design import design_sku, design_task
-from vet_erp.vet_design.design_board_setup import SKU, STORE, TASK
+from vet_erp.vet_design import design_pins, design_sku, design_task
+from vet_erp.vet_design.design_board_setup import PIN, SKU, STORE, TASK
 from vet_erp.vet_design.tests.design_board_testing import (
 	DRAWER,
 	LEAD,
@@ -187,6 +187,44 @@ class TestPartnerScope(TaskCase):
 			self.new(user=PARTNER_A, design_store="PTA", designer="Đức")
 		# Staff read the user id, as before.
 		self.assertEqual(self.as_user(LEAD, design_board.task, task)["task"]["designer"], DRAWER_2)
+
+	def test_a_partner_pins_rounds_of_its_stores_and_reads_pins_by_name(self):
+		def handed_in(user, store) -> tuple[str, str]:
+			task = self.new(user=user, design_store=store, designer=partner_access.person_key(DRAWER))["task"]
+			image = self.as_user(DRAWER, self.private_file, frappe.generate_hash().encode())
+			self.as_user(DRAWER, design_task.claim, task, "todo")
+			self.as_user(DRAWER, design_task.submit, task, "in_progress", result_files=[image.name])
+			return task, image.file_url
+
+		theirs, their_image = handed_in(PARTNER_B, "PTB")
+		with self.assertRaises(frappe.PermissionError):
+			self.as_user(PARTNER_A, design_pins.add_pin, theirs, 1, their_image, 0.5, 0.5, "x")
+		their_pin = self.as_user(PARTNER_B, design_pins.add_pin, theirs, 1, their_image, 0.5, 0.5, "x")
+		for user in (PARTNER_A, SELLER_A):
+			with self.subTest(user=user):
+				with self.assertRaises(frappe.PermissionError):
+					self.as_user(user, design_pins.remove_pin, theirs, their_pin)
+				with self.assertRaises(frappe.PermissionError):
+					self.as_user(user, design_board.task, theirs)
+		self.assertTrue(frappe.db.exists(PIN, their_pin))
+		mine, image = handed_in(PARTNER_A, "PTA")
+		gone = self.as_user(PARTNER_A, design_pins.add_pin, mine, 1, image, 0.5, 0.5, "Sửa")
+		self.as_user(PARTNER_A, design_pins.remove_pin, mine, gone)
+		self.as_user(PARTNER_A, design_pins.add_pin, mine, 1, image, 0.5, 0.5, f"Hỏi {DRAWER}")
+		self.as_user(PARTNER_TWO, design_pins.add_pin, mine, 1, image, 0.2, 0.2, "Đậm hơn")
+		sheet = self.as_user(PARTNER_A, design_board.task, mine)
+		pins = sheet["rounds"][0]["pins"]
+		self.assertNotIn("@", json.dumps(sheet, default=str))
+		self.assertEqual(
+			[(p["author"], p["mine"]) for p in pins],
+			[(partner_access.person_key(PARTNER_A), 1), (partner_access.person_key(PARTNER_TWO), 0)],
+		)
+		self.assertEqual(pins[1]["author_name"], frappe.db.get_value("User", PARTNER_TWO, "full_name"))
+		# A user id the partner typed in a note is not looked up: it does not tell them who that user is.
+		self.assertEqual(pins[0]["note"], "Hỏi ?")
+		staff = self.as_user(LEAD, design_board.task, mine)["rounds"][0]["pins"]
+		self.assertEqual([p["author"] for p in staff], [PARTNER_A, PARTNER_TWO])
+		self.assertIn(DRAWER, staff[0]["note"])
 
 	def test_a_partner_is_not_told_how_many_orders_hold_the_sku_of_a_task(self):
 		task = self.new(user=PARTNER_A, design_store="PTA")["task"]
