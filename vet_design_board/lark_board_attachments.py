@@ -62,7 +62,7 @@ import re
 import tempfile
 import unicodedata
 from collections import Counter, deque
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 from functools import partial
 from pathlib import Path
 
@@ -230,9 +230,12 @@ def _attach(
 			todo.append((key, tasks[key], field, path, row, url))
 	with ThreadPoolExecutor(workers) as pool:
 		for (key, task, field, path, row, url), shrunk in _ahead(
-			pool, _shrink if compress else None, todo, workers, ffmpeg
+			pool, _shrink if compress else None, todo, workers, partial(_extend, lock), ffmpeg
 		):
 			_extend(lock)
+			if isinstance(shrunk, tuple) and shrunk[1] and _has_file(task, None, url):
+				# The card has these bytes uncompressed: one URL per picture, as covers tell customer photos by URL.
+				shrunk = None
 			outcome = _insert(
 				task, field, _file_name(row.get("name"), row["file_token"]), path, row, url, shrunk
 			)
@@ -267,18 +270,12 @@ def _attach(
 	}
 
 
-def _has_file(task: str, field: str, url: str) -> bool:
-	return bool(
-		frappe.db.exists(
-			"File",
-			{
-				"attached_to_doctype": TASK,
-				"attached_to_name": task,
-				"attached_to_field": field,
-				"file_url": url,
-			},
-		)
-	)
+def _has_file(task: str, field: str | None, url: str) -> bool:
+	"""Whether the task has a File at `url`, in `field` or (None) in any field."""
+	filters = {"attached_to_doctype": TASK, "attached_to_name": task, "file_url": url}
+	if field:
+		filters["attached_to_field"] = field
+	return bool(frappe.db.exists("File", filters))
 
 
 def _head(path: Path) -> bytes:
@@ -286,23 +283,28 @@ def _head(path: Path) -> bytes:
 		return handle.read(lark_compress.HEAD)
 
 
-def _ahead(pool, prepare, items, window: int, *args):
+def _ahead(pool, prepare, items, window: int, tick, *args):
 	"""(item, prepare(item, *args)) in the order of `items`, `prepare` running on `pool` at most `window` items ahead,
-	so the memory held stays bounded; (item, None) without `prepare`. An OSError or ValueError it raised is given as
-	the result."""
+	so the memory held stays bounded; (item, None) without `prepare`. An error it raised is given as
+	the result. `tick` runs while a result is awaited (a video may encode for longer than the lock lives)."""
 	pending = deque()
 	for item in items:
 		pending.append((item, pool.submit(prepare, item, *args) if prepare else None))
 		if len(pending) > window:
-			yield _settled(*pending.popleft())
+			yield _settled(*pending.popleft(), tick)
 	while pending:
-		yield _settled(*pending.popleft())
+		yield _settled(*pending.popleft(), tick)
 
 
-def _settled(item, future) -> tuple:
+def _settled(item, future, tick) -> tuple:
+	if future is None:
+		return item, None
+	while not future.done():
+		tick()
+		wait([future], timeout=LOCK_SECONDS / 6)
 	try:
-		return item, future.result() if future else None
-	except (OSError, ValueError) as e:
+		return item, future.result()
+	except Exception as e:  # a worker's error is one file's outcome; workers never touch Frappe
 		return item, e
 
 
@@ -353,7 +355,7 @@ def _insert(task: str, field: str, name: str, path: Path, row: dict, url: str, s
 		else:
 			content, ext = shrunk
 			if ext:
-				url = _url({"sha256": hashlib.sha256(content).hexdigest(), "name": ext})
+				url = f"/private/files/lark-{hashlib.sha256(content).hexdigest()}{ext}"
 				name, metadata = _renamed(name, ext, row["file_token"]), {ORIGINAL: row["sha256"]}
 		if _has_file(task, field, url):  # the copy, or one the same picture pasted twice in a cell gave
 			return "already_there"
@@ -392,8 +394,11 @@ def _store(url: str, content: bytes, metadata: dict | None = None) -> str | None
 			path.write_bytes(content)
 		return None
 	key = storage.object_key(url)
+	files._cancel_removal(
+		key
+	)  # a File is about to point at it (the recompress moves Files without `exists_on_disk`)
 	if storage.head(key) is not None:
-		return None  # a pending removal of it is cancelled when the File checks its bytes (`VetFile.exists_on_disk`)
+		return None
 	storage.put(key, content, mimetypes.guess_type(name)[0], metadata)
 	return key
 
@@ -449,8 +454,10 @@ def _recompress(
 		return {"mode": "dry-run", **stats}
 	Path(folder).mkdir(parents=True, exist_ok=True)
 	with (Path(folder) / MAP).open("a", encoding="utf-8") as backup, ThreadPoolExecutor(workers) as pool:
-		objects = _objects(lock, todo, stats)
-		for (sha, group, data), smaller in _ahead(pool, _smaller_object, objects, workers, ffmpeg):
+		objects = _objects(lock, todo, stats, ffmpeg)
+		for (sha, group, data), smaller in _ahead(
+			pool, _smaller_object, objects, workers, partial(_extend, lock), ffmpeg
+		):
 			_extend(lock)
 			if isinstance(smaller, Exception):
 				stats[f"error_{type(smaller).__name__}"] += 1
@@ -461,7 +468,7 @@ def _recompress(
 				stats["kept"] += 1
 				continue
 			content, ext = smaller
-			url = _url({"sha256": hashlib.sha256(content).hexdigest(), "name": ext})
+			url = f"/private/files/lark-{hashlib.sha256(content).hexdigest()}{ext}"
 			_store(url, content, {ORIGINAL: sha})
 			lines = [
 				{
@@ -493,7 +500,7 @@ def _recompress(
 	return {"mode": "apply", **stats}
 
 
-def _objects(lock, todo: list, stats: Counter):
+def _objects(lock, todo: list, stats: Counter, ffmpeg: str | None):
 	"""(sha, Files, bytes) of each object worth a smaller copy, read in this thread (R2 needs Frappe's settings)."""
 	for sha, group in todo:
 		_extend(lock)
@@ -505,8 +512,14 @@ def _objects(lock, todo: list, stats: Counter):
 			stats["already_small"] += 1  # a copy the attach made, never shrunk twice
 		elif cint(head["size"]) > MAX_BYTES:
 			stats["too_big"] += 1
-		elif not lark_compress.kind(group[0].file_name, storage.read_prefix(key, lark_compress.HEAD) or b""):
+		elif not (
+			found := lark_compress.kind(
+				group[0].file_name, storage.read_prefix(key, lark_compress.HEAD) or b""
+			)
+		):
 			stats["not_media"] += 1  # a design source copied before 07/12/2026: left as it is
+		elif found == lark_compress.VIDEO and not ffmpeg:
+			stats["no_ffmpeg"] += 1  # not "kept" in the map, so a run with ffmpeg still shrinks it
 		else:
 			data = storage.read(key)
 			if data is None or hashlib.sha256(data).hexdigest() != sha:

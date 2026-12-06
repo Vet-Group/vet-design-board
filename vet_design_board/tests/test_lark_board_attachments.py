@@ -445,6 +445,17 @@ class TestCompress(R2Case):
 		self.assertEqual(len({f.file_url for f in self.files_of(task)}), 1)
 		self.assertIsNone(task_cover.pick(task))
 
+	def test_a_customer_photo_whose_bytes_the_card_has_uncompressed_keeps_that_url_and_makes_no_cover(self):
+		task = self.legacy("recFake0044")
+		image = photo()
+		self.file("recFake0044", "Ảnh tham khảo", "ref.png", image)
+		self.assertEqual(self.attach(dry_run=0)["attached"], 1)  # a copy byte for byte, as before 07/12/2026
+		self.file("recFake0044", "Ảnh khách", "customer.png", image)
+		out = self.attach(dry_run=0, compress=1)
+		self.assertEqual((out["attached"], out["compressed"]), (1, 0))
+		self.assertEqual(len({f.file_url for f in self.files_of(task)}), 1)
+		self.assertIsNone(task_cover.pick(task))
+
 	def test_an_ffmpeg_that_does_not_run_stops_the_run_before_it_starts(self):
 		self.legacy("recFake0043")
 		self.file("recFake0043", "Ảnh kết quả", "result.png", photo())
@@ -523,6 +534,14 @@ class TestRecompress(R2Case):
 				"lark_objects_left": base["objects"] + 2,
 			},
 		)
+
+	def test_a_video_without_ffmpeg_is_left_for_a_run_with_it(self):
+		_, old = self.copied(
+			"recFake0057", "Video kết quả", "clip.mp4", b"\x00\x00\x00\x18ftypmp42" + os.urandom(2048)
+		)
+		done = self.recompress(dry_run=0)
+		self.assertGreaterEqual(done["no_ffmpeg"], 1)
+		self.assertNotIn(old, {line["old_url"] for line in copy._map(str(self.map_folder))})
 
 	def test_a_file_left_on_its_old_url_by_a_stopped_run_is_moved_on_the_next(self):
 		task, old = self.copied("recFake0054", "Ảnh kết quả", "result.png", photo())
