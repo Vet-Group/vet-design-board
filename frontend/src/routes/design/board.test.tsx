@@ -542,6 +542,13 @@ describe('DesignBoard first view by role', () => {
     expect(screen.getByRole('button', { name: 'Chờ duyệt' }).getAttribute('aria-pressed')).toBe('true')
   })
 
+  it('stops showing the Creative Lead view as chosen once the person goes back to the board', async () => {
+    renderBoard('/design/board', SELLER, ['VET Creative Lead'])
+    await waitFor(() => expect(window.location.search).toContain('view=list'))
+    await userEvent.click(screen.getByRole('button', { name: 'Bảng' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Chờ duyệt' }).getAttribute('aria-pressed')).toBe('false'))
+  })
+
   it('takes the first matching role when a person has several', () => {
     renderBoard('/design/board', SELLER, ['VET Seller', 'VET Designer'])
     expect(screen.getByRole('button', { name: 'Việc của tôi' })).toBeTruthy()
