@@ -240,6 +240,15 @@ class TestCard(ReminderCase):
 			],
 		)
 
+	def test_a_designer_without_a_name_is_not_shown_by_e_mail_address(self):
+		self.late()
+		frappe.db.set_value("User", DRAWER, "full_name", None)
+		self.replies_for(1)
+		self.run_job(TUESDAY_14)
+		((_chat, card),) = self.cards()
+		self.assertTrue(self.lines(card)[0].startswith(f"{design_reminder.NO_NAME}: "))
+		self.assertNotIn(DRAWER, json.dumps(card, ensure_ascii=False))
+
 	def test_each_store_group_gets_its_own_designers_and_stores_sharing_a_group_make_one_card(self):
 		here = self.late()
 		there = self.late(designer=DRAWER_2)

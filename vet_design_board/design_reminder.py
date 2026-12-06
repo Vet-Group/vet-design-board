@@ -31,6 +31,8 @@ from vet_erp.vet_workspace import notifications
 
 # Weekday (Monday 0) -> the hours of the day it reminds at.
 SLOT_HOURS = {0: (9, 14), 1: (9, 14), 2: (9, 14), 3: (9, 14), 4: (9, 14), 5: (9,)}
+# What the card calls a designer who has no name: never the e-mail address that is their user id.
+NO_NAME = "Designer"
 CLAIM_PREFIX = "design_reminder:"
 CLAIM_SECONDS = 24 * 60 * 60
 BOARD = "/workspace/design/board?due="
@@ -144,9 +146,9 @@ def _by_chat(found: dict, users: dict) -> dict[str, list[dict]]:
 					)[kind].append(task)
 	return {
 		chat_id: [
-			{"user": designer, "name": users[designer].full_name or designer, **kinds}
+			{"name": users[designer].full_name or NO_NAME, **kinds}
 			for designer, kinds in sorted(
-				by_designer.items(), key=lambda item: (users[item[0]].full_name or item[0], item[0])
+				by_designer.items(), key=lambda item: (users[item[0]].full_name or NO_NAME, item[0])
 			)
 		]
 		for chat_id, by_designer in chats.items()
