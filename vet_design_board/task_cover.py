@@ -10,10 +10,10 @@ bucket (`thumb_store`, secret `r2_thumbs`), so the board shows a picture without
 - `refresh(task)`: makes the preview of the picked image once it changed, and keeps on the task its private URL
   (`cover_source`) and the object key of the preview (`cover_thumb`). The key is `<namespace>/<sha256 of the source
   bytes>/cover/1.webp`: nobody guesses it from outside, and the same image makes the same object. An image that cannot
-  be read (or has more than `print_preflight.MAX_PIXELS` at the size it is decoded at, which for a JPEG is down to an
-  eighth of its own) leaves the task with no preview (the card shows its placeholder), an Error Log of the task's
-  name only, and its URL as `cover_source`, so it is not read again until the task has another image. A bucket that
-  is down raises `StorageUnavailable` and keeps the cover the task had. A site without the bucket does nothing.
+  be read (or has more than `print_preflight.MAX_PIXELS` at the size it is decoded at, which for a baseline JPEG is
+  down to an eighth of its own) leaves the task with no preview (the card shows its placeholder), an Error Log of the
+  task's name only, and its URL as `cover_source`, so it is not read again until the task has another image. A bucket
+  that is down raises `StorageUnavailable` and keeps the cover the task had. A site without the bucket does nothing.
 - Queued (`queue`) when the Lark copy attaches a file to a task (`lark_board_attachments`; a customer photo too, so a
   cover made from a copy of it before it arrived is replaced) and when `design_task.submit` attaches the results of a
   round.
@@ -110,11 +110,14 @@ def _webp(data: bytes) -> bytes:
 	"""The preview of an image: upright, within `SIDE` x `SIDE`, WebP. Shrunk before any copy of it is made, so a
 	large print file costs about one decoded image of memory."""
 	with warnings.catch_warnings():
-		# Pillow warns from the full size; the cap below is lower and counts a JPEG at the size its draft decodes.
+		# Pillow warns from the full size; the cap below is lower and counts a baseline JPEG at its drafted size.
 		warnings.simplefilter("ignore", Image.DecompressionBombWarning)
 		with Image.open(io.BytesIO(data)) as opened:
+			full = opened.width * opened.height
 			opened.draft("RGB", (SIDE, SIDE))  # a JPEG is decoded smaller, and `size` now says so
-			if opened.width * opened.height > MAX_PIXELS:  # read from the header, before decoding
+			# A progressive JPEG holds all its coefficients while it decodes: it costs its full size.
+			pixels = full if opened.info.get("progressive") else opened.width * opened.height
+			if pixels > MAX_PIXELS:  # read from the header, before decoding
 				raise ValueError("too many pixels for a cover")
 			image = opened
 			if image.mode.startswith("I"):  # 16 or 32 bit grey: to 8 bits, or the preview comes out white

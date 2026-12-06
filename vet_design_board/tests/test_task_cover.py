@@ -181,6 +181,14 @@ class TestRefresh(CoverCase):
 		with Image.open(io.BytesIO(self.put.call_args.args[1])) as made:
 			self.assertEqual((made.format, made.size), ("WEBP", (640, 480)))
 
+	def test_a_progressive_jpeg_over_the_pixel_cap_is_not_decoded(self):
+		progressive = io.BytesIO()
+		Image.new("RGB", (2000, 1500), (90, 91, 92)).save(progressive, "JPEG", progressive=True)
+		self.attach("lark_result", "result.jpg", progressive.getvalue())
+		with patch.object(task_cover, "MAX_PIXELS", 2000 * 1500 - 1), patch.object(frappe, "log_error"):
+			self.assertEqual(task_cover.refresh(self.task), "failed")
+		self.put.assert_not_called()
+
 	def test_a_16_bit_grey_image_keeps_its_grey_and_a_transparent_colour_its_transparency(self):
 		grey = io.BytesIO()
 		Image.new("I;16", (400, 200), 32768).save(grey, "PNG")
