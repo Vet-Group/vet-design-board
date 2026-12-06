@@ -68,7 +68,7 @@ class DesignBoardCase(IntegrationTestCase):
 			(DRAWER, ("VET Designer",)),
 			(LEAD, (CREATIVE_LEAD,)),
 			(HR_USER, (HR,)),
-			(OUTSIDER, ("VET CS",)),
+			(OUTSIDER, ("VET Finance",)),
 		):
 			gt.make_user(user, roles)
 		for user, store in ((SELLER_A, CHANNEL_A), (SELLER_B, CHANNEL_B)):
