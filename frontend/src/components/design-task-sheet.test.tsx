@@ -366,7 +366,7 @@ describe('DesignTaskSheet states', () => {
 
   it('says why a task was voided', () => {
     renderSheet(sheet({ task: fields({ status: 'void', void_reason: 'Sai store' }), actions: actions([], {}, NOT_NOW) }))
-    expect(screen.getByText('Đã huỷ số: Sai store')).toBeTruthy()
+    expect(screen.getByText('Đã huỷ task: Sai store')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Thêm SKU sản phẩm khác' })).toBeNull()
   })
 

@@ -223,7 +223,7 @@ describe('DesignCatalog', () => {
     await userEvent.clear(points)
     await userEvent.type(points, '5')
     const picture = new File(['x'], 'mug-new.png', { type: 'image/png' })
-    await userEvent.upload(within(dialog).getByLabelText(/^ẢnhJPG/), picture)
+    await userEvent.upload(within(dialog).getByLabelText('Ảnh'), picture)
     await userEvent.click(within(dialog).getByRole('button', { name: 'Lưu' }))
     expect(await within(dialog).findByText('Máy chủ báo lỗi')).toBeTruthy()
     expect(screen.getByRole('dialog', { name: 'Mug thường' })).toBeTruthy()

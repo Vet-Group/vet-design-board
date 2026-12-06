@@ -97,10 +97,11 @@ export function DecisionStep({
 
 export type ReasonAction = 'pause' | 'void' | 'void_sku'
 
-const REASON_TITLE: Record<ReasonAction, string> = { pause: 'Tạm ngưng', void: 'Huỷ số', void_sku: 'Huỷ SKU' }
+const REASON_TITLE: Record<ReasonAction, string> = { pause: 'Tạm ngưng', void: 'Huỷ task', void_sku: 'Huỷ SKU' }
 
 /**
- * "Tạm ngưng", "Huỷ số", "Huỷ SKU": a reason, required. "Huỷ số" may go on to "Tạo task" with a new number for the same
+ * "Tạm ngưng", "Huỷ task" (before approval: the task and its number), "Huỷ SKU" (a done task keeps its points): a
+ * reason, required. "Huỷ task" may go on to "Tạo task" with a new number for the same
  * brief ("Tạo task mới với số mới"), which takes over the voided task.
  */
 export function ReasonStep({
@@ -138,7 +139,7 @@ export function ReasonStep({
       }
       await move(task.name, 'void', () => voidTask.run({ task: task.name, seen_status: task.status, reason: text }))
       if (replace) onReplace(replacementOf(task))
-      return `Đã huỷ số ${skuLabel(task.sku)}`
+      return `Đã huỷ task ${skuLabel(task.sku)}`
     })
   return (
     <Step

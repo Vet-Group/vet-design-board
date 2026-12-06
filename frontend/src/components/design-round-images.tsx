@@ -36,6 +36,8 @@ export interface Review {
 
 export interface Picture {
   url: string
+  /** A small preview for the thumbnail; the original is still what opens and downloads. */
+  preview?: string
   label: string
   pins?: PicturePin[]
 }
@@ -48,7 +50,8 @@ export const roundPictures = (round: DesignTaskRound): Picture[] => {
     .filter(Boolean)
     .map((url, index) => {
       const on = pins.filter((pin) => pin.url === url).map(({ n, x, y, note }) => ({ n, x, y, note }))
-      return { url, label: `Lần ${round.round_no} · ảnh ${index + 1}`, ...(on.length ? { pins: on } : {}) }
+      const preview = round.thumbs?.[url]
+      return { url, label: `Lần ${round.round_no} · ảnh ${index + 1}`, ...(preview ? { preview } : {}), ...(on.length ? { pins: on } : {}) }
     })
 }
 
@@ -75,7 +78,7 @@ export function Pictures({ pictures, large = false, review }: { pictures: Pictur
             <img src={picture.url} alt={picture.label} loading="lazy" referrerPolicy="no-referrer" className={FIT_IMAGE} />
           </button>
         ) : (
-          <Thumb key={picture.url} small label={picture.label} url={picture.url} missing="" onOpen={() => setShown(index)} />
+          <Thumb key={picture.url} small label={picture.label} url={picture.url} preview={picture.preview} missing="" onOpen={() => setShown(index)} />
         ),
       )}
       {shown === null ? null : (

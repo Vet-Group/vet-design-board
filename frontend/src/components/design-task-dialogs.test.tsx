@@ -104,6 +104,28 @@ describe('CreateTaskDialog', () => {
     await waitFor(() => expect(runs.create).toHaveBeenCalledWith(expect.objectContaining({ work_type: 'video', category: 'CAT-REEL', product: 'REEL-15' })))
   })
 
+  it('lists only the categories a video may take, and drops a design category when the work turns to video', async () => {
+    const { dialog } = openCreate()
+    const category = within(dialog).getByRole('combobox', { name: 'Loại thiết kế' }) as HTMLSelectElement
+    await userEvent.selectOptions(category, 'CAT-WRAP')
+    await userEvent.click(within(dialog).getByRole('radio', { name: 'Video' }))
+    expect(category.value).toBe('')
+    expect(Array.from(category.options, (option) => option.value).filter(Boolean)).toEqual(['CAT-REEL'])
+  })
+
+  it('refuses a deadline that has passed, and lets it be left blank', async () => {
+    const { dialog } = openCreate()
+    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Loại thiết kế' }), 'CAT-WRAP')
+    const deadline = within(dialog).getByLabelText('Hạn')
+    fireEvent.change(deadline, { target: { value: '2020-01-01T09:00' } })
+    expect(within(dialog).getByText('Hạn đã qua. Chọn một thời điểm sau bây giờ, hoặc để trống.')).toBeTruthy()
+    expect(deadline.getAttribute('aria-describedby')).toBeTruthy()
+    expect(createButton().disabled).toBe(true)
+    fireEvent.change(deadline, { target: { value: '' } })
+    expect(within(dialog).queryByText(/Hạn đã qua/)).toBeNull()
+    expect(createButton().disabled).toBe(false)
+  })
+
   it('refuses a quantity outside 1 to 1000', async () => {
     const { dialog } = openCreate()
     await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Loại thiết kế' }), 'CAT-WRAP')
@@ -126,6 +148,9 @@ describe('CreateTaskDialog', () => {
     // The list is announced politely and holds what a card shows.
     const region = within(dialog).getByRole('status')
     expect(region.getAttribute('aria-live')).toBe('polite')
+    // It sits right under the theme it compares, before the designer.
+    expect(within(dialog).getByLabelText('Chủ đề').compareDocumentPosition(region) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(region.compareDocumentPosition(within(dialog).getByRole('combobox', { name: 'Designer' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(within(region).getByText('Cats and dogs · Đang thiết kế · Lan Designer · 20/11/2026')).toBeTruthy()
     expect(within(region).getByText('Chưa có chủ đề · Xong · 20/11/2026')).toBeTruthy()
     // A link is reachable by keyboard and opens the sheet of the task instead of creating a second one.
@@ -156,8 +181,8 @@ describe('CreateTaskDialog', () => {
   it('reuses the design code of a SKU of the same store and work type found by its start', async () => {
     lookup.matches = [match(), match({ name: 'SKU-0002', sku: 'MUG-ABC99', design_store: 'E2EOTHER' }), match({ name: 'SKU-0003', sku: 'MUG-ABC62', work_type: 'video' })]
     const { dialog } = openCreate()
-    await userEvent.type(within(dialog).getByRole('textbox', { name: /^Dùng lại mã design/ }), 'MUG-ABC')
-    const found = await within(dialog).findByRole('radiogroup', { name: 'SKU dùng lại mã design' })
+    await userEvent.type(within(dialog).getByRole('textbox', { name: /^Dùng lại mã thiết kế/ }), 'MUG-ABC')
+    const found = await within(dialog).findByRole('radiogroup', { name: 'SKU dùng lại mã thiết kế' })
     expect(within(found).getAllByRole('radio')).toHaveLength(1)
     await userEvent.click(within(found).getByRole('radio', { name: 'MUG-ABC61' }))
     await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Loại thiết kế' }), 'CAT-TEE')
@@ -187,7 +212,7 @@ describe('CreateTaskDialog', () => {
 
   it('says when no SKU matches what was typed', async () => {
     const { dialog } = openCreate()
-    await userEvent.type(within(dialog).getByRole('textbox', { name: /^Dùng lại mã design/ }), 'TEE-Z')
+    await userEvent.type(within(dialog).getByRole('textbox', { name: /^Dùng lại mã thiết kế/ }), 'TEE-Z')
     expect(await within(dialog).findByText('Không có SKU khớp.')).toBeTruthy()
   })
 
@@ -274,7 +299,7 @@ describe('steps of the sheet', () => {
     // Pasted anywhere while the step is open, the image joins the dropped one.
     const shot = new File(['c'], 'shot.jpg', { type: 'image/jpeg' })
     fireEvent.paste(document.body, { clipboardData: { files: [shot] } })
-    expect(screen.getByText('art.png, shot.jpg')).toBeTruthy()
+    expect(within(screen.getByRole('list', { name: 'Ảnh kết quả đã chọn' })).getAllByRole('listitem').map((row) => row.textContent)).toEqual(['art.pngBỏ', 'shot.jpgBỏ'])
   })
 
   it('leaves text pasted into a field as text, even when the copy also carries a picture of it', () => {
@@ -300,6 +325,19 @@ describe('steps of the sheet', () => {
     expect(added.files.map((file) => file.name)).toEqual([...nine.map((file) => file.name), 'a.png'])
     expect(added.skipped).toBe(2)
     expect(addImages([], [image('a.png')])).toEqual({ files: [expect.objectContaining({ name: 'a.png' })], skipped: 0 })
+  })
+
+  it('shows each picked image with its preview, and drops one with "Bỏ" before it is sent', async () => {
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:preview'), revokeObjectURL: vi.fn() }))
+    render(<SubmitStep task={fields({ status: 'in_progress', designer: DESIGNER })} move={move as never} onBack={vi.fn()} onDone={vi.fn()} />)
+    const picker = screen.getByLabelText('Ảnh kết quả')
+    await userEvent.upload(picker, [new File(['a'], 'front.png', { type: 'image/png' }), new File(['b'], 'back.png', { type: 'image/png' })])
+    const picked = screen.getByRole('list', { name: 'Ảnh kết quả đã chọn' })
+    expect(within(picked).getAllByRole('listitem').map((row) => row.textContent)).toEqual(['front.pngBỏ', 'back.pngBỏ'])
+    expect(picked.querySelector('img')?.getAttribute('src')).toBe('blob:preview')
+    await userEvent.click(screen.getByRole('button', { name: 'Bỏ front.png' }))
+    expect(within(picked).getAllByRole('listitem').map((row) => row.textContent)).toEqual(['back.pngBỏ'])
+    vi.unstubAllGlobals()
   })
 
   it('sends only the changed fields of the brief, then the new designer', async () => {

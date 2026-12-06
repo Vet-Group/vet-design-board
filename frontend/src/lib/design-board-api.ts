@@ -2,7 +2,6 @@ import { useCallback } from 'react'
 import { useSWRConfig } from 'swr'
 import { toUiError } from './errors'
 import { useMutation, useQuery, type Mutation, type Query } from './frappe'
-import { postForm } from './orders-api'
 import type {
   AmazonListing,
   CreativeRatio,
@@ -93,7 +92,7 @@ export const DESIGN_STATUS_LABEL: Record<DesignTaskStatus, string> = {
   returned: 'Cần sửa',
   done: 'Xong',
   paused: 'Tạm ngưng',
-  void: 'Đã huỷ số',
+  void: 'Đã huỷ',
 }
 
 /** A task taken over from Lark may have no SKU. */
@@ -119,7 +118,7 @@ export const DESIGN_EVENT_LABEL: Record<DesignTaskEventKind, string> = {
   returned: 'Trả sửa',
   paused: 'Tạm ngưng',
   resumed: 'Tiếp tục',
-  voided: 'Huỷ số',
+  voided: 'Huỷ task',
   sku_voided: 'Huỷ SKU',
   revised: 'Tạo task sửa',
   category_changed: 'Đổi loại thiết kế',
@@ -282,21 +281,55 @@ export const useLockDesignPoints = (): Mutation<{ tasks: string }, { locked: str
  * Uploads a picked image as the person's own private File and answers its name, which `create`, `update` and `submit`
  * attach. Only the file and `is_private` are sent: a design partner's account is refused any other upload.
  */
-export async function uploadPrivateImage(file: File): Promise<string> {
-  if (!navigator.onLine) throw toUiError({ httpStatus: 0 }, false)
+export function uploadPrivateImage(file: File, onProgress?: (share: number) => void): Promise<string> {
+  if (!navigator.onLine) return Promise.reject(toUiError({ httpStatus: 0 }, false))
   const body = new FormData()
   body.set('file', file, file.name)
   body.set('is_private', '1')
-  const answer = await postForm('/api/method/upload_file', body)
-  const name = (answer.message as { name?: unknown } | undefined)?.name
-  if (typeof name !== 'string') throw toUiError({ httpStatus: 500, message: 'Máy chủ không trả tên file đã tải lên' }, true)
-  return name
+  // XMLHttpRequest rather than fetch: only it reports how much of the body is sent.
+  return new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest()
+    request.open('POST', '/api/method/upload_file')
+    request.setRequestHeader('X-Frappe-CSRF-Token', window.csrf_token ?? '')
+    request.setRequestHeader('Accept', 'application/json')
+    request.upload.onprogress = (event) => {
+      if (event.lengthComputable) onProgress?.(event.loaded / event.total)
+    }
+    request.onerror = () => reject(toUiError(new TypeError('Failed to fetch'), navigator.onLine))
+    request.onload = () => {
+      let answer: Record<string, unknown> = {}
+      try {
+        answer = JSON.parse(request.responseText) as Record<string, unknown>
+      } catch {
+        // Not JSON: the status says what happened.
+      }
+      if (request.status < 200 || request.status >= 300) return reject(toUiError({ ...answer, httpStatus: request.status }, true))
+      const name = (answer.message as { name?: unknown } | undefined)?.name
+      if (typeof name !== 'string') return reject(toUiError({ httpStatus: 500, message: 'Máy chủ không trả tên file đã tải lên' }, true))
+      onProgress?.(1)
+      resolve(name)
+    }
+    request.send(body)
+  })
 }
 
-/** Uploads each image in turn and answers the JSON list of their File names, or undefined when there is none. */
-export async function uploadImages(files: readonly File[]): Promise<string | undefined> {
+/** How many images go up at once. */
+export const UPLOADS_AT_ONCE = 3
+
+/**
+ * Uploads the images `UPLOADS_AT_ONCE` at a time and answers the JSON list of their File names in the order picked, or
+ * undefined when there is none. `onProgress(index, share)` tells how much of each is sent. The first failure rejects.
+ */
+export async function uploadImages(files: readonly File[], onProgress?: (index: number, share: number) => void): Promise<string | undefined> {
   const names: string[] = []
-  for (const file of files) names.push(await uploadPrivateImage(file))
+  let next = 0
+  const worker = async () => {
+    while (next < files.length) {
+      const at = next++
+      names[at] = await uploadPrivateImage(files[at]!, (share) => onProgress?.(at, share))
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(UPLOADS_AT_ONCE, files.length) }, worker))
   return names.length ? JSON.stringify(names) : undefined
 }
 

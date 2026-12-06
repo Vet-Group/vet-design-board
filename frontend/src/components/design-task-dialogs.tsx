@@ -19,6 +19,9 @@ const MAX_QUANTITY = 1000
 const MAX_IMAGES = 10
 /** The longest note that goes with a submission: a comment of the task (`design_comment.MAX_BODY`). */
 const MAX_NOTE = 2000
+const PAST_DEADLINE = 'Hạn đã qua. Chọn một thời điểm sau bây giờ, hoặc để trống.'
+/** A `datetime-local` value before now; the server refuses it too. */
+const isPast = (local: string): boolean => local !== '' && new Date(local).getTime() < Date.now()
 
 /** What a step of the sheet says when it is done: the words of the toast. */
 export type StepDone = (message: string) => void
@@ -130,6 +133,51 @@ export function DesignerSelect({
   )
 }
 
+/** Picked images and their upload: while `upload` runs, the share of each file sent so far (0 to 1). */
+function usePickedImages() {
+  const [files, setFiles] = useState<File[]>([])
+  const [progress, setProgress] = useState<number[] | null>(null)
+  const upload = async () => {
+    setProgress(files.map(() => 0))
+    try {
+      return await uploadImages(files, (at, share) => setProgress((now) => now && now.map((value, index) => (index === at ? share : value))))
+    } finally {
+      setProgress(null)
+    }
+  }
+  return { files, setFiles, progress, upload }
+}
+
+/** One picked image: its preview, its name, how much of it is sent, and "Bỏ" until the upload starts. */
+function PickedImage({ file, progress, onRemove }: { file: File; progress?: number; onRemove?: () => void }) {
+  // The preview's address lives as long as the row shows this file, so it is set on the image rather than kept in state.
+  const image = useRef<HTMLImageElement>(null)
+  useEffect(() => {
+    const made = URL.createObjectURL(file)
+    if (image.current) image.current.src = made
+    return () => URL.revokeObjectURL(made)
+  }, [file])
+  const percent = progress === undefined ? null : Math.round(progress * 100)
+  return (
+    <li className="flex items-center gap-2 text-[13px]">
+      <span className="grid size-10 shrink-0 place-items-center overflow-hidden rounded-[8px] border border-line bg-app">
+        <img ref={image} alt="" width={40} height={40} decoding="async" className="size-full object-cover" />
+      </span>
+      <span className="flex min-w-0 flex-1 flex-col gap-1">
+        <span className="truncate" title={file.name}>
+          {file.name}
+        </span>
+        {percent === null ? null : <progress max={100} value={percent} aria-label={`Đang tải ${file.name}`} className="h-1.5 w-full accent-accent" />}
+      </span>
+      {onRemove ? (
+        <Button size="sm" variant="ghost" onClick={onRemove} aria-label={`Bỏ ${file.name}`}>
+          Bỏ
+        </Button>
+      ) : null}
+    </li>
+  )
+}
+
 /**
  * `incoming` (dropped or pasted) after the picked `files`, checked as the picker checks them: images only (its
  * `accept="image/*"`), at most `MAX_IMAGES`. `skipped` counts what was left out.
@@ -141,10 +189,12 @@ export function addImages(files: File[], incoming: Iterable<File>): { files: Fil
 }
 
 /**
- * Picked images, uploaded only when the step is saved; at most `MAX_IMAGES`, as the server takes. Images dropped on the
- * field, or pasted (Ctrl+V) while it is open, join the picked ones.
+ * Picked images, uploaded when the step is saved, at most `MAX_IMAGES` as the server takes: each with its preview and
+ * "Bỏ" before then, and its progress while it is sent. Images dropped on the field, or pasted (Ctrl+V) while it is
+ * open, join the picked ones.
  */
-export function ImagesField({ label, files, onChange }: { label: string; files: File[]; onChange: (files: File[]) => void }) {
+export function ImagesField({ label, files, onChange, progress = null }: { label: string; files: File[]; onChange: (files: File[]) => void; progress?: number[] | null }) {
+  const sending = progress !== null
   const [over, setOver] = useState(false)
   const [skipped, setSkipped] = useState(0)
   const latest = useRef({ files, onChange })
@@ -170,42 +220,53 @@ export function ImagesField({ label, files, onChange }: { label: string; files: 
   }, [add])
   const withFiles = (event: DragEvent<HTMLElement>) => event.dataTransfer.types.includes('Files')
   return (
-    <Field
-      label={label}
-      hint={files.length ? files.map((file) => file.name).join(', ') : `Tối đa ${MAX_IMAGES} ảnh. Kéo thả hoặc dán (Ctrl+V) ảnh vào đây.`}
-      error={skipped ? `Đã bỏ qua ${skipped} tệp: chỉ nhận ảnh, tối đa ${MAX_IMAGES} ảnh.` : undefined}
-    >
-      <span
-        data-dropzone
-        onDragOver={(event) => {
-          if (!withFiles(event)) return
-          event.preventDefault()
-          setOver(true)
-        }}
-        onDragLeave={() => setOver(false)}
-        onDrop={(event) => {
-          if (!withFiles(event)) return
-          event.preventDefault()
-          setOver(false)
-          add(event.dataTransfer.files)
-        }}
-        className={cn(
-          'block rounded-control border border-dashed p-2 transition-colors motion-reduce:transition-none',
-          over ? 'border-line-strong bg-selected' : 'border-line',
-        )}
+    <div className="flex flex-col gap-1.5">
+      <Field
+        label={label}
+        hint={`Tối đa ${MAX_IMAGES} ảnh. Kéo thả hoặc dán (Ctrl+V) ảnh vào đây.`}
+        error={skipped ? `Đã bỏ qua ${skipped} tệp: chỉ nhận ảnh, tối đa ${MAX_IMAGES} ảnh.` : undefined}
       >
-        <input
-          type="file"
-          accept="image/*"
-          multiple
-          onChange={(event) => {
-            setSkipped(0)
-            onChange(Array.from(event.target.files ?? []).slice(0, MAX_IMAGES))
+        <span
+          data-dropzone
+          onDragOver={(event) => {
+            if (!withFiles(event)) return
+            event.preventDefault()
+            setOver(true)
           }}
-          className="text-[13px] file:mr-2 file:rounded-control file:border file:border-line file:bg-surface file:px-2.5 file:py-1.5 file:text-fg"
-        />
-      </span>
-    </Field>
+          onDragLeave={() => setOver(false)}
+          onDrop={(event) => {
+            if (!withFiles(event)) return
+            event.preventDefault()
+            setOver(false)
+            add(event.dataTransfer.files)
+          }}
+          className={cn(
+            'block rounded-control border border-dashed p-2 transition-colors motion-reduce:transition-none',
+            over ? 'border-line-strong bg-selected' : 'border-line',
+          )}
+        >
+          <input
+            type="file"
+            accept="image/*"
+            multiple
+            disabled={sending || files.length >= MAX_IMAGES}
+            onChange={(event) => {
+              add(Array.from(event.target.files ?? []))
+              // The same file may be picked again after "Bỏ".
+              event.target.value = ''
+            }}
+            className="text-[13px] file:mr-2 file:rounded-control file:border file:border-line file:bg-surface file:px-2.5 file:py-1.5 file:text-fg"
+          />
+        </span>
+      </Field>
+      {files.length ? (
+        <ul aria-label={`${label} đã chọn`} className="m-0 flex list-none flex-col gap-1.5 p-0">
+          {files.map((file, index) => (
+            <PickedImage key={`${index}:${file.name}`} file={file} progress={progress?.[index]} onRemove={sending ? undefined : () => onChange(files.filter((_, at) => at !== index))} />
+          ))}
+        </ul>
+      ) : null}
+    </div>
   )
 }
 
@@ -233,7 +294,7 @@ export interface TaskPrefill {
   reuse?: { name: string; sku: string }
 }
 
-/** "Dùng lại mã design": active SKUs of the chosen store and work type that start with what is typed. */
+/** "Dùng lại mã thiết kế": active SKUs of the chosen store and work type that start with what is typed. */
 function SkuReuse({ store, workType, value, onChange }: { store: string; workType: string; value: DesignSkuMatch | null; onChange: (sku: DesignSkuMatch | null) => void }) {
   const [typed, setTyped] = useState('')
   const query = useDebounced(typed.trim())
@@ -242,7 +303,7 @@ function SkuReuse({ store, workType, value, onChange }: { store: string; workTyp
   const group = useId()
   if (value) {
     return (
-      <FieldRow label="Dùng lại mã design">
+      <FieldRow label="Dùng lại mã thiết kế">
         <span className="flex flex-wrap items-center gap-2">
           <span className="font-mono [overflow-wrap:anywhere]">{value.sku}</span>
           <Button size="sm" variant="ghost" onClick={() => onChange(null)}>
@@ -254,13 +315,13 @@ function SkuReuse({ store, workType, value, onChange }: { store: string; workTyp
   }
   return (
     <div className="flex flex-col gap-1.5">
-      <Field label="Dùng lại mã design" hint={store ? 'Gõ đầu SKU cùng store và cùng loại việc' : 'Chọn store trước'}>
+      <Field label="Dùng lại mã thiết kế" hint={store ? 'Gõ đầu SKU cùng store và cùng loại việc' : 'Chọn store trước'}>
         <Input value={typed} disabled={!store} onChange={(event) => setTyped(event.target.value)} className="font-mono" autoComplete="off" spellCheck={false} />
       </Field>
       {found.error ? <p className="m-0 text-[12.5px] text-danger-strong">{found.error.detail ?? found.error.title}</p> : null}
       {query && found.data && fit.length === 0 ? <p className="m-0 text-[12.5px] text-muted">Không có SKU khớp.</p> : null}
       {fit.length ? (
-        <div role="radiogroup" aria-label="SKU dùng lại mã design" className="flex max-h-48 flex-col gap-1.5 overflow-y-auto">
+        <div role="radiogroup" aria-label="SKU dùng lại mã thiết kế" className="flex max-h-48 flex-col gap-1.5 overflow-y-auto">
           {fit.map((sku) => (
             <Option key={sku.name} name={group} label={<span className="font-mono">{sku.sku}</span>} onChange={() => onChange(sku)} />
           ))}
@@ -321,13 +382,19 @@ function CreateForm({ options, prefill, onClose, onCreated, onOpenTask }: { opti
   const [priority, setPriority] = useState<DesignPriority>(0)
   const [requestText, setRequestText] = useState(prefill?.request_text ?? '')
   const [links, setLinks] = useState(prefill?.reference_links ?? '')
-  const [files, setFiles] = useState<File[]>([])
+  const images = usePickedImages()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<UiError | null>(null)
   const create = useCreateDesignTask()
   const fixed = prefill?.reuse ?? null
   const chosen = options.categories.find((entry) => entry.name === category)
-  const ready = Boolean(store && category && quantityOk(quantity) && (workType === 'design' || product))
+  const ready = Boolean(store && category && quantityOk(quantity) && (workType === 'design' || product) && !isPast(deadline))
+  // A video takes the categories that are no product's own (or a video product's); a catalog without any keeps them all.
+  const videoProducts = new Set(options.video_products.map((entry) => entry.name))
+  const categoriesFor = (type: 'design' | 'video') => {
+    const forVideo = options.categories.filter((entry) => !entry.product || videoProducts.has(entry.product))
+    return type === 'video' && forVideo.length ? forVideo : options.categories
+  }
 
   const submit = async () => {
     setBusy(true)
@@ -348,7 +415,7 @@ function CreateForm({ options, prefill, onClose, onCreated, onOpenTask }: { opti
         product: workType === 'video' ? product : undefined,
         reuse_sku: fixed?.name ?? reuse?.name,
         replaces: prefill?.replaces,
-        reference_files: await uploadImages(files),
+        reference_files: await images.upload(),
       }
       onCreated(await create.run(args))
     } catch (failure) {
@@ -374,6 +441,7 @@ function CreateForm({ options, prefill, onClose, onCreated, onOpenTask }: { opti
                 onChange={() => {
                   setWorkType(type)
                   setReuse(null)
+                  if (!categoriesFor(type).some((entry) => entry.name === category)) setCategory('')
                 }}
               />
             ))}
@@ -398,7 +466,7 @@ function CreateForm({ options, prefill, onClose, onCreated, onOpenTask }: { opti
             ))}
           </Select>
         </Field>
-        <CategoryPicker categories={options.categories} value={category} onChange={setCategory} needsProduct={workType === 'design'} />
+        <CategoryPicker categories={categoriesFor(workType)} value={category} onChange={setCategory} needsProduct={workType === 'design'} />
         {workType === 'video' ? (
           <Field label="Sản phẩm">
             <Select value={product} onChange={(event) => setProduct(event.target.value)}>
@@ -415,10 +483,10 @@ function CreateForm({ options, prefill, onClose, onCreated, onOpenTask }: { opti
         )}
         <label className="flex items-center gap-2 text-[13px] font-medium">
           <input type="checkbox" className="size-4 accent-accent" checked={personalized} onChange={(event) => setPersonalized(event.target.checked)} />
-          Personalized
+          Cá nhân hoá
         </label>
         {fixed ? (
-          <FieldRow label="Dùng lại mã design">
+          <FieldRow label="Dùng lại mã thiết kế">
             <span className="font-mono [overflow-wrap:anywhere]">{fixed.sku}</span>
           </FieldRow>
         ) : (
@@ -440,6 +508,7 @@ function CreateForm({ options, prefill, onClose, onCreated, onOpenTask }: { opti
           onTheme={setTheme}
           deadline={deadline}
           onDeadline={setDeadline}
+          deadlineError={isPast(deadline) ? PAST_DEADLINE : undefined}
           designer={designer}
           onDesigner={setDesigner}
           designers={options.designers}
@@ -447,10 +516,9 @@ function CreateForm({ options, prefill, onClose, onCreated, onOpenTask }: { opti
           onRequestText={setRequestText}
           links={links}
           onLinks={setLinks}
-          files={files}
-          onFiles={setFiles}
+          images={images}
+          themeNote={store && category ? <DuplicateNotice key={`${store}|${category}`} store={store} category={category} theme={theme} onOpenTask={onOpenTask} /> : null}
         />
-        {store && category ? <DuplicateNotice key={`${store}|${category}`} store={store} category={category} theme={theme} onOpenTask={onOpenTask} /> : null}
         <p className="m-0 text-[13px] text-muted">SKU: cấp khi lưu</p>
       </DialogBody>
       <DialogFooter>
@@ -473,6 +541,7 @@ function BriefFields(props: {
   onTheme: (value: string) => void
   deadline: string
   onDeadline: (value: string) => void
+  deadlineError?: string
   designer: string
   onDesigner: (value: string) => void
   designers: DesignBoardOptions['designers']
@@ -480,8 +549,9 @@ function BriefFields(props: {
   onRequestText: (value: string) => void
   links: string
   onLinks: (value: string) => void
-  files: File[]
-  onFiles: (files: File[]) => void
+  images: ReturnType<typeof usePickedImages>
+  /** Under the theme: the warning of likely duplicates, while the theme is typed. */
+  themeNote?: ReactNode
 }) {
   return (
     <>
@@ -489,13 +559,14 @@ function BriefFields(props: {
         <Field label="Số lượng" error={quantityOk(props.quantity) ? undefined : `Từ 1 đến ${MAX_QUANTITY}`}>
           <Input type="number" inputMode="numeric" min={1} max={MAX_QUANTITY} value={props.quantity} onChange={(event) => props.onQuantity(event.target.value)} />
         </Field>
-        <Field label="Hạn">
-          <Input type="datetime-local" value={props.deadline} onChange={(event) => props.onDeadline(event.target.value)} />
+        <Field label="Hạn" error={props.deadlineError}>
+          <Input type="datetime-local" min={toDatetimeLocal(new Date())} value={props.deadline} onChange={(event) => props.onDeadline(event.target.value)} />
         </Field>
       </div>
       <Field label="Chủ đề">
         <Input value={props.theme} maxLength={THEME_LENGTH} onChange={(event) => props.onTheme(event.target.value)} />
       </Field>
+      {props.themeNote}
       <DesignerSelect designers={props.designers} value={props.designer} onChange={props.onDesigner} />
       <Field label="Yêu cầu thiết kế">
         <Textarea rows={4} value={props.requestText} onChange={(event) => props.onRequestText(event.target.value)} />
@@ -503,7 +574,7 @@ function BriefFields(props: {
       <Field label="Link tham khảo">
         <Textarea rows={2} value={props.links} onChange={(event) => props.onLinks(event.target.value)} spellCheck={false} />
       </Field>
-      <ImagesField label="Ảnh tham khảo" files={props.files} onChange={props.onFiles} />
+      <ImagesField label="Ảnh tham khảo" files={props.images.files} onChange={props.images.setFiles} progress={props.images.progress} />
     </>
   )
 }
@@ -520,10 +591,12 @@ export function EditBriefStep({ task, options, onBack, onDone }: { task: DesignT
   const [designer, setDesigner] = useState(task.designer ?? '')
   const [requestText, setRequestText] = useState(task.request_text ?? '')
   const [links, setLinks] = useState(task.reference_links ?? '')
-  const [files, setFiles] = useState<File[]>([])
+  const images = usePickedImages()
   const update = useUpdateDesignTask()
   const assign = useAssignDesignTask()
   const step = useStepRun(onDone)
+  // A deadline already past stays as it is; only a new one must lie ahead.
+  const newPastDeadline = deadline !== localOf(task.deadline) && isPast(deadline)
 
   const save = () =>
     void step.run(async (wrote) => {
@@ -534,7 +607,7 @@ export function EditBriefStep({ task, options, onBack, onDone }: { task: DesignT
       if (deadline !== localOf(task.deadline)) changes.deadline = fromDatetimeLocal(deadline)
       if (requestText.trim() !== (task.request_text ?? '')) changes.request_text = requestText.trim()
       if (links.trim() !== (task.reference_links ?? '')) changes.reference_links = links.trim()
-      const uploaded = await uploadImages(files)
+      const uploaded = await images.upload()
       if (uploaded) changes.reference_files = JSON.parse(uploaded) as string[]
       let status: string = task.status
       if (Object.keys(changes).length) {
@@ -555,7 +628,7 @@ export function EditBriefStep({ task, options, onBack, onDone }: { task: DesignT
           <Button onClick={onBack} disabled={step.busy}>
             Huỷ
           </Button>
-          <Button variant="primary" disabled={!category || !quantityOk(quantity) || step.busy} onClick={save}>
+          <Button variant="primary" disabled={!category || !quantityOk(quantity) || newPastDeadline || step.busy} onClick={save}>
             {step.busy ? 'Đang lưu…' : 'Lưu'}
           </Button>
         </>
@@ -569,6 +642,7 @@ export function EditBriefStep({ task, options, onBack, onDone }: { task: DesignT
         onTheme={setTheme}
         deadline={deadline}
         onDeadline={setDeadline}
+        deadlineError={newPastDeadline ? PAST_DEADLINE : undefined}
         designer={designer}
         onDesigner={setDesigner}
         designers={options.designers}
@@ -576,8 +650,7 @@ export function EditBriefStep({ task, options, onBack, onDone }: { task: DesignT
         onRequestText={setRequestText}
         links={links}
         onLinks={setLinks}
-        files={files}
-        onFiles={setFiles}
+        images={images}
       />
     </Step>
   )
@@ -586,14 +659,14 @@ export function EditBriefStep({ task, options, onBack, onDone }: { task: DesignT
 /** "Nộp bài": the round's links, images, or both; one of them is needed, as the server asks. The note is optional. */
 export function SubmitStep({ task, move, onBack, onDone }: { task: DesignTaskFields; move: MoveRunner; onBack: () => void; onDone: StepDone }) {
   const [links, setLinks] = useState('')
-  const [files, setFiles] = useState<File[]>([])
+  const images = usePickedImages()
   const [note, setNote] = useState('')
   const submit = useSubmitDesignTask()
   const step = useStepRun(onDone)
-  const ready = links.trim() !== '' || files.length > 0
+  const ready = links.trim() !== '' || images.files.length > 0
   const send = () =>
     void step.run(async () => {
-      const resultFiles = await uploadImages(files)
+      const resultFiles = await images.upload()
       await move(task.name, 'submitted', () =>
         submit.run({ task: task.name, seen_status: task.status, result_links: links.trim() || undefined, result_files: resultFiles, note: note.trim() || undefined }),
       )
@@ -617,7 +690,7 @@ export function SubmitStep({ task, move, onBack, onDone }: { task: DesignTaskFie
       <Field label="Link kết quả" hint={ready ? undefined : 'Cần ít nhất một link hoặc ảnh kết quả.'}>
         <Textarea rows={3} value={links} onChange={(event) => setLinks(event.target.value)} spellCheck={false} />
       </Field>
-      <ImagesField label="Ảnh kết quả" files={files} onChange={setFiles} />
+      <ImagesField label="Ảnh kết quả" files={images.files} onChange={images.setFiles} progress={images.progress} />
       <Field label="Ghi chú" hint="Không bắt buộc. Hiện thành bình luận đầu tiên của lần nộp này.">
         <Textarea rows={3} maxLength={MAX_NOTE} value={note} onChange={(event) => setNote(event.target.value)} />
       </Field>

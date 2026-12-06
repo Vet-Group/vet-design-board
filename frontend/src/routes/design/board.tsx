@@ -415,7 +415,17 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
 
   const stores = options.data?.stores ?? []
   const designers = options.data?.designers ?? []
-  const empty = filtered ? (
+  // No task at all (a first run): not a filter to clear, but a first task to create for a person who may.
+  const empty = options.data?.has_tasks === false ? (
+    <span className="flex flex-col items-start gap-2">
+      {mayCreate ? 'Chưa có task nào. Tạo task đầu tiên để giao việc cho designer.' : EMPTY}
+      {mayCreate ? (
+        <Button size="sm" variant="primary" onClick={() => setCreating({ prefill: null })}>
+          Tạo task
+        </Button>
+      ) : null}
+    </span>
+  ) : filtered ? (
     <span className="flex flex-col items-start gap-2">
       {NO_MATCH}
       <Button size="sm" className="mobile:h-11" onClick={clear}>
@@ -656,10 +666,8 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
           setCreating({ prefill })
         }}
         reviewer={mayDecide}
-        onDone={(message) => {
-          say(message)
-          reload()
-        }}
+        // The open sheet says what was done itself; a toast beside it would say it twice.
+        onDone={() => reload()}
       />
       <CreateTaskDialog
         open={creating !== null}

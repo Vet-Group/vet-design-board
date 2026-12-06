@@ -2,11 +2,11 @@
 import { act, renderHook } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { SWRConfig, useSWRConfig } from 'swr'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { UiError } from '@/lib/errors'
 import { board, card } from '@/test-support/design-board-fixtures'
 import type { DesignBoardColumns } from '@/types/design-board'
-import { boardKey, designTaskPath, moveCard, useOptimisticMove } from './design-board-api'
+import { boardKey, designTaskPath, moveCard, UPLOADS_AT_ONCE, uploadImages, useOptimisticMove } from './design-board-api'
 
 describe('moveCard', () => {
   const before = board([card({ name: 'DT-1' }), card({ name: 'DT-2', sku: 'MUG-ABC62' }), card({ name: 'DT-3', status: 'in_progress' })], { todo: 40 })
@@ -77,5 +77,55 @@ describe('useOptimisticMove', () => {
     })
     expect(answer).toBe('in_progress')
     await expect(result.current.closed('DT-1', 'done', () => Promise.resolve('done'))).resolves.toBe('done')
+  })
+})
+
+describe('uploadImages', () => {
+  /** An upload the test answers by hand: `sent` holds every request still open, in the order sent. */
+  const sent: FakeUpload[] = []
+  class FakeUpload {
+    status = 0
+    responseText = ''
+    file = ''
+    upload: { onprogress?: (event: { lengthComputable: boolean; loaded: number; total: number }) => void } = {}
+    onload?: () => void
+    onerror?: () => void
+    open() {}
+    setRequestHeader() {}
+    send(body: FormData) {
+      this.file = (body.get('file') as File).name
+      sent.push(this)
+    }
+    answer(name: string) {
+      sent.splice(sent.indexOf(this), 1)
+      this.status = 200
+      this.responseText = JSON.stringify({ message: { name } })
+      this.onload?.()
+    }
+  }
+  afterEach(() => {
+    sent.length = 0
+    vi.unstubAllGlobals()
+  })
+
+  it('sends at most three images at once, tells the share of each, and keeps the names in the order picked', async () => {
+    vi.stubGlobal('XMLHttpRequest', FakeUpload)
+    const files = ['a.png', 'b.png', 'c.png', 'd.png'].map((name) => new File(['x'], name, { type: 'image/png' }))
+    const shares: [number, number][] = []
+    const done = uploadImages(files, (index, share) => shares.push([index, share]))
+    expect(sent.map((request) => request.file)).toEqual(['a.png', 'b.png', 'c.png'])
+    expect(UPLOADS_AT_ONCE).toBe(3)
+    sent[1]!.upload.onprogress?.({ lengthComputable: true, loaded: 1, total: 4 })
+    expect(shares).toEqual([[1, 0.25]])
+    // The second ends first; the fourth takes its place, never a fourth at once.
+    sent[1]!.answer('F-B')
+    await vi.waitFor(() => expect(sent.map((request) => request.file)).toEqual(['a.png', 'c.png', 'd.png']))
+    for (const [request, name] of [[sent[0]!, 'F-A'], [sent[1]!, 'F-C'], [sent[2]!, 'F-D']] as const) request.answer(name)
+    expect(await done).toBe(JSON.stringify(['F-A', 'F-B', 'F-C', 'F-D']))
+    expect(shares).toContainEqual([3, 1])
+  })
+
+  it('answers nothing when no image was picked', async () => {
+    expect(await uploadImages([])).toBeUndefined()
   })
 })

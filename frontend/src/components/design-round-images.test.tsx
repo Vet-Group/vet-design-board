@@ -39,6 +39,14 @@ describe('RoundFileCheck', () => {
 })
 
 describe('roundPictures', () => {
+  it('gives an image the small copy the server names for it, and none to an image without one', () => {
+    const pictures = roundPictures(round({ result_files: '/private/files/a.png\n/private/files/b.png', thumbs: { '/private/files/a.png': 'https://thumbs.example.test/a.webp' } }))
+    expect(pictures.map((picture) => [picture.url, picture.preview])).toEqual([
+      ['/private/files/a.png', 'https://thumbs.example.test/a.webp'],
+      ['/private/files/b.png', undefined],
+    ])
+  })
+
   it('puts each pin on its image with its number among all pins of the round', () => {
     const pin = { x: 0.5, y: 0.25, author: 'a', creation: '2026-12-02 10:00:00', mine: 0 as const }
     const pictures = roundPictures(

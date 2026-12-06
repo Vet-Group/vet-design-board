@@ -25,9 +25,11 @@ const state: {
   sheet: DesignTaskSheet | null
   /** What the duplicate notice of the create dialog is told. */
   duplicates: DesignDuplicate[]
+  /** Whether the person sees any task at all, as the options say. */
+  hasTasks: boolean
   boardAsked: DesignBoardFilters[]
   rowsAsked: { filters: DesignBoardFilters; page: number; sort: string }[]
-} = { board: query<DesignBoardColumns>(null), rows: query<DesignTaskRows>(null), larkRows: null, sheet: null, duplicates: [], boardAsked: [], rowsAsked: [] }
+} = { board: query<DesignBoardColumns>(null), rows: query<DesignTaskRows>(null), larkRows: null, sheet: null, duplicates: [], hasTasks: true, boardAsked: [], rowsAsked: [] }
 const columnRun = vi.fn()
 const createRun = vi.fn()
 const readRun = vi.fn()
@@ -38,7 +40,7 @@ vi.mock('frappe-react-sdk', () => ({ useFrappeEventListener: () => undefined }))
 vi.mock('@/lib/frappe', async (original) => (await import('@/test-support/boot-support')).withBoot(await original<typeof import('@/lib/frappe')>()))
 vi.mock('@/lib/design-board-api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/design-board-api')>()),
-  useDesignBoardOptions: () => query(options()),
+  useDesignBoardOptions: () => query({ ...options(), has_tasks: state.hasTasks }),
   useDesignBoard: (filters: DesignBoardFilters, enabled: boolean) => {
     if (enabled) state.boardAsked.push(filters)
     return state.board
@@ -99,6 +101,7 @@ beforeEach(() => {
   state.larkRows = null
   state.sheet = null
   state.duplicates = []
+  state.hasTasks = true
   state.boardAsked = []
   state.rowsAsked = []
   columnRun.mockReset()
@@ -125,6 +128,22 @@ describe('DesignBoard access and states', () => {
     renderBoard('/design/board')
     expect(screen.getByText('Chưa có task nào.')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Xoá bộ lọc' })).toBeNull()
+  })
+
+  it('invites a person who may create to make the first task when there is no task at all', async () => {
+    state.hasTasks = false
+    renderBoard('/design/board?store=E2EDS')
+    expect(screen.getByText('Chưa có task nào. Tạo task đầu tiên để giao việc cho designer.')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Xoá bộ lọc' })).toBeNull()
+    await userEvent.click(screen.getAllByRole('button', { name: 'Tạo task' }).at(-1)!)
+    expect(await screen.findByRole('dialog', { name: 'Tạo task' })).toBeTruthy()
+  })
+
+  it('only says there is no task to a person who may not create one', () => {
+    state.hasTasks = false
+    renderBoard('/design/board', [READ, 'design.task.work'])
+    expect(screen.getByText('Chưa có task nào.')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Tạo task' })).toBeNull()
   })
 
   it('says nothing matches the filters and clears them', async () => {
@@ -372,6 +391,17 @@ describe('DesignBoard address', () => {
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: /MUG-ABC61/ })))
   })
 
+  it('says what a step of the open sheet did once, in the sheet, with no toast of the board beside it', async () => {
+    state.board = query(board([card()]))
+    state.sheet = sheet({ actions: actions(['claim']) })
+    claimRun.mockResolvedValue('in_progress')
+    renderBoard('/design/board?task=DT-0001')
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'MUG-ABC61' })).getByRole('button', { name: 'Nhận việc' }))
+    await waitFor(() => expect(claimRun).toHaveBeenCalled())
+    expect(await screen.findByText('Đã nhận việc MUG-ABC61')).toBeTruthy()
+    expect(screen.getAllByText('Đã nhận việc MUG-ABC61')).toHaveLength(1)
+  })
+
   it('opens the decision from a link with decide=1 for a person who may approve', () => {
     state.board = query(board([card({ status: 'submitted' })]))
     state.sheet = sheet({ task: fields({ status: 'submitted', designer: DESIGNER }), rounds: [round()], actions: actions(['approve', 'return']) })
@@ -381,7 +411,7 @@ describe('DesignBoard address', () => {
 })
 
 describe('DesignBoard list', () => {
-  it('lists the tasks with the columns of the list and filters by status, "Đã huỷ số" included', async () => {
+  it('lists the tasks with the columns of the list and filters by status, "Đã huỷ" included', async () => {
     state.rows = query({ rows: [row({ status: 'void' })], total: 1 })
     renderBoard('/design/board?view=list')
     const table = screen.getByRole('table')
@@ -397,7 +427,7 @@ describe('DesignBoard list', () => {
       'Lần nộp',
       'Điểm',
     ])
-    expect(within(table).getByText('Đã huỷ số')).toBeTruthy()
+    expect(within(table).getByText('Đã huỷ')).toBeTruthy()
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Trạng thái' }), 'void')
     await waitFor(() => expect(state.rowsAsked.at(-1)?.filters).toEqual({ status: 'void' }))
     expect(screen.queryByRole('button', { name: 'Xong 30 ngày' })).toBeNull()

@@ -50,7 +50,7 @@ export function WithdrawStep({
       }
     >
       <Box tone="warn">
-        Task sẽ bị huỷ số và không mở lại được. Designer đã được giao sẽ nhận thông báo. Chỉ rút được khi chưa có bài nộp nào.
+        Task sẽ bị huỷ và không mở lại được. Designer đã được giao sẽ nhận thông báo. Chỉ rút được khi chưa có bài nộp nào.
       </Box>
       <ReasonField value={reason} onChange={setReason} label="Lý do" />
     </Step>

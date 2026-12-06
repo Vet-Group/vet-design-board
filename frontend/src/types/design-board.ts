@@ -130,6 +130,8 @@ export interface DesignBoardOptions {
   categories: DesignCategoryOption[]
   video_products: { name: string; label: string | null }[]
   designers: { name: string; full_name: string | null }[]
+  /** Whether the person sees any task at all (absent from an older server). */
+  has_tasks?: boolean
   /** The person's design feature keys. */
   features: string[]
 }
@@ -151,6 +153,8 @@ export interface DesignTaskRound {
   decided_by_name?: string | null
   /** The notes reviewers pinned on its images, in the order they were added (`design_pins`). */
   pins?: DesignPin[]
+  /** Result image URL -> its small WebP preview; one not made yet fails to load and the original shows instead. */
+  thumbs?: Record<string, string>
 }
 
 /** A note pinned on a point of one result image; `x` and `y` are fractions of its width and height. */

@@ -88,7 +88,7 @@ const BUTTONS: readonly { key: ButtonKey; label: string; variant?: 'primary' | '
   { key: 'category', label: 'Đổi loại thiết kế' },
   { key: 'lock', label: 'Chốt điểm' },
   { key: 'withdraw', label: 'Rút yêu cầu', variant: 'danger' },
-  { key: 'void', label: 'Huỷ số', variant: 'danger' },
+  { key: 'void', label: 'Huỷ task', variant: 'danger' },
   { key: 'void_sku', label: 'Huỷ SKU', variant: 'danger' },
 ]
 
@@ -396,7 +396,7 @@ function SheetBody({
       ) : null}
       <ReturnBanner data={data} nameOf={nameOf} />
       {task.status === 'void' ? (
-        <Notice tone="warn" title={`${data.events.some((event) => event.event === 'withdrawn') ? 'Đã rút yêu cầu' : 'Đã huỷ số'}: ${task.void_reason ?? ''}`} />
+        <Notice tone="warn" title={`${data.events.some((event) => event.event === 'withdrawn') ? 'Đã rút yêu cầu' : 'Đã huỷ task'}: ${task.void_reason ?? ''}`} />
       ) : null}
       {failure ? <ErrorNotice error={failure} /> : null}
       {step && options ? (
@@ -653,7 +653,7 @@ function BriefBlock({ data, options, nameOf, onPriority }: { data: SheetData; op
       <FieldRow label="Store">{storeText(options, task.design_store)}</FieldRow>
       <FieldRow label="Loại thiết kế">{dash(category)}</FieldRow>
       <FieldRow label="Sản phẩm">{dash(task.product)}</FieldRow>
-      <FieldRow label="Personalized">{task.personalized ? 'Có' : 'Không'}</FieldRow>
+      <FieldRow label="Cá nhân hoá">{task.personalized ? 'Có' : 'Không'}</FieldRow>
       <FieldRow label="Số lượng">{task.quantity === null ? '—' : formatNumber(task.quantity)}</FieldRow>
       <FieldRow label="Chủ đề">{dash(task.theme)}</FieldRow>
       <FieldRow label="Hạn">
