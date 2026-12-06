@@ -86,6 +86,23 @@ class TestColumns(BoardCase):
 		self.assertEqual(self.cards(DRAWER, {"mine": 1})["todo"], [self.todo])
 		self.assertRaises(frappe.ValidationError, self.as_user, SELLER_A, design_board.board, {"nope": 1})
 
+	def test_the_unassigned_filter_keeps_only_the_tasks_without_a_designer(self):
+		frappe.db.set_value(TASK, self.paused, "designer", None)
+		self.assertEqual(
+			self.cards(SELLER_A, {"unassigned": 1}),
+			{status: [] for status in design_board.COLUMNS} | {"paused": [self.paused]},
+		)
+
+	def test_a_card_says_when_its_task_was_last_handed_in(self):
+		columns = self.as_user(SELLER_A, design_board.board)["columns"]
+		handed_in = next(card for card in columns["submitted"]["cards"] if card.name == self.handed_in)
+		todo = next(card for card in columns["todo"]["cards"] if card.name == self.todo)
+		self.assertEqual(
+			handed_in.last_submitted_at, frappe.db.get_value(TASK, self.handed_in, "last_submitted_at")
+		)
+		self.assertTrue(handed_in.last_submitted_at)
+		self.assertIsNone(todo.last_submitted_at)
+
 	def test_the_lark_rows_show_apart_and_take_no_move(self):
 		legacy = self.legacy_task()
 		self.assertNotIn(legacy, [name for names in self.cards(SELLER_A).values() for name in names])
