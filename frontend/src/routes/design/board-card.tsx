@@ -89,7 +89,7 @@ export function CardBody({ card, options, chips = true }: { card: DesignTaskCard
   const tone = card.designer ? personColours(card.designer) : null
   return (
     <span className="flex min-w-0 flex-col gap-1 text-left text-[12.5px]">
-      <span className="font-mono text-[13px] font-semibold text-fg [overflow-wrap:anywhere]">{skuLabel(card.sku)}</span>
+      <span className={cn('text-[13px] font-semibold [overflow-wrap:anywhere]', card.sku ? 'font-mono text-fg' : 'text-muted')}>{skuLabel(card.sku)}</span>
       <span className="line-clamp-2 text-muted [overflow-wrap:anywhere]" title={`${storeLabel(options, card.design_store)} · ${DESIGN_WORK_TYPE_LABEL[card.work_type]}`}>
         {storeLabel(options, card.design_store)} · {DESIGN_WORK_TYPE_LABEL[card.work_type]}
       </span>

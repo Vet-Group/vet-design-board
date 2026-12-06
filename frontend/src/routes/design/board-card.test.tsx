@@ -63,6 +63,8 @@ describe('BoardCard', () => {
   it('draws a task taken over from Lark without a SKU, with or without a cover', () => {
     const { unmount } = render(<BoardCard card={card({ sku: null, is_legacy: 1 })} options={options()} density="wide" onOpen={vi.fn()} />)
     expect(screen.getByRole('button', { name: /^Chưa có SKU/ })).toBeTruthy()
+    // Muted words, not a code: the mono face of a real SKU would make the placeholder read as one.
+    expect(screen.getByText('Chưa có SKU').className).not.toContain('font-mono')
     unmount()
     render(<BoardCard card={card({ sku: null, is_legacy: 1, cover: COVER, cover_full: FULL })} options={options()} density="compact" onOpen={vi.fn()} />)
     expect(screen.getByRole('button', { name: 'Xem nhanh ảnh Chưa có SKU' })).toBeTruthy()

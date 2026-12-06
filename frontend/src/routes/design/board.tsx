@@ -206,7 +206,7 @@ function listColumns(options: DesignBoardOptions | null, onOpen: (name: string) 
       id: 'sku',
       header: 'SKU',
       cell: ({ row }) => (
-        <button type="button" data-task={row.original.name} onClick={() => onOpen(row.original.name)} className="text-left font-mono text-[13px] font-semibold [word-break:break-all]">
+        <button type="button" data-task={row.original.name} onClick={() => onOpen(row.original.name)} className={cn('text-left text-[13px] font-semibold', row.original.sku ? 'font-mono [word-break:break-all]' : 'text-muted')}>
           {skuLabel(row.original.sku)}
         </button>
       ),
