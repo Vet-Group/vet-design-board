@@ -515,8 +515,13 @@ def _rounds(doc) -> list[dict]:
 		fields=["name", "round_no", "file_url", "x", "y", "note", "author", "creation"],
 		order_by="creation asc, name asc",
 	)
+	partner = partner_access.is_partner(frappe.session.user)
 	for pin in pins:
 		pin["mine"] = int(pin.author == frappe.session.user)
+		# A note is free text: to a partner a user id in it names nobody, rather than being looked up by `_people`,
+		# which would tell them whether that user exists and their name.
+		if partner:
+			pin["note"] = USER_ID.sub("?", pin.note)
 	_people([*rounds, *pins])
 	for row in rounds:
 		row["pins"] = [pin for pin in pins if pin.round_no == row["round_no"]]

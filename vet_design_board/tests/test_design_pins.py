@@ -73,7 +73,15 @@ class TestDesignPins(TaskCase):
 			with self.subTest(given=given), self.assertRaises(FrappeTypeError):
 				self.pin(**given)
 		self.pin(note="x" * 500)
-		for _n in range(design_pins.MAX_PINS - 1):
+		# HTML is sanitized, and the limit is on the note as typed, not on the longer sanitized text.
+		typed = "<b onclick='go()'>Đậm</b><script>alert(1)</script>" + "&" * 450
+		stored = frappe.db.get_value(PIN, self.pin(note=typed), "note")
+		self.assertEqual(stored, design_task._clean(typed))
+		self.assertIn("Đậm", stored)
+		for unsafe in ("onclick", "<script"):
+			self.assertNotIn(unsafe, stored)
+		self.assertGreater(len(stored), design_pins.MAX_NOTE)
+		for _n in range(design_pins.MAX_PINS - 2):
 			self.pin()
 		with self.assertRaises(frappe.ValidationError):
 			self.pin()
@@ -91,6 +99,12 @@ class TestDesignPins(TaskCase):
 			self.pin()
 		with self.assertRaises(frappe.ValidationError):
 			self.as_user(SELLER_A, design_pins.remove_pin, self.task, mine)
+		approved, image, _text = self.handed_in()
+		kept = self.pin(task=approved, file_url=image)
+		self.as_user(SELLER_A, design_task.approve, approved, 1)
+		with self.assertRaises(frappe.ValidationError):
+			self.as_user(SELLER_A, design_pins.remove_pin, approved, kept)
+		self.assertTrue(frappe.db.exists(PIN, kept))
 		again = self.as_user(DRAWER, self.private_file, b"round 2")
 		self.as_user(DRAWER, design_task.submit, self.task, "returned", result_files=[again.name])
 		with self.assertRaises(frappe.ValidationError):
@@ -108,6 +122,12 @@ class TestDesignPins(TaskCase):
 			self.as_user(SELLER_A, design_pins.remove_pin, self.task, theirs)
 		with self.assertRaises(frappe.PermissionError):
 			self.as_user(SELLER_A, design_pins.remove_pin, self.task, "no-such-pin")
+		# A pin is deleted through its own task only, even by its author.
+		other, image, _text = self.handed_in()
+		elsewhere = self.pin(task=other, file_url=image)
+		with self.assertRaises(frappe.PermissionError):
+			self.as_user(SELLER_A, design_pins.remove_pin, self.task, elsewhere)
+		self.assertTrue(frappe.db.exists(PIN, elsewhere))
 		self.as_user(SELLER_A, design_pins.remove_pin, self.task, mine)
 		self.assertEqual(frappe.get_all(PIN, filters={"task": self.task}, pluck="name"), [theirs])
 

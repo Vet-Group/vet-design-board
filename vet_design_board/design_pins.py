@@ -5,7 +5,9 @@
 - Once a round is approved or returned, or a newer round is handed in, its pins stay as they are.
 - Anyone who reads the task reads every pin of every round, through `design_board.task`.
 - Both writes read the task row with a lock first: a decision UPDATEs that row, so a pin and a decision never cross.
-  The round rows are read without a lock (a locking read through the `parent` index takes a gap lock).
+  The round rows are read without a lock (a locking read through the `parent` index takes a gap lock). The pins of
+  the round are counted with a locking read: a plain one reads the snapshot from before the wait on the task row, and
+  misses a pin that a request which held that lock just added.
 """
 
 import os
@@ -67,12 +69,17 @@ def add_pin(task: str, round_no: int, file_url: str, x: float, y: float, note: s
 	):
 		frappe.throw(_("Chỉ ghim được trên ảnh của lần nộp này."))
 	x, y = _fraction(x), _fraction(y)
+	# The length as typed (what the page limits): sanitizing makes a note with HTML in it longer.
+	if len(note.strip()) > MAX_NOTE:
+		frappe.throw(_("Ghi chú ghim tối đa {0} ký tự.").format(MAX_NOTE))
 	note = _text(note)
 	if not note:
 		frappe.throw(_("Cần ghi chú cho ghim."))
-	if len(note) > MAX_NOTE:
-		frappe.throw(_("Ghi chú ghim tối đa {0} ký tự.").format(MAX_NOTE))
-	if frappe.db.count(PIN, {"task": doc.name, "round_no": cint(round_no)}) >= MAX_PINS:
+	pinned = frappe.db.sql(
+		f"select count(*) from `tab{PIN}` where task = %s and round_no = %s lock in share mode",
+		(doc.name, cint(round_no)),
+	)[0][0]
+	if pinned >= MAX_PINS:
 		frappe.throw(_("Mỗi lần nộp ghim tối đa {0} điểm.").format(MAX_PINS))
 	with writing(PIN_WRITE):
 		pin = frappe.get_doc(

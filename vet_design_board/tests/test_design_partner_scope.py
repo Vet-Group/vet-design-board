@@ -7,7 +7,7 @@ import frappe
 
 from vet_erp.api import files
 from vet_erp.vet_design import design_pins, design_sku, design_task
-from vet_erp.vet_design.design_board_setup import SKU, STORE, TASK
+from vet_erp.vet_design.design_board_setup import PIN, SKU, STORE, TASK
 from vet_erp.vet_design.tests.design_board_testing import (
 	DRAWER,
 	LEAD,
@@ -199,6 +199,14 @@ class TestPartnerScope(TaskCase):
 		theirs, their_image = handed_in(PARTNER_B, "PTB")
 		with self.assertRaises(frappe.PermissionError):
 			self.as_user(PARTNER_A, design_pins.add_pin, theirs, 1, their_image, 0.5, 0.5, "x")
+		their_pin = self.as_user(PARTNER_B, design_pins.add_pin, theirs, 1, their_image, 0.5, 0.5, "x")
+		for user in (PARTNER_A, SELLER_A):
+			with self.subTest(user=user):
+				with self.assertRaises(frappe.PermissionError):
+					self.as_user(user, design_pins.remove_pin, theirs, their_pin)
+				with self.assertRaises(frappe.PermissionError):
+					self.as_user(user, design_board.task, theirs)
+		self.assertTrue(frappe.db.exists(PIN, their_pin))
 		mine, image = handed_in(PARTNER_A, "PTA")
 		gone = self.as_user(PARTNER_A, design_pins.add_pin, mine, 1, image, 0.5, 0.5, "Sửa")
 		self.as_user(PARTNER_A, design_pins.remove_pin, mine, gone)
@@ -212,6 +220,8 @@ class TestPartnerScope(TaskCase):
 			[(partner_access.person_key(PARTNER_A), 1), (partner_access.person_key(PARTNER_TWO), 0)],
 		)
 		self.assertEqual(pins[1]["author_name"], frappe.db.get_value("User", PARTNER_TWO, "full_name"))
+		# A user id the partner typed in a note is not looked up: it does not tell them who that user is.
+		self.assertEqual(pins[0]["note"], "Hỏi ?")
 		staff = self.as_user(LEAD, design_board.task, mine)["rounds"][0]["pins"]
 		self.assertEqual([p["author"] for p in staff], [PARTNER_A, PARTNER_TWO])
 		self.assertIn(DRAWER, staff[0]["note"])
