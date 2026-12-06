@@ -1,7 +1,12 @@
 import { useState } from 'react'
 import Lightbox, { type GenericSlide, type Slide } from 'yet-another-react-lightbox'
+import Captions from 'yet-another-react-lightbox/plugins/captions'
+import Thumbnails from 'yet-another-react-lightbox/plugins/thumbnails'
+import Video from 'yet-another-react-lightbox/plugins/video'
 import Zoom from 'yet-another-react-lightbox/plugins/zoom'
 import 'yet-another-react-lightbox/styles.css'
+import 'yet-another-react-lightbox/plugins/captions.css'
+import 'yet-another-react-lightbox/plugins/thumbnails.css'
 import type { PicturePin } from '@/components/design-round-images'
 
 /** A picture with pins: its own slide type, so the pins are drawn on it and move with it as it zooms. */
@@ -30,6 +35,16 @@ const LABELS = {
   '{index} of {total}': 'Ảnh {index} / {total}',
   'Zoom in': 'Phóng to',
   'Zoom out': 'Thu nhỏ',
+  Thumbnails: 'Các ảnh của lần này',
+  Caption: 'Chú thích',
+}
+
+/** A file of a round the browser plays as a video, by its extension; anything else shows as a picture. */
+const VIDEO_TYPES: Record<string, string> = { mp4: 'video/mp4', m4v: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime' }
+
+export function videoType(url: string): string | null {
+  const extension = /\.([a-z0-9]+)(?:[?#]|$)/i.exec(url)?.[1]?.toLowerCase()
+  return (extension && VIDEO_TYPES[extension]) || null
 }
 
 const none = () => null
@@ -38,8 +53,9 @@ const PINNED_MAX_ZOOM = 3
 
 /**
  * The pictures of one round (or of the brief) large, from `index`: zoom with the buttons, the wheel or a double click,
- * and the arrow keys or the side buttons move between them; Escape closes it. A picture with pins shows them numbered,
- * read only. Loaded only when a picture is pressed.
+ * and the arrow keys, the side buttons or the strip of thumbnails move between them; Escape closes it. Each says its
+ * name at the top; a video of the round plays in place. A picture with pins shows them numbered, read only. Loaded
+ * only when a picture is pressed.
  */
 export default function DesignLightbox({
   pictures,
@@ -52,9 +68,12 @@ export default function DesignLightbox({
 }) {
   // Fixed while it is open: new slides send the lightbox back to `index` and drop the zoom on every render of the sheet.
   const [slides] = useState<Slide[]>(() =>
-    pictures.map((picture) =>
-      picture.pins?.length ? { type: 'pinned', src: picture.url, alt: picture.label, pins: picture.pins } : { src: picture.url, alt: picture.label },
-    ),
+    pictures.map((picture): Slide => {
+      const video = videoType(picture.url)
+      if (video) return { type: 'video', title: picture.label, sources: [{ src: picture.url, type: video }] }
+      if (picture.pins?.length) return { type: 'pinned', src: picture.url, alt: picture.label, title: picture.label, pins: picture.pins }
+      return { src: picture.url, alt: picture.label, title: picture.label }
+    }),
   )
   const single = slides.length < 2
   return (
@@ -63,13 +82,19 @@ export default function DesignLightbox({
       close={onClose}
       index={index}
       slides={slides}
-      plugins={[Zoom]}
+      // The strip of thumbnails only when there is more than one file to move between.
+      plugins={single ? [Zoom, Video, Captions] : [Zoom, Video, Thumbnails, Captions]}
+      video={{ controls: true, playsInline: true, preload: 'metadata' }}
+      thumbnails={{ border: 1, borderRadius: 6, padding: 0, gap: 8, width: 96, height: 64, imageFit: 'cover', vignette: false }}
       // `maxZoom` holds for the custom slide types only; an image slide's comes from its own size.
       zoom={{ scrollToZoom: true, supports: ['pinned'], maxZoom: PINNED_MAX_ZOOM }}
       labels={LABELS}
       carousel={{ finite: true, imageProps: { referrerPolicy: 'no-referrer' } }}
       render={{
         ...(single ? { buttonPrev: none, buttonNext: none } : {}),
+        // A video keeps the default play icon; a picture, pinned or not, is its own thumbnail.
+        thumbnail: ({ slide }) =>
+          slide.type === 'video' ? undefined : <img src={slide.src} alt="" referrerPolicy="no-referrer" draggable={false} className="size-full object-cover" />,
         slide: ({ slide, rect, offset, zoom }) =>
           slide.type === 'pinned' ? (
             <div className="relative inline-block">

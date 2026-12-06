@@ -2,7 +2,7 @@
 import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import DesignLightbox from './design-lightbox'
+import DesignLightbox, { videoType } from './design-lightbox'
 
 afterEach(() => {
   cleanup()
@@ -18,6 +18,34 @@ describe('DesignLightbox', () => {
     // Not zoomed: the counter-scale of the zoom is 1.
     expect(pin.style.transform).toBe('translate(-50%, -50%) scale(1)')
     expect(screen.getByRole('img', { name: 'Ảnh 1' }).getAttribute('src')).toBe('/private/files/a.png')
+  })
+
+  it('plays a video of the round, names each file and shows a strip of the round to move through', async () => {
+    const pictures = [
+      { url: '/private/files/a.png', label: 'Lần 2 · ảnh 1' },
+      { url: '/private/files/clip.MP4?v=1', label: 'Lần 2 · ảnh 2' },
+    ]
+    const { baseElement } = render(<DesignLightbox pictures={pictures} index={1} onClose={vi.fn()} />)
+    await waitFor(() => expect(baseElement.querySelector('video source')).toBeTruthy())
+    const source = baseElement.querySelector('video source')!
+    expect([source.getAttribute('src'), source.getAttribute('type')]).toEqual(['/private/files/clip.MP4?v=1', 'video/mp4'])
+    expect(baseElement.querySelector('video')!.hasAttribute('controls')).toBe(true)
+    expect(screen.getByText('Lần 2 · ảnh 2')).toBeTruthy()
+    // The strip holds both files (the video as a play icon), and the side button moves back.
+    expect(baseElement.querySelectorAll('.yarl__thumbnails_thumbnail:not(.yarl__thumbnails_thumbnail_placeholder)')).toHaveLength(2)
+    await userEvent.click(screen.getByRole('button', { name: 'Ảnh trước' }))
+    await waitFor(() => expect(screen.getByText('Lần 2 · ảnh 1')).toBeTruthy())
+  })
+
+  it('has no strip nor side buttons for a single picture', async () => {
+    const { baseElement } = render(<DesignLightbox pictures={[{ url: '/private/files/a.png', label: 'Ảnh 1' }]} index={0} onClose={vi.fn()} />)
+    await screen.findByRole('img', { name: 'Ảnh 1' })
+    expect(baseElement.querySelector('.yarl__thumbnails_thumbnail')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Ảnh sau' })).toBeNull()
+  })
+
+  it('tells a video from a picture by its extension', () => {
+    expect(['a.mp4', 'b.webm#t=1', 'c.MOV', 'd.png', 'e.mp4.png', 'noext'].map(videoType)).toEqual(['video/mp4', 'video/webm', 'video/quicktime', null, null, null])
   })
 
   it('zooms a picture with pins up to 3 times and scales the pins back', async () => {
