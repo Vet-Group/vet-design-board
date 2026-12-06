@@ -220,30 +220,48 @@ def test_a_digest_needs_a_task_to_show_and_links_to_the_board_of_a_store(section
 		digest(sections, store_link, overdue_link)
 
 
-REMINDER_OVERDUE = "https://erp.example.test/workspace/design/board?mine=1&due=overdue"
-REMINDER_TODAY = "https://erp.example.test/workspace/design/board?mine=1&due=today"
+REMINDER_OVERDUE = "https://erp.example.test/workspace/design/board?due=overdue"
+REMINDER_TODAY = "https://erp.example.test/workspace/design/board?due=today"
 
 
-def reminder(sections, **links):
+def designer(name="Designer One", overdue=1, today=0, tasks=None):
+	return {
+		"name": name,
+		"overdue": overdue,
+		"today": today,
+		"tasks": [{"sku": "MUG-ABC61", "deadline": "07/12/2026", "days_late": 2}] if tasks is None else tasks,
+	}
+
+
+def reminder(designers, **links):
 	return lc.reminder(
-		sections=sections,
-		**{"overdue_link": REMINDER_OVERDUE, "today_link": REMINDER_TODAY, **links},
+		designers=designers, **{"overdue_link": REMINDER_OVERDUE, "today_link": REMINDER_TODAY, **links}
 	)
 
 
-def test_a_reminder_lists_the_late_and_the_due_today_with_a_button_each():
+def test_a_reminder_lists_each_designer_with_counts_and_a_few_tasks_and_a_button_each():
 	card = reminder(
-		{
-			lc.OVERDUE: ([{"sku": "MUG-ABC61", "deadline": "07/12/2026", "days_late": 2}], 1),
-			lc.TODAY: ([{"sku": "MUG-ABC62", "deadline": "hôm nay 17:30"}], 1),
-		}
+		[
+			designer(
+				overdue=1,
+				today=1,
+				tasks=[
+					{"sku": "MUG-ABC61", "deadline": "07/12/2026", "days_late": 2},
+					{"sku": "MUG-ABC62", "deadline": "hôm nay 17:30"},
+				],
+			),
+			designer(
+				"Designer Two", overdue=0, today=1, tasks=[{"sku": "MUG-ABC63", "deadline": "hôm nay 09:00"}]
+			),
+		]
 	)
 	assert card["header"]["title"]["content"] == "Nhắc việc thiết kế"
 	assert fields(card) == [
-		"Quá hạn: 1 task",
+		"Designer One: 1 quá hạn, 1 đến hạn hôm nay",
 		"MUG-ABC61 · Hạn 07/12/2026 (trễ 2 ngày)",
-		"Đến hạn hôm nay: 1 task",
 		"MUG-ABC62 · Hạn hôm nay 17:30",
+		"Designer Two: 1 đến hạn hôm nay",
+		"MUG-ABC63 · Hạn hôm nay 09:00",
 	]
 	buttons = [e for e in card["body"]["elements"] if e["tag"] == "button"]
 	assert [(b["text"]["content"], b["behaviors"][0]["default_url"]) for b in buttons] == [
@@ -259,47 +277,61 @@ def test_a_reminder_lists_the_late_and_the_due_today_with_a_button_each():
 	}
 
 
-def test_a_reminder_with_one_section_has_that_button_only():
-	card = reminder({lc.OVERDUE: ([], 0), lc.TODAY: ([{"sku": "MUG-ABC62", "deadline": "hôm nay 09:00"}], 1)})
-	assert fields(card) == ["Đến hạn hôm nay: 1 task", "MUG-ABC62 · Hạn hôm nay 09:00"]
+def test_a_reminder_has_a_button_only_for_what_is_listed():
+	card = reminder(
+		[
+			designer(
+				"Designer Two", overdue=0, today=1, tasks=[{"sku": "MUG-ABC63", "deadline": "hôm nay 09:00"}]
+			)
+		]
+	)
 	assert [e["text"]["content"] for e in card["body"]["elements"] if e["tag"] == "button"] == [
 		"Mở task đến hạn hôm nay"
 	]
 
 
-def test_a_reminder_lists_a_page_of_tasks_and_counts_the_rest():
-	tasks = [{"sku": f"MUG-ABC{n}", "deadline": "07/12/2026", "days_late": 1} for n in range(lc.DIGEST_ROWS)]
-	card = reminder({lc.OVERDUE: (tasks, lc.DIGEST_ROWS + 4)})
-	assert fields(card)[0] == f"Quá hạn: {lc.DIGEST_ROWS + 4} task"
+def test_a_reminder_shows_a_few_tasks_of_a_designer_and_counts_the_rest():
+	tasks = [
+		{"sku": f"MUG-ABC{n}", "deadline": "07/12/2026", "days_late": 1} for n in range(lc.REMINDER_TASKS + 4)
+	]
+	card = reminder([designer(overdue=len(tasks), tasks=tasks)])
+	assert fields(card)[0] == f"Designer One: {len(tasks)} quá hạn"
 	assert fields(card)[-1] == "và 4 task khác"
-	assert len(fields(card)) == lc.DIGEST_ROWS + 2
+	assert len(fields(card)) == lc.REMINDER_TASKS + 2
+
+
+def test_a_reminder_shows_a_page_of_designers_and_counts_the_rest():
+	people = [designer(f"Designer {n:02d}", tasks=[]) for n in range(lc.REMINDER_DESIGNERS + 3)]
+	card = reminder(people)
+	assert fields(card)[-1] == "và 3 designer khác"
+	assert sum(line.startswith("Designer ") for line in fields(card)) == lc.REMINDER_DESIGNERS
 
 
 @pytest.mark.parametrize(
-	"sections",
+	"people",
 	[
-		{},
-		{lc.OVERDUE: ([], 0), lc.TODAY: ([], 0)},
-		{lc.OVERDUE: ([], 2)},
-		{"still": ([{"sku": "MUG-ABC61", "deadline": "07/12/2026"}], 1)},
+		[],
+		[designer(overdue=0, today=0, tasks=[])],
+		[designer(name="")],
+		[designer(overdue=-1, today=2)],
+		[designer(overdue=1, tasks=[{"sku": "A", "deadline": "x"}, {"sku": "B", "deadline": "x"}])],
 	],
 )
-def test_a_reminder_with_nothing_to_show_is_refused(sections):
+def test_a_reminder_with_nothing_to_show_is_refused(people):
 	with pytest.raises(ValueError):
-		reminder(sections)
+		reminder(people)
 
 
 @pytest.mark.parametrize(
 	"link",
 	[
-		"http://erp.example.test/workspace/design/board?mine=1&due=overdue",
-		"https://erp.example.test/workspace/design/board?due=overdue",
-		"https://erp.example.test/workspace/design/board?mine=1&due=week",
-		"https://erp.example.test/workspace/design/board?mine=1&due=overdue&x=1",
+		"http://erp.example.test/workspace/design/board?due=overdue",
+		"https://erp.example.test/workspace/design/board?due=week",
+		"https://erp.example.test/workspace/design/board?mine=1&due=overdue",
+		"https://erp.example.test/workspace/design/board?due=overdue&x=1",
 		"javascript:alert(1)",
 	],
 )
 def test_a_reminder_links_only_to_the_board_of_the_site(link):
-	sections = {lc.OVERDUE: ([{"sku": "MUG-ABC61", "deadline": "07/12/2026", "days_late": 1}], 1)}
 	with pytest.raises(ValueError):
-		reminder(sections, overdue_link=link)
+		reminder([designer()], overdue_link=link)

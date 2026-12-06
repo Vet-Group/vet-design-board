@@ -1,5 +1,6 @@
-"""The reminder of a designer's due work: when it runs, whose tasks it lists, that a designer is reminded once per slot,
-and what it sends through the egress guard (`requests.request` is replaced by a recorder, below `http.request`)."""
+"""The reminder of due design work: when it runs, whose tasks it lists, that each designer is told once per slot in the
+bell and each designers group gets one card per slot, and what it sends through the egress guard (`requests.request` is
+replaced by a recorder, below `http.request`)."""
 
 import json
 from datetime import datetime
@@ -11,16 +12,24 @@ from vet_erp import hooks
 from vet_erp.core import design_lark_card
 from vet_erp.vet_connect import shadow
 from vet_erp.vet_design import design_lark, design_reminder, design_task
-from vet_erp.vet_design.design_board_setup import TASK
+from vet_erp.vet_design.design_board_setup import STORE, TASK
 from vet_erp.vet_design.tests.design_board_testing import DRAWER, SELLER_A
-from vet_erp.vet_design.tests.test_design_lark import HOST, TENANT_TOKEN, LarkCase, answer
+from vet_erp.vet_design.tests.test_design_lark import (
+	HOST,
+	NEW_CHAT,
+	TENANT_TOKEN,
+	LarkCase,
+	answer,
+)
 from vet_erp.vet_design.tests.test_design_task_flow import DRAWER_2
 from vet_erp.vet_supplier.tests.helpers import set_conf
+from vet_erp.vet_workspace import notifications
 
 # A Tuesday. The week after has its own days: Saturday 12/12 and Sunday 12/13.
 TUESDAY_14 = datetime(2026, 12, 8, 14, 0)
 BELL = "Task thiết kế cần làm"
-USER_URL = design_lark.API + design_lark.USER_MESSAGE_PATH
+OTHER_CHAT = "oc_otherstore"
+MESSAGE_URL = design_lark.API + design_lark.MESSAGE_PATH
 
 
 def at(day: int, hour: int) -> datetime:
@@ -33,16 +42,16 @@ class ReminderCase(LarkCase):
 		patcher = patch("vet_erp.vet_design.design_reminder.get_url", side_effect=lambda path: HOST + path)
 		patcher.start()
 		self.addCleanup(patcher.stop)
-		self.configure(test_chats=[DRAWER, DRAWER_2])
+		self.configure(test_chats=[NEW_CHAT, OTHER_CHAT])
 		self.addCleanup(self.forget_claims)
 		self.forget_claims()
 
 	def forget_claims(self):
 		for day in range(7, 14):
 			for hour in (9, 14):
-				for user in (DRAWER, DRAWER_2):
+				for who in (DRAWER, DRAWER_2, NEW_CHAT, OTHER_CHAT):
 					frappe.cache.delete_value(
-						f"{design_reminder.CLAIM_PREFIX}{at(day, hour):%Y-%m-%d-%H}:{user}"
+						f"{design_reminder.CLAIM_PREFIX}{at(day, hour):%Y-%m-%d-%H}:{who}"
 					)
 
 	def late(self, designer=DRAWER, deadline="2026-12-07 10:00:00", **values) -> str:
@@ -54,13 +63,22 @@ class ReminderCase(LarkCase):
 		]
 
 	def cards(self) -> list[tuple[str, dict]]:
-		"""(receive_id, card) of each message sent."""
+		"""(chat, card) of each message sent."""
 		found = []
 		for _method, url, kwargs in self.calls:
-			if url == USER_URL:
+			if url == MESSAGE_URL:
 				body = json.loads(kwargs["data"])
 				found.append((body["receive_id"], json.loads(body["content"])))
 		return found
+
+	def lines(self, card: dict) -> list[str]:
+		return [e["text"]["content"] for e in card["body"]["elements"] if e["tag"] == "div"]
+
+	def name_of(self, user: str) -> str:
+		return frappe.db.get_value("User", user, "full_name")
+
+	def sku_of(self, task: str) -> str:
+		return frappe.db.get_value(TASK, task, "sku")
 
 	def bells(self, user=DRAWER) -> list[str]:
 		return frappe.get_all(
@@ -100,7 +118,7 @@ class TestSlots(ReminderCase):
 		self.late()
 		self.replies_for(1)
 		self.run_job(TUESDAY_14)
-		self.assertEqual([receive for receive, _card in self.cards()], [DRAWER])
+		self.assertEqual([chat for chat, _card in self.cards()], [NEW_CHAT])
 		self.assertEqual(len(self.bells()), 1)
 		self.calls.clear()
 		for now in (at(12, 14), at(13, 9), at(13, 14)):
@@ -156,14 +174,123 @@ class TestSelection(ReminderCase):
 		self.assertEqual(self.calls, [])
 		self.assertEqual((self.bells(), self.bells(DRAWER_2)), ([], []))
 
-	def test_each_designer_gets_their_own_card_and_a_disabled_one_none(self):
+	def test_a_disabled_designer_is_neither_notified_nor_named_on_the_card(self):
 		self.late()
 		self.late(designer=DRAWER_2)
 		self.replies_for(1)
 		frappe.db.set_value("User", DRAWER_2, "enabled", 0)
 		self.run_job(TUESDAY_14)
-		self.assertEqual([receive for receive, _card in self.cards()], [DRAWER])
 		self.assertEqual(self.bells(DRAWER_2), [])
+		((_chat, card),) = self.cards()
+		self.assertEqual(len(self.bells()), 1)
+		self.assertNotIn(self.name_of(DRAWER_2), json.dumps(card, ensure_ascii=False))
+
+
+class TestCard(ReminderCase):
+	def test_one_card_to_the_designers_group_lists_each_designer_with_counts_and_a_few_tasks(self):
+		overdue = self.late(theme="chu-de-rieng-tu", request_text="yeu-cau-rieng-tu")
+		today = self.late(deadline="2026-12-08 17:30:00")
+		other = self.late(designer=DRAWER_2)
+		self.replies_for(1)
+		self.run_job(TUESDAY_14)
+		((chat, card),) = self.cards()
+		self.assertEqual(chat, NEW_CHAT)
+		first, second = sorted(
+			[
+				(
+					self.name_of(DRAWER),
+					[
+						f"{self.name_of(DRAWER)}: 1 quá hạn, 1 đến hạn hôm nay",
+						f"{self.sku_of(overdue)} · Hạn 07/12/2026 (trễ 2 ngày)",
+						f"{self.sku_of(today)} · Hạn hôm nay 17:30",
+					],
+				),
+				(
+					self.name_of(DRAWER_2),
+					[
+						f"{self.name_of(DRAWER_2)}: 1 quá hạn",
+						f"{self.sku_of(other)} · Hạn 07/12/2026 (trễ 2 ngày)",
+					],
+				),
+			]
+		)
+		self.assertEqual(self.lines(card), [*first[1], *second[1]])
+		buttons = [e["behaviors"][0]["default_url"] for e in card["body"]["elements"] if e["tag"] == "button"]
+		self.assertEqual(
+			buttons, [f"{HOST}/workspace/design/board?due={due}" for due in ("overdue", "today")]
+		)
+		everything = json.dumps(card, ensure_ascii=False)
+		for text in ("chu-de-rieng-tu", "yeu-cau-rieng-tu", DRAWER, DRAWER_2):
+			self.assertNotIn(text, everything)
+
+	def test_a_designer_with_many_tasks_shows_a_few_and_the_count_of_the_rest(self):
+		tasks = [self.late(deadline=f"2026-12-07 0{n}:00:00") for n in range(1, 6)]
+		self.replies_for(1)
+		self.run_job(TUESDAY_14)
+		((_chat, card),) = self.cards()
+		self.assertEqual(
+			self.lines(card),
+			[
+				f"{self.name_of(DRAWER)}: 5 quá hạn",
+				*(
+					f"{self.sku_of(task)} · Hạn 07/12/2026 (trễ 2 ngày)"
+					for task in tasks[: design_lark_card.REMINDER_TASKS]
+				),
+				"và 2 task khác",
+			],
+		)
+
+	def test_each_store_group_gets_its_own_designers_and_stores_sharing_a_group_make_one_card(self):
+		here = self.late()
+		there = self.late(designer=DRAWER_2)
+		self.store("XYZ", None, new_task_chat_id=OTHER_CHAT, return_chat_id="oc_returns2")
+		frappe.db.set_value(TASK, there, "design_store", "XYZ")
+		self.replies_for(2)
+		self.run_job(TUESDAY_14)
+		cards = dict(self.cards())
+		self.assertEqual(sorted(cards), sorted([NEW_CHAT, OTHER_CHAT]))
+		self.assertIn(self.sku_of(here), "".join(self.lines(cards[NEW_CHAT])))
+		self.assertNotIn(self.sku_of(there), "".join(self.lines(cards[NEW_CHAT])))
+		self.assertIn(self.sku_of(there), "".join(self.lines(cards[OTHER_CHAT])))
+		# The same group for both stores: one card, with both.
+		self.calls.clear()
+		self.forget_claims()
+		frappe.db.set_value(STORE, "XYZ", "new_task_chat_id", NEW_CHAT)
+		self.replies_for(1)
+		self.run_job(TUESDAY_14)
+		((chat, card),) = self.cards()
+		self.assertEqual(chat, NEW_CHAT)
+		text = " ".join(self.lines(card))
+		for user, task in ((DRAWER, here), (DRAWER_2, there)):
+			self.assertIn(f"{self.name_of(user)}:", text)
+			self.assertIn(self.sku_of(task), text)
+
+	def test_a_store_without_a_group_or_not_live_gets_no_card_and_its_designers_keep_their_bell(self):
+		self.late()
+		frappe.db.set_value(STORE, "ABC", "new_task_chat_id", None)
+		self.run_job(TUESDAY_14)
+		self.assertEqual(self.calls, [])
+		self.assertEqual(len(self.bells()), 1)
+		frappe.db.set_value(STORE, "ABC", {"new_task_chat_id": NEW_CHAT, "status": "legacy"})
+		self.forget_claims()
+		self.run_job(TUESDAY_14)
+		self.assertEqual(self.calls, [])
+
+	def test_nobody_is_messaged_by_e_mail_or_one_by_one(self):
+		self.late()
+		self.late(designer=DRAWER_2)
+		self.replies_for(1)
+		self.run_job(TUESDAY_14)
+		urls = [url for _method, url, _kwargs in self.calls]
+		self.assertEqual([url for url in urls if "/im/v1/messages" in url], [MESSAGE_URL])
+		self.assertFalse([url for url in urls if "email" in url])
+
+	def test_the_bell_says_how_many_and_opens_the_first_task(self):
+		self.late()
+		self.late(deadline="2026-12-08 17:30:00")
+		self.replies_for(1)
+		self.run_job(TUESDAY_14)
+		self.assertEqual(self.bells(), [f"{BELL}: 1 quá hạn, 1 đến hạn hôm nay"])
 
 
 class TestOnce(ReminderCase):
@@ -183,6 +310,16 @@ class TestOnce(ReminderCase):
 		self.assertEqual(len(self.cards()), 3)
 		self.assertEqual(len(self.bells()), 3)
 
+	def test_a_designer_who_gets_work_later_in_a_slot_is_told_once_and_the_group_card_is_not_sent_again(self):
+		self.late()
+		self.replies_for(1)
+		self.run_job(TUESDAY_14)
+		self.late(designer=DRAWER_2)
+		self.run_job(TUESDAY_14)
+		self.run_job(TUESDAY_14)
+		self.assertEqual(len(self.cards()), 1)
+		self.assertEqual((len(self.bells()), len(self.bells(DRAWER_2))), (1, 1))
+
 	def test_a_retry_after_a_failed_card_does_not_send_it_again(self):
 		self.late()
 		self.replies = [answer(200, {"code": 0, "tenant_access_token": TENANT_TOKEN}), answer(500, {})]
@@ -195,44 +332,6 @@ class TestOnce(ReminderCase):
 		self.run_job(TUESDAY_14)
 		self.assertEqual(len(self.cards()), 1)
 		self.assertEqual(len(self.bells()), 1)
-
-
-class TestCard(ReminderCase):
-	def test_the_card_holds_the_sku_the_deadline_and_the_links_and_no_text_of_the_task(self):
-		overdue = self.late(theme="chu-de-rieng-tu", request_text="yeu-cau-rieng-tu")
-		today = self.late(deadline="2026-12-08 17:30:00")
-		self.replies_for(1)
-		self.run_job(TUESDAY_14)
-		((_receive, card),) = self.cards()
-
-		def sku_of(name):
-			return frappe.db.get_value(TASK, name, "sku")
-
-		lines = [e["text"]["content"] for e in card["body"]["elements"] if e["tag"] == "div"]
-		self.assertEqual(
-			lines,
-			[
-				"Quá hạn: 1 task",
-				f"{sku_of(overdue)} · Hạn 07/12/2026 (trễ 2 ngày)",
-				"Đến hạn hôm nay: 1 task",
-				f"{sku_of(today)} · Hạn hôm nay 17:30",
-			],
-		)
-		buttons = [e["behaviors"][0]["default_url"] for e in card["body"]["elements"] if e["tag"] == "button"]
-		self.assertEqual(
-			buttons,
-			[f"{HOST}/workspace/design/board?mine=1&due={due}" for due in ("overdue", "today")],
-		)
-		everything = json.dumps(card, ensure_ascii=False)
-		for text in ("chu-de-rieng-tu", "yeu-cau-rieng-tu", DRAWER):
-			self.assertNotIn(text, everything)
-
-	def test_the_bell_says_how_many_and_opens_the_first_task(self):
-		self.late()
-		self.late(deadline="2026-12-08 17:30:00")
-		self.replies_for(1)
-		self.run_job(TUESDAY_14)
-		self.assertEqual(self.bells(), [f"{BELL}: 1 quá hạn, 1 đến hạn hôm nay"])
 
 
 class TestGuards(ReminderCase):
@@ -250,8 +349,8 @@ class TestGuards(ReminderCase):
 		self.assertEqual(self.calls, [])
 		self.assertEqual(len(self.bells()), 1)
 
-	def test_outside_production_an_address_off_the_test_list_is_refused_before_any_request(self):
-		self.configure(test_chats=["someone-else@example.test"])
+	def test_outside_production_a_group_off_the_test_list_is_refused_before_any_request(self):
+		self.configure(test_chats=["oc_someone_else"])
 		self.late()
 		self.run_job(TUESDAY_14)
 		self.assertEqual(self.calls, [])
@@ -267,16 +366,21 @@ class TestGuards(ReminderCase):
 		self.assertTrue(self.errors)
 		self.no_secret_logged()
 		self.assertNotIn(DRAWER, json.dumps(self.errors))
+		self.assertNotIn(NEW_CHAT, json.dumps(self.errors))
 
-	def test_a_designer_who_fails_does_not_stop_the_next(self):
+	def test_a_designer_whose_bell_fails_does_not_stop_the_next_or_the_card(self):
 		self.late()
 		self.late(designer=DRAWER_2)
+		self.replies_for(1)
 		with (
-			patch.object(design_lark, "send_to_user", side_effect=[RuntimeError("boom"), None]) as send,
+			patch.object(
+				notifications, "notify_design_task", side_effect=[RuntimeError("boom"), None]
+			) as bell,
 			patch.object(design_reminder, "log_error_without_locals") as log,
 		):
 			self.run_job(TUESDAY_14)
-		self.assertEqual(send.call_count, 2)
+		self.assertEqual(bell.call_count, 2)
+		self.assertEqual(len(self.cards()), 1)
 		self.assertEqual(
 			[c.args[0] for c in log.call_args_list], ["design reminder 2026-12-08-14 not sent: RuntimeError"]
 		)

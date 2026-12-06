@@ -470,7 +470,7 @@ def create(
 
 
 def _priority(value) -> int:
-	if value not in (*flow.PRIORITIES, *map(str, flow.PRIORITIES)):
+	if value not in (*flow.PRIORITIES, *(str(level) for level in flow.PRIORITIES)):
 		frappe.throw(_("Mức ưu tiên không hợp lệ."))
 	return cint(value)
 
