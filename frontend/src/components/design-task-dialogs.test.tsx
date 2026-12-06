@@ -113,6 +113,21 @@ describe('CreateTaskDialog', () => {
     expect(Array.from(category.options, (option) => option.value).filter(Boolean)).toEqual(['CAT-REEL'])
   })
 
+  it('reads the deadline as Vietnam time, whatever the clock of the browser', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    // 10:00 in Vietnam: 09:30 the same day has passed there, though not yet in a browser set to UTC.
+    vi.setSystemTime(new Date('2026-12-07T03:00:00Z'))
+    try {
+      const { dialog } = openCreate()
+      fireEvent.change(within(dialog).getByLabelText('Hạn'), { target: { value: '2026-12-07T09:30' } })
+      expect(within(dialog).getByText(/Hạn đã qua/)).toBeTruthy()
+      fireEvent.change(within(dialog).getByLabelText('Hạn'), { target: { value: '2026-12-07T10:30' } })
+      expect(within(dialog).queryByText(/Hạn đã qua/)).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('refuses a deadline that has passed, and lets it be left blank', async () => {
     const { dialog } = openCreate()
     await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Loại thiết kế' }), 'CAT-WRAP')
@@ -217,7 +232,7 @@ describe('CreateTaskDialog', () => {
   })
 
   it('fills the brief of a voided task for the task that replaces it', async () => {
-    const voided = fields({ status: 'void', designer: DESIGNER, quantity: 3, deadline: '2026-12-10 17:00:00' })
+    const voided = fields({ status: 'void', designer: DESIGNER, quantity: 3, deadline: '2999-12-10 17:00:00' })
     const prefill = replacementOf(voided)
     const { onCreated, dialog } = openCreate(prefill)
     expect((within(dialog).getByRole('combobox', { name: 'Loại thiết kế' }) as HTMLSelectElement).value).toBe('CAT-WRAP')
@@ -226,7 +241,11 @@ describe('CreateTaskDialog', () => {
     expect((within(dialog).getByRole('combobox', { name: 'Designer' }) as HTMLSelectElement).value).toBe(DESIGNER)
     await userEvent.click(createButton())
     await waitFor(() => expect(onCreated).toHaveBeenCalledWith({ task: 'DT-0009', sku: 'MUG-ABC70' }, prefill))
-    expect(runs.create).toHaveBeenCalledWith(expect.objectContaining({ replaces: 'DT-0001', quantity: 3, designer: DESIGNER, deadline: '2026-12-10 17:00:00' }))
+    expect(runs.create).toHaveBeenCalledWith(expect.objectContaining({ replaces: 'DT-0001', quantity: 3, designer: DESIGNER, deadline: '2999-12-10 17:00:00' }))
+  })
+
+  it('leaves out the deadline of a voided task once it has passed', () => {
+    expect(replacementOf(fields({ status: 'void', deadline: '2020-01-01 09:00:00' })).deadline).toBeNull()
   })
 
   it('keeps the store and work type of the SKU whose code another product takes', async () => {

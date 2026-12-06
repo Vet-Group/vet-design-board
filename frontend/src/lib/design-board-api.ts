@@ -318,18 +318,27 @@ export const UPLOADS_AT_ONCE = 3
 
 /**
  * Uploads the images `UPLOADS_AT_ONCE` at a time and answers the JSON list of their File names in the order picked, or
- * undefined when there is none. `onProgress(index, share)` tells how much of each is sent. The first failure rejects.
+ * undefined when there is none. `onProgress(index, share)` tells how much of each is sent. After a failure no other image
+ * starts; it rejects with the first failure once the uploads already under way have ended, so nothing is still sending.
  */
 export async function uploadImages(files: readonly File[], onProgress?: (index: number, share: number) => void): Promise<string | undefined> {
   const names: string[] = []
   let next = 0
+  let failed = false
   const worker = async () => {
-    while (next < files.length) {
+    while (!failed && next < files.length) {
       const at = next++
-      names[at] = await uploadPrivateImage(files[at]!, (share) => onProgress?.(at, share))
+      try {
+        names[at] = await uploadPrivateImage(files[at]!, (share) => onProgress?.(at, share))
+      } catch (error) {
+        failed = true
+        throw error
+      }
     }
   }
-  await Promise.all(Array.from({ length: Math.min(UPLOADS_AT_ONCE, files.length) }, worker))
+  const ends = await Promise.allSettled(Array.from({ length: Math.min(UPLOADS_AT_ONCE, files.length) }, worker))
+  const refused = ends.find((end) => end.status === 'rejected')
+  if (refused) throw refused.reason
   return names.length ? JSON.stringify(names) : undefined
 }
 

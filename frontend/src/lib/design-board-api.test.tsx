@@ -96,6 +96,12 @@ describe('uploadImages', () => {
       this.file = (body.get('file') as File).name
       sent.push(this)
     }
+    refuse() {
+      sent.splice(sent.indexOf(this), 1)
+      this.status = 500
+      this.responseText = '{}'
+      this.onload?.()
+    }
     answer(name: string) {
       sent.splice(sent.indexOf(this), 1)
       this.status = 200
@@ -123,6 +129,25 @@ describe('uploadImages', () => {
     for (const [request, name] of [[sent[0]!, 'F-A'], [sent[1]!, 'F-C'], [sent[2]!, 'F-D']] as const) request.answer(name)
     expect(await done).toBe(JSON.stringify(['F-A', 'F-B', 'F-C', 'F-D']))
     expect(shares).toContainEqual([3, 1])
+  })
+
+  it('starts no other image after a failure, and rejects only once the uploads under way have ended', async () => {
+    vi.stubGlobal('XMLHttpRequest', FakeUpload)
+    const files = ['a.png', 'b.png', 'c.png', 'd.png'].map((name) => new File(['x'], name, { type: 'image/png' }))
+    let settled = false
+    const done = uploadImages(files).finally(() => {
+      settled = true
+    })
+    done.catch(() => undefined)
+    sent[0]!.refuse()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    // The fourth never starts, and the two still sending are waited for.
+    expect(sent.map((request) => request.file)).toEqual(['b.png', 'c.png'])
+    expect(settled).toBe(false)
+    sent[0]!.answer('F-B')
+    sent[0]!.answer('F-C')
+    await expect(done).rejects.toMatchObject({ kind: 'server' })
+    expect(sent).toEqual([])
   })
 
   it('answers nothing when no image was picked', async () => {

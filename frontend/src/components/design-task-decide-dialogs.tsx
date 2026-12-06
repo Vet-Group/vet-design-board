@@ -1,13 +1,13 @@
 import { useState } from 'react'
 import { ChangeBlock } from '@/components/change-block'
 import { Pictures, RoundFileCheck, roundPictures } from '@/components/design-round-images'
-import { CategoryPicker, DesignerSelect, Step, useStepRun, type StepDone, type TaskPrefill } from '@/components/design-task-dialogs'
+import { CategoryPicker, DesignerSelect, isPast, PAST_DEADLINE, Step, useStepRun, type StepDone, type TaskPrefill } from '@/components/design-task-dialogs'
 import { FieldRow } from '@/components/field-row'
 import { ReasonField } from '@/components/reason-dialog'
 import { Button } from '@/components/ui/button'
 import { Field, Input, Textarea } from '@/components/ui/field'
 import { DESIGN_STATUS_LABEL, type MoveRunner, skuLabel, useApproveDesignTask, useChangeDesignCategory, usePauseDesignTask, useReturnDesignTask, useReviseDesignTask, useVoidDesignSku, useVoidDesignTask } from '@/lib/design-board-api'
-import { formatNumber, formatServerDatetime, fromDatetimeLocal } from '@/lib/format'
+import { formatNumber, formatServerDatetime, fromDatetimeLocal, parseServerDatetime, toDatetimeLocal } from '@/lib/format'
 import type { DesignBoardOptions, DesignTaskFields, DesignTaskRound } from '@/types/design-board'
 
 /** A person's name from the designers the board knows, else their user id. */
@@ -177,7 +177,8 @@ export function replacementOf(task: DesignTaskFields): TaskPrefill {
     personalized: task.personalized,
     quantity: task.quantity,
     theme: task.theme,
-    deadline: task.deadline,
+    // A deadline already past would open the form refused; the new task then starts without one.
+    deadline: task.deadline && parseServerDatetime(task.deadline).getTime() > Date.now() ? task.deadline : null,
     designer: task.designer,
     request_text: task.request_text,
     reference_links: task.reference_links,
@@ -214,7 +215,7 @@ export function ReviseStep({
           </Button>
           <Button
             variant="primary"
-            disabled={text.trim() === '' || step.busy}
+            disabled={text.trim() === '' || isPast(deadline) || step.busy}
             onClick={() =>
               void step.run(async () => {
                 const answer = await revise.run({
@@ -237,8 +238,8 @@ export function ReviseStep({
         <Textarea rows={4} value={text} onChange={(event) => setText(event.target.value)} />
       </Field>
       <CategoryPicker categories={options.categories} value={category} onChange={setCategory} product={task.work_type === 'design' ? task.product : null} />
-      <Field label="Hạn">
-        <Input type="datetime-local" value={deadline} onChange={(event) => setDeadline(event.target.value)} />
+      <Field label="Hạn" error={isPast(deadline) ? PAST_DEADLINE : undefined}>
+        <Input type="datetime-local" min={toDatetimeLocal(new Date())} value={deadline} onChange={(event) => setDeadline(event.target.value)} />
       </Field>
       <DesignerSelect designers={options.designers} value={designer} onChange={setDesigner} />
     </Step>

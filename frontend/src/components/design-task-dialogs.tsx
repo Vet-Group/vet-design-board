@@ -9,7 +9,7 @@ import { Option } from '@/components/ui/option'
 import { cn } from '@/lib/cn'
 import { AMAZON_LISTING_LABEL, type BriefChanges, type CreateArgs, CREATIVE_RATIO_LABEL, DESIGN_PRIORITIES, DESIGN_PRIORITY_LABEL, DESIGN_WORK_TYPE_LABEL, type MoveRunner, skuLabel, uploadImages, useAnnotateDesignTask, useAssignDesignTask, useCreateDesignTask, useSkuLookup, useSubmitDesignTask, useUpdateDesignTask, VIDEO_REVIEW_LABEL } from '@/lib/design-board-api'
 import type { UiError } from '@/lib/errors'
-import { formatNumber, fromDatetimeLocal, parseServerDatetime, toDatetimeLocal } from '@/lib/format'
+import { formatNumber, fromDatetimeLocal, isFutureLocal, parseServerDatetime, toDatetimeLocal } from '@/lib/format'
 import { useDebounced } from '@/lib/use-debounced'
 import type { DesignBoardOptions, DesignCategoryOption, DesignPriority, DesignSkuMatch, DesignTaskCreated, DesignTaskFields } from '@/types/design-board'
 
@@ -19,9 +19,9 @@ const MAX_QUANTITY = 1000
 const MAX_IMAGES = 10
 /** The longest note that goes with a submission: a comment of the task (`design_comment.MAX_BODY`). */
 const MAX_NOTE = 2000
-const PAST_DEADLINE = 'Hạn đã qua. Chọn một thời điểm sau bây giờ, hoặc để trống.'
-/** A `datetime-local` value before now; the server refuses it too. */
-const isPast = (local: string): boolean => local !== '' && new Date(local).getTime() < Date.now()
+export const PAST_DEADLINE = 'Hạn đã qua. Chọn một thời điểm sau bây giờ, hoặc để trống.'
+/** A `datetime-local` value, read as Vietnam time as the server reads it, that is not after now; the server refuses it too. */
+export const isPast = (local: string): boolean => local !== '' && !isFutureLocal(local)
 
 /** What a step of the sheet says when it is done: the words of the toast. */
 export type StepDone = (message: string) => void

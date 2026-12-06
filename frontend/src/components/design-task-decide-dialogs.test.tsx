@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mockViewport } from '@/test-support/screen-support'
@@ -149,6 +149,14 @@ describe('ReviseStep', () => {
     await userEvent.click(button('Tạo task sửa'))
     await waitFor(() => expect(onDone).toHaveBeenCalledWith('Đã tạo task sửa MUG-ABC61'))
     expect(runs.revise).toHaveBeenCalledWith({ task: 'DT-0001', request_text: 'Đổi chữ', category: 'CAT-WRAP', deadline: undefined, designer: DESIGNER })
+  })
+  it('refuses a deadline that has passed before it asks for the changes', async () => {
+    render(<ReviseStep task={fields({ status: 'done', designer: DESIGNER })} options={options()} onBack={vi.fn()} onDone={vi.fn()} />)
+    await userEvent.type(screen.getByRole('textbox', { name: 'Yêu cầu sửa' }), 'Đổi chữ')
+    fireEvent.change(screen.getByLabelText('Hạn'), { target: { value: '2020-01-01T09:00' } })
+    expect(screen.getByText('Hạn đã qua. Chọn một thời điểm sau bây giờ, hoặc để trống.')).toBeTruthy()
+    expect(button('Tạo task sửa').disabled).toBe(true)
+    expect(runs.revise).not.toHaveBeenCalled()
   })
 })
 
