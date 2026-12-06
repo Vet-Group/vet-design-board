@@ -3,7 +3,7 @@ import { Thumb } from '@/components/line-files'
 import type { DesignTaskLarkFiles } from '@/types/design-board'
 
 /** What a browser shows as a picture; anything else (a video, a TIFF or PSD original, a ZIP) opens as a link. */
-const PICTURE = /\.(png|jpe?g|gif|webp)$/i
+export const PICTURE = /\.(png|jpe?g|gif|webp)$/i
 
 /** The files copied from Lark onto a legacy task, one row per Lark column; nothing when none were copied. */
 export function LarkFilesBlock({ groups }: { groups: DesignTaskLarkFiles[] }) {

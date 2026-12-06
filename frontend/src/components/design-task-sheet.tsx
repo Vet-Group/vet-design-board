@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { CategoryStep, DecisionStep, ReasonStep, ReviseStep, type NameOf, type ReasonAction } from '@/components/design-task-decide-dialogs'
 import { AnnotateStep, AssignStep, EditBriefStep, SubmitStep, type TaskPrefill } from '@/components/design-task-dialogs'
 import { Pictures, RoundCompare, RoundFileCheck, roundPictures } from '@/components/design-round-images'
+import { RoundPins } from '@/components/design-round-pins'
 import { LarkFilesBlock } from '@/components/design-task-lark-files'
 import { ErrorNotice } from '@/components/error-notice'
 import { FieldRow } from '@/components/field-row'
@@ -158,8 +159,10 @@ function OpenSheet({
         title={data ? skuLabel(data.task.sku) : 'Task thiết kế'}
         description={data ? `${storeText(options, data.task.design_store)} · ${DESIGN_WORK_TYPE_LABEL[data.task.work_type]}` : undefined}
         onCloseAutoFocus={(event) => focusCard(event, task)}
-        // Escape in the lightbox of a picture closes the lightbox only.
-        onEscapeKeyDown={(event) => (event.target instanceof Element && event.target.closest('.yarl__portal') ? event.preventDefault() : undefined)}
+        // Escape in the lightbox of a picture closes the lightbox only, and in a new pin drops the pin only.
+        onEscapeKeyDown={(event) =>
+          event.target instanceof Element && event.target.closest('.yarl__portal, [data-pin-composer]') ? event.preventDefault() : undefined
+        }
       >
         <DialogBody>
           {/* The board's toast sits under this modal, out of sight and hidden from a screen reader, so the sheet says what was done. */}
@@ -185,6 +188,10 @@ function OpenSheet({
                   sheet.reload()
                   onDone(message)
                 }}
+                onPinned={(message) => {
+                  setSaid(message)
+                  sheet.reload()
+                }}
               />
             )}
           </QueryState>
@@ -206,6 +213,7 @@ function SheetBody({
   onOpenTask,
   onCreateFrom,
   onDone,
+  onPinned,
 }: {
   data: SheetData
   decide: boolean
@@ -215,6 +223,7 @@ function SheetBody({
   onOpenTask: (name: string) => void
   onCreateFrom: (prefill: TaskPrefill) => void
   onDone: (message: string) => void
+  onPinned: (message: string) => void
 }) {
   const { task } = data
   const [asking, setAsking] = useState<Step | null>(null)
@@ -331,7 +340,7 @@ function SheetBody({
       )}
       <BriefBlock data={data} options={options} nameOf={nameOf} />
       <LarkFilesBlock groups={data.lark_files} />
-      <RoundsBlock data={data} nameOf={nameOf} />
+      <RoundsBlock data={data} nameOf={nameOf} onPinned={onPinned} />
       {task.status === 'done' ? <ResultBlock data={data} /> : null}
       <HistoryBlock data={data} nameOf={nameOf} />
       <RelatedBlock data={data} onOpenTask={onOpenTask} />
@@ -502,7 +511,7 @@ function BriefBlock({ data, options, nameOf }: { data: SheetData; options: Desig
   )
 }
 
-function RoundsBlock({ data, nameOf }: { data: SheetData; nameOf: NameOf }) {
+function RoundsBlock({ data, nameOf, onPinned }: { data: SheetData; nameOf: NameOf; onPinned: (message: string) => void }) {
   const [comparing, setComparing] = useState(false)
   if (!data.rounds.length) return null
   return (
@@ -523,6 +532,7 @@ function RoundsBlock({ data, nameOf }: { data: SheetData; nameOf: NameOf }) {
               {round.result_links ? <Links text={round.result_links} /> : null}
               <Pictures pictures={roundPictures(round)} />
               <RoundFileCheck round={round} />
+              <RoundPins task={data.task.name} round={round} canPin={round === data.rounds.at(-1) && data.actions.return.allowed} onChanged={onPinned} />
               {round.decision === 'approved' ? (
                 <p className="m-0 text-[13px] text-success">
                   Đã duyệt · {nameOf(round.decided_by)} · {round.decided_at ? formatServerDatetime(round.decided_at) : '—'}

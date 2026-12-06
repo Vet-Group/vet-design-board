@@ -62,6 +62,21 @@ describe('DecisionStep', () => {
     expect(runs.giveBack).toHaveBeenCalledWith({ task: 'DT-0001', seen_round: 2, reason: 'Màu chưa đúng' })
   })
 
+  it('says how many pins the round has', () => {
+    const pin = { file_url: '/private/files/a.png', x: 0.5, y: 0.5, note: 'x', author: DESIGNER, creation: '2026-12-02 10:00:00', mine: 0 as const }
+    render(
+      <DecisionStep
+        task={task}
+        round={round({ round_no: 2, pins: [{ ...pin, name: 'p1' }, { ...pin, name: 'p2' }] })}
+        nameOf={nameOf}
+        move={move as never}
+        onBack={vi.fn()}
+        onDone={vi.fn()}
+      />,
+    )
+    expect(screen.getByRole('region', { name: 'Duyệt bài nộp' }).textContent).toContain('Ghim trên ảnh2')
+  })
+
   it('shows the check of the round images before the decision', () => {
     render(
       <DecisionStep

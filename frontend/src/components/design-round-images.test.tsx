@@ -2,7 +2,7 @@
 import { cleanup, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 import { round } from '@/test-support/design-board-fixtures'
-import { RoundFileCheck } from './design-round-images'
+import { RoundFileCheck, roundPictures } from './design-round-images'
 
 afterEach(cleanup)
 
@@ -35,5 +35,34 @@ describe('RoundFileCheck', () => {
     expect(container.textContent).toBe('')
     rerender(<RoundFileCheck round={round({ file_check: [] })} />)
     expect(container.textContent).toBe('')
+  })
+})
+
+describe('roundPictures', () => {
+  it('puts each pin on its image with its number among all pins of the round', () => {
+    const pin = { x: 0.5, y: 0.25, author: 'a', creation: '2026-12-02 10:00:00', mine: 0 as const }
+    const pictures = roundPictures(
+      round({
+        round_no: 3,
+        result_files: '/private/files/a.png\n/private/files/b.png',
+        pins: [
+          { ...pin, name: 'p1', file_url: '/private/files/b.png', note: 'one' },
+          { ...pin, name: 'p2', file_url: '/private/files/a.png', note: 'two' },
+          { ...pin, name: 'p3', file_url: '/private/files/b.png', note: 'three' },
+        ],
+      }),
+    )
+    expect(pictures).toEqual([
+      { url: '/private/files/a.png', label: 'Lần 3 · ảnh 1', pins: [{ n: 2, x: 0.5, y: 0.25, note: 'two' }] },
+      {
+        url: '/private/files/b.png',
+        label: 'Lần 3 · ảnh 2',
+        pins: [
+          { n: 1, x: 0.5, y: 0.25, note: 'one' },
+          { n: 3, x: 0.5, y: 0.25, note: 'three' },
+        ],
+      },
+    ])
+    expect(roundPictures(round({ result_files: '/private/files/a.png' }))).toEqual([{ url: '/private/files/a.png', label: 'Lần 1 · ảnh 1' }])
   })
 })
