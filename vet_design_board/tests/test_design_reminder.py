@@ -313,8 +313,9 @@ class TestOnce(ReminderCase):
 
 	def test_the_next_slot_and_the_next_day_remind_again(self):
 		self.late()
-		self.replies_for(3)
 		for now in (at(8, 9), at(8, 14), at(9, 9)):
+			# Each run asks for its own token of the bot.
+			self.replies_for(1)
 			self.run_job(now)
 		self.assertEqual(len(self.cards()), 3)
 		self.assertEqual(len(self.bells()), 3)
