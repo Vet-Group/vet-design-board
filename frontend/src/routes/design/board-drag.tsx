@@ -1,4 +1,6 @@
+import { combine } from '@atlaskit/pragmatic-drag-and-drop/combine'
 import { draggable, dropTargetForElements, monitorForElements } from '@atlaskit/pragmatic-drag-and-drop/element/adapter'
+import { autoScrollForElements, autoScrollWindowForElements } from '@atlaskit/pragmatic-drag-and-drop-auto-scroll/element'
 import { useCallback, useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { cn } from '@/lib/cn'
 import { type MoveRunner, skuLabel, useClaimDesignTask, useDesignTaskRead, useResumeDesignTask } from '@/lib/design-board-api'
@@ -133,14 +135,18 @@ export function useBoardDrag(handlers: {
       latest.current.over = column
       setOver(column)
     }
-    const stop = monitorForElements({
-      canMonitor: ({ source }) => cardOf(source.data) !== null,
-      onDragStart: ({ source }) => {
-        const card = cardOf(source.data)
-        if (card) start(card)
-      },
-      onDrop: ({ location }) => finish((location.current.dropTargets[0]?.data.column as DesignColumnStatus | undefined) ?? null),
-    })
+    const stop = combine(
+      monitorForElements({
+        canMonitor: ({ source }) => cardOf(source.data) !== null,
+        onDragStart: ({ source }) => {
+          const card = cardOf(source.data)
+          if (card) start(card)
+        },
+        onDrop: ({ location }) => finish((location.current.dropTargets[0]?.data.column as DesignColumnStatus | undefined) ?? null),
+      }),
+      // A card held near the edge of the window scrolls the page, so a column below the fold can be reached.
+      autoScrollWindowForElements({ canScroll: ({ source }) => cardOf(source.data) !== null }),
+    )
     window.addEventListener('dragenter', track, true)
     return () => {
       stop()
@@ -154,6 +160,14 @@ export function useBoardDrag(handlers: {
 }
 
 export type BoardDrag = ReturnType<typeof useBoardDrag>
+
+/** The ref of the row of columns: when it scrolls sideways, it does so while a card is held near its left or right edge. */
+export function useBoardScroll() {
+  return useCallback((element: HTMLElement | null) => {
+    if (!element) return undefined
+    return autoScrollForElements({ element, canScroll: ({ source }) => cardOf(source.data) !== null })
+  }, [])
+}
 
 /** A card of the board that can be dragged to another column; a task taken over from Lark only shows. */
 export function DragCard({ card, drag, children }: { card: DesignTaskCard; drag: BoardDrag; children: ReactNode }) {
@@ -186,11 +200,15 @@ export function DropColumn({
   useEffect(() => {
     const element = ref.current
     if (!element) return undefined
-    return dropTargetForElements({
-      element,
-      canDrop: ({ source }) => cardOf(source.data) !== null && allows(status),
-      getData: () => ({ column: status }),
-    })
+    return combine(
+      dropTargetForElements({
+        element,
+        canDrop: ({ source }) => cardOf(source.data) !== null && allows(status),
+        getData: () => ({ column: status }),
+      }),
+      // A column that scrolls on its own scrolls while a card is held near its top or bottom.
+      autoScrollForElements({ element, canScroll: ({ source }) => cardOf(source.data) !== null }),
+    )
   }, [allows, status])
   const state = drag.stateOf(status)
   return (
