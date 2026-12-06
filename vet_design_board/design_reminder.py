@@ -4,8 +4,9 @@ designers group of each store gets one card that lists them by designer (`design
 `new_task_chat_id` that new tasks already go to). Never on a Sunday; nobody with nothing due is named or notified.
 - `slot_of` says whether a moment is one of the slots, and names it. The cron entries of hooks.py fire at the slots; the
   job asks again, so a mistaken entry or a late run sends nothing off the slots.
-- `due_tasks` reads the tasks: not done, voided or paused (the board's own definition of late, `flow.is_overdue`), not
-  taken over from Lark, given to a designer, with a deadline before the end of today.
+- `due_tasks` reads the tasks the designer can act on: to do, in progress or returned (a task handed in waits on the
+  requester, and a paused, done or voided one on nobody), not taken over from Lark, given to a designer, with a deadline
+  before the end of today; late as the board says (`flow.is_overdue`).
 - Each notice is sent once per slot: `_claim` takes the slot of a designer (the bell) or of a group (the card) in the
   cache before anything is sent, so a retry or a second run of the same slot sends nothing more. shortcut: a flushed
   cache within the day can repeat a reminder; move the claim to a table if that ever matters.
@@ -30,6 +31,8 @@ from vet_erp.vet_design.design_board_setup import STORE, TASK
 from vet_erp.vet_workspace import notifications
 
 # Weekday (Monday 0) -> the hours of the day it reminds at.
+# The statuses in which the designer is the one to move the task.
+ACTIONABLE = [flow.TODO, flow.IN_PROGRESS, flow.RETURNED]
 SLOT_HOURS = {0: (9, 14), 1: (9, 14), 2: (9, 14), 3: (9, 14), 4: (9, 14), 5: (9,)}
 # What the card calls a designer who has no name: never the e-mail address that is their user id.
 NO_NAME = "Designer"
@@ -54,7 +57,7 @@ def due_tasks(now) -> dict[str, dict[str, list]]:
 			["designer", "is", "set"],
 			["deadline", "is", "set"],
 			["deadline", "<", end_of_today],
-			["status", "not in", list(flow.NOT_ACTIVE)],
+			["status", "in", ACTIONABLE],
 		],
 		fields=["name", "sku", "designer", "deadline", "status", "design_store"],
 		order_by="deadline asc, name asc",
@@ -78,12 +81,13 @@ def run(now=None) -> None:
 	now = now or now_datetime()
 	slot = slot_of(now)
 	if not slot:
+		frappe.logger("vet_design").info("design reminder: run outside a reminder slot, nothing sent")
 		return
 	found = due_tasks(now)
 	users = {
 		user.name: user
 		for user in frappe.get_all(
-			"User", filters={"name": ["in", list(found)], "enabled": 1}, fields=["name", "full_name"]
+			"User", filters={"name": ["in", list(found)], "enabled": 1}, fields=["name", "full_name", "email"]
 		)
 	}
 	found = {designer: tasks for designer, tasks in found.items() if designer in users}
@@ -146,13 +150,21 @@ def _by_chat(found: dict, users: dict) -> dict[str, list[dict]]:
 					)[kind].append(task)
 	return {
 		chat_id: [
-			{"name": users[designer].full_name or NO_NAME, **kinds}
+			{"name": _name_of(users[designer]), **kinds}
 			for designer, kinds in sorted(
-				by_designer.items(), key=lambda item: (users[item[0]].full_name or NO_NAME, item[0])
+				by_designer.items(), key=lambda item: (_name_of(users[item[0]]), item[0])
 			)
 		]
 		for chat_id, by_designer in chats.items()
 	}
+
+
+def _name_of(user) -> str:
+	"""The name the card shows: the full name, unless it is empty or is derived from the e-mail address (the sign-in
+	sets the first name to the part before the `@` when the identity provider gives none), which is `NO_NAME`."""
+	name = (user.full_name or "").strip()
+	local = (user.email or user.name).split("@")[0].strip().lower()
+	return NO_NAME if not name or "@" in name or name.lower() == local else name
 
 
 def _send_card(chat_id: str, designers: list[dict], now, slot: str, tokens: dict) -> None:

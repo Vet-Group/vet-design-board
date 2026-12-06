@@ -107,6 +107,14 @@ class TestSlots(ReminderCase):
 		self.assertIsNone(design_reminder.slot_of(at(13, 9)))
 		self.assertIsNone(design_reminder.slot_of(at(13, 14)))
 
+	def test_a_run_off_the_slots_says_so_in_the_log_and_sends_nothing(self):
+		self.late()
+		with patch.object(frappe, "logger") as logger:
+			self.run_job(at(8, 10))
+		logger.assert_called_with("vet_design")
+		self.assertIn("outside a reminder slot", logger.return_value.info.call_args.args[0])
+		self.assertEqual((self.calls, self.bells()), ([], []))
+
 	def test_the_scheduler_runs_the_job_at_those_hours_and_never_on_a_sunday(self):
 		crons = [
 			cron for cron, jobs in hooks.scheduler_events["cron"].items() if "design_reminder" in str(jobs)
@@ -135,7 +143,7 @@ class TestSelection(ReminderCase):
 		later_today = self.late(deadline="2026-12-08 17:30:00")
 		working = self.late(deadline="2026-12-06 10:00:00")
 		self.as_user(DRAWER, design_task.claim, working, "todo")
-		submitted = self.submitted(deadline="2026-12-07 08:00:00")
+		self.submitted(deadline="2026-12-07 08:00:00")  # waits on the requester: not listed
 		other = self.late(designer=DRAWER_2)
 		for deadline, setup in (
 			("2026-12-09 09:00:00", None),
@@ -160,12 +168,19 @@ class TestSelection(ReminderCase):
 			names,
 			{
 				DRAWER: {
-					design_lark_card.OVERDUE: [working, submitted, overdue, earlier_today],
+					design_lark_card.OVERDUE: [working, overdue, earlier_today],
 					design_lark_card.TODAY: [later_today],
 				},
 				DRAWER_2: {design_lark_card.OVERDUE: [other], design_lark_card.TODAY: []},
 			},
 		)
+
+	def test_a_task_handed_in_waits_on_the_requester_and_is_never_reminded(self):
+		self.submitted(deadline="2026-12-07 08:00:00")
+		self.run_job(TUESDAY_14)
+		self.assertNotIn(DRAWER, design_reminder.due_tasks(TUESDAY_14))
+		self.assertEqual(self.calls, [])
+		self.assertEqual(self.bells(), [])
 
 	def test_a_designer_with_nothing_due_gets_nothing(self):
 		self.late(deadline="2026-12-09 09:00:00")
@@ -248,6 +263,25 @@ class TestCard(ReminderCase):
 		((_chat, card),) = self.cards()
 		self.assertTrue(self.lines(card)[0].startswith(f"{design_reminder.NO_NAME}: "))
 		self.assertNotIn(DRAWER, json.dumps(card, ensure_ascii=False))
+
+	def test_a_name_made_from_the_e_mail_address_is_never_shown(self):
+		local = DRAWER.split("@")[0]
+		for name in (local.upper(), f"  {local} ", DRAWER, "Ann@work", ""):
+			with self.subTest(name=name):
+				user = frappe._dict(full_name=name, email=DRAWER, name=DRAWER)
+				self.assertEqual(design_reminder._name_of(user), design_reminder.NO_NAME)
+		self.assertEqual(
+			design_reminder._name_of(frappe._dict(full_name="Trần An", email=DRAWER, name=DRAWER)), "Trần An"
+		)
+
+	def test_a_card_does_not_show_a_designer_by_the_local_part_of_the_e_mail(self):
+		self.late()
+		frappe.db.set_value("User", DRAWER, "full_name", DRAWER.split("@")[0].title())
+		self.replies_for(1)
+		self.run_job(TUESDAY_14)
+		((_chat, card),) = self.cards()
+		self.assertTrue(self.lines(card)[0].startswith(f"{design_reminder.NO_NAME}: "))
+		self.assertNotIn(DRAWER.split("@")[0], json.dumps(card, ensure_ascii=False).lower())
 
 	def test_each_store_group_gets_its_own_designers_and_stores_sharing_a_group_make_one_card(self):
 		here = self.late()
