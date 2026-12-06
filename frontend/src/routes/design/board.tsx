@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react'
 import { ActionToast, type Toast } from '@/components/action-toast'
 import { DataTable } from '@/components/data-table/data-table'
 import { CreateTaskDialog, type TaskPrefill } from '@/components/design-task-dialogs'
-import { DesignTaskSheet, STATUS_TONE, lateDays } from '@/components/design-task-sheet'
+import { DesignTaskSheet, STATUS_TONE, SalesChip, lateDays } from '@/components/design-task-sheet'
 import { ErrorNotice } from '@/components/error-notice'
 import { PageHeader } from '@/components/page-header'
 import { SearchBox } from '@/components/search-box'
@@ -205,8 +205,14 @@ function BoardSkeleton() {
   )
 }
 
-/** SKU · Store · Loại việc · Loại thiết kế · Designer · Trạng thái · Hạn · Lần nộp; the server sorts by SKU and deadline. */
-function listColumns(options: DesignBoardOptions | null, onOpen: (name: string) => void): ColumnDef<DesignTaskRow>[] {
+/** SKU · Store · Loại việc · Loại thiết kế · Designer · Trạng thái · Hạn · Lần nộp · Sales (not for a partner) · Điểm; the server sorts by SKU and deadline. */
+function listColumns(options: DesignBoardOptions | null, onOpen: (name: string) => void, withSales: boolean): ColumnDef<DesignTaskRow>[] {
+  const sales: ColumnDef<DesignTaskRow> = {
+    id: 'sales',
+    header: 'Sales',
+    enableSorting: false,
+    cell: ({ row }) => (row.original.sales ? <SalesChip task={row.original} /> : '—'),
+  }
   return [
     {
       id: 'sku',
@@ -234,6 +240,7 @@ function listColumns(options: DesignBoardOptions | null, onOpen: (name: string) 
     },
     { id: 'deadline', header: 'Hạn', cell: ({ row }) => <span className="whitespace-nowrap tabular-nums">{row.original.deadline ? <DueText card={row.original} /> : '—'}</span> },
     { id: 'rounds_count', header: 'Lần nộp', enableSorting: false, cell: ({ row }) => <span className="tabular-nums">{formatNumber(row.original.rounds_count)}</span> },
+    ...(withSales ? [sales] : []),
     {
       id: 'points',
       header: 'Điểm',
@@ -483,7 +490,7 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
         ) : (
           <DataTable<DesignTaskRow>
             label="Task thiết kế"
-            columns={listColumns(options.data, open)}
+            columns={listColumns(options.data, open, rows.data?.rows.some((row) => row.sales !== undefined) ?? false)}
             rows={rows.data?.rows ?? []}
             total={rows.data?.total ?? 0}
             page={url.page}

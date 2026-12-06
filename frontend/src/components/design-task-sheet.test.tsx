@@ -196,6 +196,14 @@ describe('DesignTaskSheet states', () => {
     expect(screen.queryByRole('region', { name: 'Tệp từ Lark' })).toBeNull()
   })
 
+  it('counts the orders that hold the SKU in the header, and shows no count without one', () => {
+    renderSheet(sheet({ task: fields({ sales: 4 }) }))
+    expect(screen.getByText('Có sales · 4')).toBeTruthy()
+    cleanup()
+    renderSheet(sheet({ task: fields() }))
+    expect(screen.queryByText(/^Có sales/)).toBeNull()
+  })
+
   it('shows the files copied from Lark beside the Lark link', () => {
     const lark_files = [{ field: 'lark_result', label: 'Ảnh kết quả', files: [{ url: '/private/files/result-a1b2.png', name: 'result.png' }] }]
     renderSheet(

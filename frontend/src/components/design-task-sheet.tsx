@@ -43,6 +43,21 @@ export function lateDays(deadline: string, now: Date = new Date()): number {
   return Math.max(1, Math.ceil((now.getTime() - parseServerDatetime(deadline).getTime()) / 86_400_000))
 }
 
+/**
+ * "Có sales · 12": how many orders hold the SKU of the task. Without any, the plain "Có Sales" a person marked on the
+ * task, if they did. The server leaves `sales` out for a design partner, who is shown no count.
+ */
+export function SalesChip({ task }: { task: { sales?: number; has_sales: 0 | 1 } }) {
+  if (task.sales) {
+    return (
+      <Badge tone="success" title={`${formatNumber(task.sales)} đơn có SKU này (không tính dòng đã huỷ)`}>
+        Có sales · {formatNumber(task.sales)}
+      </Badge>
+    )
+  }
+  return task.has_sales ? <Badge tone="success">Có Sales</Badge> : null
+}
+
 /** The answer `lock_points` gives for a task changed meanwhile (`design_points.MOVED`). */
 const MOVED = 'Task đã đổi trạng thái, tải lại để xem.'
 
@@ -292,7 +307,7 @@ function SheetBody({
     <>
       <div className="flex flex-wrap items-center gap-2">
         <Badge tone={STATUS_TONE[task.status]}>{DESIGN_STATUS_LABEL[task.status]}</Badge>
-        {task.has_sales ? <Badge tone="success">Có Sales</Badge> : null}
+        <SalesChip task={task} />
         {task.is_legacy ? <Badge tone="line">Lark</Badge> : null}
       </div>
       {task.is_legacy ? (

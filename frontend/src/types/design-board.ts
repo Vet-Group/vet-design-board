@@ -45,6 +45,8 @@ export interface DesignTaskCard {
   status: DesignTaskStatus
   rounds_count: number
   has_sales: 0 | 1
+  /** Orders with an item of this SKU, cancelled items not counted; the server leaves it out for a design partner. */
+  sales?: number
   is_legacy: 0 | 1
   category_name: string | null
   designer_name: string | null
@@ -199,6 +201,8 @@ export interface DesignTaskFields {
   rounds_count: number
   events_count: number
   has_sales: 0 | 1
+  /** As on a card. */
+  sales?: number
   amazon_listing: AmazonListing | null
   creative_ratio: CreativeRatio | null
   video_review: VideoReview | null

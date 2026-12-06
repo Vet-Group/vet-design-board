@@ -1,6 +1,6 @@
 import { ImageIcon, Maximize2 } from 'lucide-react'
 import { lazy, Suspense, useState, type KeyboardEvent } from 'react'
-import { lateDays } from '@/components/design-task-sheet'
+import { lateDays, SalesChip } from '@/components/design-task-sheet'
 import { Badge } from '@/components/ui/badge'
 import { cn } from '@/lib/cn'
 import { DESIGN_WORK_TYPE_LABEL } from '@/lib/design-board-api'
@@ -65,12 +65,12 @@ function DueChip({ card }: { card: DesignTaskCard }) {
 /** The chips of a card: the deadline (none once done), the round, sales and the Lark origin. */
 function CardChips({ card }: { card: DesignTaskCard }) {
   const due = Boolean(card.deadline) && card.status !== 'done'
-  if (!due && card.rounds_count <= 1 && !card.has_sales && !card.is_legacy) return null
+  if (!due && card.rounds_count <= 1 && !card.has_sales && !card.sales && !card.is_legacy) return null
   return (
     <span className="mt-0.5 flex flex-wrap gap-1 text-left text-[12.5px] tabular-nums">
       <DueChip card={card} />
       {card.rounds_count > 1 ? <Badge tone="neutral">Lần {formatNumber(card.rounds_count)}</Badge> : null}
-      {card.has_sales ? <Badge tone="success">Có Sales</Badge> : null}
+      <SalesChip task={card} />
       {card.is_legacy ? (
         <Badge tone="line" className="px-1.5 text-[11px] text-muted">
           Lark

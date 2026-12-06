@@ -170,6 +170,12 @@ describe('DesignBoard columns and cards', () => {
     expect(due.textContent).not.toContain('Lần')
   })
 
+  it('shows "Có sales" with the order count on a card whose SKU was ordered', () => {
+    state.board = query(board([card({ name: 'DT-1', sales: 12 }), card({ name: 'DT-2', sku: 'MUG-ABC62', sales: 0 })]))
+    renderBoard('/design/board')
+    expect(screen.getAllByText(/^Có sales/).map((chip) => chip.textContent)).toEqual(['Có sales · 12'])
+  })
+
   it('loads the next cards of a column on "Xem thêm"', async () => {
     state.board = query(board([cards[0]!], { todo: 31 }))
     columnRun.mockResolvedValue({ count: 31, cards: [card({ name: 'DT-31', sku: 'MUG-ABC91' })] })
@@ -293,6 +299,20 @@ describe('DesignBoard list', () => {
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Trạng thái' }), 'void')
     await waitFor(() => expect(state.rowsAsked.at(-1)?.filters).toEqual({ status: 'void' }))
     expect(screen.queryByRole('button', { name: 'Xong 30 ngày' })).toBeNull()
+  })
+})
+
+describe('DesignBoard list sales', () => {
+  it('adds a Sales column when the server sends the count, and leaves it out for a partner', () => {
+    state.rows = query({ rows: [row({ sales: 3 }), row({ name: 'DT-2', sku: 'MUG-ABC62', sales: 0 })], total: 2 })
+    const sold = renderBoard('/design/board?view=list')
+    const table = screen.getByRole('table')
+    expect(within(table).getAllByRole('columnheader').map((header) => header.textContent)).toContain('Sales')
+    expect(within(table).getByText('Có sales · 3')).toBeTruthy()
+    sold.unmount()
+    state.rows = query({ rows: [row()], total: 1 })
+    renderBoard('/design/board?view=list')
+    expect(within(screen.getByRole('table')).getAllByRole('columnheader').map((header) => header.textContent)).not.toContain('Sales')
   })
 })
 

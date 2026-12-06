@@ -67,6 +67,20 @@ describe('BoardCard', () => {
     expect(screen.getByText('Có Sales')).toBeTruthy()
   })
 
+  it('shows how many orders hold the SKU in place of the plain mark, and no count for an unsold SKU or a partner', () => {
+    const sold = renderCard({ sales: 12, has_sales: 1 })
+    expect(screen.getByText('Có sales · 12').getAttribute('title')).toBe('12 đơn có SKU này (không tính dòng đã huỷ)')
+    expect(screen.queryByText('Có Sales')).toBeNull()
+    sold.unmount()
+    const marked = renderCard({ sales: 0, has_sales: 1 })
+    expect(screen.getByText('Có Sales')).toBeTruthy()
+    marked.unmount()
+    const none = renderCard({ sales: 0 })
+    expect(none.opener.textContent).not.toMatch(/Có [Ss]ales/)
+    none.unmount()
+    expect(renderCard().opener.textContent).not.toMatch(/Có [Ss]ales/)
+  })
+
   it('names the designer beside an avatar of their initials, and says when nobody has the task', () => {
     const { opener, unmount } = renderCard({ designer: 'phuong@example.test', designer_name: 'Trần Thị Bích Phượng' })
     expect(opener.textContent).toContain('BPTrần Thị Bích Phượng')
