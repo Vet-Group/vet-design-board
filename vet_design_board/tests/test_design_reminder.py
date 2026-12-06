@@ -42,6 +42,9 @@ class ReminderCase(LarkCase):
 		patcher = patch("vet_erp.vet_design.design_reminder.get_url", side_effect=lambda path: HOST + path)
 		patcher.start()
 		self.addCleanup(patcher.stop)
+		# The test users are named after their e-mail address, which the card never shows.
+		frappe.db.set_value("User", DRAWER, "full_name", "Trần An")
+		frappe.db.set_value("User", DRAWER_2, "full_name", "Lê Bình")
 		self.configure(test_chats=[NEW_CHAT, OTHER_CHAT])
 		self.addCleanup(self.forget_claims)
 		self.forget_claims()
