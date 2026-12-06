@@ -162,11 +162,12 @@ def _notify(designer: str, found: dict, slot: str) -> None:
 
 def _notify_lead(lead: str, waiting: list, slot: str) -> None:
 	"""One notice for `lead` with the count of the waiting tasks of the stores they may read, opening the oldest."""
-	stores = {
-		store: frappe.has_permission(STORE, "read", store, user=lead)
-		for store in {t.design_store for t in waiting}
+	readable = {
+		store
+		for store in {task.design_store for task in waiting}
+		if frappe.has_permission(STORE, "read", store, user=lead)
 	}
-	seen = [task for task in waiting if stores[task.design_store]]
+	seen = [task for task in waiting if task.design_store in readable]
 	if not seen or not _claim(slot, f"review:{lead}"):
 		return
 	notifications.notify_design_task(lead, seen[0].name, _review_summary(len(seen)))
