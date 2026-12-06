@@ -5,8 +5,8 @@
   is submitted ("Duyệt thiết kế"). Every other open ToDo of the task is closed, so a paused, done or void task has
   none. My Work lists them (`my_work.KIND_OF_REFERENCE`); they follow the task's store through the store register.
 - A notice in the bell (`notifications.notify_design_task`) and a Web Push, per move (`TOLD`), to a person who may
-  read the task and did not make the move. A push that cannot be queued goes to the Error Log and never fails the
-  move.
+  read the task and did not make the move; a submission also reaches the bell of every Creative Lead who may read the
+  task. A push that cannot be queued goes to the Error Log and never fails the move.
 - A comment tells the other party in the bell only (`TOLD`): the designer when anyone but the designer writes, the person
   who asked when the designer does.
 - `vet_design_task` with the task's name only, after the commit, to every open board: each reads again through the
@@ -20,10 +20,11 @@ import frappe
 from frappe import _
 from frappe.realtime import get_site_room
 from frappe.utils import getdate
+from frappe.utils.user import get_users_with_role
 
 from vet_erp.core import design_task_flow as flow
 from vet_erp.vet_design import design_lark
-from vet_erp.vet_design.design_board_setup import TASK
+from vet_erp.vet_design.design_board_setup import CREATIVE_LEAD, TASK
 from vet_erp.vet_fulfillment.blocker import _notify as push_to
 from vet_erp.vet_workspace import notifications
 
@@ -49,15 +50,15 @@ WAITS_CHANGE = frozenset(
 OTHER_PARTY = "other_party"
 # action -> (the task's field naming who is told, words of the bell or None, title of the push or None)
 TOLD = {
-	"create": ("designer", None, NEW),
-	"revise": ("designer", None, NEW),
-	"assign": ("designer", None, NEW),
+	"create": ("designer", "Được giao việc", NEW),
+	"revise": ("designer", "Được giao việc", NEW),
+	"assign": ("designer", "Được giao việc", NEW),
 	"claim": ("requested_by", "Đã nhận việc", None),
-	"submit": ("requested_by", None, CHECK),
+	"submit": ("requested_by", "Chờ duyệt", CHECK),
 	"approve": ("designer", "Đã duyệt", "Đã duyệt"),
-	"return": ("designer", None, FIX),
+	"return": ("designer", "Trả sửa", FIX),
 	"pause": ("designer", "Task tạm ngưng", None),
-	"void": ("designer", "Task đã huỷ số", None),
+	"void": ("designer", "Task đã huỷ", None),
 	"withdraw": ("designer", "Yêu cầu đã được rút", None),
 	"comment": (OTHER_PARTY, "Bình luận mới", None),
 }
@@ -74,6 +75,10 @@ def after_move(name: str, action: str) -> None:
 		_todo(task)
 	if action in TOLD:
 		_tell(task, action, *TOLD[action])
+	if action == "submit":
+		# The Creative Lead runs the board: every submission waits for a decision, so their bell hears of it too.
+		for lead in sorted(set(get_users_with_role(CREATIVE_LEAD)) - {task.requested_by}):
+			notifications.notify_design_task(lead, task.name, f"{_(TOLD['submit'][1])}: {task.sku}")
 	if action in ("create", "revise"):
 		design_lark.queue(name, "created")
 	elif action == "submit":

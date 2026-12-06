@@ -55,6 +55,12 @@ class TestDuplicates(TaskCase):
 		# The typed theme holds the theme of a task.
 		self.assertEqual(self.names("Bé mèo dễ thương"), [short])
 
+	def test_themes_that_share_most_of_their_words_match_in_any_order(self):
+		noel = self.new(theme="Mèo cam Giáng sinh")["task"]
+		self.new(theme="Chó vàng Giáng sinh vui")
+		self.assertEqual(self.names("giáng sinh, MÈO đen"), [noel])
+		self.assertEqual(self.names("Mèo"), [noel])
+
 	def test_without_a_theme_the_newest_tasks_of_the_store_and_category_are_listed_up_to_five(self):
 		tasks = [self.new(theme=f"Theme {n}")["task"] for n in range(6)]
 		for days, task in enumerate(tasks):

@@ -251,7 +251,7 @@ class TestNumbers(TaskCase):
 		)
 		again = self.new(replaces=first["task"])
 		self.assertEqual((again["sku"], self.field(again["task"], "replaces")), ("MUG-ABC2", first["task"]))
-		with self.assertRaisesRegex(frappe.ValidationError, "đã huỷ số"):
+		with self.assertRaisesRegex(frappe.ValidationError, "đã huỷ của cùng store"):
 			self.new(replaces=again["task"])
 		with self.assertRaisesRegex(frappe.ValidationError, "đã có task thay"):
 			self.new(replaces=first["task"])
@@ -331,6 +331,12 @@ class TestBriefAndNotes(TaskCase):
 			)
 		with self.assertRaisesRegex(frappe.ValidationError, "Chủ đề dài"):
 			self.as_user(SELLER_A, design_task.update, task, "todo", {"theme": "x" * 141})
+		with self.assertRaisesRegex(frappe.ValidationError, "Hạn đã qua"):
+			self.as_user(SELLER_A, design_task.update, task, "todo", {"deadline": "2020-01-02 10:00:00"})
+		with self.assertRaisesRegex(frappe.ValidationError, "Hạn đã qua"):
+			self.new(deadline="2020-01-02 10:00:00")
+		# The deadline stays optional.
+		self.assertIsNone(self.field(self.new(deadline=None)["task"], "deadline"))
 		# A raw write skips the save's sanitizing: the text is stored as a save would store it.
 		self.as_user(
 			SELLER_A, design_task.update, task, "todo", {"request_text": "<img src=x onerror=alert(1)>Vẽ"}

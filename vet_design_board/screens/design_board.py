@@ -32,7 +32,7 @@ from frappe.utils import cint, get_datetime, now_datetime
 
 from vet_erp.core import design_task_flow as flow
 from vet_erp.core import line_state
-from vet_erp.vet_design import design_points, design_task, thumb_store
+from vet_erp.vet_design import design_points, design_task, task_cover, thumb_store
 from vet_erp.vet_design.design_board_setup import CATEGORY, COMMENT, PIN, PRODUCT, SKU, STORE, TASK
 from vet_erp.vet_design.design_lark import NO_NAME, name_of
 from vet_erp.vet_design.lark_board_attachments import LABELS as LARK_LABELS
@@ -346,6 +346,8 @@ def options() -> dict:
 			PRODUCT, filters={"active": 1, "for_video": 1}, fields=["name", "label"], limit_page_length=0
 		),
 		"designers": designers,
+		# Whether the person sees any task at all: an empty board then invites a first task rather than a filter change.
+		"has_tasks": bool(frappe.get_list(TASK, pluck="name", limit_page_length=1)),
 		"features": [
 			key for key in feature_access.features_of(frappe.session.user) if key.startswith("design.")
 		],
@@ -565,8 +567,10 @@ def _rounds(doc) -> list[dict]:
 		if partner:
 			pin["note"] = USER_ID.sub("?", pin.note)
 	_people([*rounds, *pins])
+	thumbs = _thumbs(doc)
 	for row in rounds:
 		row["pins"] = [pin for pin in pins if pin.round_no == row["round_no"]]
+		row["thumbs"] = {url: thumbs[url] for url in (row["result_files"] or "").split("\n") if url in thumbs}
 	return rounds
 
 
@@ -603,6 +607,27 @@ def _comments(doc) -> list[dict]:
 	]
 
 
+def _thumbs(doc) -> dict[str, str]:
+	"""Result image URL -> the public URL of its thumbnail (`task_cover.make_thumbs`), named from the File's digest. One
+	not made yet answers 404 and the sheet shows the original; none on a site without the preview bucket."""
+	base = thumb_store.public_base()
+	urls = [
+		url for r in doc.rounds for url in (r.result_files or "").split("\n") if task_cover._is_image(url)
+	]
+	if not base or not urls:
+		return {}
+	files = frappe.get_all(
+		"File",
+		filters={"attached_to_doctype": TASK, "attached_to_name": doc.name, "file_url": ["in", urls]},
+		fields=["file_url", "content_hash"],
+	)
+	return {
+		f.file_url: thumb_store.url_for(base, task_cover.thumb_key(f.content_hash))
+		for f in files
+		if f.content_hash
+	}
+
+
 def _file_check(value: str | None) -> list | None:
 	"""The check of a round's images (`file_check`); None before it ran, and for a value that is not JSON, so one bad row
 	does not break the sheet."""
@@ -618,11 +643,21 @@ def _fold(text: str) -> str:
 	return " ".join(plain.replace("đ", "d").replace("Đ", "D").lower().split())
 
 
+def _alike(typed: str, theme: str) -> bool:
+	"""Two folded themes that may name the same work: one holds the other, or they share at least two words and more
+	than half the words of the shorter one."""
+	if typed in theme or theme in typed:
+		return True
+	a, b = set(re.findall(r"\w+", typed)), set(re.findall(r"\w+", theme))
+	shared = len(a & b)
+	return shared >= 2 and shared * 2 > min(len(a), len(b))
+
+
 @frappe.whitelist()
 def duplicates(design_store: str, category: str, theme: str | None = None) -> list[dict]:
 	"""Up to `DUPLICATE_LIMIT` tasks of the store and category made in the last `DUPLICATE_DAYS` days that are not
 	voided, newest first, that may be the same work as a brief about to be created. With a theme, only tasks whose theme
-	contains it or is contained in it, ignoring case and Vietnamese marks. Tasks taken over from Lark are left out: their
+	is alike (`_alike`), ignoring case and Vietnamese marks. Tasks taken over from Lark are left out: their
 	creation day is the day of the import. A store the person may not see answers as one that does not exist."""
 	feature_access.require("design.task.create")
 	if not frappe.db.exists(STORE, design_store) or not frappe.has_permission(STORE, "read", design_store):
@@ -642,7 +677,7 @@ def duplicates(design_store: str, category: str, theme: str | None = None) -> li
 		limit_page_length=DUPLICATE_SCAN if key else DUPLICATE_LIMIT,
 	)
 	if key:
-		found = [row for row in found if (own := _fold(row.theme or "")) and (key in own or own in key)]
+		found = [row for row in found if (own := _fold(row.theme or "")) and _alike(key, own)]
 	return [
 		{field: row[field] for field in ("name", "sku", "theme", "status", "designer_name", "creation")}
 		for row in _people(found[:DUPLICATE_LIMIT])

@@ -8,7 +8,7 @@ from unittest.mock import patch
 import frappe
 from frappe.utils import getdate
 
-from vet_erp.vet_design import design_points, design_task, thumb_store
+from vet_erp.vet_design import design_points, design_task, task_cover, thumb_store
 from vet_erp.vet_design.design_board_setup import SETTINGS, SKU, STORE, TASK
 from vet_erp.vet_design.tests.design_board_testing import (
 	CHANNEL_B,
@@ -122,6 +122,11 @@ class TestOptions(BoardCase):
 			self.assertEqual(stores["ABC"], DRAWER, user)
 		stores = {s.name: s.default_designer for s in self.as_user(LEAD, design_board.options)["stores"]}
 		self.assertIsNone(stores["XYZ"])
+
+	def test_the_options_say_whether_the_person_sees_any_task(self):
+		self.assertTrue(self.as_user(SELLER_A, design_board.options)["has_tasks"])
+		frappe.db.delete(TASK)
+		self.assertFalse(self.as_user(LEAD, design_board.options)["has_tasks"])
 
 
 class TestOtherStore(BoardCase):
@@ -319,3 +324,15 @@ class TestCover(BoardCase):
 			cards = self.as_user(SELLER_A, design_board.column, "todo")["cards"]
 		card = next(card for card in cards if card.name == self.todo)
 		self.assertEqual((card["cover"], card["cover_full"]), (None, None))
+
+	def test_the_sheet_names_the_thumbnail_of_each_result_image_by_the_digest_of_its_file(self):
+		result = self.as_user(DRAWER, self.private_file, b"result")
+		task = self.new()["task"]
+		self.as_user(DRAWER, design_task.claim, task, "todo")
+		self.as_user(DRAWER, design_task.submit, task, "in_progress", result_files=[result.name])
+		url, digest = frappe.db.get_value("File", result.name, ["file_url", "content_hash"])
+		with patch.object(thumb_store, "public_base", return_value="https://thumb.example.test"):
+			(found,) = self.as_user(SELLER_A, design_board.task, task)["rounds"]
+		self.assertEqual(found["thumbs"], {url: f"https://thumb.example.test/{task_cover.thumb_key(digest)}"})
+		with patch.object(thumb_store, "public_base", return_value=None):
+			self.assertEqual(self.as_user(SELLER_A, design_board.task, task)["rounds"][0]["thumbs"], {})

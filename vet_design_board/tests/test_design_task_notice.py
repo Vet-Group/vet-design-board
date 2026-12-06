@@ -85,13 +85,32 @@ class TestBellAndPush(NoticeCase):
 			self.as_user(DRAWER, design_task.submit, task, "in_progress", LINK)
 			push.assert_called_once_with(SELLER_A, "Duyệt thiết kế", SKU_1, f"{link}&decide=1")
 			push.reset_mock()
+			self.assertEqual(self.bells(SELLER_A, task), [f"Đã nhận việc: {SKU_1}", f"Chờ duyệt: {SKU_1}"])
 			self.as_user(SELLER_A, design_task.approve, task, 1)
 			push.assert_called_once_with(DRAWER, "Đã duyệt", SKU_1, link)
-		self.assertEqual(self.bells(DRAWER, task), [f"Đã duyệt: {SKU_1}"])
+		self.assertEqual(self.bells(DRAWER, task), [f"Được giao việc: {SKU_1}", f"Đã duyệt: {SKU_1}"])
 		items = [i for i in self.as_user(DRAWER, notifications.unread)["items"] if i["document_type"] == TASK]
 		self.assertEqual(
-			[(i["subject"], i["link"]) for i in items], [(f"Đã duyệt: {SKU_1}", f"/design/board?task={task}")]
+			{(i["subject"], i["link"]) for i in items},
+			{(f"{words}: {SKU_1}", f"/design/board?task={task}") for words in ("Được giao việc", "Đã duyệt")},
 		)
+
+	def test_assigning_returning_and_submitting_reach_the_bell_of_the_people_they_concern(self):
+		task = self.new()["task"]
+		self.as_user(LEAD, design_task.assign, task, DRAWER, "todo")
+		self.as_user(DRAWER, design_task.claim, task, "todo")
+		self.as_user(DRAWER, design_task.submit, task, "in_progress", LINK)
+		self.as_user(SELLER_A, design_task.return_, task, 1, "Chữ chưa rõ")
+		self.assertEqual(self.bells(DRAWER, task), [f"Được giao việc: {SKU_1}", f"Trả sửa: {SKU_1}"])
+		self.assertEqual(self.bells(SELLER_A, task), [f"Đã nhận việc: {SKU_1}", f"Chờ duyệt: {SKU_1}"])
+		# The Creative Lead hears of the submission, though the seller asked for the task.
+		self.assertEqual(self.bells(LEAD, task), [f"Chờ duyệt: {SKU_1}"])
+
+	def test_a_lead_who_asked_for_the_task_hears_of_a_submission_once(self):
+		task = self.new(user=LEAD, designer=DRAWER)["task"]
+		self.as_user(DRAWER, design_task.claim, task, "todo")
+		self.as_user(DRAWER, design_task.submit, task, "in_progress", LINK)
+		self.assertEqual(self.bells(LEAD, task), [f"Đã nhận việc: {SKU_1}", f"Chờ duyệt: {SKU_1}"])
 
 	def test_the_person_who_moves_is_not_told(self):
 		with patch(PUSH) as push:
@@ -99,7 +118,7 @@ class TestBellAndPush(NoticeCase):
 			push.reset_mock()
 			self.as_user(DRAWER, design_task.claim, task, "todo")
 			self.as_user(SELLER_A, design_task.pause, task, "in_progress", "Chờ khách")
-		self.assertEqual(self.bells(DRAWER, task), [f"Task tạm ngưng: {SKU_1}"])
+		self.assertEqual(self.bells(DRAWER, task), [f"Được giao việc: {SKU_1}", f"Task tạm ngưng: {SKU_1}"])
 		self.assertEqual(self.bells(SELLER_A, task), [f"Đã nhận việc: {SKU_1}"])
 		push.assert_not_called()
 

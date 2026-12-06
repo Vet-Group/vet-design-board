@@ -70,7 +70,7 @@ EVENT_OF = {
 # child DocType -> (table field of the task, the task's counter that numbers its rows)
 CHILD = {ROUND: ("rounds", "rounds_count"), EVENT: ("events", "events_count")}
 
-OTHER_PRODUCT = "Loại thiết kế này dùng mã sản phẩm khác SKU; huỷ số rồi tạo task mới."
+OTHER_PRODUCT = "Loại thiết kế này dùng mã sản phẩm khác SKU; huỷ task rồi tạo task mới."
 READ_ONLY = "Task nhập từ Lark chỉ để xem."
 # Besides the person who asked for a task, who may change how soon it is wanted.
 PRIORITY_ROLES = frozenset({CREATIVE_LEAD, "VET Operations Lead", "System Manager"})
@@ -240,6 +240,8 @@ def _brief(values: dict) -> dict:
 				out[field] = get_datetime(value) if value else None
 			except (TypeError, ValueError):
 				frappe.throw(_("Hạn không đúng dạng ngày giờ."))
+			if out[field] and out[field] < now_datetime():
+				frappe.throw(_("Hạn đã qua. Chọn một thời điểm sau bây giờ, hoặc để trống."))
 		else:
 			out[field] = _text(value)
 			if field == "theme" and len(out[field] or "") > THEME_LENGTH:
@@ -423,7 +425,7 @@ def create(
 	if replaces:
 		old = _task(replaces, "design.task.create")
 		if old.status != flow.VOID or old.design_store != design_store:
-			frappe.throw(_("Chỉ thay được task đã huỷ số của cùng store."))
+			frappe.throw(_("Chỉ thay được task đã huỷ của cùng store."))
 	if reuse_sku:
 		source = (
 			frappe.db.get_value(SKU, reuse_sku, ["design_store", "work_type"], as_dict=True)
@@ -444,7 +446,7 @@ def create(
 			if frappe.db.sql(
 				"select name from `tabVET Design Task` where replaces = %s limit 1 for update", (replaces,)
 			):
-				frappe.throw(_("Task đã huỷ số này đã có task thay."))
+				frappe.throw(_("Task đã huỷ này đã có task thay."))
 		if reuse_sku:
 			row = design_sku.sibling(reuse_sku, sku_product, personalized)
 		else:
@@ -591,6 +593,7 @@ def submit(
 		from vet_erp.vet_design import file_check, task_cover  # they import this module
 
 		task_cover.queue(doc.name)  # the UPDATE of `_attach` runs no File event
+		task_cover.queue_thumbs(doc.name, [url for _name, url in files])
 		file_check.queue(doc.name)
 	return to
 
@@ -637,7 +640,7 @@ def approve(task: str, seen_round: int) -> str:
 		doc.name,
 		(flow.SUBMITTED,),
 		flow.DONE,
-		event={"event": "approved", "note": f"round {seen_round}"},
+		event={"event": "approved", "note": f"Lần {seen_round}"},
 		where={"rounds_count": (seen_round,)},
 		done_at=now,
 		done_day=now.date(),
@@ -663,7 +666,7 @@ def return_(task: str, seen_round: int, reason: str) -> str:
 		doc.name,
 		(flow.SUBMITTED,),
 		flow.RETURNED,
-		event={"event": "returned", "note": f"round {seen_round}"},
+		event={"event": "returned", "note": f"Lần {seen_round}"},
 		where={"rounds_count": (seen_round,)},
 	)
 	if not moved:
@@ -689,7 +692,7 @@ def resume(task: str) -> str:
 
 @frappe.whitelist(methods=["POST"])
 def void(task: str, seen_status: str, reason: str) -> str:
-	"""Cancel a task before approval ("Huỷ số"): its number is never given again, and the SKU given for it is void."""
+	"""Cancel a task before approval ("Huỷ task"): its number is never given again, and the SKU given for it is void."""
 	doc = _task(task, "design.task.manage")
 	reason = _reason("void", reason)
 	to = _move(doc, "void", seen_status, void_reason=reason)

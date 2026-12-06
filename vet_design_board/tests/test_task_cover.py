@@ -298,6 +298,39 @@ class TestRefresh(CoverCase):
 			task_cover.backfill()
 
 
+class TestThumbs(CoverCase):
+	def setUp(self):
+		super().setUp()
+		enabled = patch.object(thumb_store, "enabled", return_value=True)
+		enabled.start()
+		self.addCleanup(enabled.stop)
+		putting = patch.object(thumb_store, "put")
+		self.put = putting.start()
+		self.addCleanup(putting.stop)
+
+	def test_a_submission_queues_the_thumbnails_of_its_images(self):
+		with patch.object(task_cover, "queue_thumbs") as queued:
+			url = self.hand_in(image())
+		queued.assert_called_once_with(self.task, [url])
+
+	def test_each_result_image_becomes_a_small_webp_under_the_digest_of_its_file(self):
+		url = self.hand_in(image(size=(2000, 1000)))
+		task_cover.make_thumbs(self.task, [url])
+		key, content, content_type = self.put.call_args.args
+		digest = frappe.db.get_value("File", {"file_url": url}, "content_hash")
+		self.assertEqual(key, task_cover.thumb_key(digest))
+		self.assertTrue(key.endswith(f"/{digest}/thumb/1.webp"))
+		self.assertEqual(content_type, "image/webp")
+		with Image.open(io.BytesIO(content)) as made:
+			self.assertEqual((made.format, made.size), ("WEBP", (256, 128)))
+
+	def test_a_customer_photo_and_an_image_not_named_get_no_thumbnail(self):
+		photo = self.attach("lark_customer_photo", "photo.png")
+		self.attach("lark_result", "other.png", image(color=(1, 2, 3)))
+		task_cover.make_thumbs(self.task, [photo.file_url])
+		self.put.assert_not_called()
+
+
 class TestNoBucket(CoverCase):
 	def test_a_site_without_the_preview_bucket_makes_and_queues_nothing(self):
 		self.attach("lark_result", "result.png")

@@ -17,6 +17,10 @@ bucket (`thumb_store`, secret `r2_thumbs`), so the board shows a picture without
 - Queued (`queue`) when the Lark copy attaches a file to a task (`lark_board_attachments`; a customer photo too, so a
   cover made from a copy of it before it arrived is replaced) and when `design_task.submit` attaches the results of a
   round.
+- `make_thumbs(task, urls)`: the small preview (`THUMB_SIDE`) of each result image of a round, so the sheet's thumbnails
+  do not load the original. Its key is `thumb_key` of the File's `content_hash` (the MD5 of its bytes, so the sheet
+  names it without reading the bytes); a customer's photo, an image too large or one that cannot be read gets none,
+  and the sheet falls back to the original. Queued (`queue_thumbs`) by `design_task.submit`.
 - `backfill(limit)` refreshes every task that has an image a cover may come from or a cover; `enqueue_backfill()` runs
   it on the long queue (`docs/runbooks/design-board.md`).
 """
@@ -41,6 +45,7 @@ LARK_FIELDS = ("lark_result", "lark_original", "lark_reference")
 CUSTOMER_FIELD = "lark_customer_photo"
 MAX_BYTES = 40 * 1024 * 1024
 SIDE = 640
+THUMB_SIDE, THUMB = 256, "thumb"
 QUALITY = 72
 SIZE, VERSION, CONTENT_TYPE = "cover", "1", "image/webp"
 BACKFILL_SECONDS = 6 * 3600
@@ -135,15 +140,15 @@ def _one_scan(data: bytes, opened: Image.Image) -> bool:
 	return False
 
 
-def _webp(data: bytes) -> bytes:
-	"""The preview of an image: upright, within `SIDE` x `SIDE`, WebP. Shrunk before any copy of it is made, so a
+def _webp(data: bytes, side: int = SIDE) -> bytes:
+	"""The preview of an image: upright, within `side` x `side`, WebP. Shrunk before any copy of it is made, so a
 	large print file costs about one decoded image of memory."""
 	with warnings.catch_warnings():
 		# Pillow warns from the full size; the cap below is lower and counts a JPEG in one scan at its drafted size.
 		warnings.simplefilter("ignore", Image.DecompressionBombWarning)
 		with Image.open(io.BytesIO(data)) as opened:
 			full, one_scan = opened.width * opened.height, _one_scan(data, opened)
-			opened.draft("RGB", (SIDE, SIDE))  # a JPEG is decoded smaller, and `size` now says so
+			opened.draft("RGB", (side, side))  # a JPEG is decoded smaller, and `size` now says so
 			pixels = opened.width * opened.height if one_scan else full
 			if pixels > MAX_PIXELS:  # read from the header, before decoding
 				raise ValueError("too many pixels for a cover")
@@ -153,7 +158,7 @@ def _webp(data: bytes) -> bytes:
 			elif _has_alpha(image) and image.mode != "RGBA":
 				# A palette or a transparent colour, before the resize blends it.
 				image = image.convert("RGBA")
-			image.thumbnail((SIDE, SIDE))
+			image.thumbnail((side, side))
 			upright = ImageOps.exif_transpose(image)
 			image = upright.convert("RGBA" if _has_alpha(upright) else "RGB")
 	out = io.BytesIO()
@@ -203,6 +208,54 @@ def queue(task: str) -> None:
 			queue="short",
 			enqueue_after_commit=True,
 			task=task,
+		)
+	except QUEUE_ERRORS:
+		pass
+
+
+def thumb_key(content_hash: str) -> str:
+	"""The object key of the thumbnail of a File by its `content_hash`."""
+	return thumb_store.object_key(content_hash, THUMB, VERSION, CONTENT_TYPE)
+
+
+def make_thumbs(task: str, urls: list[str]) -> None:
+	"""Make the thumbnail of each image of `urls` attached to `task` (`thumb_key`). Raises `StorageUnavailable`."""
+	if not thumb_store.enabled():
+		return
+	attached = frappe.get_all(
+		"File",
+		filters={"attached_to_doctype": TASK, "attached_to_name": task, "is_folder": 0},
+		fields=["name", "file_url", "file_size", "content_hash", "attached_to_field"],
+	)
+	customer = {_stem(f.file_url) for f in attached if f.attached_to_field == CUSTOMER_FIELD}
+	for f in attached:
+		if (
+			f.file_url not in urls
+			or not f.content_hash
+			or not _is_image(f.file_url)
+			or (f.file_size or 0) > MAX_BYTES
+			or _stem(f.file_url) in customer
+		):
+			continue
+		try:
+			data = frappe.get_doc("File", f.name).get_content(encodings=[])
+			thumb_store.put(thumb_key(f.content_hash), _webp(data, THUMB_SIDE), CONTENT_TYPE)
+		except UNREADABLE as error:
+			# The task's name only: the URL of an upload keeps its file name.
+			frappe.log_error(title="Design thumbnail not made", message=f"{task}: {type(error).__name__}")
+
+
+def queue_thumbs(task: str, urls: list[str]) -> None:
+	"""`make_thumbs` after the commit; nothing without a preview bucket, and a queue that is down is no error."""
+	if not thumb_store.enabled() or not urls:
+		return
+	try:
+		frappe.enqueue(
+			"vet_erp.vet_design.task_cover.make_thumbs",
+			queue="short",
+			enqueue_after_commit=True,
+			task=task,
+			urls=urls,
 		)
 	except QUEUE_ERRORS:
 		pass
