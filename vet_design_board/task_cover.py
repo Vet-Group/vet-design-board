@@ -45,6 +45,9 @@ QUALITY = 72
 SIZE, VERSION, CONTENT_TYPE = "cover", "1", "image/webp"
 BACKFILL_SECONDS = 6 * 3600
 QUEUE_ERRORS = (RedisError, frappe.exceptions.QueueOverloaded)
+# The JPEG markers with a length that may come before the first scan, a frame aside: tables, restart interval, comment,
+# APPn.
+JPEG_HEADERS = frozenset({0xC4, 0xCC, 0xDB, 0xDD, 0xFE, *range(0xE0, 0xF0)})
 UNREADABLE = (
 	Image.DecompressionBombError,
 	UnidentifiedImageError,
@@ -106,22 +109,28 @@ def _has_alpha(image: Image.Image) -> bool:
 	return image.mode in ("RGBA", "LA", "PA") or "transparency" in image.info
 
 
-def _one_scan(data: bytes) -> bool:
+def _one_scan(data: bytes, opened: Image.Image) -> bool:
 	"""A sequential JPEG whose first scan holds every colour component: libjpeg decodes it a few rows at a time, so a
 	draft bounds its memory. Any other image (a progressive JPEG, one scan per component, not a JPEG) is held whole
-	while it decodes. Read from the markers before the first scan."""
-	if data[:2] != bytes([0xFF, 0xD8]):
+	while it decodes. Read from the markers before the first scan, and False on anything it does not know: a marker
+	other than `JPEG_HEADERS`, a second frame, or a frame other than the one Pillow read (`opened`, not drafted)."""
+	if opened.format != "JPEG" or opened.info.get("progressive") or data[:2] != bytes([0xFF, 0xD8]):
 		return False
-	i, components = 2, None
+	i, frame = 2, None
 	while i + 4 < len(data) and data[i] == 0xFF:
 		marker = data[i + 1]
 		if marker == 0xFF:  # fill byte
 			i += 1
 			continue
-		if marker in (0xC0, 0xC1) and i + 9 < len(data):  # a sequential frame, Huffman coded
-			components = data[i + 9]
+		# The first sequential frame, Huffman coded: its width, height and number of components.
+		if marker in (0xC0, 0xC1) and frame is None and i + 10 <= len(data):
+			height = int.from_bytes(data[i + 5 : i + 7], "big")
+			frame = (int.from_bytes(data[i + 7 : i + 9], "big"), height, data[i + 9])
 		elif marker == 0xDA:  # the first scan
-			return components is not None and data[i + 4] == components
+			components = len(opened.getbands())
+			return frame == (*opened.size, components) and data[i + 4] == components
+		elif marker not in JPEG_HEADERS:
+			return False
 		i += 2 + int.from_bytes(data[i + 2 : i + 4], "big")
 	return False
 
@@ -133,9 +142,9 @@ def _webp(data: bytes) -> bytes:
 		# Pillow warns from the full size; the cap below is lower and counts a JPEG in one scan at its drafted size.
 		warnings.simplefilter("ignore", Image.DecompressionBombWarning)
 		with Image.open(io.BytesIO(data)) as opened:
-			full = opened.width * opened.height
+			full, one_scan = opened.width * opened.height, _one_scan(data, opened)
 			opened.draft("RGB", (SIDE, SIDE))  # a JPEG is decoded smaller, and `size` now says so
-			pixels = opened.width * opened.height if _one_scan(data) else full
+			pixels = opened.width * opened.height if one_scan else full
 			if pixels > MAX_PIXELS:  # read from the header, before decoding
 				raise ValueError("too many pixels for a cover")
 			image = opened

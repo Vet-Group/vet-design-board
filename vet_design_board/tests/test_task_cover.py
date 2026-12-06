@@ -190,17 +190,25 @@ class TestRefresh(CoverCase):
 		self.put.assert_not_called()
 
 	def test_only_a_jpeg_whose_first_scan_holds_every_component_is_one_scan(self):
-		def jpeg(frame: int, components: int, scan: int) -> bytes:
-			"""The markers up to the first scan: a frame of `components`, then a scan of `scan` of them."""
-			sof = [0xFF, frame, 0, 8 + 3 * components, 8, 0, 16, 0, 16, components] + [0] * 3 * components
-			return bytes([0xFF, 0xD8, 0xFF, 0xE0, 0, 4, 0, 0, *sof, 0xFF, 0xDA, 0, 6 + 2 * scan, scan])
+		def one_scan(data: bytes) -> bool:
+			with Image.open(io.BytesIO(data)) as opened:
+				return task_cover._one_scan(data, opened)
 
-		self.assertTrue(task_cover._one_scan(jpeg(0xC0, 3, 3)))
-		self.assertTrue(task_cover._one_scan(jpeg(0xC1, 1, 1)))
-		self.assertFalse(task_cover._one_scan(jpeg(0xC0, 3, 1)))  # a scan per component: buffered whole
-		self.assertFalse(task_cover._one_scan(jpeg(0xC2, 3, 3)))  # progressive
-		self.assertFalse(task_cover._one_scan(image("PNG")))
-		self.assertTrue(task_cover._one_scan(image("JPEG")))
+		def saved(mode: str, **options) -> bytes:
+			out = io.BytesIO()
+			Image.new(mode, (64, 48)).save(out, "JPEG", **options)
+			return out.getvalue()
+
+		baseline = image("JPEG")
+		sos, sof = baseline.index(bytes([0xFF, 0xDA])), baseline.index(bytes([0xFF, 0xC0]))
+		self.assertTrue(one_scan(baseline))
+		self.assertTrue(one_scan(saved("L")))
+		# A scan per component, held whole while it decodes; Pillow reads only the markers before it.
+		self.assertFalse(one_scan(baseline[: sos + 4] + bytes([1]) + baseline[sos + 5 :]))
+		# A marker with no length before the frame: Pillow passes over it, the check does not guess.
+		self.assertFalse(one_scan(baseline[:sof] + bytes([0xFF, 0xD0]) + baseline[sof:]))
+		self.assertFalse(one_scan(saved("RGB", progressive=True)))
+		self.assertFalse(one_scan(image("PNG")))
 
 	def test_a_16_bit_grey_image_keeps_its_grey_and_a_transparent_colour_its_transparency(self):
 		grey = io.BytesIO()
