@@ -490,7 +490,13 @@ def task(name: str) -> dict:
 			for field, label in LARK_LABELS.items()
 			if lark[field]
 		],
-		"rounds": _people([{k: r.get(k) for k in ROUND_FIELDS} for r in doc.rounds]),
+		# `file_check` stays None until the job of `file_check` has read the round's images.
+		"rounds": _people(
+			[
+				{**{k: r.get(k) for k in ROUND_FIELDS}, "file_check": json.loads(r.file_check or "null")}
+				for r in doc.rounds
+			]
+		),
 		"events": _people(
 			[{k: e.get(k) for k in ("idx", "event", "by_user", "at", "note")} for e in doc.events]
 		),

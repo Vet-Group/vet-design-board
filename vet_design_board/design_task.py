@@ -546,9 +546,10 @@ def submit(
 	)
 	_attach(doc.name, files)
 	if files:
-		from vet_erp.vet_design import task_cover  # it imports this module
+		from vet_erp.vet_design import file_check, task_cover  # they import this module
 
 		task_cover.queue(doc.name)  # the UPDATE of `_attach` runs no File event
+		file_check.queue(doc.name)
 	return to
 
 
