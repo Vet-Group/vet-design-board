@@ -124,7 +124,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-06 09:00:00.000000",
+ "modified": "2026-12-06 20:00:00.000000",
  "modified_by": "Administrator",
  "module": "VET Design",
  "name": "VET Design Store",
@@ -157,6 +157,11 @@
    "read": 1,
    "report": 1,
    "role": "VET Seller"
+  },
+  {
+   "read": 1,
+   "report": 1,
+   "role": "VET CS"
   },
   {
    "read": 1,
