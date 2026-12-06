@@ -30,6 +30,7 @@ import { withViewTransition } from '@/lib/view-transition'
 import { NotFound } from '@/routes/not-found'
 import { BoardCard, CardBody, storeLabel, useCardDensity, type CardDensity } from './board-card'
 import { DragCard, DropColumn, useBoardDrag, useBoardScroll, type BoardDrag } from './board-drag'
+import { REVIEW_ROLE, ShortcutHint, useBoardKeys } from './board-keys'
 import type {
   DesignBoardColumns,
   DesignBoardFilters,
@@ -427,6 +428,19 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
   )
   const columns = board.data ? withMore(board.data, more) : null
   const boardEmpty = columns?.every((column) => column.count === 0) ?? false
+  const mayDecide = session.roles.includes(REVIEW_ROLE)
+  const keys = useBoardKeys({
+    cards: columns?.flatMap((column) => column.cards) ?? [],
+    enabled: !list && columns !== null,
+    mayDecide,
+    move,
+    onSay: say,
+    onDone: (message) => {
+      say(message)
+      reload()
+    },
+    onDecide: (task) => void setUrl({ task, decide: 1, step: null }),
+  })
 
   const activeFilters = [url.store, url.designer, url.unassigned, url.type, url.due, url.priority, url.mine, url.legacy, list ? url.status : null, list ? null : url.done].filter(Boolean).length
   const search = <SearchBox value={url.q ?? ''} onSearch={(text) => void setUrl({ q: text.trim() || null, page: 1 }, { history: 'replace' })} label="Tìm SKU" placeholder="Tìm SKU" />
@@ -547,6 +561,7 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
                 </Button>
               ))}
             </div>
+            {list ? null : <ShortcutHint open={keys.help} onOpenChange={keys.setHelp} mayDecide={mayDecide} />}
             {mayCreate ? (
               <Button variant="primary" size="touch" disabled={!options.data} onClick={() => setCreating({ prefill: null })}>
                 <Plus className="size-4" aria-hidden />
@@ -661,6 +676,7 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
           open(task)
         }}
       />
+      {keys.quickLook}
       <ActionToast toast={toast} onNext={() => setToast(null)} onClose={() => setToast(null)} />
     </div>
   )
