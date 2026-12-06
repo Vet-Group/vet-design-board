@@ -63,6 +63,33 @@ class TestInspect(TaskCase):
 		self.assertIsNone(tiny["dpi"])
 		self.assertEqual(tiny["warnings"], [file_check.SMALL])
 
+	def test_la_and_a_transparent_colour_are_transparent(self):
+		self.assertTrue(file_check.inspect("a.png", encoded("PNG", (40, 30), "LA", (5, 0)))["transparent"])
+		keyed = encoded("PNG", (40, 30), "RGB", (1, 2, 3), transparency=(1, 2, 3))
+		self.assertTrue(file_check.inspect("b.png", keyed)["transparent"])
+		unused = encoded("PNG", (40, 30), "RGB", (1, 2, 3), transparency=(9, 9, 9))
+		self.assertFalse(file_check.inspect("c.png", unused)["transparent"])
+
+	def test_an_image_above_the_pixel_cap_is_not_decoded(self):
+		with (
+			patch.object(file_check, "MAX_PIXELS", 40 * 30 - 1),
+			patch.object(file_check, "_transparent") as decoded,
+		):
+			found = file_check.inspect("big.png", encoded("PNG", (40, 30), "RGBA", (0, 0, 0, 0)))
+		decoded.assert_not_called()
+		self.assertIsNone(found["transparent"])
+		self.assertEqual((found["width"], found["height"]), (40, 30))
+
+	def test_a_jpeg_with_exif_but_no_resolution_carries_no_dpi(self):
+		exif = Image.Exif()
+		exif[0x010F] = "Camera"
+		found = file_check.inspect("photo.jpg", encoded("JPEG", (2400, 3000), exif=exif))
+		self.assertIsNone(found["dpi"])
+		self.assertEqual(found["warnings"], [])
+		exif[file_check.X_RESOLUTION] = 72
+		with_resolution = file_check.inspect("photo.jpg", encoded("JPEG", (2400, 3000), exif=exif))
+		self.assertEqual(with_resolution["warnings"], [file_check.LOW_DPI])
+
 	def test_corrupt_bytes_and_a_decompression_bomb_cannot_be_read(self):
 		with self.assertRaises(file_check.UNREADABLE):
 			file_check.inspect("bad.png", b"not an image at all")
@@ -71,6 +98,12 @@ class TestInspect(TaskCase):
 
 
 class TestCheckARound(TaskCase):
+	def setUp(self):
+		super().setUp()
+		committing = patch.object(file_check, "_commit")
+		self.commit = committing.start()
+		self.addCleanup(committing.stop)
+
 	def upload(self, name: str, data: bytes):
 		return self.as_user(
 			DRAWER,
@@ -121,6 +154,44 @@ class TestCheckARound(TaskCase):
 			file_check.check(task)
 		read.assert_not_called()
 		self.assertEqual(json.loads(frappe.get_doc(TASK, task).rounds[0].file_check), json.loads(stored))
+
+	def test_a_bucket_down_for_one_round_leaves_it_for_the_next_run_and_checks_the_others(self):
+		task = self.new()["task"]
+		self.as_user(DRAWER, design_task.claim, task, "todo")
+		old = self.upload("old.png", encoded("PNG", (40, 30), color=(1, 1, 1)))
+		with patch.object(file_check, "queue"):
+			self.as_user(DRAWER, design_task.submit, task, "in_progress", result_files=[old.name])
+			self.as_user(SELLER_A, design_task.return_, task, 1, "Chữ chưa rõ")
+			new = self.upload("new.png", encoded("PNG", (40, 30), color=(2, 2, 2)))
+			self.as_user(DRAWER, design_task.submit, task, "returned", result_files=[new.name])
+		file_class = type(frappe.get_doc("File", old.name))
+		content = file_class.get_content
+
+		def down_for_old(doc, **kwargs):
+			if doc.file_name == "old.png":
+				raise file_check.StorageUnavailable("down")
+			return content(doc, **kwargs)
+
+		with (
+			patch.object(file_class, "get_content", autospec=True, side_effect=down_for_old),
+			patch.object(frappe, "log_error") as logged,
+		):
+			file_check.check(task)
+		self.assertEqual(logged.call_args.kwargs["message"], f"{task}: StorageUnavailable")
+		rounds = {r.round_no: r.file_check for r in frappe.get_doc(TASK, task).rounds}
+		self.assertIsNone(rounds[1])
+		self.assertEqual([c["file"] for c in json.loads(rounds[2])], ["new.png"])
+		self.commit.assert_called_once()
+		file_check.check(task)
+		self.assertEqual(
+			[c["file"] for c in json.loads(frappe.get_doc(TASK, task).rounds[0].file_check)], ["old.png"]
+		)
+
+	def test_a_check_that_is_not_json_does_not_break_the_sheet(self):
+		task = self.submitted()
+		row = frappe.get_doc(TASK, task).rounds[0].name
+		frappe.db.set_value("VET Design Task Round", row, "file_check", "{not json")
+		self.assertIsNone(self.as_user(SELLER_A, design_board.task, task)["rounds"][0]["file_check"])
 
 	def test_a_round_of_links_only_is_not_checked(self):
 		task = self.submitted()
