@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { ChangeBlock } from '@/components/change-block'
-import { RoundFileCheck } from '@/components/design-round-images'
+import { Pictures, RoundFileCheck, roundPictures } from '@/components/design-round-images'
 import { CategoryPicker, DesignerSelect, Step, useStepRun, type StepDone, type TaskPrefill } from '@/components/design-task-dialogs'
 import { FieldRow } from '@/components/field-row'
 import { ReasonField } from '@/components/reason-dialog'
@@ -37,6 +37,7 @@ export function DecisionStep({
   const approve = useApproveDesignTask()
   const giveBack = useReturnDesignTask()
   const step = useStepRun(onDone)
+  const pictures = roundPictures(round)
   return (
     <Step
       title="Duyệt bài nộp"
@@ -72,6 +73,12 @@ export function DecisionStep({
         </>
       }
     >
+      {pictures.length ? (
+        <div className="mx-auto flex w-full max-w-[560px] flex-col gap-1">
+          <Pictures large pictures={pictures.slice(0, 1)} />
+          {pictures.length > 1 ? <p className="m-0 text-[12.5px] text-muted">Còn {formatNumber(pictures.length - 1)} ảnh khác trong mục Bài nộp.</p> : null}
+        </div>
+      ) : null}
       <ChangeBlock
         title="Thay đổi"
         fields={[{ field: 'status', label: 'Trạng thái', state: 'changed', before: DESIGN_STATUS_LABEL.submitted, value: DESIGN_STATUS_LABEL.done }]}
