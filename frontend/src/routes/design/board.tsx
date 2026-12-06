@@ -1,7 +1,7 @@
 import type { ColumnDef } from '@tanstack/react-table'
 import { Plus } from 'lucide-react'
 import { parseAsInteger, parseAsString, parseAsStringLiteral, useQueryStates } from 'nuqs'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ActionToast, type Toast } from '@/components/action-toast'
 import { DataTable } from '@/components/data-table/data-table'
 import { CreateTaskDialog, type TaskPrefill } from '@/components/design-task-dialogs'
@@ -23,6 +23,7 @@ import { hasFeature } from '@/lib/features'
 import { formatNumber, formatServerDatetime } from '@/lib/format'
 import { useBoot } from '@/lib/frappe'
 import { useDesignTaskChanged } from '@/lib/realtime'
+import { presetFor, readPresetChoice, writePresetChoice, type BoardPresetId } from '@/lib/remembered-design-board'
 import { NotFound } from '@/routes/not-found'
 import { BoardCard, CARD_DENSITIES, CardBody, storeLabel, useCardDensity, type CardDensity } from './board-card'
 import { DragCard, DropColumn, useBoardDrag, type BoardDrag } from './board-drag'
@@ -84,6 +85,16 @@ interface FilterValues {
   q: string | null
   status: DesignTaskStatus | null
   done: 'all' | null
+}
+
+/**
+ * The first view by role (`presetFor`): what it sets in the address, what takes it off, and its label. "Của tôi" is
+ * the filter of the tasks given to the person or asked by them, which is both a Designer's queue and a Seller's requests.
+ */
+const PRESETS: Record<BoardPresetId, { label: string; on: Partial<FilterValues> & { view?: 'list' }; off: Partial<FilterValues>; active: (url: Pick<FilterValues, 'status' | 'mine'> & { view: 'list' | null }) => boolean }> = {
+  review: { label: 'Chờ duyệt', on: { status: 'submitted', view: 'list' }, off: { status: null }, active: (url) => url.status === 'submitted' && url.view === 'list' },
+  mine: { label: 'Việc của tôi', on: { mine: 1 }, off: { mine: null }, active: (url) => Boolean(url.mine) },
+  requested: { label: 'Tôi yêu cầu', on: { mine: 1 }, off: { mine: null }, active: (url) => Boolean(url.mine) },
 }
 
 const CLEARED: FilterValues = { store: null, designer: null, type: null, due: null, mine: null, legacy: null, q: null, status: null, done: null }
@@ -294,6 +305,10 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
   const [loadingMore, setLoadingMore] = useState<DesignColumnStatus | null>(null)
   const [moreError, setMoreError] = useState<UiError | null>(null)
   const list = url.view === 'list'
+  const presetId = presetFor(session.roles)
+  const preset = presetId ? PRESETS[presetId] : null
+  const presetOn = preset?.active(url) ?? false
+  const noFilter = !(url.store || url.designer || url.type || url.due || url.mine || url.legacy || url.q?.trim() || url.status || url.done)
 
   const shared: DesignBoardFilters = {
     ...(url.store ? { design_store: url.store } : {}),
@@ -335,6 +350,23 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
     },
   })
   const setFilter = (patch: Partial<FilterValues>) => void setUrl({ ...patch, page: 1 })
+
+  // An address with no filter opens the view of the person's role, unless they chose "all" last time; an address that
+  // names a filter or a task wins. It replaces the entry, so Back does not return to the empty board.
+  const opened = useRef(false)
+  useEffect(() => {
+    if (opened.current) return
+    opened.current = true
+    if (!preset || !noFilter || url.task || readPresetChoice(session.user) === 'all') return
+    void setUrl({ ...preset.on, page: null }, { history: 'replace' })
+    // Runs once, on the first render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  const choosePreset = (on: boolean) => {
+    if (!preset) return
+    writePresetChoice(session.user, on ? 'preset' : 'all')
+    void setUrl({ ...(on ? preset.on : preset.off), page: 1 })
+  }
   const clear = () => void setUrl({ ...CLEARED, page: 1 })
 
   const loadMore = async (status: DesignColumnStatus, start: number) => {
@@ -404,6 +436,16 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
         }
       />
       <div role="group" aria-label="Bộ lọc" className="flex min-w-0 flex-wrap items-center gap-2">
+        {preset ? (
+          <div role="group" aria-label="Chế độ xem" className="flex gap-1">
+            <Button size="sm" variant={presetOn ? 'secondary' : 'ink'} aria-pressed={!presetOn} onClick={() => choosePreset(false)}>
+              Tất cả
+            </Button>
+            <Button size="sm" variant={presetOn ? 'ink' : 'secondary'} aria-pressed={presetOn} onClick={() => choosePreset(true)}>
+              {preset.label}
+            </Button>
+          </div>
+        ) : null}
         <Select aria-label="Store" className={FILTER_SELECT} value={url.store ?? ''} onChange={(event) => setFilter({ store: event.target.value || null })}>
           <option value="">Mọi store</option>
           {stores.map((store) => (

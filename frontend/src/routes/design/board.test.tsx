@@ -67,14 +67,16 @@ vi.mock('@/lib/design-board-api', async (importOriginal) => ({
 const READ = 'design.board.read'
 const SELLER = [READ, 'design.task.create', 'design.task.decide']
 
-function renderBoard(url: string, features: string[] = SELLER) {
-  bootState.boot = bootOf(['VET Seller'], { features })
+const PRESET_KEY = 'vet.design.board.preset:seller@example.test'
+
+function renderBoard(url: string, features: string[] = SELLER, roles: string[] = ['VET Seller']) {
+  bootState.boot = bootOf(roles, { features })
   bootState.pending = false
   window.history.pushState({}, '', url)
   return render(
     <BrowserRouter>
       <NuqsAdapter>
-        <SessionProvider value={{ user: 'seller@example.test', full_name: 'Seller', roles: ['VET Seller'] }}>
+        <SessionProvider value={{ user: 'seller@example.test', full_name: 'Seller', roles }}>
           <Routes>
             <Route path="/design/board" element={<DesignBoard />} />
           </Routes>
@@ -89,6 +91,9 @@ const column = (name: RegExp) => screen.getByRole('region', { name })
 
 beforeEach(() => {
   mockViewport(1440)
+  // Most tests look at the board as it is asked for, not at the first view of a role.
+  window.localStorage.clear()
+  window.localStorage.setItem(PRESET_KEY, 'all')
   state.board = query(board())
   state.rows = query({ rows: [], total: 0 })
   state.larkRows = null
@@ -500,5 +505,92 @@ describe('DesignBoard with the Ctrl+K palette', () => {
     await userEvent.type(within(palette).getByRole('combobox'), 'a1b2c3d4e5')
     await userEvent.click(await within(palette).findByRole('option', { name: 'Mở task mã a1b2c3d4e5' }))
     await waitFor(() => expect(new URLSearchParams(window.location.search).get('task')).toBe('a1b2c3d4e5'))
+  })
+})
+
+describe('DesignBoard first view by role', () => {
+  beforeEach(() => window.localStorage.removeItem(PRESET_KEY))
+
+  it('opens a Seller on the tasks they asked for, replacing the address so Back does not return to an empty board', async () => {
+    window.history.pushState({}, '', '/design/board')
+    const before = window.history.length
+    renderBoard('/design/board')
+    await waitFor(() => expect(window.location.search).toBe('?mine=1'))
+    expect(lastBoardFilters()).toEqual({ mine: 1 })
+    expect(window.history.length).toBe(before + 1)
+    expect(screen.getByRole('button', { name: 'Tôi yêu cầu' }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByRole('button', { name: 'Tất cả' }).getAttribute('aria-pressed')).toBe('false')
+  })
+
+  it('opens Customer Support like a Seller and a Designer on their own work', () => {
+    renderBoard('/design/board', SELLER, ['VET CS'])
+    expect(lastBoardFilters()).toEqual({ mine: 1 })
+    expect(screen.getByRole('button', { name: 'Tôi yêu cầu' })).toBeTruthy()
+  })
+
+  it('opens a Designer on their queue', () => {
+    renderBoard('/design/board', [READ, 'design.task.work'], ['VET Designer'])
+    expect(lastBoardFilters()).toEqual({ mine: 1 })
+    expect(screen.getByRole('button', { name: 'Việc của tôi' }).getAttribute('aria-pressed')).toBe('true')
+  })
+
+  it('opens a Creative Lead on the list of tasks waiting for a decision', async () => {
+    renderBoard('/design/board', SELLER, ['VET Creative Lead'])
+    await waitFor(() => expect(window.location.search).toContain('view=list'))
+    expect(window.location.search).toContain('status=submitted')
+    expect(state.rowsAsked.at(-1)?.filters).toEqual({ status: 'submitted' })
+    expect(screen.getByRole('button', { name: 'Chờ duyệt' }).getAttribute('aria-pressed')).toBe('true')
+  })
+
+  it('stops showing the Creative Lead view as chosen once the person goes back to the board', async () => {
+    renderBoard('/design/board', SELLER, ['VET Creative Lead'])
+    await waitFor(() => expect(window.location.search).toContain('view=list'))
+    await userEvent.click(screen.getByRole('button', { name: 'Bảng' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Chờ duyệt' }).getAttribute('aria-pressed')).toBe('false'))
+  })
+
+  it('takes the first matching role when a person has several', () => {
+    renderBoard('/design/board', SELLER, ['VET Seller', 'VET Designer'])
+    expect(screen.getByRole('button', { name: 'Việc của tôi' })).toBeTruthy()
+    renderBoard('/design/board', SELLER, ['VET Seller', 'VET Designer', 'VET Creative Lead'])
+    expect(screen.getAllByRole('button', { name: 'Chờ duyệt' }).length).toBeGreaterThan(0)
+  })
+
+  it('lets an address that names a filter or a task win', () => {
+    renderBoard('/design/board?store=E2EDS')
+    expect(lastBoardFilters()).toEqual({ design_store: 'E2EDS' })
+    expect(window.location.search).toBe('?store=E2EDS')
+  })
+
+  it('lets a task link open without the view of the role', () => {
+    renderBoard('/design/board?task=DT-1')
+    expect(lastBoardFilters()).toEqual({})
+  })
+
+  it('shows no choice to a person whose roles have no view', () => {
+    renderBoard('/design/board', SELLER, ['VET Operations Lead'])
+    expect(lastBoardFilters()).toEqual({})
+    expect(screen.queryByRole('button', { name: 'Tất cả' })).toBeNull()
+  })
+
+  it('clears the view on "Tất cả" and opens on all the next time', async () => {
+    const view = renderBoard('/design/board')
+    await userEvent.click(screen.getByRole('button', { name: 'Tất cả' }))
+    await waitFor(() => expect(window.location.search).toBe(''))
+    expect(lastBoardFilters()).toEqual({})
+    expect(window.localStorage.getItem(PRESET_KEY)).toBe('all')
+    view.unmount()
+    renderBoard('/design/board')
+    expect(lastBoardFilters()).toEqual({})
+    expect(window.location.search).toBe('')
+  })
+
+  it('brings the view back when it is chosen again', async () => {
+    renderBoard('/design/board')
+    await userEvent.click(screen.getByRole('button', { name: 'Tất cả' }))
+    await waitFor(() => expect(window.location.search).toBe(''))
+    await userEvent.click(screen.getByRole('button', { name: 'Tôi yêu cầu' }))
+    await waitFor(() => expect(lastBoardFilters()).toEqual({ mine: 1 }))
+    expect(window.localStorage.getItem(PRESET_KEY)).toBeNull()
   })
 })
