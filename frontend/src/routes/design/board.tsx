@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ActionToast, type Toast } from '@/components/action-toast'
 import { DataTable } from '@/components/data-table/data-table'
 import { CreateTaskDialog, type TaskPrefill } from '@/components/design-task-dialogs'
-import { DesignTaskSheet, STATUS_TONE, SalesChip, lateDays } from '@/components/design-task-sheet'
+import { DesignTaskSheet, PriorityChip, STATUS_TONE, SalesChip, lateDays } from '@/components/design-task-sheet'
 import { ErrorNotice } from '@/components/error-notice'
 import { PageHeader } from '@/components/page-header'
 import { SearchBox } from '@/components/search-box'
@@ -17,7 +17,7 @@ import { tabBarClass, tabClass } from '@/components/ui/tabs'
 import { useSession } from '@/layout/session-context'
 import { cn } from '@/lib/cn'
 import { useDensity } from '@/lib/density'
-import { boardKey, DESIGN_COLUMNS, DESIGN_FEATURE, DESIGN_ROWS_PAGE, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, skuLabel, useDesignBoard, useDesignBoardOptions, useDesignColumnPage, useDesignRows, useOptimisticMove } from '@/lib/design-board-api'
+import { boardKey, DESIGN_COLUMNS, DESIGN_FEATURE, DESIGN_PRIORITY_LABEL, DESIGN_ROWS_PAGE, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, skuLabel, useDesignBoard, useDesignBoardOptions, useDesignColumnPage, useDesignRows, useOptimisticMove } from '@/lib/design-board-api'
 import type { UiError } from '@/lib/errors'
 import { hasFeature } from '@/lib/features'
 import { formatNumber, formatServerDatetime } from '@/lib/format'
@@ -46,13 +46,20 @@ const DUE: { key: NonNullable<DesignBoardFilters['due']>; label: string }[] = [
   { key: 'today', label: 'Hôm nay' },
   { key: 'week', label: '7 ngày tới' },
 ]
+/** The priority filter: the lowest level kept (`design_board._where`). */
+const PRIORITY_FILTER = [
+  { key: '1', label: `${DESIGN_PRIORITY_LABEL[1]} trở lên` },
+  { key: '2', label: `Chỉ ${DESIGN_PRIORITY_LABEL[2].toLowerCase()}` },
+] as const
+/** `sort` of the address that puts the urgent ones first: the list's own sort by priority, and on the board the order of each column. */
+const PRIORITY_FIRST = 'priority desc'
 const EMPTY = 'Chưa có task nào.'
 /** A filter of the head: as wide as its words on a computer, two to a line on a phone so none is cut. */
 const FILTER_SELECT = 'w-auto max-w-[220px] mobile:w-[calc(50%-4px)] mobile:max-w-none'
 const NO_MATCH = 'Không có task khớp bộ lọc.'
 
 /**
- * What the address carries (`?store=&designer=&type=&due=&mine=1&legacy=1&q=&view=list&task=&decide=1`): a link from the
+ * What the address carries (`?store=&designer=&type=&due=&priority=1|2&mine=1&legacy=1&q=&view=list&task=&decide=1`): a link from the
  * bell, Web Push or a Lark card opens the same board, list and sheet for whoever receives it. `done=all` lifts the 30
  * days of "Xong" on the board; `status`, `page` and `sort` belong to the list; `step` opens the sheet at the step a card
  * dropped on a column asks for.
@@ -63,6 +70,7 @@ const urlParsers = {
   designer: parseAsString,
   type: parseAsStringLiteral(WORK_TYPES),
   due: parseAsStringLiteral(DUE.map((entry) => entry.key)),
+  priority: parseAsStringLiteral(PRIORITY_FILTER.map((entry) => entry.key)),
   mine: parseAsInteger,
   legacy: parseAsInteger,
   q: parseAsString,
@@ -80,6 +88,7 @@ interface FilterValues {
   designer: string | null
   type: DesignWorkType | null
   due: DesignBoardFilters['due'] | null
+  priority: '1' | '2' | null
   mine: number | null
   legacy: number | null
   q: string | null
@@ -97,7 +106,7 @@ const PRESETS: Record<BoardPresetId, { label: string; on: Partial<FilterValues> 
   requested: { label: 'Tôi yêu cầu', on: { mine: 1 }, off: { mine: null }, active: (url) => Boolean(url.mine) },
 }
 
-const CLEARED: FilterValues = { store: null, designer: null, type: null, due: null, mine: null, legacy: null, q: null, status: null, done: null }
+const CLEARED: FilterValues = { store: null, designer: null, type: null, due: null, priority: null, mine: null, legacy: null, q: null, status: null, done: null }
 
 /** "Hạn 05/12", or in words how late a task in hand is ("Quá hạn 3 ngày"): colour is never the only sign. */
 function DueText({ card }: { card: DesignTaskCard }) {
@@ -204,7 +213,7 @@ function BoardSkeleton() {
   )
 }
 
-/** SKU · Store · Loại việc · Loại thiết kế · Designer · Trạng thái · Hạn · Lần nộp · Sales (not for a partner) · Điểm; the server sorts by SKU and deadline. */
+/** SKU · Store · Loại việc · Loại thiết kế · Designer · Trạng thái · Ưu tiên · Hạn · Lần nộp · Sales (not for a partner) · Điểm; the server sorts by SKU and deadline. */
 function listColumns(options: DesignBoardOptions | null, onOpen: (name: string) => void, withSales: boolean): ColumnDef<DesignTaskRow>[] {
   const sales: ColumnDef<DesignTaskRow> = {
     id: 'sales',
@@ -237,6 +246,7 @@ function listColumns(options: DesignBoardOptions | null, onOpen: (name: string) 
       enableSorting: false,
       cell: ({ row }) => <Badge tone={STATUS_TONE[row.original.status]}>{DESIGN_STATUS_LABEL[row.original.status]}</Badge>,
     },
+    { id: 'priority', header: 'Ưu tiên', cell: ({ row }) => (row.original.priority ? <PriorityChip priority={row.original.priority} /> : '—') },
     { id: 'deadline', header: 'Hạn', cell: ({ row }) => <span className="whitespace-nowrap tabular-nums">{row.original.deadline ? <DueText card={row.original} /> : '—'}</span> },
     { id: 'rounds_count', header: 'Lần nộp', enableSorting: false, cell: ({ row }) => <span className="tabular-nums">{formatNumber(row.original.rounds_count)}</span> },
     ...(withSales ? [sales] : []),
@@ -308,18 +318,23 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
   const presetId = presetFor(session.roles)
   const preset = presetId ? PRESETS[presetId] : null
   const presetOn = preset?.active(url) ?? false
-  const noFilter = !(url.store || url.designer || url.type || url.due || url.mine || url.legacy || url.q?.trim() || url.status || url.done)
+  const noFilter = !(url.store || url.designer || url.type || url.due || url.priority || url.mine || url.legacy || url.q?.trim() || url.status || url.done)
 
   const shared: DesignBoardFilters = {
     ...(url.store ? { design_store: url.store } : {}),
     ...(url.designer ? { designer: url.designer } : {}),
     ...(url.type ? { work_type: url.type } : {}),
     ...(url.due ? { due: url.due } : {}),
+    ...(url.priority ? { priority: Number(url.priority) as 1 | 2 } : {}),
     ...(url.mine ? { mine: 1 as const } : {}),
     ...(url.legacy ? { legacy: 1 as const } : {}),
     ...(url.q?.trim() ? { q: url.q.trim() } : {}),
   }
-  const boardFilters: DesignBoardFilters = { ...shared, ...(url.done === 'all' ? { all_done: 1 as const } : {}) }
+  const boardFilters: DesignBoardFilters = {
+    ...shared,
+    ...(url.done === 'all' ? { all_done: 1 as const } : {}),
+    ...(url.sort === PRIORITY_FIRST ? { sort: 'priority' as const } : {}),
+  }
   const listFilters: DesignBoardFilters = { ...shared, ...(url.status ? { status: url.status } : {}) }
   const filtered = Object.keys(list ? listFilters : shared).length > 0
 
@@ -488,12 +503,25 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
             ))}
           </Select>
         ) : null}
+        <Select aria-label="Mức ưu tiên" className={FILTER_SELECT} value={url.priority ?? ''} onChange={(event) => setFilter({ priority: (event.target.value || null) as '1' | '2' | null })}>
+          <option value="">Mọi mức ưu tiên</option>
+          {PRIORITY_FILTER.map((entry) => (
+            <option key={entry.key} value={entry.key}>
+              {entry.label}
+            </option>
+          ))}
+        </Select>
         <Toggle pressed={Boolean(url.mine)} onChange={(next) => setFilter({ mine: next ? 1 : null })}>
           Của tôi
         </Toggle>
         <Toggle pressed={Boolean(url.legacy)} onChange={(next) => setFilter({ legacy: next ? 1 : null })}>
           Lịch sử Lark
         </Toggle>
+        {list ? null : (
+          <Toggle pressed={url.sort === PRIORITY_FIRST} onChange={(next) => void setUrl({ sort: next ? PRIORITY_FIRST : null })}>
+            Ưu tiên trước
+          </Toggle>
+        )}
         {list ? null : (
           <Toggle pressed={url.done !== 'all'} onChange={(next) => setFilter({ done: next ? null : 'all' })}>
             Xong 30 ngày

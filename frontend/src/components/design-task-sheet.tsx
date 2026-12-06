@@ -10,12 +10,13 @@ import { QueryState } from '@/components/query-state'
 import { Badge, type Tone } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogBody, DialogContent } from '@/components/ui/dialog'
+import { Select } from '@/components/ui/field'
 import { Notice } from '@/components/ui/notice'
-import { AMAZON_LISTING_LABEL, CREATIVE_RATIO_LABEL, DESIGN_EVENT_LABEL, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, type MoveRunner, skuLabel, useClaimDesignTask, useDesignTask, useLockDesignPoints, useResumeDesignTask, VIDEO_REVIEW_LABEL } from '@/lib/design-board-api'
+import { AMAZON_LISTING_LABEL, CREATIVE_RATIO_LABEL, DESIGN_EVENT_LABEL, DESIGN_PRIORITIES, DESIGN_PRIORITY_LABEL, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, type MoveRunner, skuLabel, useClaimDesignTask, useDesignTask, useLockDesignPoints, useResumeDesignTask, useSetDesignPriority, VIDEO_REVIEW_LABEL } from '@/lib/design-board-api'
 import type { UiError } from '@/lib/errors'
 import { formatNumber, formatServerDatetime, parseServerDatetime } from '@/lib/format'
 import { useDesignTaskChanged } from '@/lib/realtime'
-import type { DesignActionState, DesignBoardOptions, DesignTaskLink, DesignTaskSheet as SheetData, DesignTaskStatus } from '@/types/design-board'
+import type { DesignActionState, DesignBoardOptions, DesignPriority, DesignTaskLink, DesignTaskSheet as SheetData, DesignTaskStatus } from '@/types/design-board'
 
 export const STATUS_TONE: Record<DesignTaskStatus, Tone> = {
   todo: 'info',
@@ -45,6 +46,12 @@ export function SalesChip({ task }: { task: { sales?: number; has_sales: 0 | 1 }
     )
   }
   return task.has_sales ? <Badge tone="success">Có Sales</Badge> : null
+}
+
+/** "Ưu tiên khẩn" or "Ưu tiên cao" on a task; a normal task shows nothing. The words say it, the tone only helps. */
+export function PriorityChip({ priority }: { priority: DesignPriority }) {
+  if (priority < 1) return null
+  return <Badge tone={priority === 2 ? 'critical' : 'attention'}>Ưu tiên {DESIGN_PRIORITY_LABEL[priority].toLowerCase()}</Badge>
 }
 
 /** The answer `lock_points` gives for a task changed meanwhile (`design_points.MOVED`). */
@@ -233,6 +240,7 @@ function SheetBody({
   const claim = useClaimDesignTask()
   const resume = useResumeDesignTask()
   const lock = useLockDesignPoints()
+  const setPriority = useSetDesignPriority()
   const bar = useRef<HTMLDivElement>(null)
   const opener = useRef<ButtonKey | null>(null)
   const states = buttonStates(data)
@@ -269,6 +277,11 @@ function SheetBody({
       setBusy(false)
     }
   }
+  const changePriority = (priority: DesignPriority) =>
+    void direct(async () => {
+      await setPriority.run({ task: task.name, priority })
+      return `Đã đổi mức ưu tiên ${skuLabel(task.sku)}: ${DESIGN_PRIORITY_LABEL[priority]}`
+    })
   const press = (key: ButtonKey) => {
     opener.current = key
     if (key === 'claim') {
@@ -304,6 +317,7 @@ function SheetBody({
     <>
       <div className="flex flex-wrap items-center gap-2">
         <Badge tone={STATUS_TONE[task.status]}>{DESIGN_STATUS_LABEL[task.status]}</Badge>
+        <PriorityChip priority={task.priority} />
         <SalesChip task={task} />
         {task.is_legacy ? <Badge tone="line">Lark</Badge> : null}
       </div>
@@ -338,7 +352,7 @@ function SheetBody({
       ) : (
         <ActionBar barRef={bar} states={states} busy={busy || !options} onPress={press} />
       )}
-      <BriefBlock data={data} options={options} nameOf={nameOf} />
+      <BriefBlock data={data} options={options} nameOf={nameOf} busy={busy} onPriority={changePriority} />
       <LarkFilesBlock groups={data.lark_files} />
       <RoundsBlock data={data} nameOf={nameOf} onPinned={onPinned} />
       {task.status === 'done' ? <ResultBlock data={data} /> : null}
@@ -474,7 +488,7 @@ function peopleNames({ task, rounds, events }: SheetData): Map<string, string> {
 
 const dash = (value: string | number | null | undefined): ReactNode => (value === null || value === undefined || value === '' ? '—' : value)
 
-function BriefBlock({ data, options, nameOf }: { data: SheetData; options: DesignBoardOptions | null; nameOf: NameOf }) {
+function BriefBlock({ data, options, nameOf, busy, onPriority }: { data: SheetData; options: DesignBoardOptions | null; nameOf: NameOf; busy: boolean; onPriority: (priority: DesignPriority) => void }) {
   const { task } = data
   const category = options?.categories.find((entry) => entry.name === task.category)?.category_name ?? task.category
   const late = task.deadline && ['todo', 'in_progress', 'submitted', 'returned'].includes(task.status) && parseServerDatetime(task.deadline) < new Date()
@@ -489,6 +503,19 @@ function BriefBlock({ data, options, nameOf }: { data: SheetData; options: Desig
       <FieldRow label="Hạn">
         {task.deadline ? formatServerDatetime(task.deadline) : '—'}
         {late && task.deadline ? <span className="font-medium text-danger-strong"> · Quá hạn {lateDays(task.deadline)} ngày</span> : null}
+      </FieldRow>
+      <FieldRow label="Mức ưu tiên">
+        {data.actions.priority.allowed ? (
+          <Select aria-label="Mức ưu tiên" value={String(task.priority)} disabled={busy} onChange={(event) => onPriority(Number(event.target.value) as DesignPriority)}>
+            {DESIGN_PRIORITIES.map((level) => (
+              <option key={level} value={level}>
+                {DESIGN_PRIORITY_LABEL[level]}
+              </option>
+            ))}
+          </Select>
+        ) : (
+          DESIGN_PRIORITY_LABEL[task.priority]
+        )}
       </FieldRow>
       <FieldRow label="Người yêu cầu">{nameOf(task.requested_by)}</FieldRow>
       <FieldRow label="Lúc yêu cầu">{task.requested_at ? formatServerDatetime(task.requested_at) : '—'}</FieldRow>

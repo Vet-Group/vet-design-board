@@ -16,6 +16,7 @@ const runs = {
   approve: vi.fn(),
   giveBack: vi.fn(),
   assign: vi.fn(),
+  priority: vi.fn(),
 }
 const state: { sheet: SheetData | null; error: UiError | null } = { sheet: null, error: null }
 const idle = (run: () => unknown = vi.fn()) => ({ run, busy: false })
@@ -30,6 +31,7 @@ vi.mock('@/lib/design-board-api', async (importOriginal) => ({
   useApproveDesignTask: () => idle(runs.approve),
   useReturnDesignTask: () => idle(runs.giveBack),
   useAssignDesignTask: () => idle(runs.assign),
+  useSetDesignPriority: () => idle(runs.priority),
   useUpdateDesignTask: () => idle(),
   useSubmitDesignTask: () => idle(),
   usePauseDesignTask: () => idle(),
@@ -158,6 +160,44 @@ describe('DesignTaskSheet per person', () => {
       personalized: 1,
       reuse: { name: 'SKU-0001', sku: 'MUG-ABC61' },
     })
+  })
+})
+
+describe('DesignTaskSheet priority', () => {
+  const priorityControl = () => screen.queryByRole('combobox', { name: 'Mức ưu tiên' }) as HTMLSelectElement | null
+
+  it('gives the person who may change it a control with the three levels, set to the task level', async () => {
+    runs.priority.mockResolvedValue('todo')
+    const props = renderSheet(sheet({ task: fields({ priority: 1 }), actions: actions(['priority']) }))
+    const control = priorityControl() as HTMLSelectElement
+    expect(control.value).toBe('1')
+    expect(within(control).getAllByRole('option').map((option) => option.textContent)).toEqual(['Bình thường', 'Cao', 'Khẩn'])
+    await userEvent.selectOptions(control, 'Khẩn')
+    expect(runs.priority).toHaveBeenCalledWith({ task: 'DT-0001', priority: 2 })
+    await waitFor(() => expect(props.onDone).toHaveBeenCalledWith('Đã đổi mức ưu tiên MUG-ABC61: Khẩn'))
+  })
+
+  it('shows everyone else the level as words with no control, however high it is', () => {
+    renderSheet(sheet({ task: fields({ priority: 2 }), actions: actions([], { priority: { allowed: false, reason: 'Chỉ người yêu cầu hoặc Creative Lead đổi được mức ưu tiên.' } }) }))
+    expect(priorityControl()).toBeNull()
+    const brief = screen.getByRole('region', { name: 'Yêu cầu' })
+    expect(within(brief).getByText('Khẩn')).toBeTruthy()
+    // The head of the sheet carries the same mark as the card.
+    expect(screen.getByText('Ưu tiên khẩn')).toBeTruthy()
+  })
+
+  it('reads Bình thường for a normal task and marks nothing in the head', () => {
+    renderSheet(sheet({ task: fields({ priority: 0 }), actions: actions() }))
+    expect(within(screen.getByRole('region', { name: 'Yêu cầu' })).getByText('Bình thường')).toBeTruthy()
+    expect(screen.queryByText(/^Ưu tiên /)).toBeNull()
+  })
+
+  it('shows the refusal of the server when the change fails', async () => {
+    runs.priority.mockRejectedValue({ kind: 'server', status: 403, title: 'Không có quyền', detail: 'Bạn không có quyền này.' } satisfies UiError)
+    const props = renderSheet(sheet({ actions: actions(['priority']) }))
+    await userEvent.selectOptions(priorityControl() as HTMLSelectElement, 'Cao')
+    expect(await screen.findByText('Bạn không có quyền này.')).toBeTruthy()
+    expect(props.onDone).not.toHaveBeenCalled()
   })
 })
 

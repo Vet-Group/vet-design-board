@@ -15,6 +15,7 @@ import type {
   DesignOverview,
   DesignOverviewQuery,
   DesignDuplicate,
+  DesignPriority,
   DesignSkuMatch,
   DesignTaskCreated,
   DesignTaskEventKind,
@@ -49,6 +50,7 @@ export const DESIGN_BOARD_METHOD = {
   voidSku: `${TASK}.void_sku`,
   revise: `${TASK}.revise`,
   annotate: `${TASK}.annotate`,
+  setPriority: `${TASK}.set_priority`,
   addPin: 'vet_erp.vet_design.design_pins.add_pin',
   removePin: 'vet_erp.vet_design.design_pins.remove_pin',
   changeCategory: 'vet_erp.vet_design.design_points.change_category',
@@ -101,6 +103,10 @@ export const DESIGN_WORK_TYPE_LABEL: Record<DesignWorkType, string> = {
   order: 'Trả đơn',
 }
 
+/** The three levels in the order of their number; the words of the card, the sheet and the filter. */
+export const DESIGN_PRIORITY_LABEL: Record<DesignPriority, string> = { 0: 'Bình thường', 1: 'Cao', 2: 'Khẩn' }
+export const DESIGN_PRIORITIES: readonly DesignPriority[] = [0, 1, 2]
+
 export const DESIGN_EVENT_LABEL: Record<DesignTaskEventKind, string> = {
   created: 'Tạo task',
   updated: 'Sửa yêu cầu',
@@ -117,6 +123,7 @@ export const DESIGN_EVENT_LABEL: Record<DesignTaskEventKind, string> = {
   category_changed: 'Đổi loại thiết kế',
   points_locked: 'Chốt điểm',
   annotated: 'Cập nhật kết quả',
+  prioritized: 'Đổi mức ưu tiên',
   imported: 'Nhập từ Lark',
 }
 
@@ -214,6 +221,7 @@ export interface CreateArgs extends Record<string, unknown> {
   product?: string
   reuse_sku?: string
   replaces?: string
+  priority?: DesignPriority
 }
 
 /** The brief fields `update` takes; files are added, never removed. */
@@ -252,6 +260,8 @@ export const useReviseDesignTask = (): Mutation<
   { task: string; request_text: string; category?: string; deadline?: string; designer?: string },
   DesignTaskCreated
 > => useMutation(DESIGN_BOARD_METHOD.revise)
+export const useSetDesignPriority = (): Mutation<{ task: string; priority: DesignPriority }, DesignTaskStatus> =>
+  useMutation(DESIGN_BOARD_METHOD.setPriority)
 export const useAnnotateDesignTask = (): Mutation<{ task: string; field: string; value: string | number }, DesignTaskStatus> =>
   useMutation(DESIGN_BOARD_METHOD.annotate)
 export const useAddDesignPin = (): Mutation<{ task: string; round_no: number; file_url: string; x: number; y: number; note: string }, string> =>

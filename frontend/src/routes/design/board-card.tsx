@@ -1,6 +1,6 @@
 import { ImageIcon, Maximize2 } from 'lucide-react'
 import { lazy, Suspense, useState, type KeyboardEvent } from 'react'
-import { lateDays, SalesChip } from '@/components/design-task-sheet'
+import { lateDays, PriorityChip, SalesChip } from '@/components/design-task-sheet'
 import { Badge } from '@/components/ui/badge'
 import { cn } from '@/lib/cn'
 import { DESIGN_WORK_TYPE_LABEL, skuLabel } from '@/lib/design-board-api'
@@ -62,12 +62,15 @@ function DueChip({ card }: { card: DesignTaskCard }) {
   return <Badge tone="neutral">Hạn {when.slice(0, 5)}</Badge>
 }
 
-/** The chips of a card: the deadline (none once done), the round, sales and the Lark origin. */
+/** The chips of a card: the priority (only high and urgent), the deadline (none once done), the round, sales and the Lark origin. */
 function CardChips({ card }: { card: DesignTaskCard }) {
   const due = Boolean(card.deadline) && card.status !== 'done'
-  if (!due && card.rounds_count <= 1 && !card.has_sales && !card.sales && !card.is_legacy) return null
+  // A done task is no longer wanted by a date or a level.
+  const priority = card.status === 'done' ? 0 : card.priority
+  if (!due && priority < 1 && card.rounds_count <= 1 && !card.has_sales && !card.sales && !card.is_legacy) return null
   return (
     <span className="mt-0.5 flex flex-wrap gap-1 text-left text-[12.5px] tabular-nums">
+      <PriorityChip priority={priority} />
       <DueChip card={card} />
       {card.rounds_count > 1 ? <Badge tone="neutral">Lần {formatNumber(card.rounds_count)}</Badge> : null}
       <SalesChip task={card} />

@@ -6,11 +6,11 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogBody, DialogContent, DialogFooter } from '@/components/ui/dialog'
 import { Field, Input, Select, Textarea } from '@/components/ui/field'
 import { Option } from '@/components/ui/option'
-import { AMAZON_LISTING_LABEL, type BriefChanges, type CreateArgs, CREATIVE_RATIO_LABEL, DESIGN_WORK_TYPE_LABEL, type MoveRunner, skuLabel, uploadImages, useAnnotateDesignTask, useAssignDesignTask, useCreateDesignTask, useSkuLookup, useSubmitDesignTask, useUpdateDesignTask, VIDEO_REVIEW_LABEL } from '@/lib/design-board-api'
+import { AMAZON_LISTING_LABEL, type BriefChanges, type CreateArgs, CREATIVE_RATIO_LABEL, DESIGN_PRIORITIES, DESIGN_PRIORITY_LABEL, DESIGN_WORK_TYPE_LABEL, type MoveRunner, skuLabel, uploadImages, useAnnotateDesignTask, useAssignDesignTask, useCreateDesignTask, useSkuLookup, useSubmitDesignTask, useUpdateDesignTask, VIDEO_REVIEW_LABEL } from '@/lib/design-board-api'
 import type { UiError } from '@/lib/errors'
 import { formatNumber, fromDatetimeLocal, parseServerDatetime, toDatetimeLocal } from '@/lib/format'
 import { useDebounced } from '@/lib/use-debounced'
-import type { DesignBoardOptions, DesignCategoryOption, DesignSkuMatch, DesignTaskCreated, DesignTaskFields } from '@/types/design-board'
+import type { DesignBoardOptions, DesignCategoryOption, DesignPriority, DesignSkuMatch, DesignTaskCreated, DesignTaskFields } from '@/types/design-board'
 
 /** The longest theme the server keeps (`design_task.THEME_LENGTH`) and the most a brief may ask for. */
 const THEME_LENGTH = 140
@@ -251,6 +251,7 @@ function CreateForm({ options, prefill, onClose, onCreated, onOpenTask }: { opti
   const [theme, setTheme] = useState(prefill?.theme ?? '')
   const [deadline, setDeadline] = useState(localOf(prefill?.deadline))
   const [designer, setDesigner] = useState(prefill?.designer ?? defaultDesigner(store))
+  const [priority, setPriority] = useState<DesignPriority>(0)
   const [requestText, setRequestText] = useState(prefill?.request_text ?? '')
   const [links, setLinks] = useState(prefill?.reference_links ?? '')
   const [files, setFiles] = useState<File[]>([])
@@ -276,6 +277,7 @@ function CreateForm({ options, prefill, onClose, onCreated, onOpenTask }: { opti
         request_text: requestText.trim() || undefined,
         reference_links: links.trim() || undefined,
         designer: designer || undefined,
+        priority,
         product: workType === 'video' ? product : undefined,
         reuse_sku: fixed?.name ?? reuse?.name,
         replaces: prefill?.replaces,
@@ -355,6 +357,15 @@ function CreateForm({ options, prefill, onClose, onCreated, onOpenTask }: { opti
         ) : (
           <SkuReuse store={store} workType={workType} value={reuse} onChange={setReuse} />
         )}
+        <Field label="Mức ưu tiên">
+          <Select value={String(priority)} onChange={(event) => setPriority(Number(event.target.value) as DesignPriority)}>
+            {DESIGN_PRIORITIES.map((level) => (
+              <option key={level} value={level}>
+                {DESIGN_PRIORITY_LABEL[level]}
+              </option>
+            ))}
+          </Select>
+        </Field>
         <BriefFields
           quantity={quantity}
           onQuantity={setQuantity}

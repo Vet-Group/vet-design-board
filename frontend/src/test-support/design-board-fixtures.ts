@@ -29,6 +29,7 @@ export const card = (extra: Partial<DesignTaskCard> = {}): DesignTaskCard => ({
   category: 'CAT-WRAP',
   designer: null,
   deadline: null,
+  priority: 0,
   status: 'todo',
   rounds_count: 0,
   has_sales: 0,
@@ -96,6 +97,7 @@ export const fields = (extra: Partial<DesignTaskFields> = {}): DesignTaskFields 
   quantity: 1,
   theme: 'Cats',
   deadline: null,
+  priority: 0,
   request_text: 'Cat on a mug',
   reference_links: 'https://example.test/ref-1',
   status: 'todo',
@@ -134,7 +136,7 @@ export const round = (extra: Partial<DesignTaskRound> = {}): DesignTaskRound => 
   ...extra,
 })
 
-const ACTIONS: DesignTaskAction[] = ['claim', 'submit', 'approve', 'return', 'assign', 'update', 'pause', 'resume', 'void', 'annotate', 'void_sku', 'revise', 'change_category', 'lock_points', 'sibling']
+const ACTIONS: DesignTaskAction[] = ['claim', 'submit', 'approve', 'return', 'assign', 'update', 'pause', 'resume', 'void', 'annotate', 'void_sku', 'revise', 'change_category', 'lock_points', 'sibling', 'priority']
 
 /** Every move refused with `reason`, except those `allowed` lists or `given` states. */
 export function actions(
