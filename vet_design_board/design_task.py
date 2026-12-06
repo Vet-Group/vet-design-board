@@ -238,9 +238,11 @@ def _brief(values: dict) -> dict:
 		elif field == "deadline":
 			try:
 				out[field] = get_datetime(value) if value else None
+				# A time with its own zone cannot be set against the site's clock (TypeError): it is no time the form sends.
+				past = bool(out[field]) and out[field] < now_datetime()
 			except (TypeError, ValueError):
 				frappe.throw(_("Hạn không đúng dạng ngày giờ."))
-			if out[field] and out[field] < now_datetime():
+			if past:
 				frappe.throw(_("Hạn đã qua. Chọn một thời điểm sau bây giờ, hoặc để trống."))
 		else:
 			out[field] = _text(value)

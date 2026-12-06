@@ -335,6 +335,11 @@ class TestBriefAndNotes(TaskCase):
 			self.as_user(SELLER_A, design_task.update, task, "todo", {"deadline": "2020-01-02 10:00:00"})
 		with self.assertRaisesRegex(frappe.ValidationError, "Hạn đã qua"):
 			self.new(deadline="2020-01-02 10:00:00")
+		# A time with its own zone is refused as no time the form sends, never a failure of the server.
+		with self.assertRaisesRegex(frappe.ValidationError, "Hạn không đúng dạng"):
+			self.as_user(
+				SELLER_A, design_task.update, task, "todo", {"deadline": "2999-01-02T10:00:00+07:00"}
+			)
 		# The deadline stays optional.
 		self.assertIsNone(self.field(self.new(deadline=None)["task"], "deadline"))
 		# A raw write skips the save's sanitizing: the text is stored as a save would store it.

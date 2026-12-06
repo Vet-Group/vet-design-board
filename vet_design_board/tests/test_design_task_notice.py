@@ -12,7 +12,8 @@ from vet_erp.vet_design.tests.test_design_task_flow import DRAWER_2, LINK, TaskC
 from vet_erp.vet_governance import my_work
 from vet_erp.vet_workspace import notifications
 
-PUSH = "vet_erp.vet_design.design_task_notice.push_to"
+NOTICE = "vet_erp.vet_design.design_task_notice"
+PUSH = f"{NOTICE}.push_to"
 SKU_1 = "MUG-ABC1"
 NEW, FIX, CHECK = (f"{words}: {SKU_1}" for words in ("Task thiết kế mới", "Sửa thiết kế", "Duyệt thiết kế"))
 
@@ -169,3 +170,13 @@ class TestOtherStore(NoticeCase):
 		bell = self.as_user(SELLER_A, notifications.unread)
 		self.assertFalse([i for i in bell["items"] if i["document_type"] == TASK])
 		self.assertEqual(self.as_user(SELLER_A, notifications.boot_count, SELLER_A), 0)
+
+	def test_a_creative_lead_who_may_not_read_the_task_hears_nothing_of_its_submission(self):
+		self.store("XYZ", CHANNEL_B)
+		task = self.new(user=LEAD, design_store="XYZ", designer=DRAWER)["task"]
+		self.as_user(DRAWER, design_task.claim, task, "todo")
+		# The seller of another store stands for a Creative Lead the store's read rules keep away.
+		with patch(f"{NOTICE}.get_users_with_role", return_value=[SELLER_A, LEAD]):
+			self.as_user(DRAWER, design_task.submit, task, "in_progress", LINK)
+		self.assertEqual(self.bells(SELLER_A, task), [])
+		self.assertEqual(self.bells(LEAD, task), ["Đã nhận việc: MUG-XYZ1", "Chờ duyệt: MUG-XYZ1"])
