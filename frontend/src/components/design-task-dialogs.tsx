@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { DuplicateNotice } from '@/components/design-duplicate-notice'
 import { ErrorNotice } from '@/components/error-notice'
 import { FieldRow } from '@/components/field-row'
@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogBody, DialogContent, DialogFooter } from '@/components/ui/dialog'
 import { Field, Input, Select, Textarea } from '@/components/ui/field'
 import { Option } from '@/components/ui/option'
+import { cn } from '@/lib/cn'
 import { AMAZON_LISTING_LABEL, type BriefChanges, type CreateArgs, CREATIVE_RATIO_LABEL, DESIGN_PRIORITIES, DESIGN_PRIORITY_LABEL, DESIGN_WORK_TYPE_LABEL, type MoveRunner, skuLabel, uploadImages, useAnnotateDesignTask, useAssignDesignTask, useCreateDesignTask, useSkuLookup, useSubmitDesignTask, useUpdateDesignTask, VIDEO_REVIEW_LABEL } from '@/lib/design-board-api'
 import type { UiError } from '@/lib/errors'
 import { formatNumber, fromDatetimeLocal, parseServerDatetime, toDatetimeLocal } from '@/lib/format'
@@ -129,17 +130,79 @@ export function DesignerSelect({
   )
 }
 
-/** Picked images, uploaded only when the step is saved; at most `MAX_IMAGES`, as the server takes. */
+/**
+ * `incoming` (dropped or pasted) after the picked `files`, checked as the picker checks them: images only (its
+ * `accept="image/*"`), at most `MAX_IMAGES`. `skipped` counts what was left out.
+ */
+export function addImages(files: File[], incoming: Iterable<File>): { files: File[]; skipped: number } {
+  const all = Array.from(incoming)
+  const next = [...files, ...all.filter((file) => file.type.startsWith('image/'))].slice(0, MAX_IMAGES)
+  return { files: next, skipped: all.length - (next.length - files.length) }
+}
+
+/**
+ * Picked images, uploaded only when the step is saved; at most `MAX_IMAGES`, as the server takes. Images dropped on the
+ * field, or pasted (Ctrl+V) while it is open, join the picked ones.
+ */
 export function ImagesField({ label, files, onChange }: { label: string; files: File[]; onChange: (files: File[]) => void }) {
+  const [over, setOver] = useState(false)
+  const [skipped, setSkipped] = useState(0)
+  const latest = useRef({ files, onChange })
+  useEffect(() => {
+    latest.current = { files, onChange }
+  })
+  const add = useCallback((incoming: Iterable<File>) => {
+    const result = addImages(latest.current.files, incoming)
+    setSkipped(result.skipped)
+    latest.current.onChange(result.files)
+  }, [])
+  useEffect(() => {
+    const onPaste = (event: ClipboardEvent) => {
+      const pasted = Array.from(event.clipboardData?.files ?? [])
+      if (!pasted.length) return
+      event.preventDefault()
+      add(pasted)
+    }
+    document.addEventListener('paste', onPaste)
+    return () => document.removeEventListener('paste', onPaste)
+  }, [add])
+  const withFiles = (event: DragEvent<HTMLElement>) => event.dataTransfer.types.includes('Files')
   return (
-    <Field label={label} hint={files.length ? files.map((file) => file.name).join(', ') : `Tối đa ${MAX_IMAGES} ảnh`}>
-      <input
-        type="file"
-        accept="image/*"
-        multiple
-        onChange={(event) => onChange(Array.from(event.target.files ?? []).slice(0, MAX_IMAGES))}
-        className="text-[13px] file:mr-2 file:rounded-control file:border file:border-line file:bg-surface file:px-2.5 file:py-1.5 file:text-fg"
-      />
+    <Field
+      label={label}
+      hint={files.length ? files.map((file) => file.name).join(', ') : `Tối đa ${MAX_IMAGES} ảnh. Kéo thả hoặc dán (Ctrl+V) ảnh vào đây.`}
+      error={skipped ? `Đã bỏ qua ${skipped} tệp: chỉ nhận ảnh, tối đa ${MAX_IMAGES} ảnh.` : undefined}
+    >
+      <span
+        data-dropzone
+        onDragOver={(event) => {
+          if (!withFiles(event)) return
+          event.preventDefault()
+          setOver(true)
+        }}
+        onDragLeave={() => setOver(false)}
+        onDrop={(event) => {
+          if (!withFiles(event)) return
+          event.preventDefault()
+          setOver(false)
+          add(event.dataTransfer.files)
+        }}
+        className={cn(
+          'block rounded-control border border-dashed p-2 transition-colors motion-reduce:transition-none',
+          over ? 'border-line-strong bg-selected' : 'border-line',
+        )}
+      >
+        <input
+          type="file"
+          accept="image/*"
+          multiple
+          onChange={(event) => {
+            setSkipped(0)
+            onChange(Array.from(event.target.files ?? []).slice(0, MAX_IMAGES))
+          }}
+          className="text-[13px] file:mr-2 file:rounded-control file:border file:border-line file:bg-surface file:px-2.5 file:py-1.5 file:text-fg"
+        />
+      </span>
     </Field>
   )
 }
