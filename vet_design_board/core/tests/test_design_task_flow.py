@@ -20,6 +20,7 @@ ALLOWED = {
 	"change_category": {"done"},
 	"lock_points": {"done"},
 	"annotate": {"done"},
+	"priority": {"todo", "in_progress", "submitted", "returned", "paused"},
 }
 TARGET = {
 	"claim": "in_progress",

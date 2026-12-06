@@ -280,6 +280,18 @@ def _tenant_token(title: str, gates: dict) -> str | None:
 	return secret_tenant_token
 
 
+def send_to_chat(title: str, chat_id: str, content: dict, tokens: dict) -> None:
+	"""A card to a group that is not the one of a task, with the guards of every card: nothing while the kill switch is
+	on or the bot is not set, and outside production only to a chat of `TEST_CHATS_KEY`. `tokens` is the dict of the run
+	(`_post`); `title` names no chat, as it goes to the Error Log."""
+	if shadow.kill_switch_on():
+		frappe.logger("vet_design").warning(f"{title} not sent: kill switch")
+		return
+	if _missing_bot():
+		return
+	_post(title, chat_id, content, tokens)
+
+
 def _post(title: str, chat_id: str, content: dict, tokens: dict | None = None) -> None:
 	"""The bot's token and the card to `chat_id`, both through the egress guard; outside production only to a chat of
 	`TEST_CHATS_KEY`. A job that sends several cards passes `tokens`, a dict that keeps the token after the first."""

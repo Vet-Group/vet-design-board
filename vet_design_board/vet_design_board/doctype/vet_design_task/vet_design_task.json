@@ -17,6 +17,7 @@
   "quantity",
   "theme",
   "deadline",
+  "priority",
   "request_text",
   "reference_links",
   "status",
@@ -126,6 +127,15 @@
    "fieldname": "deadline",
    "fieldtype": "Datetime",
    "label": "Hạn"
+  },
+  {
+   "default": "0",
+   "description": "0 normal, 1 high, 2 urgent. Set by the requester when the task is made; afterwards by the requester, a Creative Lead or an admin (`design_task.set_priority`).",
+   "fieldname": "priority",
+   "fieldtype": "Int",
+   "label": "Mức ưu tiên",
+   "no_copy": 1,
+   "read_only": 1
   },
   {
    "fieldname": "request_text",
@@ -358,7 +368,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-06 20:00:00.000000",
+ "modified": "2026-12-07 09:00:00.000000",
  "modified_by": "Administrator",
  "module": "VET Design",
  "name": "VET Design Task",

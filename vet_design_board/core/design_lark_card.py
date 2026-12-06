@@ -1,7 +1,8 @@
 """The Lark card a design task sends to a store's group (`vet_design/design_lark.py`): a header, one line per field and
 one button to the task on the ERP. `digest` is the daily card of one store: up to three sections of tasks that need a
-look (late, still, returned often), a line per task and a button to the board. Only the inputs below reach a card, as
-plain text: no free text of the task, no person names, no customer data."""
+look (late, still, returned often), a line per task and a button to the board. `reminder` is the card of the designers
+group: for each designer who has work due, their name, how many tasks are late and how many are due today, and a few
+of them. Only the inputs below reach a card, as plain text: no free text of the task, no customer data."""
 
 import math
 import re
@@ -39,6 +40,14 @@ LINK = re.compile(r"https://[a-z0-9.-]+(:\d+)?/workspace/design/board\?task=[A-Z
 # The digest opens the board of one store, and with `&due=overdue` on its late tasks.
 STORE_LINK = re.compile(r"https://[a-z0-9.-]+(:\d+)?/workspace/design/board\?store=[A-Za-z0-9%._~-]+")
 OVERDUE_SUFFIX = "&due=overdue"
+# The reminder: the board filtered on the tasks that are late, or due today.
+TODAY = "today"
+REMINDER_TITLE = "Nhắc việc thiết kế"
+REMINDER_LABELS = {OVERDUE: "quá hạn", TODAY: "đến hạn hôm nay"}
+REMINDER_BUTTONS = {OVERDUE: "Mở task quá hạn", TODAY: "Mở task đến hạn hôm nay"}
+REMINDER_LINK = re.compile(r"https://[a-z0-9.-]+(:\d+)?/workspace/design/board\?due=(overdue|today)")
+# At most this many designers on a card, and this many of the tasks of each.
+REMINDER_DESIGNERS, REMINDER_TASKS = 15, 3
 
 
 def card(
@@ -88,6 +97,67 @@ def card(
 					"width": "fill",
 					"behaviors": [{"type": "open_url", "default_url": link}],
 				},
+			]
+		},
+	}
+
+
+def reminder(*, designers: list[dict], overdue_link: str, today_link: str) -> dict:
+	"""The reminder card of a designers group: a block for each of `designers`, who hold their `name`, how many tasks
+	are `overdue` and how many `today`, and the first of them as `tasks` (`sku`, `deadline` as text and for late ones
+	`days_late`), in the order to show them. At most `REMINDER_DESIGNERS` designers and `REMINDER_TASKS` of each one's
+	tasks are listed and the rest only counted, and a button opens the board on the late tasks and one on those due
+	today when any is listed. No free text of a task, no customer data."""
+	if (
+		not designers
+		or any(
+			not d["name"]
+			or d["overdue"] < 0
+			or d["today"] < 0
+			or not d["overdue"] + d["today"]
+			or len(d["tasks"]) > d["overdue"] + d["today"]
+			for d in designers
+		)
+		or not REMINDER_LINK.fullmatch(overdue_link)
+		or not REMINDER_LINK.fullmatch(today_link)
+	):
+		raise ValueError("no designer to remind, or not a link to the board")
+	lines = []
+	for designer in designers[:REMINDER_DESIGNERS]:
+		counts = ", ".join(
+			f"{designer[kind]} {REMINDER_LABELS[kind]}" for kind in REMINDER_LABELS if designer[kind]
+		)
+		lines.append(f"{designer['name']}: {counts}")
+		listed = designer["tasks"][:REMINDER_TASKS]
+		for task in listed:
+			late = f" (trễ {task['days_late']} ngày)" if task.get("days_late") else ""
+			lines.append(f"{task['sku']} · Hạn {task['deadline']}{late}")
+		more = designer["overdue"] + designer["today"] - len(listed)
+		if more:
+			lines.append(f"và {more} task khác")
+	if len(designers) > REMINDER_DESIGNERS:
+		lines.append(f"và {len(designers) - REMINDER_DESIGNERS} designer khác")
+	buttons = [
+		(REMINDER_BUTTONS[kind], link)
+		for kind, link in ((OVERDUE, overdue_link), (TODAY, today_link))
+		if any(d[kind] for d in designers)
+	]
+	return {
+		"schema": "2.0",
+		"header": {"title": {"tag": "plain_text", "content": REMINDER_TITLE}, "template": "orange"},
+		"body": {
+			"elements": [
+				*({"tag": "div", "text": {"tag": "plain_text", "content": line}} for line in lines),
+				*(
+					{
+						"tag": "button",
+						"text": {"tag": "plain_text", "content": label},
+						"type": "primary_filled",
+						"width": "fill",
+						"behaviors": [{"type": "open_url", "default_url": link}],
+					}
+					for label, link in buttons
+				),
 			]
 		},
 	}

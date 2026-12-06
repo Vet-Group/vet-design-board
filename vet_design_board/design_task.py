@@ -32,6 +32,7 @@ from vet_erp.core import design_task_flow as flow
 from vet_erp.vet_design import binding, design_sku, design_task_notice
 from vet_erp.vet_design.design_board_setup import (
 	CATEGORY,
+	CREATIVE_LEAD,
 	EVENT,
 	PRODUCT,
 	ROUND,
@@ -63,12 +64,15 @@ EVENT_OF = {
 	"resume": "resumed",
 	"void": "voided",
 	"void_sku": "sku_voided",
+	"priority": "prioritized",
 }
 # child DocType -> (table field of the task, the task's counter that numbers its rows)
 CHILD = {ROUND: ("rounds", "rounds_count"), EVENT: ("events", "events_count")}
 
 OTHER_PRODUCT = "Loại thiết kế này dùng mã sản phẩm khác SKU; huỷ số rồi tạo task mới."
 READ_ONLY = "Task nhập từ Lark chỉ để xem."
+# Besides the person who asked for a task, who may change how soon it is wanted.
+PRIORITY_ROLES = frozenset({CREATIVE_LEAD, "VET Operations Lead", "System Manager"})
 
 
 # ---------------------------------------------------------------- the one writer
@@ -387,6 +391,7 @@ def create(
 	product: str | None = None,
 	reuse_sku: str | None = None,
 	replaces: str | None = None,
+	priority: int = flow.NORMAL,
 ) -> dict:
 	"""A new task of a live store with a SKU minted from the store's counter, or, with `reuse_sku` (a registry row of
 	the same store), the design code of that SKU on another product. `replaces` names a voided task it takes over, once."""
@@ -411,6 +416,7 @@ def create(
 		}
 	)
 	files = _own_files(reference_files)
+	brief["priority"] = _priority(priority)
 	designer = _designer(designer, design_store) if designer else None
 	personalized = cint(personalized)
 	if replaces:
@@ -463,6 +469,18 @@ def create(
 	return {"task": doc.name, "sku": row.sku}
 
 
+def _priority(value) -> int:
+	if value not in flow.PRIORITIES:
+		frappe.throw(_("Mức ưu tiên không hợp lệ."))
+	return value
+
+
+def may_set_priority(doc: Document, user: str | None = None) -> bool:
+	"""The person who asked for the task, a Creative Lead and the admins; a designer or a seller who did not ask only read it."""
+	user = user or frappe.session.user
+	return doc.requested_by == user or bool(PRIORITY_ROLES & set(frappe.get_roles(user)))
+
+
 def _same(old, new) -> bool:
 	if isinstance(new, datetime):
 		return bool(old) and get_datetime(old) == new
@@ -498,6 +516,19 @@ def update(task: str, seen_status: str, changes: dict | str) -> str:
 	to = _move(doc, "update", seen_status, note=", ".join(notes), **changed)
 	_attach(doc.name, files)
 	return to
+
+
+@frappe.whitelist(methods=["POST"])
+def set_priority(task: str, priority: int) -> str:
+	"""Change how soon a task is wanted. Only the person who asked for it, a Creative Lead and the admins may; the move
+	is refused for a task that is done, voided or taken over from Lark."""
+	doc = _task(task, "design.board.read")
+	new = _priority(priority)
+	if not may_set_priority(doc):
+		raise frappe.PermissionError
+	if new == cint(doc.priority):
+		return doc.status
+	return _move(doc, "priority", doc.status, note=f"priority: {cint(doc.priority)} → {new}", priority=new)
 
 
 @frappe.whitelist(methods=["POST"])

@@ -218,3 +218,120 @@ def test_the_days_late_follow_the_board_at_least_one_and_a_part_of_a_day_counts_
 def test_a_digest_needs_a_task_to_show_and_links_to_the_board_of_a_store(sections, store_link, overdue_link):
 	with pytest.raises(ValueError):
 		digest(sections, store_link, overdue_link)
+
+
+REMINDER_OVERDUE = "https://erp.example.test/workspace/design/board?due=overdue"
+REMINDER_TODAY = "https://erp.example.test/workspace/design/board?due=today"
+
+
+def designer(name="Designer One", overdue=1, today=0, tasks=None):
+	return {
+		"name": name,
+		"overdue": overdue,
+		"today": today,
+		"tasks": [{"sku": "MUG-ABC61", "deadline": "07/12/2026", "days_late": 2}] if tasks is None else tasks,
+	}
+
+
+def reminder(designers, **links):
+	return lc.reminder(
+		designers=designers, **{"overdue_link": REMINDER_OVERDUE, "today_link": REMINDER_TODAY, **links}
+	)
+
+
+def test_a_reminder_lists_each_designer_with_counts_and_a_few_tasks_and_a_button_each():
+	card = reminder(
+		[
+			designer(
+				overdue=1,
+				today=1,
+				tasks=[
+					{"sku": "MUG-ABC61", "deadline": "07/12/2026", "days_late": 2},
+					{"sku": "MUG-ABC62", "deadline": "hôm nay 17:30"},
+				],
+			),
+			designer(
+				"Designer Two", overdue=0, today=1, tasks=[{"sku": "MUG-ABC63", "deadline": "hôm nay 09:00"}]
+			),
+		]
+	)
+	assert card["header"]["title"]["content"] == "Nhắc việc thiết kế"
+	assert fields(card) == [
+		"Designer One: 1 quá hạn, 1 đến hạn hôm nay",
+		"MUG-ABC61 · Hạn 07/12/2026 (trễ 2 ngày)",
+		"MUG-ABC62 · Hạn hôm nay 17:30",
+		"Designer Two: 1 đến hạn hôm nay",
+		"MUG-ABC63 · Hạn hôm nay 09:00",
+	]
+	buttons = [e for e in card["body"]["elements"] if e["tag"] == "button"]
+	assert [(b["text"]["content"], b["behaviors"][0]["default_url"]) for b in buttons] == [
+		("Mở task quá hạn", REMINDER_OVERDUE),
+		("Mở task đến hạn hôm nay", REMINDER_TODAY),
+	]
+	assert set(texts(card)) - STRUCTURE <= {
+		*fields(card),
+		lc.REMINDER_TITLE,
+		*lc.REMINDER_BUTTONS.values(),
+		REMINDER_OVERDUE,
+		REMINDER_TODAY,
+	}
+
+
+def test_a_reminder_has_a_button_only_for_what_is_listed():
+	card = reminder(
+		[
+			designer(
+				"Designer Two", overdue=0, today=1, tasks=[{"sku": "MUG-ABC63", "deadline": "hôm nay 09:00"}]
+			)
+		]
+	)
+	assert [e["text"]["content"] for e in card["body"]["elements"] if e["tag"] == "button"] == [
+		"Mở task đến hạn hôm nay"
+	]
+
+
+def test_a_reminder_shows_a_few_tasks_of_a_designer_and_counts_the_rest():
+	tasks = [
+		{"sku": f"MUG-ABC{n}", "deadline": "07/12/2026", "days_late": 1} for n in range(lc.REMINDER_TASKS + 4)
+	]
+	card = reminder([designer(overdue=len(tasks), tasks=tasks)])
+	assert fields(card)[0] == f"Designer One: {len(tasks)} quá hạn"
+	assert fields(card)[-1] == "và 4 task khác"
+	assert len(fields(card)) == lc.REMINDER_TASKS + 2
+
+
+def test_a_reminder_shows_a_page_of_designers_and_counts_the_rest():
+	people = [designer(f"Designer {n:02d}", tasks=[]) for n in range(lc.REMINDER_DESIGNERS + 3)]
+	card = reminder(people)
+	assert fields(card)[-1] == "và 3 designer khác"
+	assert sum(line.startswith("Designer ") for line in fields(card)) == lc.REMINDER_DESIGNERS
+
+
+@pytest.mark.parametrize(
+	"people",
+	[
+		[],
+		[designer(overdue=0, today=0, tasks=[])],
+		[designer(name="")],
+		[designer(overdue=-1, today=2)],
+		[designer(overdue=1, tasks=[{"sku": "A", "deadline": "x"}, {"sku": "B", "deadline": "x"}])],
+	],
+)
+def test_a_reminder_with_nothing_to_show_is_refused(people):
+	with pytest.raises(ValueError):
+		reminder(people)
+
+
+@pytest.mark.parametrize(
+	"link",
+	[
+		"http://erp.example.test/workspace/design/board?due=overdue",
+		"https://erp.example.test/workspace/design/board?due=week",
+		"https://erp.example.test/workspace/design/board?mine=1&due=overdue",
+		"https://erp.example.test/workspace/design/board?due=overdue&x=1",
+		"javascript:alert(1)",
+	],
+)
+def test_a_reminder_links_only_to_the_board_of_the_site(link):
+	with pytest.raises(ValueError):
+		reminder([designer()], overdue_link=link)
