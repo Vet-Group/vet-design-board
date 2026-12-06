@@ -7,7 +7,7 @@ from vet_erp.vet_design import design_task
 from vet_erp.vet_design.design_board_setup import SKU, STORE, TASK
 from vet_erp.vet_design.tests.design_board_testing import CHANNEL_A, CHANNEL_B, DRAWER, LEAD, channel_store
 from vet_erp.vet_design.tests.test_design_task_flow import TaskCase
-from vet_erp.vet_governance import feature_access
+from vet_erp.vet_governance import feature_access, store_bound_frappe
 from vet_erp.vet_governance.permissions import design_scope, store_scope
 from vet_erp.vet_governance.sso import DESIGN_STORE_DOCTYPE, sync_store_permissions
 from vet_erp.vet_governance.tests import governance_testing as gt
@@ -109,3 +109,68 @@ class TestCustomerSupportScope(TaskCase):
 		self.assertIsNone(design_scope(CS_DESIGNER))
 		self.assertEqual(self.seen(CS_DESIGNER), self.all)
 		self.assertEqual(self.seen(DRAWER), self.all)
+
+	def notice(self, user, task) -> str:
+		return (
+			frappe.get_doc(
+				{
+					"doctype": "Notification Log",
+					"for_user": user,
+					"from_user": "Administrator",
+					"document_type": TASK,
+					"document_name": task,
+					"type": "Mention",
+					"subject": "TEST design notice",
+					"read": 0,
+				}
+			)
+			.insert(ignore_permissions=True)
+			.name
+		)
+
+	def test_the_frappe_commands_keep_a_limited_person_inside_their_stores(self):
+		# Limited on the design board alone: the gate of the replaced Frappe commands must see it.
+		frappe.set_user(CS_A)
+		self.addCleanup(frappe.set_user, "Administrator")
+		self.assertTrue(store_bound_frappe._limited())
+		frappe.set_user(CS_DESIGNER)
+		self.assertFalse(store_bound_frappe._limited())
+		frappe.set_user(DRAWER)
+		self.assertFalse(store_bound_frappe._limited())
+		frappe.set_user("Administrator")
+
+		ours, theirs = self.notice(CS_A, self.at_a), self.notice(CS_A, self.at_b)
+		self.as_user(CS_A, store_bound_frappe.mark_as_read, theirs)
+		self.assertEqual(frappe.db.get_value("Notification Log", theirs, "read"), 0)
+		self.as_user(CS_A, store_bound_frappe.mark_all_as_read)
+		self.assertEqual(frappe.db.get_value("Notification Log", ours, "read"), 1)
+		self.assertEqual(frappe.db.get_value("Notification Log", theirs, "read"), 0)
+
+		for task in (self.at_b, self.at_partner):
+			self.assertRaises(
+				frappe.DoesNotExistError, self.as_user, CS_A, store_bound_frappe.linked_with, TASK, task
+			)
+			self.assertRaises(
+				frappe.DoesNotExistError, self.as_user, CS_A, store_bound_frappe.get_open_count, TASK, task
+			)
+
+	def test_the_bytes_of_another_stores_task_are_not_downloadable(self):
+		files = {
+			task: frappe.get_doc(
+				{
+					"doctype": "File",
+					"file_name": f"cs-{task}.txt",
+					"attached_to_doctype": TASK,
+					"attached_to_name": task,
+					"is_private": 1,
+					"content": f"design bytes of {task}".encode(),
+				}
+			).insert(ignore_permissions=True)
+			for task in (self.at_a, self.at_b)
+		}
+		for task, allowed in ((self.at_a, True), (self.at_b, False)):
+			file = frappe.get_doc("File", files[task].name)
+			frappe.set_user(CS_A)
+			self.addCleanup(frappe.set_user, "Administrator")
+			self.assertEqual(file.is_downloadable(), allowed, task)
+			frappe.set_user("Administrator")
