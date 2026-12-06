@@ -76,7 +76,7 @@ def add_pin(task: str, round_no: int, file_url: str, x: float, y: float, note: s
 	if not note:
 		frappe.throw(_("Cần ghi chú cho ghim."))
 	pinned = frappe.db.sql(
-		f"select count(*) from `tab{PIN}` where task = %s and round_no = %s lock in share mode",
+		"select count(*) from `tabVET Design Pin` where task = %s and round_no = %s lock in share mode",
 		(doc.name, cint(round_no)),
 	)[0][0]
 	if pinned >= MAX_PINS:
