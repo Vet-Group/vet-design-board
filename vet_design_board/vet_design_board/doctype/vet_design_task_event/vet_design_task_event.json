@@ -17,7 +17,7 @@
    "fieldtype": "Select",
    "in_list_view": 1,
    "label": "Sự kiện",
-   "options": "created\nupdated\nassigned\nclaimed\nsubmitted\napproved\nreturned\npaused\nresumed\nvoided\nsku_voided\nrevised\ncategory_changed\npoints_locked\nannotated\nimported"
+   "options": "created\nupdated\nassigned\nclaimed\nsubmitted\napproved\nreturned\npaused\nresumed\nvoided\nsku_voided\nrevised\ncategory_changed\npoints_locked\nannotated\nprioritized\nimported"
   },
   {
    "fieldname": "by_user",
@@ -43,7 +43,7 @@
  "index_web_pages_for_search": 0,
  "istable": 1,
  "links": [],
- "modified": "2026-12-05 15:00:00.000000",
+ "modified": "2026-12-07 09:00:00.000000",
  "modified_by": "Administrator",
  "module": "VET Design",
  "name": "VET Design Task Event",

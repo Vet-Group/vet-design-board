@@ -1,7 +1,8 @@
 """The Lark card a design task sends to a store's group (`vet_design/design_lark.py`): a header, one line per field and
 one button to the task on the ERP. `digest` is the daily card of one store: up to three sections of tasks that need a
-look (late, still, returned often), a line per task and a button to the board. Only the inputs below reach a card, as
-plain text: no free text of the task, no person names, no customer data."""
+look (late, still, returned often), a line per task and a button to the board. `reminder` is the card of one designer:
+their late tasks and those due today. Only the inputs below reach a card, as plain text: no free text of the task, no
+person names, no customer data."""
 
 import math
 import re
@@ -39,6 +40,12 @@ LINK = re.compile(r"https://[a-z0-9.-]+(:\d+)?/workspace/design/board\?task=[A-Z
 # The digest opens the board of one store, and with `&due=overdue` on its late tasks.
 STORE_LINK = re.compile(r"https://[a-z0-9.-]+(:\d+)?/workspace/design/board\?store=[A-Za-z0-9%._~-]+")
 OVERDUE_SUFFIX = "&due=overdue"
+# The reminder of a designer: their own tasks (`mine=1`) that are late, and those due today.
+TODAY = "today"
+REMINDER_TITLE = "Nhắc việc thiết kế"
+REMINDER_TITLES = {OVERDUE: "Quá hạn", TODAY: "Đến hạn hôm nay"}
+REMINDER_BUTTONS = {OVERDUE: "Mở task quá hạn", TODAY: "Mở task đến hạn hôm nay"}
+REMINDER_LINK = re.compile(r"https://[a-z0-9.-]+(:\d+)?/workspace/design/board\?mine=1&due=(overdue|today)")
 
 
 def card(
@@ -88,6 +95,58 @@ def card(
 					"width": "fill",
 					"behaviors": [{"type": "open_url", "default_url": link}],
 				},
+			]
+		},
+	}
+
+
+def reminder(*, sections: dict[str, tuple[list[dict], int]], overdue_link: str, today_link: str) -> dict:
+	"""The card of one designer's reminder: the tasks still open that are past their deadline (`OVERDUE`) and those due
+	today (`TODAY`), each as `sku`, `deadline` (text) and for late ones `days_late`. Same rules as `digest`: a section
+	is a first list of tasks in the order to show them and how many it has in all; at most `DIGEST_ROWS` are listed and
+	the rest only counted. No person, no free text of a task."""
+	shown = {section: (tasks, total) for section, (tasks, total) in sections.items() if total > 0}
+	if (
+		not shown
+		or not set(shown) <= set(REMINDER_TITLES)
+		or any(not tasks or len(tasks) > total for tasks, total in shown.values())
+		or not REMINDER_LINK.fullmatch(overdue_link)
+		or not REMINDER_LINK.fullmatch(today_link)
+	):
+		raise ValueError("no task to remind of, or not a link to the board")
+	lines = []
+	for section in REMINDER_TITLES:
+		if section not in shown:
+			continue
+		tasks, total = shown[section]
+		listed = tasks[:DIGEST_ROWS]
+		lines.append(f"{REMINDER_TITLES[section]}: {total} task")
+		for task in listed:
+			late = f" (trễ {task['days_late']} ngày)" if section == OVERDUE else ""
+			lines.append(f"{task['sku']} · Hạn {task['deadline']}{late}")
+		if total > len(listed):
+			lines.append(f"và {total - len(listed)} task khác")
+	buttons = [
+		(REMINDER_BUTTONS[section], link)
+		for section, link in ((OVERDUE, overdue_link), (TODAY, today_link))
+		if section in shown
+	]
+	return {
+		"schema": "2.0",
+		"header": {"title": {"tag": "plain_text", "content": REMINDER_TITLE}, "template": "orange"},
+		"body": {
+			"elements": [
+				*({"tag": "div", "text": {"tag": "plain_text", "content": line}} for line in lines),
+				*(
+					{
+						"tag": "button",
+						"text": {"tag": "plain_text", "content": label},
+						"type": "primary_filled",
+						"width": "fill",
+						"behaviors": [{"type": "open_url", "default_url": link}],
+					}
+					for label, link in buttons
+				),
 			]
 		},
 	}

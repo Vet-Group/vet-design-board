@@ -39,6 +39,7 @@ from vet_erp.vet_workspace import notifications
 API = "https://open.larksuite.com/open-apis"
 TOKEN_PATH = "/auth/v3/tenant_access_token/internal"
 MESSAGE_PATH = "/im/v1/messages?receive_id_type=chat_id"
+USER_MESSAGE_PATH = "/im/v1/messages?receive_id_type=email"
 TIMEOUT = 10
 SECRET_REF_KEY = "vet_design_lark_secret_ref"
 TEST_CHATS_KEY = "vet_design_lark_test_chats"
@@ -280,9 +281,24 @@ def _tenant_token(title: str, gates: dict) -> str | None:
 	return secret_tenant_token
 
 
-def _post(title: str, chat_id: str, content: dict, tokens: dict | None = None) -> None:
+def send_to_user(title: str, email: str, content: dict, tokens: dict) -> None:
+	"""A card to one person's own Lark, found by their e-mail, with the guards of every card: nothing while the kill
+	switch is on or the bot is not set, and outside production only to an address of `TEST_CHATS_KEY`. `tokens` is the
+	dict of the run (`_post`); `title` names no person, as it goes to the Error Log."""
+	if shadow.kill_switch_on():
+		frappe.logger("vet_design").warning(f"{title} not sent: kill switch")
+		return
+	if _missing_bot():
+		return
+	_post(title, email, content, tokens, USER_MESSAGE_PATH)
+
+
+def _post(
+	title: str, chat_id: str, content: dict, tokens: dict | None = None, path: str = MESSAGE_PATH
+) -> None:
 	"""The bot's token and the card to `chat_id`, both through the egress guard; outside production only to a chat of
-	`TEST_CHATS_KEY`. A job that sends several cards passes `tokens`, a dict that keeps the token after the first."""
+	`TEST_CHATS_KEY`. A job that sends several cards passes `tokens`, a dict that keeps the token after the first.
+	`path` is the message endpoint, whose id type says what `chat_id` is (a group, or a person's e-mail)."""
 	gates = {"feature_enabled": True, "host_allowed": chat_id in (frappe.conf.get(TEST_CHATS_KEY) or [])}
 	try:
 		secret_tenant_token = (tokens or {}).get("tenant") or _tenant_token(title, gates)
@@ -296,7 +312,7 @@ def _post(title: str, chat_id: str, content: dict, tokens: dict | None = None) -
 		}
 		response = http.request(
 			"POST",
-			API + MESSAGE_PATH,
+			API + path,
 			target_kind=egress.LARK_IM,
 			gates=gates,
 			headers=secret_headers,

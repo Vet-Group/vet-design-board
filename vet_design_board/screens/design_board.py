@@ -15,7 +15,8 @@
 Every read is `frappe.get_list`, so the DocPerms and the store register decide what is seen before any limit: a task of
 another store is counted nowhere and answers as one that does not exist. Filters: `design_store`, `designer`,
 `work_type`, `status`, `due` (`overdue`, `today`, `week`), `mine` (given to me or asked by me), `legacy` (off: the
-board's own tasks; on: only the rows taken over from Lark), `q` (start of the SKU), `all_done`. Nothing here writes.
+board's own tasks; on: only the rows taken over from Lark), `q` (start of the SKU), `all_done`, `priority` (1: high and
+urgent, 2: urgent only) and `sort` (`priority`: the urgent ones first in each column). Nothing here writes.
 """
 
 import json
@@ -42,7 +43,19 @@ PAGE = 30
 DONE_DAYS = 30
 COLUMNS = (flow.TODO, flow.IN_PROGRESS, flow.SUBMITTED, flow.RETURNED, flow.DONE, flow.PAUSED)
 FILTERS = frozenset(
-	{"design_store", "designer", "work_type", "status", "due", "mine", "legacy", "q", "all_done"}
+	{
+		"design_store",
+		"designer",
+		"work_type",
+		"status",
+		"due",
+		"mine",
+		"legacy",
+		"q",
+		"all_done",
+		"priority",
+		"sort",
+	}
 )
 CARD_FIELDS = [
 	"name",
@@ -52,6 +65,7 @@ CARD_FIELDS = [
 	"category",
 	"designer",
 	"deadline",
+	"priority",
 	"status",
 	"rounds_count",
 	"has_sales",
@@ -71,7 +85,7 @@ ROUND_FIELDS = (
 	"decided_at",
 	"return_reason",
 )
-SORTS = ("deadline", "requested_at", "done_day", "sku")
+SORTS = ("deadline", "requested_at", "done_day", "sku", "priority")
 # The key each move of `design_task` checks first, as its method does.
 FEATURE_OF = {
 	"claim": "design.task.work",
@@ -89,6 +103,7 @@ FEATURE_OF = {
 	"change_category": "design.points.manage",
 	"lock_points": "design.points.manage",
 	"sibling": "design.task.create",
+	"priority": "design.board.read",
 }
 PEOPLE = frozenset(
 	{"designer", "first_designer", "requested_by", "has_sales_by", "decided_by", "by_user", "author"}
@@ -96,6 +111,7 @@ PEOPLE = frozenset(
 # A user id in the note of a move (`assign` writes "designer: <old> → <new>").
 USER_ID = re.compile(r"[^\s:→,]+@[^\s:→,]+")
 NO_RIGHT = "Bạn không có quyền này."
+NOT_REQUESTER = "Chỉ người yêu cầu hoặc Creative Lead đổi được mức ưu tiên."
 NOT_NOW = "Không làm được ở trạng thái này."
 READ_ONLY = "Task nhập từ Lark chỉ để xem."
 SKU_VOID = "SKU của task này đã huỷ."
@@ -156,9 +172,21 @@ def _where(given: dict) -> tuple[list, list]:
 		if not isinstance(q, str):
 			frappe.throw(_("Bộ lọc không hợp lệ."))
 		where.append(["sku", "like", _like_start(q.strip())])
+	priority = given.get("priority")
+	if priority not in (None, ""):
+		if priority not in (flow.HIGH, flow.URGENT, str(flow.HIGH), str(flow.URGENT)):
+			frappe.throw(_("Bộ lọc không hợp lệ."))
+		where.append(["priority", ">=", cint(priority)])
 	user = frappe.session.user
 	either = [["designer", "=", user], ["requested_by", "=", user]] if cint(given.get("mine")) else []
 	return where, either
+
+
+def _ranked(given: dict) -> bool:
+	"""Whether the cards of a column stand by priority first (`sort`: `priority`) rather than by deadline."""
+	if given.get("sort") not in (None, "", "priority"):
+		frappe.throw(_("Bộ lọc không hợp lệ."))
+	return given.get("sort") == "priority"
 
 
 def _in_column(status: str, given: dict) -> list:
@@ -255,8 +283,12 @@ def _cards(rows: list) -> list[dict]:
 	return _people(_with_sales(rows))
 
 
-def _page(where: list, either: list, status: str, start: int) -> list[dict]:
-	order = "done_day desc, name desc" if status == flow.DONE else "deadline asc, name asc"
+def _page(where: list, either: list, status: str, start: int, ranked: bool = False) -> list[dict]:
+	order = "deadline asc, name asc"
+	if status == flow.DONE:
+		order = "done_day desc, name desc"
+	elif ranked:
+		order = "priority desc, deadline asc, name asc"
 	return _cards(
 		frappe.get_list(
 			TASK,
@@ -319,10 +351,11 @@ def board(filters: dict | str | None = None) -> dict:
 	feature_access.require(READ)
 	given = _parse(filters)
 	where, either = _where(given)
+	ranked = _ranked(given)
 	columns = {}
 	for status in COLUMNS:
 		here = where + _in_column(status, given)
-		columns[status] = {"count": _count(here, either), "cards": _page(here, either, status, 0)}
+		columns[status] = {"count": _count(here, either), "cards": _page(here, either, status, 0, ranked)}
 	return {"columns": columns}
 
 
@@ -335,7 +368,7 @@ def column(status: str, filters: dict | str | None = None, start: int = 0) -> di
 	where, either = _where(given)
 	here = where + _in_column(status, given)
 	start = max(cint(start), 0)
-	return {"count": _count(here, either), "cards": _page(here, either, status, start)}
+	return {"count": _count(here, either), "cards": _page(here, either, status, start, _ranked(given))}
 
 
 @frappe.whitelist()
@@ -444,6 +477,8 @@ def _actions(doc) -> dict:
 			reason = "Chỉ designer của task mới nộp bài được."
 		elif action in ("approve", "return") and last == user:
 			reason = "Không tự duyệt bài mình nộp."
+		elif action == "priority" and not design_task.may_set_priority(doc, user):
+			reason = NOT_REQUESTER
 		elif action == "revise" and (doc.status != flow.DONE or not sku_active):
 			reason = NOT_NOW if doc.status != flow.DONE else SKU_VOID
 		elif action in ("change_category", "lock_points"):
