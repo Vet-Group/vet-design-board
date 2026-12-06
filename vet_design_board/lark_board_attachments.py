@@ -448,7 +448,7 @@ def _recompress(
 	groups = _lark_files({line["new_url"] for line in _map(folder)})
 	todo = list(groups.items())
 	todo = todo[: cint(limit)] if limit is not None else todo
-	stats = Counter(objects=len(groups), files=sum(map(len, groups.values())))
+	stats = Counter(objects=len(groups), files=sum(len(g) for g in groups.values()))
 	stats["bytes"] = sum({f.file_url: cint(f.file_size) for g in groups.values() for f in g}.values())
 	if dry_run:
 		return {"mode": "dry-run", **stats}
