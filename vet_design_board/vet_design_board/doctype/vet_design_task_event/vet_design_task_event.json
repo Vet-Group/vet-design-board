@@ -17,7 +17,7 @@
    "fieldtype": "Select",
    "in_list_view": 1,
    "label": "Sự kiện",
-   "options": "created\nupdated\nassigned\nclaimed\nsubmitted\napproved\nreturned\npaused\nresumed\nvoided\nsku_voided\nrevised\ncategory_changed\npoints_locked\nannotated\nprioritized\nimported"
+   "options": "created\nupdated\nassigned\nclaimed\nsubmitted\napproved\nreturned\npaused\nresumed\nvoided\nsku_voided\nrevised\ncategory_changed\npoints_locked\nannotated\nprioritized\nwithdrawn\nimported"
   },
   {
    "fieldname": "by_user",

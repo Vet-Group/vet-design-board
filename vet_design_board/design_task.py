@@ -63,6 +63,7 @@ EVENT_OF = {
 	"pause": "paused",
 	"resume": "resumed",
 	"void": "voided",
+	"withdraw": "withdrawn",
 	"void_sku": "sku_voided",
 	"priority": "prioritized",
 }
@@ -692,13 +693,18 @@ def void(task: str, seen_status: str, reason: str) -> str:
 	doc = _task(task, "design.task.manage")
 	reason = _reason("void", reason)
 	to = _move(doc, "void", seen_status, void_reason=reason)
+	_finish_void(doc, reason)
+	return to
+
+
+def _finish_void(doc: Document, reason: str) -> None:
+	"""After a task is voided: void the SKU it first held and log the reason."""
 	registry = (
 		frappe.db.get_value(SKU, doc.sku_ref, ["first_task", "status"], as_dict=True) if doc.sku_ref else None
 	)
 	if registry and registry.first_task == doc.name and registry.status == "active":
 		design_sku.void(doc.sku_ref, reason)
 	log_sensitive_action("design_task_voided", f"{TASK}/{doc.name}", reason)
-	return to
 
 
 @frappe.whitelist(methods=["POST"])

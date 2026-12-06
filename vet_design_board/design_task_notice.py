@@ -31,7 +31,19 @@ REALTIME = "vet_design_task"
 NEW, FIX, CHECK = "Task thiết kế mới", "Sửa thiết kế", "Duyệt thiết kế"
 # The moves that can change whom the task waits on; `update`, `annotate` and `void_sku` only refresh the boards.
 WAITS_CHANGE = frozenset(
-	{"create", "revise", "assign", "claim", "submit", "approve", "return", "pause", "resume", "void"}
+	{
+		"create",
+		"revise",
+		"assign",
+		"claim",
+		"submit",
+		"approve",
+		"return",
+		"pause",
+		"resume",
+		"void",
+		"withdraw",
+	}
 )
 # What a comment tells: the party the commenter is not (`_tell`).
 OTHER_PARTY = "other_party"
@@ -46,6 +58,7 @@ TOLD = {
 	"return": ("designer", None, FIX),
 	"pause": ("designer", "Task tạm ngưng", None),
 	"void": ("designer", "Task đã huỷ số", None),
+	"withdraw": ("designer", "Yêu cầu đã được rút", None),
 	"comment": (OTHER_PARTY, "Bình luận mới", None),
 }
 
