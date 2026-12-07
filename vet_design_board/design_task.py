@@ -29,7 +29,7 @@ from frappe.utils.html_utils import sanitize_html
 
 from vet_erp.core import design_points
 from vet_erp.core import design_task_flow as flow
-from vet_erp.vet_design import binding, design_sku, design_task_notice
+from vet_erp.vet_design import binding, design_requester, design_sku, design_task_notice
 from vet_erp.vet_design.design_board_setup import (
 	CATEGORY,
 	CREATIVE_LEAD,
@@ -198,12 +198,12 @@ def _move(
 
 
 def _task(name, feature: str) -> Document:
-	"""The task, for a person with `feature` who may see its store."""
+	"""The task, for a person with `feature` who may see its store (and asked for it, see `not_theirs`)."""
 	feature_access.require(feature)
 	if not isinstance(name, str) or not frappe.db.exists(TASK, name):
 		raise frappe.PermissionError
 	doc = frappe.get_doc(TASK, name)
-	if not frappe.has_permission(TASK, "read", doc=doc):
+	if not frappe.has_permission(TASK, "read", doc=doc) or design_requester.not_theirs(feature, doc):
 		raise frappe.PermissionError
 	return doc
 
@@ -401,7 +401,7 @@ def create(
 	if (
 		not isinstance(design_store, str)
 		or not frappe.db.exists(STORE, design_store)
-		or not frappe.has_permission(STORE, "read", design_store)
+		or not design_requester.may_ask_in(design_store)
 	):
 		raise frappe.PermissionError
 	cat = _category(category)
