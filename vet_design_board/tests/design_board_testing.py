@@ -146,7 +146,7 @@ def seed_e2e(run_as, channel_stores: tuple[str, str]) -> dict:
 	):
 		frappe.get_doc(
 			{
-				"doctype": "VET Design Store",
+				"doctype": STORE,
 				"store_code": code,
 				"label": code,
 				"channel_store": channel,
@@ -154,14 +154,12 @@ def seed_e2e(run_as, channel_stores: tuple[str, str]) -> dict:
 				"no_lark_history": 1,
 			}
 		).insert(ignore_permissions=True)
-	if not frappe.db.exists("VET Design Product", "MUG"):
-		frappe.get_doc({"doctype": "VET Design Product", "product_code": "MUG", "label": "Mug"}).insert(
+	if not frappe.db.exists(PRODUCT, "MUG"):
+		frappe.get_doc({"doctype": PRODUCT, "product_code": "MUG", "label": "Mug"}).insert(
 			ignore_permissions=True
 		)
-	category = frappe.db.get_value("VET Design Category", {"category_name": "Mug thường"}) or (
-		frappe.get_doc(
-			{"doctype": "VET Design Category", "category_name": "Mug thường", "product": "MUG", "points": 2}
-		)
+	category = frappe.db.get_value(CATEGORY, {"category_name": CATEGORY_NAME}) or (
+		frappe.get_doc({"doctype": CATEGORY, "category_name": CATEGORY_NAME, "product": "MUG", "points": 2})
 		.insert(ignore_permissions=True)
 		.name
 	)
