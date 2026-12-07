@@ -157,7 +157,7 @@ def _notify(designer: str, found: dict, slot: str) -> None:
 	if not _claim(slot, designer):
 		return
 	late, today = found[design_lark_card.OVERDUE], found[design_lark_card.TODAY]
-	notifications.notify_design_task(designer, (late or today)[0].name, _summary(len(late), len(today)))
+	notifications.notify_record(TASK, designer, (late or today)[0].name, _summary(len(late), len(today)))
 
 
 def _notify_lead(lead: str, waiting: list, slot: str) -> None:
@@ -170,7 +170,7 @@ def _notify_lead(lead: str, waiting: list, slot: str) -> None:
 	seen = [task for task in waiting if task.design_store in readable]
 	if not seen or not _claim(slot, f"review:{lead}"):
 		return
-	notifications.notify_design_task(lead, seen[0].name, _review_summary(len(seen)))
+	notifications.notify_record(TASK, lead, seen[0].name, _review_summary(len(seen)))
 
 
 def _by_chat(found: dict, users: dict) -> dict[str, list[dict]]:

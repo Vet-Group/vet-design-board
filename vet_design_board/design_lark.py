@@ -37,6 +37,7 @@ from vet_erp.error_log import log_error_without_locals, traceback_without_messag
 from vet_erp.integrations import http
 from vet_erp.secrets import SecretBackendUnavailable, get_secret
 from vet_erp.vet_connect import shadow
+from vet_erp.vet_design import design_board_hooks
 from vet_erp.vet_design.design_board_setup import CATEGORY, STORE, TASK
 from vet_erp.vet_workspace import notifications
 
@@ -122,7 +123,7 @@ def send_comment(task: str, commenter: str) -> None:
 			sku=row.sku,
 			store_code=store.store_code,
 			commenter=name_of(author),
-			link=get_url(f"/workspace{notifications.design_task_link(task)}"),
+			link=get_url(f"/workspace{design_board_hooks.task_link(task)}"),
 		)
 	except ValueError as e:
 		_error(f"{title} not sent: {type(e).__name__}")
@@ -186,7 +187,7 @@ def send(task: str, kind: str, round_no: int = 0) -> None:
 			category=frappe.db.get_value(CATEGORY, row.category, "category_name") if row.category else "",
 			deadline=getdate(row.deadline).strftime("%d/%m/%Y") if row.deadline else "",
 			round_no=cint(round_no),
-			link=get_url(f"/workspace{notifications.design_task_link(task)}")
+			link=get_url(f"/workspace{design_board_hooks.task_link(task)}")
 			+ ("&decide=1" if kind == design_lark_card.SUBMITTED else ""),
 		)
 	except (frappe.ValidationError, ValueError) as e:
