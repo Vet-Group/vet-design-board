@@ -45,16 +45,31 @@ def extra(request: str) -> dict:
 		"points": doc.points or 0,
 		"customer_confirmation": doc.customer_confirmation or "",
 		"month_closed": closed,
-		"can_edit": feature_access.allows(SCORE) and doc.status != design_request.CANCELLED and not frozen,
+		"can_edit": feature_access.allows(SCORE)
+		and not _drew(doc)
+		and doc.status != design_request.CANCELLED
+		and not frozen,
 	}
+
+
+def _drew(doc) -> bool:
+	return (doc.designer or "").strip().casefold() == frappe.session.user.casefold()
+
+
+def _scored(request: str) -> frappe._dict:
+	"""The request, for a person who may score it: someone other than its designer, like whoever decides on it."""
+	feature_access.require(SCORE)
+	doc = design_request.load(request)
+	if _drew(doc):
+		raise frappe.PermissionError(_("Bạn vẽ file này, nên người khác chấm điểm."))
+	return doc
 
 
 @frappe.whitelist(methods=["POST"])
 def set_category(request: str, category: str) -> dict:
 	"""Score a request with a category: its points are the category's. An accepted request is scored only while its
 	month is open and not Lark's."""
-	feature_access.require(SCORE)
-	doc = design_request.load(request)
+	doc = _scored(request)
 	if doc.status == design_request.CANCELLED:
 		frappe.throw(_("Yêu cầu đã huỷ."))
 	cat = design_task._category(category)
@@ -72,8 +87,7 @@ def set_category(request: str, category: str) -> dict:
 @frappe.whitelist(methods=["POST"])
 def set_customer_confirmation(request: str, value: str | None) -> dict:
 	"""Note whether the customer confirmed the design: one of `CONFIRMATIONS`, or empty."""
-	feature_access.require(SCORE)
-	doc = design_request.load(request)
+	doc = _scored(request)
 	value = value or ""
 	if value not in ("", *CONFIRMATIONS):
 		frappe.throw(_("Giá trị không hợp lệ."))
