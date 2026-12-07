@@ -145,6 +145,50 @@ class TestPath(TaskCase):
 		self.assertEqual([e.idx for e in doc.events], list(range(1, doc.events_count + 1)))
 		self.assertTrue(frappe.db.exists("VET Design", "MUG-ABC1"))
 
+	def test_html_in_free_text_is_sanitized_even_when_the_text_parses_as_json(self):
+		# Frappe's sanitize_html leaves a JSON text as it is, and the desk Report View renders these columns as HTML.
+		as_json = '["<img src=x onerror=alert(1)>"]'
+		# A tag nothing closes: the sanitizer would drop it with every word after it, so its `<` is made inert.
+		unclosed = "Size S<M, mẫu <img src=x onerror=alert(1)"
+		task = self.new(request_text=as_json, theme="Chữ < 5cm, viền > 2mm")["task"]
+		created = self.field(task, "request_text")
+		self.as_user(SELLER_A, design_task.update, task, "todo", {"request_text": unclosed})
+		self.as_user(DRAWER, design_task.claim, task, "todo")
+		self.as_user(DRAWER, design_task.submit, task, "in_progress", result_links=f"{LINK}\n{as_json}")
+		self.as_user(SELLER_A, design_task.return_, task, 1, as_json)
+		self.as_user(SELLER_A, design_task.pause, task, "returned", as_json)
+
+		doc = frappe.get_doc(TASK, task)
+		stored = {
+			"created request_text": created,
+			"result_links": doc.rounds[0].result_links,
+			"return_reason": doc.rounds[0].return_reason,
+			"paused event": doc.events[-1].note,
+		}
+		for field, value in stored.items():
+			self.assertNotIn("onerror", value or "", field)
+		self.assertEqual(doc.request_text, "Size S< M, mẫu < img src=x onerror=alert(1)")
+		self.assertIn("<img", created)  # a harmless tag stays, as it does in a text that is not JSON
+		self.assertEqual(doc.theme, "Chữ < 5cm, viền > 2mm")  # a text with no tag is kept as typed
+
+	def test_an_upload_whose_url_holds_a_tag_is_refused(self):
+		# The URL of an upload keeps its file name, and a round's result_files and the task's cover store it raw.
+		named = self.as_user(
+			SELLER_A,
+			lambda: frappe.get_doc(
+				{
+					"doctype": "File",
+					"file_name": "a<img src=x onerror=alert(1)>.png",
+					"content": b"x",
+					"is_private": 1,
+				}
+			).insert(ignore_permissions=True),
+		)
+		self.assertIn("<img", named.file_url)
+		with self.assertRaisesRegex(frappe.ValidationError, "dấu <"):
+			self.new(reference_files=[named.name])
+		self.assertFalse(frappe.db.get_value("File", named.name, "attached_to_name"))
+
 	def test_a_video_task_takes_a_video_product_and_makes_no_print_design(self):
 		with self.assertRaisesRegex(frappe.ValidationError, "sản phẩm video"):
 			self.new(work_type="video", product="TEE")

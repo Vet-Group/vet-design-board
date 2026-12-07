@@ -10,7 +10,7 @@ from frappe.utils import getdate
 from vet_erp.vet_design import design_points, request_points
 from vet_erp.vet_design import design_request as dr
 from vet_erp.vet_design.design_board_setup import CATEGORY, CREATIVE_LEAD, PRODUCT, REQUEST, SETTINGS
-from vet_erp.vet_design.tests.design_testing import APPROVER, COORDINATOR_B, DRAWER, OUTSIDER
+from vet_erp.vet_design.tests.design_testing import APPROVER, COORDINATOR_B, DRAWER, DUAL, OUTSIDER
 from vet_erp.vet_design.tests.test_design_request import DesignRequestCase
 from vet_erp.vet_design.tests.test_upload import SKU
 from vet_erp.vet_fulfillment.tests.blocker_testing import OTHER_STORE
@@ -46,7 +46,7 @@ class RequestPointsCase(DesignRequestCase):
 
 class TestScoring(RequestPointsCase):
 	def test_a_coordinator_of_the_store_scores_its_request_and_another_store_is_refused(self):
-		name = self.ask()["name"]
+		name = self.claimed()
 		store = frappe.db.get_value("VET Order", frappe.db.get_value(REQUEST, name, "order"), "store")
 		self.scope_to(APPROVER, store)
 		out = self.as_user(APPROVER, request_points.set_category, name, self.category)
@@ -72,8 +72,38 @@ class TestScoring(RequestPointsCase):
 		self.assertFalse(self.as_user(DRAWER, request_points.extra, name)["can_edit"])
 		self.assertEqual(frappe.db.get_value(REQUEST, name, "customer_confirmation"), "")
 
-	def test_the_creative_lead_scores_a_request_of_any_store(self):
+	def test_the_designer_never_scores_the_request_they_drew(self):
+		# A designer who is also Fulfillment Staff, and so may score the requests of others.
+		name = self.submitted(user=DUAL)
+		for call, args in (
+			(request_points.set_category, (self.category,)),
+			(request_points.set_customer_confirmation, ("confirmed",)),
+		):
+			with self.subTest(call=call.__name__), self.assertRaises(frappe.PermissionError):
+				self.as_user(DUAL, call, name, *args)
+		self.assertFalse(self.as_user(DUAL, request_points.extra, name)["can_edit"])
+		self.assertEqual(
+			frappe.db.get_value(REQUEST, name, ["category", "customer_confirmation"]), (None, "")
+		)
+		out = self.as_user(APPROVER, request_points.set_category, name, self.category)
+		self.assertEqual((out["points"], out["can_edit"]), (1.5, True))
+
+	def test_a_request_nobody_claimed_yet_is_not_scored(self):
+		# Its designer is not known yet: whoever scores it now could claim it and draw it next.
 		name = self.ask()["name"]
+		for call, args in (
+			(request_points.set_category, (self.category,)),
+			(request_points.set_customer_confirmation, ("confirmed",)),
+		):
+			with self.subTest(call=call.__name__), self.assertRaisesRegex(frappe.ValidationError, "designer"):
+				self.as_user(APPROVER, call, name, *args)
+		self.assertFalse(self.as_user(APPROVER, request_points.extra, name)["can_edit"])
+		self.assertEqual(
+			frappe.db.get_value(REQUEST, name, ["category", "customer_confirmation"]), (None, "")
+		)
+
+	def test_the_creative_lead_scores_a_request_of_any_store(self):
+		name = self.claimed()
 		gt.make_user(CREATIVE, (CREATIVE_LEAD,))
 		out = self.as_user(CREATIVE, request_points.set_category, name, self.category)
 		self.assertEqual((out["category"], out["points"], out["can_edit"]), (self.category, 1.5, True))
@@ -96,7 +126,7 @@ class TestScoring(RequestPointsCase):
 			self.as_user(APPROVER, request_points.set_category, name, self.category)
 
 	def test_a_cancelled_request_is_not_scored(self):
-		name = self.ask()["name"]
+		name = self.claimed()
 		self.as_user(APPROVER, dr.cancel, name, "Khách huỷ đơn")
 		with self.assertRaisesRegex(frappe.ValidationError, "đã huỷ"):
 			self.as_user(APPROVER, request_points.set_category, name, self.category)

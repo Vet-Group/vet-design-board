@@ -420,7 +420,8 @@ def short_wait(work):
 
 class TestCloseAcrossConnections(IntegrationTestCase):
 	"""What two connections see needs committed rows: each test commits a store, its done task, an accepted request,
-	two categories and the Lark month of the settings, and takes them away after. Administrator is the designer."""
+	two categories and the Lark month of the settings, and takes them away after. Administrator is the designer of the
+	tasks and scores the request, which another designer drew: nobody scores the request they drew."""
 
 	MONTH, DAY, DESIGNER = "2026-10", "2026-10-15", "Administrator"
 
@@ -452,7 +453,7 @@ class TestCloseAcrossConnections(IntegrationTestCase):
 		settings.last_lark_month = FENCE
 		settings.save(ignore_permissions=True)
 		self.task = self.done(2)
-		self.request = request_row(f"TEST-{self.code}", self.DESIGNER, decided_at=f"{self.DAY} 10:00:00")
+		self.request = request_row(f"TEST-{self.code}", DRAWER, decided_at=f"{self.DAY} 10:00:00")
 		frappe.db.commit()  # nosemgrep
 		self.addCleanup(self._remove)
 
@@ -476,9 +477,9 @@ class TestCloseAcrossConnections(IntegrationTestCase):
 	def done(self, points, **values) -> str:
 		return done_task_row(self.code, self.DAY, points, self.DESIGNER, self.low, **values)
 
-	def points(self) -> Decimal:
+	def points(self, designer=DESIGNER) -> Decimal:
 		rows = design_points.compute_month(self.MONTH)["rows"]
-		return next(row["points"] for row in rows if row["designer"] == self.DESIGNER)
+		return next(row["points"] for row in rows if row["designer"] == designer)
 
 	def test_a_close_held_open_makes_every_write_of_its_month_wait_then_refuses_them(self):
 		design_points.close_month(self.MONTH)  # held, not committed
@@ -513,7 +514,7 @@ class TestCloseAcrossConnections(IntegrationTestCase):
 		frappe.db.commit()  # nosemgrep
 		self.assertNotIn("error", on_another_connection(lambda: design_points.close_month(self.MONTH)))
 		self.assertEqual(frappe.db.get_value(MONTH, self.MONTH, "status"), "closed")
-		self.assertEqual(self.points(), Decimal(10))
+		self.assertEqual((self.points(), self.points(DRAWER)), (Decimal(5), Decimal(5)))
 
 	def test_rows_committed_after_the_first_read_of_the_close_are_locked_and_counted(self):
 		late = self.done(0, status="submitted", done_day=None)
