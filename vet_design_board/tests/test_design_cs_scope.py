@@ -4,7 +4,7 @@ assigned is no store, a store of a design partner is never theirs, and their oth
 import frappe
 from vet_erp.vet_governance import feature_access, store_bound_frappe
 from vet_erp.vet_governance.permissions import design_scope, store_scope
-from vet_erp.vet_governance.sso import DESIGN_STORE_DOCTYPE, sync_store_permissions
+from vet_erp.vet_governance.sso import sync_store_permissions
 from vet_erp.vet_governance.tests import governance_testing as gt
 
 from vet_design_board import design_task
@@ -49,7 +49,7 @@ class TestCustomerSupportScope(TaskCase):
 			(HR_NONE, ("VET HR",), ()),
 		):
 			gt.make_user(user, roles)
-			sync_store_permissions(user, set(channels), DESIGN_STORE_DOCTYPE)
+			sync_store_permissions(user, set(channels), STORE)
 
 	def setUp(self):
 		super().setUp()

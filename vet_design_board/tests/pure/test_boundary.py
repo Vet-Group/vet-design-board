@@ -38,6 +38,7 @@ ENTRY_POINTS = frozenset(
 		"vet_erp.vet_governance.permissions",
 		"vet_erp.vet_governance.sensitive",
 		"vet_erp.vet_governance.store_bound",
+		"vet_erp.vet_governance.store_bound_register",  # wire: the permission hooks of the board's DocTypes
 		"vet_erp.vet_stock.make_requests",  # one_at_a_time
 		"vet_erp.vet_workspace.notifications",
 		"vet_erp.vet_workspace.screens.base",

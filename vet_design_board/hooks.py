@@ -1,3 +1,4 @@
+from vet_design_board.design_board_hooks import add_hooks as _add_hooks
 from vet_design_board.old_paths import OLD_PATHS as _OLD_PATHS
 
 app_name = "vet_design_board"
@@ -19,10 +20,9 @@ scheduler_events = {
 	}
 }
 
-# Read by vet_erp: the methods a design partner may call (`partner_access.allowed_methods`) and the seed of the board
-# for the persona E2E suite (`vet_workspace.tests.e2e_fixture`).
-vet_partner_methods = ["vet_design_board.design_board_setup.PARTNER_METHODS"]
-vet_e2e_seeds = ["vet_design_board.tests.design_board_testing.seed_e2e"]
+# Read by vet_erp (`design_board_hooks`): the methods a design partner may call, the board's E2E seed, its DocTypes in
+# the store register with their permission hooks, and the rest vet_erp reads of the board without naming it.
+_add_hooks(globals())
 
 # The paths of the board's methods while it lived in vet_erp, for one release (`old_paths.py`).
 override_whitelisted_methods = dict(_OLD_PATHS)

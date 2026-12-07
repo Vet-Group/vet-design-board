@@ -196,6 +196,17 @@ def raise_floor(design_store: str, floor: int, dumped_at) -> bool:
 	return True
 
 
+def personalized(skus: list[str] | None = None) -> set[str]:
+	"""The SKUs of `skus` (every one when None) whose active registry row says personalized: hook
+	`vet_personalized_skus`, read by `custom_design` (a `#` in the name alone does not count)."""
+	filters = {"personalized": 1, "status": "active"}
+	if skus is not None:
+		if not skus:
+			return set()
+		filters["sku"] = ["in", sorted(skus)]
+	return set(frappe.get_all(SKU, filters=filters, pluck="sku"))
+
+
 @frappe.whitelist()
 def lookup(query: str, limit: int = 20) -> list[dict]:
 	"""Active SKUs that start with `query`, among the stores the person may see (store scope through the register)."""
