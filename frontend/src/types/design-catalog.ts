@@ -1,4 +1,4 @@
-/** What the design catalog reads and sends (`vet_workspace/screens/design_catalog.py`). */
+/** What the design catalog reads and sends (`vet_design_board/screens/design_catalog.py`). */
 
 export interface DesignSupplierRef {
   supplier: string

@@ -25,8 +25,8 @@ import type {
   VideoReview,
 } from '@/types/design-board'
 
-const SCREEN = 'vet_erp.vet_workspace.screens.design_board'
-const TASK = 'vet_erp.vet_design.design_task'
+const SCREEN = 'vet_design_board.screens.design_board'
+const TASK = 'vet_design_board.design_task'
 
 /** Server methods of the design board: the reads of the screen, the moves of a task, and the points a Creative Lead keeps. */
 export const DESIGN_BOARD_METHOD = {
@@ -47,18 +47,18 @@ export const DESIGN_BOARD_METHOD = {
   resume: `${TASK}.resume`,
   void: `${TASK}.void`,
   voidSku: `${TASK}.void_sku`,
-  withdraw: 'vet_erp.vet_design.design_withdraw.withdraw',
+  withdraw: 'vet_design_board.design_withdraw.withdraw',
   revise: `${TASK}.revise`,
   annotate: `${TASK}.annotate`,
   setPriority: `${TASK}.set_priority`,
-  addPin: 'vet_erp.vet_design.design_pins.add_pin',
-  addComment: 'vet_erp.vet_design.design_comment.add_comment',
-  removePin: 'vet_erp.vet_design.design_pins.remove_pin',
-  changeCategory: 'vet_erp.vet_design.design_points.change_category',
-  lockPoints: 'vet_erp.vet_design.design_points.lock_points',
-  lookup: 'vet_erp.vet_design.design_sku.lookup',
-  overview: 'vet_erp.vet_workspace.screens.design_overview.overview',
-  designerStats: 'vet_erp.vet_workspace.screens.design_overview.designer_stats',
+  addPin: 'vet_design_board.design_pins.add_pin',
+  addComment: 'vet_design_board.design_comment.add_comment',
+  removePin: 'vet_design_board.design_pins.remove_pin',
+  changeCategory: 'vet_design_board.design_points.change_category',
+  lockPoints: 'vet_design_board.design_points.lock_points',
+  lookup: 'vet_design_board.design_sku.lookup',
+  overview: 'vet_design_board.screens.design_overview.overview',
+  designerStats: 'vet_design_board.screens.design_overview.designer_stats',
 } as const
 
 /** The ToDo of a design task names the task; My Work opens it on the board. */

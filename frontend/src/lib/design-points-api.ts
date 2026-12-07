@@ -10,9 +10,9 @@ import type {
   RequestPoints,
 } from '@/types/design-points'
 
-const SCREEN = 'vet_erp.vet_workspace.screens.design_points'
-const POINTS = 'vet_erp.vet_design.design_points'
-const REQUEST = 'vet_erp.vet_design.request_points'
+const SCREEN = 'vet_design_board.screens.design_points'
+const POINTS = 'vet_design_board.design_points'
+const REQUEST = 'vet_design_board.request_points'
 
 /** Server methods of the points page and of the points of an order-bound design request. */
 export const DESIGN_POINTS_METHOD = {

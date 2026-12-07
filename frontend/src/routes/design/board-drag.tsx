@@ -17,7 +17,7 @@ interface Lead {
 }
 
 /**
- * The moves of `core/design_task_flow.py` that end in each column, in the order they are tried; `resume` only leads to
+ * The moves of `vet_design_board/core/design_task_flow.py` that end in each column, in the order they are tried; `resume` only leads to
  * the column the task was paused from. Whether the person may take one is the server's answer, never worked out here.
  */
 const LEADS_TO: Record<DesignColumnStatus, readonly Lead[]> = {

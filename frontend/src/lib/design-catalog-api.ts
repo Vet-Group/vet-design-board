@@ -2,7 +2,7 @@ import { useMutation, useQuery, type Mutation, type Query } from './frappe'
 import type { Paged } from '@/types/catalog'
 import type { DesignCatalogOptions, DesignCategoryFilters, DesignCategoryRow, DesignPointsImpact } from '@/types/design-catalog'
 
-const SCREEN = 'vet_erp.vet_workspace.screens.design_catalog'
+const SCREEN = 'vet_design_board.screens.design_catalog'
 
 /** Server methods of the design catalog: its reads, and the writes of a Creative Lead. */
 export const DESIGN_CATALOG_METHOD = {

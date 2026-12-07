@@ -1,6 +1,6 @@
-/** What the design board reads and sends (`vet_workspace/screens/design_board.py`, `vet_design/design_task.py`). */
+/** What the design board reads and sends (`vet_design_board/screens/design_board.py`, `vet_design_board/design_task.py`). */
 
-/** The states of `core/design_task_flow.py`; a void task is in no column of the board. */
+/** The states of `vet_design_board/core/design_task_flow.py`; a void task is in no column of the board. */
 export type DesignTaskStatus = 'todo' | 'in_progress' | 'submitted' | 'returned' | 'done' | 'paused' | 'void'
 
 /** The columns of the board, in the server's order (`design_board.COLUMNS`). */
@@ -9,7 +9,7 @@ export type DesignColumnStatus = Exclude<DesignTaskStatus, 'void'>
 /** `order` is only on rows taken over from Lark's order-return table. */
 export type DesignWorkType = 'design' | 'video' | 'order'
 
-/** How soon a task is wanted, as `core/design_task_flow.py` numbers it: 0 normal, 1 high, 2 urgent. */
+/** How soon a task is wanted, as `vet_design_board/core/design_task_flow.py` numbers it: 0 normal, 1 high, 2 urgent. */
 export type DesignPriority = 0 | 1 | 2
 
 /** The moves `design_board.task` says the person may take now, each with the reason when not. */

@@ -231,7 +231,7 @@ describe('DesignPoints', () => {
     state.month = query(monthOf({ can: { set_inputs: false, close: false, reopen: false, export: true }, names: { [DESIGNER]: 'Lan Designer' } }))
     renderPoints(`/design/points?month=${MONTH}`, HR, ['VET HR'])
     const csv = screen.getByRole('link', { name: 'Xuất CSV' })
-    expect(csv.getAttribute('href')).toBe('/api/method/vet_erp.vet_workspace.screens.design_points.export_month?year_month=2026-11')
+    expect(csv.getAttribute('href')).toBe('/api/method/vet_design_board.screens.design_points.export_month?year_month=2026-11')
     expect(screen.getAllByRole('row')).toHaveLength(3)
     expect(button('Sửa')).toBeNull()
     expect(button('Chốt tháng')).toBeNull()
