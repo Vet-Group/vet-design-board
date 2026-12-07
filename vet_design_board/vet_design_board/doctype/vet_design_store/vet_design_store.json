@@ -17,6 +17,7 @@
   "floor_at_live",
   "channel_store",
   "partner",
+  "internal",
   "default_designer",
   "new_task_chat_id",
   "return_chat_id",
@@ -101,6 +102,13 @@
    "label": "Đối tác"
   },
   {
+   "default": "0",
+   "description": "The company's own work (banners, events, recruiting, app images): every staff member may ask for designs here, and sees no other store unless their role does.",
+   "fieldname": "internal",
+   "fieldtype": "Check",
+   "label": "Nội bộ"
+  },
+  {
    "fieldname": "default_designer",
    "fieldtype": "Link",
    "label": "Designer mặc định",
@@ -124,7 +132,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-07 10:00:00.000000",
+ "modified": "2026-12-07 14:00:00.000000",
  "modified_by": "Administrator",
  "module": "VET Design Board",
  "name": "VET Design Store",
@@ -167,6 +175,11 @@
    "read": 1,
    "report": 1,
    "role": "VET HR"
+  },
+  {
+   "read": 1,
+   "report": 1,
+   "role": "VET Staff"
   },
   {
    "read": 1,

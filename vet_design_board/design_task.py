@@ -31,7 +31,7 @@ from vet_erp.vet_governance import feature_access, partner_access
 from vet_erp.vet_governance.sensitive import log_sensitive_action
 from vet_erp.vet_stock.make_requests import one_at_a_time
 
-from vet_design_board import design_sku, design_task_notice
+from vet_design_board import design_requester, design_sku, design_task_notice
 from vet_design_board.core import design_points
 from vet_design_board.core import design_task_flow as flow
 from vet_design_board.design_board_setup import (
@@ -199,12 +199,12 @@ def _move(
 
 
 def _task(name, feature: str) -> Document:
-	"""The task, for a person with `feature` who may see its store."""
+	"""The task, for a person with `feature` who may see its store (and asked for it, see `not_theirs`)."""
 	feature_access.require(feature)
 	if not isinstance(name, str) or not frappe.db.exists(TASK, name):
 		raise frappe.PermissionError
 	doc = frappe.get_doc(TASK, name)
-	if not frappe.has_permission(TASK, "read", doc=doc):
+	if not frappe.has_permission(TASK, "read", doc=doc) or design_requester.not_theirs(feature, doc):
 		raise frappe.PermissionError
 	return doc
 
@@ -402,7 +402,7 @@ def create(
 	if (
 		not isinstance(design_store, str)
 		or not frappe.db.exists(STORE, design_store)
-		or not frappe.has_permission(STORE, "read", design_store)
+		or not design_requester.may_ask_in(design_store)
 	):
 		raise frappe.PermissionError
 	cat = _category(category)

@@ -34,7 +34,7 @@ from vet_erp.vet_design import thumb_store
 from vet_erp.vet_governance import feature_access, partner_access
 from vet_erp.vet_workspace.screens import base
 
-from vet_design_board import design_points, design_task, task_cover
+from vet_design_board import design_points, design_requester, design_task, task_cover
 from vet_design_board.core import design_task_flow as flow
 from vet_design_board.design_board_setup import CATEGORY, COMMENT, PIN, PRODUCT, SKU, STORE, TASK
 from vet_design_board.design_lark import NO_NAME, name_of
@@ -474,6 +474,8 @@ def _actions(doc) -> dict:
 		reason = None
 		if not feature_access.allows(feature, user):
 			reason = NO_RIGHT
+		elif design_requester.not_theirs(feature, doc, user):
+			reason = "Chỉ người yêu cầu task này làm được."
 		elif doc.is_legacy and not (action == "annotate" and doc.status == flow.DONE):
 			reason = READ_ONLY
 		elif action in flow.MOVES and doc.status not in flow.MOVES[action][0]:
