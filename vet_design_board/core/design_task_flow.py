@@ -49,6 +49,7 @@ PRIORITIES = (NORMAL, HIGH, URGENT)
 
 REASON_MISSING = "Cần ghi lý do."
 REASON_TOO_LONG = f"Lý do dài quá {MAX_REASON} ký tự."
+LINKS_NOT_WEB = "Link tham khảo phải bắt đầu bằng http:// hoặc https://, mỗi dòng một link."
 
 
 class FlowError(ValueError):
@@ -77,6 +78,13 @@ def reason_problem(action: str, reason: str | None) -> str | None:
 	if len(text) > MAX_REASON:
 		return REASON_TOO_LONG
 	return None
+
+
+def links_problem(text: str | None) -> str | None:
+	"""None when every line that is not blank is an http(s) link: a link opens from the board, where a `javascript:` or
+	`data:` one would run."""
+	lines = [line.strip().lower() for line in (text or "").splitlines() if line.strip()]
+	return LINKS_NOT_WEB if any(not line.startswith(("http://", "https://")) for line in lines) else None
 
 
 def approval_bucket(rounds: int) -> str:

@@ -77,6 +77,13 @@ def test_reasons():
 	assert flow.reason_problem("return", "x" * 1000) is None
 
 
+def test_links_problem():
+	assert flow.links_problem(None) is None
+	assert flow.links_problem(" https://a.test/x \n\nHTTP://b.test") is None
+	for bad in ("javascript:alert(1)", "https://a.test\ndata:text/html,x", "a.test"):
+		assert flow.links_problem(bad) == flow.LINKS_NOT_WEB
+
+
 @pytest.mark.parametrize(
 	("rounds", "bucket"), [(1, "first"), (2, "few"), (3, "few"), (4, "many"), (9, "many")]
 )

@@ -248,13 +248,8 @@ def _brief(values: dict) -> dict:
 			out[field] = _text(value)
 			if field == "theme" and len(out[field] or "") > THEME_LENGTH:
 				frappe.throw(_("Chủ đề dài quá {0} ký tự.").format(THEME_LENGTH))
-			# A link opens from the board: a `javascript:` or `data:` one would run there.
-			if field == "reference_links" and any(
-				not line.strip().lower().startswith(("http://", "https://"))
-				for line in (out[field] or "").splitlines()
-				if line.strip()
-			):
-				frappe.throw(_("Link tham khảo phải bắt đầu bằng http:// hoặc https://, mỗi dòng một link."))
+			if field == "reference_links" and (problem := flow.links_problem(out[field])):
+				frappe.throw(_(problem))
 	return out
 
 

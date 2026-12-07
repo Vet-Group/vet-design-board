@@ -125,9 +125,9 @@ class TestWhen(PriorityCase):
 class TestBoard(PriorityCase):
 	def setUp(self):
 		super().setUp()
-		self.normal = self.new(deadline="2026-12-20 10:00:00")["task"]
-		self.high = self.new(deadline="2026-12-22 10:00:00", priority=flow.HIGH)["task"]
-		self.urgent = self.new(deadline="2026-12-24 10:00:00", priority=flow.URGENT)["task"]
+		self.normal = self.new(deadline="2099-12-20 10:00:00")["task"]
+		self.high = self.new(deadline="2099-12-22 10:00:00", priority=flow.HIGH)["task"]
+		self.urgent = self.new(deadline="2099-12-24 10:00:00", priority=flow.URGENT)["task"]
 
 	def column(self, filters=None) -> list[str]:
 		found = self.as_user(SELLER_A, design_board.board, filters)["columns"]["todo"]["cards"]

@@ -57,6 +57,11 @@ class ReminderCase(LarkCase):
 						f"{design_reminder.CLAIM_PREFIX}{at(day, hour):%Y-%m-%d-%H}:{who}"
 					)
 
+	def new(self, *args, **values) -> dict:
+		# The fixed deadlines here are past by now, which `design_task._brief` refuses: make the tasks before them.
+		with patch.object(design_task, "now_datetime", return_value=datetime(2026, 12, 1, 8, 0)):
+			return super().new(*args, **values)
+
 	def late(self, designer=DRAWER, deadline="2026-12-07 10:00:00", **values) -> str:
 		return self.new(designer=designer, deadline=deadline, **values)["task"]
 
