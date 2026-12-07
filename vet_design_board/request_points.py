@@ -46,6 +46,7 @@ def extra(request: str) -> dict:
 		"customer_confirmation": doc.customer_confirmation or "",
 		"month_closed": closed,
 		"can_edit": feature_access.allows(SCORE)
+		and bool(doc.designer)
 		and not _drew(doc)
 		and doc.status != design_request.CANCELLED
 		and not frozen,
@@ -57,9 +58,12 @@ def _drew(doc) -> bool:
 
 
 def _scored(request: str) -> frappe._dict:
-	"""The request, for a person who may score it: someone other than its designer, like whoever decides on it."""
+	"""The request, for a person who may score it: someone other than its designer, like whoever decides on it. A
+	request nobody claimed yet waits: its designer is fixed once claimed, so the one who scores it never draws it."""
 	feature_access.require(SCORE)
 	doc = design_request.load(request)
+	if not doc.designer:
+		frappe.throw(_("Chưa có designer nhận yêu cầu này, nên chưa chấm điểm được."))
 	if _drew(doc):
 		raise frappe.PermissionError(_("Bạn vẽ file này, nên người khác chấm điểm."))
 	return doc
