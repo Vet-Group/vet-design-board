@@ -91,6 +91,36 @@ def test_approval_bucket(rounds, bucket):
 	assert flow.approval_bucket(rounds) == bucket
 
 
+@pytest.mark.parametrize(
+	"text",
+	['["<img src=x onerror=alert(1)>"]', "<b>x</b>", "Mẫu <img src=x onerror=alert(1)", "</div", "<!-- x"],
+)
+def test_has_tag(text):
+	assert flow.has_tag(text)
+
+
+@pytest.mark.parametrize("text", ["Chữ < 5cm, viền > 2mm", "a<3", "<", "x -> y", '["a", "b"]'])
+def test_has_no_tag(text):
+	assert not flow.has_tag(text)
+
+
+@pytest.mark.parametrize(
+	("text", "kept"),
+	[
+		("Size S<M", "Size S< M"),
+		("A<B và C", "A< B và C"),
+		("Mẫu <img src=x onerror=alert(1)", "Mẫu < img src=x onerror=alert(1)"),
+		("<b>x</b> S<M </div", "<b>x</b> S< M < /div"),
+		("<!-- x", "< !-- x"),
+		("<b>x</b>", "<b>x</b>"),
+		("Chữ < 5cm, viền > 2mm", "Chữ < 5cm, viền > 2mm"),
+	],
+)
+def test_defused_keeps_the_words_of_a_tag_nothing_closes(text, kept):
+	assert flow.defused(text) == kept
+	assert not flow.has_tag(kept.rpartition(">")[2])
+
+
 def test_overdue():
 	now = datetime(2026, 12, 5, 10, 0)
 	past, future = now - timedelta(minutes=1), now + timedelta(minutes=1)

@@ -8,6 +8,7 @@ it done: voiding its SKU, changing its category, locking its points, a note.
 Pure functions, no Frappe.
 """
 
+import re
 from datetime import datetime
 
 TODO, IN_PROGRESS, SUBMITTED, RETURNED, DONE, PAUSED, VOID = (
@@ -85,6 +86,22 @@ def links_problem(text: str | None) -> str | None:
 	`data:` one would run."""
 	lines = [line.strip().lower() for line in (text or "").splitlines() if line.strip()]
 	return LINKS_NOT_WEB if any(not line.startswith(("http://", "https://")) for line in lines) else None
+
+
+# Where a browser starts a tag: a `<` before a letter, `/`, `!` or `?`, whether a `>` closes it or not.
+TAG_START = re.compile(r"<[a-zA-Z/!?]")
+
+
+def has_tag(text: str) -> bool:
+	"""Whether a browser would read a tag in `text`; a `<` or `>` among words (`< 5cm`) is no tag."""
+	return bool(TAG_START.search(text))
+
+
+def defused(text: str) -> str:
+	"""`text` with a space after the `<` of each tag no `>` closes (`S<M` → `S< M`): a browser reads such a tag on to a
+	`>` of the page around it, and the sanitizer drops it with the rest of the text."""
+	end = text.rfind(">") + 1
+	return text[:end] + TAG_START.sub(lambda tag: "< " + tag[0][1], text[end:])
 
 
 def approval_bucket(rounds: int) -> str:

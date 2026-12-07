@@ -210,8 +210,8 @@ def _task(name, feature: str) -> Document:
 
 
 def _clean(text: str) -> str:
-	"""The text as a save would store it: a raw write skips Frappe's own HTML sanitizing, so it is done here."""
-	return sanitize_html(text) if "<" in text or ">" in text else text
+	"""HTML sanitized for a raw write, inside JSON too: `sanitize_html` skips JSON, the desk Report View renders it."""
+	return sanitize_html(text, always_sanitize=True) if flow.has_tag(text := flow.defused(text)) else text
 
 
 def _reason(action: str, reason) -> str:
@@ -333,8 +333,8 @@ def _own_files(value) -> list[tuple[str, str]]:
 			},
 			"file_url",
 		)
-		if not url or not url.startswith(PRIVATE_FILES):
-			frappe.throw(_("Tải ảnh lên trước rồi mới gửi kèm."))
+		if not url or not url.startswith(PRIVATE_FILES) or flow.has_tag(url):
+			frappe.throw(_("Tải ảnh lên trước rồi mới gửi kèm, với tên file không có dấu <."))
 		found.append((name, url))
 	return found
 
