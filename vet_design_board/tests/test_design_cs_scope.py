@@ -13,9 +13,19 @@ from vet_erp.vet_governance.sso import DESIGN_STORE_DOCTYPE, sync_store_permissi
 from vet_erp.vet_governance.tests import governance_testing as gt
 from vet_erp.vet_workspace.screens import design_board
 
-CS_A, CS_B, CS_NONE, CS_PARTNER, CS_DESIGNER, CS_HAND, CS_MOVED = (
+CS_A, CS_B, CS_NONE, CS_PARTNER, CS_DESIGNER, CS_HAND, CS_MOVED, HR_A, HR_NONE = (
 	gt.email(f"desboard-{n}")
-	for n in ("cs-a", "cs-b", "cs-none", "cs-partner", "cs-designer", "cs-hand", "cs-moved")
+	for n in (
+		"cs-a",
+		"cs-b",
+		"cs-none",
+		"cs-partner",
+		"cs-designer",
+		"cs-hand",
+		"cs-moved",
+		"hr-a",
+		"hr-none",
+	)
 )
 CHANNEL_PA = "DESBOARD-CSPA"
 GATES = ("design.board.read", "design.task.create", "design.task.manage", "design.task.decide")
@@ -35,6 +45,8 @@ class TestCustomerSupportScope(TaskCase):
 			(CS_DESIGNER, ("VET CS", "VET Designer"), (CHANNEL_A,)),
 			(CS_MOVED, ("VET Designer",), ()),
 			(CS_HAND, ("VET CS",), ()),
+			(HR_A, ("VET HR",), (CHANNEL_A,)),
+			(HR_NONE, ("VET HR",), ()),
 		):
 			gt.make_user(user, roles)
 			sync_store_permissions(user, set(channels), DESIGN_STORE_DOCTYPE)
@@ -57,6 +69,22 @@ class TestCustomerSupportScope(TaskCase):
 			self.assertTrue(feature_access.allows(key, CS_A), key)
 		for key in ("design.task.work", "design.points.read", "design.catalog.manage"):
 			self.assertFalse(feature_access.allows(key, CS_A), key)
+
+	def test_hr_asks_for_designs_like_customer_support_inside_its_granted_stores(self):
+		for key in GATES:
+			self.assertTrue(feature_access.allows(key, HR_A), key)
+		for key in ("design.task.work", "design.catalog.manage"):
+			self.assertFalse(feature_access.allows(key, HR_A), key)
+		self.assertIsNone(store_scope(HR_A))
+		self.assertEqual(design_scope(HR_A), {CHANNEL_A})
+		self.assertEqual(self.seen(HR_A), {self.at_a})
+		made = self.new(user=HR_A)["task"]
+		self.assertEqual(frappe.db.get_value(TASK, made, "requested_by"), HR_A)
+		for store in ("XYZ", "PTA", "NOCH"):
+			self.assertRaises(frappe.PermissionError, self.new, user=HR_A, design_store=store)
+		self.assertEqual(design_scope(HR_NONE), set())
+		self.assertEqual(self.seen(HR_NONE), set())
+		self.assertRaises(frappe.PermissionError, self.new, user=HR_NONE)
 
 	def test_a_person_reads_only_the_tasks_of_their_assigned_stores(self):
 		self.assertEqual(self.seen(CS_A), {self.at_a})
