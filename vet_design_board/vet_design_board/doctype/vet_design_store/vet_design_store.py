@@ -41,8 +41,24 @@ class VETDesignStore(Document):
 		if self.no_lark_history and (not before or not before.no_lark_history):
 			if frappe.db.exists(SKU, {"design_store": self.name, "origin": "legacy"}):
 				frappe.throw(_("Store này đã có SKU từ Lark, không đánh dấu là store mới được."))
+		self._check_internal()
 		if self.status == "live" and not (before and before.live_at):
 			self._go_live()
+
+	def _check_internal(self):
+		"""Every staff member sees an internal store through its channel store, so that channel store is its own: an
+		internal store has one, is not a partner's, and shares it with no store that is not internal (nor the reverse)."""
+		if self.internal and (self.partner or not self.channel_store):
+			frappe.throw(_("Store nội bộ cần một channel store riêng và không là store của đối tác."))
+		if self.channel_store and frappe.db.exists(
+			STORE,
+			{
+				"name": ["!=", self.name],
+				"channel_store": self.channel_store,
+				"internal": 0 if self.internal else 1,
+			},
+		):
+			frappe.throw(_("Store nội bộ và store khác không dùng chung một channel store."))
 
 	def _go_live(self):
 		counter = frappe.db.get_value(

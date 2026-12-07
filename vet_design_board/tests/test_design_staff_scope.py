@@ -83,6 +83,25 @@ class TestStaffScope(TaskCase):
 		# The Creative Lead still runs every internal task.
 		self.as_user(LEAD, design_task.resume, mine)
 
+	def test_an_open_role_asks_as_staff_only_in_the_internal_stores(self):
+		# A Designer holds no requester right of their own: through staff they ask only for company designs.
+		self.assertRaises(frappe.PermissionError, self.new, user=STAFF_DESIGNER, design_store="ABC")
+		self.assertRaises(
+			frappe.PermissionError, self.as_user, STAFF_DESIGNER, design_task.pause, self.at_a, "todo", "x"
+		)
+		self.assertFalse(
+			self.as_user(STAFF_DESIGNER, design_board.task, self.at_a)["actions"]["pause"]["allowed"]
+		)
+		mine = self.new(user=STAFF_DESIGNER, design_store="INT")["task"]
+		self.as_user(STAFF_DESIGNER, design_task.pause, mine, "todo", "x")
+
+	def test_an_internal_store_has_its_own_channel_store(self):
+		for values in ({"channel_store": None}, {"partner": 1}, {"channel_store": CHANNEL_B}):
+			with self.subTest(values=values), self.assertRaises(frappe.ValidationError):
+				self.store("INX", **{"channel_store": CHANNEL_IN, "internal": 1, **values})
+		with self.assertRaises(frappe.ValidationError):
+			self.store("SHR", CHANNEL_IN)
+
 	def test_a_store_scoped_role_off_the_board_adds_no_store_to_it(self):
 		self.assertEqual(design_scope(STAFF_OPS), {CHANNEL_IN})
 		self.assertEqual(self.seen(STAFF_OPS), {self.at_in})
