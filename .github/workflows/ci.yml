@@ -105,7 +105,8 @@ jobs:
           python-version: '3.14'
       - name: Pure tests
         run: |
-          python -m pip install --quiet pytest
+          # Pinned with hashes: this job has a checkout of erp on disk.
+          python -m pip install --quiet --require-hashes -r app/.github/ci-requirements.txt
           cd app && PYTHONPATH="$PWD:$GITHUB_WORKSPACE/erp" python -m pytest -q
 
       - name: Pinned service images
@@ -177,5 +178,5 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.14'
-      - run: python -m pip install --quiet ruff
+      - run: python -m pip install --quiet --require-hashes -r .github/ci-requirements.txt
       - run: ruff check . && ruff format --check .
