@@ -394,7 +394,7 @@ def _store(url: str, content: bytes, metadata: dict | None = None) -> str | None
 			path.write_bytes(content)
 		return None
 	key = storage.object_key(url)
-	files._cancel_removal(
+	files.cancel_removal(
 		key
 	)  # a File is about to point at it (the recompress moves Files without `exists_on_disk`)
 	if storage.head(key) is not None:
@@ -558,7 +558,7 @@ def verify(folder: str) -> dict:
 	return {
 		"map_lines": len(_map(folder)),
 		"replaced_objects": len(old),
-		"files_on_old_urls": _files_at({url for u in old for url in files._referencing_urls(u)}),
+		"files_on_old_urls": _files_at({url for u in old for url in files.referencing_urls(u)}),
 		"files_on_new_urls": _files_at(set(changed.values())),
 		"copies_missing": sum(storage.head(storage.object_key(u)) is None for u in set(changed.values())),
 		"lark_objects_left": len(_lark_files({line["new_url"] for line in _map(folder)})),
@@ -575,7 +575,7 @@ def _purge(lock, folder: str, dry_run: bool) -> dict:
 	for old, new in sorted(_changed(folder).items()):
 		_extend(lock)
 		key = storage.object_key(old)
-		if frappe.db.exists("File", {"file_url": ["in", files._referencing_urls(old)]}):
+		if frappe.db.exists("File", {"file_url": ["in", files.referencing_urls(old)]}):
 			stats["still_used"] += 1
 		elif storage.head(storage.object_key(new)) is None:
 			stats["copy_missing"] += 1

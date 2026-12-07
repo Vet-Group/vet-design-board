@@ -25,7 +25,7 @@ from frappe.utils.user import get_users_with_role
 from vet_erp.core import design_task_flow as flow
 from vet_erp.vet_design import design_lark
 from vet_erp.vet_design.design_board_setup import CREATIVE_LEAD, TASK
-from vet_erp.vet_fulfillment.blocker import _notify as push_to
+from vet_erp.vet_fulfillment.blocker import notify as push_to
 from vet_erp.vet_workspace import notifications
 
 REALTIME = "vet_design_task"

@@ -10,9 +10,13 @@ import frappe
 from frappe.tests import IntegrationTestCase
 from frappe.utils import now_datetime
 
-from vet_erp.vet_design import design_sku
+from vet_erp.vet_design import custom_design, design_request, design_sku
 from vet_erp.vet_design.design_board_setup import COUNTER, SKU, SKU_WRITE, STORE, writing
 from vet_erp.vet_design.tests.design_board_testing import CHANNEL_A, CHANNEL_B, LEAD, DesignBoardCase
+from vet_erp.vet_design.tests.design_testing import APPROVER
+from vet_erp.vet_design.tests.design_testing import LEAD as DESIGN_LEAD
+from vet_erp.vet_design.tests.test_custom_design import DESIGN, LINE, LOG, CustomCase
+from vet_erp.vet_fulfillment.transition import transition
 from vet_erp.vet_governance.tests.test_store_limit_races import on_another_connection
 
 SKIPPED = "Design SKU number skipped"
@@ -339,3 +343,144 @@ class TestMintAcrossConnections(IntegrationTestCase):
 		frappe.db.commit()  # nosemgrep
 		after = on_another_connection(lambda: mint(code).seq)
 		self.assertEqual(after.get("result"), first.seq + 1)
+
+
+class TestAPersonalizedSkuOfTheDesignBoard(CustomCase):
+	PERSONAL = "CUS-SKU-P1#"
+
+	def registry(self, sku: str, personalized: int, status: str = "active") -> None:
+		with writing(SKU_WRITE):
+			frappe.get_doc(
+				{
+					"doctype": SKU,
+					"sku": sku,
+					"origin": "legacy",
+					"work_type": "design",
+					"status": status,
+					"personalized": personalized,
+				}
+			).insert(ignore_permissions=True)
+
+	def ask(self, line: str) -> dict:
+		return self.as_user(APPROVER, design_request.request, line, "front", "Missing file")
+
+	def custom(self, sku: str) -> int:
+		return frappe.db.get_value(DESIGN, sku, "is_custom")
+
+	def test_its_new_design_is_customize_logged_and_reaches_the_open_items(self):
+		self.registry(self.PERSONAL, 1)
+		order = self.ingest(sku=self.PERSONAL, serial=2)
+		line = self.lines_of(order)[0]
+		self.design(self.PERSONAL)
+		self.assertEqual(self.custom(self.PERSONAL), 1)
+		self.assertEqual(self.logged("sku_custom_set", f"{DESIGN}/{self.PERSONAL}"), 1)
+		reason = frappe.db.get_value(LOG, {"target": f"{DESIGN}/{self.PERSONAL}"}, "reason")
+		self.assertIn("automatic", reason)
+		self.work()
+		self.assertEqual(self.state(line), ("Blocked", "CUSTOM_BRIEF"))
+		self.assertEqual(self.own(line), f"{self.PERSONAL}@{order}")
+
+	def test_an_item_of_it_without_a_design_takes_no_upload_or_request_at_the_item(self):
+		self.registry(self.PERSONAL, 1)
+		order = self.ingest(sku=self.PERSONAL, serial=2)
+		line = self.lines_of(order)[0]
+		with self.assertRaisesRegex(frappe.ValidationError, "resolve lại"):
+			self.send(self.master(), line=line)
+		with self.assertRaisesRegex(frappe.ValidationError, "resolve lại"):
+			self.ask(line)
+		self.assertFalse(frappe.db.exists(DESIGN, self.PERSONAL))
+		self.assertFalse(frappe.db.exists(design_request.REQUEST, {"line": line}))
+		self.design(self.PERSONAL)  # the design board approves the task: the item gets a design of its own
+		self.work()
+		name = self.ask(line)["name"]
+		self.assertEqual(
+			frappe.db.get_value(design_request.REQUEST, name, "design"), f"{self.PERSONAL}@{order}"
+		)
+
+	def test_an_item_held_for_a_person_without_a_design_takes_no_upload_or_request_either(self):
+		# Its release resolves it again and makes it Customize: a file put in the SKU's design would not be printed.
+		self.registry(self.PERSONAL, 1)
+		line = self.lines_of(self.ingest(sku=self.PERSONAL, serial=2))[0]
+		self.assertEqual(self.state(line)[0], "Blocked")
+		# Held as `channel_lines` holds a Blocked line.
+		frappe.db.set_value(LINE, line, "reason_code", "CHANNEL_DESYNC")
+		with self.assertRaisesRegex(frappe.ValidationError, "resolve lại"):
+			self.send(self.master(), line=line)
+		with self.assertRaisesRegex(frappe.ValidationError, "resolve lại"):
+			self.ask(line)
+		self.assertFalse(frappe.db.exists(DESIGN, self.PERSONAL))
+		self.assertFalse(frappe.db.exists(design_request.REQUEST, {"line": line}))
+
+	def test_a_person_who_flags_it_before_its_design_exists_is_logged_once_as_the_person(self):
+		self.registry(self.PERSONAL, 1)
+		self.ingest(sku=self.PERSONAL, serial=2)
+		self.as_user(DESIGN_LEAD, custom_design.set_sku_custom, self.PERSONAL, 1)
+		self.assertEqual(self.custom(self.PERSONAL), 1)
+		self.assertEqual(self.logged("sku_custom_set", f"{DESIGN}/{self.PERSONAL}"), 1)
+		reason = frappe.db.get_value(LOG, {"target": f"{DESIGN}/{self.PERSONAL}"}, "reason")
+		self.assertNotIn("automatic", reason)
+
+	def test_a_sku_the_board_did_not_make_personalized_is_not_flagged(self):
+		self.registry("CUS-SKU-N1", 0)
+		self.registry("CUS-SKU-V1#", 1, status="void")
+		# The last ends in `#` but the registry does not know it.
+		for sku in ("CUS-SKU-N1", "CUS-SKU-V1#", "CUS-SKU-X1#"):
+			self.design(sku)
+			self.assertEqual(self.custom(sku), 0, sku)
+			self.assertEqual(self.logged("sku_custom_set", f"{DESIGN}/{sku}"), 0, sku)
+
+	def test_a_flag_a_person_removed_stays_removed(self):
+		self.registry(self.PERSONAL, 1)
+		self.design(self.PERSONAL)
+		self.as_user(DESIGN_LEAD, custom_design.set_sku_custom, self.PERSONAL, 0)
+		frappe.get_doc(DESIGN, self.PERSONAL).save(ignore_permissions=True)
+		line = self.lines_of(self.ingest(sku=self.PERSONAL, serial=2))[0]
+		self.work()
+		self.assertEqual(self.custom(self.PERSONAL), 0)
+		self.assertEqual(frappe.db.get_value(LINE, line, ["state", "is_custom"]), ("Ready", 0))
+
+	def test_a_page_reads_the_flags_of_its_skus_once_in_advance(self):
+		self.registry(self.PERSONAL, 1)
+		self.design("CUS-SKU-F1")
+		frappe.db.set_value(DESIGN, "CUS-SKU-F1", "is_custom", 1)
+		skus = (self.PERSONAL, "CUS-SKU-F1", "CUS-SKU-PLAIN1")
+		self.assertEqual([custom_design._sku_turns(s) for s in skus], [True, True, False])
+		frappe.flags.resolve_cache = {}
+		try:
+			custom_design.preload_turns(skus)
+			# The page answers from what it read in advance, not from the tables again.
+			frappe.db.set_value(DESIGN, "CUS-SKU-F1", "is_custom", 0)
+			self.assertEqual([custom_design._sku_turns(s) for s in skus], [True, True, False])
+		finally:
+			frappe.flags.resolve_cache = None
+		self.assertFalse(custom_design._sku_turns("CUS-SKU-F1"))
+
+	def test_the_report_counts_personalized_skus_whose_design_is_not_customize(self):
+		before, flagged, no_design, plain, void = (
+			"CUS-SKU-P2#",
+			"CUS-SKU-P3#",
+			"CUS-SKU-P4#",
+			"CUS-SKU-N2",
+			"CUS-SKU-V2#",
+		)
+		for sku in (before, void):  # their registry rows come later (a Lark import): not flagged
+			self.design(sku)
+		self.registry(before, 1)
+		self.registry(void, 1, status="void")
+		for serial in (2, 3, 4):
+			self.ingest(sku=before, serial=serial)
+		held = self.lines_of(self.ingest(sku=before, serial=5))[0]
+		# Left to a person: the flag turns it only when the person releases it, so it is not counted.
+		transition(held, "dispatch_nack", reason_code="DSP_NACK")
+		self.registry(flagged, 1)
+		self.design(flagged)
+		self.registry(no_design, 1)
+		self.registry(plain, 0)
+		self.design(plain)
+		self.assertEqual(self.custom(before), 0)
+		report = custom_design.personalized_not_custom()
+		rows = {r.sku: r.open_items for r in report["rows"]}
+		self.assertEqual(rows.get(before), 3)
+		for sku in (flagged, no_design, plain, void):
+			self.assertNotIn(sku, rows)
+		self.assertEqual((report["skus"], report["open_items"]), (len(rows), sum(rows.values())))

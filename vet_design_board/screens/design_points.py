@@ -22,7 +22,7 @@ from frappe import _
 from frappe.utils import getdate
 
 from vet_erp.core import design_task_flow as flow
-from vet_erp.core.fulfillment_cost import _csv_text as csv_text
+from vet_erp.core.fulfillment_cost import csv_text
 from vet_erp.vet_design import design_points
 from vet_erp.vet_design.design_board_setup import CATEGORY, MONTH, REQUEST, TASK
 from vet_erp.vet_governance import feature_access

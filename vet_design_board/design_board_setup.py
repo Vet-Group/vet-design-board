@@ -37,6 +37,41 @@ YEAR_MONTH = re.compile(r"\d{4}-(0[1-9]|1[0-2])")
 # A task taken over from Lark is written by the import alone, which also holds the task flag.
 IMPORT_FLAG = "in_design_import"
 
+_BOARD = "vet_erp.vet_workspace.screens.design_board."
+_TASK = "vet_erp.vet_design.design_task."
+# What a design partner may call of the board (hook `vet_partner_methods`, read by `partner_access.allowed_methods`);
+# every one checks the feature matrix and the partner's stores itself.
+PARTNER_METHODS = frozenset(
+	{
+		*(_BOARD + name for name in ("options", "board", "column", "rows", "task", "duplicates")),
+		# The counts of the board by designer and store, under the same gate and store scope.
+		"vet_erp.vet_workspace.screens.design_overview.overview",
+		# The SKUs of the partner's stores that a new task may reuse (a list under the store scope).
+		"vet_erp.vet_design.design_sku.lookup",
+		# Reference images of a brief are uploaded unattached, then attached by `design_task.create`.
+		*(
+			_TASK + name
+			for name in (
+				"create",
+				"update",
+				"assign",
+				"approve",
+				"return_",
+				"pause",
+				"resume",
+				"void",
+				"revise",
+				"annotate",
+			)
+		),
+		# Pins on the images of a round the partner may decide (`design_pins`).
+		"vet_erp.vet_design.design_pins.add_pin",
+		"vet_erp.vet_design.design_pins.remove_pin",
+		# A comment on a task the partner may read (`design_comment`).
+		"vet_erp.vet_design.design_comment.add_comment",
+	}
+)
+
 
 @contextmanager
 def writing(flag: str) -> Generator[None]:
