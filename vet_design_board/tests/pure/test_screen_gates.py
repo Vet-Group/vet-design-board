@@ -1,0 +1,54 @@
+"""Every endpoint of the board's screens checks a gate of its own before it reads anything; read from the source alone
+(no site, no Frappe), by pytest. These endpoints were listed with their gates in vet_erp's screen test before the move."""
+
+import ast
+from pathlib import Path
+
+SCREENS = Path(__file__).resolve().parents[2] / "screens"
+OWN_GATE_ENDPOINTS = {
+	# The design board: the people the feature matrix lets read it (`design.board.read`), then the store scope of every
+	# query; its moves are `vet_design_board.design_task`, each with its own gate.
+	*(("design_board.py", name) for name in ("options", "board", "column", "rows", "task")),
+	# The duplicate brief warning: the people who may create a task (`design.task.create`), then the store scope.
+	("design_board.py", "duplicates"),
+	# The design points screen: `design.points.read` reads every designer and exports, a designer
+	# (`design.task.work`) reads their own row (`_require_reader`); the month writes are `vet_design_board.design_points`.
+	*(("design_points.py", name) for name in ("month", "designer_month", "export_month")),
+	# The design catalog: the board's readers and the product owners read it (`_require_reader`, never a partner); the
+	# categories and their points need `design.catalog.manage`, the product codes `design.product.manage`, then the
+	# DocPerm of the DocType.
+	*(
+		("design_catalog.py", name)
+		for name in ("options", "categories", "points_impact", "save_category", "save_product")
+	),
+	# The design overview: the board's readers, then the store scope of every count; the performance of the designers is
+	# for `design.points.read` (`feature_access.require`), as it judges people.
+	("design_overview.py", "overview"),
+	("design_overview.py", "designer_stats"),
+}
+OWN_GATE_MARKERS = ("require_reader(", "feature_access.require(", "_require_reader(")
+
+
+def whitelisted_endpoints():
+	for path in sorted(SCREENS.glob("*.py")):
+		for node in ast.parse(path.read_text(encoding="utf-8")).body:
+			if isinstance(node, ast.FunctionDef) and any(
+				"whitelist" in ast.unparse(d) for d in node.decorator_list
+			):
+				yield path.name, node
+
+
+ENDPOINTS = list(whitelisted_endpoints())
+
+
+def test_every_endpoint_of_the_screens_is_listed_with_its_gate():
+	assert {(file, node.name) for file, node in ENDPOINTS} == OWN_GATE_ENDPOINTS
+
+
+def test_an_endpoint_listed_as_exempt_exists_and_has_a_gate_of_its_own():
+	by_key = {(file, node.name): node for file, node in ENDPOINTS}
+	assert OWN_GATE_ENDPOINTS <= set(by_key), OWN_GATE_ENDPOINTS - set(by_key)
+	for key in OWN_GATE_ENDPOINTS:
+		source = ast.unparse(by_key[key])
+		assert "require_fulfillment" not in source, key
+		assert any(marker in source for marker in OWN_GATE_MARKERS), key
