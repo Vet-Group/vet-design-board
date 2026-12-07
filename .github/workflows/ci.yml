@@ -3,8 +3,9 @@ name: CI
 # Builds the bench of the erp CI (frappe and erpnext from infra/ci-bench of erp, vet_erp from erp at the tag in
 # .github/erp-ref), installs this app on its test site and runs its tests. erp is private: it is checked out with a
 # token of the read-only vet-apps-reader GitHub App (organization variable VET_APPS_READER_CLIENT_ID and secret
-# VET_APPS_READER_PRIVATE_KEY). The bench image is built on the runner and kept there, because the erp-ci-bench
-# package of the GitHub registry is not shared with this repository.
+# VET_APPS_READER_PRIVATE_KEY). The jobs run on GitHub-hosted runners: this repository is public, and the org's
+# self-hosted runners serve private repositories only. The erp-ci-bench package of the GitHub registry is not shared
+# with this repository, so the bench image is built once per image tag and kept in the Actions cache.
 on:
   push:
     branches: [main]
@@ -22,7 +23,7 @@ permissions:
 jobs:
   tests:
     name: tests
-    runs-on: [self-hosted, linux, x64, erp-ci]
+    runs-on: ubuntu-latest
     timeout-minutes: 45
     services:
       redis-cache:
@@ -81,10 +82,36 @@ jobs:
           grep -qx 'MARIADB_IMAGE=mariadb:11.8' erp/infra/versions.env
           grep -qx 'REDIS_IMAGE=redis:6.2-alpine' erp/infra/versions.env
 
+      - name: Bench image tag
+        id: image
+        run: echo "ref=$(erp/infra/ci-bench/image.sh ref)" >> "$GITHUB_OUTPUT"
+
+      - id: image-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/bench-image.tar
+          key: erp-ci-bench-${{ steps.image.outputs.ref }}
+
       - name: Bench image
+        env:
+          IMAGE: ${{ steps.image.outputs.ref }}
+          TARBALL: ${{ runner.temp }}/bench-image.tar
+          CACHED: ${{ steps.image-cache.outputs.cache-hit }}
         run: |
-          image="$(erp/infra/ci-bench/image.sh ref)"
-          docker image inspect "$image" >/dev/null 2>&1 || erp/infra/ci-bench/image.sh build
+          if [ "$CACHED" = true ]; then
+            docker load -i "$TARBALL"
+          else
+            erp/infra/ci-bench/image.sh build
+            docker save "$IMAGE" -o "$TARBALL"
+          fi
+
+      # Saved right after the build, so a failing test still leaves the image for the next run. The cache of a public
+      # repository can be read by anyone: the image holds only public Frappe and ERPNext and a test-only site, no vet_erp.
+      - if: steps.image-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ runner.temp }}/bench-image.tar
+          key: erp-ci-bench-${{ steps.image.outputs.ref }}
 
       - name: Start bench with vet_erp
         run: |
@@ -105,7 +132,7 @@ jobs:
 
   lint:
     name: lint
-    runs-on: [self-hosted, linux, x64, erp-ci]
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
