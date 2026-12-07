@@ -48,7 +48,7 @@ vi.mock('@/lib/design-board-api', async (importOriginal) => ({
 
 allowForLoadedMachine()
 
-function renderSheet(data: SheetData, decide = false) {
+function renderSheet(data: SheetData, decide = false, reviewer = false) {
   state.sheet = data
   const props = {
     onClose: vi.fn(),
@@ -57,7 +57,7 @@ function renderSheet(data: SheetData, decide = false) {
     onDone: vi.fn(),
     move: vi.fn((_task: string, _to: unknown, run: () => Promise<unknown>) => run()),
   }
-  const sheetOf = () => <DesignTaskSheet task={data.task.name} decide={decide} options={options()} {...props} move={props.move as never} />
+  const sheetOf = () => <DesignTaskSheet task={data.task.name} decide={decide} reviewer={reviewer} options={options()} {...props} move={props.move as never} />
   const view = render(sheetOf())
   return { ...props, rerender: () => view.rerender(sheetOf()) }
 }
@@ -453,6 +453,39 @@ describe('DesignTaskSheet pictures', () => {
     fireEvent.keyDown(keys, { key: 'Escape' })
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Xem ảnh lớn' })).toBeNull())
     expect(props.onClose).not.toHaveBeenCalled()
+  })
+
+  it('lets a Creative Lead approve or send back the last round from its lightbox, through the decision of the sheet', async () => {
+    runs.approve.mockResolvedValue('done')
+    const waiting = submitted({
+      task: fields({ status: 'submitted', designer: DESIGNER, rounds_count: 2 }),
+      rounds: [round({ round_no: 1, result_files: '/private/files/r1.png', decision: 'returned' }), round({ round_no: 2, result_files: '/private/files/r2.png' })],
+      actions: actions(['approve', 'return']),
+    })
+    const props = renderSheet(waiting, false, true)
+    // An older round decides nothing.
+    await userEvent.click(screen.getByRole('button', { name: 'Xem lớn: Lần 1 · ảnh 1' }))
+    const older = await screen.findByRole('dialog', { name: 'Xem ảnh lớn' })
+    expect(within(older).queryByRole('button', { name: 'Duyệt' })).toBeNull()
+    fireEvent.keyDown(document.querySelector('.yarl__container') as HTMLElement, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Xem ảnh lớn' })).toBeNull())
+    await userEvent.click(screen.getByRole('button', { name: 'Xem lớn: Lần 2 · ảnh 1' }))
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Xem ảnh lớn' })).getByRole('button', { name: 'Trả sửa' }))
+    // "Trả sửa" opens the decision step, where the reason is asked for.
+    expect(await screen.findByRole('region', { name: 'Duyệt bài nộp' })).toBeTruthy()
+    await userEvent.click(screen.getByRole('button', { name: 'Quay lại' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Xem lớn: Lần 2 · ảnh 1' }))
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Xem ảnh lớn' })).getByRole('button', { name: 'Duyệt' }))
+    await waitFor(() => expect(runs.approve).toHaveBeenCalledWith({ task: 'DT-0001', seen_round: 2 }))
+    expect(props.move.mock.calls.at(-1)?.slice(0, 2)).toEqual(['DT-0001', 'done'])
+    await waitFor(() => expect(props.onDone).toHaveBeenCalledWith('Đã duyệt MUG-ABC61'))
+  })
+
+  it('offers no decision in the lightbox to a person who is not a Creative Lead', async () => {
+    renderSheet(submitted({ rounds: [round({ result_files: '/private/files/r1.png' })], actions: actions(['approve', 'return']) }))
+    await userEvent.click(screen.getByRole('button', { name: 'Xem lớn: Lần 1 · ảnh 1' }))
+    const lightbox = await screen.findByRole('dialog', { name: 'Xem ảnh lớn' })
+    expect(within(lightbox).queryByRole('button', { name: 'Duyệt' })).toBeNull()
   })
 
   it('opens a brief image large, without arrows when it is the only one', async () => {

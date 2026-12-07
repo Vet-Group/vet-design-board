@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { CategoryStep, DecisionStep, ReasonStep, ReviseStep, type NameOf, type ReasonAction } from '@/components/design-task-decide-dialogs'
 import { AnnotateStep, AssignStep, EditBriefStep, SubmitStep, type TaskPrefill } from '@/components/design-task-dialogs'
-import { Pictures, RoundCompare, RoundFileCheck, roundPictures } from '@/components/design-round-images'
+import { Pictures, RoundCompare, RoundFileCheck, roundPictures, type Review } from '@/components/design-round-images'
 import { RoundPins } from '@/components/design-round-pins'
 import { TaskComments } from '@/components/design-task-comments'
 import { LarkFilesBlock } from '@/components/design-task-lark-files'
@@ -14,7 +14,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogBody, DialogContent } from '@/components/ui/dialog'
 import { Select } from '@/components/ui/field'
 import { Notice } from '@/components/ui/notice'
-import { AMAZON_LISTING_LABEL, CREATIVE_RATIO_LABEL, DESIGN_EVENT_LABEL, DESIGN_PRIORITIES, DESIGN_PRIORITY_LABEL, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, type MoveRunner, skuLabel, useClaimDesignTask, useDesignTask, useLockDesignPoints, useResumeDesignTask, useSetDesignPriority, VIDEO_REVIEW_LABEL } from '@/lib/design-board-api'
+import { AMAZON_LISTING_LABEL, CREATIVE_RATIO_LABEL, DESIGN_EVENT_LABEL, DESIGN_PRIORITIES, DESIGN_PRIORITY_LABEL, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, type MoveRunner, skuLabel, useApproveDesignTask, useClaimDesignTask, useDesignTask, useLockDesignPoints, useResumeDesignTask, useSetDesignPriority, VIDEO_REVIEW_LABEL } from '@/lib/design-board-api'
 import { cn } from '@/lib/cn'
 import type { UiError } from '@/lib/errors'
 import { formatNumber, formatServerDatetime, parseServerDatetime } from '@/lib/format'
@@ -137,6 +137,8 @@ export function DesignTaskSheet(props: {
   step?: OpenStep | null
   options: DesignBoardOptions | null
   move: MoveRunner
+  /** A Creative Lead: the lightbox of a round waiting for a decision offers "Duyệt" and "Trả sửa". */
+  reviewer?: boolean
   onClose: () => void
   onOpenTask: (name: string) => void
   onCreateFrom: (prefill: TaskPrefill) => void
@@ -159,6 +161,7 @@ function OpenSheet({
   step = null,
   options,
   move,
+  reviewer = false,
   onClose,
   onOpenTask,
   onCreateFrom,
@@ -199,6 +202,7 @@ function OpenSheet({
                 opening={step}
                 options={options}
                 move={move}
+                reviewer={reviewer}
                 onOpenTask={onOpenTask}
                 onCreateFrom={onCreateFrom}
                 onDone={(message) => {
@@ -236,6 +240,7 @@ function SheetBody({
   opening,
   options,
   move,
+  reviewer,
   onOpenTask,
   onCreateFrom,
   onDone,
@@ -247,6 +252,7 @@ function SheetBody({
   opening: OpenStep | null
   options: DesignBoardOptions | null
   move: MoveRunner
+  reviewer: boolean
   onOpenTask: (name: string) => void
   onCreateFrom: (prefill: TaskPrefill) => void
   onDone: (message: string) => void
@@ -263,6 +269,7 @@ function SheetBody({
   const lock = useLockDesignPoints()
   const setPriority = useSetDesignPriority()
   const phone = useMediaQuery(MOBILE_QUERY)
+  const approve = useApproveDesignTask()
   const bar = useRef<HTMLDivElement>(null)
   const pinnedBar = useRef<HTMLDivElement>(null)
   const opener = useRef<ButtonKey | null>(null)
@@ -289,6 +296,25 @@ function SheetBody({
     setAsking(null)
     setDismissed(true)
   }
+  // From the lightbox of the last round: "Duyệt" through the call of the decision step, "Trả sửa" opens that step for its reason.
+  const review: Review | undefined =
+    reviewer && task.status === 'submitted' && lastRound && !step
+      ? {
+          onApprove: data.actions.approve.allowed
+            ? () =>
+                void direct(async () => {
+                  await move(task.name, 'done', () => approve.run({ task: task.name, seen_round: lastRound.round_no }))
+                  return `Đã duyệt ${skuLabel(task.sku)}`
+                })
+            : undefined,
+          onReturn: data.actions.return.allowed
+            ? () => {
+                setFailure(null)
+                setAsking('decide')
+              }
+            : undefined,
+        }
+      : undefined
   const done = (message: string) => {
     back()
     onDone(message)
@@ -389,7 +415,7 @@ function SheetBody({
       )}
       <BriefBlock data={data} options={options} nameOf={nameOf} onPriority={changePriority} />
       <LarkFilesBlock groups={data.lark_files} />
-      <RoundsBlock data={data} nameOf={nameOf} onPinned={onPinned} />
+      <RoundsBlock data={data} nameOf={nameOf} review={review} onPinned={onPinned} />
       {task.status === 'done' ? <ResultBlock data={data} /> : null}
       <HistoryBlock data={data} nameOf={nameOf} />
       <Block title="Bình luận">
@@ -673,7 +699,7 @@ function BriefBlock({ data, options, nameOf, onPriority }: { data: SheetData; op
   )
 }
 
-function RoundsBlock({ data, nameOf, onPinned }: { data: SheetData; nameOf: NameOf; onPinned: (message: string) => void }) {
+function RoundsBlock({ data, nameOf, review, onPinned }: { data: SheetData; nameOf: NameOf; review?: Review; onPinned: (message: string) => void }) {
   const [comparing, setComparing] = useState(false)
   if (!data.rounds.length) return null
   return (
@@ -692,7 +718,7 @@ function RoundsBlock({ data, nameOf, onPinned }: { data: SheetData; nameOf: Name
                 Lần {round.round_no} · {nameOf(round.designer)} · {formatServerDatetime(round.submitted_at)}
               </p>
               {round.result_links ? <Links text={round.result_links} /> : null}
-              <Pictures pictures={roundPictures(round)} />
+              <Pictures pictures={roundPictures(round)} review={round === data.rounds.at(-1) ? review : undefined} />
               <RoundFileCheck round={round} />
               <RoundPins task={data.task.name} round={round} canPin={round === data.rounds.at(-1) && data.actions.return.allowed} onChanged={onPinned} />
               {round.decision === 'approved' ? (

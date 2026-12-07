@@ -5,12 +5,15 @@
  */
 const KEY_PREFIX = 'vet.design.board.preset:'
 
+/** The role that reviews the work of the board: its first view, and the keys and lightbox buttons that decide a round. */
+export const REVIEW_ROLE = 'VET Creative Lead'
+
 export type BoardPresetId = 'review' | 'mine' | 'requested'
 export type PresetChoice = 'all' | 'preset'
 
 /** The first role that matches, in this order: Creative Lead, Designer, then Seller and Customer Support. */
 export function presetFor(roles: readonly string[]): BoardPresetId | null {
-  if (roles.includes('VET Creative Lead')) return 'review'
+  if (roles.includes(REVIEW_ROLE)) return 'review'
   if (roles.includes('VET Designer')) return 'mine'
   if (roles.includes('VET Seller') || roles.includes('VET CS')) return 'requested'
   return null

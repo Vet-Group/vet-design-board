@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -7,7 +7,7 @@ import { mockViewport, query } from '@/test-support/screen-support'
 import { DESIGNER, OTHER_DESIGNER, fields, options } from '@/test-support/design-board-fixtures'
 import type { DesignDuplicate, DesignSkuMatch } from '@/types/design-board'
 import { replacementOf } from './design-task-decide-dialogs'
-import { AnnotateStep, AssignStep, CreateTaskDialog, EditBriefStep, SubmitStep, type TaskPrefill } from './design-task-dialogs'
+import { addImages, AnnotateStep, AssignStep, CreateTaskDialog, EditBriefStep, SubmitStep, type TaskPrefill } from './design-task-dialogs'
 
 const runs = { create: vi.fn(), update: vi.fn(), assign: vi.fn(), submit: vi.fn(), annotate: vi.fn() }
 const lookup: { matches: DesignSkuMatch[] } = { matches: [] }
@@ -259,6 +259,47 @@ describe('steps of the sheet', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Nộp bài' }))
     await waitFor(() => expect(runs.submit).toHaveBeenCalled())
     expect(runs.submit.mock.calls.at(-1)?.[0].note).toBeUndefined()
+  })
+
+  it('takes images dropped or pasted on the round, checked as the picker checks them', async () => {
+    render(<SubmitStep task={fields({ status: 'in_progress', designer: DESIGNER })} move={vi.fn() as never} onBack={vi.fn()} onDone={vi.fn()} />)
+    const send = screen.getByRole('button', { name: 'Nộp bài' }) as HTMLButtonElement
+    expect(screen.getByText('Tối đa 10 ảnh. Kéo thả hoặc dán (Ctrl+V) ảnh vào đây.')).toBeTruthy()
+    const zone = document.querySelector('[data-dropzone]')!
+    const art = new File(['a'], 'art.png', { type: 'image/png' })
+    const brief = new File(['b'], 'brief.pdf', { type: 'application/pdf' })
+    fireEvent.drop(zone, { dataTransfer: { types: ['Files'], files: [art, brief] } })
+    expect(screen.getByText('Đã bỏ qua 1 tệp: chỉ nhận ảnh, tối đa 10 ảnh.')).toBeTruthy()
+    expect(send.disabled).toBe(false)
+    // Pasted anywhere while the step is open, the image joins the dropped one.
+    const shot = new File(['c'], 'shot.jpg', { type: 'image/jpeg' })
+    fireEvent.paste(document.body, { clipboardData: { files: [shot] } })
+    expect(screen.getByText('art.png, shot.jpg')).toBeTruthy()
+  })
+
+  it('leaves text pasted into a field as text, even when the copy also carries a picture of it', () => {
+    render(<SubmitStep task={fields({ status: 'in_progress', designer: DESIGNER })} move={vi.fn() as never} onBack={vi.fn()} onDone={vi.fn()} />)
+    const field = screen.getByRole('textbox', { name: /^Link kết quả/ })
+    const cells = new File(['x'], 'cells.png', { type: 'image/png' })
+    // Excel and Word put the text and a bitmap of it on the clipboard together.
+    const kept = fireEvent.paste(field, { clipboardData: { types: ['text/plain', 'Files'], files: [cells], getData: () => 'https://example.test/sheet' } })
+    expect(kept).toBe(true)
+    expect(screen.queryByText('cells.png')).toBeNull()
+    // A paste another handler already took is left alone too.
+    const taken = new Event('paste', { bubbles: true, cancelable: true })
+    Object.assign(taken, { clipboardData: { types: ['Files'], files: [cells] } })
+    taken.preventDefault()
+    document.body.dispatchEvent(taken)
+    expect(screen.queryByText('cells.png')).toBeNull()
+  })
+
+  it('adds dropped images up to the most the server takes, and only images', () => {
+    const image = (name: string) => new File(['x'], name, { type: 'image/png' })
+    const nine = Array.from({ length: 9 }, (_, index) => image(`${index}.png`))
+    const added = addImages(nine, [image('a.png'), image('b.png'), new File(['x'], 'c.txt', { type: 'text/plain' })])
+    expect(added.files.map((file) => file.name)).toEqual([...nine.map((file) => file.name), 'a.png'])
+    expect(added.skipped).toBe(2)
+    expect(addImages([], [image('a.png')])).toEqual({ files: [expect.objectContaining({ name: 'a.png' })], skipped: 0 })
   })
 
   it('sends only the changed fields of the brief, then the new designer', async () => {

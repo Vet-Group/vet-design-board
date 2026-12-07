@@ -1,12 +1,21 @@
-import { lazy, Suspense, useState } from 'react'
+import { lazy, Suspense, useState, type PointerEvent } from 'react'
 import { CHECKER, FIT_IMAGE } from '@/components/image-zoom'
 import { Thumb } from '@/components/line-files'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import { Select } from '@/components/ui/field'
 import { cn } from '@/lib/cn'
 import type { DesignFileCheck, DesignFileWarning, DesignTaskRound } from '@/types/design-board'
 
 const DesignLightbox = lazy(() => import('@/components/design-lightbox'))
+
+/** A file of a round the browser plays as a video, by its extension; anything else shows as a picture. */
+const VIDEO_TYPES: Record<string, string> = { mp4: 'video/mp4', m4v: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime' }
+
+export function videoType(url: string): string | null {
+  const extension = /\.([a-z0-9]+)(?:[?#]|$)/i.exec(url)?.[1]?.toLowerCase()
+  return (extension && VIDEO_TYPES[extension]) || null
+}
 
 /** A pin on a picture, numbered by its place among the pins of the round (`design-round-pins`). */
 export interface PicturePin {
@@ -14,6 +23,15 @@ export interface PicturePin {
   x: number
   y: number
   note: string
+}
+
+/**
+ * What the lightbox of a round waiting for a decision offers a Creative Lead who may take it: "Duyệt" and "Trả sửa",
+ * each only when the server allows it. Both close the lightbox first.
+ */
+export interface Review {
+  onApprove?: () => void
+  onReturn?: () => void
 }
 
 export interface Picture {
@@ -39,7 +57,7 @@ export const roundPictures = (round: DesignTaskRound): Picture[] => {
  * keys move between the pictures of the same round. Small thumbnails with their download, or `large` tiles as wide as
  * their column for the comparison.
  */
-export function Pictures({ pictures, large = false }: { pictures: Picture[]; large?: boolean }) {
+export function Pictures({ pictures, large = false, review }: { pictures: Picture[]; large?: boolean; review?: Review }) {
   const [shown, setShown] = useState<number | null>(null)
   if (!pictures.length) return large ? <p className="m-0 text-[12.5px] text-muted">Lần này không có ảnh.</p> : null
   return (
@@ -62,7 +80,7 @@ export function Pictures({ pictures, large = false }: { pictures: Picture[]; lar
       )}
       {shown === null ? null : (
         <Suspense fallback={null}>
-          <DesignLightbox pictures={pictures} index={shown} onClose={() => setShown(null)} />
+          <DesignLightbox pictures={pictures} index={shown} onClose={() => setShown(null)} review={review} />
         </Suspense>
       )}
     </div>
@@ -103,14 +121,41 @@ export function RoundFileCheck({ round }: { round: DesignTaskRound }) {
   )
 }
 
-/** Two rounds side by side, each chosen from the rounds of the task: the two last ones to start. */
+type CompareMode = 'side' | 'slider' | 'overlay'
+
+const COMPARE_MODES: { key: CompareMode; label: string }[] = [
+  { key: 'side', label: 'Cạnh nhau' },
+  { key: 'slider', label: 'Thanh trượt' },
+  { key: 'overlay', label: 'Chồng ảnh' },
+]
+
+/**
+ * Two rounds, each chosen from the rounds of the task (the two last ones to start): side by side, or one picture of
+ * each in the same frame, the left round left of a divider the person drags ("Thanh trượt") or the right round laid
+ * over the left one at the opacity they choose ("Chồng ảnh"). The pins of the right round stay on its picture.
+ */
 export function RoundCompare({ rounds }: { rounds: DesignTaskRound[] }) {
   const [chosen, setChosen] = useState(() => rounds.slice(-2).map((round) => round.round_no))
+  const [mode, setMode] = useState<CompareMode>('side')
+  const [at, setAt] = useState(50)
+  const [index, setIndex] = useState(0)
+  const pair = chosen.map((roundNo) => rounds.find((entry) => entry.round_no === roundNo) ?? rounds[0]!)
+  // Only pictures overlap: a video of the round stays in the side by side view and the lightbox.
+  const images = pair.map((round) => roundPictures(round).filter((picture) => !videoType(picture.url)))
+  const most = Math.max(...images.map((list) => list.length))
+  // Another round may have fewer pictures than the one chosen before.
+  const shownAt = Math.max(0, Math.min(index, most - 1))
   return (
-    <section aria-label="So sánh các lần nộp" className="grid grid-cols-2 gap-3">
-      {chosen.map((roundNo, side) => {
-        const round = rounds.find((entry) => entry.round_no === roundNo) ?? rounds[0]!
-        return (
+    <section aria-label="So sánh các lần nộp" className="flex flex-col gap-3">
+      <div role="group" aria-label="Cách so sánh" className="flex flex-wrap gap-1">
+        {COMPARE_MODES.map((entry) => (
+          <Button key={entry.key} size="sm" variant={mode === entry.key ? 'ink' : 'secondary'} aria-pressed={mode === entry.key} onClick={() => setMode(entry.key)}>
+            {entry.label}
+          </Button>
+        ))}
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        {pair.map((round, side) => (
           <div key={side} className="flex min-w-0 flex-col gap-2">
             <Select
               aria-label={side === 0 ? 'Lần bên trái' : 'Lần bên phải'}
@@ -123,10 +168,97 @@ export function RoundCompare({ rounds }: { rounds: DesignTaskRound[] }) {
                 </option>
               ))}
             </Select>
-            <Pictures key={round.round_no} pictures={roundPictures(round)} large />
+            {mode === 'side' ? <Pictures key={round.round_no} pictures={roundPictures(round)} large /> : null}
           </div>
-        )
-      })}
+        ))}
+      </div>
+      {mode === 'side' ? null : (
+        <>
+          {most > 1 ? (
+            <Select aria-label="Ảnh so sánh" value={shownAt} onChange={(event) => setIndex(Number(event.target.value))}>
+              {Array.from({ length: most }, (_, at) => (
+                <option key={at} value={at}>
+                  Ảnh {at + 1}
+                </option>
+              ))}
+            </Select>
+          ) : null}
+          <Stacked before={images[0]![shownAt]} after={images[1]![shownAt]} mode={mode} at={at} onAt={setAt} />
+          <input
+            type="range"
+            min={0}
+            max={100}
+            value={at}
+            aria-label={mode === 'slider' ? 'Vị trí thanh chia' : 'Độ hiện của lần bên phải'}
+            aria-valuetext={`${at}%`}
+            onChange={(event) => setAt(Number(event.target.value))}
+            className="w-full accent-accent"
+          />
+        </>
+      )}
     </section>
+  )
+}
+
+/** One picture of each round in the same frame, sized by the right one: the left one clipped at `at` %, or the right one at `at` % opacity. */
+function Stacked({ before, after, mode, at, onAt }: { before?: Picture; after?: Picture; mode: Exclude<CompareMode, 'side'>; at: number; onAt: (at: number) => void }) {
+  if (!before || !after) return <p className="m-0 text-[12.5px] text-muted">Một trong hai lần không có ảnh này.</p>
+  const follow = (event: PointerEvent<HTMLDivElement>) => {
+    if (mode !== 'slider' || event.buttons !== 1) return
+    const box = event.currentTarget.getBoundingClientRect()
+    if (box.width) onAt(Math.round(Math.min(100, Math.max(0, ((event.clientX - box.left) / box.width) * 100))))
+  }
+  const right = (
+    <img
+      src={after.url}
+      alt={after.label}
+      referrerPolicy="no-referrer"
+      draggable={false}
+      className="relative block h-auto w-full"
+      style={mode === 'overlay' ? { opacity: at / 100 } : undefined}
+    />
+  )
+  const left = (
+    <img
+      src={before.url}
+      alt={before.label}
+      referrerPolicy="no-referrer"
+      draggable={false}
+      className="absolute inset-0 size-full object-contain"
+      style={mode === 'slider' ? { clipPath: `inset(0 ${100 - at}% 0 0)` } : undefined}
+    />
+  )
+  return (
+    <div
+      onPointerDown={follow}
+      onPointerMove={follow}
+      className={cn('relative w-full touch-pan-y select-none overflow-hidden rounded-[8px] border border-line', CHECKER, mode === 'slider' && 'cursor-ew-resize')}
+    >
+      {mode === 'slider' ? (
+        <>
+          {right}
+          {left}
+          <span aria-hidden className="pointer-events-none absolute inset-y-0 w-0.5 -translate-x-1/2 bg-accent" style={{ left: `${at}%` }} />
+        </>
+      ) : (
+        <>
+          {left}
+          {right}
+        </>
+      )}
+      {(after.pins ?? [])
+        // Under the left round's picture a pin of the right one would point at the wrong thing.
+        .filter((pin) => mode === 'overlay' || pin.x * 100 >= at)
+        .map((pin) => (
+          <span
+            key={pin.n}
+            style={{ left: `${pin.x * 100}%`, top: `${pin.y * 100}%` }}
+            className="pointer-events-none absolute flex size-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 border-surface bg-accent text-[12px] font-semibold text-on-accent shadow"
+          >
+            <span aria-hidden>{pin.n}</span>
+            <span className="sr-only">{`Ghim ${pin.n}: ${pin.note}`}</span>
+          </span>
+        ))}
+    </div>
   )
 }

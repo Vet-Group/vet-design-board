@@ -1,4 +1,6 @@
+import { combine } from '@atlaskit/pragmatic-drag-and-drop/combine'
 import { draggable, dropTargetForElements, monitorForElements } from '@atlaskit/pragmatic-drag-and-drop/element/adapter'
+import { autoScrollWindowForElements } from '@atlaskit/pragmatic-drag-and-drop-auto-scroll/element'
 import { useCallback, useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { cn } from '@/lib/cn'
 import { type MoveRunner, skuLabel, useClaimDesignTask, useDesignTaskRead, useResumeDesignTask } from '@/lib/design-board-api'
@@ -133,14 +135,18 @@ export function useBoardDrag(handlers: {
       latest.current.over = column
       setOver(column)
     }
-    const stop = monitorForElements({
-      canMonitor: ({ source }) => cardOf(source.data) !== null,
-      onDragStart: ({ source }) => {
-        const card = cardOf(source.data)
-        if (card) start(card)
-      },
-      onDrop: ({ location }) => finish((location.current.dropTargets[0]?.data.column as DesignColumnStatus | undefined) ?? null),
-    })
+    const stop = combine(
+      monitorForElements({
+        canMonitor: ({ source }) => cardOf(source.data) !== null,
+        onDragStart: ({ source }) => {
+          const card = cardOf(source.data)
+          if (card) start(card)
+        },
+        onDrop: ({ location }) => finish((location.current.dropTargets[0]?.data.column as DesignColumnStatus | undefined) ?? null),
+      }),
+      // A card held near the edge of the window scrolls the page, so a column below the fold can be reached.
+      autoScrollWindowForElements({ canScroll: ({ source }) => cardOf(source.data) !== null }),
+    )
     window.addEventListener('dragenter', track, true)
     return () => {
       stop()
