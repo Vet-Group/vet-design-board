@@ -66,7 +66,7 @@ export const DESIGN_TASK_REFERENCE = 'VET Design Task'
 
 export const DESIGN_BOARD_PATH = '/design/board'
 
-/** The board with the sheet of `task` open (`notifications.design_task_link`); `decide` opens the decision box too. */
+/** The board with the sheet of `task` open (`design_board_hooks.task_link`); `decide` opens the decision box too. */
 export const designTaskPath = (task: string, decide = false): string =>
   `${DESIGN_BOARD_PATH}?task=${encodeURIComponent(task)}${decide ? '&decide=1' : ''}`
 
