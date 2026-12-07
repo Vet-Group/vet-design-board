@@ -1,0 +1,115 @@
+name: CI
+
+# Builds the bench of the erp CI (frappe and erpnext from infra/ci-bench of erp, vet_erp from erp at the tag in
+# .github/erp-ref), installs this app on its test site and runs its tests. erp is private: it is checked out with a
+# token of the read-only vet-apps-reader GitHub App (organization variable VET_APPS_READER_CLIENT_ID and secret
+# VET_APPS_READER_PRIVATE_KEY). The bench image is built on the runner and kept there, because the erp-ci-bench
+# package of the GitHub registry is not shared with this repository.
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: tests
+    runs-on: [self-hosted, linux, x64, erp-ci]
+    timeout-minutes: 45
+    services:
+      redis-cache:
+        image: redis:6.2-alpine
+        ports:
+          - 13000:6379
+      redis-queue:
+        image: redis:6.2-alpine
+        ports:
+          - 11000:6379
+      mariadb:
+        image: mariadb:11.8
+        env:
+          MARIADB_ROOT_PASSWORD: root
+        ports:
+          - 3306:3306
+        options: --health-cmd="healthcheck.sh --connect --innodb_initialized" --health-interval=2s --health-timeout=5s --health-retries=60
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: app
+
+      - name: erp tag
+        id: erp
+        run: |
+          ref="$(tr -d '[:space:]' < app/.github/erp-ref)"
+          [[ "$ref" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::.github/erp-ref must name an erp tag, got '$ref'"; exit 1; }
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+
+      # A one-hour, read-only token of the vet-apps-reader GitHub App (contents of erp only).
+      - id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.VET_APPS_READER_CLIENT_ID }}
+          private-key: ${{ secrets.VET_APPS_READER_PRIVATE_KEY }}
+          repositories: erp
+          permission-contents: read
+
+      - uses: actions/checkout@v6
+        with:
+          repository: Vet-Group/erp
+          ref: ${{ steps.erp.outputs.ref }}
+          token: ${{ steps.token.outputs.token }}
+          persist-credentials: false
+          path: erp
+          sparse-checkout: |
+            vet_erp
+            scripts
+            infra
+            pyproject.toml
+            README.md
+            license.txt
+
+      - name: Pinned service images
+        run: |
+          grep -qx 'MARIADB_IMAGE=mariadb:11.8' erp/infra/versions.env
+          grep -qx 'REDIS_IMAGE=redis:6.2-alpine' erp/infra/versions.env
+
+      - name: Bench image
+        run: |
+          image="$(erp/infra/ci-bench/image.sh ref)"
+          docker image inspect "$image" >/dev/null 2>&1 || erp/infra/ci-bench/image.sh build
+
+      - name: Start bench with vet_erp
+        run: |
+          erp/infra/ci-bench/bench.sh start
+          erp/infra/ci-bench/bench.sh install
+
+      - name: Install this app
+        run: |
+          tar -C app --exclude=./.git --exclude='__pycache__' -cf - . |
+            docker exec -i vet-ci-bench bash -c 'mkdir -p apps/vet_design_board && tar -xf - -C apps/vet_design_board'
+          docker exec vet-ci-bench bash -c "set -euo pipefail
+            grep -qx vet_design_board sites/apps.txt || echo vet_design_board >> sites/apps.txt
+            uv pip install --quiet -e apps/vet_design_board --python env/bin/python
+            bench --site test_site install-app vet_design_board"
+
+      - name: Tests
+        run: docker exec -e CI=Yes vet-ci-bench bench --site test_site run-tests --app vet_design_board
+
+  lint:
+    name: lint
+    runs-on: [self-hosted, linux, x64, erp-ci]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+      - run: python -m pip install --quiet ruff
+      - run: ruff check . && ruff format --check .

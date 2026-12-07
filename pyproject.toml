@@ -1,0 +1,39 @@
+[project]
+name = "vet_design_board"
+authors = [
+    { name = "VET Group" }
+]
+description = "Design board of VET Group, a Frappe app on top of ERPNext and vet_erp"
+requires-python = ">=3.14"
+readme = "README.md"
+dynamic = ["version"]
+dependencies = [
+    # "frappe~=16.0.0" # Installed and managed by bench.
+]
+
+[build-system]
+requires = ["flit_core >=3.4,<4"]
+build-backend = "flit_core.buildapi"
+
+# Read by bench. vet_erp has no release numbers of its own: the erp repository pins this app's tag in
+# infra/image/apps.json, and .github/erp-ref names the erp tag this app is tested against.
+[tool.bench.frappe-dependencies]
+frappe = ">=16.35.0,<17.0.0"
+erpnext = ">=16.36.0,<17.0.0"
+
+[tool.ruff]
+line-length = 110
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["F", "E", "W", "I", "UP", "B", "RUF"]
+ignore = [
+    "E501", # line too long
+    "W191", # indentation contains tabs
+]
+typing-modules = ["frappe.types.DF"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "tab"
+docstring-code-format = true
