@@ -73,8 +73,15 @@ class TestStaffScope(TaskCase):
 		)
 		self.assertFalse(self.as_user(STAFF_OTHER, design_board.task, mine)["actions"]["pause"]["allowed"])
 		self.assertTrue(self.as_user(STAFF, design_board.task, mine)["actions"]["pause"]["allowed"])
+		# A Seller who is also staff gains no say over the internal tasks of others.
+		self.assertRaises(
+			frappe.PermissionError, self.as_user, STAFF_SELLER, design_task.pause, mine, "todo", "x"
+		)
+		self.assertFalse(self.as_user(STAFF_SELLER, design_board.task, mine)["actions"]["pause"]["allowed"])
 		self.as_user(STAFF, design_task.pause, mine, "todo", "x")
 		self.assertEqual(frappe.db.get_value(TASK, mine, "status"), "paused")
+		# The Creative Lead still runs every internal task.
+		self.as_user(LEAD, design_task.resume, mine)
 
 	def test_a_store_scoped_role_off_the_board_adds_no_store_to_it(self):
 		self.assertEqual(design_scope(STAFF_OPS), {CHANNEL_IN})

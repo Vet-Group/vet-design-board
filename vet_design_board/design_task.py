@@ -43,7 +43,7 @@ from vet_erp.vet_design.design_board_setup import (
 	writing,
 )
 from vet_erp.vet_governance import feature_access, partner_access
-from vet_erp.vet_governance.permissions import STAFF_ROLE
+from vet_erp.vet_governance.permissions import DESIGN_OPEN_ROLES
 from vet_erp.vet_governance.sensitive import log_sensitive_action
 from vet_erp.vet_stock.make_requests import one_at_a_time
 
@@ -198,17 +198,17 @@ def _move(
 # ---------------------------------------------------------------- reading and checking what a person sends
 
 
-# The rights over one task that a staff member uses only on the tasks they asked for; reading and commenting stay open.
+# The rights over one task of an internal store kept to the person who asked for it; reading and commenting stay open.
 OWN_ONLY = frozenset({"design.task.create", "design.task.manage", "design.task.decide"})
 
 
-def only_own(feature: str, user: str | None = None) -> bool:
-	"""True when the person holds `feature` (of `OWN_ONLY`) only as a staff member: the internal stores are shared by
-	every department, so such a person changes or decides only the tasks they asked for."""
-	if feature not in OWN_ONLY:
+def only_own(feature: str, doc, user: str | None = None) -> bool:
+	"""True when `feature` (of `OWN_ONLY`) on the task `doc` belongs to its requester alone: an internal store is shared
+	by every department, so there only the person who asked, or one with a role of `DESIGN_OPEN_ROLES` (the Creative
+	Lead among them), changes or decides it, whatever other role (Seller, CS, HR) the person holds."""
+	if feature not in OWN_ONLY or not frappe.db.get_value(STORE, doc.design_store, "internal"):
 		return False
-	roles = set(frappe.get_roles(user or frappe.session.user))
-	return STAFF_ROLE in roles and not roles & (feature_access.roles_of(feature) - {STAFF_ROLE})
+	return not set(frappe.get_roles(user or frappe.session.user)) & set(DESIGN_OPEN_ROLES)
 
 
 def _task(name, feature: str) -> Document:
@@ -219,7 +219,7 @@ def _task(name, feature: str) -> Document:
 	doc = frappe.get_doc(TASK, name)
 	if not frappe.has_permission(TASK, "read", doc=doc):
 		raise frappe.PermissionError
-	if doc.requested_by != frappe.session.user and only_own(feature):
+	if doc.requested_by != frappe.session.user and only_own(feature, doc):
 		raise frappe.PermissionError
 	return doc
 
