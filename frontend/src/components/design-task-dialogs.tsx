@@ -249,6 +249,8 @@ export function ImagesField({ label, files, onChange, progress = null }: { label
             type="file"
             accept="image/*"
             multiple
+            // The drop zone sits between the label and the input, so the label is not tied to it.
+            aria-label={label}
             disabled={sending || files.length >= MAX_IMAGES}
             onChange={(event) => {
               add(Array.from(event.target.files ?? []))
