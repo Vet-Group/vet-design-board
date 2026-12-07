@@ -14,9 +14,10 @@ from zoneinfo import ZoneInfo
 import frappe
 from frappe.tests import IntegrationTestCase
 from frappe.utils import cint, get_datetime, get_system_timezone
+from vet_erp.vet_governance.tests.test_store_limit_races import on_another_connection
 
-from vet_erp.vet_design import design_points, design_sku, design_task, lark_board_import
-from vet_erp.vet_design.design_board_setup import (
+from vet_design_board import design_points, design_sku, design_task, lark_board_import
+from vet_design_board.design_board_setup import (
 	CATEGORY,
 	COUNTER,
 	EVENT,
@@ -30,10 +31,9 @@ from vet_erp.vet_design.design_board_setup import (
 	TASK,
 	writing,
 )
-from vet_erp.vet_design.tests.design_board_testing import CHANNEL_A, DRAWER, LEAD, SELLER_A, DesignBoardCase
-from vet_erp.vet_governance.tests.test_store_limit_races import on_another_connection
+from vet_design_board.tests.design_board_testing import CHANNEL_A, DRAWER, LEAD, SELLER_A, DesignBoardCase
 
-DUMP = Path(__file__).resolve().parents[2] / "core" / "tests" / "fixtures" / "lark_board"
+DUMP = Path(__file__).resolve().parents[1] / "core" / "tests" / "fixtures" / "lark_board"
 SECOND = DUMP / "second"
 FENCE = "2026-04"
 DESIGN_A, ORDER = "tblFakeDesignA01", "tblFakeOrder0001"

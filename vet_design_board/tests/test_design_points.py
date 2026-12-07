@@ -11,9 +11,13 @@ from unittest.mock import patch
 import frappe
 from frappe.tests import IntegrationTestCase
 from frappe.utils import getdate, now_datetime
+from vet_erp.vet_design.doctype.vet_design_request.vet_design_request import WRITE_FLAG
+from vet_erp.vet_governance.sensitive import LOG_DOCTYPE
+from vet_erp.vet_governance.tests import governance_testing as gt
+from vet_erp.vet_governance.tests.test_store_limit_races import on_another_connection
 
-from vet_erp.vet_design import design_points, design_task, request_points
-from vet_erp.vet_design.design_board_setup import (
+from vet_design_board import design_points, design_task, request_points
+from vet_design_board.design_board_setup import (
 	CATEGORY,
 	COUNTER,
 	EVENT,
@@ -29,12 +33,8 @@ from vet_erp.vet_design.design_board_setup import (
 	TASK_WRITE,
 	writing,
 )
-from vet_erp.vet_design.doctype.vet_design_request.vet_design_request import WRITE_FLAG
-from vet_erp.vet_design.tests.design_board_testing import DRAWER, LEAD, SELLER_A
-from vet_erp.vet_design.tests.test_design_task_flow import TaskCase
-from vet_erp.vet_governance.sensitive import LOG_DOCTYPE
-from vet_erp.vet_governance.tests import governance_testing as gt
-from vet_erp.vet_governance.tests.test_store_limit_races import on_another_connection
+from vet_design_board.tests.design_board_testing import DRAWER, LEAD, SELLER_A
+from vet_design_board.tests.test_design_task_flow import TaskCase
 
 DESIGNER_A, DESIGNER_B, OUTSOURCED = (
 	gt.email(f"desboard-{n}") for n in ("designer-a", "designer-b", "outsourced")

@@ -7,10 +7,12 @@ from unittest.mock import patch
 
 import frappe
 from frappe.utils import getdate
+from vet_erp.vet_design import thumb_store
 
-from vet_erp.vet_design import design_points, design_task, task_cover, thumb_store
-from vet_erp.vet_design.design_board_setup import SETTINGS, SKU, STORE, TASK
-from vet_erp.vet_design.tests.design_board_testing import (
+from vet_design_board import design_points, design_task, task_cover
+from vet_design_board.design_board_setup import SETTINGS, SKU, STORE, TASK
+from vet_design_board.screens import design_board
+from vet_design_board.tests.design_board_testing import (
 	CHANNEL_B,
 	DRAWER,
 	LEAD,
@@ -18,8 +20,7 @@ from vet_erp.vet_design.tests.design_board_testing import (
 	SELLER_B,
 	order_item,
 )
-from vet_erp.vet_design.tests.test_design_task_flow import DRAWER_2, LINK, SELLER_DRAWER, TaskCase
-from vet_erp.vet_workspace.screens import design_board
+from vet_design_board.tests.test_design_task_flow import DRAWER_2, LINK, SELLER_DRAWER, TaskCase
 
 
 class BoardCase(TaskCase):

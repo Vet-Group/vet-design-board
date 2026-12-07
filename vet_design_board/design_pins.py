@@ -16,10 +16,10 @@ import frappe
 from frappe import _
 from frappe.utils import cint
 
-from vet_erp.core import design_task_flow as flow
-from vet_erp.vet_design.design_board_setup import PIN, PIN_WRITE, ROUND, TASK, writing
-from vet_erp.vet_design.design_task import READ_ONLY, _task, _text
-from vet_erp.vet_design.task_cover import IMAGE_EXTENSIONS
+from vet_design_board.core import design_task_flow as flow
+from vet_design_board.design_board_setup import PIN, PIN_WRITE, ROUND, TASK, writing
+from vet_design_board.design_task import READ_ONLY, _task, _text
+from vet_design_board.task_cover import IMAGE_EXTENSIONS
 
 DECIDE = "design.task.decide"
 MAX_NOTE, MAX_PINS = 500, 30

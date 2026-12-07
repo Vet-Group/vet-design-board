@@ -26,11 +26,15 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import cint, get_datetime, now_datetime
 from frappe.utils.html_utils import sanitize_html
+from vet_erp.vet_design import binding
+from vet_erp.vet_governance import feature_access, partner_access
+from vet_erp.vet_governance.sensitive import log_sensitive_action
+from vet_erp.vet_stock.make_requests import one_at_a_time
 
-from vet_erp.core import design_points
-from vet_erp.core import design_task_flow as flow
-from vet_erp.vet_design import binding, design_sku, design_task_notice
-from vet_erp.vet_design.design_board_setup import (
+from vet_design_board import design_sku, design_task_notice
+from vet_design_board.core import design_points
+from vet_design_board.core import design_task_flow as flow
+from vet_design_board.design_board_setup import (
 	CATEGORY,
 	CREATIVE_LEAD,
 	EVENT,
@@ -42,9 +46,6 @@ from vet_erp.vet_design.design_board_setup import (
 	TASK_WRITE,
 	writing,
 )
-from vet_erp.vet_governance import feature_access, partner_access
-from vet_erp.vet_governance.sensitive import log_sensitive_action
-from vet_erp.vet_stock.make_requests import one_at_a_time
 
 MAX_FILES = 10
 # Lark's largest brief asked for 112 designs; the theme is a Data field.
@@ -564,7 +565,7 @@ def submit(
 ) -> str:
 	"""The designer of the task hands in a round: links, private images, or both, and a note that becomes the first
 	comment of the round."""
-	from vet_erp.vet_design import design_comment  # it imports this module
+	from vet_design_board import design_comment
 
 	doc = _task(task, "design.task.work")
 	user = frappe.session.user
@@ -587,7 +588,7 @@ def submit(
 	if note:
 		design_comment.write(doc.name, note)
 	if files:
-		from vet_erp.vet_design import file_check, task_cover  # they import this module
+		from vet_design_board import file_check, task_cover
 
 		task_cover.queue(doc.name)  # the UPDATE of `_attach` runs no File event
 		task_cover.queue_thumbs(doc.name, [url for _name, url in files])

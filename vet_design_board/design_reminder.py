@@ -25,14 +25,14 @@ import frappe
 from frappe.utils import get_datetime, get_url, now_datetime
 from redis.exceptions import RedisError
 from rq.timeouts import JobTimeoutException
-
-from vet_erp.core import design_lark_card
-from vet_erp.core import design_task_flow as flow
 from vet_erp.error_log import log_error_without_locals, traceback_without_message
-from vet_erp.vet_design import design_lark
-from vet_erp.vet_design.design_board_setup import CREATIVE_LEAD, STORE, TASK
-from vet_erp.vet_design.design_lark import name_of
 from vet_erp.vet_workspace import notifications
+
+from vet_design_board import design_lark
+from vet_design_board.core import design_lark_card
+from vet_design_board.core import design_task_flow as flow
+from vet_design_board.design_board_setup import CREATIVE_LEAD, STORE, TASK
+from vet_design_board.design_lark import name_of
 
 # Weekday (Monday 0) -> the hours of the day it reminds at.
 # The statuses in which the designer is the one to move the task.

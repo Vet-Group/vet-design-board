@@ -1,7 +1,7 @@
 """The Lark import of the design board: the history of the Lark design Base, read from a dump on disk (never from Lark),
 written as read-only legacy rows, with a JSON report.
 
-    bench --site <site> execute vet_erp.vet_design.lark_board_import.run --kwargs '{"dump_dir": ..., "config": ...,
+    bench --site <site> execute vet_design_board.lark_board_import.run --kwargs '{"dump_dir": ..., "config": ...,
         "report_path": ...}'
 
 - A dry-run is the default: the whole run in one transaction, then rolled back. It takes no lock on a store's counter
@@ -40,15 +40,15 @@ from zoneinfo import ZoneInfo
 
 import frappe
 from frappe.utils import cint, flt, get_datetime, get_system_timezone, getdate, now_datetime
-
-from vet_erp.core import design_sku as core_sku
-from vet_erp.core import design_task_flow as flow
-from vet_erp.core import lark_board_import as core
 from vet_erp.install import require_disposable_site
-from vet_erp.vet_design import design_sku, design_task
-from vet_erp.vet_design import lark_board_import_masters as masters
-from vet_erp.vet_design import lark_board_import_months as import_months
-from vet_erp.vet_design.design_board_setup import (
+
+from vet_design_board import design_sku, design_task
+from vet_design_board import lark_board_import_masters as masters
+from vet_design_board import lark_board_import_months as import_months
+from vet_design_board.core import design_sku as core_sku
+from vet_design_board.core import design_task_flow as flow
+from vet_design_board.core import lark_board_import as core
+from vet_design_board.design_board_setup import (
 	IMPORT_FLAG,
 	MONTH,
 	SETTINGS,

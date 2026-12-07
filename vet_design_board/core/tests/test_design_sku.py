@@ -2,7 +2,7 @@
 
 import pytest
 
-from vet_erp.core.design_sku import (
+from vet_design_board.core.design_sku import (
 	build_sku,
 	code_problem,
 	design_code,

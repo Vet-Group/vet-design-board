@@ -9,11 +9,11 @@ import frappe
 from PIL import Image
 from redis.exceptions import RedisError
 
-from vet_erp.vet_design import design_task, file_check
-from vet_erp.vet_design.design_board_setup import TASK
-from vet_erp.vet_design.tests.design_board_testing import DRAWER, SELLER_A
-from vet_erp.vet_design.tests.test_design_task_flow import TaskCase
-from vet_erp.vet_workspace.screens import design_board
+from vet_design_board import design_task, file_check
+from vet_design_board.design_board_setup import TASK
+from vet_design_board.screens import design_board
+from vet_design_board.tests.design_board_testing import DRAWER, SELLER_A
+from vet_design_board.tests.test_design_task_flow import TaskCase
 
 
 def encoded(fmt: str, size: tuple[int, int], mode: str = "RGB", color=(200, 40, 40), **options) -> bytes:
@@ -205,7 +205,7 @@ class TestQueue(TaskCase):
 			file_check.queue("T-1")
 			enqueue.side_effect = RedisError("down")
 			file_check.queue("T-1")
-		self.assertEqual(enqueue.call_args_list[0].args, ("vet_erp.vet_design.file_check.check",))
+		self.assertEqual(enqueue.call_args_list[0].args, ("vet_design_board.file_check.check",))
 		self.assertEqual(
 			enqueue.call_args_list[0].kwargs, {"queue": "short", "enqueue_after_commit": True, "task": "T-1"}
 		)

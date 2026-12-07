@@ -25,8 +25,8 @@ from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from vet_erp.core import design_points
-from vet_erp.core import design_sku as core_sku
+from vet_design_board.core import design_points
+from vet_design_board.core import design_sku as core_sku
 
 ROLES = (
 	"stores",

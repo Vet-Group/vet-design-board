@@ -4,15 +4,15 @@ Push and the board's realtime event; and that nothing of a task of another store
 from unittest.mock import patch
 
 import frappe
-
-from vet_erp.vet_design import design_task
-from vet_erp.vet_design.design_board_setup import TASK
-from vet_erp.vet_design.tests.design_board_testing import CHANNEL_B, DRAWER, LEAD, SELLER_A
-from vet_erp.vet_design.tests.test_design_task_flow import DRAWER_2, LINK, TaskCase
 from vet_erp.vet_governance import my_work
 from vet_erp.vet_workspace import notifications
 
-NOTICE = "vet_erp.vet_design.design_task_notice"
+from vet_design_board import design_task
+from vet_design_board.design_board_setup import TASK
+from vet_design_board.tests.design_board_testing import CHANNEL_B, DRAWER, LEAD, SELLER_A
+from vet_design_board.tests.test_design_task_flow import DRAWER_2, LINK, TaskCase
+
+NOTICE = "vet_design_board.design_task_notice"
 PUSH = f"{NOTICE}.push_to"
 SKU_1 = "MUG-ABC1"
 NEW, FIX, CHECK = (f"{words}: {SKU_1}" for words in ("Task thiết kế mới", "Sửa thiết kế", "Duyệt thiết kế"))

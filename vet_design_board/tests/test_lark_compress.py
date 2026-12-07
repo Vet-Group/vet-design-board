@@ -11,7 +11,7 @@ from pathlib import Path
 
 from PIL import Image, ImageCms
 
-from vet_erp.vet_design import lark_compress as lc
+from vet_design_board import lark_compress as lc
 
 FFMPEG = shutil.which("ffmpeg")
 

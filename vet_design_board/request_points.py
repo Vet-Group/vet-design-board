@@ -10,12 +10,13 @@ through its order's store."""
 
 import frappe
 from frappe import _
-
-from vet_erp.core import design_points as core
-from vet_erp.vet_design import design_points, design_request, design_task
-from vet_erp.vet_design.design_board_setup import CATEGORY, MONTH, REQUEST
+from vet_erp.vet_design import design_request
 from vet_erp.vet_governance import feature_access
 from vet_erp.vet_governance.sensitive import log_sensitive_action
+
+from vet_design_board import design_points, design_task
+from vet_design_board.core import design_points as core
+from vet_design_board.design_board_setup import CATEGORY, MONTH, REQUEST
 
 SCORE = "design.request.score"
 CONFIRMATIONS = ("not_needed", "needed", "waiting", "confirmed")

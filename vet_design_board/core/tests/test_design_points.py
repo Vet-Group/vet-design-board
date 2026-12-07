@@ -4,7 +4,7 @@ from decimal import Decimal
 
 import pytest
 
-from vet_erp.core import design_points as dp
+from vet_design_board.core import design_points as dp
 
 P = dp.Params()
 

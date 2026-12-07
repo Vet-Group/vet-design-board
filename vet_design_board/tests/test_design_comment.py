@@ -7,11 +7,15 @@ from unittest.mock import patch
 
 import frappe
 import redis
-
 from vet_erp.vet_connect import shadow
-from vet_erp.vet_design import design_comment, design_lark, design_task
-from vet_erp.vet_design.design_board_setup import COMMENT, TASK
-from vet_erp.vet_design.tests.design_board_testing import (
+from vet_erp.vet_governance import partner_access
+from vet_erp.vet_governance.partner_access import PARTNER_ROLE
+from vet_erp.vet_governance.tests import governance_testing as gt
+
+from vet_design_board import design_comment, design_lark, design_task
+from vet_design_board.design_board_setup import COMMENT, TASK
+from vet_design_board.screens import design_board
+from vet_design_board.tests.design_board_testing import (
 	CHANNEL_A,
 	CHANNEL_B,
 	DRAWER,
@@ -21,17 +25,13 @@ from vet_erp.vet_design.tests.design_board_testing import (
 	SELLER_B,
 	channel_store,
 )
-from vet_erp.vet_design.tests.test_design_lark import (
+from vet_design_board.tests.test_design_lark import (
 	NEW_CHAT,
 	TENANT_TOKEN,
 	LarkCase,
 	answer,
 )
-from vet_erp.vet_design.tests.test_design_task_flow import LINK
-from vet_erp.vet_governance import partner_access
-from vet_erp.vet_governance.partner_access import PARTNER_ROLE
-from vet_erp.vet_governance.tests import governance_testing as gt
-from vet_erp.vet_workspace.screens import design_board
+from vet_design_board.tests.test_design_task_flow import LINK
 
 CS_A, CS_B, PARTNER_A, PARTNER_B = (
 	gt.email(f"descomment-{n}") for n in ("cs-a", "cs-b", "partner-a", "partner-b")

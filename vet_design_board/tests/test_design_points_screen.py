@@ -6,13 +6,13 @@ import io
 from datetime import date
 
 import frappe
-
-from vet_erp.vet_design import design_points
-from vet_erp.vet_design.design_board_setup import MONTH
-from vet_erp.vet_design.tests.design_board_testing import CHANNEL_A, DRAWER, HR_USER, LEAD, OUTSIDER, SELLER_A
-from vet_erp.vet_design.tests.test_design_points import DESIGNER_B, FENCE, PointsCase
 from vet_erp.vet_governance.sensitive import LOG_DOCTYPE
-from vet_erp.vet_workspace.screens import design_points as screen
+
+from vet_design_board import design_points
+from vet_design_board.design_board_setup import MONTH
+from vet_design_board.screens import design_points as screen
+from vet_design_board.tests.design_board_testing import CHANNEL_A, DRAWER, HR_USER, LEAD, OUTSIDER, SELLER_A
+from vet_design_board.tests.test_design_points import DESIGNER_B, FENCE, PointsCase
 
 JUNE = "2026-06"
 

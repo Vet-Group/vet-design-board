@@ -4,23 +4,23 @@ with no channel store, and without a store it sees nothing. VET sellers do not s
 import json
 
 import frappe
-
 from vet_erp.api import files
-from vet_erp.vet_design import design_pins, design_sku, design_task
-from vet_erp.vet_design.design_board_setup import PIN, SKU, STORE, TASK
-from vet_erp.vet_design.tests.design_board_testing import (
+from vet_erp.vet_governance import my_work, partner_access
+from vet_erp.vet_governance.partner_access import PARTNER_ROLE
+from vet_erp.vet_governance.tests import governance_testing as gt
+from vet_erp.vet_workspace import notifications
+
+from vet_design_board import design_pins, design_sku, design_task
+from vet_design_board.design_board_setup import PIN, SKU, STORE, TASK
+from vet_design_board.screens import design_board
+from vet_design_board.tests.design_board_testing import (
 	DRAWER,
 	LEAD,
 	SELLER_A,
 	channel_store,
 	order_item,
 )
-from vet_erp.vet_design.tests.test_design_task_flow import DRAWER_2, LINK, TaskCase
-from vet_erp.vet_governance import my_work, partner_access
-from vet_erp.vet_governance.partner_access import PARTNER_ROLE
-from vet_erp.vet_governance.tests import governance_testing as gt
-from vet_erp.vet_workspace import notifications
-from vet_erp.vet_workspace.screens import design_board
+from vet_design_board.tests.test_design_task_flow import DRAWER_2, LINK, TaskCase
 
 PARTNER_A, PARTNER_B, PARTNER_NONE, PARTNER_TWO = (
 	gt.email(f"desboard-{n}") for n in ("partner-a", "partner-b", "partner-none", "partner-two")

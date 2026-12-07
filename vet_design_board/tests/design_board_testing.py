@@ -4,9 +4,10 @@ points. Every test runs inside a savepoint that is rolled back after it, so each
 
 import frappe
 from frappe.tests import IntegrationTestCase
+from vet_erp.vet_governance.tests import governance_testing as gt
 
-from vet_erp.vet_design import design_task
-from vet_erp.vet_design.design_board_setup import (
+from vet_design_board import design_task
+from vet_design_board.design_board_setup import (
 	CATEGORY,
 	CREATIVE_LEAD,
 	HR,
@@ -16,7 +17,6 @@ from vet_erp.vet_design.design_board_setup import (
 	STORE,
 	writing,
 )
-from vet_erp.vet_governance.tests import governance_testing as gt
 
 CHANNEL_A, CHANNEL_B = "DESBOARD-A", "DESBOARD-B"
 SELLER_A, SELLER_B, DRAWER, LEAD, HR_USER, OUTSIDER = (

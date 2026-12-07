@@ -7,7 +7,7 @@ and a month is never deleted or renamed: HR paid from it."""
 
 from frappe.model.document import Document
 
-from vet_erp.vet_design.design_board_setup import MONTH_WRITE, refuse_delete, refuse_unless
+from vet_design_board.design_board_setup import MONTH_WRITE, refuse_delete, refuse_unless
 
 
 class VETDesignMonth(Document):

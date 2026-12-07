@@ -9,13 +9,14 @@ from unittest.mock import patch
 import frappe
 from PIL import Image
 from redis.exceptions import RedisError
-
 from vet_erp import storage
 from vet_erp.tests.test_files_r2 import NAMESPACE, use_stub_r2
-from vet_erp.vet_design import design_task, task_cover, thumb_store
-from vet_erp.vet_design.design_board_setup import TASK
-from vet_erp.vet_design.tests.design_board_testing import DRAWER, SELLER_A
-from vet_erp.vet_design.tests.test_design_task_flow import TaskCase
+from vet_erp.vet_design import thumb_store
+
+from vet_design_board import design_task, task_cover
+from vet_design_board.design_board_setup import TASK
+from vet_design_board.tests.design_board_testing import DRAWER, SELLER_A
+from vet_design_board.tests.test_design_task_flow import TaskCase
 
 
 def image(fmt: str = "PNG", size: tuple[int, int] = (1200, 800), color=(200, 40, 40)) -> bytes:
@@ -356,7 +357,7 @@ class TestQueue(CoverCase):
 			task_cover.queue(self.task)
 			enqueue.side_effect = RedisError("down")
 			task_cover.queue(self.task)
-		self.assertEqual(enqueue.call_args_list[0].args, ("vet_erp.vet_design.task_cover.refresh",))
+		self.assertEqual(enqueue.call_args_list[0].args, ("vet_design_board.task_cover.refresh",))
 		self.assertEqual(
 			enqueue.call_args_list[0].kwargs,
 			{"queue": "short", "enqueue_after_commit": True, "task": self.task},

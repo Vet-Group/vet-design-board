@@ -6,7 +6,7 @@ under its flag; Desk, REST and scripts are refused, and a pin is never renamed."
 
 from frappe.model.document import Document
 
-from vet_erp.vet_design.design_board_setup import PIN_WRITE, refuse_delete, refuse_unless
+from vet_design_board.design_board_setup import PIN_WRITE, refuse_delete, refuse_unless
 
 
 class VETDesignPin(Document):

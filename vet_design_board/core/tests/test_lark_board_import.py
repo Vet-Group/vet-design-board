@@ -8,9 +8,9 @@ from pathlib import Path
 
 import pytest
 
-from vet_erp.core import design_points as dp
-from vet_erp.core import design_sku as core_sku
-from vet_erp.core import lark_board_import as lbi
+from vet_design_board.core import design_points as dp
+from vet_design_board.core import design_sku as core_sku
+from vet_design_board.core import lark_board_import as lbi
 
 DUMP = Path(__file__).resolve().parent / "fixtures" / "lark_board"
 CONFIG = json.loads((DUMP / "config.json").read_text(encoding="utf-8"))

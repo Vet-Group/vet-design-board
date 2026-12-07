@@ -33,11 +33,12 @@ import warnings
 import frappe
 from PIL import Image, ImageOps, UnidentifiedImageError
 from redis.exceptions import RedisError
-
 from vet_erp.core.print_preflight import MAX_PIXELS
 from vet_erp.storage import StorageUnavailable
-from vet_erp.vet_design import design_task, thumb_store
-from vet_erp.vet_design.design_board_setup import ROUND, TASK
+from vet_erp.vet_design import thumb_store
+
+from vet_design_board import design_task
+from vet_design_board.design_board_setup import ROUND, TASK
 
 IMAGE_EXTENSIONS = frozenset({".png", ".jpg", ".jpeg", ".webp", ".gif"})
 # The Lark columns a cover may come from, in order; never "Ảnh khách" (`lark_customer_photo`).
@@ -204,7 +205,7 @@ def queue(task: str) -> None:
 		return
 	try:
 		frappe.enqueue(
-			"vet_erp.vet_design.task_cover.refresh",
+			"vet_design_board.task_cover.refresh",
 			queue="short",
 			enqueue_after_commit=True,
 			task=task,
@@ -251,7 +252,7 @@ def queue_thumbs(task: str, urls: list[str]) -> None:
 		return
 	try:
 		frappe.enqueue(
-			"vet_erp.vet_design.task_cover.make_thumbs",
+			"vet_design_board.task_cover.make_thumbs",
 			queue="short",
 			enqueue_after_commit=True,
 			task=task,
@@ -304,7 +305,7 @@ def backfill(limit: int | None = None) -> dict:
 def enqueue_backfill(limit: int | None = None) -> dict:
 	"""`backfill` on the long queue; one at a time."""
 	job = frappe.enqueue(
-		"vet_erp.vet_design.task_cover.backfill",
+		"vet_design_board.task_cover.backfill",
 		queue="long",
 		timeout=BACKFILL_SECONDS,
 		job_id="design-cover-backfill",

@@ -16,12 +16,12 @@ enough. Nothing here writes.
 import frappe
 from frappe import _
 from frappe.utils import cint, now_datetime
-
-from vet_erp.core import design_task_flow as flow
-from vet_erp.vet_design import design_points
-from vet_erp.vet_design.design_board_setup import TASK
 from vet_erp.vet_governance import feature_access, store_bound
-from vet_erp.vet_workspace.screens import design_board
+
+from vet_design_board import design_points
+from vet_design_board.core import design_task_flow as flow
+from vet_design_board.design_board_setup import TASK
+from vet_design_board.screens import design_board
 
 OPEN = (flow.TODO, flow.IN_PROGRESS, flow.SUBMITTED, flow.RETURNED, flow.PAUSED)
 COUNTS = (*OPEN, flow.DONE, "overdue")

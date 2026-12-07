@@ -7,23 +7,23 @@ from datetime import datetime
 from unittest.mock import patch
 
 import frappe
-
 from vet_erp import hooks
-from vet_erp.core import design_lark_card
 from vet_erp.vet_connect import shadow
-from vet_erp.vet_design import design_lark, design_reminder, design_task
-from vet_erp.vet_design.design_board_setup import STORE, TASK
-from vet_erp.vet_design.tests.design_board_testing import DRAWER, SELLER_A
-from vet_erp.vet_design.tests.test_design_lark import (
+from vet_erp.vet_supplier.tests.helpers import set_conf
+from vet_erp.vet_workspace import notifications
+
+from vet_design_board import design_lark, design_reminder, design_task
+from vet_design_board.core import design_lark_card
+from vet_design_board.design_board_setup import STORE, TASK
+from vet_design_board.tests.design_board_testing import DRAWER, SELLER_A
+from vet_design_board.tests.test_design_lark import (
 	HOST,
 	NEW_CHAT,
 	TENANT_TOKEN,
 	LarkCase,
 	answer,
 )
-from vet_erp.vet_design.tests.test_design_task_flow import DRAWER_2
-from vet_erp.vet_supplier.tests.helpers import set_conf
-from vet_erp.vet_workspace import notifications
+from vet_design_board.tests.test_design_task_flow import DRAWER_2
 
 # A Tuesday. The week after has its own days: Saturday 12/12 and Sunday 12/13.
 TUESDAY_14 = datetime(2026, 12, 8, 14, 0)
@@ -39,7 +39,7 @@ def at(day: int, hour: int) -> datetime:
 class ReminderCase(LarkCase):
 	def setUp(self):
 		super().setUp()
-		patcher = patch("vet_erp.vet_design.design_reminder.get_url", side_effect=lambda path: HOST + path)
+		patcher = patch("vet_design_board.design_reminder.get_url", side_effect=lambda path: HOST + path)
 		patcher.start()
 		self.addCleanup(patcher.stop)
 		# The test users are named after their e-mail address, which the card never shows.
@@ -128,7 +128,7 @@ class TestSlots(ReminderCase):
 			cron for cron, jobs in hooks.scheduler_events["cron"].items() if "design_reminder" in str(jobs)
 		]
 		self.assertEqual(crons, ["0 9,14 * * 1-6"])
-		self.assertIn("vet_erp.vet_design.design_reminder.run", hooks.scheduler_events["cron"][crons[0]])
+		self.assertIn("vet_design_board.design_reminder.run", hooks.scheduler_events["cron"][crons[0]])
 
 	def test_a_weekday_afternoon_sends_and_a_saturday_afternoon_and_a_sunday_send_nothing(self):
 		self.late()

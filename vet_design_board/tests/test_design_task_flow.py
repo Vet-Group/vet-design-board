@@ -10,9 +10,11 @@ from unittest.mock import patch
 import frappe
 from frappe.tests import IntegrationTestCase
 from frappe.utils import getdate, now_datetime
+from vet_erp.vet_governance.tests import governance_testing as gt
+from vet_erp.vet_governance.tests.test_store_limit_races import on_another_connection
 
-from vet_erp.vet_design import design_sku, design_task
-from vet_erp.vet_design.design_board_setup import (
+from vet_design_board import design_sku, design_task
+from vet_design_board.design_board_setup import (
 	CATEGORY,
 	COUNTER,
 	EVENT,
@@ -25,7 +27,7 @@ from vet_erp.vet_design.design_board_setup import (
 	TASK_WRITE,
 	writing,
 )
-from vet_erp.vet_design.tests.design_board_testing import (
+from vet_design_board.tests.design_board_testing import (
 	CATEGORY_NAME,
 	CHANNEL_A,
 	CHANNEL_B,
@@ -36,8 +38,6 @@ from vet_erp.vet_design.tests.design_board_testing import (
 	SELLER_B,
 	DesignBoardCase,
 )
-from vet_erp.vet_governance.tests import governance_testing as gt
-from vet_erp.vet_governance.tests.test_store_limit_races import on_another_connection
 
 SELLER_DRAWER, DRAWER_2 = (gt.email(f"desboard-{n}") for n in ("seller-drawer", "drawer-2"))
 TEE_CATEGORY = "Áo thun"

@@ -11,15 +11,15 @@ import redis
 import requests
 from frappe.utils import add_to_date, now_datetime
 from rq.timeouts import JobTimeoutException
-
 from vet_erp import secrets
-from vet_erp.core import design_lark_card
 from vet_erp.vet_connect import shadow
-from vet_erp.vet_design import design_board_setup, design_lark, design_task
-from vet_erp.vet_design.design_board_setup import CATEGORY, EVENT, STORE, TASK
-from vet_erp.vet_design.tests.design_board_testing import DRAWER, SELLER_A
-from vet_erp.vet_design.tests.test_design_task_flow import LINK, TaskCase
 from vet_erp.vet_supplier.tests.helpers import set_conf
+
+from vet_design_board import design_board_setup, design_lark, design_task
+from vet_design_board.core import design_lark_card
+from vet_design_board.design_board_setup import CATEGORY, EVENT, STORE, TASK
+from vet_design_board.tests.design_board_testing import DRAWER, SELLER_A
+from vet_design_board.tests.test_design_task_flow import LINK, TaskCase
 
 REF = "design_lark_bot"
 APP_ID, SECRET_APP, TENANT_TOKEN = "cli_test_app", "app-secret-value", "t-tenant-token-value"
@@ -48,7 +48,7 @@ class LarkCase(TaskCase):
 			answer(200, {"code": 0}),
 		]
 		for target, value in (
-			("vet_erp.vet_design.design_lark.get_url", lambda path: HOST + path),
+			("vet_design_board.design_lark.get_url", lambda path: HOST + path),
 			("requests.request", self.record),
 		):
 			patcher = patch(target, side_effect=value)
@@ -566,4 +566,4 @@ class TestDigest(LarkCase):
 
 	def test_the_hook_runs_the_digest_every_morning_at_nine(self):
 		cron = frappe.get_hooks("scheduler_events")["cron"]
-		self.assertIn("vet_erp.vet_design.design_lark.send_digests", cron["0 9 * * *"])
+		self.assertIn("vet_design_board.design_lark.send_digests", cron["0 9 * * *"])

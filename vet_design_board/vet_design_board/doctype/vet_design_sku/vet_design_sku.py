@@ -8,7 +8,7 @@ keeps the number from being given again. Written only by `vet_design.design_sku`
 import frappe
 from frappe.model.document import Document
 
-from vet_erp.vet_design.design_board_setup import SKU, SKU_WRITE, refuse_delete, refuse_unless
+from vet_design_board.design_board_setup import SKU, SKU_WRITE, refuse_delete, refuse_unless
 
 
 class VETDesignSKU(Document):

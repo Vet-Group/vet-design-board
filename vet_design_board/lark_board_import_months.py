@@ -8,10 +8,10 @@ from decimal import Decimal
 import frappe
 from frappe.utils import cint, flt, getdate, now_datetime
 
-from vet_erp.core import design_points as core_points
-from vet_erp.core import lark_board_import as core
-from vet_erp.vet_design import design_points
-from vet_erp.vet_design.design_board_setup import MONTH, MONTH_WRITE, writing
+from vet_design_board import design_points
+from vet_design_board.core import design_points as core_points
+from vet_design_board.core import lark_board_import as core
+from vet_design_board.design_board_setup import MONTH, MONTH_WRITE, writing
 
 
 def _month_rows(ctx: frappe._dict, month: dict) -> list[dict]:

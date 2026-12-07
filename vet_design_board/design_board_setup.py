@@ -7,10 +7,10 @@ from contextlib import contextmanager
 
 import frappe
 from frappe import _
-
-from vet_erp.core import design_sku as core_sku
 from vet_erp.vet_governance import feature_access
 from vet_erp.vet_governance.permissions import UNSCOPED, store_scope
+
+from vet_design_board.core import design_sku as core_sku
 
 STORE, COUNTER, PRODUCT, CATEGORY, SKU = (
 	"VET Design Store",
@@ -37,17 +37,17 @@ YEAR_MONTH = re.compile(r"\d{4}-(0[1-9]|1[0-2])")
 # A task taken over from Lark is written by the import alone, which also holds the task flag.
 IMPORT_FLAG = "in_design_import"
 
-_BOARD = "vet_erp.vet_workspace.screens.design_board."
-_TASK = "vet_erp.vet_design.design_task."
+_BOARD = "vet_design_board.screens.design_board."
+_TASK = "vet_design_board.design_task."
 # What a design partner may call of the board (hook `vet_partner_methods`, read by `partner_access.allowed_methods`);
 # every one checks the feature matrix and the partner's stores itself.
 PARTNER_METHODS = frozenset(
 	{
 		*(_BOARD + name for name in ("options", "board", "column", "rows", "task", "duplicates")),
 		# The counts of the board by designer and store, under the same gate and store scope.
-		"vet_erp.vet_workspace.screens.design_overview.overview",
+		"vet_design_board.screens.design_overview.overview",
 		# The SKUs of the partner's stores that a new task may reuse (a list under the store scope).
-		"vet_erp.vet_design.design_sku.lookup",
+		"vet_design_board.design_sku.lookup",
 		# Reference images of a brief are uploaded unattached, then attached by `design_task.create`.
 		*(
 			_TASK + name
@@ -65,10 +65,10 @@ PARTNER_METHODS = frozenset(
 			)
 		),
 		# Pins on the images of a round the partner may decide (`design_pins`).
-		"vet_erp.vet_design.design_pins.add_pin",
-		"vet_erp.vet_design.design_pins.remove_pin",
+		"vet_design_board.design_pins.add_pin",
+		"vet_design_board.design_pins.remove_pin",
 		# A comment on a task the partner may read (`design_comment`).
-		"vet_erp.vet_design.design_comment.add_comment",
+		"vet_design_board.design_comment.add_comment",
 	}
 )
 
@@ -131,7 +131,7 @@ def missing() -> list[str]:
 	)
 	for designer in sorted(scored - listed - {None, ""}):
 		found.append(_("Designer {0} có điểm nhưng chưa có trong cài đặt bảng thiết kế.").format(designer))
-	from vet_erp.vet_design import design_lark  # it reads this module's names
+	from vet_design_board import design_lark
 
 	found += [f"Lark: {problem}" for problem in design_lark.missing()]
 	return found

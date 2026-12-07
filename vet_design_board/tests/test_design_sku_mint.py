@@ -9,15 +9,16 @@ from typing import ClassVar
 import frappe
 from frappe.tests import IntegrationTestCase
 from frappe.utils import now_datetime
-
-from vet_erp.vet_design import custom_design, design_request, design_sku
-from vet_erp.vet_design.design_board_setup import COUNTER, SKU, SKU_WRITE, STORE, writing
-from vet_erp.vet_design.tests.design_board_testing import CHANNEL_A, CHANNEL_B, LEAD, DesignBoardCase
+from vet_erp.vet_design import custom_design, design_request
 from vet_erp.vet_design.tests.design_testing import APPROVER
 from vet_erp.vet_design.tests.design_testing import LEAD as DESIGN_LEAD
 from vet_erp.vet_design.tests.test_custom_design import DESIGN, LINE, LOG, CustomCase
 from vet_erp.vet_fulfillment.transition import transition
 from vet_erp.vet_governance.tests.test_store_limit_races import on_another_connection
+
+from vet_design_board import design_sku
+from vet_design_board.design_board_setup import COUNTER, SKU, SKU_WRITE, STORE, writing
+from vet_design_board.tests.design_board_testing import CHANNEL_A, CHANNEL_B, LEAD, DesignBoardCase
 
 SKIPPED = "Design SKU number skipped"
 

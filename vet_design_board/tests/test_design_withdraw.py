@@ -2,13 +2,13 @@
 withdrawal writes nothing."""
 
 import frappe
-
-from vet_erp.core import design_task_flow as flow
-from vet_erp.vet_design import design_task, design_withdraw
-from vet_erp.vet_design.design_board_setup import EVENT, SKU, TASK
-from vet_erp.vet_design.tests.design_board_testing import DRAWER, LEAD, SELLER_A, SELLER_B
-from vet_erp.vet_design.tests.test_design_task_flow import SELLER_DRAWER, TaskCase
 from vet_erp.vet_governance.tests import governance_testing as gt
+
+from vet_design_board import design_task, design_withdraw
+from vet_design_board.core import design_task_flow as flow
+from vet_design_board.design_board_setup import EVENT, SKU, TASK
+from vet_design_board.tests.design_board_testing import DRAWER, LEAD, SELLER_A, SELLER_B
+from vet_design_board.tests.test_design_task_flow import SELLER_DRAWER, TaskCase
 
 OPS_LEAD, ADMIN_USER = (gt.email(f"desboard-{n}") for n in ("ops-lead", "admin"))
 REFUSED = (frappe.ValidationError, frappe.exceptions.FrappeTypeError)

@@ -20,14 +20,14 @@ from decimal import Decimal
 import frappe
 from frappe import _
 from frappe.utils import getdate
-
-from vet_erp.core import design_task_flow as flow
 from vet_erp.core.fulfillment_cost import csv_text
-from vet_erp.vet_design import design_points
-from vet_erp.vet_design.design_board_setup import CATEGORY, MONTH, REQUEST, TASK
 from vet_erp.vet_governance import feature_access
 from vet_erp.vet_governance.permissions import UNSCOPED, store_scope
 from vet_erp.vet_governance.sensitive import log_sensitive_action
+
+from vet_design_board import design_points
+from vet_design_board.core import design_task_flow as flow
+from vet_design_board.design_board_setup import CATEGORY, MONTH, REQUEST, TASK
 
 READ, MANAGE, WORK = "design.points.read", "design.points.manage", "design.task.work"
 # The columns of the table, and of the file, with their labels.

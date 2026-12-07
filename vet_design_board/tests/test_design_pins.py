@@ -4,11 +4,11 @@ task shows them."""
 import frappe
 from frappe.exceptions import FrappeTypeError
 
-from vet_erp.vet_design import design_pins, design_task
-from vet_erp.vet_design.design_board_setup import PIN
-from vet_erp.vet_design.tests.design_board_testing import DRAWER, LEAD, SELLER_A
-from vet_erp.vet_design.tests.test_design_task_flow import LINK, SELLER_DRAWER, TaskCase
-from vet_erp.vet_workspace.screens import design_board
+from vet_design_board import design_pins, design_task
+from vet_design_board.design_board_setup import PIN
+from vet_design_board.screens import design_board
+from vet_design_board.tests.design_board_testing import DRAWER, LEAD, SELLER_A
+from vet_design_board.tests.test_design_task_flow import LINK, SELLER_DRAWER, TaskCase
 
 
 class TestDesignPins(TaskCase):

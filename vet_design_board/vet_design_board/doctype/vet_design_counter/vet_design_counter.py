@@ -6,7 +6,7 @@ lock; it never goes down, so a number is never given twice."""
 
 from frappe.model.document import Document
 
-from vet_erp.vet_design.design_board_setup import COUNTER_WRITE, refuse_delete, refuse_unless
+from vet_design_board.design_board_setup import COUNTER_WRITE, refuse_delete, refuse_unless
 
 
 class VETDesignCounter(Document):

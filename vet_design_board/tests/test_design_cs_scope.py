@@ -2,16 +2,16 @@
 assigned is no store, a store of a design partner is never theirs, and their other screens keep every store."""
 
 import frappe
-
-from vet_erp.vet_design import design_task
-from vet_erp.vet_design.design_board_setup import SKU, STORE, TASK
-from vet_erp.vet_design.tests.design_board_testing import CHANNEL_A, CHANNEL_B, DRAWER, LEAD, channel_store
-from vet_erp.vet_design.tests.test_design_task_flow import TaskCase
 from vet_erp.vet_governance import feature_access, store_bound_frappe
 from vet_erp.vet_governance.permissions import design_scope, store_scope
 from vet_erp.vet_governance.sso import DESIGN_STORE_DOCTYPE, sync_store_permissions
 from vet_erp.vet_governance.tests import governance_testing as gt
-from vet_erp.vet_workspace.screens import design_board
+
+from vet_design_board import design_task
+from vet_design_board.design_board_setup import SKU, STORE, TASK
+from vet_design_board.screens import design_board
+from vet_design_board.tests.design_board_testing import CHANNEL_A, CHANNEL_B, DRAWER, LEAD, channel_store
+from vet_design_board.tests.test_design_task_flow import TaskCase
 
 CS_A, CS_B, CS_NONE, CS_PARTNER, CS_DESIGNER, CS_HAND, CS_MOVED, HR_A, HR_NONE = (
 	gt.email(f"desboard-{n}")

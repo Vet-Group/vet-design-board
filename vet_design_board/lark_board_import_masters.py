@@ -3,11 +3,11 @@ the board settings. Each is matched by its key (product code, category name, Lar
 made only when missing: once made, a master is the ERP's and is edited in Desk, so a later import never changes it."""
 
 import frappe
-
-from vet_erp.core import design_sku as core_sku
-from vet_erp.core import lark_board_import as core
 from vet_erp.install import require_disposable_site
-from vet_erp.vet_design.design_board_setup import CATEGORY, PRODUCT, SETTINGS, STORE
+
+from vet_design_board.core import design_sku as core_sku
+from vet_design_board.core import lark_board_import as core
+from vet_design_board.design_board_setup import CATEGORY, PRODUCT, SETTINGS, STORE
 
 DEV_ROLE = "VET Designer"
 REF_LENGTH = 140  # the Data field of a category's supplier reference

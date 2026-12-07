@@ -21,11 +21,11 @@ import os
 
 import frappe
 from PIL import Image
-
 from vet_erp.core.print_preflight import MAX_PIXELS
 from vet_erp.storage import StorageUnavailable
-from vet_erp.vet_design.design_board_setup import ROUND, TASK
-from vet_erp.vet_design.task_cover import IMAGE_EXTENSIONS, QUEUE_ERRORS, UNREADABLE
+
+from vet_design_board.design_board_setup import ROUND, TASK
+from vet_design_board.task_cover import IMAGE_EXTENSIONS, QUEUE_ERRORS, UNREADABLE
 
 # Print shops ask for 300 DPI; a file that says less was likely exported for a screen.
 MIN_DPI = 300
@@ -142,7 +142,7 @@ def queue(task: str) -> None:
 	"""Check the images of the rounds of `task` after the commit; a queue that is down is no error."""
 	try:
 		frappe.enqueue(
-			"vet_erp.vet_design.file_check.check",
+			"vet_design_board.file_check.check",
 			queue="short",
 			enqueue_after_commit=True,
 			task=task,

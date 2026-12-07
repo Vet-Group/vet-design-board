@@ -30,15 +30,16 @@ from frappe import _
 from frappe.utils import cint, get_url, getdate, now_datetime
 from redis.exceptions import RedisError
 from rq.timeouts import JobTimeoutException
-
-from vet_erp.core import design_lark_card, egress
-from vet_erp.core import design_task_flow as flow
+from vet_erp.core import egress
 from vet_erp.error_log import log_error_without_locals, traceback_without_message
 from vet_erp.integrations import http
 from vet_erp.secrets import SecretBackendUnavailable, get_secret
 from vet_erp.vet_connect import shadow
-from vet_erp.vet_design.design_board_setup import CATEGORY, STORE, TASK
 from vet_erp.vet_workspace import notifications
+
+from vet_design_board.core import design_lark_card
+from vet_design_board.core import design_task_flow as flow
+from vet_design_board.design_board_setup import CATEGORY, STORE, TASK
 
 API = "https://open.larksuite.com/open-apis"
 TOKEN_PATH = "/auth/v3/tenant_access_token/internal"
@@ -46,8 +47,8 @@ MESSAGE_PATH = "/im/v1/messages?receive_id_type=chat_id"
 TIMEOUT = 10
 SECRET_REF_KEY = "vet_design_lark_secret_ref"
 TEST_CHATS_KEY = "vet_design_lark_test_chats"
-JOB = "vet_erp.vet_design.design_lark.send"
-COMMENT_JOB = "vet_erp.vet_design.design_lark.send_comment"
+JOB = "vet_design_board.design_lark.send"
+COMMENT_JOB = "vet_design_board.design_lark.send_comment"
 COMMENT_CLAIM_PREFIX = "design_comment_card:"
 COMMENT_WINDOW = 15 * 60
 # What the card calls a person who has no name: never the e-mail address that is their user id.
@@ -222,7 +223,7 @@ def _send_digest(store: str, names: dict, tokens: dict) -> None:
 	store_code, chat_id = frappe.db.get_value(STORE, store, ["store_code", "return_chat_id"])
 	# The board's own definition of late (`due=overdue`). Tasks taken over from Lark are read-only history. Imported here:
 	# the board imports `design_task`, which reaches this module.
-	from vet_erp.vet_workspace.screens.design_board import overdue_filters
+	from vet_design_board.screens.design_board import overdue_filters
 
 	now, rows = now_datetime(), design_lark_card.DIGEST_ROWS
 	own = [["design_store", "=", store], ["is_legacy", "=", 0]]

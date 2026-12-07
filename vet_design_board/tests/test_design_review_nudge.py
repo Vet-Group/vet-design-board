@@ -4,12 +4,12 @@ one bell notice a lead a slot, never one a task, never on a Sunday, never twice 
 from datetime import timedelta
 
 import frappe
-
-from vet_erp.vet_design import design_reminder, design_task
-from vet_erp.vet_design.design_board_setup import CREATIVE_LEAD, TASK
-from vet_erp.vet_design.tests.design_board_testing import DRAWER, LEAD, SELLER_A
-from vet_erp.vet_design.tests.test_design_reminder import TUESDAY_14, ReminderCase, at
 from vet_erp.vet_governance.tests import governance_testing as gt
+
+from vet_design_board import design_reminder, design_task
+from vet_design_board.design_board_setup import CREATIVE_LEAD, TASK
+from vet_design_board.tests.design_board_testing import DRAWER, LEAD, SELLER_A
+from vet_design_board.tests.test_design_reminder import TUESDAY_14, ReminderCase, at
 
 LEAD_2, OFF_LEAD = (gt.email(f"desboard-{n}") for n in ("lead-2", "lead-off"))
 NUDGE = "Task thiết kế chờ duyệt quá 24 giờ"

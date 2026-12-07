@@ -3,7 +3,7 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from vet_erp.core import design_lark_card as lc
+from vet_design_board.core import design_lark_card as lc
 
 LINK = "https://erp.example.test/workspace/design/board?task=a1b2c3d4e5"
 INPUTS = {

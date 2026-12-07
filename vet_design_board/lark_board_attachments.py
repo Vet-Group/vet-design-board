@@ -1,11 +1,11 @@
 """Copy the attachments of the Lark design Base onto the legacy tasks, from the folder `scripts/legacy/lark_attachments.py`
 downloaded them into (`docs/runbooks/design-board.md`).
 
-    bench --site <site> execute vet_erp.vet_design.lark_board_attachments.attach \
+    bench --site <site> execute vet_design_board.lark_board_attachments.attach \
         --kwargs '{"folder": ..., "dry_run": 0, "compress": 1, "ffmpeg": ..., "workers": 2}'
-    bench --site <site> execute vet_erp.vet_design.lark_board_attachments.recompress --kwargs '{"folder": ..., "dry_run": 0}'
-    bench --site <site> execute vet_erp.vet_design.lark_board_attachments.verify --kwargs '{"folder": ...}'
-    bench --site <site> execute vet_erp.vet_design.lark_board_attachments.purge --kwargs '{"folder": ..., "dry_run": 0}'
+    bench --site <site> execute vet_design_board.lark_board_attachments.recompress --kwargs '{"folder": ..., "dry_run": 0}'
+    bench --site <site> execute vet_design_board.lark_board_attachments.verify --kwargs '{"folder": ...}'
+    bench --site <site> execute vet_design_board.lark_board_attachments.purge --kwargs '{"folder": ..., "dry_run": 0}'
 
 - Each line of the manifest (`<folder>/manifest.jsonl` unless `manifest` names another; of two lines for the same file
   the last counts) names its task by `legacy_key` (`<table_id>:<record_id>`). A record the import made no task of is
@@ -70,10 +70,10 @@ import frappe
 from frappe import _
 from frappe.utils import cint
 from redis.exceptions import LockError, RedisError
-
 from vet_erp import files, storage
-from vet_erp.vet_design import design_task, lark_compress, task_cover
-from vet_erp.vet_design.design_board_setup import TASK
+
+from vet_design_board import design_task, lark_compress, task_cover
+from vet_design_board.design_board_setup import TASK
 
 # The attachment columns of the Lark task tables, as the sheet shows them, and the `attached_to_field` of their Files.
 FIELDS = {

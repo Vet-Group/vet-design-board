@@ -16,15 +16,15 @@ import frappe
 from frappe.core.api.file import get_max_file_size
 from frappe.utils import now_datetime
 from PIL import Image
-
 from vet_erp import files, storage
 from vet_erp.tests.test_files_r2 import NAMESPACE, marked, use_stub_r2
-from vet_erp.vet_design import design_task, lark_compress, task_cover
-from vet_erp.vet_design import lark_board_attachments as copy
-from vet_erp.vet_design.design_board_setup import IMPORT_FLAG, TASK, TASK_WRITE, writing
-from vet_erp.vet_design.tests.design_board_testing import SELLER_A, SELLER_B
-from vet_erp.vet_design.tests.test_design_task_flow import TaskCase
-from vet_erp.vet_workspace.screens import design_board
+
+from vet_design_board import design_task, lark_compress, task_cover
+from vet_design_board import lark_board_attachments as copy
+from vet_design_board.design_board_setup import IMPORT_FLAG, TASK, TASK_WRITE, writing
+from vet_design_board.screens import design_board
+from vet_design_board.tests.design_board_testing import SELLER_A, SELLER_B
+from vet_design_board.tests.test_design_task_flow import TaskCase
 
 TABLE = "tblFakeDesignA01"
 PNG = b"\x89PNG\r\n\x1a\n"

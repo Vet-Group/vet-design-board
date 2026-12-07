@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from vet_erp.core import design_task_flow as flow
+from vet_design_board.core import design_task_flow as flow
 
 ALLOWED = {
 	"assign": {"todo", "in_progress", "returned", "paused"},

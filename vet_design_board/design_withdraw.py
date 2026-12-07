@@ -12,7 +12,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint
 
-from vet_erp.vet_design import design_task
+from vet_design_board import design_task
 
 
 @frappe.whitelist(methods=["POST"])

@@ -29,15 +29,16 @@ import frappe
 from frappe import _
 from frappe.query_builder.functions import Count
 from frappe.utils import cint, get_datetime, now_datetime
-
-from vet_erp.core import design_task_flow as flow
 from vet_erp.core import line_state
-from vet_erp.vet_design import design_points, design_task, task_cover, thumb_store
-from vet_erp.vet_design.design_board_setup import CATEGORY, COMMENT, PIN, PRODUCT, SKU, STORE, TASK
-from vet_erp.vet_design.design_lark import NO_NAME, name_of
-from vet_erp.vet_design.lark_board_attachments import LABELS as LARK_LABELS
+from vet_erp.vet_design import thumb_store
 from vet_erp.vet_governance import feature_access, partner_access
 from vet_erp.vet_workspace.screens import base
+
+from vet_design_board import design_points, design_task, task_cover
+from vet_design_board.core import design_task_flow as flow
+from vet_design_board.design_board_setup import CATEGORY, COMMENT, PIN, PRODUCT, SKU, STORE, TASK
+from vet_design_board.design_lark import NO_NAME, name_of
+from vet_design_board.lark_board_attachments import LABELS as LARK_LABELS
 
 READ = "design.board.read"
 LINE = "VET Order Line"

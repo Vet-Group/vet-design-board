@@ -6,16 +6,16 @@ from decimal import Decimal
 
 import frappe
 from frappe.utils import getdate
-
-from vet_erp.vet_design import design_points, request_points
 from vet_erp.vet_design import design_request as dr
-from vet_erp.vet_design.design_board_setup import CATEGORY, CREATIVE_LEAD, PRODUCT, REQUEST, SETTINGS
 from vet_erp.vet_design.tests.design_testing import APPROVER, COORDINATOR_B, DRAWER, OUTSIDER
 from vet_erp.vet_design.tests.test_design_request import DesignRequestCase
 from vet_erp.vet_design.tests.test_upload import SKU
 from vet_erp.vet_fulfillment.tests.blocker_testing import OTHER_STORE
 from vet_erp.vet_governance.sensitive import LOG_DOCTYPE
 from vet_erp.vet_governance.tests import governance_testing as gt
+
+from vet_design_board import design_points, request_points
+from vet_design_board.design_board_setup import CATEGORY, CREATIVE_LEAD, PRODUCT, REQUEST, SETTINGS
 
 CATEGORY_NAME = "Trả đơn thường"
 CREATIVE = gt.email("reqpoints-creative")

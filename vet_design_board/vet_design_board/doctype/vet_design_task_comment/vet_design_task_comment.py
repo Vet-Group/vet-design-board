@@ -6,7 +6,7 @@ refused, and a comment is never edited, deleted or renamed."""
 
 from frappe.model.document import Document
 
-from vet_erp.vet_design.design_board_setup import COMMENT_WRITE, refuse_delete, refuse_unless
+from vet_design_board.design_board_setup import COMMENT_WRITE, refuse_delete, refuse_unless
 
 
 class VETDesignTaskComment(Document):

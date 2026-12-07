@@ -6,11 +6,11 @@ from datetime import timedelta
 import frappe
 from frappe.utils import now_datetime
 
-from vet_erp.vet_design import design_task
-from vet_erp.vet_design.design_board_setup import TASK
-from vet_erp.vet_design.tests.design_board_testing import CHANNEL_B, DRAWER, LEAD, SELLER_A, SELLER_B
-from vet_erp.vet_design.tests.test_design_task_flow import TaskCase
-from vet_erp.vet_workspace.screens import design_board
+from vet_design_board import design_task
+from vet_design_board.design_board_setup import TASK
+from vet_design_board.screens import design_board
+from vet_design_board.tests.design_board_testing import CHANNEL_B, DRAWER, LEAD, SELLER_A, SELLER_B
+from vet_design_board.tests.test_design_task_flow import TaskCase
 
 
 class TestDuplicates(TaskCase):

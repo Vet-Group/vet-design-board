@@ -8,9 +8,9 @@ change of the value is a Sensitive Action Log row."""
 import frappe
 from frappe import _
 from frappe.model.document import Document
-
-from vet_erp.vet_design.design_board_setup import refuse_delete
 from vet_erp.vet_governance.sensitive import log_sensitive_action
+
+from vet_design_board.design_board_setup import refuse_delete
 
 # The most a unit of design work is worth; a category's points beyond it are a typing mistake.
 MAX_POINTS = 1000

@@ -8,10 +8,13 @@ from datetime import datetime, timedelta
 
 import frappe
 from frappe.utils import add_months, getdate, now_datetime
+from vet_erp.vet_governance.partner_access import PARTNER_ROLE
+from vet_erp.vet_governance.tests import governance_testing as gt
 
-from vet_erp.vet_design import design_task
-from vet_erp.vet_design.design_board_setup import CREATIVE_LEAD, TASK
-from vet_erp.vet_design.tests.design_board_testing import (
+from vet_design_board import design_task
+from vet_design_board.design_board_setup import CREATIVE_LEAD, TASK
+from vet_design_board.screens import design_overview
+from vet_design_board.tests.design_board_testing import (
 	CHANNEL_A,
 	DRAWER,
 	HR_USER,
@@ -20,11 +23,8 @@ from vet_erp.vet_design.tests.design_board_testing import (
 	SELLER_A,
 	channel_store,
 )
-from vet_erp.vet_design.tests.test_design_board_screen import BoardCase
-from vet_erp.vet_design.tests.test_design_task_flow import DRAWER_2, LINK
-from vet_erp.vet_governance.partner_access import PARTNER_ROLE
-from vet_erp.vet_governance.tests import governance_testing as gt
-from vet_erp.vet_workspace.screens import design_overview
+from vet_design_board.tests.test_design_board_screen import BoardCase
+from vet_design_board.tests.test_design_task_flow import DRAWER_2, LINK
 
 PARTNER, CHANNEL_P = gt.email("desboard-ov-partner"), "DESBOARD-OVP"
 LIMITED_LEAD = gt.email("desboard-ov-limited-lead")

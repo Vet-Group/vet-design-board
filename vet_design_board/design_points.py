@@ -26,14 +26,14 @@ import frappe
 from frappe import _
 from frappe.model.document import Document
 from frappe.utils import cint, flt, getdate, now_datetime
-
-from vet_erp.core import design_points as core
-from vet_erp.core import design_task_flow as flow
-from vet_erp.vet_design import design_task
-from vet_erp.vet_design.design_board_setup import MONTH, MONTH_WRITE, SETTINGS, TASK, YEAR_MONTH, writing
 from vet_erp.vet_governance import feature_access
 from vet_erp.vet_governance.permissions import UNSCOPED, store_scope
 from vet_erp.vet_governance.sensitive import log_sensitive_action
+
+from vet_design_board import design_task
+from vet_design_board.core import design_points as core
+from vet_design_board.core import design_task_flow as flow
+from vet_design_board.design_board_setup import MONTH, MONTH_WRITE, SETTINGS, TASK, YEAR_MONTH, writing
 
 MANAGE = "design.points.manage"
 CLOSED = "Tháng {0} đã chốt."

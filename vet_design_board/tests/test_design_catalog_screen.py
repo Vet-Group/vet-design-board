@@ -7,16 +7,16 @@ from unittest.mock import patch
 
 import frappe
 from frappe.utils import get_fullname
-
-from vet_erp.vet_design import design_task
-from vet_erp.vet_design.design_board_setup import CATEGORY, PRODUCT, TASK
-from vet_erp.vet_design.tests.design_board_testing import CATEGORY_NAME, DRAWER, LEAD, OUTSIDER, SELLER_A
-from vet_erp.vet_design.tests.test_design_task_flow import TaskCase
 from vet_erp.vet_governance import feature_access, partner_access
 from vet_erp.vet_governance.partner_access import PARTNER_ROLE
 from vet_erp.vet_governance.sensitive import LOG_DOCTYPE
 from vet_erp.vet_governance.tests import governance_testing as gt
-from vet_erp.vet_workspace.screens import design_board, design_catalog
+
+from vet_design_board import design_task
+from vet_design_board.design_board_setup import CATEGORY, PRODUCT, TASK
+from vet_design_board.screens import design_board, design_catalog
+from vet_design_board.tests.design_board_testing import CATEGORY_NAME, DRAWER, LEAD, OUTSIDER, SELLER_A
+from vet_design_board.tests.test_design_task_flow import TaskCase
 
 # Fulfillment's catalog staff, with no role of the design board; a design partner.
 CATALOG, PARTNER = gt.email("descat-catalog"), gt.email("descat-partner")

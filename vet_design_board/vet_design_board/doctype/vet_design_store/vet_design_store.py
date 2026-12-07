@@ -13,10 +13,10 @@ import frappe
 from frappe import _
 from frappe.model.document import Document
 from frappe.utils import cint, get_datetime, now_datetime
-
-from vet_erp.core import design_sku as core_sku
-from vet_erp.vet_design.design_board_setup import COUNTER, COUNTER_WRITE, SKU, STORE, refuse_delete, writing
 from vet_erp.vet_governance import store_bound
+
+from vet_design_board.core import design_sku as core_sku
+from vet_design_board.design_board_setup import COUNTER, COUNTER_WRITE, SKU, STORE, refuse_delete, writing
 
 
 def _same(a, b) -> bool:

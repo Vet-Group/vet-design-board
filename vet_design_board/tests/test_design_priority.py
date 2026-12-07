@@ -3,14 +3,14 @@ Creative Lead and the admins change it, and everyone else reads it. The server d
 nothing. The board sorts and filters by it."""
 
 import frappe
-
-from vet_erp.core import design_task_flow as flow
-from vet_erp.vet_design import design_task
-from vet_erp.vet_design.design_board_setup import EVENT, TASK
-from vet_erp.vet_design.tests.design_board_testing import DRAWER, LEAD, SELLER_A, SELLER_B
-from vet_erp.vet_design.tests.test_design_task_flow import SELLER_DRAWER, TaskCase
 from vet_erp.vet_governance.tests import governance_testing as gt
-from vet_erp.vet_workspace.screens import design_board
+
+from vet_design_board import design_task
+from vet_design_board.core import design_task_flow as flow
+from vet_design_board.design_board_setup import EVENT, TASK
+from vet_design_board.screens import design_board
+from vet_design_board.tests.design_board_testing import DRAWER, LEAD, SELLER_A, SELLER_B
+from vet_design_board.tests.test_design_task_flow import SELLER_DRAWER, TaskCase
 
 REFUSED = (frappe.ValidationError, frappe.exceptions.FrappeTypeError)
 OPS_LEAD, ADMIN_USER = (gt.email(f"desboard-{n}") for n in ("ops-lead", "admin"))

@@ -28,12 +28,13 @@ import math
 import frappe
 from frappe import _
 from frappe.utils import get_fullname
-
-from vet_erp.core import design_task_flow as flow
-from vet_erp.vet_design import design_task
-from vet_erp.vet_design.design_board_setup import CATEGORY, PRODUCT, TASK
 from vet_erp.vet_governance import feature_access, partner_access
-from vet_erp.vet_workspace.screens import base, design_board
+from vet_erp.vet_workspace.screens import base
+
+from vet_design_board import design_task
+from vet_design_board.core import design_task_flow as flow
+from vet_design_board.design_board_setup import CATEGORY, PRODUCT, TASK
+from vet_design_board.screens import design_board
 
 READ, MANAGE, PRODUCTS = "design.board.read", "design.catalog.manage", "design.product.manage"
 REF, LINE = "VET Design Category Ref", "VET Product Line"

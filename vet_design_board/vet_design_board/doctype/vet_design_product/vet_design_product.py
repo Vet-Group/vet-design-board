@@ -7,8 +7,8 @@ single hyphens, and never the `VIDEO` prefix of a video SKU. Turned off, never d
 import frappe
 from frappe.model.document import Document
 
-from vet_erp.core import design_sku as core_sku
-from vet_erp.vet_design.design_board_setup import refuse_delete
+from vet_design_board.core import design_sku as core_sku
+from vet_design_board.design_board_setup import refuse_delete
 
 
 class VETDesignProduct(Document):

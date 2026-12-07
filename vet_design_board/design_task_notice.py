@@ -21,12 +21,12 @@ from frappe import _
 from frappe.realtime import get_site_room
 from frappe.utils import getdate
 from frappe.utils.user import get_users_with_role
-
-from vet_erp.core import design_task_flow as flow
-from vet_erp.vet_design import design_lark
-from vet_erp.vet_design.design_board_setup import CREATIVE_LEAD, TASK
 from vet_erp.vet_fulfillment.blocker import notify as push_to
 from vet_erp.vet_workspace import notifications
+
+from vet_design_board import design_lark
+from vet_design_board.core import design_task_flow as flow
+from vet_design_board.design_board_setup import CREATIVE_LEAD, TASK
 
 REALTIME = "vet_design_task"
 NEW, FIX, CHECK = "Task thiết kế mới", "Sửa thiết kế", "Duyệt thiết kế"

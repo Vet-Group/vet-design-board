@@ -7,7 +7,7 @@ when the Lark import takes one over. Desk, REST and scripts are refused, and a t
 
 from frappe.model.document import Document
 
-from vet_erp.vet_design.design_board_setup import IMPORT_FLAG, TASK_WRITE, refuse_delete, refuse_unless
+from vet_design_board.design_board_setup import IMPORT_FLAG, TASK_WRITE, refuse_delete, refuse_unless
 
 
 class VETDesignTask(Document):

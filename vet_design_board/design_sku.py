@@ -17,12 +17,12 @@ Frappe's naming series is not used: deleting the last document gives its number 
 import frappe
 from frappe import _
 from frappe.utils import cint, get_datetime, now_datetime
-
-from vet_erp.core import design_sku as core_sku
-from vet_erp.core import design_task_flow
-from vet_erp.vet_design.design_board_setup import SKU, SKU_WRITE, STORE, writing
 from vet_erp.vet_governance import feature_access
 from vet_erp.vet_governance.sensitive import log_sensitive_action
+
+from vet_design_board.core import design_sku as core_sku
+from vet_design_board.core import design_task_flow
+from vet_design_board.design_board_setup import SKU, SKU_WRITE, STORE, writing
 
 MAX_TRIES = 50
 LOOKUP_LIMIT = 50

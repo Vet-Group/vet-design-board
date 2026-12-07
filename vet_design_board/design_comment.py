@@ -16,9 +16,9 @@ import frappe
 from frappe import _
 from frappe.utils import add_to_date, cint, now_datetime
 
-from vet_erp.vet_design import design_task_notice
-from vet_erp.vet_design.design_board_setup import COMMENT, COMMENT_WRITE, TASK, writing
-from vet_erp.vet_design.design_task import READ_ONLY, _clean, _task
+from vet_design_board import design_task_notice
+from vet_design_board.design_board_setup import COMMENT, COMMENT_WRITE, TASK, writing
+from vet_design_board.design_task import READ_ONLY, _clean, _task
 
 MAX_BODY = 2000
 PER_MINUTE = 10

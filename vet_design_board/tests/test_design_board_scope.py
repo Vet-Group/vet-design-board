@@ -3,9 +3,9 @@ lead every store, a store with no channel store only people with every store, an
 
 import frappe
 
-from vet_erp.vet_design import design_board_setup, design_sku
-from vet_erp.vet_design.design_board_setup import COUNTER, SKU, STORE
-from vet_erp.vet_design.tests.design_board_testing import (
+from vet_design_board import design_board_setup, design_sku
+from vet_design_board.design_board_setup import COUNTER, SKU, STORE
+from vet_design_board.tests.design_board_testing import (
 	CHANNEL_A,
 	CHANNEL_B,
 	DRAWER,
