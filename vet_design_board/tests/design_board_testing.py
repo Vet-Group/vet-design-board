@@ -5,6 +5,7 @@ points. Every test runs inside a savepoint that is rolled back after it, so each
 import frappe
 from frappe.tests import IntegrationTestCase
 
+from vet_erp.vet_design import design_task
 from vet_erp.vet_design.design_board_setup import (
 	CATEGORY,
 	CREATIVE_LEAD,
@@ -127,3 +128,58 @@ class DesignBoardCase(IntegrationTestCase):
 		return frappe.db.get_value(
 			"VET Design Counter", store, ["last_seq", "legacy_floor", "floor_set_at"], as_dict=True
 		)
+
+
+# The design stores of the persona E2E suite (`vet_workspace/tests/e2e_fixture.py`, which seeds the board through the
+# hook `vet_e2e_seeds`): one of the seller's channel store, one of the other store, which the seller must never see.
+E2E_STORES = {"store": "E2EDS", "other_store": "E2EOS"}
+
+
+def seed_e2e(run_as, channel_stores: tuple[str, str]) -> dict:
+	"""The two live design stores of the persona E2E suite on `channel_stores`, the product `MUG` and a category of two
+	points, and one task per column of the board made through the real service by the seller and the designer, plus
+	one task of the other store. `run_as(persona, func, *args, **kwargs)` calls as a persona of the suite. Returns the
+	stores and the task of each column (and `other`) by name, under `design_board`."""
+	for code, channel in (
+		(E2E_STORES["store"], channel_stores[0]),
+		(E2E_STORES["other_store"], channel_stores[1]),
+	):
+		frappe.get_doc(
+			{
+				"doctype": STORE,
+				"store_code": code,
+				"label": code,
+				"channel_store": channel,
+				"status": "live",
+				"no_lark_history": 1,
+			}
+		).insert(ignore_permissions=True)
+	if not frappe.db.exists(PRODUCT, "MUG"):
+		frappe.get_doc({"doctype": PRODUCT, "product_code": "MUG", "label": "Mug"}).insert(
+			ignore_permissions=True
+		)
+	category = frappe.db.get_value(CATEGORY, {"category_name": CATEGORY_NAME}) or (
+		frappe.get_doc({"doctype": CATEGORY, "category_name": CATEGORY_NAME, "product": "MUG", "points": 2})
+		.insert(ignore_permissions=True)
+		.name
+	)
+
+	def new(persona: str = "seller", store: str = E2E_STORES["store"]) -> str:
+		brief = {"work_type": "design", "design_store": store, "category": category, "theme": "E2E"}
+		return run_as(persona, design_task.create, **brief)["task"]
+
+	def handed_in() -> str:
+		task = new()
+		run_as("designer", design_task.claim, task, "todo")
+		run_as("designer", design_task.submit, task, "in_progress", result_links="https://example.test/e2e")
+		return task
+
+	tasks = {"todo": new(), "in_progress": new(), "submitted": handed_in(), "returned": handed_in()}
+	run_as("designer", design_task.claim, tasks["in_progress"], "todo")
+	run_as("seller", design_task.return_, tasks["returned"], 1, "Đổi màu chữ")
+	tasks["done"] = handed_in()
+	run_as("seller", design_task.approve, tasks["done"], 1)
+	tasks["paused"] = new()
+	run_as("seller", design_task.pause, tasks["paused"], "todo", "Chờ khách xác nhận")
+	tasks["other"] = new("creativelead", E2E_STORES["other_store"])
+	return {"design_board": {**E2E_STORES, "tasks": tasks}}

@@ -77,7 +77,7 @@ class TestWhoReadsAndWrites(CatalogCase):
 				self.assertRaises(frappe.PermissionError, self.as_user, user, design_catalog.categories)
 				self.assertRaises(frappe.PermissionError, self.as_user, user, design_catalog.options)
 		# A partner's request for any of them is refused before it runs, too.
-		self.assertEqual({m for m in partner_access.METHODS if ".design_catalog." in m}, set())
+		self.assertEqual({m for m in partner_access.allowed_methods() if ".design_catalog." in m}, set())
 
 	def test_the_feature_without_the_docperm_writes_nothing(self):
 		# A role the matrix gave the feature to, but whose DocPerm only reads: the save checks the DocPerm too.

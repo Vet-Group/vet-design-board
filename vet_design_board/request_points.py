@@ -35,7 +35,7 @@ def _month_state(doc) -> tuple[bool, bool]:
 @frappe.whitelist()
 def extra(request: str) -> dict:
 	"""The points fields of a request the person may read, and whether they may score it now."""
-	doc = design_request._load(request)
+	doc = design_request.load(request)
 	closed, frozen = _month_state(doc)
 	return {
 		"category": doc.category,
@@ -54,7 +54,7 @@ def set_category(request: str, category: str) -> dict:
 	"""Score a request with a category: its points are the category's. An accepted request is scored only while its
 	month is open and not Lark's."""
 	feature_access.require(SCORE)
-	doc = design_request._load(request)
+	doc = design_request.load(request)
 	if doc.status == design_request.CANCELLED:
 		frappe.throw(_("Yêu cầu đã huỷ."))
 	cat = design_task._category(category)
@@ -73,7 +73,7 @@ def set_category(request: str, category: str) -> dict:
 def set_customer_confirmation(request: str, value: str | None) -> dict:
 	"""Note whether the customer confirmed the design: one of `CONFIRMATIONS`, or empty."""
 	feature_access.require(SCORE)
-	doc = design_request._load(request)
+	doc = design_request.load(request)
 	value = value or ""
 	if value not in ("", *CONFIRMATIONS):
 		frappe.throw(_("Giá trị không hợp lệ."))
