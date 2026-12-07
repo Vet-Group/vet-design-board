@@ -3,8 +3,8 @@
 - A ToDo for the person the task waits on, written as `design_request._task_for_requester` writes one: the designer
   while it is to do or in progress ("Task thiết kế mới") or returned ("Sửa thiết kế"), the person who asked while it
   is submitted ("Duyệt thiết kế"). Every other open ToDo of the task is closed, so a paused, done or void task has
-  none. My Work lists them (`my_work.KIND_OF_REFERENCE`); they follow the task's store through the store register.
-- A notice in the bell (`notifications.notify_design_task`) and a Web Push, per move (`TOLD`), to a person who may
+  none. My Work lists them (hook `vet_my_work_kinds`); they follow the task's store through the store register.
+- A notice in the bell (`notifications.notify_record`) and a Web Push, per move (`TOLD`), to a person who may
   read the task and did not make the move; a submission also reaches the bell of every Creative Lead who may read the
   task. A push that cannot be queued goes to the Error Log and never fails the move.
 - A comment tells the other party in the bell only (`TOLD`): the designer when anyone but the designer writes, the person
@@ -23,7 +23,7 @@ from frappe.utils import getdate
 from frappe.utils.user import get_users_with_role
 
 from vet_erp.core import design_task_flow as flow
-from vet_erp.vet_design import design_lark
+from vet_erp.vet_design import design_board_hooks, design_lark
 from vet_erp.vet_design.design_board_setup import CREATIVE_LEAD, TASK
 from vet_erp.vet_fulfillment.blocker import notify as push_to
 from vet_erp.vet_workspace import notifications
@@ -78,7 +78,7 @@ def after_move(name: str, action: str) -> None:
 	if action == "submit":
 		# The Creative Lead runs the board: every submission waits for a decision, so their bell hears of it too.
 		for lead in sorted(set(get_users_with_role(CREATIVE_LEAD)) - {task.requested_by}):
-			notifications.notify_design_task(lead, task.name, f"{_(TOLD['submit'][1])}: {task.sku}")
+			notifications.notify_record(TASK, lead, task.name, f"{_(TOLD['submit'][1])}: {task.sku}")
 	if action in ("create", "revise"):
 		design_lark.queue(name, "created")
 	elif action == "submit":
@@ -90,7 +90,7 @@ def after_move(name: str, action: str) -> None:
 
 def push_link(name: str, decide: bool = False) -> str:
 	"""Where a push about a task opens it; a submission opens the decision box too."""
-	return f"/workspace{notifications.design_task_link(name)}" + ("&decide=1" if decide else "")
+	return f"/workspace{design_board_hooks.task_link(name)}" + ("&decide=1" if decide else "")
 
 
 def _waits_on(task) -> tuple[str | None, str | None]:
@@ -143,6 +143,6 @@ def _tell(task, action: str, field: str, bell: str | None, push: str | None) -> 
 	):
 		return
 	if bell:
-		notifications.notify_design_task(user, task.name, f"{_(bell)}: {task.sku}")
+		notifications.notify_record(TASK, user, task.name, f"{_(bell)}: {task.sku}")
 	if push:
 		push_to(user, _(push), task.sku, push_link(task.name, decide=action == "submit"))

@@ -144,7 +144,7 @@ class TestOtherStore(NoticeCase):
 	def test_nothing_of_a_task_of_another_store_reaches_a_seller(self):
 		self.store("XYZ", CHANNEL_B)
 		task = self.new(user=LEAD, design_store="XYZ")["task"]
-		self.assertIsNone(notifications.notify_design_task(SELLER_A, task, "Đã nhận việc: MUG-XYZ1"))
+		self.assertIsNone(notifications.notify_record(TASK, SELLER_A, task, "Đã nhận việc: MUG-XYZ1"))
 		# Written past the service, as Frappe's own assignment could: the read rules still keep them away.
 		frappe.get_doc(
 			{

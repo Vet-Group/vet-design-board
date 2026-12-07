@@ -9,7 +9,7 @@ from vet_erp.vet_design.tests.design_board_testing import CHANNEL_A, CHANNEL_B, 
 from vet_erp.vet_design.tests.test_design_task_flow import TaskCase
 from vet_erp.vet_governance import feature_access, store_bound_frappe
 from vet_erp.vet_governance.permissions import design_scope, store_scope
-from vet_erp.vet_governance.sso import DESIGN_STORE_DOCTYPE, sync_store_permissions
+from vet_erp.vet_governance.sso import sync_store_permissions
 from vet_erp.vet_governance.tests import governance_testing as gt
 from vet_erp.vet_workspace.screens import design_board
 
@@ -49,7 +49,7 @@ class TestCustomerSupportScope(TaskCase):
 			(HR_NONE, ("VET HR",), ()),
 		):
 			gt.make_user(user, roles)
-			sync_store_permissions(user, set(channels), DESIGN_STORE_DOCTYPE)
+			sync_store_permissions(user, set(channels), STORE)
 
 	def setUp(self):
 		super().setUp()
