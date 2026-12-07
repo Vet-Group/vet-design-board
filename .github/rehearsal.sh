@@ -50,6 +50,11 @@ case "${1:-}" in
       exit 1
     fi
     erp-before/infra/ci-bench/bench.sh start
+    # The tests step left test_site's database in the job's MariaDB; `bench.sh install` restores it afresh.
+    db="$(docker exec "$CONTAINER" python3 -c \
+      'import json; print(json.load(open("sites/test_site/site_config.json"))["db_name"])')"
+    docker exec "$CONTAINER" mariadb --protocol=tcp -h 127.0.0.1 -P 3306 -u root -proot \
+      -e "DROP DATABASE IF EXISTS \`$db\`"
     erp-before/infra/ci-bench/bench.sh install
     # The old app has no rehearsal.py of its own: the counts come from this checkout.
     rm -rf app-old && mkdir app-old
