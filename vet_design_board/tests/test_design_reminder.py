@@ -425,9 +425,7 @@ class TestGuards(ReminderCase):
 		self.late(designer=DRAWER_2)
 		self.replies_for(1)
 		with (
-			patch.object(
-				notifications, "notify_design_task", side_effect=[RuntimeError("boom"), None]
-			) as bell,
+			patch.object(notifications, "notify_record", side_effect=[RuntimeError("boom"), None]) as bell,
 			patch.object(design_reminder, "log_error_without_locals") as log,
 		):
 			self.run_job(TUESDAY_14)
