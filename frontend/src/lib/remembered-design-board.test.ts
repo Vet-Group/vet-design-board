@@ -13,7 +13,8 @@ describe('presetFor', () => {
     expect(presetFor(['VET Seller', 'VET Designer'])).toBe('mine')
     expect(presetFor(['VET Seller'])).toBe('requested')
     expect(presetFor(['VET CS'])).toBe('requested')
-    expect(presetFor(['VET HR', 'System Manager'])).toBeNull()
+    expect(presetFor(['VET HR'])).toBe('requested')
+    expect(presetFor(['VET Warehouse', 'System Manager'])).toBeNull()
   })
 })
 
