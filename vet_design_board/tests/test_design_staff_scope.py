@@ -4,6 +4,7 @@ design partner or an open role is not changed by it."""
 
 import frappe
 
+from vet_erp.vet_design import design_task
 from vet_erp.vet_design.design_board_setup import TASK
 from vet_erp.vet_design.tests.design_board_testing import CHANNEL_A, CHANNEL_B, LEAD, channel_store
 from vet_erp.vet_design.tests.test_design_task_flow import TaskCase
@@ -11,10 +12,11 @@ from vet_erp.vet_governance import feature_access
 from vet_erp.vet_governance.permissions import design_scope
 from vet_erp.vet_governance.sso import sync_store_permissions
 from vet_erp.vet_governance.tests import governance_testing as gt
+from vet_erp.vet_workspace.screens import design_board
 
-STAFF, STAFF_SELLER, STAFF_PARTNER, STAFF_DESIGNER, STAFF_OPS = (
+STAFF, STAFF_OTHER, STAFF_SELLER, STAFF_PARTNER, STAFF_DESIGNER, STAFF_OPS = (
 	gt.email(f"desboard-{n}")
-	for n in ("staff", "staff-seller", "staff-partner", "staff-designer", "staff-ops")
+	for n in ("staff", "staff-other", "staff-seller", "staff-partner", "staff-designer", "staff-ops")
 )
 CHANNEL_IN = "DESBOARD-IN"
 GATES = ("design.board.read", "design.task.create", "design.task.manage", "design.task.decide")
@@ -27,6 +29,7 @@ class TestStaffScope(TaskCase):
 		channel_store(CHANNEL_IN)
 		for user, roles, stores in (
 			(STAFF, ("VET Staff",), ()),
+			(STAFF_OTHER, ("VET Staff",), ()),
 			(STAFF_SELLER, ("VET Staff", "VET Seller"), (CHANNEL_A,)),
 			(STAFF_PARTNER, ("VET Staff", "VET Design Partner"), (CHANNEL_B,)),
 			(STAFF_DESIGNER, ("VET Staff", "VET Designer"), ()),
@@ -59,6 +62,19 @@ class TestStaffScope(TaskCase):
 		self.assertEqual(frappe.db.get_value(TASK, made, "requested_by"), STAFF)
 		for store in ("ABC", "XYZ"):
 			self.assertRaises(frappe.PermissionError, self.new, user=STAFF, design_store=store)
+
+	def test_a_staff_member_changes_and_decides_only_the_tasks_they_asked_for(self):
+		mine = self.new(user=STAFF, design_store="INT")["task"]
+		self.assertRaises(
+			frappe.PermissionError, self.as_user, STAFF_OTHER, design_task.pause, mine, "todo", "x"
+		)
+		self.assertRaises(
+			frappe.PermissionError, self.as_user, STAFF, design_task.pause, self.at_in, "todo", "x"
+		)
+		self.assertFalse(self.as_user(STAFF_OTHER, design_board.task, mine)["actions"]["pause"]["allowed"])
+		self.assertTrue(self.as_user(STAFF, design_board.task, mine)["actions"]["pause"]["allowed"])
+		self.as_user(STAFF, design_task.pause, mine, "todo", "x")
+		self.assertEqual(frappe.db.get_value(TASK, mine, "status"), "paused")
 
 	def test_a_store_scoped_role_off_the_board_adds_no_store_to_it(self):
 		self.assertEqual(design_scope(STAFF_OPS), {CHANNEL_IN})

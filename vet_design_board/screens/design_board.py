@@ -473,6 +473,8 @@ def _actions(doc) -> dict:
 		reason = None
 		if not feature_access.allows(feature, user):
 			reason = NO_RIGHT
+		elif doc.requested_by != user and design_task.only_own(feature, user):
+			reason = "Chỉ người yêu cầu task này làm được."
 		elif doc.is_legacy and not (action == "annotate" and doc.status == flow.DONE):
 			reason = READ_ONLY
 		elif action in flow.MOVES and doc.status not in flow.MOVES[action][0]:

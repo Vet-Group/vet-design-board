@@ -43,6 +43,7 @@ from vet_erp.vet_design.design_board_setup import (
 	writing,
 )
 from vet_erp.vet_governance import feature_access, partner_access
+from vet_erp.vet_governance.permissions import STAFF_ROLE
 from vet_erp.vet_governance.sensitive import log_sensitive_action
 from vet_erp.vet_stock.make_requests import one_at_a_time
 
@@ -197,13 +198,28 @@ def _move(
 # ---------------------------------------------------------------- reading and checking what a person sends
 
 
+# The rights over one task that a staff member uses only on the tasks they asked for; reading and commenting stay open.
+OWN_ONLY = frozenset({"design.task.create", "design.task.manage", "design.task.decide"})
+
+
+def only_own(feature: str, user: str | None = None) -> bool:
+	"""True when the person holds `feature` (of `OWN_ONLY`) only as a staff member: the internal stores are shared by
+	every department, so such a person changes or decides only the tasks they asked for."""
+	if feature not in OWN_ONLY:
+		return False
+	roles = set(frappe.get_roles(user or frappe.session.user))
+	return STAFF_ROLE in roles and not roles & (feature_access.roles_of(feature) - {STAFF_ROLE})
+
+
 def _task(name, feature: str) -> Document:
-	"""The task, for a person with `feature` who may see its store."""
+	"""The task, for a person with `feature` who may see its store (and asked for it, when `only_own`)."""
 	feature_access.require(feature)
 	if not isinstance(name, str) or not frappe.db.exists(TASK, name):
 		raise frappe.PermissionError
 	doc = frappe.get_doc(TASK, name)
 	if not frappe.has_permission(TASK, "read", doc=doc):
+		raise frappe.PermissionError
+	if doc.requested_by != frappe.session.user and only_own(feature):
 		raise frappe.PermissionError
 	return doc
 
