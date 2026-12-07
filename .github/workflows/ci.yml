@@ -1,7 +1,8 @@
 name: CI
 
-# Builds the bench of the erp CI (frappe and erpnext from infra/ci-bench of erp, vet_erp from erp at the tag in
-# .github/erp-ref), installs this app on its test site and runs its tests. erp is private: it is checked out with a
+# Builds the bench of the erp CI (frappe and erpnext from infra/ci-bench of erp, vet_erp from erp at the tag or commit
+# in .github/erp-ref), installs this app on its test site and runs its tests, then rehearses the deploy that moves the
+# board from vet_erp (at .github/erp-before-ref) to this app, and its rollback (.github/rehearsal.sh). erp is private: it is checked out with a
 # token of the read-only vet-apps-reader GitHub App (organization variable VET_APPS_READER_CLIENT_ID and secret
 # VET_APPS_READER_PRIVATE_KEY). The jobs run on GitHub-hosted runners: this repository is public, and the org's
 # self-hosted runners serve private repositories only. The erp-ci-bench package of the GitHub registry is not shared
@@ -24,7 +25,7 @@ jobs:
   tests:
     name: tests
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     services:
       redis-cache:
         image: redis:6.2-alpine
@@ -42,16 +43,22 @@ jobs:
           - 3306:3306
         options: --health-cmd="healthcheck.sh --connect --innodb_initialized" --health-interval=2s --health-timeout=5s --health-retries=60
     steps:
+      # With its tags: the rehearsal installs the release before the move.
       - uses: actions/checkout@v6
         with:
           path: app
+          fetch-depth: 0
 
-      - name: erp tag
+      # A tag for a release; a full commit while erp's side of a change is not released yet.
+      - name: erp refs
         id: erp
         run: |
-          ref="$(tr -d '[:space:]' < app/.github/erp-ref)"
-          [[ "$ref" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::.github/erp-ref must name an erp tag, got '$ref'"; exit 1; }
-          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+          for name in erp-ref erp-before-ref; do
+            ref="$(tr -d '[:space:]' < "app/.github/$name")"
+            [[ "$ref" =~ ^(v[0-9]+\.[0-9]+\.[0-9]+|[0-9a-f]{40})$ ]] ||
+              { echo "::error::.github/$name must name an erp tag or a full commit, got '$ref'"; exit 1; }
+            echo "${name%-ref}=$ref" >> "$GITHUB_OUTPUT"
+          done
 
       # A one-hour, read-only token of the vet-apps-reader GitHub App (contents of erp only).
       - id: token
@@ -65,7 +72,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           repository: Vet-Group/erp
-          ref: ${{ steps.erp.outputs.ref }}
+          ref: ${{ steps.erp.outputs.erp }}
           token: ${{ steps.token.outputs.token }}
           persist-credentials: false
           path: erp
@@ -76,6 +83,30 @@ jobs:
             pyproject.toml
             README.md
             license.txt
+
+      - uses: actions/checkout@v6
+        with:
+          repository: Vet-Group/erp
+          ref: ${{ steps.erp.outputs.erp-before }}
+          token: ${{ steps.token.outputs.token }}
+          persist-credentials: false
+          path: erp-before
+          sparse-checkout: |
+            vet_erp
+            scripts
+            infra
+            pyproject.toml
+            README.md
+            license.txt
+
+      # The pure tests of the board (its rules, and what it may import from vet_erp) need no site.
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+      - name: Pure tests
+        run: |
+          python -m pip install --quiet pytest
+          cd app && PYTHONPATH="$PWD:$GITHUB_WORKSPACE/erp" python -m pytest -q
 
       - name: Pinned service images
         run: |
@@ -129,6 +160,14 @@ jobs:
 
       - name: Tests
         run: docker exec -e CI=Yes vet-ci-bench bench --site test_site run-tests --app vet_design_board
+
+      # A new bench: vet_erp before the move with the previous release of this app, rows in every board table.
+      - name: Rehearsal, before the move
+        run: app/.github/rehearsal.sh before
+      - name: Rehearsal, the move
+        run: app/.github/rehearsal.sh upgrade
+      - name: Rehearsal, its rollback
+        run: app/.github/rehearsal.sh rollback
 
   lint:
     name: lint

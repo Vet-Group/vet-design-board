@@ -1,12 +1,43 @@
 # VET Design Board
 
-Frappe app for the design board of VET Group. It runs on the same bench and site as ERPNext and `vet_erp`
-(repository `Vet-Group/erp`), as recorded in ADR-13 of that repository.
+Frappe app for the design board of VET Group: design tasks, their rounds, pins and comments, design SKUs and the
+monthly points of designers. It runs on the same bench and site as ERPNext and `vet_erp` (repository
+`Vet-Group/erp`), as recorded in ADR-13 of that repository. Its code lived in `vet_erp` (module VET Design) until it
+moved here with its history; its DocTypes keep their names and tables, in the module VET Design Board.
 
 - Requires: Frappe and ERPNext version 16 (`pyproject.toml`), and `vet_erp` (`required_apps` in `hooks.py`).
 - Release: tag this repository (`vX.Y.Z`); the `erp` repository pins the tag in `infra/image/apps.json`, builds one
   image with every app and deploys it. This repository has no deploy of its own.
-- Tests: `.github/workflows/ci.yml` builds a bench with Frappe, ERPNext and `vet_erp` at the `erp` tag in
-  `.github/erp-ref`, installs this app on a test site and runs `bench run-tests --app vet_design_board`.
-  The `erp` CI also runs these tests at the pinned tag, so a change in `vet_erp` that breaks this app fails there.
-- `vet_erp` never imports this app; this app calls only the entry points of `vet_erp` that the `erp` guards list.
+- Tests: `.github/workflows/ci.yml` builds a bench with Frappe, ERPNext and `vet_erp` at the `erp` tag or commit in
+  `.github/erp-ref`, installs this app on a test site and runs `bench run-tests --app vet_design_board`; the pure
+  tests (`pytest`, `vet_design_board/core` and `vet_design_board/tests/pure`) run without a site. The `erp` CI also
+  runs the bench tests at the pinned tag, so a change in `vet_erp` that breaks this app fails there.
+
+## What this app may use of `vet_erp`
+
+`vet_erp` never imports this app: its guard BOARD-01 checks that. The other way, `tests/pure/test_boundary.py`
+checks that the app's code imports only the modules in `ENTRY_POINTS` and none of their private names, and that its
+tests import only those and the modules in `TEST_HELPERS` (test helpers of `vet_erp` and the modules they check).
+A change in `vet_erp` to one of these is a change to this app's contract: run this app's tests against it.
+
+`vet_erp` reads two hooks of this app: `vet_partner_methods` (the methods a design partner may call) and
+`vet_e2e_seeds` (the board's rows in the persona E2E suite).
+
+## Moving the board out of `vet_erp`
+
+The first release with the board's code (the one after v0.0.1) and the `erp` release that drops it from `vet_erp`
+deploy together, in one image:
+
+- The method paths change from `vet_erp.vet_design.*` and `vet_erp.vet_workspace.screens.design_*` to
+  `vet_design_board.*` and `vet_design_board.screens.design_*`. For one release the old paths still answer
+  (`old_paths.py`, handed to Frappe as `override_whitelisted_methods`), and a partner may call the old path of a
+  method of theirs. Drop `old_paths.py` the release after.
+- The patch `patches/module_def.py` makes the Module Def VET Design Board before the DocTypes sync, where
+  `install-app` or the migrate has not. No data moves: the tables stay, only the module of each DocType changes.
+- Deploy only with no job of the board queued or running in RQ (the scheduled jobs `design_lark.send_digests` and
+  `design_reminder.run` and the board's enqueued jobs name the old paths). The steps, the checks and the rollback are
+  in `docs/runbooks/design-board.md` of the `erp` repository.
+- `rehearsal.py` counts the board's rows and the records that point at them, before and after (`snapshot`,
+  `compare`). CI rehearses the move and its rollback on a test site (`.github/rehearsal.sh`, with `vet_erp` at
+  `.github/erp-before-ref` before the move); a rehearsal on a copy of a real site is run by hand, never on production,
+  staging or the preview bench.
