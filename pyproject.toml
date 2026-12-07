@@ -59,3 +59,8 @@ known-third-party = ["frappe", "erpnext", "vet_erp"]
 quote-style = "double"
 indent-style = "tab"
 docstring-code-format = true
+
+# The tests that need no site (pure logic and the checks of the source); the others run under `bench run-tests`.
+[tool.pytest.ini_options]
+testpaths = ["vet_design_board/core", "vet_design_board/tests/pure"]
+addopts = "-p no:cacheprovider"

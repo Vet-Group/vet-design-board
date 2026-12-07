@@ -11,6 +11,7 @@ from vet_erp.vet_governance import feature_access
 from vet_erp.vet_governance.permissions import UNSCOPED, store_scope
 
 from vet_design_board.core import design_sku as core_sku
+from vet_design_board.old_paths import OLD_PATHS
 
 STORE, COUNTER, PRODUCT, CATEGORY, SKU = (
 	"VET Design Store",
@@ -71,6 +72,8 @@ PARTNER_METHODS = frozenset(
 		"vet_design_board.design_comment.add_comment",
 	}
 )
+# ... and, for one release, the same methods by their paths in vet_erp (`old_paths`).
+PARTNER_METHODS |= {old for old, new in OLD_PATHS.items() if new in PARTNER_METHODS}
 
 
 @contextmanager
