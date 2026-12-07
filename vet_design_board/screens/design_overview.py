@@ -100,8 +100,9 @@ def designer_stats(
 	`on_time_rate` (done at or before the deadline, of the done tasks that had one), `avg_revisions` (returns before
 	the approval) and `avg_lead_days` (claim to approval, one decimal). A metric nobody can compute is None.
 
-	One grouped read. It is raw SQL, not `get_list`, because the conditional averages need it and HR holds no DocPerm
-	on the task; the store scope is the board's own (`store_bound.condition`).
+	One grouped read. It is raw SQL, not `get_list`, because the conditional averages need it and the board's DocPerms
+	would narrow HR to the stores it asks designs for; the store scope is the one outside the board
+	(`store_bound.condition(every_board_store=True)`), as for the points, so HR judges every designer.
 
 	The fields used: `done_day` (the month), `deadline`, `done_at` (the approval moment), `started_at` (the claim
 	moment) and `rounds_count` (submissions; revisions = submissions - 1). A task taken over from Lark has no
@@ -114,7 +115,7 @@ def designer_stats(
 	values = {"first": first, "last": last, "legacy": 1 if cint(legacy) else 0}
 	values.update({field: value for field, _op, value in narrow})
 	conditions = [f"t.`{field}` = %({field})s" for field, _op, _value in narrow]
-	if scope := store_bound.condition(TASK, alias="t"):
+	if scope := store_bound.condition(TASK, alias="t", every_board_store=True):
 		conditions.append(scope)
 	extra = "".join(f" and {condition}" for condition in conditions)
 	# nosemgrep: frappe-sql-format-injection  # constants, %(name)s placeholders and the store condition (escaped) are formatted in
