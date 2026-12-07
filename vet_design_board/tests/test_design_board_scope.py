@@ -51,9 +51,12 @@ class TestBoardScope(DesignBoardCase):
 				self.assertEqual(self.skus_of(user), set(self.skus.values()))
 
 	def test_nobody_outside_the_board_looks_up(self):
-		for user in (OUTSIDER, HR_USER):
-			with self.subTest(user=user), self.assertRaises(frappe.PermissionError):
-				self.as_user(user, design_sku.lookup, "MUG-")
+		with self.assertRaises(frappe.PermissionError):
+			self.as_user(OUTSIDER, design_sku.lookup, "MUG-")
+
+	def test_hr_with_no_store_granted_sees_no_store_and_no_sku(self):
+		self.assertEqual(self.stores_of(HR_USER), set())
+		self.assertEqual(self.skus_of(HR_USER), set())
 
 	def test_a_lead_limited_to_one_store_reads_only_its_counter_and_no_readiness(self):
 		frappe.get_doc(

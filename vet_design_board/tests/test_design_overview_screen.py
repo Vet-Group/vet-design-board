@@ -229,12 +229,12 @@ class TestDesignerStats(BoardCase):
 		for user in (SELLER_A, DRAWER, OUTSIDER):
 			with self.subTest(user=user):
 				self.assertRaises(frappe.PermissionError, self.as_user, user, design_overview.designer_stats)
-		# The Lead and HR (who holds no DocPerm on the task) read it.
+		# The Lead and HR read it; HR judges every designer, though the board shows it only the stores granted to it.
 		for user in (LEAD, HR_USER):
 			with self.subTest(user=user):
 				self.assertEqual(self.stats(user)[DRAWER]["done"], 3)
-		# HR reads the performance and nothing else of the overview: its counts are the board's readers'.
-		self.assertRaises(frappe.PermissionError, self.as_user, HR_USER, design_overview.overview)
+		# The overview's counts are the board's: HR with no store granted counts nothing.
+		self.assertEqual(self.as_user(HR_USER, design_overview.overview)["cells"], [])
 
 	def test_a_person_who_sees_some_stores_counts_only_those(self):
 		self.seed()
