@@ -1,6 +1,6 @@
 /**
  * The first view of the design board, by the roles of the person: a Creative Lead the tasks waiting for a decision, a
- * Designer their own work, a Seller or Customer Support the tasks they asked for. The person's last choice between that
+ * Designer their own work, a Seller, Customer Support or HR the tasks they asked for. The person's last choice between that
  * view and "all" is remembered per person on this browser; only the word `all` or `preset` is stored.
  */
 const KEY_PREFIX = 'vet.design.board.preset:'
@@ -11,11 +11,11 @@ export const REVIEW_ROLE = 'VET Creative Lead'
 export type BoardPresetId = 'review' | 'mine' | 'requested'
 export type PresetChoice = 'all' | 'preset'
 
-/** The first role that matches, in this order: Creative Lead, Designer, then Seller and Customer Support. */
+/** The first role that matches, in this order: Creative Lead, Designer, then Seller, Customer Support and HR. */
 export function presetFor(roles: readonly string[]): BoardPresetId | null {
   if (roles.includes(REVIEW_ROLE)) return 'review'
   if (roles.includes('VET Designer')) return 'mine'
-  if (roles.includes('VET Seller') || roles.includes('VET CS')) return 'requested'
+  if (roles.includes('VET Seller') || roles.includes('VET CS') || roles.includes('VET HR')) return 'requested'
   return null
 }
 
