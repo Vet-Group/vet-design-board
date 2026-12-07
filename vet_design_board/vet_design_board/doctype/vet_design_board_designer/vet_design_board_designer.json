@@ -1,0 +1,57 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "creation": "2026-12-05 18:00:00.000000",
+ "description": "A designer of the design board: their Lark code, whether they are outsourced (outside the team's excess), and whether they are listed each month.",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "user",
+  "legacy_code",
+  "outsourced",
+  "active"
+ ],
+ "fields": [
+  {
+   "fieldname": "user",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Designer",
+   "options": "User",
+   "reqd": 1
+  },
+  {
+   "fieldname": "legacy_code",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Mã Lark"
+  },
+  {
+   "fieldname": "outsourced",
+   "fieldtype": "Check",
+   "in_list_view": 1,
+   "label": "Thuê ngoài"
+  },
+  {
+   "default": "1",
+   "fieldname": "active",
+   "fieldtype": "Check",
+   "in_list_view": 1,
+   "label": "Đang làm"
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-05 18:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "VET Design",
+ "name": "VET Design Board Designer",
+ "owner": "Administrator",
+ "permissions": [],
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
+}

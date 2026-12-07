@@ -1,0 +1,41 @@
+{
+ "_meta": {
+  "provenance": "Invented for the Lark board import tests; codes, people and records are made up, no Lark data."
+ },
+ "ok": true,
+ "data": {
+  "fields": [
+   {
+    "id": "fld001",
+    "name": "ID Store",
+    "type": "text"
+   },
+   {
+    "id": "fld002",
+    "name": "Store",
+    "type": "text"
+   },
+   {
+    "id": "fld003",
+    "name": "Platform",
+    "type": "text"
+   },
+   {
+    "id": "fld004",
+    "name": "Nhóm lên mẫu",
+    "type": "text"
+   },
+   {
+    "id": "fld005",
+    "name": "Nhóm trả mẫu",
+    "type": "text"
+   },
+   {
+    "id": "fld006",
+    "name": "Designer",
+    "type": "text"
+   }
+  ],
+  "total": 6
+ }
+}

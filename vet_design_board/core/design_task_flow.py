@@ -1,0 +1,99 @@
+"""The states of a design task on the design board and the moves between them.
+
+A store brief starts `todo`; a designer claims it (`in_progress`) and submits it (`submitted`); the seller approves it
+(`done`) or returns it with a reason (`returned`, to be submitted again). A task can be paused with a reason and resumed
+to the state it was paused from, or voided with a reason before it is done. A done task only takes the moves that keep
+it done: voiding its SKU, changing its category, locking its points, a note.
+
+Pure functions, no Frappe.
+"""
+
+from datetime import datetime
+
+TODO, IN_PROGRESS, SUBMITTED, RETURNED, DONE, PAUSED, VOID = (
+	"todo",
+	"in_progress",
+	"submitted",
+	"returned",
+	"done",
+	"paused",
+	"void",
+)
+STATUSES = (TODO, IN_PROGRESS, SUBMITTED, RETURNED, DONE, PAUSED, VOID)
+
+# action -> (statuses it starts from, status it ends in; None keeps the status)
+MOVES: dict[str, tuple[frozenset[str], str | None]] = {
+	"assign": (frozenset({TODO, IN_PROGRESS, RETURNED, PAUSED}), None),
+	"update": (frozenset({TODO, PAUSED}), None),
+	"claim": (frozenset({TODO}), IN_PROGRESS),
+	"submit": (frozenset({IN_PROGRESS, RETURNED}), SUBMITTED),
+	"approve": (frozenset({SUBMITTED}), DONE),
+	"return": (frozenset({SUBMITTED}), RETURNED),
+	"pause": (frozenset({TODO, IN_PROGRESS, RETURNED}), PAUSED),
+	"resume": (frozenset({PAUSED}), None),
+	"void": (frozenset({TODO, IN_PROGRESS, SUBMITTED, RETURNED, PAUSED}), VOID),
+	# The requester takes a brief back before any round is handed in; a returned task has had one.
+	"withdraw": (frozenset({TODO, IN_PROGRESS, PAUSED}), VOID),
+	"void_sku": (frozenset({DONE}), None),
+	"change_category": (frozenset({DONE}), None),
+	"lock_points": (frozenset({DONE}), None),
+	"annotate": (frozenset({DONE}), None),
+	"priority": (frozenset({TODO, IN_PROGRESS, SUBMITTED, RETURNED, PAUSED}), None),
+}
+REASON_REQUIRED = frozenset({"return", "pause", "void", "withdraw", "void_sku", "change_category"})
+MAX_REASON = 1000
+NOT_ACTIVE = frozenset({DONE, VOID, PAUSED})
+# How soon a task is wanted, stored as a number so that a sort by it puts the urgent ones first.
+NORMAL, HIGH, URGENT = 0, 1, 2
+PRIORITIES = (NORMAL, HIGH, URGENT)
+
+REASON_MISSING = "Cần ghi lý do."
+REASON_TOO_LONG = f"Lý do dài quá {MAX_REASON} ký tự."
+LINKS_NOT_WEB = "Link tham khảo phải bắt đầu bằng http:// hoặc https://, mỗi dòng một link."
+
+
+class FlowError(ValueError):
+	"""An action this flow does not know, or one the task's status does not allow."""
+
+
+def move(action: str, status: str, paused_from: str | None = None) -> str:
+	"""The status a task in `status` ends in after `action`; `paused_from` is where `resume` returns to."""
+	if action not in MOVES:
+		raise FlowError(f"unknown action {action!r}")
+	sources, target = MOVES[action]
+	if status not in sources:
+		raise FlowError(f"{action} is not allowed from {status!r}")
+	if action == "resume":
+		if paused_from not in MOVES["pause"][0]:
+			raise FlowError(f"cannot resume to {paused_from!r}")
+		return paused_from
+	return status if target is None else target
+
+
+def reason_problem(action: str, reason: str | None) -> str | None:
+	"""None when the reason fits the action: required ones are not blank, and none is longer than MAX_REASON."""
+	text = (reason or "").strip()
+	if action in REASON_REQUIRED and not text:
+		return REASON_MISSING
+	if len(text) > MAX_REASON:
+		return REASON_TOO_LONG
+	return None
+
+
+def links_problem(text: str | None) -> str | None:
+	"""None when every line that is not blank is an http(s) link: a link opens from the board, where a `javascript:` or
+	`data:` one would run."""
+	lines = [line.strip().lower() for line in (text or "").splitlines() if line.strip()]
+	return LINKS_NOT_WEB if any(not line.startswith(("http://", "https://")) for line in lines) else None
+
+
+def approval_bucket(rounds: int) -> str:
+	"""How many submissions a task took to be approved: `first` (1), `few` (2 or 3), `many` (more)."""
+	if rounds <= 1:
+		return "first"
+	return "few" if rounds <= 3 else "many"
+
+
+def is_overdue(deadline: datetime | None, status: str, now: datetime) -> bool:
+	"""A task past its deadline that someone still has to work on."""
+	return deadline is not None and now > deadline and status not in NOT_ACTIVE

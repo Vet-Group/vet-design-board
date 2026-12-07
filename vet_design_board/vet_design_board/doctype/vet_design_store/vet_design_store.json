@@ -1,0 +1,194 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "autoname": "field:store_code",
+ "creation": "2026-12-05 13:00:00.000000",
+ "description": "A store of the design board: its code makes the SKUs, its counter numbers them. Never deleted or renamed.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "store_code",
+  "legacy_code",
+  "label",
+  "status",
+  "no_lark_history",
+  "lark_frozen_at",
+  "live_at",
+  "floor_at_live",
+  "channel_store",
+  "partner",
+  "default_designer",
+  "new_task_chat_id",
+  "return_chat_id",
+  "platform"
+ ],
+ "fields": [
+  {
+   "description": "The Lark \"ID Store\" spelling, hyphens included; ends with a letter once the store goes live.",
+   "fieldname": "store_code",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Mã store",
+   "length": 40,
+   "reqd": 1,
+   "set_only_once": 1,
+   "unique": 1
+  },
+  {
+   "description": "Only for a Lark code that fails the store rule: its Lark spelling, while the store code is the live one.",
+   "fieldname": "legacy_code",
+   "fieldtype": "Data",
+   "label": "Mã Lark cũ",
+   "length": 40,
+   "set_only_once": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "label",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Tên store",
+   "reqd": 1
+  },
+  {
+   "default": "legacy",
+   "description": "Only a live store takes new tasks. A store never goes back to legacy.",
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Trạng thái",
+   "options": "legacy\nlive\nclosed",
+   "reqd": 1
+  },
+  {
+   "description": "Goes live without a floor from a Lark dump.",
+   "fieldname": "no_lark_history",
+   "fieldtype": "Check",
+   "label": "Store mới, không có bảng Lark",
+   "set_only_once": 1
+  },
+  {
+   "description": "When the last Lark table holding this code was frozen; fixed once the store is live.",
+   "fieldname": "lark_frozen_at",
+   "fieldtype": "Datetime",
+   "label": "Khoá bảng Lark lúc"
+  },
+  {
+   "fieldname": "live_at",
+   "fieldtype": "Datetime",
+   "label": "Mở trên ERP lúc",
+   "read_only": 1
+  },
+  {
+   "description": "The highest number of the store when it went live; the import compares against it.",
+   "fieldname": "floor_at_live",
+   "fieldtype": "Int",
+   "label": "Số cuối khi mở",
+   "read_only": 1
+  },
+  {
+   "description": "Who may see the store and its SKUs. Empty: only people with every store.",
+   "fieldname": "channel_store",
+   "fieldtype": "Link",
+   "label": "Store kênh bán",
+   "options": "VET Channel Store",
+   "search_index": 1
+  },
+  {
+   "fieldname": "partner",
+   "fieldtype": "Check",
+   "label": "Đối tác"
+  },
+  {
+   "fieldname": "default_designer",
+   "fieldtype": "Link",
+   "label": "Designer mặc định",
+   "options": "User"
+  },
+  {
+   "fieldname": "new_task_chat_id",
+   "fieldtype": "Data",
+   "label": "Nhóm Lark nhận task mới"
+  },
+  {
+   "fieldname": "return_chat_id",
+   "fieldtype": "Data",
+   "label": "Nhóm Lark nhận bài nộp"
+  },
+  {
+   "fieldname": "platform",
+   "fieldtype": "Data",
+   "label": "Nền tảng"
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-07 10:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "VET Design",
+ "name": "VET Design Store",
+ "naming_rule": "By fieldname",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "email": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "VET Creative Lead",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "read": 1,
+   "report": 1,
+   "role": "VET Seller"
+  },
+  {
+   "read": 1,
+   "report": 1,
+   "role": "VET CS"
+  },
+  {
+   "read": 1,
+   "report": 1,
+   "role": "VET HR"
+  },
+  {
+   "read": 1,
+   "report": 1,
+   "role": "VET Design Partner"
+  },
+  {
+   "read": 1,
+   "report": 1,
+   "role": "VET Designer"
+  },
+  {
+   "read": 1,
+   "report": 1,
+   "role": "VET Operations Lead"
+  }
+ ],
+ "row_format": "Dynamic",
+ "show_title_field_in_link": 1,
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "label",
+ "track_changes": 1
+}

@@ -1,0 +1,131 @@
+{
+ "_meta": {
+  "provenance": "Invented for the Lark board import tests; codes, people and records are made up, no Lark data."
+ },
+ "ok": true,
+ "data": {
+  "fields": [
+   {
+    "id": "fld001",
+    "name": "ID Store",
+    "type": "text"
+   },
+   {
+    "id": "fld002",
+    "name": "Store",
+    "type": "text"
+   },
+   {
+    "id": "fld003",
+    "name": "Khoá STT",
+    "type": "text"
+   },
+   {
+    "id": "fld004",
+    "name": "STT",
+    "type": "text"
+   },
+   {
+    "id": "fld005",
+    "name": "Mã SKU sản phẩm",
+    "type": "text"
+   },
+   {
+    "id": "fld006",
+    "name": "Trạng thái",
+    "type": "text"
+   },
+   {
+    "id": "fld007",
+    "name": "ID Desnginer",
+    "type": "text"
+   },
+   {
+    "id": "fld008",
+    "name": "Designer (User Lark)",
+    "type": "text"
+   },
+   {
+    "id": "fld009",
+    "name": "Loại Thiết Kế (tính điểm)",
+    "type": "text"
+   },
+   {
+    "id": "fld010",
+    "name": "Điểm",
+    "type": "text"
+   },
+   {
+    "id": "fld011",
+    "name": "Ngày hoàn thành",
+    "type": "text"
+   },
+   {
+    "id": "fld012",
+    "name": "Giờ hoàn thành",
+    "type": "text"
+   },
+   {
+    "id": "fld013",
+    "name": "Deadline",
+    "type": "text"
+   },
+   {
+    "id": "fld014",
+    "name": "Số lượng",
+    "type": "text"
+   },
+   {
+    "id": "fld015",
+    "name": "Chủ đề",
+    "type": "text"
+   },
+   {
+    "id": "fld016",
+    "name": "Personalized",
+    "type": "text"
+   },
+   {
+    "id": "fld017",
+    "name": "Listing Amazon",
+    "type": "text"
+   },
+   {
+    "id": "fld018",
+    "name": "Tỷ lên mẫu sáng tạo",
+    "type": "text"
+   },
+   {
+    "id": "fld019",
+    "name": "Cấp độ",
+    "type": "text"
+   },
+   {
+    "id": "fld020",
+    "name": "Mã sản phẩm",
+    "type": "text"
+   },
+   {
+    "id": "fld021",
+    "name": "Người tạo task",
+    "type": "text"
+   },
+   {
+    "id": "fld022",
+    "name": "Yêu cầu thiết kế",
+    "type": "text"
+   },
+   {
+    "id": "fld023",
+    "name": "Link Tham Khảo",
+    "type": "text"
+   },
+   {
+    "id": "fld024",
+    "name": "Ghi chú dữ liệu",
+    "type": "text"
+   }
+  ],
+  "total": 21
+ }
+}

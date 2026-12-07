@@ -1,0 +1,36 @@
+{
+ "_meta": {
+  "provenance": "Invented for the Lark board import tests; codes, people and records are made up, no Lark data."
+ },
+ "ok": true,
+ "data": {
+  "fields": [
+   {
+    "id": "fld001",
+    "name": "Year-Month",
+    "type": "text"
+   },
+   {
+    "id": "fld002",
+    "name": "User Lark",
+    "type": "text"
+   },
+   {
+    "id": "fld003",
+    "name": "Tổng điểm dư team",
+    "type": "text"
+   },
+   {
+    "id": "fld004",
+    "name": "Đơn giá thưởng Leader",
+    "type": "text"
+   },
+   {
+    "id": "fld005",
+    "name": "Thưởng Leader",
+    "type": "text"
+   }
+  ],
+  "total": 5
+ }
+}

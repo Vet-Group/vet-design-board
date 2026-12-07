@@ -1,0 +1,218 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "autoname": "hash",
+ "creation": "2026-12-05 13:00:00.000000",
+ "description": "Every SKU the design board gave or took over from Lark, so that no string and no number is given twice. Written only by vet_design.design_sku.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "sku",
+  "origin",
+  "design_store",
+  "seq",
+  "design_code",
+  "product",
+  "personalized",
+  "work_type",
+  "sibling_of",
+  "first_task",
+  "status",
+  "void_reason",
+  "voided_by",
+  "voided_at",
+  "minted_by",
+  "minted_at",
+  "legacy_designer_code",
+  "legacy_records"
+ ],
+ "fields": [
+  {
+   "fieldname": "sku",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "SKU",
+   "reqd": 1,
+   "search_index": 1,
+   "set_only_once": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "origin",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Nguồn",
+   "options": "minted\nsibling\nlegacy",
+   "reqd": 1,
+   "set_only_once": 1
+  },
+  {
+   "fieldname": "design_store",
+   "fieldtype": "Link",
+   "in_standard_filter": 1,
+   "label": "Store",
+   "options": "VET Design Store",
+   "set_only_once": 1
+  },
+  {
+   "fieldname": "seq",
+   "fieldtype": "Int",
+   "label": "Số",
+   "set_only_once": 1
+  },
+  {
+   "fieldname": "design_code",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Mã design",
+   "set_only_once": 1
+  },
+  {
+   "fieldname": "product",
+   "fieldtype": "Data",
+   "label": "Mã sản phẩm",
+   "set_only_once": 1
+  },
+  {
+   "fieldname": "personalized",
+   "fieldtype": "Check",
+   "label": "Cá nhân hoá",
+   "set_only_once": 1
+  },
+  {
+   "default": "design",
+   "fieldname": "work_type",
+   "fieldtype": "Select",
+   "label": "Loại việc",
+   "options": "design\nvideo",
+   "set_only_once": 1
+  },
+  {
+   "fieldname": "sibling_of",
+   "fieldtype": "Link",
+   "label": "Cùng mã design với",
+   "options": "VET Design SKU",
+   "set_only_once": 1
+  },
+  {
+   "description": "The task the SKU was given for; voiding that task before approval voids the SKU.",
+   "fieldname": "first_task",
+   "fieldtype": "Link",
+   "label": "Task đầu tiên",
+   "options": "VET Design Task",
+   "read_only": 1
+  },
+  {
+   "default": "active",
+   "description": "A void SKU keeps its number: it is never given again.",
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Trạng thái",
+   "options": "active\nvoid",
+   "reqd": 1
+  },
+  {
+   "fieldname": "void_reason",
+   "fieldtype": "Small Text",
+   "label": "Lý do huỷ"
+  },
+  {
+   "fieldname": "voided_by",
+   "fieldtype": "Link",
+   "label": "Người huỷ",
+   "options": "User"
+  },
+  {
+   "fieldname": "voided_at",
+   "fieldtype": "Datetime",
+   "label": "Huỷ lúc"
+  },
+  {
+   "fieldname": "minted_by",
+   "fieldtype": "Link",
+   "label": "Người cấp",
+   "options": "User"
+  },
+  {
+   "fieldname": "minted_at",
+   "fieldtype": "Datetime",
+   "label": "Cấp lúc"
+  },
+  {
+   "fieldname": "legacy_designer_code",
+   "fieldtype": "Data",
+   "label": "Mã designer trên Lark"
+  },
+  {
+   "description": "More than 1: the same SKU string was on several Lark rows.",
+   "fieldname": "legacy_records",
+   "fieldtype": "Int",
+   "label": "Số dòng Lark"
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-07 10:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "VET Design",
+ "name": "VET Design SKU",
+ "naming_rule": "Random",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1
+  },
+  {
+   "read": 1,
+   "report": 1,
+   "role": "VET Creative Lead"
+  },
+  {
+   "read": 1,
+   "report": 1,
+   "role": "VET Seller"
+  },
+  {
+   "read": 1,
+   "report": 1,
+   "role": "VET CS"
+  },
+  {
+   "read": 1,
+   "report": 1,
+   "role": "VET HR"
+  },
+  {
+   "read": 1,
+   "report": 1,
+   "role": "VET Design Partner"
+  },
+  {
+   "read": 1,
+   "report": 1,
+   "role": "VET Designer"
+  },
+  {
+   "read": 1,
+   "report": 1,
+   "role": "VET Operations Lead"
+  }
+ ],
+ "row_format": "Dynamic",
+ "search_fields": "sku,design_code",
+ "show_title_field_in_link": 1,
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "sku",
+ "track_changes": 1
+}

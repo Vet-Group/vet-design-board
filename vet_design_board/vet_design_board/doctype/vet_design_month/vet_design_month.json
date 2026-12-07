@@ -1,0 +1,154 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "autoname": "field:year_month",
+ "creation": "2026-12-05 18:00:00.000000",
+ "description": "A month of the designers' points: the inputs set by hand while it is open, the snapshot of points and bonus once it is closed. Written only by vet_design.design_points and the Lark import; never deleted or renamed.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "year_month",
+  "source",
+  "status",
+  "closed_by",
+  "closed_at",
+  "reopen_reason",
+  "column_break_leader",
+  "team_excess",
+  "leader",
+  "leader_rate",
+  "leader_bonus",
+  "params_json",
+  "designers_section",
+  "designers"
+ ],
+ "fields": [
+  {
+   "description": "YYYY-MM.",
+   "fieldname": "year_month",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Tháng",
+   "length": 7,
+   "read_only": 1,
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "default": "erp",
+   "description": "lark: made by the Lark import, holding what HR paid from Lark; ERP never writes it.",
+   "fieldname": "source",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Nguồn",
+   "options": "erp\nlark",
+   "read_only": 1,
+   "set_only_once": 1
+  },
+  {
+   "default": "open",
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Trạng thái",
+   "options": "open\nclosed",
+   "read_only": 1
+  },
+  {
+   "fieldname": "closed_by",
+   "fieldtype": "Link",
+   "label": "Chốt bởi",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "closed_at",
+   "fieldtype": "Datetime",
+   "label": "Chốt lúc",
+   "read_only": 1
+  },
+  {
+   "fieldname": "reopen_reason",
+   "fieldtype": "Small Text",
+   "label": "Lý do mở lại",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_leader",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "team_excess",
+   "fieldtype": "Float",
+   "label": "Điểm vượt của nhóm",
+   "read_only": 1
+  },
+  {
+   "fieldname": "leader",
+   "fieldtype": "Link",
+   "label": "Trưởng nhóm",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "leader_rate",
+   "fieldtype": "Int",
+   "label": "Đơn giá trưởng nhóm",
+   "read_only": 1
+  },
+  {
+   "fieldname": "leader_bonus",
+   "fieldtype": "Int",
+   "label": "Thưởng trưởng nhóm",
+   "read_only": 1
+  },
+  {
+   "description": "The parameters the close used, as JSON.",
+   "fieldname": "params_json",
+   "fieldtype": "Long Text",
+   "label": "Tham số khi chốt",
+   "read_only": 1
+  },
+  {
+   "fieldname": "designers_section",
+   "fieldtype": "Section Break",
+   "label": "Designer"
+  },
+  {
+   "fieldname": "designers",
+   "fieldtype": "Table",
+   "label": "Designer",
+   "options": "VET Design Month Designer",
+   "read_only": 1
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-05 18:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "VET Design",
+ "name": "VET Design Month",
+ "naming_rule": "By fieldname",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "read": 1,
+   "report": 1,
+   "role": "System Manager"
+  },
+  {
+   "read": 1,
+   "report": 1,
+   "role": "VET Creative Lead"
+  },
+  {
+   "read": 1,
+   "report": 1,
+   "role": "VET HR"
+  }
+ ],
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
+}

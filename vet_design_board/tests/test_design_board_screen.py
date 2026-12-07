@@ -1,0 +1,338 @@
+"""What the design board reads: each column's count is the cards it lists, page after page; a task of another store
+is in no column, row or sheet; the Lark rows show apart and take no move; each move says whether the person may take
+it and why not."""
+
+from datetime import date, timedelta
+from unittest.mock import patch
+
+import frappe
+from frappe.utils import getdate
+
+from vet_erp.vet_design import design_points, design_task, task_cover, thumb_store
+from vet_erp.vet_design.design_board_setup import SETTINGS, SKU, STORE, TASK
+from vet_erp.vet_design.tests.design_board_testing import (
+	CHANNEL_B,
+	DRAWER,
+	LEAD,
+	SELLER_A,
+	SELLER_B,
+	order_item,
+)
+from vet_erp.vet_design.tests.test_design_task_flow import DRAWER_2, LINK, SELLER_DRAWER, TaskCase
+from vet_erp.vet_workspace.screens import design_board
+
+
+class BoardCase(TaskCase):
+	def setUp(self):
+		super().setUp()
+		self.store("XYZ", CHANNEL_B)
+		self.todo = self.new(designer=DRAWER)["task"]
+		self.working = self.new()["task"]
+		self.as_user(DRAWER, design_task.claim, self.working, "todo")
+		self.handed_in = self.submitted()
+		self.done = self.done_task()
+		self.returned = self.submitted()
+		self.as_user(SELLER_A, design_task.return_, self.returned, 1, "Chữ chưa rõ")
+		self.paused = self.new()["task"]
+		self.as_user(SELLER_A, design_task.pause, self.paused, "todo", "Chờ khách")
+		self.voided = self.new()["task"]
+		self.as_user(SELLER_A, design_task.void, self.voided, "todo", "Khách huỷ")
+		self.other = self.new(user=LEAD, design_store="XYZ")["task"]
+
+	def cards(self, user, filters=None) -> dict[str, list[str]]:
+		"""Every card of each column, read page after page; asserts that each column's count is what it lists."""
+		found = {}
+		with patch.object(design_board, "PAGE", 2):
+			board = self.as_user(user, design_board.board, filters)["columns"]
+			for status, first in board.items():
+				names = [card.name for card in first["cards"]]
+				while page := self.as_user(user, design_board.column, status, filters, len(names))["cards"]:
+					names += [card.name for card in page]
+				self.assertEqual(first["count"], len(names), f"{user} {status}")
+				self.assertEqual(len(set(names)), len(names), f"{user} {status}")
+				found[status] = names
+		return found
+
+
+class TestColumns(BoardCase):
+	def test_each_person_sees_the_tasks_of_their_stores_in_their_columns(self):
+		own = {
+			"todo": [self.todo],
+			"in_progress": [self.working],
+			"submitted": [self.handed_in],
+			"returned": [self.returned],
+			"done": [self.done],
+			"paused": [self.paused],
+		}
+		self.assertEqual(self.cards(SELLER_A), own)
+		self.assertEqual(self.cards(SELLER_B), {status: [] for status in own} | {"todo": [self.other]})
+		for user in (LEAD, DRAWER):
+			with self.subTest(user=user):
+				seen = self.cards(user)
+				self.assertEqual(sorted(seen["todo"]), sorted([self.todo, self.other]))
+				self.assertNotIn(self.voided, [name for names in seen.values() for name in names])
+
+	def test_a_done_card_leaves_the_board_after_its_window_unless_every_done_is_asked(self):
+		frappe.db.set_value(
+			TASK, self.done, "done_day", getdate() - timedelta(days=design_board.DONE_DAYS + 1)
+		)
+		self.assertEqual(self.cards(SELLER_A)["done"], [])
+		self.assertEqual(self.cards(SELLER_A, {"all_done": 1})["done"], [self.done])
+
+	def test_filters_narrow_the_columns(self):
+		self.assertEqual(self.cards(SELLER_A, {"design_store": "XYZ"}), {s: [] for s in design_board.COLUMNS})
+		self.assertEqual(self.cards(SELLER_A, {"designer": DRAWER_2}), {s: [] for s in design_board.COLUMNS})
+		self.assertEqual(self.cards(SELLER_A, {"q": "MUG-ABC1"})["todo"], [self.todo])
+		self.assertEqual(self.cards(DRAWER, {"mine": 1})["todo"], [self.todo])
+		self.assertRaises(frappe.ValidationError, self.as_user, SELLER_A, design_board.board, {"nope": 1})
+
+	def test_the_unassigned_filter_keeps_only_the_tasks_without_a_designer(self):
+		frappe.db.set_value(TASK, self.paused, "designer", None)
+		self.assertEqual(
+			self.cards(SELLER_A, {"unassigned": 1}),
+			{status: [] for status in design_board.COLUMNS} | {"paused": [self.paused]},
+		)
+
+	def test_a_card_says_when_its_task_was_last_handed_in(self):
+		columns = self.as_user(SELLER_A, design_board.board)["columns"]
+		handed_in = next(card for card in columns["submitted"]["cards"] if card.name == self.handed_in)
+		todo = next(card for card in columns["todo"]["cards"] if card.name == self.todo)
+		self.assertEqual(
+			handed_in.last_submitted_at, frappe.db.get_value(TASK, self.handed_in, "last_submitted_at")
+		)
+		self.assertTrue(handed_in.last_submitted_at)
+		self.assertIsNone(todo.last_submitted_at)
+
+	def test_the_lark_rows_show_apart_and_take_no_move(self):
+		legacy = self.legacy_task()
+		self.assertNotIn(legacy, [name for names in self.cards(SELLER_A).values() for name in names])
+		self.assertEqual(
+			self.cards(SELLER_A, {"legacy": 1}), {s: [] for s in design_board.COLUMNS} | {"todo": [legacy]}
+		)
+		actions = self.as_user(SELLER_A, design_board.task, legacy)["actions"]
+		self.assertEqual([a for a, v in actions.items() if v["allowed"]], [])
+		self.assertEqual(actions["void"]["reason"], design_board.READ_ONLY)
+
+
+class TestOptions(BoardCase):
+	def test_a_store_carries_its_default_designer_and_a_store_without_one_carries_none(self):
+		frappe.db.set_value(STORE, "ABC", "default_designer", DRAWER)
+		for user in (LEAD, SELLER_A):
+			stores = {s.name: s.default_designer for s in self.as_user(user, design_board.options)["stores"]}
+			self.assertEqual(stores["ABC"], DRAWER, user)
+		stores = {s.name: s.default_designer for s in self.as_user(LEAD, design_board.options)["stores"]}
+		self.assertIsNone(stores["XYZ"])
+
+	def test_the_options_say_whether_the_person_sees_any_task(self):
+		self.assertTrue(self.as_user(SELLER_A, design_board.options)["has_tasks"])
+		frappe.db.delete(TASK)
+		self.assertFalse(self.as_user(LEAD, design_board.options)["has_tasks"])
+
+
+class TestOtherStore(BoardCase):
+	def test_a_task_of_another_store_is_in_no_list_and_answers_as_missing(self):
+		listed = self.as_user(SELLER_A, design_board.rows, None, 0, 100)
+		self.assertNotIn(self.other, [row.name for row in listed["rows"]])
+		self.assertEqual(listed["total"], len(listed["rows"]))
+		self.assertRaises(frappe.PermissionError, self.as_user, SELLER_A, design_board.task, self.other)
+		self.assertRaises(frappe.PermissionError, self.as_user, SELLER_A, design_board.task, "no-such-task")
+		self.assertIn(
+			self.other, [row.name for row in self.as_user(LEAD, design_board.rows, None, 0, 100)["rows"]]
+		)
+
+
+class TestSheet(BoardCase):
+	def allowed(self, user, task) -> dict:
+		return {a: v["reason"] for a, v in self.as_user(user, design_board.task, task)["actions"].items()}
+
+	def test_the_sheet_names_the_task_and_carries_its_rounds_and_history(self):
+		sheet = self.as_user(SELLER_A, design_board.task, self.returned)
+		self.assertEqual(sheet["task"]["name"], self.returned)
+		self.assertEqual([(r["round_no"], r["decision"]) for r in sheet["rounds"]], [(1, "returned")])
+		self.assertEqual(sheet["events"][-1]["event"], "returned")
+		self.assertEqual(sheet["reference_files"], [])
+		row = next(
+			r for r in self.as_user(SELLER_A, design_board.rows, None, 0, 100)["rows"] if r.name == self.done
+		)
+		self.assertEqual(row.points, frappe.db.get_value(TASK, self.done, "points"))
+
+	def test_the_sheet_shows_the_brief_images_apart_from_the_results(self):
+		brief = self.as_user(SELLER_A, self.private_file)
+		task = self.new(reference_files=[brief.name])["task"]
+		result = self.as_user(DRAWER, self.private_file, b"result")
+		self.as_user(DRAWER, design_task.claim, task, "todo")
+		self.as_user(DRAWER, design_task.submit, task, "in_progress", result_files=[result.name])
+		sheet = self.as_user(SELLER_A, design_board.task, task)
+		self.assertEqual(sheet["reference_files"], [frappe.db.get_value("File", brief.name, "file_url")])
+		self.assertIn(
+			frappe.db.get_value("File", result.name, "file_url"), sheet["rounds"][0]["result_files"]
+		)
+
+	def test_each_move_says_whether_the_person_may_take_it_and_why_not(self):
+		seller = self.allowed(SELLER_A, self.handed_in)
+		self.assertIsNone(seller["approve"])
+		self.assertEqual(seller["claim"], design_board.NO_RIGHT)
+		self.assertEqual(seller["revise"], design_board.NOT_NOW)
+		drawer = self.allowed(DRAWER, self.handed_in)
+		self.assertEqual(drawer["approve"], design_board.NO_RIGHT)
+		self.assertEqual(drawer["claim"], design_board.NOT_NOW)
+		self.assertEqual(self.allowed(DRAWER_2, self.todo)["claim"], "Task đã giao cho người khác.")
+		self.assertEqual(
+			self.allowed(DRAWER_2, self.returned)["submit"], "Chỉ designer của task mới nộp bài được."
+		)
+		self.assertIsNone(self.allowed(SELLER_A, self.done)["revise"])
+		self.as_user(LEAD, design_task.void_sku, self.done, "Trùng mẫu")
+		self.assertEqual(self.allowed(SELLER_A, self.done)["revise"], "SKU của task này đã huỷ.")
+
+	def test_a_person_who_handed_in_the_round_may_not_decide_it(self):
+		task = self.new(designer=SELLER_DRAWER)["task"]
+		self.as_user(SELLER_DRAWER, design_task.claim, task, "todo")
+		self.as_user(SELLER_DRAWER, design_task.submit, task, "in_progress", LINK)
+		self.assertEqual(self.allowed(SELLER_DRAWER, task)["approve"], "Không tự duyệt bài mình nộp.")
+		self.assertIsNone(self.allowed(SELLER_A, task)["approve"])
+
+
+class TestPointsAndSiblingMoves(BoardCase):
+	"""Re-scoring and locking points, and a task of another product on the design code, as the server refuses them."""
+
+	def allowed(self, user, task) -> dict:
+		return {a: v["reason"] for a, v in self.as_user(user, design_board.task, task)["actions"].items()}
+
+	def fence(self, month: str = "2026-05") -> None:
+		doc = frappe.get_single(SETTINGS)
+		doc.last_lark_month = month
+		doc.save(ignore_permissions=True)
+
+	def test_the_points_moves_are_the_creative_leads_on_a_done_task_whose_points_are_open(self):
+		for action in ("change_category", "lock_points"):
+			with self.subTest(action=action):
+				self.assertEqual(self.allowed(LEAD, self.done)[action], design_points.NO_FENCE)
+		self.fence()
+		for user, reason in (
+			(LEAD, None),
+			(SELLER_A, design_board.NO_RIGHT),
+			(DRAWER, design_board.NO_RIGHT),
+		):
+			seen = self.allowed(user, self.done)
+			with self.subTest(user=user):
+				self.assertEqual((seen["change_category"], seen["lock_points"]), (reason, reason))
+		seen = self.allowed(LEAD, self.handed_in)
+		self.assertEqual((seen["change_category"], seen["lock_points"]), (design_board.NOT_NOW,) * 2)
+		seen = self.allowed(LEAD, self.legacy_task())
+		self.assertEqual((seen["change_category"], seen["lock_points"]), (design_board.READ_ONLY,) * 2)
+
+	def test_the_points_moves_refuse_a_month_lark_paid_and_locked_points(self):
+		self.fence()
+		frappe.db.set_value(TASK, self.done, "done_day", date(2026, 4, 20))
+		seen = self.allowed(LEAD, self.done)
+		self.assertEqual(seen["lock_points"], design_points.LARK_MONTH.format("2026-04"))
+		self.assertEqual(seen["change_category"], design_points.LARK_MONTH.format("2026-04"))
+		with self.assertRaises(frappe.ValidationError):
+			self.as_user(LEAD, design_points.lock_points, [self.done])
+		frappe.db.set_value(TASK, self.done, "done_day", getdate())
+		self.assertIsNone(self.allowed(LEAD, self.done)["change_category"])
+		self.assertEqual(self.as_user(LEAD, design_points.lock_points, [self.done])["locked"], [self.done])
+		seen = self.allowed(LEAD, self.done)
+		self.assertEqual((seen["change_category"], seen["lock_points"]), (design_board.POINTS_LOCKED,) * 2)
+		with self.assertRaises(frappe.ValidationError):
+			self.as_user(LEAD, design_points.change_category, self.done, self.mug, "x")
+
+	def test_a_task_of_another_product_on_the_design_code_follows_the_sku_and_the_role(self):
+		for user, reason in ((SELLER_A, None), (LEAD, None), (DRAWER, design_board.NO_RIGHT)):
+			with self.subTest(user=user):
+				self.assertEqual(self.allowed(user, self.todo)["sibling"], reason)
+		self.assertEqual(self.allowed(SELLER_A, self.voided)["sibling"], design_board.NOT_NOW)
+		self.assertEqual(self.allowed(SELLER_A, self.legacy_task())["sibling"], design_board.READ_ONLY)
+		sku = frappe.db.get_value(TASK, self.todo, "sku_ref")
+		self.assertTrue(self.new(user=SELLER_A, reuse_sku=sku, category=self.tee)["task"])
+		frappe.db.set_value(SKU, sku, "design_code", "")
+		self.assertEqual(self.allowed(SELLER_A, self.todo)["sibling"], "SKU này không có mã design.")
+		frappe.db.set_value(SKU, sku, "design_code", "ABC1")
+		frappe.db.set_value(STORE, "ABC", "status", "legacy")
+		self.assertEqual(
+			self.allowed(SELLER_A, self.todo)["sibling"], "Store này chưa dùng bảng thiết kế trên ERP."
+		)
+		frappe.db.set_value(STORE, "ABC", "status", "live")
+		self.as_user(LEAD, design_task.void_sku, self.done, "Trùng mẫu")
+		self.assertEqual(self.allowed(SELLER_A, self.done)["sibling"], design_board.SKU_VOID)
+		with self.assertRaises(frappe.ValidationError):
+			self.new(
+				user=SELLER_A, reuse_sku=frappe.db.get_value(TASK, self.done, "sku_ref"), category=self.tee
+			)
+
+
+class TestSales(BoardCase):
+	"""The orders that hold the SKU of a task, on its card, its row and its sheet."""
+
+	def sku(self, task: str) -> str:
+		return frappe.db.get_value(TASK, task, "sku")
+
+	def sold(self, user=SELLER_A) -> dict[str, int]:
+		"""`sales` of every card, row and sheet that carries it, by task; asserts that the three agree."""
+		columns = self.as_user(user, design_board.board)["columns"]
+		cards = {card.name: card for column in columns.values() for card in column["cards"]}
+		rows = {row.name: row for row in self.as_user(user, design_board.rows, None, 0, 100)["rows"]}
+		found = {name: card.sales for name, card in cards.items()}
+		self.assertEqual(found, {name: rows[name].sales for name in cards})
+		for name, sales in found.items():
+			self.assertEqual(self.as_user(user, design_board.task, name)["task"]["sales"], sales)
+		return found
+
+	def test_it_counts_the_orders_of_the_exact_sku_and_not_the_cancelled_items(self):
+		mine, other = self.sku(self.todo), self.sku(self.working)
+		order_item("SALES-O1", mine)
+		order_item("SALES-O1", mine, "Shipped")
+		order_item("SALES-O2", mine, "Done")
+		order_item("SALES-O3", mine, "Cancelled")
+		order_item("SALES-O4", other, "Cancelled")
+		order_item("SALES-O5", f"{mine}-X")
+		sold = self.sold()
+		self.assertEqual(sold[self.todo], 2)
+		self.assertEqual(sold[self.working], 0)
+		self.assertEqual(sold[self.done], 0)
+		self.assertEqual(self.sold(LEAD)[self.todo], 2)
+
+	def test_a_page_reads_the_orders_of_all_its_skus_in_one_go(self):
+		order_item("SALES-O1", self.sku(self.todo))
+		with patch.object(design_board, "_sales", wraps=design_board._sales) as read:
+			rows = self.as_user(SELLER_A, design_board.rows, None, 0, 100)["rows"]
+			self.assertEqual(read.call_count, 1)
+			self.assertGreater(len(rows), 1)
+			self.as_user(SELLER_A, design_board.column, "todo")
+			self.assertEqual(read.call_count, 2)
+
+
+class TestCover(BoardCase):
+	def test_a_card_carries_the_public_preview_and_the_private_image_never_the_object_key(self):
+		design_task.set_cover(self.todo, "/private/files/result.png", "site/abc/cover/1.webp")
+		with patch.object(thumb_store, "public_base", return_value="https://thumb.example.test"):
+			board = self.as_user(SELLER_A, design_board.board)["columns"]
+			rows = self.as_user(SELLER_A, design_board.rows, None, 0, 100)["rows"]
+		cards = {card.name: card for column in board.values() for card in column["cards"]}
+		for found in (cards, {row.name: row for row in rows}):
+			self.assertEqual(found[self.todo]["cover"], "https://thumb.example.test/site/abc/cover/1.webp")
+			self.assertEqual(found[self.todo]["cover_full"], "/private/files/result.png")
+			self.assertEqual((found[self.working]["cover"], found[self.working]["cover_full"]), (None, None))
+			for card in found.values():
+				self.assertFalse({"cover_thumb", "cover_source"} & set(card))
+		self.assertFalse(
+			{"cover_thumb", "cover_source"}
+			& set(self.as_user(SELLER_A, design_board.task, self.todo)["task"])
+		)
+		# A site without the public bucket shows no cover, and so offers no quick look either.
+		with patch.object(thumb_store, "public_base", return_value=None):
+			cards = self.as_user(SELLER_A, design_board.column, "todo")["cards"]
+		card = next(card for card in cards if card.name == self.todo)
+		self.assertEqual((card["cover"], card["cover_full"]), (None, None))
+
+	def test_the_sheet_names_the_thumbnail_of_each_result_image_by_the_digest_of_its_file(self):
+		result = self.as_user(DRAWER, self.private_file, b"result")
+		task = self.new()["task"]
+		self.as_user(DRAWER, design_task.claim, task, "todo")
+		self.as_user(DRAWER, design_task.submit, task, "in_progress", result_files=[result.name])
+		url, digest = frappe.db.get_value("File", result.name, ["file_url", "content_hash"])
+		with patch.object(thumb_store, "public_base", return_value="https://thumb.example.test"):
+			(found,) = self.as_user(SELLER_A, design_board.task, task)["rounds"]
+		self.assertEqual(found["thumbs"], {url: f"https://thumb.example.test/{task_cover.thumb_key(digest)}"})
+		with patch.object(thumb_store, "public_base", return_value=None):
+			self.assertEqual(self.as_user(SELLER_A, design_board.task, task)["rounds"][0]["thumbs"], {})
