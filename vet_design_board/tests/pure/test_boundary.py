@@ -48,7 +48,6 @@ ENTRY_POINTS = frozenset(
 TEST_HELPERS = frozenset(
 	{
 		"vet_erp.api.files",
-		"vet_erp.hooks",
 		"vet_erp.tests.test_files_r2",
 		"vet_erp.vet_design.custom_design",
 		"vet_erp.vet_design.doctype.vet_design_request.vet_design_request",

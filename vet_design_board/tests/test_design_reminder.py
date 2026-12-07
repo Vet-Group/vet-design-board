@@ -7,12 +7,11 @@ from datetime import datetime
 from unittest.mock import patch
 
 import frappe
-from vet_erp import hooks
 from vet_erp.vet_connect import shadow
 from vet_erp.vet_supplier.tests.helpers import set_conf
 from vet_erp.vet_workspace import notifications
 
-from vet_design_board import design_lark, design_reminder, design_task
+from vet_design_board import design_lark, design_reminder, design_task, hooks
 from vet_design_board.core import design_lark_card
 from vet_design_board.design_board_setup import STORE, TASK
 from vet_design_board.tests.design_board_testing import DRAWER, SELLER_A

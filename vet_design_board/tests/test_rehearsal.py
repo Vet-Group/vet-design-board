@@ -11,6 +11,12 @@ BOARD = "VET Design Board"
 
 
 class TestRehearsal(IntegrationTestCase):
+	def setUp(self):
+		# The seed writes rows of fixed names and skips a name that exists: each test starts without them.
+		for doctype in (*rehearsal.DOCTYPES, "File"):
+			if not frappe.db.get_value("DocType", doctype, "issingle"):
+				frappe.db.delete(doctype, {"name": ("like", "rehearsal-%")})
+
 	def test_two_snapshots_of_the_same_rows_compare_equal(self):
 		rehearsal.seed()
 		with tempfile.TemporaryDirectory() as folder:
@@ -56,7 +62,8 @@ class TestRehearsal(IntegrationTestCase):
 				rehearsal.compare(before, after, BOARD)
 
 	def test_the_seed_refuses_a_site_that_is_not_disposable(self):
+		before = rehearsal.counts()
 		with patch("vet_erp.install.require_disposable_site", side_effect=RuntimeError("not disposable")):
 			with self.assertRaises(RuntimeError):
 				rehearsal.seed()
-		self.assertFalse(frappe.db.exists("VET Design Task", "rehearsal-vet_design_task-0"))
+		self.assertEqual(rehearsal.counts(), before)
