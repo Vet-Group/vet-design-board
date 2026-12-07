@@ -36,8 +36,20 @@ deploy together, in one image:
   `install-app` or the migrate has not. No data moves: the tables stay, only the module of each DocType changes.
 - Deploy only with no job of the board queued or running in RQ (the scheduled jobs `design_lark.send_digests` and
   `design_reminder.run` and the board's enqueued jobs name the old paths). The steps, the checks and the rollback are
-  in `docs/runbooks/design-board.md` of the `erp` repository.
+  in `docs/runbooks/design-board-app.md` of the `erp` repository.
 - `rehearsal.py` counts the board's rows and the records that point at them, before and after (`snapshot`,
   `compare`). CI rehearses the move and its rollback on a test site (`.github/rehearsal.sh`, with `vet_erp` at
-  `.github/erp-before-ref` before the move); a rehearsal on a copy of a real site is run by hand, never on production,
-  staging or the preview bench.
+  `.github/erp-before-ref` before the move); a rehearsal on a copy of a real site is run by hand, never on production
+  or the preview bench. The staging drills (downtime of a code-only deploy, the real `remove-from-installed-apps`
+  rollback) are written in the same runbook and run by the owner's deploy window.
+
+## Rules for changes
+
+- Migrations add first and remove later: a release only adds fields, DocTypes and patches that fill them; dropping or
+  renaming what code reads waits for the next release. A rollback runs the old image on the migrated schema, so the
+  old code must still work on it.
+- No synchronous `doc_events` on a DocType of `vet_erp`, ERPNext or Frappe (`"*"` included): such a handler is one
+  `frappe.enqueue(...)` call and the job does the work. `tests/pure/test_hooks.py` runs `vet_erp`'s
+  `scripts/child_app_hooks.py` on this app; the erp CI runs it on every child app.
+- A change to a DocType JSON, a patch or `hooks.py` changes the migrate fingerprint, so its deploy takes the whole ERP
+  to the maintenance page: batch it into the owner's scheduled deploys. A code-only change deploys without a migrate.
