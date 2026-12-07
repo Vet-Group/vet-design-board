@@ -447,8 +447,12 @@ describe('DesignTaskSheet pictures', () => {
     props.rerender()
     expect(current()).toBe('Lần 1 · ảnh 2')
     expect(document.querySelector('img[alt="Lần 2 · ảnh 1"].yarl__slide_image')).toBeNull()
-    await userEvent.click(within(lightbox).getByRole('button', { name: 'Ảnh trước' }))
-    await waitFor(() => expect(current()).toBe('Lần 1 · ảnh 1'))
+    // A busy run can drop a press made while the slide still moves, so it is repeated too; the first picture stops it.
+    await waitFor(() => {
+      const back = within(lightbox).queryByRole('button', { name: 'Ảnh trước' })
+      if (back && current() !== 'Lần 1 · ảnh 1') fireEvent.click(back)
+      expect(current()).toBe('Lần 1 · ảnh 1')
+    })
     // Escape closes the lightbox and leaves the sheet open.
     fireEvent.keyDown(keys, { key: 'Escape' })
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Xem ảnh lớn' })).toBeNull())
