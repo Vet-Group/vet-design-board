@@ -3,7 +3,7 @@
 - A ToDo for the person the task waits on, written as `design_request._task_for_requester` writes one: the designer
   while it is to do or in progress ("Task thiết kế mới") or returned ("Sửa thiết kế"), the person who asked while it
   is submitted ("Duyệt thiết kế"). Every other open ToDo of the task is closed, so a paused, done or void task has
-  none. My Work lists them (`my_work.KIND_OF_REFERENCE`); they follow the task's store through the store register.
+  none. My Work lists them (hook `vet_my_work_kinds`); they follow the task's store through the store register.
 - A notice in the bell (`notifications.notify_record`) and a Web Push, per move (`TOLD`), to a person who may
   read the task and did not make the move; a submission also reaches the bell of every Creative Lead who may read the
   task. A push that cannot be queued goes to the Error Log and never fails the move.
