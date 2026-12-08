@@ -490,8 +490,17 @@ describe('DesignBoard create', () => {
 
 describe('DesignBoard drag and drop', () => {
   // The window auto-scroll reads elementsFromPoint on each frame of a drag; jsdom has none.
+  const animate = vi.fn()
   beforeEach(() => {
     document.elementsFromPoint = () => []
+    // jsdom has no Web Animations; a landed card rings through it.
+    animate.mockReset()
+    Element.prototype.animate = animate
+  })
+  afterEach(async () => {
+    // A ring asked for by the last drop is drawn on the next frame, before the stub goes.
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+    Reflect.deleteProperty(Element.prototype, 'animate')
   })
   /** The data transfer of a browser drag, which jsdom does not have. */
   const transfer = () => ({ setData: vi.fn(), getData: () => '', clearData: vi.fn(), setDragImage: vi.fn(), types: [], items: [], files: [], dropEffect: 'none', effectAllowed: 'all' })
@@ -521,6 +530,32 @@ describe('DesignBoard drag and drop', () => {
     await waitFor(() => expect(claimRun).toHaveBeenCalledWith({ task: 'DT-0001', seen_status: 'todo' }))
     expect(await within(toast()).findByText('Đã nhận việc MUG-ABC61')).toBeTruthy()
     expect(within(column(/^Chờ duyệt/)).queryByText('Chỉ designer của task mới nộp bài được.')).toBeNull()
+  })
+
+  describe('landing flash', () => {
+    const land = async () => {
+      state.board = query(board([card()]))
+      readRun.mockResolvedValue(sheet({ actions: actions(['claim'], {}, NOT_NOW) }))
+      claimRun.mockResolvedValue('in_progress')
+      renderBoard('/design/board')
+      await pick(/MUG-ABC61/)
+      await waitFor(() => expect(dropOn(column(/^Đang thiết kế/))).toBe(true))
+      await waitFor(() => expect(claimRun).toHaveBeenCalled())
+      await within(toast()).findByText('Đã nhận việc MUG-ABC61')
+    }
+    it('rings the card that landed once', async () => {
+      await land()
+      await waitFor(() => expect(animate).toHaveBeenCalledTimes(1))
+      expect(animate.mock.instances[0]).toBe(document.querySelector('[data-task="DT-0001"]'))
+    })
+
+    it('stays still for a person who asked for less motion', async () => {
+      const viewport = window.matchMedia
+      vi.stubGlobal('matchMedia', (q: string) => ({ ...viewport(q), matches: q.includes('prefers-reduced-motion') || viewport(q).matches }))
+      await land()
+      await new Promise((resolve) => requestAnimationFrame(resolve))
+      expect(animate).not.toHaveBeenCalled()
+    })
   })
 
   it('takes no drop on a column the server refuses, and says its reason', async () => {
