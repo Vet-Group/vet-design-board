@@ -301,6 +301,27 @@ class TestNumbers(TaskCase):
 			self.new(replaces=first["task"])
 		self.assertEqual(frappe.db.count(TASK, {"replaces": first["task"]}), 1)
 
+	def test_a_replacement_takes_the_store_counter_before_it_looks_for_another_replacement(self):
+		# A plain create takes the counter and then inserts its task; a replacement that locked task rows first and the
+		# counter after could deadlock with it.
+		old = self.new()["task"]
+		self.as_user(SELLER_A, design_task.void, old, "todo", "Khách đổi ý")
+		locks, sql = [], frappe.db.sql
+
+		def watch(query, *args, **kwargs):
+			text = " ".join(str(query).lower().split())
+			if "for update" in text and ("vet design counter" in text or "replaces =" in text):
+				locks.append("counter" if "vet design counter" in text else "replaces")
+			return sql(query, *args, **kwargs)
+
+		with patch.object(frappe.db, "sql", side_effect=watch):
+			self.new(replaces=old)
+		self.assertEqual(locks[:2], ["counter", "replaces"])
+
+	def test_the_replaced_task_is_found_through_an_index(self):
+		# Without one, the locking read for a replacement locks every task row of the table.
+		self.assertTrue(frappe.db.has_index("tabVET Design Task", "replaces"))
+
 	def test_a_done_task_keeps_its_points_when_its_sku_is_voided(self):
 		task = self.done_task(quantity=2)
 		with self.assertRaisesRegex(frappe.ValidationError, "đã đổi trạng thái"):
@@ -336,6 +357,13 @@ class TestNumbers(TaskCase):
 		with self.assertRaisesRegex(frappe.ValidationError, "đã duyệt"):
 			self.as_user(SELLER_A, design_task.revise, self.new()["task"], "Sửa")
 
+	def test_a_closed_store_takes_no_revision(self):
+		parent = self.done_task()
+		frappe.db.set_value(STORE, "ABC", "status", "closed")
+		with self.assertRaisesRegex(frappe.ValidationError, "chưa dùng bảng thiết kế"):
+			self.as_user(SELLER_A, design_task.revise, parent, "Đổi màu nền")
+		self.assertFalse(frappe.db.exists(TASK, {"revision_of": parent}))
+
 	def test_a_sibling_takes_the_design_code_on_another_product(self):
 		first = self.new()
 		source = frappe.db.get_value(SKU, {"sku": first["sku"]})
@@ -356,6 +384,36 @@ class TestNumbers(TaskCase):
 		self.assertEqual(self.counter("ABC").last_seq, 0)
 		self.assertFalse(frappe.db.exists(SKU, {"design_store": "ABC"}))
 		self.assertFalse(frappe.db.exists(TASK, {"design_store": "ABC"}))
+
+
+class TestResentRequests(TaskCase):
+	"""A request sent again with the key of the first one (its answer was lost) gets the task the first one made."""
+
+	KEY = "4f1c2a9e-7b3d-4e0a-9c1f-2d6b8e5a7c30"
+
+	def test_a_create_sent_again_gets_the_same_task_and_mints_one_sku(self):
+		first = self.new(request_key=self.KEY)
+		self.assertEqual(self.new(request_key=self.KEY), first)
+		self.assertEqual(frappe.db.count(TASK, {"design_store": "ABC"}), 1)
+		self.assertEqual(self.counter("ABC").last_seq, 1)
+		# Another key, or none, is another request.
+		self.assertNotEqual(self.new(request_key=self.KEY[::-1])["task"], first["task"])
+		self.assertNotEqual(self.new()["task"], first["task"])
+
+	def test_a_revision_sent_again_gets_the_same_revision(self):
+		parent = self.done_task()
+		first = self.as_user(SELLER_A, design_task.revise, parent, "Đổi màu nền", request_key=self.KEY)
+		again = self.as_user(SELLER_A, design_task.revise, parent, "Đổi màu nền", request_key=self.KEY)
+		self.assertEqual(again, first)
+		self.assertEqual(frappe.db.count(TASK, {"revision_of": parent}), 1)
+
+	def test_a_key_is_one_persons_and_has_a_set_shape(self):
+		self.new(request_key=self.KEY)
+		with self.assertRaisesRegex(frappe.ValidationError, "Mã yêu cầu"):
+			self.new(user=LEAD, request_key=self.KEY)
+		for bad in ("short", "x" * 65, "<b>key-1234</b>", 12345678):
+			with self.subTest(key=bad), self.assertRaisesRegex(frappe.ValidationError, "Mã yêu cầu"):
+				self.new(request_key=bad)
 
 
 class TestBriefAndNotes(TaskCase):
