@@ -11,6 +11,8 @@ export interface DesignCategoryRow {
   category_name: string
   design_kind: string | null
   product: string | null
+  /** Fulfillment has set its code under the new codes (`set_product_code`). */
+  product_confirmed: 0 | 1
   group_name: string | null
   difficulty: string | null
   points: number
@@ -60,6 +62,7 @@ export interface DesignPointsImpact {
 /** The filters of the category list; a key left out is no filter (`design_catalog.FILTERS`). */
 export interface DesignCategoryFilters {
   product?: string
+  product_confirmed?: 0 | 1
   group_name?: string
   active?: 0 | 1
 }
@@ -86,4 +89,12 @@ export interface DesignProductValues {
   for_video?: 0 | 1
   active?: 0 | 1
   product_line?: string
+}
+
+/** What `set_product_code` did: the code the categories took, whether it was made, and the codes no category uses now. */
+export interface DesignProductCodeResult {
+  product: string
+  created: boolean
+  moved: number
+  turned_off: string[]
 }

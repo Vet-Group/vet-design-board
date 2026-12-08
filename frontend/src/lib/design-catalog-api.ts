@@ -1,15 +1,16 @@
 import { useMutation, useQuery, type Mutation, type Query } from './frappe'
 import type { Paged } from '@/types/catalog'
-import type { DesignCatalogOptions, DesignCategoryFilters, DesignCategoryRow, DesignPointsImpact } from '@/types/design-catalog'
+import type { DesignCatalogOptions, DesignCategoryFilters, DesignCategoryRow, DesignPointsImpact, DesignProductCodeResult } from '@/types/design-catalog'
 
 const SCREEN = 'vet_design_board.screens.design_catalog'
 
-/** Server methods of the design catalog: its reads, and the writes of a Creative Lead. */
+/** Server methods of the design catalog: its reads, the writes of a Creative Lead, and those of Fulfillment on the product codes. */
 export const DESIGN_CATALOG_METHOD = {
   options: `${SCREEN}.options`,
   categories: `${SCREEN}.categories`,
   saveCategory: `${SCREEN}.save_category`,
   saveProduct: `${SCREEN}.save_product`,
+  setProductCode: `${SCREEN}.set_product_code`,
   pointsImpact: `${SCREEN}.points_impact`,
 } as const
 
@@ -37,3 +38,7 @@ export const useSaveCategory = (): Mutation<{ values: string; name?: string; ima
   useMutation(DESIGN_CATALOG_METHOD.saveCategory)
 
 export const useSaveProduct = (): Mutation<{ values: string; name?: string }, { name: string }> => useMutation(DESIGN_CATALOG_METHOD.saveProduct)
+
+/** `categories` is the JSON of the category names; a code that does not exist yet is made with `label` and `product_line`. */
+export const useSetProductCode = (): Mutation<{ categories: string; product_code: string; label?: string; product_line?: string }, DesignProductCodeResult> =>
+  useMutation(DESIGN_CATALOG_METHOD.setProductCode)

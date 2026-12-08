@@ -3,6 +3,7 @@ import { Plus, X } from 'lucide-react'
 import { parseAsInteger, parseAsString, parseAsStringLiteral, useQueryStates } from 'nuqs'
 import { useEffect, useState, type ReactNode } from 'react'
 import { ActionToast, type Toast } from '@/components/action-toast'
+import { BulkBar } from '@/components/data-table/bulk-bar'
 import { DataTable } from '@/components/data-table/data-table'
 import { ErrorNotice } from '@/components/error-notice'
 import { PageHeader } from '@/components/page-header'
@@ -14,7 +15,7 @@ import { Dialog, DialogBody, DialogContent, DialogFooter } from '@/components/ui
 import { Field, Input, Select, Textarea } from '@/components/ui/field'
 import { useSession } from '@/layout/session-context'
 import { DESIGN_FEATURE, uploadPrivateImage } from '@/lib/design-board-api'
-import { CATEGORY_PAGE, useCategoryPage, useDesignCatalogOptions, usePointsImpact, useSaveCategory, useSaveProduct } from '@/lib/design-catalog-api'
+import { CATEGORY_PAGE, useCategoryPage, useDesignCatalogOptions, usePointsImpact, useSaveCategory, useSaveProduct, useSetProductCode } from '@/lib/design-catalog-api'
 import { useDensity } from '@/lib/density'
 import type { UiError } from '@/lib/errors'
 import { hasFeature } from '@/lib/features'
@@ -31,10 +32,11 @@ const NO_MATCH = 'Không có loại thiết kế khớp bộ lọc.'
 /** What a new value of the points changes (`design_catalog.py`): a task takes its points when it is approved. */
 const POINTS_NOTE = 'Điểm mới chỉ tính cho task duyệt sau khi lưu. Task đã xong giữ điểm cũ, tháng đã chốt không đổi.'
 
-/** What the address carries (`?tab=products&noline=1&q=&product=&group=&active=&page=&sort=`). */
+/** What the address carries (`?tab=products&noline=1&unconfirmed=1&q=&product=&group=&active=&page=&sort=`). */
 const urlParsers = {
   tab: parseAsStringLiteral(['products'] as const),
   noline: parseAsInteger,
+  unconfirmed: parseAsInteger,
   q: parseAsString,
   product: parseAsString,
   group: parseAsString,
@@ -46,7 +48,7 @@ const urlParsers = {
 const ActiveBadge = ({ active }: { active: 0 | 1 }) => (active ? <Badge tone="success">Đang dùng</Badge> : <Badge tone="neutral">Đã tắt</Badge>)
 const Num = ({ children }: { children: ReactNode }) => <span className="block text-right tabular-nums">{children}</span>
 
-function categoryColumns(onEdit: ((row: DesignCategoryRow) => void) | null): ColumnDef<DesignCategoryRow>[] {
+function categoryColumns(onEdit: ((row: DesignCategoryRow) => void) | null, onCode: ((row: DesignCategoryRow) => void) | null): ColumnDef<DesignCategoryRow>[] {
   const out: ColumnDef<DesignCategoryRow>[] = [
     { id: 'category_name', header: 'Loại thiết kế', cell: ({ row }) => <span className="block min-w-[180px] font-medium [overflow-wrap:anywhere]">{row.original.category_name}</span> },
     { id: 'product', header: 'Sản phẩm', cell: ({ row }) => row.original.product ?? '—' },
@@ -55,16 +57,25 @@ function categoryColumns(onEdit: ((row: DesignCategoryRow) => void) | null): Col
     { id: 'points', header: 'Điểm', cell: ({ row }) => <Num>{formatNumber(row.original.points)}</Num> },
     { id: 'active', header: 'Trạng thái', enableSorting: false, cell: ({ row }) => <ActiveBadge active={row.original.active} /> },
   ]
-  if (onEdit) {
+  if (onEdit || onCode) {
     out.push({
       id: 'edit',
       header: () => <span className="sr-only">Thao tác</span>,
       enableSorting: false,
       meta: { tight: true },
       cell: ({ row }) => (
-        <Button size="sm" onClick={() => onEdit(row.original)}>
-          Sửa
-        </Button>
+        <span className="flex gap-1">
+          {onCode ? (
+            <Button size="sm" onClick={() => onCode(row.original)}>
+              Đổi mã
+            </Button>
+          ) : null}
+          {onEdit ? (
+            <Button size="sm" onClick={() => onEdit(row.original)}>
+              Sửa
+            </Button>
+          ) : null}
+        </span>
       ),
     })
   }
@@ -98,8 +109,9 @@ function productColumns(onEdit: ((row: DesignProductRow) => void) | null): Colum
 /**
  * Danh mục thiết kế (`/design/catalog`): the design categories with their points, and the products whose codes start a
  * SKU. The board's readers and Fulfillment's catalog staff read it. The Creative Lead changes the categories, Fulfillment
- * the product codes (`options().can` says which); a record is turned off rather than deleted. Filters, the tab and the
- * page stay in the address.
+ * the product codes and which code each category takes, one category or the selected ones at a time (`options().can`
+ * says which); a record is turned off rather than deleted, and a code turned off is never offered. Filters, the tab and
+ * the page stay in the address.
  */
 export function DesignCatalog() {
   const boot = useBoot()
@@ -114,10 +126,14 @@ function CatalogScreen() {
   const [url, setUrl] = useQueryStates(urlParsers, { history: 'push' })
   const [category, setCategory] = useState<DesignCategoryRow | 'new' | null>(null)
   const [product, setProduct] = useState<DesignProductRow | 'new' | null>(null)
+  // The categories whose product code Fulfillment is setting, and those it selected in the list.
+  const [codeOf, setCodeOf] = useState<DesignCategoryRow[] | null>(null)
+  const [selected, setSelected] = useState<Set<string>>(new Set())
   const [toast, setToast] = useState<Toast | null>(null)
   const products = url.tab === 'products'
   const filters: DesignCategoryFilters = {
     ...(url.product ? { product: url.product } : {}),
+    ...(url.unconfirmed ? { product_confirmed: 0 } : {}),
     ...(url.group ? { group_name: url.group } : {}),
     ...(url.active === 0 || url.active === 1 ? { active: url.active } : {}),
   }
@@ -133,18 +149,24 @@ function CatalogScreen() {
   const done = (text: string) => {
     setCategory(null)
     setProduct(null)
+    setCodeOf(null)
+    setSelected(new Set())
     setToast({ id: Date.now(), text })
     list.reload()
     options.reload()
   }
-  const setFilter = (patch: Partial<{ q: string | null; product: string | null; group: string | null; active: number | null }>) =>
+  const setFilter = (patch: Partial<{ q: string | null; product: string | null; group: string | null; active: number | null; unconfirmed: number | null }>) => {
+    setSelected(new Set())
     void setUrl({ ...patch, page: 1 })
+  }
   const filtered = Object.keys(filters).length > 0 || q !== ''
   // A person the server refuses the catalog (a design partner who typed the address) sees no screen at all.
   if (options.error?.kind === 'permission') return <NotFound />
   const allProducts = options.data?.products ?? []
   const can = options.data?.can ?? { categories: false, products: false }
   const mayWrite = products ? can.products : can.categories
+  const pageRows = list.data?.rows ?? []
+  const chosen = pageRows.filter((row) => selected.has(row.name))
 
   return (
     <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
@@ -215,11 +237,13 @@ function CatalogScreen() {
           <div role="group" aria-label="Bộ lọc" className="flex min-w-0 flex-wrap items-center gap-2">
             <Select aria-label="Sản phẩm" className={FILTER_SELECT} value={url.product ?? ''} onChange={(event) => setFilter({ product: event.target.value || null })}>
               <option value="">Mọi sản phẩm</option>
-              {allProducts.map((entry) => (
-                <option key={entry.name} value={entry.name}>
-                  {entry.label ? `${entry.name} · ${entry.label}` : entry.name}
-                </option>
-              ))}
+              {allProducts
+                .filter((entry) => entry.active || entry.name === url.product)
+                .map((entry) => (
+                  <option key={entry.name} value={entry.name}>
+                    {entry.label ? `${entry.name} · ${entry.label}` : entry.name}
+                  </option>
+                ))}
             </Select>
             <Select aria-label="Nhóm" className={FILTER_SELECT} value={url.group ?? ''} onChange={(event) => setFilter({ group: event.target.value || null })}>
               <option value="">Mọi nhóm</option>
@@ -234,11 +258,23 @@ function CatalogScreen() {
               <option value="1">Đang dùng</option>
               <option value="0">Đã tắt</option>
             </Select>
+            {can.products ? (
+              <Toggle pressed={Boolean(url.unconfirmed)} onChange={(next) => setFilter({ unconfirmed: next ? 1 : null })}>
+                Chưa có mã mới
+              </Toggle>
+            ) : null}
             <div className="flex flex-1 mobile:basis-full">
               <SearchBox value={url.q ?? ''} onSearch={(text) => void setUrl({ q: text.trim() || null, page: 1 }, { history: 'replace' })} label="Tìm loại thiết kế" placeholder="Tìm loại thiết kế" />
             </div>
           </div>
           {options.error ? <ErrorNotice error={options.error} /> : null}
+          {can.products ? (
+            <BulkBar selected={chosen.length} total={chosen.length} allMatching={false} onSelectAllMatching={() => undefined} onClear={() => setSelected(new Set())}>
+              <Button variant="primary" onClick={() => setCodeOf(chosen)}>
+                {`Đổi mã cho ${formatNumber(chosen.length)} loại`}
+              </Button>
+            </BulkBar>
+          ) : null}
           {list.error ? (
             <div className="flex flex-col items-start gap-2">
               <ErrorNotice error={list.error} />
@@ -247,18 +283,30 @@ function CatalogScreen() {
           ) : (
             <DataTable<DesignCategoryRow>
               label="Loại thiết kế"
-              columns={categoryColumns(mayWrite ? setCategory : null)}
-              rows={list.data?.rows ?? []}
+              columns={categoryColumns(can.categories ? setCategory : null, can.products ? (row) => setCodeOf([row]) : null)}
+              rows={pageRows}
               total={list.data?.total ?? 0}
               page={url.page}
               pageSize={CATEGORY_PAGE}
-              onPageChange={(next) => void setUrl({ page: next })}
+              onPageChange={(next) => {
+                setSelected(new Set())
+                void setUrl({ page: next })
+              }}
               sort={url.sort ?? ''}
               onSortChange={(sort) => void setUrl({ sort: sort || null, page: 1 })}
               getRowId={(row) => row.name}
               density={density}
               loading={list.loading && !list.data}
-              onOpenRow={(name) => setCategory(list.data?.rows.find((row) => row.name === name) ?? null)}
+              selected={can.products ? selected : undefined}
+              onSelectedChange={can.products ? setSelected : undefined}
+              selectCards={can.products}
+              onOpenRow={(name) => {
+                const row = pageRows.find((entry) => entry.name === name)
+                if (!row) return
+                // Fulfillment opens a category to set its code; the Creative Lead and the readers open its form.
+                if (can.products && !can.categories) setCodeOf([row])
+                else setCategory(row)
+              }}
               openOnRowClick
               renderCard={(row) => (
                 <span className="flex min-w-0 flex-col gap-0.5 text-left text-[13px]">
@@ -273,7 +321,7 @@ function CatalogScreen() {
                 filtered ? (
                   <span className="flex flex-col items-start gap-2">
                     {NO_MATCH}
-                    <Button size="sm" onClick={() => setFilter({ q: null, product: null, group: null, active: null })}>
+                    <Button size="sm" onClick={() => setFilter({ q: null, product: null, group: null, active: null, unconfirmed: null })}>
                       Xoá bộ lọc
                     </Button>
                   </span>
@@ -297,6 +345,7 @@ function CatalogScreen() {
         />
       ) : null}
       {product ? <ProductDialog row={product === 'new' ? null : product} lines={options.data?.lines ?? []} onClose={() => setProduct(null)} onDone={done} /> : null}
+      {codeOf ? <ProductCodeDialog rows={codeOf} products={allProducts} lines={options.data?.lines ?? []} onClose={() => setCodeOf(null)} onDone={done} /> : null}
       <ActionToast toast={toast} onNext={() => setToast(null)} onClose={() => setToast(null)} />
     </div>
   )
@@ -571,9 +620,9 @@ function ProductDialog({
       setError(failure as UiError)
     }
   }
-  const box = (text: string, checked: boolean, onChange: (value: boolean) => void) => (
+  const box = (text: string, checked: boolean, onChange: (value: boolean) => void, disabled = false) => (
     <label className="flex items-center gap-2 text-[13px]">
-      <input type="checkbox" className="size-4 accent-accent" checked={checked} onChange={(event) => onChange(event.target.checked)} />
+      <input type="checkbox" className="size-4 accent-accent" checked={checked} disabled={disabled} onChange={(event) => onChange(event.target.checked)} />
       {text}
     </label>
   )
@@ -599,7 +648,14 @@ function ProductDialog({
             </Select>
           </Field>
           {box('Dùng cho video', video, setVideo)}
-          {box('Đang dùng', active, setActive)}
+          {row?.active === 0 ? (
+            <span className="flex flex-col gap-1">
+              {box('Đang dùng', false, setActive, true)}
+              <span className="text-[12.5px] text-muted">Mã đã tắt không bật lại được.</span>
+            </span>
+          ) : (
+            box('Đang dùng', active, setActive)
+          )}
         </DialogBody>
         <DialogFooter>
           <Button disabled={save.busy} onClick={onClose}>
@@ -607,6 +663,116 @@ function ProductDialog({
           </Button>
           <Button variant="primary" disabled={code.trim() === '' || save.busy} onClick={() => void submit()}>
             {save.busy ? 'Đang lưu…' : 'Lưu'}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+/**
+ * Fulfillment's product code editor: the code one category, or each selected one, takes (`set_product_code`). A code
+ * in use is offered as the person types; a code turned off is refused; a code that does not exist yet is made, with its
+ * label and product line, when it is saved.
+ */
+function ProductCodeDialog({
+  rows,
+  products,
+  lines,
+  onClose,
+  onDone,
+}: {
+  rows: DesignCategoryRow[]
+  products: DesignProductRow[]
+  lines: DesignProductLine[]
+  onClose: () => void
+  onDone: (text: string) => void
+}) {
+  const run = useSetProductCode()
+  const one = rows.length === 1 ? rows[0] : undefined
+  const inUse = products.filter((entry) => entry.active)
+  const [code, setCode] = useState(one?.product && inUse.some((entry) => entry.name === one.product) ? one.product : '')
+  const [label, setLabel] = useState('')
+  const [line, setLine] = useState('')
+  const [error, setError] = useState<UiError | null>(null)
+  const typed = code.trim()
+  const match = typed === '' ? undefined : products.find((entry) => entry.name.toUpperCase() === typed)
+  const off = match !== undefined && !match.active
+  const isNew = typed !== '' && match === undefined
+  const submit = async () => {
+    setError(null)
+    try {
+      const out = await run.run({
+        categories: JSON.stringify(rows.map((row) => row.name)),
+        product_code: typed,
+        ...(isNew && label.trim() ? { label: label.trim() } : {}),
+        ...(isNew && line ? { product_line: line } : {}),
+      })
+      const moved = out.moved > 0 ? `Đã đổi mã ${formatNumber(out.moved)} loại sang ${out.product}.` : `Các loại đã dùng mã ${out.product}.`
+      onDone(out.turned_off.length > 0 ? `${moved} Đã tắt mã ${out.turned_off.join(', ')}.` : moved)
+    } catch (failure) {
+      setError(failure as UiError)
+    }
+  }
+  return (
+    <Dialog open onOpenChange={(next) => (!next && !run.busy ? onClose() : undefined)}>
+      <DialogContent title={one ? `Mã sản phẩm của ${one.category_name}` : `Đổi mã cho ${formatNumber(rows.length)} loại`}>
+        <DialogBody>
+          {error ? <ErrorNotice error={error} /> : null}
+          <ul aria-label="Loại thiết kế" className="m-0 flex max-h-40 list-none flex-col gap-1 overflow-y-auto p-0 text-[13px]">
+            {rows.map((row) => (
+              <li key={row.name} className="grid grid-cols-[minmax(0,1fr)_auto] gap-3">
+                <span className="[overflow-wrap:anywhere]">{row.category_name}</span>
+                <span className="font-mono text-muted">{row.product ?? '—'}</span>
+              </li>
+            ))}
+          </ul>
+          <Field
+            label="Mã sản phẩm"
+            error={off ? `Mã ${typed} đã tắt, chọn mã khác.` : null}
+            hint={isNew ? 'Mã mới: lưu sẽ tạo mã này.' : match ? [match.label, match.product_line].filter(Boolean).join(' · ') || 'Mã đang dùng' : 'Chọn mã đang dùng hoặc gõ mã mới.'}
+          >
+            <Input
+              value={code}
+              maxLength={40}
+              list="design-product-codes"
+              autoCapitalize="characters"
+              autoComplete="off"
+              className="font-mono"
+              onChange={(event) => setCode(event.target.value.toUpperCase())}
+            />
+          </Field>
+          <datalist id="design-product-codes">
+            {inUse.map((entry) => (
+              <option key={entry.name} value={entry.name}>
+                {entry.label ?? entry.name}
+              </option>
+            ))}
+          </datalist>
+          {isNew ? (
+            <>
+              <Field label="Tên">
+                <Input value={label} maxLength={140} onChange={(event) => setLabel(event.target.value)} />
+              </Field>
+              <Field label="Dòng sản phẩm" hint="Để trống với mã video và mockup.">
+                <Select value={line} onChange={(event) => setLine(event.target.value)}>
+                  <option value="">Không thuộc dòng nào</option>
+                  {lines.map((entry) => (
+                    <option key={entry.name} value={entry.name}>
+                      {entry.title ? `${entry.name} · ${entry.title}` : entry.name}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+            </>
+          ) : null}
+        </DialogBody>
+        <DialogFooter>
+          <Button disabled={run.busy} onClick={onClose}>
+            Huỷ
+          </Button>
+          <Button variant="primary" disabled={typed === '' || off || run.busy} onClick={() => void submit()}>
+            {run.busy ? 'Đang lưu…' : 'Lưu'}
           </Button>
         </DialogFooter>
       </DialogContent>
