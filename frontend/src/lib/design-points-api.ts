@@ -25,7 +25,6 @@ export const mayReadPoints = (features: readonly string[]): boolean =>
 
 export const TIER_LABEL: Record<DesignTier, string> = { none: 'Không thưởng', tier1: 'Bậc 1', tier2: 'Bậc 2', tier3: 'Bậc 3' }
 
-
 export const YEAR_MONTH = /^\d{4}-(0[1-9]|1[0-2])$/
 
 /** `YYYY-MM` moved by `by` months. */

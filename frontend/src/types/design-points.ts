@@ -1,5 +1,5 @@
-/** What the points screen of the design board reads (`vet_design_board/screens/design_points.py`) and the points of an
- * order-bound design request (`vet_design_board/request_points.py`). Every number arrives as a JSON number. */
+/** What the points screen of the design board reads (`vet_design_board/screens/design_points.py`). Every number
+ * arrives as a JSON number. */
 
 export type DesignTier = 'none' | 'tier1' | 'tier2' | 'tier3'
 
