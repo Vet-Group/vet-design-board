@@ -212,16 +212,15 @@ def _count(where: list, either: list) -> int:
 def _people(rows: list) -> list:
 	"""Beside each person field of `rows`, `<field>_name`. A partner never reads a user id, which is the person's
 	e-mail: to them the field is a key that names nobody (`partner_access.person_key`, what `design_task` takes back
-	from them), and a user id in a note becomes the person's name."""
+	from them), a name made from the e-mail is no name (`design_lark.name_of`), and a user id in a note names nobody,
+	rather than being looked up, which would tell them whether that user exists and their name."""
 	partner = partner_access.is_partner(frappe.session.user)
 	ids = {row[field] for row in rows for field in PEOPLE & set(row) if row[field]}
-	if partner:
-		ids |= {found for row in rows for found in USER_ID.findall(row.get("note") or "")}
 	names = (
 		{
-			u.name: u.full_name
+			u.name: _name_for(u, partner)
 			for u in frappe.get_all(
-				"User", filters={"name": ["in", sorted(ids)]}, fields=["name", "full_name"]
+				"User", filters={"name": ["in", sorted(ids)]}, fields=["name", "full_name", "email"]
 			)
 		}
 		if ids
@@ -234,8 +233,17 @@ def _people(rows: list) -> list:
 			if partner and user:
 				row[field] = partner_access.person_key(user)
 		if partner and row.get("note"):
-			row["note"] = USER_ID.sub(lambda found: names.get(found.group()) or "?", row["note"])
+			row["note"] = USER_ID.sub("?", row["note"])
 	return rows
+
+
+def _name_for(user, partner: bool) -> str | None:
+	"""The name of `user` (a row with `name`, `full_name` and `email`) to show: as it is to staff; to a partner none
+	when it is made from the e-mail address, whose local part it would give away."""
+	if not partner:
+		return user.full_name
+	name = name_of(user)
+	return None if name == NO_NAME else name
 
 
 def _sales(skus) -> dict[str, int]:
@@ -315,7 +323,7 @@ def options() -> dict:
 	designers = frappe.get_all(
 		"User",
 		filters={"name": ["in", sorted(design_task.workers()) or [""]], "enabled": 1},
-		fields=["name", "full_name"],
+		fields=["name", "full_name", "email"],
 		order_by="full_name asc",
 	)
 	stores = frappe.get_list(
@@ -326,10 +334,11 @@ def options() -> dict:
 		limit_page_length=0,
 	)
 	if partner_access.is_partner(frappe.session.user):
-		# Every designer, by name only; the value a partner sends back is the key `design_task` reads.
-		designers = [
-			{"name": partner_access.person_key(d.name), "full_name": d.full_name or ""} for d in designers
-		]
+		# Every designer, by name only (`NO_NAME` for one made from the e-mail); the value a partner sends back is the
+		# key `design_task` reads.
+		designers = [{"name": partner_access.person_key(d.name), "full_name": name_of(d)} for d in designers]
+	else:
+		designers = [{"name": d.name, "full_name": d.full_name} for d in designers]
 		for store in stores:
 			store.default_designer = (
 				partner_access.person_key(store.default_designer) if store.default_designer else None

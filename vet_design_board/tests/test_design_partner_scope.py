@@ -178,7 +178,8 @@ class TestPartnerScope(TaskCase):
 		for read in (sheet, listed, self.as_user(PARTNER_A, design_board.board)):
 			self.assertNotIn("@", json.dumps(read, default=str))
 		self.assertEqual((sheet["task"]["designer"], sheet["rounds"][0]["designer"]), (key_2, key_2))
-		self.assertEqual(sheet["task"]["designer_name"], frappe.db.get_value("User", DRAWER_2, "full_name"))
+		# Test users are named after their e-mail, which a partner never reads (`test_a_partner_reads_no_name_made_from_an_email`).
+		self.assertIsNone(sheet["task"]["designer_name"])
 		mine = self.as_user(PARTNER_A, design_board.rows, {"designer": key_2}, 0, 100)["rows"]
 		self.assertEqual([row.name for row in mine], [task])
 		for other in (DRAWER_2, "Đức"):
