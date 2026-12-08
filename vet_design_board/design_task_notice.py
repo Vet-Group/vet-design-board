@@ -115,7 +115,11 @@ def _todo(task) -> None:
 		if not kept and todo.allocated_to == user and todo.description == text:
 			kept = True
 			continue
-		frappe.db.set_value("ToDo", todo.name, "status", "Closed")
+		# Through the document: ToDo's controller takes the person off the task's `_assign` and notes the end of
+		# the assignment on its timeline, which a write of the status alone skips.
+		closed = frappe.get_doc("ToDo", todo.name)
+		closed.status = "Closed"
+		closed.save(ignore_permissions=True)
 	if user and not kept:
 		frappe.get_doc(
 			{

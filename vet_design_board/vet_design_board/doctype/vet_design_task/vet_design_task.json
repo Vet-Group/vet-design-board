@@ -42,6 +42,7 @@
   "video_review",
   "revision_of",
   "replaces",
+  "request_key",
   "void_reason",
   "note",
   "is_legacy",
@@ -278,7 +279,18 @@
    "fieldname": "replaces",
    "fieldtype": "Link",
    "label": "Thay cho task",
-   "options": "VET Design Task"
+   "options": "VET Design Task",
+   "search_index": 1
+  },
+  {
+   "description": "The key the page sent with the request that made the task: a resent request gets this task instead of a second one (`design_task._sent_before`).",
+   "fieldname": "request_key",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Mã yêu cầu",
+   "no_copy": 1,
+   "read_only": 1,
+   "unique": 1
   },
   {
    "fieldname": "void_reason",
@@ -368,7 +380,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-07 14:00:00.000000",
+ "modified": "2026-12-08 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "VET Design Board",
  "name": "VET Design Task",

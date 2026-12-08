@@ -65,6 +65,18 @@ class TestTodos(NoticeCase):
 		self.as_user(SELLER_A, design_task.void, task, "in_progress", "Khách huỷ")
 		self.assertEqual(self.todos(task), [])
 
+	def test_a_closed_todo_leaves_the_assignment_of_the_task_and_says_so(self):
+		task = self.new(designer=DRAWER)["task"]
+		self.assertEqual(frappe.parse_json(self.field(task, "_assign")), [DRAWER])
+		self.as_user(SELLER_A, design_task.pause, task, "todo", "Chờ khách")
+		self.assertFalse(frappe.parse_json(self.field(task, "_assign") or "[]"))
+		self.assertTrue(
+			frappe.db.exists(
+				"Comment",
+				{"reference_doctype": TASK, "reference_name": task, "comment_type": "Assignment Completed"},
+			)
+		)
+
 	def test_my_work_lists_the_todo_as_design_work(self):
 		task = self.new(designer=DRAWER, deadline="2030-01-02 10:00:00")["task"]
 		rows = [r for r in self.as_user(DRAWER, my_work.get_my_work)["tasks"] if r["reference_name"] == task]
