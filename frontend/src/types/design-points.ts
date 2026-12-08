@@ -88,17 +88,6 @@ export interface DesignerMonth {
   quality: { first: number; few: number; many: number }
 }
 
-export type CustomerConfirmation = '' | 'not_needed' | 'needed' | 'waiting' | 'confirmed'
-
-export interface RequestPoints {
-  category: string | null
-  category_name: string | null
-  points: number
-  customer_confirmation: CustomerConfirmation
-  month_closed: boolean
-  can_edit: boolean
-}
-
 export interface MonthInputs extends Record<string, unknown> {
   year_month: string
   designer: string

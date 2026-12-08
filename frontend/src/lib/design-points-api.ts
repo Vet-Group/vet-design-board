@@ -1,29 +1,17 @@
 import { DESIGN_FEATURE } from './design-board-api'
 import { useMutation, useQuery, type Mutation, type Query } from './frappe'
-import type { DesignCategoryOption } from '@/types/design-board'
-import type {
-  CustomerConfirmation,
-  DesignerMonth,
-  DesignPointsMonth,
-  DesignTier,
-  MonthInputs,
-  RequestPoints,
-} from '@/types/design-points'
+import type { DesignerMonth, DesignPointsMonth, DesignTier, MonthInputs } from '@/types/design-points'
 
 const SCREEN = 'vet_design_board.screens.design_points'
 const POINTS = 'vet_design_board.design_points'
-const REQUEST = 'vet_design_board.request_points'
 
-/** Server methods of the points page and of the points of an order-bound design request. */
+/** Server methods of the points page. */
 export const DESIGN_POINTS_METHOD = {
   month: `${SCREEN}.month`,
   designerMonth: `${SCREEN}.designer_month`,
   setInputs: `${POINTS}.set_inputs`,
   close: `${POINTS}.close_month`,
   reopen: `${POINTS}.reopen_month`,
-  requestPoints: `${REQUEST}.extra`,
-  setRequestCategory: `${REQUEST}.set_category`,
-  setCustomerConfirmation: `${REQUEST}.set_customer_confirmation`,
 } as const
 
 export const DESIGN_POINTS_PATH = '/design/points'
@@ -37,12 +25,6 @@ export const mayReadPoints = (features: readonly string[]): boolean =>
 
 export const TIER_LABEL: Record<DesignTier, string> = { none: 'Không thưởng', tier1: 'Bậc 1', tier2: 'Bậc 2', tier3: 'Bậc 3' }
 
-export const CONFIRMATION_LABEL: Record<Exclude<CustomerConfirmation, ''>, string> = {
-  not_needed: 'Không cần khách xác nhận',
-  needed: 'Cần khách xác nhận',
-  waiting: 'Đang chờ khách xác nhận',
-  confirmed: 'Khách đã chốt',
-}
 
 export const YEAR_MONTH = /^\d{4}-(0[1-9]|1[0-2])$/
 
@@ -71,26 +53,3 @@ export const useSetMonthInputs = (): Mutation<MonthInputs, null> => useMutation(
 export const useCloseMonth = (): Mutation<{ year_month: string }, DesignPointsMonth> => useMutation(DESIGN_POINTS_METHOD.close)
 
 export const useReopenMonth = (): Mutation<{ year_month: string; reason: string }, null> => useMutation(DESIGN_POINTS_METHOD.reopen)
-
-export const useRequestPoints = (request: string): Query<RequestPoints> =>
-  useQuery(DESIGN_POINTS_METHOD.requestPoints, { request })
-
-export const useSetRequestCategory = (): Mutation<{ request: string; category: string }, RequestPoints> =>
-  useMutation(DESIGN_POINTS_METHOD.setRequestCategory)
-
-export const useSetCustomerConfirmation = (): Mutation<{ request: string; value: CustomerConfirmation }, RequestPoints> =>
-  useMutation(DESIGN_POINTS_METHOD.setCustomerConfirmation)
-
-/** The active design categories, read as a list of the DocType: the people who score requests may not read the board. */
-export const useDesignCategories = (enabled: boolean): Query<DesignCategoryOption[]> =>
-  useQuery(
-    'frappe.client.get_list',
-    {
-      doctype: 'VET Design Category',
-      fields: JSON.stringify(['name', 'category_name', 'product', 'points', 'group_name']),
-      filters: JSON.stringify({ active: 1 }),
-      order_by: 'category_name asc',
-      limit_page_length: 0,
-    },
-    enabled,
-  )
