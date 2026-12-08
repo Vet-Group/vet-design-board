@@ -4,6 +4,7 @@ every row, the leader's bonus and the file; HR changes nothing; anyone else is r
 import csv
 import io
 from datetime import date
+from unittest.mock import patch
 
 import frappe
 from vet_erp.vet_governance.sensitive import LOG_DOCTYPE
@@ -104,6 +105,24 @@ class TestPointsScreen(PointsCase):
 			with self.subTest(call=call.__name__), self.assertRaises(frappe.PermissionError):
 				self.as_user(LEAD, call, *args)
 		self.assertFalse(frappe.db.exists(MONTH, JUNE))
+
+	def test_an_export_opened_from_another_site_is_refused_and_logs_nothing(self):
+		logged = {"action": "design_points_exported", "target": f"{MONTH}/{JUNE}"}
+		for site in ("cross-site", "same-site"):
+			with (
+				self.subTest(site=site),
+				patch("frappe.get_request_header", side_effect=lambda key, default=None: site),
+				self.assertRaises(frappe.PermissionError),
+			):
+				self.as_user(HR_USER, screen.export_month, JUNE)
+		self.assertEqual(frappe.db.count(LOG_DOCTYPE, logged), 0)
+		for site in ("same-origin", "none", None):
+			with (
+				self.subTest(site=site),
+				patch("frappe.get_request_header", side_effect=lambda key, default=None: site or default),
+			):
+				self.as_user(HR_USER, screen.export_month, JUNE)
+		self.assertEqual(frappe.db.count(LOG_DOCTYPE, logged), 3)
 
 	def test_the_creative_lead_sees_unscored_requests_and_may_close_a_past_month(self):
 		month = self.as_user(LEAD, screen.month, JUNE)
