@@ -320,7 +320,7 @@ class TestNumbers(TaskCase):
 
 	def test_the_replaced_task_is_found_through_an_index(self):
 		# Without one, the locking read for a replacement locks every task row of the table.
-		self.assertTrue(frappe.db.has_index("tabVET Design Task", "replaces"))
+		self.assertTrue(frappe.db.get_column_index("tabVET Design Task", "replaces"))
 
 	def test_a_done_task_keeps_its_points_when_its_sku_is_voided(self):
 		task = self.done_task(quantity=2)
@@ -416,6 +416,17 @@ class TestResentRequests(TaskCase):
 				self.new(request_key=bad)
 		with self.assertRaises(frappe.FrappeTypeError):  # the type of the argument is checked before the call
 			self.new(request_key=12345678)
+
+	def test_a_request_sent_again_while_the_first_runs_is_refused_with_one_message(self):
+		self.new(request_key=self.KEY)
+		frappe.local.message_log = []
+		# The second connection read before the first committed: only the unique key stops it.
+		with (
+			patch.object(design_task, "_sent_before", return_value=None),
+			self.assertRaisesRegex(frappe.ValidationError, "vừa được gửi"),
+		):
+			self.new(request_key=self.KEY)
+		self.assertEqual(len(frappe.local.message_log), 1, frappe.local.message_log)
 
 
 class TestBriefAndNotes(TaskCase):

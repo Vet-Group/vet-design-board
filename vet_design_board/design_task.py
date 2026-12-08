@@ -388,13 +388,20 @@ def _insert(values: dict, event: str, note: str | None = None) -> Document:
 			"events": [{"event": event, "by_user": user, "at": now, "note": note}],
 		}
 	)
+	logged = len(frappe.local.message_log)
 	try:
 		with writing(TASK_WRITE):
 			doc.insert(ignore_permissions=True)
 	except (frappe.UniqueValidationError, frappe.DuplicateEntryError):
-		if not values.get("request_key"):
+		# A locking read sees the row another connection committed, which the snapshot of this one does not.
+		key = values.get("request_key")
+		if not key or not frappe.db.sql(
+			f"select name from `tab{TASK}` where request_key = %s for update", key
+		):
 			raise
-		# The same request is being made on another connection, which committed first.
+		# The same request is being made on another connection, which committed first; the duplicate's own
+		# message is dropped so the person reads one.
+		del frappe.local.message_log[logged:]
 		frappe.throw(_("Yêu cầu này vừa được gửi, tải lại bảng để xem task."))
 	return doc
 
