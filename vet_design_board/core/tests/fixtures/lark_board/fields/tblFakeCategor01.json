@@ -22,7 +22,12 @@
    },
    {
     "id": "fld004",
-    "name": "Mã sản phẩm",
+    "name": "Mã sản phẩm cũ",
+    "type": "text"
+   },
+   {
+    "id": "fld009",
+    "name": "Mã sản phẩm mới",
     "type": "text"
    },
    {
@@ -46,6 +51,6 @@
     "type": "text"
    }
   ],
-  "total": 8
+  "total": 9
  }
 }

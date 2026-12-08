@@ -6,7 +6,13 @@ of design work is worth in points, and the products whose codes start a SKU (`VE
 - `points_impact(category)`: before a change of a category's points, the open tasks that will take the new value and
   the changes made before;
 - `save_category(values, name, image_file)` and `save_product(values, name)`: create one, or change one. A record is
-  turned off, never deleted (`design_board_setup.refuse_delete`).
+  turned off, never deleted (`design_board_setup.refuse_delete`);
+- `set_product_code(categories, product_code, label, product_line)`: Fulfillment's editor of the product codes of the
+  categories. A code that does not exist yet becomes a product first; each category takes the code and is marked as
+  having its new code (`product_confirmed`), its other fields untouched.
+
+A code no category uses any more once a category moves off it is turned off, whoever moved it (`VET Design Category`),
+and a code turned off stays off for every whitelisted method (`VET Design Product`).
 
 Two owners: the Creative Lead keeps the categories and their points (`design.catalog.manage`); Fulfillment keeps the
 product codes a SKU starts with and the product line each belongs to (`design.product.manage`). The board's readers and
@@ -35,6 +41,7 @@ from vet_design_board import design_task
 from vet_design_board.core import design_task_flow as flow
 from vet_design_board.design_board_setup import CATEGORY, PRODUCT, TASK
 from vet_design_board.screens import design_board
+from vet_design_board.vet_design_board.doctype.vet_design_product.vet_design_product import TURNED_OFF
 
 READ, MANAGE, PRODUCTS = "design.board.read", "design.catalog.manage", "design.product.manage"
 REF, LINE = "VET Design Category Ref", "VET Product Line"
@@ -43,6 +50,7 @@ ROW_FIELDS = [
 	"category_name",
 	"design_kind",
 	"product",
+	"product_confirmed",
 	"group_name",
 	"difficulty",
 	"points",
@@ -62,9 +70,11 @@ TEXT = {
 }
 CATEGORY_VALUES = frozenset({*TEXT, "product", "points", "active", "image", "supplier_refs"})
 PRODUCT_VALUES = frozenset({"product_code", "label", "for_video", "active", "product_line"})
-FILTERS = ("product", "group_name", "active")
+FILTERS = ("product", "product_confirmed", "group_name", "active")
 SORTS = ("category_name", "points", "product", "group_name", "modified")
 MAX_REFS = 50
+# The most categories one call of the product code editor moves: a page of the list, with room.
+MAX_CATEGORIES = 200
 # The latest changes of a category's points the form shows.
 HISTORY = 20
 INVALID = "Dữ liệu không hợp lệ."
@@ -104,10 +114,13 @@ def _points(value) -> float:
 
 
 def _product(value, current: str | None) -> str | None:
-	"""The product a category links to: none, its current one, or another that exists and is in use."""
+	"""The product a category links to: none, its current one, or another that exists and is in use. Read under a lock:
+	a save that leaves another code unused turns it off under the same lock (`vet_design_category.retire_if_unused`)."""
 	if value in (None, ""):
 		return None
-	active = frappe.db.get_value(PRODUCT, value, "active") if isinstance(value, str) else None
+	active = (
+		frappe.db.get_value(PRODUCT, value, "active", for_update=True) if isinstance(value, str) else None
+	)
 	if active is None:
 		frappe.throw(_("Không có sản phẩm này."))
 	if not active and value != current:
@@ -321,6 +334,9 @@ def save_product(values: dict | str, name: str | None = None) -> dict:
 		doc = _doc(PRODUCT, name)
 		if given.get("product_code", doc.name) != doc.name:
 			frappe.throw(_("Mã sản phẩm không đổi được."))
+		# Whoever calls: only a System Manager in the Desk or a script turns a code back on.
+		if not doc.active and given.get("active") == 1:
+			frappe.throw(_(TURNED_OFF).format(doc.name))
 	else:
 		code = _text(given.get("product_code"), 40)
 		if not code:
@@ -341,3 +357,58 @@ def save_product(values: dict | str, name: str | None = None) -> dict:
 	else:
 		doc.insert()
 	return {"name": doc.name}
+
+
+@frappe.whitelist(methods=["POST"])
+def set_product_code(
+	categories: list | str, product_code: str, label: str | None = None, product_line: str | None = None
+) -> dict:
+	"""Give each of `categories` the product code `product_code` and mark it as having its new code. A code that does not
+	exist yet is made first, with `label` and `product_line`, as `save_product` makes it; one turned off is refused.
+	Only the product owners call it; the categories are the Creative Lead's, so the save skips their DocPerm and changes
+	nothing else. Returns the code, whether it was made, how many categories changed and the codes turned off."""
+	feature_access.require(PRODUCTS)
+	names = categories
+	if isinstance(names, str):
+		try:
+			names = json.loads(names)
+		except ValueError:
+			names = None
+	if (
+		not isinstance(names, list)
+		or not 0 < len(names) <= MAX_CATEGORIES
+		or not all(isinstance(n, str) for n in names)
+		or len(set(names)) != len(names)
+	):
+		frappe.throw(_(INVALID))
+	docs = [_doc(CATEGORY, n) for n in names]
+	code = _text(product_code, 40)
+	if not code:
+		frappe.throw(_("Cần mã sản phẩm."))
+	# The lookup ignores case as the table does: a code typed in another case is the stored one.
+	existing = frappe.db.get_value(PRODUCT, code, ["name", "active"], as_dict=True, for_update=True)
+	created = existing is None
+	if created:
+		values = {"product_code": code, "label": label}
+		if product_line not in (None, ""):
+			values["product_line"] = product_line
+		save_product(values)
+	elif not existing.active:
+		frappe.throw(_("Sản phẩm {0} đã tắt.").format(existing.name))
+	else:
+		code = existing.name
+	before = {doc.product for doc in docs if doc.product and doc.product != code}
+	was_on = set(
+		frappe.get_all(PRODUCT, filters={"name": ["in", list(before) or [""]], "active": 1}, pluck="name")
+	)
+	moved = 0
+	for doc in docs:
+		if doc.product == code and doc.product_confirmed:
+			continue
+		doc.product, doc.product_confirmed = code, 1
+		doc.save(ignore_permissions=True, ignore_version=False)
+		moved += 1
+	off = set(
+		frappe.get_all(PRODUCT, filters={"name": ["in", list(was_on) or [""]], "active": 0}, pluck="name")
+	)
+	return {"product": code, "created": created, "moved": moved, "turned_off": sorted(off)}

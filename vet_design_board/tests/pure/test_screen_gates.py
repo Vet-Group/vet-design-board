@@ -19,7 +19,14 @@ OWN_GATE_ENDPOINTS = {
 	# DocPerm of the DocType.
 	*(
 		("design_catalog.py", name)
-		for name in ("options", "categories", "points_impact", "save_category", "save_product")
+		for name in (
+			"options",
+			"categories",
+			"points_impact",
+			"save_category",
+			"save_product",
+			"set_product_code",
+		)
 	),
 	# The design overview: the board's readers, then the store scope of every count; the performance of the designers is
 	# for `design.points.read` (`feature_access.require`), as it judges people.

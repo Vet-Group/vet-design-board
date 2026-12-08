@@ -261,3 +261,128 @@ class TestProductWrites(CatalogCase):
 		# A video or mockup code has no product line.
 		self.as_user(CATALOG, save, {"product_line": ""}, "CUP")
 		self.assertIsNone(frappe.db.get_value(PRODUCT, "CUP", "product_line"))
+
+
+class TestProductCodeEditor(CatalogCase):
+	"""Fulfillment sets the product code of categories: a code it types that does not exist yet becomes a product, a
+	code no category uses any more is turned off, and a code turned off stays off for every whitelisted path."""
+
+	def category(self, name: str, product: str) -> str:
+		if not frappe.db.exists(PRODUCT, product):
+			frappe.get_doc({"doctype": PRODUCT, "product_code": product, "label": product}).insert(
+				ignore_permissions=True
+			)
+		return (
+			frappe.get_doc({"doctype": CATEGORY, "category_name": name, "product": product, "points": 1})
+			.insert(ignore_permissions=True)
+			.name
+		)
+
+	def set_code(self, categories: list[str], code: str, user: str = CATALOG, **kwargs) -> dict:
+		return self.as_user(user, design_catalog.set_product_code, categories, code, **kwargs)
+
+	def test_fulfillment_types_a_new_code_that_becomes_a_product_and_the_old_one_turns_off(self):
+		frappe.get_doc({"doctype": "VET Product Line", "line_code": LINE, "title": "Dòng thử"}).insert(
+			ignore_permissions=True
+		)
+		cup = self.category("Cốc thử", "DCOLD")
+		out = self.set_code([cup], " DCNEW ", label="Cốc mới", product_line=LINE)
+		self.assertEqual(out, {"product": "DCNEW", "created": True, "moved": 1, "turned_off": ["DCOLD"]})
+		self.assertEqual(
+			frappe.db.get_value(PRODUCT, "DCNEW", ["label", "product_line", "for_video", "active"]),
+			("Cốc mới", LINE, 0, 1),
+		)
+		self.assertEqual(frappe.db.get_value(CATEGORY, cup, ["product", "product_confirmed"]), ("DCNEW", 1))
+		self.assertEqual(frappe.db.get_value(PRODUCT, "DCOLD", "active"), 0)
+		self.assertTrue(
+			frappe.db.exists("Version", {"ref_doctype": CATEGORY, "docname": cup, "owner": CATALOG})
+		)
+		# Its points are the Creative Lead's: the editor never touches them.
+		self.assertEqual(frappe.db.get_value(CATEGORY, cup, "points"), 1)
+
+	def test_several_categories_take_one_code_and_a_code_still_in_use_stays_on(self):
+		a, b, c = (self.category(f"Cốc {n}", "DCOLD") for n in "ABC")
+		self.assertEqual(self.set_code([a], "DCNEW")["turned_off"], [])
+		self.assertEqual(frappe.db.get_value(PRODUCT, "DCOLD", "active"), 1)
+		# A code typed in another case is the stored one.
+		out = self.set_code([b, c], "dcnew")
+		self.assertEqual(
+			(out["product"], out["created"], out["moved"], out["turned_off"]), ("DCNEW", False, 2, ["DCOLD"])
+		)
+		self.assertEqual(set(frappe.get_all(CATEGORY, filters={"product": "DCNEW"}, pluck="name")), {a, b, c})
+
+	def test_keeping_the_code_marks_it_confirmed_and_the_filter_finds_what_is_left(self):
+		a, b = self.category("Cốc giữ", "DCKEEP"), self.category("Cốc chưa", "DCKEEP")
+		self.assertEqual(
+			self.set_code([a], "DCKEEP"),
+			{"product": "DCKEEP", "created": False, "moved": 1, "turned_off": []},
+		)
+		self.assertEqual(frappe.db.get_value(CATEGORY, a, ["product", "product_confirmed"]), ("DCKEEP", 1))
+		left = self.listed("Cốc", user=CATALOG, filters={"product_confirmed": 0, "product": "DCKEEP"})
+		self.assertEqual(set(left), {b})
+		self.assertEqual(left[b].product_confirmed, 0)
+
+	def test_the_lead_choosing_another_code_turns_the_unused_one_off_too(self):
+		cup = self.category("Cốc của lead", "DCOLD")
+		self.category("Cốc khác", "DCNEW")
+		self.save({"product": "DCNEW"}, cup)
+		self.assertEqual(frappe.db.get_value(PRODUCT, "DCOLD", "active"), 0)
+
+	def test_a_video_code_stays_on_since_video_tasks_pick_it(self):
+		frappe.get_doc({"doctype": PRODUCT, "product_code": "DCVID", "for_video": 1}).insert(
+			ignore_permissions=True
+		)
+		cup = self.category("Cốc video", "DCVID")
+		self.assertEqual(self.set_code([cup], "DCNEW")["turned_off"], [])
+		self.assertEqual(frappe.db.get_value(PRODUCT, "DCVID", "active"), 1)
+
+	def test_only_the_product_owners_set_codes_and_a_bad_request_changes_nothing(self):
+		cup = self.category("Cốc cấm", "DCOLD")
+		for user in (LEAD, SELLER_A, DRAWER, OUTSIDER, PARTNER):
+			with self.subTest(user=user):
+				self.assertRaises(frappe.PermissionError, self.set_code, [cup], "DCNEW", user=user)
+		self.category("Cốc tắt", "DCOFF")
+		frappe.db.set_value(PRODUCT, "DCOFF", "active", 0)
+		for categories, code in (
+			([cup], ""),
+			([cup], "dc new"),
+			([cup], "VIDEO-X"),
+			([cup], "A" * 41),
+			([cup], "DCOFF"),
+			([], "DCNEW"),
+			([cup, "no-such-category"], "DCNEW"),
+			(cup, "DCNEW"),
+			([cup] * 201, "DCNEW"),
+		):
+			with self.subTest(categories=categories, code=code):
+				self.assertRaises(frappe.ValidationError, self.set_code, categories, code)
+		self.assertRaises(frappe.ValidationError, self.set_code, [cup], "DCNEW", product_line="NO-SUCH-LINE")
+		self.assertFalse(frappe.db.exists(PRODUCT, "DCNEW"))
+		self.assertEqual(frappe.db.get_value(CATEGORY, cup, ["product", "product_confirmed"]), ("DCOLD", 0))
+
+	def test_a_code_turned_off_is_never_turned_back_on_through_the_api(self):
+		cup = self.category("Cốc bật lại", "DCOLD")
+		self.set_code([cup], "DCNEW")
+		save = design_catalog.save_product
+		for user in (CATALOG, "Administrator"):
+			with self.subTest(user=user):
+				self.assertRaises(frappe.ValidationError, self.as_user, user, save, {"active": 1}, "DCOLD")
+		self.assertRaises(
+			frappe.ValidationError,
+			self.as_user,
+			CATALOG,
+			frappe.client.set_value,
+			PRODUCT,
+			"DCOLD",
+			"active",
+			1,
+		)
+		self.assertEqual(frappe.db.get_value(PRODUCT, "DCOLD", "active"), 0)
+		# The label of a code turned off still changes; it stays off.
+		self.as_user(CATALOG, save, {"label": "Cũ", "active": 0}, "DCOLD")
+		self.assertEqual(frappe.db.get_value(PRODUCT, "DCOLD", ["label", "active"]), ("Cũ", 0))
+		# A System Manager in the Desk, or a script, may.
+		doc = frappe.get_doc(PRODUCT, "DCOLD")
+		doc.active = 1
+		doc.save()
+		self.assertEqual(frappe.db.get_value(PRODUCT, "DCOLD", "active"), 1)

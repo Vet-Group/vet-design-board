@@ -66,6 +66,7 @@ CLOSED = {
 	"screens.design_overview.designer_stats": "feature_access.require(STATS)",
 	"screens.design_catalog.save_category": "feature_access.require(MANAGE)",
 	"screens.design_catalog.save_product": "feature_access.require(PRODUCTS)",
+	"screens.design_catalog.set_product_code": "feature_access.require(PRODUCTS)",
 	"screens.design_catalog.points_impact": "feature_access.require(MANAGE)",
 }
 
