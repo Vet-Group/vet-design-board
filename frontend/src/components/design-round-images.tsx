@@ -211,6 +211,11 @@ function Stacked({ before, after, mode, at, onAt }: { before?: Picture; after?: 
     const box = event.currentTarget.getBoundingClientRect()
     if (box.width) onAt(Math.round(Math.min(100, Math.max(0, ((event.clientX - box.left) / box.width) * 100))))
   }
+  // The divider keeps following a drag that leaves the frame, and a drag that ends outside it.
+  const grab = (event: PointerEvent<HTMLDivElement>) => {
+    if (mode === 'slider') event.currentTarget.setPointerCapture?.(event.pointerId)
+    follow(event)
+  }
   const right = (
     <img
       src={after.url}
@@ -235,7 +240,7 @@ function Stacked({ before, after, mode, at, onAt }: { before?: Picture; after?: 
   )
   return (
     <div
-      onPointerDown={follow}
+      onPointerDown={grab}
       onPointerMove={follow}
       className={cn('relative w-full touch-pan-y select-none overflow-hidden rounded-[8px] border border-line', CHECKER, mode === 'slider' && 'cursor-ew-resize')}
     >
