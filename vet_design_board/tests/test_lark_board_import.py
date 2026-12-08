@@ -228,7 +228,9 @@ class TestApply(ImportCase):
 		self.assertEqual(list(report["products"]["refused"]), ["VIDEO"])
 		self.assertEqual(report["categories"]["long_refs"], 1)
 		tshirt = frappe.get_doc(CATEGORY, {"category_name": "Áo thun test"})
-		self.assertEqual((tshirt.product, tshirt.supplier_refs), ("TSHIRT", []))
+		# Its row has a new code: the category starts with it, marked as having its new code.
+		self.assertEqual((tshirt.product, tshirt.product_confirmed, tshirt.supplier_refs), ("TSHIRT", 1, []))
+		self.assertFalse(frappe.db.exists(PRODUCT, "TSHIRTX"))
 		self.assertEqual(report["months"]["skipped_erp"], ["2026-06", "2026-07"])
 		imported = report["reconciliation"]["imported"]["2026-03"]
 		self.assertEqual(imported["different"], [])

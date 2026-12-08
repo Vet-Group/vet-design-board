@@ -481,16 +481,19 @@ def store_of(record: dict, maps: Maps) -> dict | Skip:
 
 
 def category_of(record: dict) -> dict | Skip:
-	"""A record of the category table (its image is not copied)."""
+	"""A record of the category table (its image is not copied). Its product code is the new one where the row has it,
+	else the old one (the column was renamed when the new codes came), else the column of a dump made before that."""
 	f = record.get("fields") or {}
 	name = text_of(f.get("Tên"))
 	if not name:
 		return Skip("no_name")
+	new_code = text_of(f.get("Mã sản phẩm mới"))
 	return {
 		"category_name": name,
 		"design_kind": text_of(f.get("Loại thiết kế")) or None,
 		"group_name": text_of(f.get("Danh mục")) or None,
-		"product_code": text_of(f.get("Mã sản phẩm")),
+		"product_code": new_code or text_of(f.get("Mã sản phẩm cũ")) or text_of(f.get("Mã sản phẩm")),
+		"product_confirmed": int(bool(new_code)),
 		"points": number_of(f.get("Điểm")) or Decimal(0),
 		"difficulty": text_of(f.get("Mức độ")) or None,
 		"rules": text_of(f.get("Quy định")) or None,

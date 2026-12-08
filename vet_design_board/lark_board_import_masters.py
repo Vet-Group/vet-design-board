@@ -80,9 +80,14 @@ def categories(ctx: frappe._dict) -> None:
 					frappe.get_doc(
 						{
 							"doctype": CATEGORY,
-							**{k: v for k, v in category.items() if k not in ("product_code", "points")},
+							**{
+								k: v
+								for k, v in category.items()
+								if k not in ("product_code", "product_confirmed", "points")
+							},
 							"supplier_refs": refs,
 							"product": product,
+							"product_confirmed": int(bool(product) and category["product_confirmed"]),
 							"points": float(category["points"]),
 							"active": 1,
 						}

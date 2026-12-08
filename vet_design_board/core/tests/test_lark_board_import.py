@@ -180,6 +180,23 @@ def test_categories_keep_their_supplier_refs(dump):
 	assert categories[-1] == lbi.Skip("no_name")
 
 
+def test_a_category_takes_the_new_product_code_then_the_old_then_the_column_before_the_rename(dump):
+	categories = [lbi.category_of(r) for _t, r in by_role(dump, "categories")]
+	assert [(c["product_code"], c["product_confirmed"]) for c in categories[:3]] == [
+		("MUG", 0),
+		("TSHIRT", 1),
+		("VIDEO", 0),
+	]
+	for fields, code in (
+		({"Mã sản phẩm mới": "  NEW-1 ", "Mã sản phẩm cũ": "OLD", "Mã sản phẩm": "OLDER"}, "NEW-1"),
+		({"Mã sản phẩm mới": " ", "Mã sản phẩm cũ": "OLD", "Mã sản phẩm": "OLDER"}, "OLD"),
+		({"Mã sản phẩm mới": [{"text": " NEW-2 ", "type": "text"}]}, "NEW-2"),
+		({"Mã sản phẩm": " OLDER "}, "OLDER"),
+		({}, ""),
+	):
+		assert lbi.category_of({"fields": {"Tên": "x", "Điểm": 1, **fields}})["product_code"] == code
+
+
 def test_statuses_and_customer_confirmation_map(rows):
 	assert row(rows, "recFakeA001")["status"] == "done"
 	assert row(rows, "recFakeA002")["status"] == "in_progress"
