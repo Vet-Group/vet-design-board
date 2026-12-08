@@ -89,6 +89,11 @@ describe('RoundCompare', () => {
     }),
   ]
 
+  it('gives the mode buttons a phone-sized height', () => {
+    render(<RoundCompare rounds={rounds} />)
+    expect(screen.getByRole('button', { name: 'Cạnh nhau' }).className).toContain('mobile:h-11')
+  })
+
   it('shows the two last rounds side by side first', () => {
     render(<RoundCompare rounds={rounds} />)
     expect(screen.getByRole('button', { name: 'Cạnh nhau' }).getAttribute('aria-pressed')).toBe('true')

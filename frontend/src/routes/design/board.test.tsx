@@ -139,6 +139,12 @@ describe('DesignBoard access and states', () => {
     expect(await screen.findByRole('dialog', { name: 'Tạo task' })).toBeTruthy()
   })
 
+  it('gives the first-task button a phone-sized height', () => {
+    state.hasTasks = false
+    renderBoard('/design/board?store=E2EDS')
+    expect(screen.getAllByRole('button', { name: 'Tạo task' }).at(-1)!.className).toContain('mobile:h-11')
+  })
+
   it('only says there is no task to a person who may not create one', () => {
     state.hasTasks = false
     renderBoard('/design/board', [READ, 'design.task.work'])

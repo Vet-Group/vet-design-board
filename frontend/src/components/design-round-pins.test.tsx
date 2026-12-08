@@ -48,6 +48,11 @@ describe('RoundPins', () => {
     expect(container.textContent).toBe('')
   })
 
+  it('gives the pin toggle a phone-sized height', () => {
+    show({ canPin: true })
+    expect(screen.getByRole('button', { name: 'Ghim ý kiến' }).className).toContain('mobile:h-11')
+  })
+
   it('draws numbered pins where they were put and lists their notes with who pinned them', () => {
     show({ pins: [pin({}), pin({ name: 'p2', file_url: B, x: 0.5, y: 0.1, note: 'Màu nhạt', author: DESIGNER, author_name: null })] })
     const first = screen.getByRole('button', { name: 'Ghim 1: Chữ lệch' })

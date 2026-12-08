@@ -307,6 +307,7 @@ describe('DesignTaskSheet states', () => {
     )
     expect(screen.getByText('Task nhập từ Lark, chỉ xem.')).toBeTruthy()
     expect(screen.getByRole('link', { name: 'Mở trên Lark' }).getAttribute('href')).toBe('https://lark.example.test/record/1')
+    expect(screen.getByRole('link', { name: 'Mở trên Lark' }).className).toContain('mobile:h-11')
     expect(screen.getByText('Lark')).toBeTruthy()
     expect(bar()).toBeNull()
     expect(screen.queryByRole('region', { name: 'Tệp từ Lark' })).toBeNull()
@@ -503,6 +504,7 @@ describe('DesignTaskSheet pictures', () => {
   it('compares two rounds side by side, the last two to start', async () => {
     renderSheet(sheet({ ...twoRounds(), rounds: [...twoRounds().rounds, round({ round_no: 3, result_files: '/private/files/r3-a.png' })] }))
     expect(screen.queryByRole('region', { name: 'So sánh các lần nộp' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'So sánh các lần nộp' }).className).toContain('mobile:h-11')
     await userEvent.click(screen.getByRole('button', { name: 'So sánh các lần nộp' }))
     const compare = screen.getByRole('region', { name: 'So sánh các lần nộp' })
     const left = within(compare).getByRole('combobox', { name: 'Lần bên trái' }) as HTMLSelectElement

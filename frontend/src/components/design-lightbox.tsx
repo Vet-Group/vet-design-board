@@ -98,12 +98,12 @@ export default function DesignLightbox({
   }, [])
   const decisions = [
     review?.onReturn ? (
-      <Button key="return" size="sm" aria-keyshortcuts="R" className="my-2 mr-2" onClick={() => decide(review.onReturn)}>
+      <Button key="return" size="sm" aria-keyshortcuts="R" className="my-2 mr-2 mobile:h-11" onClick={() => decide(review.onReturn)}>
         Trả sửa
       </Button>
     ) : null,
     review?.onApprove ? (
-      <Button key="approve" size="sm" variant="primary" aria-keyshortcuts="A" className="my-2 mr-2" onClick={() => decide(review.onApprove)}>
+      <Button key="approve" size="sm" variant="primary" aria-keyshortcuts="A" className="my-2 mr-2 mobile:h-11" onClick={() => decide(review.onApprove)}>
         Duyệt
       </Button>
     ) : null,

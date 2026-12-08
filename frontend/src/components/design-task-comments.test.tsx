@@ -53,6 +53,11 @@ describe('TaskComments', () => {
     expect(screen.queryByText('Chưa có bình luận nào.')).toBeNull()
   })
 
+  it('gives the send button a phone-sized height', () => {
+    show()
+    expect(send().className).toContain('mobile:h-11')
+  })
+
   it('says "Vừa xong" for a comment of this minute', () => {
     show([comment({ creation: '2999-01-01 00:00:00' })])
     expect(screen.getByText('Vừa xong')).toBeTruthy()

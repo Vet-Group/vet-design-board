@@ -420,7 +420,7 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
     <span className="flex flex-col items-start gap-2">
       {mayCreate ? 'Chưa có task nào. Tạo task đầu tiên để giao việc cho designer.' : EMPTY}
       {mayCreate ? (
-        <Button size="sm" variant="primary" onClick={() => setCreating({ prefill: null })}>
+        <Button size="sm" variant="primary" className="mobile:h-11" onClick={() => setCreating({ prefill: null })}>
           Tạo task
         </Button>
       ) : null}

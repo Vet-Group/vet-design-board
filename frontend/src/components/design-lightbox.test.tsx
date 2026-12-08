@@ -65,6 +65,12 @@ describe('DesignLightbox', () => {
     expect(calls).toEqual(['close', 'return'])
   })
 
+  it('gives the decision buttons a phone-sized height', async () => {
+    render(<DesignLightbox pictures={[{ url: '/private/files/a.png', label: 'Ảnh 1' }]} index={0} onClose={vi.fn()} review={{ onApprove: vi.fn(), onReturn: vi.fn() }} />)
+    expect((await screen.findByRole('button', { name: 'Duyệt' })).className).toContain('mobile:h-11')
+    expect(screen.getByRole('button', { name: 'Trả sửa' }).className).toContain('mobile:h-11')
+  })
+
   it('has no decision buttons without a review', async () => {
     render(<DesignLightbox pictures={[{ url: '/private/files/a.png', label: 'Ảnh 1' }]} index={0} onClose={vi.fn()} />)
     await screen.findByRole('img', { name: 'Ảnh 1' })

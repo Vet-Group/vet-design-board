@@ -152,7 +152,7 @@ export function RoundCompare({ rounds }: { rounds: DesignTaskRound[] }) {
     <section aria-label="So sánh các lần nộp" className="flex flex-col gap-3">
       <div role="group" aria-label="Cách so sánh" className="flex flex-wrap gap-1">
         {COMPARE_MODES.map((entry) => (
-          <Button key={entry.key} size="sm" variant={mode === entry.key ? 'ink' : 'secondary'} aria-pressed={mode === entry.key} onClick={() => setMode(entry.key)}>
+          <Button key={entry.key} size="sm" className="mobile:h-11" variant={mode === entry.key ? 'ink' : 'secondary'} aria-pressed={mode === entry.key} onClick={() => setMode(entry.key)}>
             {entry.label}
           </Button>
         ))}
