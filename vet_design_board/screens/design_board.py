@@ -337,12 +337,12 @@ def options() -> dict:
 		# Every designer, by name only (`NO_NAME` for one made from the e-mail); the value a partner sends back is the
 		# key `design_task` reads.
 		designers = [{"name": partner_access.person_key(d.name), "full_name": name_of(d)} for d in designers]
-	else:
-		designers = [{"name": d.name, "full_name": d.full_name} for d in designers]
 		for store in stores:
 			store.default_designer = (
 				partner_access.person_key(store.default_designer) if store.default_designer else None
 			)
+	else:
+		designers = [{"name": d.name, "full_name": d.full_name} for d in designers]
 	return {
 		"stores": stores,
 		"categories": frappe.get_list(

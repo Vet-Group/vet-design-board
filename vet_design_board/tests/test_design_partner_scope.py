@@ -214,6 +214,9 @@ class TestPartnerScope(TaskCase):
 		gone = self.as_user(PARTNER_A, design_pins.add_pin, mine, 1, image, 0.5, 0.5, "Sửa")
 		self.as_user(PARTNER_A, design_pins.remove_pin, mine, gone)
 		self.as_user(PARTNER_A, design_pins.add_pin, mine, 1, image, 0.5, 0.5, f"Hỏi {DRAWER}")
+		frappe.db.set_value(
+			"User", PARTNER_TWO, {"first_name": "Mai", "full_name": "Mai"}
+		)  # not made from the e-mail
 		self.as_user(PARTNER_TWO, design_pins.add_pin, mine, 1, image, 0.2, 0.2, "Đậm hơn")
 		sheet = self.as_user(PARTNER_A, design_board.task, mine)
 		pins = sheet["rounds"][0]["pins"]
@@ -222,7 +225,7 @@ class TestPartnerScope(TaskCase):
 			[(p["author"], p["mine"]) for p in pins],
 			[(partner_access.person_key(PARTNER_A), 1), (partner_access.person_key(PARTNER_TWO), 0)],
 		)
-		self.assertEqual(pins[1]["author_name"], frappe.db.get_value("User", PARTNER_TWO, "full_name"))
+		self.assertEqual(pins[1]["author_name"], "Mai")
 		# A user id the partner typed in a note is not looked up: it does not tell them who that user is.
 		self.assertEqual(pins[0]["note"], "Hỏi ?")
 		staff = self.as_user(LEAD, design_board.task, mine)["rounds"][0]["pins"]

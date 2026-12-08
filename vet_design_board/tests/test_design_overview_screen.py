@@ -94,13 +94,13 @@ class TestPartnerOverview(BoardCase):
 
 	def test_a_partner_counts_its_own_stores_and_names_people_without_their_e_mail(self):
 		self.store("PTO", CHANNEL_P, partner=1)
+		# A name of its own: one made from the e-mail is shown to a partner as no name (test_design_partner_scope).
+		frappe.db.set_value("User", DRAWER, {"first_name": "Lan", "full_name": "Lan"})
 		self.submitted(user=PARTNER, design_store="PTO")
 		answer = self.as_user(PARTNER, design_overview.overview)
 		self.assertEqual({c["design_store"] for c in answer["cells"]}, {"PTO"})
 		[cell] = answer["cells"]
-		self.assertEqual(
-			(cell["submitted"], cell["designer_name"]), (1, frappe.db.get_value("User", DRAWER, "full_name"))
-		)
+		self.assertEqual((cell["submitted"], cell["designer_name"]), (1, "Lan"))
 		self.assertNotEqual(cell["designer"], DRAWER)
 		self.assertNotIn("@", json.dumps(answer, default=str))
 

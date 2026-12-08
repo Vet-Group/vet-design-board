@@ -230,7 +230,7 @@ def export_month(year_month: str) -> None:
 	feature_access.require(READ)
 	# A GET that writes the log row of the export: a page of another site that opens this URL is refused, so the log
 	# records only exports the person asked for. A browser says where the request came from; one that does not passes.
-	if frappe.get_request_header("Sec-Fetch-Site") not in (None, "same-origin", "none"):
+	if frappe.request and frappe.get_request_header("Sec-Fetch-Site") not in (None, "same-origin", "none"):
 		raise frappe.PermissionError
 	design_points.require_every_store()
 	data = design_points.compute_month(year_month)

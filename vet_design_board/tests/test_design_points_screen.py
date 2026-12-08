@@ -4,6 +4,7 @@ every row, the leader's bonus and the file; HR changes nothing; anyone else is r
 import csv
 import io
 from datetime import date
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import frappe
@@ -111,18 +112,21 @@ class TestPointsScreen(PointsCase):
 		for site in ("cross-site", "same-site"):
 			with (
 				self.subTest(site=site),
-				patch("frappe.get_request_header", side_effect=lambda key, default=None: site),
+				self.request_from(site),
 				self.assertRaises(frappe.PermissionError),
 			):
 				self.as_user(HR_USER, screen.export_month, JUNE)
 		self.assertEqual(frappe.db.count(LOG_DOCTYPE, logged), 0)
 		for site in ("same-origin", "none", None):
-			with (
-				self.subTest(site=site),
-				patch("frappe.get_request_header", side_effect=lambda key, default=None: site or default),
-			):
+			with self.subTest(site=site), self.request_from(site):
 				self.as_user(HR_USER, screen.export_month, JUNE)
 		self.assertEqual(frappe.db.count(LOG_DOCTYPE, logged), 3)
+
+	@staticmethod
+	def request_from(site: str | None):
+		"""A request whose browser says `site` in Sec-Fetch-Site, or says nothing."""
+		headers = {"Sec-Fetch-Site": site} if site else {}
+		return patch.object(frappe.local, "request", SimpleNamespace(headers=headers), create=True)
 
 	def test_the_creative_lead_sees_unscored_requests_and_may_close_a_past_month(self):
 		month = self.as_user(LEAD, screen.month, JUNE)
