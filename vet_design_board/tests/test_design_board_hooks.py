@@ -6,6 +6,9 @@ from vet_erp.vet_governance import store_bound
 from vet_erp.vet_governance.store_bound_register import HAS_PERMISSION, QUERY_CONDITIONS
 
 from vet_design_board import design_board_hooks as board
+from vet_design_board import design_task
+from vet_design_board.design_board_setup import CATEGORY, TASK
+from vet_design_board.tests.design_board_testing import CATEGORY_NAME, DRAWER, SELLER_A, DesignBoardCase
 
 
 class TestDesignBoardHooks(IntegrationTestCase):
@@ -33,3 +36,38 @@ class TestDesignBoardHooks(IntegrationTestCase):
 			for doctype in frappe.get_attr(path)
 		}
 		self.assertTrue({"VET Design Task", "VET Design Category"} <= kept)
+
+
+class TestAHeldFileStays(DesignBoardCase):
+	"""Registering the DocTypes is not the rule. The person who uploaded the file is the one Frappe would let delete
+	it, so a refusal, with the bytes still there, is the keep rule of vet_erp."""
+
+	def test_the_uploader_cannot_delete_a_file_a_task_holds_and_can_delete_one_nothing_holds(self):
+		self.store("ABC")
+		category = frappe.db.get_value(CATEGORY, {"category_name": CATEGORY_NAME})
+		task = self.as_user(
+			SELLER_A,
+			design_task.create,
+			work_type="design",
+			design_store="ABC",
+			category=category,
+		)["task"]
+		held = self.file(DRAWER, TASK, task)
+		loose = self.file(DRAWER, None, None)
+
+		with self.assertRaises(frappe.PermissionError):
+			self.as_user(DRAWER, frappe.delete_doc, "File", held.name)
+		self.assertEqual(frappe.db.get_value("File", held.name, "attached_to_name"), task)
+		self.assertEqual(frappe.get_doc("File", held.name).get_content(encodings=[]), b"kept")
+
+		self.as_user(DRAWER, frappe.delete_doc, "File", loose.name)
+		self.assertFalse(frappe.db.exists("File", loose.name))
+
+	def file(self, user: str, doctype: str | None, name: str | None):
+		def upload():
+			values = {"attached_to_doctype": doctype, "attached_to_name": name} if doctype else {}
+			return frappe.get_doc(
+				{"doctype": "File", "file_name": "kept.png", "content": b"kept", "is_private": 1, **values}
+			).insert(ignore_permissions=True)
+
+		return self.as_user(user, upload)
