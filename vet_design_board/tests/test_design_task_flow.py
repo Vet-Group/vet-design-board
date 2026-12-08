@@ -411,9 +411,11 @@ class TestResentRequests(TaskCase):
 		self.new(request_key=self.KEY)
 		with self.assertRaisesRegex(frappe.ValidationError, "Mã yêu cầu"):
 			self.new(user=LEAD, request_key=self.KEY)
-		for bad in ("short", "x" * 65, "<b>key-1234</b>", 12345678):
+		for bad in ("short", "x" * 65, "<b>key-1234</b>"):
 			with self.subTest(key=bad), self.assertRaisesRegex(frappe.ValidationError, "Mã yêu cầu"):
 				self.new(request_key=bad)
+		with self.assertRaises(frappe.FrappeTypeError):  # the type of the argument is checked before the call
+			self.new(request_key=12345678)
 
 
 class TestBriefAndNotes(TaskCase):
