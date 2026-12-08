@@ -9,6 +9,7 @@ before a site runs it (the deploy's step).
 
 import frappe
 
+from vet_design_board import design_task
 from vet_design_board.core.design_task_flow import TAG_START
 from vet_design_board.design_board_setup import COMMENT, EVENT, PIN, ROUND, TASK
 from vet_design_board.lark_board_import import _cleaned
@@ -16,6 +17,7 @@ from vet_design_board.lark_board_import import _cleaned
 COLUMNS = {
 	TASK: (
 		"theme",
+		"product",
 		"request_text",
 		"reference_links",
 		"void_reason",
@@ -49,10 +51,12 @@ def execute() -> dict[str, int]:
 			try:
 				clean = _cleaned(row)
 			except (ValueError, TypeError, AttributeError):
-				# `legacy_data` that is not the import's JSON of texts: the other columns are cleaned, it is left for a
-				# person to look at.
-				clean = {**_cleaned({**row, "legacy_data": None}), "legacy_data": row.get("legacy_data")}
-				print(f"defuse_stored_html: legacy_data of {doctype} {row.name} left as it is")
+				# `legacy_data` that is not the import's JSON of texts is cleaned as one text.
+				clean = {
+					**_cleaned({**row, "legacy_data": None}),
+					"legacy_data": design_task._clean(row.legacy_data),
+				}
+				print(f"defuse_stored_html: legacy_data of {doctype} {row.name} cleaned as one text")
 			values = {column: clean[column] for column in columns if clean[column] != row[column]}
 			if values:
 				frappe.db.set_value(doctype, row.name, values, update_modified=False)

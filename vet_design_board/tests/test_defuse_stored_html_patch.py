@@ -4,11 +4,11 @@ import json
 
 import frappe
 
-from vet_design_board import design_comment
-from vet_design_board.design_board_setup import COMMENT, EVENT, ROUND, TASK
+from vet_design_board import design_comment, design_pins, design_task
+from vet_design_board.design_board_setup import COMMENT, EVENT, PIN, ROUND, TASK
 from vet_design_board.patches import defuse_stored_html
-from vet_design_board.tests.design_board_testing import SELLER_A
-from vet_design_board.tests.test_design_task_flow import TaskCase
+from vet_design_board.tests.design_board_testing import DRAWER, SELLER_A
+from vet_design_board.tests.test_design_task_flow import LINK, TaskCase
 
 ATTACK = '<img src=x onerror="alert(1)">'
 COVER = "/private/files/a<b>.png"
@@ -52,3 +52,20 @@ class TestDefuseStoredHtml(TaskCase):
 		self.assertIn("level", json.loads(frappe.db.get_value(TASK, task, "legacy_data")))
 		self.assertEqual(frappe.db.get_value(TASK, task, "cover_source"), COVER)
 		self.assertEqual(set(defuse_stored_html.execute().values()), {0})
+
+	def test_a_pin_note_and_legacy_data_that_is_no_json_are_cleaned_and_keep_their_modified_time(self):
+		task = self.new(designer=DRAWER)["task"]
+		image = self.as_user(DRAWER, self.private_file, frappe.generate_hash().encode())
+		self.as_user(DRAWER, design_task.claim, task, "todo")
+		self.as_user(DRAWER, design_task.submit, task, "in_progress", LINK, result_files=[image.name])
+		pin = self.as_user(SELLER_A, design_pins.add_pin, task, 1, image.file_url, 0.5, 0.5, "x")
+		frappe.db.set_value(PIN, pin, "note", json.dumps([ATTACK]), update_modified=False)
+		frappe.db.set_value(TASK, task, "legacy_data", f"not json {ATTACK}", update_modified=False)
+		modified = frappe.db.get_value(TASK, task, "modified")
+
+		defuse_stored_html.execute()
+
+		self.assertNotIn("onerror", frappe.db.get_value(PIN, pin, "note"))
+		self.assertNotIn("onerror", frappe.db.get_value(TASK, task, "legacy_data"))
+		self.assertEqual(frappe.db.get_value(PIN, pin, "file_url"), image.file_url)
+		self.assertEqual(frappe.db.get_value(TASK, task, "modified"), modified)
