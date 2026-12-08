@@ -9,4 +9,8 @@ Frappe app for the design board of VET Group. It runs on the same bench and site
 - Tests: `.github/workflows/ci.yml` builds a bench with Frappe, ERPNext and `vet_erp` at the `erp` tag in
   `.github/erp-ref`, installs this app on a test site and runs `bench run-tests --app vet_design_board`.
   The `erp` CI also runs these tests at the pinned tag, so a change in `vet_erp` that breaks this app fails there.
+- No version range for `vet_erp`: it has no version number kept in step with the `erp` releases, so a range would
+  check nothing. The two CI runs above are what keep this app and `vet_erp` compatible (ADR-13).
+- Local development: clone this repository into a folder, set `VET_DEV_APPS_SRC` to that folder and run
+  `scripts/dev.sh up` and `bootstrap` in an `erp` checkout; the dev bench then uses this checkout instead of the tag.
 - `vet_erp` never imports this app; this app calls only the entry points of `vet_erp` that the `erp` guards list.
