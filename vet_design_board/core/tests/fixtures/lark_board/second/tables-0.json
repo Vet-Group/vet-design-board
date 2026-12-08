@@ -1,0 +1,63 @@
+{
+ "_meta": {
+  "provenance": "Invented for the Lark board import tests; codes, people and records are made up, no Lark data."
+ },
+ "ok": true,
+ "data": {
+  "tables": [
+   {
+    "id": "tblFakeStores001",
+    "name": "Test Store"
+   },
+   {
+    "id": "tblFakeCategor01",
+    "name": "Test Loại thiết kế"
+   },
+   {
+    "id": "tblFakeDesigne01",
+    "name": "Test Designer"
+   },
+   {
+    "id": "tblFakeDesignA01",
+    "name": "Test Thiết kế A"
+   },
+   {
+    "id": "tblFakeDesignB01",
+    "name": "Test Thiết kế B (ngủ)"
+   },
+   {
+    "id": "tblFakePartner01",
+    "name": "Test Thiết kế đối tác"
+   },
+   {
+    "id": "tblFakeVideo0001",
+    "name": "Test Video"
+   },
+   {
+    "id": "tblFakeOrder0001",
+    "name": "Test Trả đơn"
+   },
+   {
+    "id": "tblFakeMonthT001",
+    "name": "Test Điểm tháng"
+   },
+   {
+    "id": "tblFakeMonthL001",
+    "name": "Test Thưởng leader"
+   },
+   {
+    "id": "tblFakeDaily0001",
+    "name": "Test Điểm ngày"
+   },
+   {
+    "id": "tblFakeKpiOld001",
+    "name": "Test KPI cũ"
+   },
+   {
+    "id": "tblFakeDashbrd01",
+    "name": "Test Dashboard"
+   }
+  ],
+  "total": 13
+ }
+}

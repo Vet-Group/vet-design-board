@@ -1,0 +1,68 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "autoname": "hash",
+ "creation": "2026-12-07 10:00:00.000000",
+ "description": "A comment on a design task, in the round the task was in. Written only by vet_design.design_comment.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "task",
+  "round_no",
+  "author",
+  "body"
+ ],
+ "fields": [
+  {
+   "fieldname": "task",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Task",
+   "options": "VET Design Task",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "description": "The number of rounds handed in when the comment was written; 0 before the first.",
+   "fieldname": "round_no",
+   "fieldtype": "Int",
+   "in_list_view": 1,
+   "label": "Lần nộp",
+   "reqd": 1
+  },
+  {
+   "fieldname": "author",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Người viết",
+   "options": "User",
+   "reqd": 1
+  },
+  {
+   "description": "Plain text typed by a person, at most 2000 characters. Shown as text only; never logged.",
+   "fieldname": "body",
+   "fieldtype": "Text",
+   "label": "Nội dung",
+   "reqd": 1
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-07 10:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "VET Design Board",
+ "name": "VET Design Task Comment",
+ "naming_rule": "Random",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "read": 1,
+   "report": 1,
+   "role": "System Manager"
+  }
+ ],
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "ASC",
+ "states": []
+}

@@ -1,0 +1,19 @@
+{
+ "_meta": {
+  "provenance": "Invented for the Lark board import tests; codes, people and records are made up, no Lark data."
+ },
+ "files": [
+  "tblFakeCategor01.jsonl",
+  "tblFakeDaily0001.jsonl",
+  "tblFakeDesignA01.jsonl",
+  "tblFakeDesignB01.jsonl",
+  "tblFakeDesigne01.jsonl",
+  "tblFakeKpiOld001.jsonl",
+  "tblFakeMonthL001.jsonl",
+  "tblFakeMonthT001.jsonl",
+  "tblFakeOrder0001.jsonl",
+  "tblFakePartner01.jsonl",
+  "tblFakeStores001.jsonl",
+  "tblFakeVideo0001.jsonl"
+ ]
+}

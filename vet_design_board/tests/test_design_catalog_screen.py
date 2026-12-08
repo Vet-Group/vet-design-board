@@ -1,0 +1,263 @@
+"""The design catalog screen: the board's readers and Fulfillment's catalog staff read it, a design partner does not;
+the Creative Lead writes the categories and their points, Fulfillment the product codes and their product line; a
+write refuses what the form may not hold; a new value of a category's points counts for work approved after it and
+leaves done work as it was, and the Lead sees beforehand what it reaches; a record is turned off, not deleted."""
+
+from unittest.mock import patch
+
+import frappe
+from frappe.utils import get_fullname
+from vet_erp.vet_governance import feature_access, partner_access
+from vet_erp.vet_governance.partner_access import PARTNER_ROLE
+from vet_erp.vet_governance.sensitive import LOG_DOCTYPE
+from vet_erp.vet_governance.tests import governance_testing as gt
+
+from vet_design_board import design_task
+from vet_design_board.design_board_setup import CATEGORY, PRODUCT, TASK
+from vet_design_board.screens import design_board, design_catalog
+from vet_design_board.tests.design_board_testing import CATEGORY_NAME, DRAWER, LEAD, OUTSIDER, SELLER_A
+from vet_design_board.tests.test_design_task_flow import TaskCase
+
+# Fulfillment's catalog staff, with no role of the design board; a design partner.
+CATALOG, PARTNER = gt.email("descat-catalog"), gt.email("descat-partner")
+LINE = "DESCAT-LINE"
+
+
+class CatalogCase(TaskCase):
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		gt.make_user(CATALOG, ("VET Catalog",))
+		gt.make_user(PARTNER, (PARTNER_ROLE,))
+
+	def save(self, values: dict, name: str | None = None, user: str = LEAD, **kwargs) -> str:
+		return self.as_user(user, design_catalog.save_category, values, name, **kwargs)["name"]
+
+	@staticmethod
+	def points_logged(name: str) -> int:
+		return frappe.db.count(
+			LOG_DOCTYPE, {"action": "design_category_points_changed", "target": f"{CATEGORY}/{name}"}
+		)
+
+	def listed(self, q: str, user: str = LEAD, **kwargs) -> dict[str, frappe._dict]:
+		"""The categories whose name holds `q`: the site may hold more categories than a page."""
+		return {row.name: row for row in self.as_user(user, design_catalog.categories, q=q, **kwargs)["rows"]}
+
+
+class TestPointsLog(CatalogCase):
+	def test_a_change_of_the_points_is_logged_whatever_path_saves_it(self):
+		doc = frappe.get_doc(CATEGORY, self.mug)
+		doc.rules = "Chữ to"
+		doc.save()
+		self.assertEqual(self.points_logged(self.mug), 0)
+		doc.points = 3
+		doc.save()
+		self.assertEqual(self.points_logged(self.mug), 1)
+		doc.points = 1001
+		self.assertRaises(frappe.ValidationError, doc.save)
+
+	def test_codes_and_texts_saved_unchanged_add_no_version(self):
+		name = self.save(
+			{"category_name": "Mug ba mặt", "points": 1, "supplier_refs": [{"supplier": "THG", "ref": "M-3"}]}
+		)
+		frappe.db.set_value(CATEGORY, name, "rules", "")  # what the Lark import leaves
+		versions = frappe.db.count("Version", {"ref_doctype": CATEGORY, "docname": name})
+		self.save({"supplier_refs": [{"supplier": "THG", "ref": "M-3"}], "rules": None, "points": 1}, name)
+		self.assertEqual(frappe.db.count("Version", {"ref_doctype": CATEGORY, "docname": name}), versions)
+
+
+class TestWhoReadsAndWrites(CatalogCase):
+	def test_the_board_readers_and_the_catalog_staff_read_the_catalog_and_a_partner_does_not(self):
+		for user in (SELLER_A, DRAWER, LEAD, CATALOG):
+			with self.subTest(user=user):
+				self.assertIn(self.mug, self.listed(CATEGORY_NAME, user))
+				self.assertIn("MUG", {p.name for p in self.as_user(user, design_catalog.options)["products"]})
+		for user in (OUTSIDER, PARTNER):
+			with self.subTest(user=user):
+				self.assertRaises(frappe.PermissionError, self.as_user, user, design_catalog.categories)
+				self.assertRaises(frappe.PermissionError, self.as_user, user, design_catalog.options)
+		# A partner's request for any of them is refused before it runs, too.
+		self.assertEqual({m for m in partner_access.allowed_methods() if ".design_catalog." in m}, set())
+
+	def test_the_feature_without_the_docperm_writes_nothing(self):
+		# A role the matrix gave the feature to, but whose DocPerm only reads: the save checks the DocPerm too.
+		with patch.object(feature_access, "allows", return_value=True):
+			self.assertRaises(frappe.PermissionError, self.save, {"points": 9}, self.mug, user=SELLER_A)
+			self.assertRaises(
+				frappe.PermissionError,
+				self.as_user,
+				SELLER_A,
+				design_catalog.save_product,
+				{"label": "x"},
+				"MUG",
+			)
+		self.assertEqual(frappe.db.get_value(CATEGORY, self.mug, "points"), 2)
+
+	def test_the_lead_writes_the_categories_and_fulfillment_the_product_codes(self):
+		can = {user: self.as_user(user, design_catalog.options)["can"] for user in (LEAD, CATALOG, SELLER_A)}
+		self.assertEqual(can[LEAD], {"categories": True, "products": False})
+		self.assertEqual(can[CATALOG], {"categories": False, "products": True})
+		self.assertEqual(can[SELLER_A], {"categories": False, "products": False})
+		self.assertEqual(self.as_user(LEAD, design_catalog.options)["lines"], [])
+		for user in (SELLER_A, DRAWER, OUTSIDER, CATALOG, PARTNER):
+			with self.subTest(user=user):
+				self.assertRaises(frappe.PermissionError, self.save, {"points": 9}, self.mug, user=user)
+				self.assertRaises(
+					frappe.PermissionError, self.as_user, user, design_catalog.points_impact, self.mug
+				)
+		for user in (SELLER_A, DRAWER, OUTSIDER, LEAD, PARTNER):
+			with self.subTest(user=user):
+				self.assertRaises(
+					frappe.PermissionError,
+					self.as_user,
+					user,
+					design_catalog.save_product,
+					{"product_code": "CUP"},
+				)
+		self.assertEqual(frappe.db.get_value(CATEGORY, self.mug, "points"), 2)
+		self.assertFalse(frappe.db.exists(PRODUCT, "CUP"))
+
+
+class TestCategoryWrites(CatalogCase):
+	def test_a_lead_creates_a_category_with_its_supplier_codes_and_finds_it_by_the_filters(self):
+		name = self.save(
+			{
+				"category_name": "Mug hai mặt",
+				"product": "MUG",
+				"points": 1.5,
+				"group_name": "Mug",
+				"difficulty": "Dễ",
+				"rules": "Chữ to",
+				"supplier_refs": [{"supplier": "THG", "ref": "M-2"}, {"supplier": " ", "ref": ""}],
+			}
+		)
+		row = self.listed("hai mặt", filters={"group_name": "Mug", "product": "MUG"})[name]
+		self.assertEqual((row.points, row.active, row.rules), (1.5, 1, "Chữ to"))
+		self.assertEqual(row.supplier_refs, [{"supplier": "THG", "ref": "M-2"}])
+		self.assertIn("Mug", self.as_user(LEAD, design_catalog.options)["groups"])
+		self.assertNotIn(name, self.listed("hai mặt", filters={"group_name": "Áo"}))
+
+	def test_a_write_refuses_what_the_form_may_not_hold(self):
+		for values in (
+			{"points": 1},
+			{"category_name": "Không điểm"},
+			{"category_name": "Âm", "points": -1},
+			{"category_name": "Nhiều", "points": 1000.5},
+			{"category_name": "Chữ", "points": "2"},
+			{"category_name": "Lạ", "points": 1, "owner": "x"},
+			{"category_name": CATEGORY_NAME.upper(), "points": 1},
+			{"category_name": "Không sản phẩm", "points": 1, "product": "NOPE"},
+			{"category_name": "Dài", "points": 1, "group_name": "x" * 141},
+			{"category_name": "Mã", "points": 1, "supplier_refs": [{"supplier": "A", "price": 1}]},
+		):
+			with self.subTest(values=values):
+				self.assertRaises(frappe.ValidationError, self.save, values)
+		frappe.db.set_value(PRODUCT, "TEE", "active", 0)
+		self.assertRaises(
+			frappe.ValidationError, self.save, {"category_name": "Áo tắt", "points": 1, "product": "TEE"}
+		)
+		# A category keeps the product it has, even once that product is turned off.
+		self.save({"points": 4, "product": "TEE"}, self.tee)
+
+	def test_new_points_count_for_work_approved_after_the_save_and_done_work_keeps_its_points(self):
+		before = self.done_task()
+		self.save({"points": 5}, self.mug)
+		after = self.done_task()
+		self.assertEqual(frappe.db.get_value(TASK, before, "points"), 2)
+		self.assertEqual(frappe.db.get_value(TASK, after, "points"), 5)
+		# One save, one log row.
+		self.assertEqual(self.points_logged(self.mug), 1)
+		self.assertTrue(
+			frappe.db.exists("Version", {"ref_doctype": CATEGORY, "docname": self.mug, "owner": LEAD})
+		)
+
+	def test_the_lead_sees_what_a_new_value_of_the_points_reaches_before_saving_it(self):
+		cup = self.save({"category_name": "Cốc thử điểm", "product": "MUG", "points": 2})
+		self.new(category=cup)
+		self.submitted(category=cup)
+		self.done_task(category=cup)
+		voided = self.new(category=cup)["task"]
+		self.as_user(SELLER_A, design_task.void, voided, "todo", "Khách huỷ")
+		self.assertEqual(
+			self.as_user(LEAD, design_catalog.points_impact, cup), {"waiting": 2, "done": 1, "history": []}
+		)
+		self.save({"points": 5}, cup)
+		self.save({"rules": "Chữ to"}, cup)
+		self.save({"points": 7.5}, cup)
+		impact = self.as_user(LEAD, design_catalog.points_impact, cup)
+		self.assertEqual(impact["waiting"], 2)
+		self.assertEqual(
+			[(row["old"], row["new"], row["by"]) for row in impact["history"]],
+			[(5, 7.5, get_fullname(LEAD)), (2, 5, get_fullname(LEAD))],
+		)
+		self.assertTrue(all(row["at"] for row in impact["history"]))
+		self.assertRaises(frappe.ValidationError, self.as_user, LEAD, design_catalog.points_impact, "nope")
+
+	def test_a_category_turned_off_stays_in_the_catalog_and_leaves_the_board(self):
+		self.save({"active": 0}, self.mug)
+		self.assertIn(self.mug, self.listed(CATEGORY_NAME, filters={"active": 0}))
+		self.assertNotIn(self.mug, self.listed(CATEGORY_NAME, filters={"active": 1}))
+		offered = {c.name for c in self.as_user(SELLER_A, design_board.options)["categories"]}
+		self.assertNotIn(self.mug, offered)
+		self.assertRaises(frappe.ValidationError, self.new)
+
+	def test_the_picture_is_the_persons_own_upload_and_gets_attached(self):
+		mine = self.as_user(LEAD, self.private_file)
+		self.save({}, self.mug, image_file=mine.name)
+		self.assertEqual(frappe.db.get_value(CATEGORY, self.mug, "image"), mine.file_url)
+		self.assertEqual(frappe.db.get_value("File", mine.name, "attached_to_name"), self.mug)
+		theirs = self.as_user(SELLER_A, self.private_file, b"other")
+		self.assertRaises(frappe.ValidationError, self.save, {}, self.tee, image_file=theirs.name)
+		self.assertRaises(frappe.ValidationError, self.save, {"image": "/files/elsewhere.png"}, self.tee)
+		self.save({"image": ""}, self.mug)
+		self.assertIsNone(frappe.db.get_value(CATEGORY, self.mug, "image"))
+
+	def test_a_picture_another_request_attached_first_is_not_taken_over(self):
+		mine = self.as_user(LEAD, self.private_file)
+		self.save({}, self.mug, image_file=mine.name)
+		# Both requests passed the check before either attached the file.
+		with patch.object(design_task, "_own_files", return_value=[(mine.name, mine.file_url)]):
+			self.assertRaises(frappe.ValidationError, self.save, {}, self.tee, image_file=mine.name)
+		attached = frappe.db.get_value("File", mine.name, ["attached_to_name", "attached_to_field"])
+		self.assertEqual(attached, (self.mug, "image"))
+
+
+class TestProductWrites(CatalogCase):
+	def test_the_catalog_staff_create_and_change_a_product_but_never_its_code(self):
+		save = design_catalog.save_product
+		self.assertEqual(
+			self.as_user(CATALOG, save, {"product_code": "CUP", "label": "Cốc", "for_video": 0})["name"],
+			"CUP",
+		)
+		self.as_user(CATALOG, save, {"label": "Cốc sứ", "active": 0}, "CUP")
+		self.assertEqual(frappe.db.get_value(PRODUCT, "CUP", ["label", "active"]), ("Cốc sứ", 0))
+		self.assertTrue(
+			frappe.db.exists("Version", {"ref_doctype": PRODUCT, "docname": "CUP", "owner": CATALOG})
+		)
+		for values, name in (
+			({"product_code": "CUP"}, None),
+			({"product_code": "cup x"}, None),
+			({"product_code": "VIDEO-X"}, None),
+			({"label": "Không mã"}, None),
+			({"product_code": "A" * 41}, None),
+			({"product_code": "MUG2"}, "CUP"),
+			({"active": 2}, "CUP"),
+			({"product_line": "NO-SUCH-LINE"}, "CUP"),
+			({"product_line": 1}, "CUP"),
+		):
+			with self.subTest(values=values):
+				self.assertRaises(frappe.ValidationError, self.as_user, CATALOG, save, values, name)
+
+	def test_a_product_code_belongs_to_a_product_line_or_to_none(self):
+		frappe.get_doc({"doctype": "VET Product Line", "line_code": LINE, "title": "Dòng thử"}).insert(
+			ignore_permissions=True
+		)
+		save = design_catalog.save_product
+		self.as_user(CATALOG, save, {"product_code": "CUP", "product_line": LINE})
+		self.assertEqual(frappe.db.get_value(PRODUCT, "CUP", "product_line"), LINE)
+		options = self.as_user(CATALOG, design_catalog.options)
+		self.assertIn({"name": LINE, "title": "Dòng thử"}, options["lines"])
+		self.assertEqual({p.name: p.product_line for p in options["products"]}["CUP"], LINE)
+		# A video or mockup code has no product line.
+		self.as_user(CATALOG, save, {"product_line": ""}, "CUP")
+		self.assertIsNone(frappe.db.get_value(PRODUCT, "CUP", "product_line"))

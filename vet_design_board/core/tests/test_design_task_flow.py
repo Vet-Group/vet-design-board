@@ -1,0 +1,133 @@
+"""The moves of a design task: every action from every status, resume, reasons, approval buckets, overdue."""
+
+from datetime import datetime, timedelta
+
+import pytest
+
+from vet_design_board.core import design_task_flow as flow
+
+ALLOWED = {
+	"assign": {"todo", "in_progress", "returned", "paused"},
+	"update": {"todo", "paused"},
+	"claim": {"todo"},
+	"submit": {"in_progress", "returned"},
+	"approve": {"submitted"},
+	"return": {"submitted"},
+	"pause": {"todo", "in_progress", "returned"},
+	"resume": {"paused"},
+	"void": {"todo", "in_progress", "submitted", "returned", "paused"},
+	"withdraw": {"todo", "in_progress", "paused"},
+	"void_sku": {"done"},
+	"change_category": {"done"},
+	"lock_points": {"done"},
+	"annotate": {"done"},
+	"priority": {"todo", "in_progress", "submitted", "returned", "paused"},
+}
+TARGET = {
+	"claim": "in_progress",
+	"submit": "submitted",
+	"approve": "done",
+	"return": "returned",
+	"pause": "paused",
+	"void": "void",
+	"withdraw": "void",
+}
+CASES = [(a, s) for a in ALLOWED for s in flow.STATUSES]
+
+
+def test_the_table_covers_every_action():
+	assert set(ALLOWED) == set(flow.MOVES)
+
+
+@pytest.mark.parametrize(("action", "status"), CASES)
+def test_every_action_from_every_status(action, status):
+	if status not in ALLOWED[action]:
+		with pytest.raises(flow.FlowError):
+			flow.move(action, status, paused_from="in_progress")
+	elif action == "resume":
+		assert flow.move(action, status, paused_from="returned") == "returned"
+	else:
+		assert flow.move(action, status) == TARGET.get(action, status)
+
+
+def test_resume_needs_a_status_a_task_can_be_paused_from():
+	with pytest.raises(flow.FlowError):
+		flow.move("resume", "paused")
+	with pytest.raises(flow.FlowError):
+		flow.move("resume", "paused", paused_from="done")
+
+
+def test_an_unknown_action_is_refused():
+	with pytest.raises(flow.FlowError):
+		flow.move("publish", "todo")
+	assert issubclass(flow.FlowError, ValueError)
+
+
+@pytest.mark.parametrize("action", sorted(flow.REASON_REQUIRED))
+def test_a_required_reason_cannot_be_blank(action):
+	assert flow.reason_problem(action, None) == flow.REASON_MISSING
+	assert flow.reason_problem(action, "   ") == flow.REASON_MISSING
+	assert flow.reason_problem(action, " sai màu ") is None
+
+
+def test_reasons():
+	assert flow.REASON_REQUIRED == {"return", "pause", "void", "withdraw", "void_sku", "change_category"}
+	assert flow.reason_problem("approve", "") is None
+	assert flow.reason_problem("approve", "x" * 1001) == flow.REASON_TOO_LONG
+	assert flow.reason_problem("return", "x" * 1000) is None
+
+
+def test_links_problem():
+	assert flow.links_problem(None) is None
+	assert flow.links_problem(" https://a.test/x \n\nHTTP://b.test") is None
+	for bad in ("javascript:alert(1)", "https://a.test\ndata:text/html,x", "a.test"):
+		assert flow.links_problem(bad) == flow.LINKS_NOT_WEB
+
+
+@pytest.mark.parametrize(
+	("rounds", "bucket"), [(1, "first"), (2, "few"), (3, "few"), (4, "many"), (9, "many")]
+)
+def test_approval_bucket(rounds, bucket):
+	assert flow.approval_bucket(rounds) == bucket
+
+
+@pytest.mark.parametrize(
+	"text",
+	['["<img src=x onerror=alert(1)>"]', "<b>x</b>", "Mẫu <img src=x onerror=alert(1)", "</div", "<!-- x"],
+)
+def test_has_tag(text):
+	assert flow.has_tag(text)
+
+
+@pytest.mark.parametrize("text", ["Chữ < 5cm, viền > 2mm", "a<3", "<", "x -> y", '["a", "b"]'])
+def test_has_no_tag(text):
+	assert not flow.has_tag(text)
+
+
+@pytest.mark.parametrize(
+	("text", "kept"),
+	[
+		("Size S<M", "Size S< M"),
+		("A<B và C", "A< B và C"),
+		("Mẫu <img src=x onerror=alert(1)", "Mẫu < img src=x onerror=alert(1)"),
+		("<b>x</b> S<M </div", "<b>x</b> S< M < /div"),
+		("<!-- x", "< !-- x"),
+		("<b>x</b>", "<b>x</b>"),
+		("Chữ < 5cm, viền > 2mm", "Chữ < 5cm, viền > 2mm"),
+	],
+)
+def test_defused_keeps_the_words_of_a_tag_nothing_closes(text, kept):
+	assert flow.defused(text) == kept
+	assert not flow.has_tag(kept.rpartition(">")[2])
+
+
+def test_overdue():
+	now = datetime(2026, 12, 5, 10, 0)
+	past, future = now - timedelta(minutes=1), now + timedelta(minutes=1)
+	assert flow.is_overdue(past, "in_progress", now)
+	assert flow.is_overdue(past, "submitted", now)
+	assert not flow.is_overdue(future, "in_progress", now)
+	assert not flow.is_overdue(now, "in_progress", now)
+	assert not flow.is_overdue(None, "todo", now)
+	for status in ("done", "void", "paused"):
+		assert not flow.is_overdue(past, status, now)

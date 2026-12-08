@@ -1,0 +1,192 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "creation": "2026-12-05 18:00:00.000000",
+ "description": "The parameters of the designers' points and monthly bonus, the team leader, the last month Lark paid, and the designers of the board.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "points_per_workday",
+  "max_leave_days",
+  "tier_min",
+  "tier1_max",
+  "tier2_max",
+  "column_break_rates",
+  "tier1_rate",
+  "tier1_multiplier",
+  "tier2_rate",
+  "tier2_multiplier",
+  "tier3_rate",
+  "tier3_multiplier",
+  "leader_section",
+  "team_leader",
+  "leader_threshold",
+  "leader_rate_low",
+  "leader_rate_high",
+  "last_lark_month",
+  "designers_section",
+  "designers"
+ ],
+ "fields": [
+  {
+   "default": "7",
+   "fieldname": "points_per_workday",
+   "fieldtype": "Float",
+   "label": "Điểm mỗi ngày công",
+   "non_negative": 1
+  },
+  {
+   "default": "2",
+   "fieldname": "max_leave_days",
+   "fieldtype": "Float",
+   "label": "Ngày nghỉ được trừ tối đa",
+   "non_negative": 1
+  },
+  {
+   "default": "0.10",
+   "description": "The lowest ratio of excess to required points that earns a bonus.",
+   "fieldname": "tier_min",
+   "fieldtype": "Float",
+   "label": "Tỉ lệ vượt tối thiểu",
+   "non_negative": 1
+  },
+  {
+   "default": "0.15",
+   "fieldname": "tier1_max",
+   "fieldtype": "Float",
+   "label": "Tỉ lệ vượt cao nhất của bậc 1",
+   "non_negative": 1
+  },
+  {
+   "default": "0.25",
+   "fieldname": "tier2_max",
+   "fieldtype": "Float",
+   "label": "Tỉ lệ vượt cao nhất của bậc 2",
+   "non_negative": 1
+  },
+  {
+   "fieldname": "column_break_rates",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "45000",
+   "fieldname": "tier1_rate",
+   "fieldtype": "Int",
+   "label": "Đơn giá bậc 1",
+   "non_negative": 1
+  },
+  {
+   "default": "1.10",
+   "fieldname": "tier1_multiplier",
+   "fieldtype": "Float",
+   "label": "Hệ số bậc 1"
+  },
+  {
+   "default": "46000",
+   "fieldname": "tier2_rate",
+   "fieldtype": "Int",
+   "label": "Đơn giá bậc 2",
+   "non_negative": 1
+  },
+  {
+   "default": "1.15",
+   "fieldname": "tier2_multiplier",
+   "fieldtype": "Float",
+   "label": "Hệ số bậc 2"
+  },
+  {
+   "default": "47000",
+   "fieldname": "tier3_rate",
+   "fieldtype": "Int",
+   "label": "Đơn giá bậc 3",
+   "non_negative": 1
+  },
+  {
+   "default": "1.20",
+   "fieldname": "tier3_multiplier",
+   "fieldtype": "Float",
+   "label": "Hệ số bậc 3"
+  },
+  {
+   "fieldname": "leader_section",
+   "fieldtype": "Section Break",
+   "label": "Trưởng nhóm"
+  },
+  {
+   "fieldname": "team_leader",
+   "fieldtype": "Link",
+   "label": "Trưởng nhóm",
+   "options": "User"
+  },
+  {
+   "default": "100",
+   "description": "From this excess of the team on, the leader is paid the higher rate.",
+   "fieldname": "leader_threshold",
+   "fieldtype": "Float",
+   "label": "Ngưỡng điểm vượt của nhóm",
+   "non_negative": 1
+  },
+  {
+   "default": "15000",
+   "fieldname": "leader_rate_low",
+   "fieldtype": "Int",
+   "label": "Đơn giá dưới ngưỡng",
+   "non_negative": 1
+  },
+  {
+   "default": "17000",
+   "fieldname": "leader_rate_high",
+   "fieldtype": "Int",
+   "label": "Đơn giá từ ngưỡng",
+   "non_negative": 1
+  },
+  {
+   "description": "YYYY-MM: the last month whose points Lark paid. ERP never writes it or an earlier month. Once set, only a System Manager changes it.",
+   "fieldname": "last_lark_month",
+   "fieldtype": "Data",
+   "label": "Tháng cuối của Lark",
+   "length": 7
+  },
+  {
+   "fieldname": "designers_section",
+   "fieldtype": "Section Break",
+   "label": "Designer"
+  },
+  {
+   "fieldname": "designers",
+   "fieldtype": "Table",
+   "label": "Designer",
+   "options": "VET Design Board Designer"
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "issingle": 1,
+ "links": [],
+ "modified": "2026-12-05 18:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "VET Design Board",
+ "name": "VET Design Board Settings",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "print": 1,
+   "read": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "read": 1,
+   "role": "VET Creative Lead",
+   "write": 1
+  }
+ ],
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}

@@ -1,0 +1,265 @@
+"""A design partner works on the board stores of its own channel stores only: never another partner's, VET's or a store
+with no channel store, and without a store it sees nothing. VET sellers do not see the partners' stores."""
+
+import json
+
+import frappe
+from vet_erp.api import files
+from vet_erp.vet_governance import my_work, partner_access
+from vet_erp.vet_governance.partner_access import PARTNER_ROLE
+from vet_erp.vet_governance.tests import governance_testing as gt
+from vet_erp.vet_workspace import notifications
+
+from vet_design_board import design_pins, design_sku, design_task
+from vet_design_board.design_board_setup import PIN, SKU, STORE, TASK
+from vet_design_board.screens import design_board
+from vet_design_board.tests.design_board_testing import (
+	DRAWER,
+	LEAD,
+	SELLER_A,
+	channel_store,
+	order_item,
+)
+from vet_design_board.tests.test_design_task_flow import DRAWER_2, LINK, TaskCase
+
+PARTNER_A, PARTNER_B, PARTNER_NONE, PARTNER_TWO = (
+	gt.email(f"desboard-{n}") for n in ("partner-a", "partner-b", "partner-none", "partner-two")
+)
+CHANNEL_PA, CHANNEL_PB = "DESBOARD-PA", "DESBOARD-PB"
+STORES = {"ABC", "PTA", "PTB", "NOCH"}
+
+
+class TestPartnerScope(TaskCase):
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		for channel in (CHANNEL_PA, CHANNEL_PB):
+			channel_store(channel)
+		for user, channels in (
+			(PARTNER_A, (CHANNEL_PA,)),
+			(PARTNER_B, (CHANNEL_PB,)),
+			(PARTNER_NONE, ()),
+			(PARTNER_TWO, (CHANNEL_PA, CHANNEL_PB)),
+		):
+			gt.make_user(user, (PARTNER_ROLE,))
+			for channel in channels:
+				frappe.get_doc(
+					{
+						"doctype": "User Permission",
+						"user": user,
+						"allow": "VET Channel Store",
+						"for_value": channel,
+					}
+				).insert(ignore_permissions=True)
+
+	def setUp(self):
+		super().setUp()
+		self.store("PTA", CHANNEL_PA, partner=1)
+		self.store("PTB", CHANNEL_PB, partner=1)
+		self.store("NOCH", None)
+		self.theirs = self.new(user=PARTNER_B, design_store="PTB")["task"]
+		self.vets = self.new()["task"]
+
+	def names(self, user, doctype) -> set[str]:
+		return set(self.as_user(user, frappe.get_list, doctype, pluck="name", limit=500))
+
+	def test_a_partner_sees_only_its_stores(self):
+		self.assertEqual(self.names(PARTNER_A, STORE) & STORES, {"PTA"})
+		self.assertEqual(self.names(PARTNER_B, STORE) & STORES, {"PTB"})
+		self.assertEqual(self.names(PARTNER_NONE, STORE) & STORES, set())
+		self.assertEqual(self.names(SELLER_A, STORE) & STORES, {"ABC"})
+		offered = {store.name for store in self.as_user(PARTNER_A, design_board.options)["stores"]}
+		self.assertEqual(offered & STORES, {"PTA"})
+		for code in ("PTB", "ABC", "NOCH"):
+			self.assertFalse(self.as_user(PARTNER_A, frappe.has_permission, STORE, "read", code), code)
+
+	def test_a_partner_reads_no_task_or_sku_of_another_store(self):
+		mine = self.new(user=PARTNER_A, design_store="PTA")["task"]
+		self.assertEqual(self.names(PARTNER_A, TASK) & {mine, self.theirs, self.vets}, {mine})
+		self.assertEqual(self.names(PARTNER_NONE, TASK) & {mine, self.theirs, self.vets}, set())
+		listed = {row.name for row in self.as_user(PARTNER_A, design_board.rows, None, 0, 100)["rows"]}
+		self.assertEqual(listed & {mine, self.theirs, self.vets}, {mine})
+		cards = self.as_user(PARTNER_A, design_board.board)["columns"]
+		self.assertEqual(
+			{card.name for c in cards.values() for card in c["cards"]} & {self.theirs, self.vets}, set()
+		)
+		alike = self.as_user(PARTNER_A, design_board.duplicates, "PTA", self.mug, None)
+		self.assertEqual([row["name"] for row in alike], [mine])
+		for store in ("PTB", "ABC"):
+			self.assertRaises(
+				frappe.PermissionError,
+				self.as_user,
+				PARTNER_A,
+				design_board.duplicates,
+				store,
+				self.mug,
+				None,
+			)
+		skus = {frappe.db.get_value(TASK, task, "sku_ref") for task in (mine, self.theirs, self.vets)}
+		self.assertEqual(self.names(PARTNER_A, SKU) & skus, {frappe.db.get_value(TASK, mine, "sku_ref")})
+		for task in (mine, self.theirs, self.vets):
+			sku = frappe.db.get_value(TASK, task, "sku")
+			found = [row.sku for row in self.as_user(PARTNER_A, design_sku.lookup, sku)]
+			self.assertEqual(found, [sku] if task == mine else [], sku)
+		for task in (self.theirs, self.vets):
+			self.assertRaises(frappe.PermissionError, self.as_user, PARTNER_A, design_board.task, task)
+		for store in ("PTB", "ABC"):
+			given = {"design_store": store}
+			self.assertEqual(self.as_user(PARTNER_A, design_board.rows, given, 0, 100)["rows"], [], store)
+			self.assertEqual(self.as_user(PARTNER_A, design_board.column, "todo", given)["cards"], [], store)
+
+	def test_a_partner_takes_nothing_of_another_store_into_a_task(self):
+		file = self.as_user(PARTNER_B, self.private_file)
+		sku = frappe.db.get_value(TASK, self.theirs, "sku_ref")
+		for given in ({"replaces": self.theirs}, {"reuse_sku": sku}, {"reference_files": [file.name]}):
+			with (
+				self.subTest(given=given),
+				self.assertRaises((frappe.PermissionError, frappe.ValidationError)),
+			):
+				self.new(user=PARTNER_A, design_store="PTA", **given)
+
+	def test_a_partner_hears_nothing_of_another_store(self):
+		theirs = self.submitted(user=PARTNER_B, design_store="PTB")
+		bell = self.as_user(PARTNER_B, notifications.unread)["items"]
+		self.assertIn(theirs, json.dumps(bell, default=str))
+		# The designer who took the task is named, never by e-mail.
+		self.assertNotIn("@", json.dumps(bell, default=str))
+		for read in (notifications.unread, my_work.get_my_work):
+			self.assertNotIn(theirs, json.dumps(self.as_user(PARTNER_A, read), default=str), read.__name__)
+
+	def test_a_partner_of_two_stores_works_on_both(self):
+		self.assertEqual(self.names(PARTNER_TWO, STORE) & STORES, {"PTA", "PTB"})
+		self.assertIn(self.theirs, self.names(PARTNER_TWO, TASK))
+
+	def test_a_partner_creates_and_moves_tasks_of_its_stores_only(self):
+		for code in ("PTB", "ABC", "NOCH"):
+			with self.subTest(store=code), self.assertRaises(frappe.PermissionError):
+				self.new(user=PARTNER_A, design_store=code)
+		moves = (
+			(design_task.pause, ("todo", "x")),
+			(design_task.void, ("todo", "x")),
+			(design_task.update, ("todo", {"theme": "x"})),
+			(design_task.assign, (partner_access.person_key(DRAWER), "todo")),
+			(design_task.resume, ()),
+			(design_task.return_, (1, "x")),
+			(design_task.revise, ("x",)),
+			(design_task.annotate, ("has_sales", 1)),
+		)
+		for task in (self.theirs, self.vets):
+			for move, args in moves:
+				with self.subTest(task=task, move=move.__name__), self.assertRaises(frappe.PermissionError):
+					self.as_user(PARTNER_A, move, task, *args)
+
+	def test_a_partner_decides_only_the_rounds_of_its_stores(self):
+		handed_in = self.submitted(user=PARTNER_B, design_store="PTB")
+		with self.assertRaises(frappe.PermissionError):
+			self.as_user(PARTNER_A, design_task.approve, handed_in, 1)
+		self.as_user(PARTNER_B, design_task.approve, handed_in, 1)
+		self.assertEqual(frappe.db.get_value(TASK, handed_in, "status"), "done")
+
+	def test_a_partner_reads_designers_by_name_and_never_an_email(self):
+		offered = self.as_user(PARTNER_A, design_board.options)["designers"]
+		key, key_2 = (partner_access.person_key(user) for user in (DRAWER, DRAWER_2))
+		self.assertIn(key, {d["name"] for d in offered})
+		self.assertNotIn("@", json.dumps(offered))
+		# An e-mail from a partner names nobody; the key they read does.
+		with self.assertRaises(frappe.ValidationError):
+			self.new(user=PARTNER_A, design_store="PTA", designer=DRAWER)
+		task = self.new(user=PARTNER_A, design_store="PTA", designer=key)["task"]
+		self.assertEqual(frappe.db.get_value(TASK, task, "designer"), DRAWER)
+		self.as_user(PARTNER_A, design_task.assign, task, key_2, "todo")
+		self.as_user(DRAWER_2, design_task.claim, task, "todo")
+		self.as_user(DRAWER_2, design_task.submit, task, "in_progress", result_links=LINK)
+
+		sheet = self.as_user(PARTNER_A, design_board.task, task)
+		listed = self.as_user(PARTNER_A, design_board.rows, None, 0, 100)
+		for read in (sheet, listed, self.as_user(PARTNER_A, design_board.board)):
+			self.assertNotIn("@", json.dumps(read, default=str))
+		self.assertEqual((sheet["task"]["designer"], sheet["rounds"][0]["designer"]), (key_2, key_2))
+		self.assertEqual(sheet["task"]["designer_name"], frappe.db.get_value("User", DRAWER_2, "full_name"))
+		mine = self.as_user(PARTNER_A, design_board.rows, {"designer": key_2}, 0, 100)["rows"]
+		self.assertEqual([row.name for row in mine], [task])
+		for other in (DRAWER_2, "Đức"):
+			self.assertEqual(
+				self.as_user(PARTNER_A, design_board.rows, {"designer": other}, 0, 100)["rows"], []
+			)
+		with self.assertRaisesRegex(frappe.ValidationError, "không nhận task thiết kế"):
+			self.new(user=PARTNER_A, design_store="PTA", designer="Đức")
+		# Staff read the user id, as before.
+		self.assertEqual(self.as_user(LEAD, design_board.task, task)["task"]["designer"], DRAWER_2)
+
+	def test_a_partner_pins_rounds_of_its_stores_and_reads_pins_by_name(self):
+		def handed_in(user, store) -> tuple[str, str]:
+			task = self.new(user=user, design_store=store, designer=partner_access.person_key(DRAWER))["task"]
+			image = self.as_user(DRAWER, self.private_file, frappe.generate_hash().encode())
+			self.as_user(DRAWER, design_task.claim, task, "todo")
+			self.as_user(DRAWER, design_task.submit, task, "in_progress", result_files=[image.name])
+			return task, image.file_url
+
+		theirs, their_image = handed_in(PARTNER_B, "PTB")
+		with self.assertRaises(frappe.PermissionError):
+			self.as_user(PARTNER_A, design_pins.add_pin, theirs, 1, their_image, 0.5, 0.5, "x")
+		their_pin = self.as_user(PARTNER_B, design_pins.add_pin, theirs, 1, their_image, 0.5, 0.5, "x")
+		for user in (PARTNER_A, SELLER_A):
+			with self.subTest(user=user):
+				with self.assertRaises(frappe.PermissionError):
+					self.as_user(user, design_pins.remove_pin, theirs, their_pin)
+				with self.assertRaises(frappe.PermissionError):
+					self.as_user(user, design_board.task, theirs)
+		self.assertTrue(frappe.db.exists(PIN, their_pin))
+		mine, image = handed_in(PARTNER_A, "PTA")
+		gone = self.as_user(PARTNER_A, design_pins.add_pin, mine, 1, image, 0.5, 0.5, "Sửa")
+		self.as_user(PARTNER_A, design_pins.remove_pin, mine, gone)
+		self.as_user(PARTNER_A, design_pins.add_pin, mine, 1, image, 0.5, 0.5, f"Hỏi {DRAWER}")
+		self.as_user(PARTNER_TWO, design_pins.add_pin, mine, 1, image, 0.2, 0.2, "Đậm hơn")
+		sheet = self.as_user(PARTNER_A, design_board.task, mine)
+		pins = sheet["rounds"][0]["pins"]
+		self.assertNotIn("@", json.dumps(sheet, default=str))
+		self.assertEqual(
+			[(p["author"], p["mine"]) for p in pins],
+			[(partner_access.person_key(PARTNER_A), 1), (partner_access.person_key(PARTNER_TWO), 0)],
+		)
+		self.assertEqual(pins[1]["author_name"], frappe.db.get_value("User", PARTNER_TWO, "full_name"))
+		# A user id the partner typed in a note is not looked up: it does not tell them who that user is.
+		self.assertEqual(pins[0]["note"], "Hỏi ?")
+		staff = self.as_user(LEAD, design_board.task, mine)["rounds"][0]["pins"]
+		self.assertEqual([p["author"] for p in staff], [PARTNER_A, PARTNER_TWO])
+		self.assertIn(DRAWER, staff[0]["note"])
+
+	def test_a_partner_is_not_told_how_many_orders_hold_the_sku_of_a_task(self):
+		task = self.new(user=PARTNER_A, design_store="PTA")["task"]
+		order_item("SALES-O1", frappe.db.get_value(TASK, task, "sku"))
+		sheet = self.as_user(PARTNER_A, design_board.task, task)["task"]
+		listed = self.as_user(PARTNER_A, design_board.rows, None, 0, 100)["rows"]
+		cards = self.as_user(PARTNER_A, design_board.board)["columns"]["todo"]["cards"]
+		for found in (sheet, *listed, *cards):
+			self.assertNotIn("sales", found)
+		self.assertEqual(self.as_user(LEAD, design_board.task, task)["task"]["sales"], 1)
+
+	def test_a_partner_reads_the_default_designer_of_a_store_by_key_and_never_an_email(self):
+		def default() -> str | None:
+			options = self.as_user(PARTNER_A, design_board.options)
+			self.assertNotIn("@", json.dumps(options, default=str))
+			return next(s.default_designer for s in options["stores"] if s.name == "PTA")
+
+		self.assertIsNone(default())
+		frappe.db.set_value(STORE, "PTA", "default_designer", DRAWER)
+		self.assertEqual(default(), partner_access.person_key(DRAWER))
+
+	def test_a_partner_opens_its_own_files_and_those_of_its_tasks_only(self):
+		mine = self.as_user(PARTNER_A, self.private_file)
+		task = self.new(user=PARTNER_A, design_store="PTA", reference_files=[mine.name])["task"]
+		result = self.as_user(DRAWER, self.private_file)
+		self.as_user(DRAWER, design_task.claim, task, "todo")
+		self.as_user(DRAWER, design_task.submit, task, "in_progress", result_files=[result.name])
+		theirs = self.as_user(PARTNER_B, self.private_file)
+		self.new(user=PARTNER_B, design_store="PTB", reference_files=[theirs.name])
+		staff = self.private_file()
+		for name, may in ((mine.name, True), (result.name, True), (theirs.name, False), (staff.name, False)):
+			self.assertEqual(self.as_user(PARTNER_A, files._partner_may_open, name), may, name)
+
+	def test_a_reference_link_is_a_web_link(self):
+		for links in ("javascript:alert(1)", "https://ok.test\ndata:text/html,x"):
+			with self.subTest(links=links), self.assertRaises(frappe.ValidationError):
+				self.new(user=PARTNER_A, design_store="PTA", reference_links=links)
+		self.new(user=PARTNER_A, design_store="PTA", reference_links="https://ok.test\n\nHTTP://b.test")

@@ -1,0 +1,81 @@
+{
+ "_meta": {
+  "provenance": "Invented for the Lark board import tests; codes, people and records are made up, no Lark data."
+ },
+ "ok": true,
+ "data": {
+  "fields": [
+   {
+    "id": "fld001",
+    "name": "Year-Month",
+    "type": "text"
+   },
+   {
+    "id": "fld002",
+    "name": "User Lark",
+    "type": "text"
+   },
+   {
+    "id": "fld003",
+    "name": "Họ và tên Designer",
+    "type": "text"
+   },
+   {
+    "id": "fld004",
+    "name": "Điểm theo tháng",
+    "type": "text"
+   },
+   {
+    "id": "fld005",
+    "name": "Điểm yêu cầu (final)",
+    "type": "text"
+   },
+   {
+    "id": "fld006",
+    "name": "Điểm yêu cầu (manual)",
+    "type": "text"
+   },
+   {
+    "id": "fld007",
+    "name": "Ngày công theo tháng (final)",
+    "type": "text"
+   },
+   {
+    "id": "fld008",
+    "name": "Ngày công theo tháng (manual)",
+    "type": "text"
+   },
+   {
+    "id": "fld009",
+    "name": "Số ngày nghỉ thực tế",
+    "type": "text"
+   },
+   {
+    "id": "fld010",
+    "name": "Điểm dư",
+    "type": "text"
+   },
+   {
+    "id": "fld011",
+    "name": "% Điểm vượt thực tế",
+    "type": "text"
+   },
+   {
+    "id": "fld012",
+    "name": "Phân loại Mức/Bậc thưởng",
+    "type": "text"
+   },
+   {
+    "id": "fld013",
+    "name": "Điểm tính thưởng",
+    "type": "text"
+   },
+   {
+    "id": "fld014",
+    "name": "Thưởng",
+    "type": "text"
+   }
+  ],
+  "total": 14
+ }
+}

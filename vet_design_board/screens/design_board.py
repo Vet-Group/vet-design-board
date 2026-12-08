@@ -1,0 +1,687 @@
+"""What the design board reads ("Thiết kế"), for a person with `design.board.read`.
+
+- `options()`: the stores the person sees (live and Lark history), active categories, video products, the people who
+  work design tasks, and the person's design feature keys;
+- `board(filters)`: per column (status), its count and its first `PAGE` cards; a done card only for `DONE_DAYS` unless
+  the filter `all_done` is on; a void task is in no column;
+- `column(status, filters, start)`: the next `PAGE` cards of one column;
+- `rows(filters, start, page_length, order_by)`: one page of the list view and its total;
+- `task(name)`: the sheet of one task: its fields (with `sales`), rounds with the pins on their images (`design_pins`),
+  the comments on it (`design_comment`), history, related tasks, the files copied from Lark by column (`lark_board_attachments`), and each move with whether
+  the person may take it now and why not;
+- `duplicates(design_store, category, theme)`: for a person who may create a task in that store, the few recent tasks
+  of the same store and category (and theme, when one is typed) that may be the same work.
+
+Every read is `frappe.get_list`, so the DocPerms and the store register decide what is seen before any limit: a task of
+another store is counted nowhere and answers as one that does not exist. Filters: `design_store`, `designer`,
+`work_type`, `status`, `due` (`overdue`, `today`, `week`), `mine` (given to me or asked by me), `unassigned` (no
+designer yet), `legacy` (off: the board's own tasks; on: only the rows taken over from Lark), `q` (start of the SKU),
+`all_done`, `priority` (1: high and urgent, 2: urgent only) and `sort` (`priority`: the urgent ones first in each
+column). Nothing here writes.
+"""
+
+import json
+import re
+import unicodedata
+from datetime import timedelta
+
+import frappe
+from frappe import _
+from frappe.query_builder.functions import Count
+from frappe.utils import cint, get_datetime, now_datetime
+from vet_erp.core import line_state
+from vet_erp.vet_design import thumb_store
+from vet_erp.vet_governance import feature_access, partner_access
+from vet_erp.vet_workspace.screens import base
+
+from vet_design_board import design_points, design_requester, design_task, task_cover
+from vet_design_board.core import design_task_flow as flow
+from vet_design_board.design_board_setup import CATEGORY, COMMENT, PIN, PRODUCT, SKU, STORE, TASK
+from vet_design_board.design_lark import NO_NAME, name_of
+from vet_design_board.lark_board_attachments import LABELS as LARK_LABELS
+
+READ = "design.board.read"
+LINE = "VET Order Line"
+PAGE = 30
+DONE_DAYS = 30
+COLUMNS = (flow.TODO, flow.IN_PROGRESS, flow.SUBMITTED, flow.RETURNED, flow.DONE, flow.PAUSED)
+FILTERS = frozenset(
+	{
+		"design_store",
+		"designer",
+		"work_type",
+		"status",
+		"due",
+		"mine",
+		"unassigned",
+		"legacy",
+		"q",
+		"all_done",
+		"priority",
+		"sort",
+	}
+)
+CARD_FIELDS = [
+	"name",
+	"sku",
+	"design_store",
+	"work_type",
+	"category",
+	"designer",
+	"deadline",
+	"priority",
+	"status",
+	"last_submitted_at",
+	"rounds_count",
+	"has_sales",
+	"is_legacy",
+	"cover_thumb",
+	"cover_source",
+]
+ROW_FIELDS = [*CARD_FIELDS, "product", "quantity", "requested_by", "requested_at", "done_day", "points"]
+ROUND_FIELDS = (
+	"round_no",
+	"designer",
+	"submitted_at",
+	"result_links",
+	"result_files",
+	"decision",
+	"decided_by",
+	"decided_at",
+	"return_reason",
+)
+SORTS = ("deadline", "requested_at", "done_day", "sku", "priority")
+# The key each move of `design_task` checks first, as its method does.
+FEATURE_OF = {
+	"claim": "design.task.work",
+	"submit": "design.task.work",
+	"approve": "design.task.decide",
+	"return": "design.task.decide",
+	"assign": "design.task.manage",
+	"update": "design.task.manage",
+	"pause": "design.task.manage",
+	"resume": "design.task.manage",
+	"void": "design.task.manage",
+	"annotate": "design.task.manage",
+	"void_sku": "design.points.manage",
+	"revise": "design.task.create",
+	"change_category": "design.points.manage",
+	"lock_points": "design.points.manage",
+	"sibling": "design.task.create",
+	"priority": "design.board.read",
+}
+PEOPLE = frozenset(
+	{"designer", "first_designer", "requested_by", "has_sales_by", "decided_by", "by_user", "author"}
+)
+# A user id in the note of a move (`assign` writes "designer: <old> → <new>").
+USER_ID = re.compile(r"[^\s:→,]+@[^\s:→,]+")
+NO_RIGHT = "Bạn không có quyền này."
+NOT_REQUESTER = "Chỉ người yêu cầu hoặc Creative Lead đổi được mức ưu tiên."
+NOT_NOW = "Không làm được ở trạng thái này."
+READ_ONLY = "Task nhập từ Lark chỉ để xem."
+SKU_VOID = "SKU của task này đã huỷ."
+POINTS_LOCKED = "Điểm đã chốt."
+# `duplicates`: how far back a task may be the same work, how many are shown, and how many of the newest tasks of the
+# store and category are read to match a theme. shortcut: a theme is matched among those newest only, so an older
+# match goes unseen; raise the scan if a store and category ever hold more than that in `DUPLICATE_DAYS`.
+DUPLICATE_DAYS, DUPLICATE_LIMIT, DUPLICATE_SCAN = 90, 5, 200
+
+
+def _parse(raw) -> dict:
+	if raw in (None, "", {}):
+		return {}
+	try:
+		given = json.loads(raw) if isinstance(raw, str) else raw
+	except ValueError:
+		given = None
+	if not isinstance(given, dict) or set(given) - FILTERS:
+		frappe.throw(_("Bộ lọc không hợp lệ."))
+	return given
+
+
+def _like_start(text: str) -> str:
+	return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+
+
+def overdue_filters(now) -> list:
+	"""The tasks `flow.is_overdue` flags late. A task without a deadline is never late, and is left out by name: the
+	list compares an empty Datetime as 0001-01-01, so `deadline < now` alone would take it."""
+	return [["deadline", "is", "set"], ["deadline", "<", now], ["status", "not in", list(flow.NOT_ACTIVE)]]
+
+
+def _where(given: dict) -> tuple[list, list]:
+	"""(filters, or-filters) of `given`, whatever the column."""
+	where = [["is_legacy", "=", 1 if cint(given.get("legacy")) else 0]]
+	for field in ("design_store", "designer", "work_type", "status"):
+		value = given.get(field)
+		if value in (None, ""):
+			continue
+		if not isinstance(value, str):
+			frappe.throw(_("Bộ lọc không hợp lệ."))
+		if field == "designer" and partner_access.is_partner(frappe.session.user):
+			# A partner filters by the key they read; a key that names no designer matches no task.
+			value = partner_access.person_of(value, design_task.workers()) or "-"
+		where.append([field, "=", value])
+	now = now_datetime()
+	due = given.get("due")
+	if due == "overdue":
+		where += overdue_filters(now)
+	elif due in ("today", "week"):
+		start = get_datetime(now.date())
+		end = start + timedelta(days=1 if due == "today" else 7)
+		where += [["deadline", ">=", start], ["deadline", "<", end]]
+	elif due not in (None, ""):
+		frappe.throw(_("Bộ lọc không hợp lệ."))
+	q = given.get("q")
+	if q not in (None, ""):
+		if not isinstance(q, str):
+			frappe.throw(_("Bộ lọc không hợp lệ."))
+		where.append(["sku", "like", _like_start(q.strip())])
+	priority = given.get("priority")
+	if priority not in (None, ""):
+		if priority not in (flow.HIGH, flow.URGENT, str(flow.HIGH), str(flow.URGENT)):
+			frappe.throw(_("Bộ lọc không hợp lệ."))
+		where.append(["priority", ">=", cint(priority)])
+	if cint(given.get("unassigned")):
+		where.append(["designer", "is", "not set"])
+	user = frappe.session.user
+	either = [["designer", "=", user], ["requested_by", "=", user]] if cint(given.get("mine")) else []
+	return where, either
+
+
+def _ranked(given: dict) -> bool:
+	"""Whether the cards of a column stand by priority first (`sort`: `priority`) rather than by deadline."""
+	if given.get("sort") not in (None, "", "priority"):
+		frappe.throw(_("Bộ lọc không hợp lệ."))
+	return given.get("sort") == "priority"
+
+
+def _in_column(status: str, given: dict) -> list:
+	"""The filters of one column: its status, and for done the last `DONE_DAYS` unless `all_done`."""
+	extra = [["status", "=", status]]
+	if status == flow.DONE and not cint(given.get("all_done")):
+		extra.append(["done_day", ">=", (now_datetime() - timedelta(days=DONE_DAYS)).date()])
+	return extra
+
+
+def _count(where: list, either: list) -> int:
+	rows = frappe.get_list(TASK, filters=where, or_filters=either, fields=[{"COUNT": "*", "as": "total"}])
+	return int(rows[0].total) if rows else 0
+
+
+def _people(rows: list) -> list:
+	"""Beside each person field of `rows`, `<field>_name`. A partner never reads a user id, which is the person's
+	e-mail: to them the field is a key that names nobody (`partner_access.person_key`, what `design_task` takes back
+	from them), and a user id in a note becomes the person's name."""
+	partner = partner_access.is_partner(frappe.session.user)
+	ids = {row[field] for row in rows for field in PEOPLE & set(row) if row[field]}
+	if partner:
+		ids |= {found for row in rows for found in USER_ID.findall(row.get("note") or "")}
+	names = (
+		{
+			u.name: u.full_name
+			for u in frappe.get_all(
+				"User", filters={"name": ["in", sorted(ids)]}, fields=["name", "full_name"]
+			)
+		}
+		if ids
+		else {}
+	)
+	for row in rows:
+		for field in PEOPLE & set(row):
+			user = row[field]
+			row[f"{field}_name"] = (names.get(user) or (None if partner else user)) if user else None
+			if partner and user:
+				row[field] = partner_access.person_key(user)
+		if partner and row.get("note"):
+			row["note"] = USER_ID.sub(lambda found: names.get(found.group()) or "?", row["note"])
+	return rows
+
+
+def _sales(skus) -> dict[str, int]:
+	"""Per SKU, the orders that have an item of exactly that SKU, whatever the store and not counting a cancelled item:
+	one grouped read for all the SKUs of a page. A SKU nobody ordered is not in the answer. Order volume is internal,
+	so no partner is given it (`_with_sales`)."""
+	skus = sorted({sku for sku in skus if sku})
+	if not skus:
+		return {}
+	line = frappe.qb.DocType(LINE)
+	found = (
+		frappe.qb.from_(line)
+		.select(line.sku, Count(line.order).distinct())
+		.where(line.sku.isin(skus) & (line.state != line_state.CANCELLED))
+		.groupby(line.sku)
+		.run()
+	)
+	return {sku: int(orders) for sku, orders in found}
+
+
+def _with_sales(rows: list) -> list:
+	"""`sales` on each of `rows`, for a person who is no partner."""
+	if not partner_access.is_partner(frappe.session.user):
+		sold = _sales(row["sku"] for row in rows)
+		for row in rows:
+			row["sales"] = sold.get(row["sku"], 0)
+	return rows
+
+
+def _cards(rows: list) -> list[dict]:
+	"""Rows with the category's name, the names of the people, whether the task is late, how many orders hold its SKU
+	(`sales`) and the cover: the public URL of its preview (`cover`) and the private URL of the image it was made from
+	(`cover_full`), never the object key."""
+	categories = {
+		c.name: c.category_name
+		for c in frappe.get_all(
+			CATEGORY,
+			filters={"name": ["in", sorted({r.category for r in rows if r.category})]},
+			fields=["name", "category_name"],
+		)
+	}
+	now = now_datetime()
+	base = thumb_store.public_base() if any(row.get("cover_thumb") for row in rows) else None
+	for row in rows:
+		key, source = row.pop("cover_thumb", None), row.pop("cover_source", None)
+		row["cover"] = thumb_store.url_for(base, key) if base and key else None
+		row["cover_full"] = source if row["cover"] else None
+		row["category_name"] = categories.get(row.category)
+		row["overdue"] = flow.is_overdue(
+			get_datetime(row.deadline) if row.deadline else None, row.status, now
+		)
+	return _people(_with_sales(rows))
+
+
+def _page(where: list, either: list, status: str, start: int, ranked: bool = False) -> list[dict]:
+	order = "deadline asc, name asc"
+	if status == flow.DONE:
+		order = "done_day desc, name desc"
+	elif ranked:
+		order = "priority desc, deadline asc, name asc"
+	return _cards(
+		frappe.get_list(
+			TASK,
+			filters=where,
+			or_filters=either,
+			fields=CARD_FIELDS,
+			order_by=order,
+			limit_start=start,
+			limit_page_length=PAGE,
+		)
+	)
+
+
+@frappe.whitelist()
+def options() -> dict:
+	feature_access.require(READ)
+	designers = frappe.get_all(
+		"User",
+		filters={"name": ["in", sorted(design_task.workers()) or [""]], "enabled": 1},
+		fields=["name", "full_name"],
+		order_by="full_name asc",
+	)
+	stores = frappe.get_list(
+		STORE,
+		filters={"status": ["in", ["live", "legacy"]]},
+		fields=["name", "label", "status", "default_designer"],
+		order_by="name asc",
+		limit_page_length=0,
+	)
+	if partner_access.is_partner(frappe.session.user):
+		# Every designer, by name only; the value a partner sends back is the key `design_task` reads.
+		designers = [
+			{"name": partner_access.person_key(d.name), "full_name": d.full_name or ""} for d in designers
+		]
+		for store in stores:
+			store.default_designer = (
+				partner_access.person_key(store.default_designer) if store.default_designer else None
+			)
+	return {
+		"stores": stores,
+		"categories": frappe.get_list(
+			CATEGORY,
+			filters={"active": 1},
+			fields=["name", "category_name", "product", "points", "group_name"],
+			order_by="category_name asc",
+			limit_page_length=0,
+		),
+		"video_products": frappe.get_list(
+			PRODUCT, filters={"active": 1, "for_video": 1}, fields=["name", "label"], limit_page_length=0
+		),
+		"designers": designers,
+		# Whether the person sees any task at all: an empty board then invites a first task rather than a filter change.
+		"has_tasks": bool(frappe.get_list(TASK, pluck="name", limit_page_length=1)),
+		"features": [
+			key for key in feature_access.features_of(frappe.session.user) if key.startswith("design.")
+		],
+	}
+
+
+@frappe.whitelist()
+def board(filters: dict | str | None = None) -> dict:
+	feature_access.require(READ)
+	given = _parse(filters)
+	where, either = _where(given)
+	ranked = _ranked(given)
+	columns = {}
+	for status in COLUMNS:
+		here = where + _in_column(status, given)
+		columns[status] = {"count": _count(here, either), "cards": _page(here, either, status, 0, ranked)}
+	return {"columns": columns}
+
+
+@frappe.whitelist()
+def column(status: str, filters: dict | str | None = None, start: int = 0) -> dict:
+	feature_access.require(READ)
+	if status not in COLUMNS:
+		frappe.throw(_("Bộ lọc không hợp lệ."))
+	given = _parse(filters)
+	where, either = _where(given)
+	here = where + _in_column(status, given)
+	start = max(cint(start), 0)
+	return {"count": _count(here, either), "cards": _page(here, either, status, start, _ranked(given))}
+
+
+@frappe.whitelist()
+def rows(
+	filters: dict | str | None = None,
+	start: int = 0,
+	page_length: int = base.DEFAULT_PAGE_SIZE,
+	order_by: str = "deadline",
+) -> dict:
+	feature_access.require(READ)
+	where, either = _where(_parse(filters))
+	sort = base.parse_sort(order_by, SORTS, "deadline asc")
+	page_length = min(max(cint(page_length), 1), base.MAX_PAGE_SIZE)
+	found = frappe.get_list(
+		TASK,
+		filters=where,
+		or_filters=either,
+		fields=ROW_FIELDS,
+		order_by=f"{sort}, name asc",
+		limit_start=max(cint(start), 0),
+		limit_page_length=page_length,
+	)
+	return {"rows": _cards(found), "total": _count(where, either)}
+
+
+def _related(doc) -> dict:
+	"""The tasks around this one that the person sees: its parent and revisions, the tasks of the SKUs that share its
+	design code, the task it replaces and the one that replaced it."""
+
+	def tasks(filters) -> list:
+		return frappe.get_list(
+			TASK,
+			filters=filters,
+			fields=["name", "sku", "status"],
+			order_by="creation asc",
+			limit_page_length=50,
+		)
+
+	siblings: list = []
+	if doc.sku_ref:
+		root = frappe.db.get_value(SKU, doc.sku_ref, "sibling_of") or doc.sku_ref
+		codes = frappe.get_list(
+			SKU,
+			filters=[["name", "!=", doc.sku_ref]],
+			or_filters=[["name", "=", root], ["sibling_of", "=", root]],
+			pluck="name",
+			limit_page_length=50,
+		)
+		siblings = tasks([["sku_ref", "in", codes]]) if codes else []
+	return {
+		"parent": tasks([["name", "=", doc.revision_of]]) if doc.revision_of else [],
+		"revisions": tasks([["revision_of", "=", doc.name]]),
+		"siblings": siblings,
+		"replaces": tasks([["name", "=", doc.replaces]]) if doc.replaces else [],
+		"replaced_by": tasks([["replaces", "=", doc.name]]),
+	}
+
+
+def _points_problem(doc) -> str | None:
+	"""Why the points of this done task may not be re-scored or locked, as `design_points` refuses it."""
+	if not doc.done_day:
+		return NOT_NOW
+	if doc.points_status != "open":
+		return POINTS_LOCKED
+	# A closed month has locked every task of it, so the points status already says so.
+	return design_points.fence(design_points.month_of(doc.done_day))
+
+
+def _sibling_problem(doc, sku) -> str | None:
+	"""Why no task of another product may take the design code of this one, as `design_task.create` refuses it."""
+	if doc.status == flow.VOID or not sku:
+		return NOT_NOW
+	if sku.status != "active":
+		return SKU_VOID
+	if not sku.design_code:
+		return "SKU này không có mã design."
+	if frappe.db.get_value(STORE, doc.design_store, "status") != "live":
+		return "Store này chưa dùng bảng thiết kế trên ERP."
+	return None
+
+
+def _actions(doc) -> dict:
+	"""Each move with whether the person may take it now, and the reason when not."""
+	user = frappe.session.user
+	last = doc.rounds[-1].designer if doc.rounds else None
+	sku = (
+		frappe.db.get_value(SKU, doc.sku_ref, ["status", "design_code"], as_dict=True)
+		if doc.sku_ref
+		else None
+	)
+	sku_active = bool(sku) and sku.status == "active"
+	found = {}
+	for action, feature in FEATURE_OF.items():
+		reason = None
+		if not feature_access.allows(feature, user):
+			reason = NO_RIGHT
+		elif design_requester.not_theirs(feature, doc, user):
+			reason = "Chỉ người yêu cầu task này làm được."
+		elif doc.is_legacy and not (action == "annotate" and doc.status == flow.DONE):
+			reason = READ_ONLY
+		elif action in flow.MOVES and doc.status not in flow.MOVES[action][0]:
+			reason = NOT_NOW
+		elif action == "resume" and doc.paused_from not in flow.MOVES["pause"][0]:
+			reason = NOT_NOW
+		elif action == "claim" and doc.designer and doc.designer != user:
+			reason = "Task đã giao cho người khác."
+		elif action == "submit" and doc.designer != user:
+			reason = "Chỉ designer của task mới nộp bài được."
+		elif action in ("approve", "return") and last == user:
+			reason = "Không tự duyệt bài mình nộp."
+		elif action == "priority" and not design_task.may_set_priority(doc, user):
+			reason = NOT_REQUESTER
+		elif action == "revise" and (doc.status != flow.DONE or not sku_active):
+			reason = NOT_NOW if doc.status != flow.DONE else SKU_VOID
+		elif action in ("change_category", "lock_points"):
+			reason = _points_problem(doc)
+		elif action == "sibling":
+			reason = _sibling_problem(doc, sku)
+		found[action] = {"allowed": reason is None, "reason": _(reason) if reason else None}
+	return found
+
+
+@frappe.whitelist()
+def task(name: str) -> dict:
+	feature_access.require(READ)
+	if not isinstance(name, str) or not frappe.db.exists(TASK, name):
+		raise frappe.PermissionError
+	doc = frappe.get_doc(TASK, name)
+	if not frappe.has_permission(TASK, "read", doc=doc):
+		raise frappe.PermissionError
+	doc.apply_fieldlevel_read_permissions()
+	# The cover is the board card's (`_cards`): never its object key here.
+	hidden = ("rounds", "events", "cover_thumb", "cover_source")
+	fields = {k: v for k, v in doc.as_dict(no_default_fields=True).items() if k not in hidden}
+	fields["name"] = doc.name
+	_with_sales([fields])
+	# Files on the task are the brief's images, the rounds' results and the files copied from Lark (by column); the
+	# brief's are the rest.
+	results = {url for r in doc.rounds for url in (r.result_files or "").split("\n")}
+	attached = frappe.get_all(
+		"File",
+		filters={"attached_to_doctype": TASK, "attached_to_name": doc.name},
+		fields=["file_url", "file_name", "attached_to_field"],
+		order_by="creation asc",
+	)
+	lark = {
+		field: [{"url": f.file_url, "name": f.file_name} for f in attached if f.attached_to_field == field]
+		for field in LARK_LABELS
+	}
+	return {
+		"task": _people([fields])[0],
+		"reference_files": [
+			f.file_url
+			for f in attached
+			if f.file_url and f.file_url not in results and f.attached_to_field not in LARK_LABELS
+		],
+		"lark_files": [
+			{"field": field, "label": label, "files": lark[field]}
+			for field, label in LARK_LABELS.items()
+			if lark[field]
+		],
+		# `file_check` stays None until the job of `file_check` has read the round's images.
+		"rounds": _rounds(doc),
+		"comments": _comments(doc),
+		"events": _people(
+			[{k: e.get(k) for k in ("idx", "event", "by_user", "at", "note")} for e in doc.events]
+		),
+		"related": _related(doc),
+		"actions": _actions(doc),
+	}
+
+
+def _rounds(doc) -> list[dict]:
+	"""The rounds of the task, each with its pins (`design_pins`) in the order they were added; `mine` is a pin of the
+	person. The task's read was checked, which is what the store register asks of a pin."""
+	rounds = [
+		{**{k: r.get(k) for k in ROUND_FIELDS}, "file_check": _file_check(r.file_check)} for r in doc.rounds
+	]
+	pins = frappe.get_all(
+		PIN,
+		filters={"task": doc.name},
+		fields=["name", "round_no", "file_url", "x", "y", "note", "author", "creation"],
+		order_by="creation asc, name asc",
+	)
+	partner = partner_access.is_partner(frappe.session.user)
+	for pin in pins:
+		pin["mine"] = int(pin.author == frappe.session.user)
+		# A note is free text: to a partner a user id in it names nobody, rather than being looked up by `_people`,
+		# which would tell them whether that user exists and their name.
+		if partner:
+			pin["note"] = USER_ID.sub("?", pin.note)
+	_people([*rounds, *pins])
+	thumbs = _thumbs(doc)
+	for row in rounds:
+		row["pins"] = [pin for pin in pins if pin.round_no == row["round_no"]]
+		row["thumbs"] = {url: thumbs[url] for url in (row["result_files"] or "").split("\n") if url in thumbs}
+	return rounds
+
+
+def _comments(doc) -> list[dict]:
+	"""The comments of the task, newest last, each with the round it was written in and its author's name: never the
+	author's user id (their e-mail) or a part of it. The task's read was checked, which is what the store register asks
+	of a comment. To a partner a user id in the text names nobody."""
+	rows = frappe.get_all(
+		COMMENT,
+		filters={"task": doc.name},
+		fields=["name", "round_no", "author", "body", "creation"],
+		order_by="creation asc, name asc",
+	)
+	if not rows:
+		return []
+	people = {
+		u.name: name_of(u)
+		for u in frappe.get_all(
+			"User",
+			filters={"name": ["in", sorted({row.author for row in rows})]},
+			fields=["name", "full_name", "email"],
+		)
+	}
+	partner = partner_access.is_partner(frappe.session.user)
+	return [
+		{
+			"name": row.name,
+			"round_no": row.round_no,
+			"author_name": people.get(row.author, NO_NAME),
+			"body": USER_ID.sub("?", row.body) if partner else row.body,
+			"creation": row.creation,
+		}
+		for row in rows
+	]
+
+
+def _thumbs(doc) -> dict[str, str]:
+	"""Result image URL -> the public URL of its thumbnail (`task_cover.make_thumbs`), named from the File's digest. One
+	not made yet answers 404 and the sheet shows the original; none on a site without the preview bucket."""
+	base = thumb_store.public_base()
+	urls = [
+		url for r in doc.rounds for url in (r.result_files or "").split("\n") if task_cover._is_image(url)
+	]
+	if not base or not urls:
+		return {}
+	files = frappe.get_all(
+		"File",
+		filters={"attached_to_doctype": TASK, "attached_to_name": doc.name, "file_url": ["in", urls]},
+		fields=["file_url", "content_hash"],
+	)
+	return {
+		f.file_url: thumb_store.url_for(base, task_cover.thumb_key(f.content_hash))
+		for f in files
+		if f.content_hash
+	}
+
+
+def _file_check(value: str | None) -> list | None:
+	"""The check of a round's images (`file_check`); None before it ran, and for a value that is not JSON, so one bad row
+	does not break the sheet."""
+	try:
+		return json.loads(value) if value else None
+	except json.JSONDecodeError:
+		return None
+
+
+def _fold(text: str) -> str:
+	"""A text as a person typing without Vietnamese marks would write it: no marks, `đ` as `d`, lower case."""
+	plain = "".join(c for c in unicodedata.normalize("NFD", text) if not unicodedata.combining(c))
+	return " ".join(plain.replace("đ", "d").replace("Đ", "D").lower().split())
+
+
+def _alike(typed: str, theme: str) -> bool:
+	"""Two folded themes that may name the same work: one holds the other, or they share at least two words and more
+	than half the words of the shorter one."""
+	if typed in theme or theme in typed:
+		return True
+	a, b = set(re.findall(r"\w+", typed)), set(re.findall(r"\w+", theme))
+	shared = len(a & b)
+	return shared >= 2 and shared * 2 > min(len(a), len(b))
+
+
+@frappe.whitelist()
+def duplicates(design_store: str, category: str, theme: str | None = None) -> list[dict]:
+	"""Up to `DUPLICATE_LIMIT` tasks of the store and category made in the last `DUPLICATE_DAYS` days that are not
+	voided, newest first, that may be the same work as a brief about to be created. With a theme, only tasks whose theme
+	is alike (`_alike`), ignoring case and Vietnamese marks. Tasks taken over from Lark are left out: their
+	creation day is the day of the import. A store the person may not see answers as one that does not exist."""
+	feature_access.require("design.task.create")
+	if not frappe.db.exists(STORE, design_store) or not frappe.has_permission(STORE, "read", design_store):
+		raise frappe.PermissionError
+	key = _fold((theme or "")[: design_task.THEME_LENGTH])
+	found = frappe.get_list(
+		TASK,
+		filters=[
+			["design_store", "=", design_store],
+			["category", "=", category],
+			["is_legacy", "=", 0],
+			["status", "!=", flow.VOID],
+			["creation", ">=", now_datetime() - timedelta(days=DUPLICATE_DAYS)],
+		],
+		fields=["name", "sku", "theme", "status", "designer", "creation"],
+		order_by="creation desc, name desc",
+		limit_page_length=DUPLICATE_SCAN if key else DUPLICATE_LIMIT,
+	)
+	if key:
+		found = [row for row in found if (own := _fold(row.theme or "")) and _alike(key, own)]
+	return [
+		{field: row[field] for field in ("name", "sku", "theme", "status", "designer_name", "creation")}
+		for row in _people(found[:DUPLICATE_LIMIT])
+	]
