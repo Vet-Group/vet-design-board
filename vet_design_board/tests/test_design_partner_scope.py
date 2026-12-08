@@ -2,6 +2,7 @@
 with no channel store, and without a store it sees nothing. VET sellers do not see the partners' stores."""
 
 import json
+from unittest.mock import patch
 
 import frappe
 from vet_erp.api import files
@@ -10,8 +11,9 @@ from vet_erp.vet_governance.partner_access import PARTNER_ROLE
 from vet_erp.vet_governance.tests import governance_testing as gt
 from vet_erp.vet_workspace import notifications
 
-from vet_design_board import design_pins, design_sku, design_task
+from vet_design_board import design_pins, design_sku, design_task, design_withdraw
 from vet_design_board.design_board_setup import PIN, SKU, STORE, TASK
+from vet_design_board.design_lark import NO_NAME
 from vet_design_board.screens import design_board
 from vet_design_board.tests.design_board_testing import (
 	DRAWER,
@@ -176,7 +178,8 @@ class TestPartnerScope(TaskCase):
 		for read in (sheet, listed, self.as_user(PARTNER_A, design_board.board)):
 			self.assertNotIn("@", json.dumps(read, default=str))
 		self.assertEqual((sheet["task"]["designer"], sheet["rounds"][0]["designer"]), (key_2, key_2))
-		self.assertEqual(sheet["task"]["designer_name"], frappe.db.get_value("User", DRAWER_2, "full_name"))
+		# Test users are named after their e-mail, which a partner never reads (`test_a_partner_reads_no_name_made_from_an_email`).
+		self.assertIsNone(sheet["task"]["designer_name"])
 		mine = self.as_user(PARTNER_A, design_board.rows, {"designer": key_2}, 0, 100)["rows"]
 		self.assertEqual([row.name for row in mine], [task])
 		for other in (DRAWER_2, "Đức"):
@@ -211,6 +214,9 @@ class TestPartnerScope(TaskCase):
 		gone = self.as_user(PARTNER_A, design_pins.add_pin, mine, 1, image, 0.5, 0.5, "Sửa")
 		self.as_user(PARTNER_A, design_pins.remove_pin, mine, gone)
 		self.as_user(PARTNER_A, design_pins.add_pin, mine, 1, image, 0.5, 0.5, f"Hỏi {DRAWER}")
+		frappe.db.set_value(
+			"User", PARTNER_TWO, {"first_name": "Mai", "full_name": "Mai"}
+		)  # not made from the e-mail
 		self.as_user(PARTNER_TWO, design_pins.add_pin, mine, 1, image, 0.2, 0.2, "Đậm hơn")
 		sheet = self.as_user(PARTNER_A, design_board.task, mine)
 		pins = sheet["rounds"][0]["pins"]
@@ -219,7 +225,7 @@ class TestPartnerScope(TaskCase):
 			[(p["author"], p["mine"]) for p in pins],
 			[(partner_access.person_key(PARTNER_A), 1), (partner_access.person_key(PARTNER_TWO), 0)],
 		)
-		self.assertEqual(pins[1]["author_name"], frappe.db.get_value("User", PARTNER_TWO, "full_name"))
+		self.assertEqual(pins[1]["author_name"], "Mai")
 		# A user id the partner typed in a note is not looked up: it does not tell them who that user is.
 		self.assertEqual(pins[0]["note"], "Hỏi ?")
 		staff = self.as_user(LEAD, design_board.task, mine)["rounds"][0]["pins"]
@@ -263,3 +269,61 @@ class TestPartnerScope(TaskCase):
 			with self.subTest(links=links), self.assertRaises(frappe.ValidationError):
 				self.new(user=PARTNER_A, design_store="PTA", reference_links=links)
 		self.new(user=PARTNER_A, design_store="PTA", reference_links="https://ok.test\n\nHTTP://b.test")
+
+	def test_a_partner_may_change_the_priority_of_and_withdraw_what_it_asked_for(self):
+		allowed = partner_access.allowed_methods()
+		for method in (
+			"vet_design_board.design_task.set_priority",
+			"vet_design_board.design_withdraw.withdraw",
+		):
+			self.assertIn(method, allowed)
+		task = self.new(user=PARTNER_A, design_store="PTA")["task"]
+		# Not a task of another partner of the same store, nor one of a store they do not hold.
+		for user in (PARTNER_TWO, PARTNER_B):
+			with self.subTest(user=user):
+				with self.assertRaises(frappe.PermissionError):
+					self.as_user(user, design_task.set_priority, task, 2)
+				with self.assertRaises(frappe.PermissionError):
+					self.as_user(user, design_withdraw.withdraw, task, "todo", "Khách huỷ")
+		self.assertTrue(self.as_user(PARTNER_A, design_board.task, task)["actions"]["priority"]["allowed"])
+		self.as_user(PARTNER_A, design_task.set_priority, task, 2)
+		self.assertEqual(frappe.db.get_value(TASK, task, "priority"), 2)
+		self.assertEqual(self.as_user(PARTNER_A, design_withdraw.withdraw, task, "todo", "Khách huỷ"), "void")
+
+	def test_a_user_id_in_a_note_names_nobody_to_a_partner(self):
+		task = self.new(user=PARTNER_A, design_store="PTA")["task"]
+		frappe.db.set_value("User", DRAWER, {"first_name": "Lan", "full_name": "Lan"})
+		self.as_user(PARTNER_A, design_task.pause, task, "todo", f"Hỏi {DRAWER} và nobody@example.test")
+		notes = [e["note"] for e in self.as_user(PARTNER_A, design_board.task, task)["events"] if e["note"]]
+		self.assertEqual(notes[-1], "Hỏi ? và ?")
+
+	def test_a_partner_reads_no_name_made_from_an_email(self):
+		# Test users are named after their e-mail, as the sign-in names a person the identity provider gives no name.
+		frappe.db.set_value("User", DRAWER_2, {"first_name": "Lan", "full_name": "Lan"})
+		offered = {
+			d["name"]: d["full_name"] for d in self.as_user(PARTNER_A, design_board.options)["designers"]
+		}
+		self.assertEqual(offered[partner_access.person_key(DRAWER_2)], "Lan")
+		self.assertEqual(offered[partner_access.person_key(DRAWER)], NO_NAME)
+		task = self.new(user=PARTNER_A, design_store="PTA", designer=partner_access.person_key(DRAWER))[
+			"task"
+		]
+		sheet = self.as_user(PARTNER_A, design_board.task, task)["task"]
+		self.assertIsNone(sheet["designer_name"])
+		self.assertIsNone(sheet["requested_by_name"])
+		local = DRAWER.split("@")[0]
+		for read in (sheet, self.as_user(PARTNER_A, design_board.rows, None, 0, 100)):
+			self.assertNotIn(local, json.dumps(read, default=str))
+		# Staff read the names as they are.
+		self.assertEqual(self.as_user(LEAD, design_board.task, task)["task"]["designer_name"], local)
+
+	def test_the_board_event_of_a_task_reaches_only_people_who_may_read_it(self):
+		with patch("frappe.publish_realtime") as publish:
+			task = self.new(user=PARTNER_B, design_store="PTB")["task"]
+		sent = [call for call in publish.call_args_list if call.args[0] == "vet_design_task"]
+		self.assertTrue(sent)
+		self.assertEqual({call.args[1]["task"] for call in sent}, {task})
+		self.assertFalse([call for call in sent if call.kwargs.get("room")])
+		told = {call.kwargs.get("user") for call in sent}
+		self.assertTrue({PARTNER_B, PARTNER_TWO, "Administrator"} <= told)
+		self.assertFalse({PARTNER_A, PARTNER_NONE, SELLER_A} & told)

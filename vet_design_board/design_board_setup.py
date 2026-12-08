@@ -63,8 +63,12 @@ PARTNER_METHODS = frozenset(
 				"void",
 				"revise",
 				"annotate",
+				# The priority of a task the partner asked for, as for the people of VET who ask.
+				"set_priority",
 			)
 		),
+		# Taking back a brief the partner asked for, before any round (`design_withdraw`).
+		"vet_design_board.design_withdraw.withdraw",
 		# Pins on the images of a round the partner may decide (`design_pins`).
 		"vet_design_board.design_pins.add_pin",
 		"vet_design_board.design_pins.remove_pin",

@@ -1,6 +1,7 @@
 """What each move of a design task tells people: the ToDo of the person it waits on (and My Work), the bell, the Web
 Push and the board's realtime event; and that nothing of a task of another store reaches a seller."""
 
+import json
 from unittest.mock import patch
 
 import frappe
@@ -149,7 +150,8 @@ class TestBellAndPush(NoticeCase):
 		with patch("frappe.publish_realtime") as publish:
 			task = self.new()["task"]
 		sent = [call for call in publish.call_args_list if call.args[0] == "vet_design_task"]
-		self.assertEqual([call.args[1] for call in sent], [{"task": task}])
+		self.assertTrue(sent)
+		self.assertEqual({json.dumps(call.args[1]) for call in sent}, {json.dumps({"task": task})})
 
 
 class TestOtherStore(NoticeCase):
