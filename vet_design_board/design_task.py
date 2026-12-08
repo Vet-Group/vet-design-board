@@ -18,9 +18,11 @@ seller's decision on it. The moves are those of `core.design_task_flow`.
 """
 
 import json
+import mimetypes
 import re
 from datetime import datetime
 from typing import NoReturn
+from urllib.parse import urlsplit
 
 import frappe
 from frappe import _
@@ -52,6 +54,8 @@ MAX_FILES = 10
 # The key a page sends with a request that makes a task (`_sent_before`): a UUID, or another word of this shape.
 REQUEST_KEY = re.compile(r"[A-Za-z0-9-]{16,64}")
 BAD_KEY = "Mã yêu cầu không hợp lệ, tải lại trang rồi gửi lại."
+PDF = "application/pdf"
+IMAGE_TYPES = partner_access.UPLOAD_TYPES - {PDF}  # what a picture shows inline
 # Lark's largest brief asked for 112 designs; the theme is a Data field.
 MAX_QUANTITY, THEME_LENGTH = 1000, 140
 PRIVATE_FILES = "/private/files/"
@@ -310,8 +314,9 @@ def _designer(user, store: str) -> str:
 	return user
 
 
-def _own_files(value) -> list[tuple[str, str]]:
-	"""The person's own private uploads that nothing holds yet, as (File name, URL); `value` lists File names."""
+def _own_files(value, types: frozenset[str] = partner_access.UPLOAD_TYPES) -> list[tuple[str, str]]:
+	"""The person's own private uploads that nothing holds yet, as (File name, URL); `value` lists File names, each
+	of one of the media `types`."""
 	if value in (None, "", []):
 		return []
 	if isinstance(value, str):
@@ -326,7 +331,7 @@ def _own_files(value) -> list[tuple[str, str]]:
 		frappe.throw(_("Mỗi lần gửi tối đa {0} ảnh.").format(MAX_FILES))
 	found = []
 	for name in names:
-		url = frappe.db.get_value(
+		file = frappe.db.get_value(
 			"File",
 			{
 				"name": name,
@@ -335,10 +340,20 @@ def _own_files(value) -> list[tuple[str, str]]:
 				"is_folder": 0,
 				"attached_to_name": ["is", "not set"],
 			},
-			"file_url",
+			["file_url", "file_name"],
+			as_dict=True,
 		)
+		url = file.file_url if file else None
 		if not url or not url.startswith(PRIVATE_FILES) or flow.has_tag(url):
 			frappe.throw(_("Tải ảnh lên trước rồi mới gửi kèm, với tên file không có dấu <."))
+		# A file is served with the type its path gives: an HTML or SVG file would open as a page. The types a partner
+		# may upload (`partner_access`) are the board's for everyone.
+		if any(mimetypes.guess_type(n or "")[0] not in types for n in (urlsplit(url).path, file.file_name)):
+			frappe.throw(
+				_("Chỉ gửi kèm được ảnh JPG, PNG, GIF, WEBP hoặc file PDF.")
+				if PDF in types
+				else _("Chỉ nhận ảnh JPG, PNG, GIF hoặc WEBP.")
+			)
 		found.append((name, url))
 	return found
 

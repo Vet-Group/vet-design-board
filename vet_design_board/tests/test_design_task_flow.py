@@ -1,6 +1,7 @@
 """A design task from the brief to the seller's decision: who may take each step, what each step writes (rounds,
 history, points, the SKU registry), and that a step on a task that moved meanwhile changes nothing."""
 
+import io
 import json
 import random
 import string
@@ -10,6 +11,8 @@ from unittest.mock import patch
 import frappe
 from frappe.tests import IntegrationTestCase
 from frappe.utils import getdate, now_datetime
+from PIL import Image
+from pypdf import PdfWriter
 from vet_erp.vet_governance.tests import governance_testing as gt
 from vet_erp.vet_governance.tests.test_store_limit_races import on_another_connection
 
@@ -42,6 +45,24 @@ from vet_design_board.tests.design_board_testing import (
 SELLER_DRAWER, DRAWER_2 = (gt.email(f"desboard-{n}") for n in ("seller-drawer", "drawer-2"))
 TEE_CATEGORY = "Áo thun"
 LINK = "https://example.test/result"
+
+
+def file_bytes(file_name: str) -> bytes:
+	"""Content of its own that the upload's checks read as the type the name says: a File with the content of another
+	takes that one's URL."""
+	ext = file_name.rsplit(".", 1)[-1].lower() if "." in file_name else ""
+	out = io.BytesIO()
+	if ext == "pdf":
+		writer = PdfWriter()
+		writer.add_blank_page(72, 72)
+		writer.add_metadata({"/Title": frappe.generate_hash()})
+		writer.write(out)
+	elif ext in ("jpg", "jpeg", "png", "gif", "webp"):
+		colour = tuple(random.randrange(256) for _ in range(3))
+		Image.new("RGB", (8, 8), colour).save(out, format="JPEG" if ext == "jpg" else ext.upper())
+	else:
+		return frappe.generate_hash().encode()
+	return out.getvalue()
 
 
 class TaskCase(DesignBoardCase):
@@ -188,6 +209,35 @@ class TestPath(TaskCase):
 		with self.assertRaisesRegex(frappe.ValidationError, "dấu <"):
 			self.new(reference_files=[named.name])
 		self.assertFalse(frappe.db.get_value("File", named.name, "attached_to_name"))
+
+	def test_only_images_and_pdfs_are_taken_as_a_tasks_files(self):
+		# A file is served with the type its name gives, so an HTML or SVG one would open as a page.
+		def upload(user, file_name):
+			return self.as_user(
+				user,
+				lambda: frappe.get_doc(
+					{
+						"doctype": "File",
+						"file_name": file_name,
+						"content": file_bytes(file_name),
+						"is_private": 1,
+					}
+				).insert(ignore_permissions=True),
+			)
+
+		for file_name in ("brief.html", "brief.svg", "brief.js", "brief"):
+			page = upload(SELLER_A, file_name)
+			with self.subTest(file_name=file_name), self.assertRaisesRegex(frappe.ValidationError, "JPG"):
+				self.new(reference_files=[page.name])
+			self.assertFalse(frappe.db.get_value("File", page.name, "attached_to_name"))
+		task = self.new(reference_files=[upload(SELLER_A, n).name for n in ("a.JPG", "b.webp", "c.pdf")])[
+			"task"
+		]
+		self.as_user(DRAWER, design_task.claim, task, "todo")
+		with self.assertRaisesRegex(frappe.ValidationError, "JPG"):
+			self.as_user(
+				DRAWER, design_task.submit, task, "in_progress", result_files=[upload(DRAWER, "r.svg").name]
+			)
 
 	def test_a_video_task_takes_a_video_product_and_makes_no_print_design(self):
 		with self.assertRaisesRegex(frappe.ValidationError, "sản phẩm video"):

@@ -8,7 +8,7 @@ from vet_design_board import design_pins, design_task
 from vet_design_board.design_board_setup import PIN
 from vet_design_board.screens import design_board
 from vet_design_board.tests.design_board_testing import DRAWER, LEAD, SELLER_A
-from vet_design_board.tests.test_design_task_flow import LINK, SELLER_DRAWER, TaskCase
+from vet_design_board.tests.test_design_task_flow import LINK, SELLER_DRAWER, TaskCase, file_bytes
 
 
 class TestDesignPins(TaskCase):
@@ -17,7 +17,7 @@ class TestDesignPins(TaskCase):
 		self.task, self.image, self.text = self.handed_in()
 
 	def handed_in(self, drawer=DRAWER) -> tuple[str, str, str]:
-		"""A task whose first round hands in a link, an image and a text file; the URLs of both files. Each file has
+		"""A task whose first round hands in a link, an image and a PDF; the URLs of both files. Each file has
 		content of its own, as a File with the content of another shares its URL."""
 		task = self.new(designer=drawer)["task"]
 		image = self.as_user(drawer, self.private_file, frappe.generate_hash().encode())
@@ -32,8 +32,8 @@ class TestDesignPins(TaskCase):
 		return frappe.get_doc(
 			{
 				"doctype": "File",
-				"file_name": "notes.txt",
-				"content": frappe.generate_hash().encode(),
+				"file_name": "notes.pdf",
+				"content": file_bytes("notes.pdf"),
 				"is_private": 1,
 			}
 		).insert(ignore_permissions=True)

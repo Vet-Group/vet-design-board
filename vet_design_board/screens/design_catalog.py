@@ -291,7 +291,7 @@ def save_category(values: dict | str, name: str | None = None, image_file: str |
 		# Rows set again would show in the Version as every code removed and added back.
 		if refs != [{"supplier": r.supplier or "", "ref": r.ref or ""} for r in doc.supplier_refs]:
 			doc.set("supplier_refs", refs)
-	files = design_task._own_files([image_file]) if image_file else []
+	files = design_task._own_files([image_file], design_task.IMAGE_TYPES) if image_file else []
 	if files:
 		doc.image = files[0][1]
 	elif "image" in given:
