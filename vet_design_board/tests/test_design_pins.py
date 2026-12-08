@@ -8,7 +8,7 @@ from vet_design_board import design_pins, design_task
 from vet_design_board.design_board_setup import PIN
 from vet_design_board.screens import design_board
 from vet_design_board.tests.design_board_testing import DRAWER, LEAD, SELLER_A
-from vet_design_board.tests.test_design_task_flow import LINK, SELLER_DRAWER, TaskCase
+from vet_design_board.tests.test_design_task_flow import LINK, SELLER_DRAWER, TaskCase, file_bytes
 
 
 class TestDesignPins(TaskCase):
@@ -33,7 +33,7 @@ class TestDesignPins(TaskCase):
 			{
 				"doctype": "File",
 				"file_name": "notes.pdf",
-				"content": frappe.generate_hash().encode(),
+				"content": file_bytes("notes.pdf"),
 				"is_private": 1,
 			}
 		).insert(ignore_permissions=True)
