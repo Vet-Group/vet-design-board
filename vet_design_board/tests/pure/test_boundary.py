@@ -224,10 +224,14 @@ def whitelisted() -> set[str]:
 	return found
 
 
+# Whitelisted methods added after the move: they never had a path in vet_erp.
+ADDED_AFTER_MOVE = {"vet_design_board.screens.design_catalog.set_product_code"}
+
+
 def test_every_whitelisted_method_keeps_its_old_path_for_one_release():
 	from vet_design_board.old_paths import OLD_PATHS
 
-	assert set(OLD_PATHS.values()) == whitelisted()
+	assert set(OLD_PATHS.values()) == whitelisted() - ADDED_AFTER_MOVE
 	for old, new in OLD_PATHS.items():
 		before = "vet_erp.vet_workspace.screens." if ".screens." in new else "vet_erp.vet_design."
 		after = "vet_design_board.screens." if ".screens." in new else "vet_design_board."
