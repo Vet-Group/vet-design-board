@@ -278,6 +278,13 @@ class TestPartnerScope(TaskCase):
 		):
 			self.assertIn(method, allowed)
 		task = self.new(user=PARTNER_A, design_store="PTA")["task"]
+		# Not a task of another partner of the same store, nor one of a store they do not hold.
+		for user in (PARTNER_TWO, PARTNER_B):
+			with self.subTest(user=user):
+				with self.assertRaises(frappe.PermissionError):
+					self.as_user(user, design_task.set_priority, task, 2)
+				with self.assertRaises(frappe.PermissionError):
+					self.as_user(user, design_withdraw.withdraw, task, "todo", "Khách huỷ")
 		self.assertTrue(self.as_user(PARTNER_A, design_board.task, task)["actions"]["priority"]["allowed"])
 		self.as_user(PARTNER_A, design_task.set_priority, task, 2)
 		self.assertEqual(frappe.db.get_value(TASK, task, "priority"), 2)
@@ -318,5 +325,5 @@ class TestPartnerScope(TaskCase):
 		self.assertEqual({call.args[1]["task"] for call in sent}, {task})
 		self.assertFalse([call for call in sent if call.kwargs.get("room")])
 		told = {call.kwargs.get("user") for call in sent}
-		self.assertTrue({PARTNER_B, PARTNER_TWO} <= told)
+		self.assertTrue({PARTNER_B, PARTNER_TWO, "Administrator"} <= told)
 		self.assertFalse({PARTNER_A, PARTNER_NONE, SELLER_A} & told)

@@ -97,8 +97,9 @@ def _readers(name: str) -> set[str]:
 	holders = frappe.get_all(
 		"Has Role", filters={"parenttype": "User", "role": ["in", roles]}, pluck="parent"
 	)
+	# Administrator holds every role without a row for it.
 	users = frappe.get_all(
-		"User", filters={"name": ["in", sorted(set(holders)) or [""]], "enabled": 1}, pluck="name"
+		"User", filters={"name": ["in", sorted({*holders, "Administrator"})], "enabled": 1}, pluck="name"
 	)
 	doc = frappe.get_doc(TASK, name)
 	return {user for user in users if frappe.has_permission(TASK, "read", doc=doc, user=user)}
