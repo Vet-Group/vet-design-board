@@ -71,6 +71,18 @@ describe('DesignLightbox', () => {
     expect(screen.getByRole('button', { name: 'Trả sửa' }).className).toContain('mobile:h-11')
   })
 
+  it('draws the small copy in the strip, and the picture itself when it has none', async () => {
+    const pictures = [
+      { url: '/private/files/a.png', preview: 'https://thumbs.example.test/a.webp', label: 'Ảnh 1' },
+      { url: '/private/files/b.png', label: 'Ảnh 2' },
+    ]
+    const { baseElement } = render(<DesignLightbox pictures={pictures} index={0} onClose={vi.fn()} />)
+    await screen.findByRole('img', { name: 'Ảnh 1' })
+    const thumbs = [...baseElement.querySelectorAll('.yarl__thumbnails_thumbnail:not(.yarl__thumbnails_thumbnail_placeholder) img')]
+    expect(thumbs.map((img) => img.getAttribute('src'))).toEqual(['https://thumbs.example.test/a.webp', '/private/files/b.png'])
+    expect(thumbs.every((img) => img.getAttribute('loading') === 'lazy' && img.getAttribute('decoding') === 'async')).toBe(true)
+  })
+
   it('has no decision buttons without a review', async () => {
     render(<DesignLightbox pictures={[{ url: '/private/files/a.png', label: 'Ảnh 1' }]} index={0} onClose={vi.fn()} />)
     await screen.findByRole('img', { name: 'Ảnh 1' })

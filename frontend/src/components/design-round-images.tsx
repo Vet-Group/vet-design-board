@@ -75,7 +75,7 @@ export function Pictures({ pictures, large = false, review }: { pictures: Pictur
             onClick={() => setShown(index)}
             className={cn('relative block aspect-square w-full cursor-zoom-in overflow-hidden rounded-[8px] border border-line p-0 hover:border-line-strong', CHECKER)}
           >
-            <img src={picture.url} alt={picture.label} loading="lazy" referrerPolicy="no-referrer" className={FIT_IMAGE} />
+            <img src={picture.url} alt={picture.label} loading="lazy" decoding="async" referrerPolicy="no-referrer" className={FIT_IMAGE} />
           </button>
         ) : (
           <Thumb key={picture.url} small label={picture.label} url={picture.url} preview={picture.preview} missing="" onOpen={() => setShown(index)} />
@@ -215,6 +215,7 @@ function Stacked({ before, after, mode, at, onAt }: { before?: Picture; after?: 
     <img
       src={after.url}
       alt={after.label}
+      decoding="async"
       referrerPolicy="no-referrer"
       draggable={false}
       className="relative block h-auto w-full"
@@ -225,6 +226,7 @@ function Stacked({ before, after, mode, at, onAt }: { before?: Picture; after?: 
     <img
       src={before.url}
       alt={before.label}
+      decoding="async"
       referrerPolicy="no-referrer"
       draggable={false}
       className="absolute inset-0 size-full object-contain"
