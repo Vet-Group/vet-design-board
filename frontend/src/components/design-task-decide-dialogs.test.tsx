@@ -148,7 +148,27 @@ describe('ReviseStep', () => {
     await userEvent.type(screen.getByRole('textbox', { name: 'Yêu cầu sửa' }), 'Đổi chữ')
     await userEvent.click(button('Tạo task sửa'))
     await waitFor(() => expect(onDone).toHaveBeenCalledWith('Đã tạo task sửa MUG-ABC61'))
-    expect(runs.revise).toHaveBeenCalledWith({ task: 'DT-0001', request_text: 'Đổi chữ', category: 'CAT-WRAP', deadline: undefined, designer: DESIGNER })
+    expect(runs.revise).toHaveBeenCalledWith({
+      task: 'DT-0001',
+      request_text: 'Đổi chữ',
+      category: 'CAT-WRAP',
+      deadline: undefined,
+      designer: DESIGNER,
+      request_key: expect.stringMatching(/^[A-Za-z0-9-]{16,64}$/),
+    })
+  })
+  it('sends a revision again with the same key, so a lost answer makes no second task', async () => {
+    runs.revise.mockRejectedValueOnce(new Error('network')).mockResolvedValue({ task: 'DT-0010', sku: 'MUG-ABC61' })
+    render(<ReviseStep task={fields({ status: 'done', designer: DESIGNER })} options={options()} onBack={vi.fn()} onDone={vi.fn()} />)
+    await userEvent.type(screen.getByRole('textbox', { name: 'Yêu cầu sửa' }), 'Đổi chữ')
+    await userEvent.click(button('Tạo task sửa'))
+    await waitFor(() => expect(runs.revise).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(button('Tạo task sửa').disabled).toBe(false))
+    await userEvent.click(button('Tạo task sửa'))
+    await waitFor(() => expect(runs.revise).toHaveBeenCalledTimes(2))
+    const [first, second] = runs.revise.mock.calls.map(([args]) => args.request_key)
+    expect(first).toBeTruthy()
+    expect(second).toBe(first)
   })
   it('refuses a deadline that has passed before it asks for the changes', async () => {
     render(<ReviseStep task={fields({ status: 'done', designer: DESIGNER })} options={options()} onBack={vi.fn()} onDone={vi.fn()} />)

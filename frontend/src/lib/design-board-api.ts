@@ -224,7 +224,12 @@ export interface CreateArgs extends Record<string, unknown> {
   reuse_sku?: string
   replaces?: string
   priority?: DesignPriority
+  /** One per opened form (`newRequestKey`): a create sent again after a lost answer gets the task it made, not a second. */
+  request_key?: string
 }
+
+/** The key `create` and `revise` take so a request sent again makes no second task (`design_task._sent_before`). */
+export const newRequestKey = (): string => crypto.randomUUID()
 
 /** The brief fields `update` takes; files are added, never removed. */
 export interface BriefChanges {
@@ -261,7 +266,7 @@ export const useWithdrawDesignTask = (): Mutation<{ task: string; seen_status: s
   useMutation(DESIGN_BOARD_METHOD.withdraw)
 export const useVoidDesignSku = (): Mutation<{ task: string; reason: string }, DesignTaskStatus> => useMutation(DESIGN_BOARD_METHOD.voidSku)
 export const useReviseDesignTask = (): Mutation<
-  { task: string; request_text: string; category?: string; deadline?: string; designer?: string },
+  { task: string; request_text: string; category?: string; deadline?: string; designer?: string; request_key?: string },
   DesignTaskCreated
 > => useMutation(DESIGN_BOARD_METHOD.revise)
 export const useSetDesignPriority = (): Mutation<{ task: string; priority: DesignPriority }, DesignTaskStatus> =>

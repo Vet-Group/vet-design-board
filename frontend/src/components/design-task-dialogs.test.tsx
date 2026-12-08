@@ -94,6 +94,20 @@ describe('CreateTaskDialog', () => {
     )
   })
 
+  it('creates again with the same key after a lost answer, so the task and its SKU are made once', async () => {
+    runs.create.mockRejectedValueOnce(new Error('network'))
+    const { onCreated, dialog } = openCreate()
+    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Loại thiết kế' }), 'CAT-WRAP')
+    await userEvent.click(createButton())
+    await waitFor(() => expect(runs.create).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(createButton().disabled).toBe(false))
+    await userEvent.click(createButton())
+    await waitFor(() => expect(onCreated).toHaveBeenCalledWith({ task: 'DT-0009', sku: 'MUG-ABC70' }, null))
+    const [first, second] = runs.create.mock.calls.map(([args]) => args.request_key)
+    expect(first).toMatch(/^[A-Za-z0-9-]{16,64}$/)
+    expect(second).toBe(first)
+  })
+
   it('asks a video for its product', async () => {
     const { dialog } = openCreate()
     await userEvent.click(within(dialog).getByRole('radio', { name: 'Video' }))

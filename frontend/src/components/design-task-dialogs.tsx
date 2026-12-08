@@ -7,7 +7,7 @@ import { Dialog, DialogBody, DialogContent, DialogFooter } from '@/components/ui
 import { Field, Input, Select, Textarea } from '@/components/ui/field'
 import { Option } from '@/components/ui/option'
 import { cn } from '@/lib/cn'
-import { AMAZON_LISTING_LABEL, type BriefChanges, type CreateArgs, CREATIVE_RATIO_LABEL, DESIGN_PRIORITIES, DESIGN_PRIORITY_LABEL, DESIGN_WORK_TYPE_LABEL, type MoveRunner, skuLabel, uploadImages, useAnnotateDesignTask, useAssignDesignTask, useCreateDesignTask, useSkuLookup, useSubmitDesignTask, useUpdateDesignTask, VIDEO_REVIEW_LABEL } from '@/lib/design-board-api'
+import { AMAZON_LISTING_LABEL, type BriefChanges, type CreateArgs, CREATIVE_RATIO_LABEL, DESIGN_PRIORITIES, DESIGN_PRIORITY_LABEL, DESIGN_WORK_TYPE_LABEL, type MoveRunner, skuLabel, uploadImages, useAnnotateDesignTask, useAssignDesignTask, newRequestKey, useCreateDesignTask, useSkuLookup, useSubmitDesignTask, useUpdateDesignTask, VIDEO_REVIEW_LABEL } from '@/lib/design-board-api'
 import type { UiError } from '@/lib/errors'
 import { formatNumber, fromDatetimeLocal, isFutureLocal, parseServerDatetime, toDatetimeLocal } from '@/lib/format'
 import { useDebounced } from '@/lib/use-debounced'
@@ -388,6 +388,7 @@ function CreateForm({ options, prefill, onClose, onCreated, onOpenTask }: { opti
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<UiError | null>(null)
   const create = useCreateDesignTask()
+  const [requestKey] = useState(newRequestKey)
   const fixed = prefill?.reuse ?? null
   const chosen = options.categories.find((entry) => entry.name === category)
   const ready = Boolean(store && category && quantityOk(quantity) && (workType === 'design' || product) && !isPast(deadline))
@@ -418,6 +419,7 @@ function CreateForm({ options, prefill, onClose, onCreated, onOpenTask }: { opti
         reuse_sku: fixed?.name ?? reuse?.name,
         replaces: prefill?.replaces,
         reference_files: await images.upload(),
+        request_key: requestKey,
       }
       onCreated(await create.run(args))
     } catch (failure) {

@@ -6,7 +6,7 @@ import { FieldRow } from '@/components/field-row'
 import { ReasonField } from '@/components/reason-dialog'
 import { Button } from '@/components/ui/button'
 import { Field, Input, Textarea } from '@/components/ui/field'
-import { DESIGN_STATUS_LABEL, type MoveRunner, skuLabel, useApproveDesignTask, useChangeDesignCategory, usePauseDesignTask, useReturnDesignTask, useReviseDesignTask, useVoidDesignSku, useVoidDesignTask } from '@/lib/design-board-api'
+import { DESIGN_STATUS_LABEL, type MoveRunner, newRequestKey, skuLabel, useApproveDesignTask, useChangeDesignCategory, usePauseDesignTask, useReturnDesignTask, useReviseDesignTask, useVoidDesignSku, useVoidDesignTask } from '@/lib/design-board-api'
 import { formatNumber, formatServerDatetime, fromDatetimeLocal, parseServerDatetime, toDatetimeLocal } from '@/lib/format'
 import type { DesignBoardOptions, DesignTaskFields, DesignTaskRound } from '@/types/design-board'
 
@@ -203,6 +203,7 @@ export function ReviseStep({
   const [deadline, setDeadline] = useState('')
   const [designer, setDesigner] = useState(task.designer ?? '')
   const revise = useReviseDesignTask()
+  const [requestKey] = useState(newRequestKey)
   const step = useStepRun(onDone)
   return (
     <Step
@@ -224,6 +225,7 @@ export function ReviseStep({
                   category: category || undefined,
                   deadline: fromDatetimeLocal(deadline) ?? undefined,
                   designer: designer || undefined,
+                  request_key: requestKey,
                 })
                 return `Đã tạo task sửa ${answer.sku}`
               })
