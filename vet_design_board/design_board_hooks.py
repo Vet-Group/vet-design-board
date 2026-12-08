@@ -33,6 +33,9 @@ DESIGN_SCOPE = frozenset({STORE, SKU, COUNTER, TASK, ROUND, EVENT, COMMENT})
 DESIGN_STORE = STORE
 # A design partner opens a File attached to a record of these that they read (`api.files`).
 PARTNER_FILE_DOCTYPES = frozenset({TASK})
+# A File attached to a record of these is deleted by no one but an admin (`kept_files`): a round's results, its pins
+# and the cover of a task hold the File by its URL.
+KEPT_FILE_DOCTYPES = frozenset({TASK})
 # A ToDo on a record of these is work of this kind in My Work (`my_work`).
 MY_WORK_KINDS = {TASK: "design_task"}
 # Notices in the bell (`notifications`): the feature that hears of them, and the route of the record in the SPA.
@@ -48,6 +51,7 @@ HOOKS = {
 	"vet_design_scope_doctypes": f"{_HERE}.DESIGN_SCOPE",
 	"vet_design_store_doctype": f"{_HERE}.DESIGN_STORE",
 	"vet_partner_file_doctypes": f"{_HERE}.PARTNER_FILE_DOCTYPES",
+	"vet_kept_file_doctypes": f"{_HERE}.KEPT_FILE_DOCTYPES",
 	"vet_my_work_kinds": f"{_HERE}.MY_WORK_KINDS",
 	"vet_notice_subjects": f"{_HERE}.NOTICES",
 	# The SKUs the board made personalized, which turn an item Customize (`custom_design`).

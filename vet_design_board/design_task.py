@@ -18,6 +18,7 @@ seller's decision on it. The moves are those of `core.design_task_flow`.
 """
 
 import json
+import mimetypes
 import re
 from datetime import datetime
 from typing import NoReturn
@@ -326,7 +327,7 @@ def _own_files(value) -> list[tuple[str, str]]:
 		frappe.throw(_("Mỗi lần gửi tối đa {0} ảnh.").format(MAX_FILES))
 	found = []
 	for name in names:
-		url = frappe.db.get_value(
+		file = frappe.db.get_value(
 			"File",
 			{
 				"name": name,
@@ -335,10 +336,18 @@ def _own_files(value) -> list[tuple[str, str]]:
 				"is_folder": 0,
 				"attached_to_name": ["is", "not set"],
 			},
-			"file_url",
+			["file_url", "file_name"],
+			as_dict=True,
 		)
+		url = file.file_url if file else None
 		if not url or not url.startswith(PRIVATE_FILES) or flow.has_tag(url):
 			frappe.throw(_("Tải ảnh lên trước rồi mới gửi kèm, với tên file không có dấu <."))
+		# A file is served with the type its name gives: an HTML or SVG file would open as a page. The types a partner
+		# may upload (`partner_access`) are the board's for everyone.
+		if any(
+			mimetypes.guess_type(n or "")[0] not in partner_access.UPLOAD_TYPES for n in (url, file.file_name)
+		):
+			frappe.throw(_("Chỉ gửi kèm được ảnh JPG, PNG, GIF, WEBP hoặc file PDF."))
 		found.append((name, url))
 	return found
 
