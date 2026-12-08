@@ -519,6 +519,9 @@ describe('DesignBoard drag and drop', () => {
     // A ring asked for by the last drop is drawn on the next frame, before the stub goes.
     await new Promise((resolve) => requestAnimationFrame(resolve))
     Reflect.deleteProperty(Element.prototype, 'animate')
+    // What a test stubbed goes; the screens the cleanup after this one unmounts still read the computer viewport.
+    vi.unstubAllGlobals()
+    mockViewport(1440)
   })
   /** The data transfer of a browser drag, which jsdom does not have. */
   const transfer = () => ({ setData: vi.fn(), getData: () => '', clearData: vi.fn(), setDragImage: vi.fn(), types: [], items: [], files: [], dropEffect: 'none', effectAllowed: 'all' })
