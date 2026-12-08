@@ -34,8 +34,8 @@ DESIGN_STORE = STORE
 # A design partner opens a File attached to a record of these that they read (`api.files`).
 PARTNER_FILE_DOCTYPES = frozenset({TASK})
 # A File attached to a record of these is deleted by no one but an admin (`kept_files`): a round's results, its pins
-# and the cover of a task hold the File by its URL.
-KEPT_FILE_DOCTYPES = frozenset({TASK})
+# and the cover of a task hold the File by its URL, and so does the picture of a category.
+KEPT_FILE_DOCTYPES = frozenset({TASK, "VET Design Category"})
 # A ToDo on a record of these is work of this kind in My Work (`my_work`).
 MY_WORK_KINDS = {TASK: "design_task"}
 # Notices in the bell (`notifications`): the feature that hears of them, and the route of the record in the SPA.

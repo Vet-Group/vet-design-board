@@ -26,10 +26,10 @@ class TestDesignBoardHooks(IntegrationTestCase):
 
 	def test_the_files_of_a_task_are_kept(self):
 		# vet_erp lets no one but an admin delete a File attached to a record of these: a round, its pins and the
-		# task's cover hold the File by its URL.
+		# task's cover hold the File by its URL, as the picture of a category does.
 		kept = {
 			doctype
 			for path in frappe.get_hooks("vet_kept_file_doctypes")
 			for doctype in frappe.get_attr(path)
 		}
-		self.assertIn("VET Design Task", kept)
+		self.assertTrue({"VET Design Task", "VET Design Category"} <= kept)

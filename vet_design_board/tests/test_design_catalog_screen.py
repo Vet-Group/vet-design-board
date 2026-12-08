@@ -213,14 +213,18 @@ class TestCategoryWrites(CatalogCase):
 		self.assertIsNone(frappe.db.get_value(CATEGORY, self.mug, "image"))
 
 	def test_the_picture_is_an_image(self):
-		page = self.as_user(
-			LEAD,
-			lambda: frappe.get_doc(
-				{"doctype": "File", "file_name": "cat.svg", "content": b"x", "is_private": 1}
-			).insert(ignore_permissions=True),
-		)
-		self.assertRaisesRegex(frappe.ValidationError, "JPG", self.save, {}, self.mug, image_file=page.name)
-		self.assertIsNone(frappe.db.get_value(CATEGORY, self.mug, "image"))
+		for name in ("cat.svg", "cat.pdf"):
+			with self.subTest(name=name):
+				page = self.as_user(
+					LEAD,
+					lambda name=name: frappe.get_doc(
+						{"doctype": "File", "file_name": name, "content": b"x", "is_private": 1}
+					).insert(ignore_permissions=True),
+				)
+				self.assertRaisesRegex(
+					frappe.ValidationError, "JPG", self.save, {}, self.mug, image_file=page.name
+				)
+				self.assertIsNone(frappe.db.get_value(CATEGORY, self.mug, "image"))
 
 	def test_a_picture_another_request_attached_first_is_not_taken_over(self):
 		mine = self.as_user(LEAD, self.private_file)
