@@ -93,6 +93,7 @@ const column = (name: RegExp) => screen.getByRole('region', { name })
 
 beforeEach(() => {
   mockViewport(1440)
+  bootState.offline = false
   // Most tests look at the board as it is asked for, not at the first view of a role.
   window.localStorage.clear()
   window.localStorage.setItem(PRESET_KEY, 'all')
@@ -125,6 +126,13 @@ describe('DesignBoard access and states', () => {
     expect(screen.queryByLabelText('Đang tải bảng')).toBeNull()
     await userEvent.click(screen.getByRole('button', { name: 'Thử lại' }))
     expect(state.board.reload).toHaveBeenCalledTimes(1)
+  })
+
+  it('says there is no network when the boot itself cannot load offline', () => {
+    bootState.offline = true
+    renderBoard('/design/board')
+    expect(screen.getByText('Không có mạng')).toBeTruthy()
+    expect(screen.queryByLabelText('Đang tải bảng')).toBeNull()
   })
 
   it('shows a skeleton while the board loads', () => {

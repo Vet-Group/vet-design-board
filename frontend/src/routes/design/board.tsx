@@ -306,7 +306,7 @@ function withMore(board: DesignBoardColumns, more: MoreCards | null): ColumnView
 export function DesignBoard() {
   const boot = useBoot()
   const allowed = hasFeature(boot.data, DESIGN_FEATURE.read)
-  if (!boot.data) return boot.error ? <ErrorNotice error={boot.error} /> : <BoardSkeleton />
+  if (!boot.data) return boot.error ? <ErrorNotice error={boot.error} /> : boot.offline ? <OfflineNotice onRetry={boot.reload} /> : <BoardSkeleton />
   if (!allowed) return <NotFound />
   return <BoardScreen mayCreate={hasFeature(boot.data, DESIGN_FEATURE.create)} />
 }
