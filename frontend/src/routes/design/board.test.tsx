@@ -139,6 +139,15 @@ describe('DesignBoard access and states', () => {
     expect(await screen.findByRole('dialog', { name: 'Tạo task' })).toBeTruthy()
   })
 
+  it('keeps each column header on top of its cards while the column scrolls', () => {
+    state.board = query(board([card({ name: 'DT-0001', status: 'in_progress' })]))
+    renderBoard('/design/board')
+    const header = screen.getAllByRole('heading', { level: 2 })[0]!
+    expect(header.className).toContain('sticky')
+    expect(header.className).toContain('top-0')
+    expect(header.className).toContain('bg-surface')
+  })
+
   it('gives the first-task button a phone-sized height', () => {
     state.hasTasks = false
     renderBoard('/design/board?store=E2EDS')
