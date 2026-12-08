@@ -21,6 +21,10 @@ class VETDesignCategory(Document):
 	def validate(self):
 		if not 0 <= (self.points or 0) <= MAX_POINTS:
 			frappe.throw(_("Điểm phải từ 0 đến {0} cho mỗi đơn vị.").format(MAX_POINTS))
+		# Only Fulfillment's editor confirms a code (`design_catalog.set_product_code`): a code changed any other way
+		# goes back to the categories without their new code.
+		if not self.is_new() and self.has_value_changed("product") and not self.flags.confirms_product:
+			self.product_confirmed = 0
 
 	def on_update(self):
 		before = self.get_doc_before_save()

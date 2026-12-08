@@ -406,6 +406,7 @@ def set_product_code(
 		if doc.product == code and doc.product_confirmed:
 			continue
 		doc.product, doc.product_confirmed = code, 1
+		doc.flags.confirms_product = True
 		doc.save(ignore_permissions=True, ignore_version=False)
 		moved += 1
 	off = set(

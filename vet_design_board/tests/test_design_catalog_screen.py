@@ -328,6 +328,16 @@ class TestProductCodeEditor(CatalogCase):
 		self.save({"product": "DCNEW"}, cup)
 		self.assertEqual(frappe.db.get_value(PRODUCT, "DCOLD", "active"), 0)
 
+	def test_a_code_changed_outside_the_editor_goes_back_to_the_list_without_a_new_code(self):
+		cup = self.category("Cốc đã chốt", "DCKEEP")
+		self.category("Cốc khác", "DCNEW")
+		self.set_code([cup], "DCKEEP")
+		# A change of anything else keeps it.
+		self.save({"points": 3}, cup)
+		self.assertEqual(frappe.db.get_value(CATEGORY, cup, "product_confirmed"), 1)
+		self.save({"product": "DCNEW"}, cup)
+		self.assertEqual(frappe.db.get_value(CATEGORY, cup, ["product", "product_confirmed"]), ("DCNEW", 0))
+
 	def test_a_video_code_stays_on_since_video_tasks_pick_it(self):
 		frappe.get_doc({"doctype": PRODUCT, "product_code": "DCVID", "for_video": 1}).insert(
 			ignore_permissions=True
