@@ -214,7 +214,7 @@ export function DropColumn({
     <section
       ref={ref}
       data-column={status}
-      className={cn('relative', className, state?.allowed && 'border-dashed border-line-strong', state?.allowed && drag.over === status && 'bg-selected')}
+      className={cn('relative bg-app', className, state?.allowed && 'border-dashed border-line-strong', state?.allowed && drag.over === status && 'bg-selected')}
       {...props}
     >
       {children}

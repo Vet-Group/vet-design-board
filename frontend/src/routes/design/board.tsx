@@ -179,7 +179,7 @@ function Board({
             aria-label={`${DESIGN_STATUS_LABEL[column.status]}, ${column.count}`}
             className={cn('flex min-w-0 flex-col gap-2 rounded-card border border-divider p-2 mobile:border-0 mobile:p-0', tab === column.status ? null : 'mobile:hidden')}
           >
-            <h2 className="sticky top-0 z-[2] m-0 flex items-baseline justify-between gap-2 bg-surface px-0.5 text-[13px] font-semibold mobile:hidden">
+            <h2 className="sticky top-0 z-[2] m-0 flex items-baseline justify-between gap-2 bg-inherit px-0.5 text-[13px] font-semibold mobile:hidden">
               <span>{DESIGN_STATUS_LABEL[column.status]}</span>
               <span className="font-mono text-[11.5px] text-muted">{formatNumber(column.count)}</span>
             </h2>

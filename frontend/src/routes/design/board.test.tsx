@@ -162,7 +162,8 @@ describe('DesignBoard access and states', () => {
     const header = screen.getAllByRole('heading', { level: 2 })[0]!
     expect(header.className).toContain('sticky')
     expect(header.className).toContain('top-0')
-    expect(header.className).toContain('bg-surface')
+    expect(header.className).toContain('bg-inherit')
+    expect(header.closest('section')!.className).toContain('bg-app')
   })
 
   it('gives the first-task button a phone-sized height', () => {
