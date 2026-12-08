@@ -241,6 +241,23 @@ class TestApply(ImportCase):
 		self.assertNotIn("@", text)
 		self.assertNotIn("Test Designer", text)
 
+	def test_html_typed_on_lark_is_sanitized_even_when_the_text_parses_as_json(self):
+		copy = self.dump_copy()
+		records = copy / "records" / f"{DESIGN_A}.jsonl"
+		typed = '["<img src=x onerror=alert(1)>"]'
+		lines = records.read_text(encoding="utf-8").splitlines()
+		for i, line in enumerate(lines):
+			record = json.loads(line)
+			if record["record_id"] == "recFakeA004":
+				record["fields"].update({"Yêu cầu thiết kế": typed, "Chủ đề": typed, "Cấp độ": typed})
+				lines[i] = json.dumps(record, ensure_ascii=False)
+		records.write_text("\n".join(lines) + "\n", encoding="utf-8")
+		self.apply(copy)
+		task = task_of("recFakeA004")
+		stored = (task.request_text, task.theme, json.loads(task.legacy_data)["level"])
+		self.assertFalse([text for text in stored if "onerror" in text], stored)
+		self.assertEqual(stored, (design_task._clean(typed),) * 3)
+
 	def test_a_second_apply_on_the_same_dump_changes_nothing(self):
 		self.apply()
 		counts = {doctype: frappe.db.count(doctype) for doctype in (STORE, SKU, TASK, EVENT, MONTH, CATEGORY)}
@@ -420,6 +437,17 @@ class TestReimport(ImportCase):
 		self.assertEqual(task_of("recFakeA006").request_text, "Brief written on ERP")
 		self.assertEqual(summary["rows"]["brief"], 1)
 		self.assertEqual(self.apply(SECOND)["rows"]["brief"], 0)
+
+	def test_html_in_a_brief_a_reimport_fills_is_sanitized(self):
+		copy = self.dump_copy(SECOND)
+		records = copy / "records" / f"{DESIGN_A}.jsonl"
+		typed = '["<img src=x onerror=alert(1)>"]'
+		brief = json.dumps("Test brief added later A005", ensure_ascii=False)
+		text = records.read_text(encoding="utf-8")
+		self.assertIn(brief, text)
+		records.write_text(text.replace(brief, json.dumps(typed)), encoding="utf-8")
+		self.assertEqual(self.apply(copy)["rows"]["brief"], 1)
+		self.assertEqual(task_of("recFakeA005").request_text, design_task._clean(typed))
 
 	def test_a_changed_sku_that_hits_a_minted_pair_is_a_conflict(self):
 		with writing(SKU_WRITE):

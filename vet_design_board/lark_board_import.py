@@ -221,6 +221,8 @@ def _read(ctx: frappe._dict) -> None:
 			if kind in core.STORE_ROLES:
 				ctx.numbers.append(core.record_number(kind, table_id, record, ctx.maps))
 			row = _kept(ctx, table_id, core.legacy_task(kind, table_id, record, ctx.maps))
+			if row:
+				row = _cleaned(row)
 			if row and kind in core.STORE_ROLES and not row["store_code"]:
 				ctx.report["tables"][table_id]["without_store"] += 1
 			ctx.rows.append(row)
@@ -252,6 +254,16 @@ def _kept(ctx: frappe._dict, table_id: str, parsed):
 		_skip(ctx, table_id, parsed.reason)
 		return None
 	return parsed
+
+
+def _cleaned(row: dict) -> dict:
+	"""`row` with every text a person typed on Lark cleaned as the board cleans text typed on it; `legacy_data` value by
+	value, so it stays JSON."""
+	clean = {k: design_task._clean(v) if isinstance(v, str) else v for k, v in row.items()}
+	if flow.has_tag(row.get("legacy_data") or ""):
+		data = {k: design_task._clean(v) for k, v in json.loads(row["legacy_data"]).items()}
+		clean["legacy_data"] = json.dumps(data, ensure_ascii=False, sort_keys=True)
+	return clean
 
 
 def _skip(ctx: frappe._dict, table_id: str, reason: str) -> None:
