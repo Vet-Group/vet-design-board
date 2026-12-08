@@ -8,6 +8,7 @@ import { CreateTaskDialog, type TaskPrefill } from '@/components/design-task-dia
 import { DesignTaskSheet, PriorityChip, STATUS_TONE, SalesChip, lateDays } from '@/components/design-task-sheet'
 import { ErrorNotice } from '@/components/error-notice'
 import { PageHeader } from '@/components/page-header'
+import { OfflineNotice } from '@/components/query-state'
 import { SearchBox } from '@/components/search-box'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -638,6 +639,8 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
         )
       ) : board.error ? (
         <Retry error={board.error} onRetry={board.reload} />
+      ) : board.offline ? (
+        <OfflineNotice onRetry={board.reload} />
       ) : !columns ? (
         <BoardSkeleton />
       ) : boardEmpty ? (

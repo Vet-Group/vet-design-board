@@ -118,6 +118,15 @@ describe('DesignBoard access and states', () => {
     expect(screen.getByText('Không tìm thấy màn này')).toBeTruthy()
   })
 
+  it('says there is no network instead of a skeleton that never ends, and tries again on request', async () => {
+    state.board = query<DesignBoardColumns>(null, { offline: true })
+    renderBoard('/design/board')
+    expect(screen.getByText('Không có mạng')).toBeTruthy()
+    expect(screen.queryByLabelText('Đang tải bảng')).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Thử lại' }))
+    expect(state.board.reload).toHaveBeenCalledTimes(1)
+  })
+
   it('shows a skeleton while the board loads', () => {
     state.board = query<DesignBoardColumns>(null, { loading: true })
     renderBoard('/design/board')
