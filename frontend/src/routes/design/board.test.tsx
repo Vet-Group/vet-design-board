@@ -554,7 +554,11 @@ describe('DesignBoard drag and drop', () => {
     const land = async () => {
       state.board = query(board([card()]))
       readRun.mockResolvedValue(sheet({ actions: actions(['claim'], {}, NOT_NOW) }))
-      claimRun.mockResolvedValue('in_progress')
+      // The move shows on the board at once: the card is in its new column when the ring is drawn.
+      claimRun.mockImplementation(async () => {
+        state.board = query(board([card({ status: 'in_progress' })]))
+        return 'in_progress'
+      })
       renderBoard('/design/board')
       await pick(/MUG-ABC61/)
       await waitFor(() => expect(dropOn(column(/^Đang thiết kế/))).toBe(true))
@@ -564,7 +568,7 @@ describe('DesignBoard drag and drop', () => {
     it('rings the card that landed once', async () => {
       await land()
       await waitFor(() => expect(animate).toHaveBeenCalledTimes(1))
-      expect(animate.mock.instances[0]).toBe(document.querySelector('[data-task="DT-0001"]'))
+      expect(animate.mock.instances[0]).toBe(column(/^Đang thiết kế/).querySelector('[data-task="DT-0001"]'))
     })
 
     it('stays still for a person who asked for less motion', async () => {
