@@ -1,5 +1,5 @@
-import { useMutation, useQuery, type Mutation, type Query } from './frappe'
-import type { Paged } from '@/types/catalog'
+import { useMutation, useQuery, type Mutation, type Query } from './frappe-core'
+import type { Paged } from '@/types/paged'
 import type { DesignCatalogOptions, DesignCategoryFilters, DesignCategoryRow, DesignPointsImpact, DesignProductCodeResult } from '@/types/design-catalog'
 
 const SCREEN = 'vet_design_board.screens.design_catalog'

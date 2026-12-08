@@ -1,10 +1,10 @@
 import { lazy, Suspense, useState, type PointerEvent } from 'react'
-import { CHECKER, FIT_IMAGE } from '@/components/image-zoom'
-import { Thumb } from '@/components/line-files'
+import { Thumb } from '@/components/thumb'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Select } from '@/components/ui/field'
 import { cn } from '@/lib/cn'
+import { CHECKER, FIT_IMAGE } from '@/lib/image-view'
 import type { DesignFileCheck, DesignFileWarning, DesignTaskRound } from '@/types/design-board'
 
 const DesignLightbox = lazy(() => import('@/components/design-lightbox'))

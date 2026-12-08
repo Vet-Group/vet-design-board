@@ -1,7 +1,7 @@
 import { useCallback } from 'react'
 import { useSWRConfig } from 'swr'
 import { toUiError } from './errors'
-import { useMutation, useQuery, type Mutation, type Query } from './frappe'
+import { useMutation, useQuery, type Mutation, type Query } from './frappe-core'
 import type {
   AmazonListing,
   CreativeRatio,

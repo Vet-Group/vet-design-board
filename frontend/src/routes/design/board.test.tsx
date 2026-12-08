@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CommandPalette } from '@/layout/command-palette'
 import { SessionProvider } from '@/layout/session-context'
 import type { UiError } from '@/lib/errors'
-import type { Query } from '@/lib/frappe'
+import type { Query } from '@/lib/frappe-core'
 import { bootOf, bootState } from '@/test-support/boot-support'
 import { actions, board, card, fields, options, round, row, sheet, DESIGNER, NOT_NOW, NO_RIGHT } from '@/test-support/design-board-fixtures'
 import { settleThenCleanup } from '@/test-support/nuqs-support'
@@ -37,7 +37,7 @@ const claimRun = vi.fn()
 const resumeRun = vi.fn()
 
 vi.mock('frappe-react-sdk', () => ({ useFrappeEventListener: () => undefined }))
-vi.mock('@/lib/frappe', async (original) => (await import('@/test-support/boot-support')).withBoot(await original<typeof import('@/lib/frappe')>()))
+vi.mock('@/lib/frappe-core', async (original) => (await import('@/test-support/boot-support')).withBoot(await original<typeof import('@/lib/frappe-core')>()))
 vi.mock('@/lib/design-board-api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/design-board-api')>()),
   useDesignBoardOptions: () => query({ ...options(), has_tasks: state.hasTasks }),

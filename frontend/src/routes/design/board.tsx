@@ -22,7 +22,7 @@ import { boardKey, DESIGN_COLUMNS, DESIGN_FEATURE, DESIGN_PRIORITY_LABEL, DESIGN
 import type { UiError } from '@/lib/errors'
 import { hasFeature } from '@/lib/features'
 import { formatNumber, formatServerDatetime } from '@/lib/format'
-import { useBoot } from '@/lib/frappe'
+import { useBoot } from '@/lib/frappe-core'
 import { MOBILE_QUERY, useMediaQuery } from '@/lib/media-query'
 import { useDesignTaskChanged } from '@/lib/design-board-realtime'
 import { presetFor, readPresetChoice, REVIEW_ROLE, writePresetChoice, type BoardPresetId } from '@/lib/remembered-design-board'
