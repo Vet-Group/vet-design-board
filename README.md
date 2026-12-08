@@ -12,6 +12,10 @@ moved here with its history; its DocTypes keep their names and tables, in the mo
   `.github/erp-ref`, installs this app on a test site and runs `bench run-tests --app vet_design_board`; the pure
   tests (`pytest`, `vet_design_board/core` and `vet_design_board/tests/pure`) run without a site. The `erp` CI also
   runs the bench tests at the pinned tag, so a change in `vet_erp` that breaks this app fails there.
+- No version range for `vet_erp`: it has no version number kept in step with the `erp` releases, so a range would
+  check nothing. The two CI runs above are what keep this app and `vet_erp` compatible (ADR-13).
+- Local development: clone this repository into a folder, set `VET_DEV_APPS_SRC` to that folder and run
+  `scripts/dev.sh up` and `bootstrap` in an `erp` checkout; the dev bench then uses this checkout instead of the tag.
 
 ## What this app may use of `vet_erp`
 
