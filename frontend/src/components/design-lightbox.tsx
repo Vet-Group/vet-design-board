@@ -46,6 +46,23 @@ const LABELS = {
 }
 
 const none = () => null
+
+/** A picture of the strip: its small copy, or the picture itself when the copy does not load. */
+function StripThumb({ src, preview }: { src: string; preview?: string }) {
+  const [failed, setFailed] = useState(false)
+  return (
+    <img
+      src={preview && !failed ? preview : src}
+      alt=""
+      loading="lazy"
+      decoding="async"
+      referrerPolicy="no-referrer"
+      draggable={false}
+      className="size-full object-cover"
+      onError={() => setFailed(true)}
+    />
+  )
+}
 /** A key typed into a field is text there, not a decision. */
 const typedIn = (target: EventTarget | null): boolean =>
   target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))
@@ -133,7 +150,7 @@ export default function DesignLightbox({
         ...(single ? { buttonPrev: none, buttonNext: none } : {}),
         // A video keeps the default play icon; a picture, pinned or not, is its own thumbnail.
         thumbnail: ({ slide }) =>
-          slide.type === 'video' ? undefined : <img src={slide.preview ?? slide.src} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" draggable={false} className="size-full object-cover" />,
+          slide.type === 'video' ? undefined : <StripThumb src={slide.src} preview={slide.preview} />,
         slide: ({ slide, rect, offset, zoom }) =>
           slide.type === 'pinned' ? (
             <div className="relative inline-block">
