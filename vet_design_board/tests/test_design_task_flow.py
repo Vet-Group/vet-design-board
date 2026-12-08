@@ -194,8 +194,14 @@ class TestPath(TaskCase):
 		def upload(user, file_name):
 			return self.as_user(
 				user,
+				# Content of its own: a File with the content of another takes that one's URL.
 				lambda: frappe.get_doc(
-					{"doctype": "File", "file_name": file_name, "content": b"x", "is_private": 1}
+					{
+						"doctype": "File",
+						"file_name": file_name,
+						"content": frappe.generate_hash().encode(),
+						"is_private": 1,
+					}
 				).insert(ignore_permissions=True),
 			)
 

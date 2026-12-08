@@ -17,7 +17,7 @@ class TestDesignPins(TaskCase):
 		self.task, self.image, self.text = self.handed_in()
 
 	def handed_in(self, drawer=DRAWER) -> tuple[str, str, str]:
-		"""A task whose first round hands in a link, an image and a text file; the URLs of both files. Each file has
+		"""A task whose first round hands in a link, an image and a PDF; the URLs of both files. Each file has
 		content of its own, as a File with the content of another shares its URL."""
 		task = self.new(designer=drawer)["task"]
 		image = self.as_user(drawer, self.private_file, frappe.generate_hash().encode())
@@ -32,7 +32,7 @@ class TestDesignPins(TaskCase):
 		return frappe.get_doc(
 			{
 				"doctype": "File",
-				"file_name": "notes.txt",
+				"file_name": "notes.pdf",
 				"content": frappe.generate_hash().encode(),
 				"is_private": 1,
 			}
