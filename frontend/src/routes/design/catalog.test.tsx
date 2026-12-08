@@ -29,6 +29,7 @@ const state: {
 }
 const saveCategory = vi.fn()
 const saveProduct = vi.fn()
+const setProductCode = vi.fn()
 const upload = vi.fn()
 
 vi.mock('@/lib/frappe', async (original) => (await import('@/test-support/boot-support')).withBoot(await original<typeof import('@/lib/frappe')>()))
@@ -45,6 +46,7 @@ vi.mock('@/lib/design-catalog-api', async (importOriginal) => ({
   },
   useSaveCategory: () => ({ run: saveCategory, busy: false }),
   useSaveProduct: () => ({ run: saveProduct, busy: false }),
+  useSetProductCode: () => ({ run: setProductCode, busy: false }),
   usePointsImpact: (category: string | null) => {
     state.impactOf.push(category)
     return query(category ? state.impact : null)
@@ -62,6 +64,7 @@ const category = (extra: Partial<DesignCategoryRow> = {}): DesignCategoryRow => 
   category_name: 'Mug thường',
   design_kind: null,
   product: 'MUG',
+  product_confirmed: 0,
   group_name: 'Mug',
   difficulty: 'Dễ',
   points: 2,
@@ -114,6 +117,7 @@ beforeEach(() => {
   state.impactOf = []
   saveCategory.mockReset().mockResolvedValue({ name: 'DCAT-0003' })
   saveProduct.mockReset().mockResolvedValue({ name: 'CUP' })
+  setProductCode.mockReset().mockResolvedValue({ product: 'CUP-TALL', created: true, moved: 1, turned_off: ['MUG'] })
   upload.mockReset().mockResolvedValue('file-0001')
 })
 afterEach(settleThenCleanup)
@@ -316,5 +320,85 @@ describe('DesignCatalog', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Lưu' }))
     expect(saveProduct.mock.calls.at(-1)?.[0]).toMatchObject({ name: 'MUG' })
     expect(sentValues(saveProduct)).toEqual({ label: 'Mug sứ', product_line: 'MUG-LINE', for_video: 0, active: 0 })
+  })
+
+  it('lets Fulfillment give a category a new code, made with its label and product line', async () => {
+    state.options = query(catalogOf(PRODUCTS_CAN))
+    renderCatalog('/design/catalog', PRODUCTS)
+    const table = screen.getByRole('table', { name: 'Loại thiết kế' })
+    await userEvent.click(within(table).getAllByRole('button', { name: 'Đổi mã' })[0] as HTMLElement)
+    const dialog = screen.getByRole('dialog', { name: 'Mã sản phẩm của Mug thường' })
+    const code = within(dialog).getByLabelText(/^Mã sản phẩm/) as HTMLInputElement
+    expect(code.value).toBe('MUG')
+    expect(within(dialog).queryByLabelText('Tên')).toBeNull()
+    await userEvent.clear(code)
+    await userEvent.type(code, 'cup-tall')
+    expect(within(dialog).getByText('Mã mới: lưu sẽ tạo mã này.')).toBeTruthy()
+    await userEvent.type(within(dialog).getByLabelText('Tên'), 'Cốc cao')
+    await userEvent.selectOptions(within(dialog).getByLabelText(/^Dòng sản phẩm/), 'CUP-LINE')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Lưu' }))
+    expect(setProductCode).toHaveBeenCalledWith({ categories: '["DCAT-0001"]', product_code: 'CUP-TALL', label: 'Cốc cao', product_line: 'CUP-LINE' })
+    expect(await screen.findByText('Đã đổi mã 1 loại sang CUP-TALL. Đã tắt mã MUG.')).toBeTruthy()
+  })
+
+  it('refuses a code turned off and keeps a code in use without making a product', async () => {
+    state.options = query(catalogOf(PRODUCTS_CAN))
+    setProductCode.mockResolvedValue({ product: 'MUG', created: false, moved: 1, turned_off: [] })
+    renderCatalog('/design/catalog', PRODUCTS)
+    await userEvent.click(within(screen.getByRole('table', { name: 'Loại thiết kế' })).getByText('Áo in hai mặt'))
+    const dialog = screen.getByRole('dialog', { name: 'Mã sản phẩm của Áo in hai mặt' })
+    const code = within(dialog).getByLabelText(/^Mã sản phẩm/) as HTMLInputElement
+    // Its code is off: the field starts empty and does not offer it.
+    expect(code.value).toBe('')
+    await userEvent.type(code, 'tee')
+    expect(within(dialog).getByText('Mã TEE đã tắt, chọn mã khác.')).toBeTruthy()
+    const save = within(dialog).getByRole('button', { name: 'Lưu' }) as HTMLButtonElement
+    expect(save.disabled).toBe(true)
+    await userEvent.clear(code)
+    await userEvent.type(code, 'mug')
+    expect(within(dialog).getByText('Mug sứ · MUG-LINE')).toBeTruthy()
+    await userEvent.click(save)
+    expect(setProductCode).toHaveBeenCalledWith({ categories: '["DCAT-0002"]', product_code: 'MUG' })
+    expect(await screen.findByText('Đã đổi mã 1 loại sang MUG.')).toBeTruthy()
+  })
+
+  it('narrows the list to the categories without a new code, for the product owners only', async () => {
+    renderCatalog('/design/catalog')
+    expect(screen.queryByRole('button', { name: 'Chưa có mã mới' })).toBeNull()
+    await settleThenCleanup()
+    state.options = query(catalogOf(PRODUCTS_CAN))
+    renderCatalog('/design/catalog', PRODUCTS)
+    await userEvent.click(screen.getByRole('button', { name: 'Chưa có mã mới' }))
+    await waitFor(() => expect(search().get('unconfirmed')).toBe('1'))
+    expect(state.asked.at(-1)?.filters).toEqual({ product_confirmed: 0 })
+  })
+
+  it('sets one code for the categories Fulfillment selected', async () => {
+    state.options = query(catalogOf(PRODUCTS_CAN))
+    setProductCode.mockResolvedValue({ product: 'MUG', created: false, moved: 2, turned_off: [] })
+    renderCatalog('/design/catalog', PRODUCTS)
+    await userEvent.click(screen.getByLabelText('Chọn DCAT-0001'))
+    await userEvent.click(screen.getByLabelText('Chọn DCAT-0002'))
+    await userEvent.click(screen.getByRole('button', { name: 'Đổi mã cho 2 loại' }))
+    const dialog = screen.getByRole('dialog', { name: 'Đổi mã cho 2 loại' })
+    await userEvent.type(within(dialog).getByLabelText(/^Mã sản phẩm/), 'MUG')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Lưu' }))
+    expect(setProductCode).toHaveBeenCalledWith({ categories: '["DCAT-0001","DCAT-0002"]', product_code: 'MUG' })
+    expect(await screen.findByText('Đã đổi mã 2 loại sang MUG.')).toBeTruthy()
+    expect(screen.queryByRole('region', { name: 'Thao tác hàng loạt' })).toBeNull()
+  })
+
+  it('never offers a code turned off: not in the filter, and not to turn back on', async () => {
+    state.options = query(catalogOf(PRODUCTS_CAN))
+    renderCatalog('/design/catalog', PRODUCTS)
+    const filter = screen.getByLabelText('Sản phẩm') as HTMLSelectElement
+    expect(Array.from(filter.options).map((option) => option.value)).toEqual(['', 'MUG'])
+    await settleThenCleanup()
+    renderCatalog('/design/catalog?tab=products', PRODUCTS)
+    const table = screen.getByRole('table', { name: 'Sản phẩm thiết kế' })
+    await userEvent.click(within(table).getAllByRole('button', { name: 'Sửa' })[1] as HTMLElement)
+    const dialog = screen.getByRole('dialog', { name: 'Sản phẩm TEE' })
+    expect((within(dialog).getByLabelText('Đang dùng') as HTMLInputElement).disabled).toBe(true)
+    expect(within(dialog).getByText('Mã đã tắt không bật lại được.')).toBeTruthy()
   })
 })
