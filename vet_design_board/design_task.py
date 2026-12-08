@@ -18,6 +18,7 @@ seller's decision on it. The moves are those of `core.design_task_flow`.
 """
 
 import json
+import re
 from datetime import datetime
 from typing import NoReturn
 
@@ -48,6 +49,9 @@ from vet_design_board.design_board_setup import (
 )
 
 MAX_FILES = 10
+# The key a page sends with a request that makes a task (`_sent_before`): a UUID, or another word of this shape.
+REQUEST_KEY = re.compile(r"[A-Za-z0-9-]{16,64}")
+BAD_KEY = "Mã yêu cầu không hợp lệ, tải lại trang rồi gửi lại."
 # Lark's largest brief asked for 112 designs; the theme is a Data field.
 MAX_QUANTITY, THEME_LENGTH = 1000, 140
 PRIVATE_FILES = "/private/files/"
@@ -352,6 +356,22 @@ def _attach(task: str, files: list[tuple[str, str]]) -> None:
 			frappe.throw(_("Tải ảnh lên trước rồi mới gửi kèm."))
 
 
+def _sent_before(request_key) -> dict | None:
+	"""The task a request with `request_key` already made, as `create` and `revise` answer; None for a new key. A key
+	is the person's own (a UUID the page makes when it opens the form), so a resent request whose answer was lost gets
+	the task it made instead of a second one and a second SKU; the unique `request_key` stops two at once."""
+	if request_key in (None, ""):
+		return None
+	if not isinstance(request_key, str) or not REQUEST_KEY.fullmatch(request_key):
+		frappe.throw(_(BAD_KEY))
+	made = frappe.db.get_value(
+		TASK, {"request_key": request_key}, ["name", "sku", "requested_by"], as_dict=True
+	)
+	if made and made.requested_by != frappe.session.user:
+		frappe.throw(_(BAD_KEY))
+	return {"task": made.name, "sku": made.sku} if made else None
+
+
 def _insert(values: dict, event: str, note: str | None = None) -> Document:
 	"""A new task in `todo`, with its first event."""
 	now, user = now_datetime(), frappe.session.user
@@ -368,8 +388,14 @@ def _insert(values: dict, event: str, note: str | None = None) -> Document:
 			"events": [{"event": event, "by_user": user, "at": now, "note": note}],
 		}
 	)
-	with writing(TASK_WRITE):
-		doc.insert(ignore_permissions=True)
+	try:
+		with writing(TASK_WRITE):
+			doc.insert(ignore_permissions=True)
+	except (frappe.UniqueValidationError, frappe.DuplicateEntryError):
+		if not values.get("request_key"):
+			raise
+		# The same request is being made on another connection, which committed first.
+		frappe.throw(_("Yêu cầu này vừa được gửi, tải lại bảng để xem task."))
 	return doc
 
 
@@ -393,9 +419,11 @@ def create(
 	reuse_sku: str | None = None,
 	replaces: str | None = None,
 	priority: int = flow.NORMAL,
+	request_key: str | None = None,
 ) -> dict:
 	"""A new task of a live store with a SKU minted from the store's counter, or, with `reuse_sku` (a registry row of
-	the same store), the design code of that SKU on another product. `replaces` names a voided task it takes over, once."""
+	the same store), the design code of that SKU on another product. `replaces` names a voided task it takes over, once.
+	`request_key` is the caller's key of this request (`_sent_before`): sent again, the request gets the task it made."""
 	feature_access.require("design.task.create")
 	if work_type not in WORK_TYPES:
 		frappe.throw(_("Loại việc không hợp lệ."))
@@ -405,6 +433,8 @@ def create(
 		or not design_requester.may_ask_in(design_store)
 	):
 		raise frappe.PermissionError
+	if sent := _sent_before(request_key):
+		return sent
 	cat = _category(category)
 	sku_product = _product(work_type, cat, product)
 	brief = _brief(
@@ -438,8 +468,13 @@ def create(
 			frappe.throw(_("Chỉ dùng lại được SKU cùng store và cùng loại việc."))
 	with one_at_a_time():
 		if replaces:
-			# The lock on the old row lets one replacement at a time through; the locking read sees what the other
-			# one committed, which a plain read after the reads above would not.
+			# The store's counter first, as a plain create (`design_sku.mint`) takes it before it inserts its task, so
+			# the two never wait on each other in turn. The lock on the old row lets one replacement at a time
+			# through; the locking read, through the index of `replaces`, sees what the other one committed, which a
+			# plain read after the reads above would not.
+			frappe.db.sql(
+				"select name from `tabVET Design Counter` where name = %s for update", (design_store,)
+			)
 			frappe.db.sql("select name from `tabVET Design Task` where name = %s for update", (replaces,))
 			if frappe.db.sql(
 				"select name from `tabVET Design Task` where replaces = %s limit 1 for update", (replaces,)
@@ -460,6 +495,7 @@ def create(
 				"personalized": personalized,
 				"designer": designer,
 				"replaces": replaces or None,
+				"request_key": request_key or None,
 				**brief,
 			},
 			"created",
@@ -725,8 +761,9 @@ def revise(
 	category: str | None = None,
 	deadline: str | None = None,
 	designer: str | None = None,
+	request_key: str | None = None,
 ) -> dict:
-	"""A revision of a done task: a new task with the same SKU and its own points."""
+	"""A revision of a done task: a new task with the same SKU and its own points. `request_key` as for `create`."""
 	parent = _task(task, "design.task.create")
 	if parent.is_legacy:
 		frappe.throw(_(READ_ONLY))
@@ -734,6 +771,10 @@ def revise(
 		frappe.throw(_("Chỉ sửa lại được task đã duyệt."))
 	if frappe.db.get_value(SKU, parent.sku_ref, "status") != "active":
 		frappe.throw(_("SKU của task này đã huỷ."))
+	# A closed store takes no new task; a revision mints nothing, so it does not meet the check of the mint.
+	design_sku._live_store(parent.design_store)
+	if sent := _sent_before(request_key):
+		return sent
 	cat = _category(category or parent.category)
 	if parent.work_type == "design" and cat.product != parent.product:
 		frappe.throw(_(OTHER_PRODUCT))
@@ -752,6 +793,7 @@ def revise(
 				"category": cat.name,
 				"designer": _designer(designer, parent.design_store) if designer else None,
 				"revision_of": parent.name,
+				"request_key": request_key or None,
 			},
 			"revised",
 			f"revision of {parent.name}",
