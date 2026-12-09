@@ -222,6 +222,8 @@ export function DropColumn({
         <p
           className={cn(
             'absolute inset-x-1.5 top-9 z-10 m-0 rounded-control border border-line bg-surface px-2 py-1.5 text-[12px] text-muted shadow-pop',
+            // A folded column is too narrow to read it; the reason is still said when the card is let go.
+            '[[data-collapsed]_&]:hidden',
             // The check usually answers within a blink: "checking" fades in only if it takes longer, so a quick drag does not flicker.
             state.reason === CHECKING && 'transition-opacity delay-200 duration-150 starting:opacity-0 motion-reduce:transition-none',
           )}
