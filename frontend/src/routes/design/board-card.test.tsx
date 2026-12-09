@@ -28,6 +28,28 @@ describe('nameInitials', () => {
 })
 
 describe('BoardCard', () => {
+  it('fetches the large picture once when the card is focused or the quick look is pointed at, not before', () => {
+    const fetched: string[] = []
+    vi.stubGlobal(
+      'Image',
+      class {
+        referrerPolicy = ''
+        set src(value: string) {
+          fetched.push(value)
+        }
+      },
+    )
+    try {
+      const { opener } = renderCard({ cover: COVER, cover_full: '/private/files/warm-once.png' })
+      expect(fetched).toEqual([])
+      fireEvent.focus(opener)
+      fireEvent.pointerEnter(screen.getByRole('button', { name: /Xem nhanh/ }))
+      expect(fetched).toEqual(['/private/files/warm-once.png'])
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('shows the cover once it has loaded, sized, lazy and hidden from screen readers', () => {
     const { container, opener } = renderCard({ cover: COVER, cover_full: FULL })
     const img = container.querySelector('img') as HTMLImageElement

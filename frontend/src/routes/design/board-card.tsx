@@ -13,7 +13,25 @@ import {
 import { DESIGN_WORK_TYPE_LABEL, skuLabel } from '../../lib/design-board-api'
 import type { DesignBoardOptions, DesignTaskCard } from '../../types/design-board'
 
-const DesignLightbox = lazy(() => import('../../components/design-lightbox'))
+const loadLightbox = () => import('../../components/design-lightbox')
+const DesignLightbox = lazy(loadLightbox)
+
+const warmed = new Set<string>()
+
+/**
+ * On the way to a quick look (focus on the card for the space bar, the pointer on its button): fetch the viewer's code
+ * and the large picture once, so the look opens at once. Not on a mere pass of the pointer over the board, and not
+ * when the browser asks to save data.
+ */
+export function warmQuickLook(full: string) {
+  const saveData = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData
+  if (warmed.has(full) || saveData) return
+  warmed.add(full)
+  void loadLightbox()
+  const picture = new Image()
+  picture.referrerPolicy = 'no-referrer'
+  picture.src = full
+}
 
 /** How the board draws its cards: wide puts the cover on top; compact ("Gọn") a small square beside one line of words each. */
 export type CardDensity = 'wide' | 'compact'
@@ -224,6 +242,7 @@ export function BoardCard({
         onClick={() => onOpen(card.name)}
         onKeyDown={onSpace}
         onKeyUp={onSpace}
+        onFocus={full ? () => warmQuickLook(full) : undefined}
         aria-keyshortcuts={full ? 'Space' : undefined}
         className={cn(
           'flex w-full flex-col overflow-hidden rounded-card border border-line bg-surface text-left transition-[box-shadow,border-color] duration-150 ease-out hover:border-line-strong group-hover:shadow-raised motion-reduce:transition-none',
@@ -255,6 +274,8 @@ export function BoardCard({
           aria-label={`Xem nhanh ảnh ${skuLabel(card.sku)}`}
           title="Xem nhanh (phím cách)"
           onClick={() => setLooking(true)}
+          onPointerEnter={() => warmQuickLook(full)}
+          onFocus={() => warmQuickLook(full)}
           className={cn(
             'absolute grid place-items-center rounded-control border border-line bg-surface/90 text-fg shadow-card hover:bg-selected',
             // At the top right corner of the card; 44px to touch on a phone, where the words of "Gọn" leave it room.
