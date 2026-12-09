@@ -19,7 +19,7 @@ import { cn } from '@/lib/cn'
 import type { UiError } from '@/lib/errors'
 import { formatNumber, formatServerDatetime, parseServerDatetime } from '@/lib/format'
 import { MOBILE_QUERY, useMediaQuery } from '@/lib/media-query'
-import { useDesignTaskChanged } from '@/lib/realtime'
+import { useDesignTaskChanged } from '@/lib/design-board-realtime'
 import type { DesignActionState, DesignBoardOptions, DesignPriority, DesignTaskLink, DesignTaskSheet as SheetData, DesignTaskStatus } from '@/types/design-board'
 
 export const STATUS_TONE: Record<DesignTaskStatus, Tone> = {

@@ -18,7 +18,7 @@ import {
 import { YEAR_MONTH, monthLabel } from '@/lib/design-points-api'
 import { hasFeature } from '@/lib/features'
 import { formatNumber, todayInVietnam } from '@/lib/format'
-import { useBoot } from '@/lib/frappe'
+import { useBoot } from '@/lib/frappe-core'
 import { NotFound } from '@/routes/not-found'
 import type { DesignOverviewCell, DesignOverviewCount, DesignOverviewQuery } from '@/types/design-board'
 import { Toggle } from './board'

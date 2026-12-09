@@ -1,12 +1,12 @@
 import { Command } from 'cmdk'
-import type { ReactNode } from 'react'
 import { STATUS_TONE } from '@/components/design-task-sheet'
 import { ErrorNotice } from '@/components/error-notice'
 import { Badge } from '@/components/ui/badge'
 import { cn } from '@/lib/cn'
-import { DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, skuLabel, useDesignBoardOptions, useDesignRows } from '@/lib/design-board-api'
+import { DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, designTaskPath, skuLabel, useDesignBoardOptions, useDesignRows } from '@/lib/design-board-api'
 import { useDebounced } from '@/lib/use-debounced'
 import type { DesignTaskRow } from '@/types/design-board'
+import type { PaletteResultsProps } from '@/types/palette'
 
 /** A task id is the record's hash: letters and digits only, so a SKU with a dash never reads as one. */
 const TASK_ID = /^[0-9a-z]{10}$/i
@@ -14,22 +14,11 @@ const TASK_ID = /^[0-9a-z]{10}$/i
 /**
  * The design tasks of the Ctrl+K palette (`layout/command-palette.tsx`), for a person who has the design board: the
  * tasks whose SKU starts with `text`, among the board's tasks and the Lark history (the list's own search, so a person
- * only finds the tasks of their stores), and the task whose whole id it is. `item` and `heading` are the palette's
- * classes, `empty` its empty state, shown only once the search has answered; choosing a task gives its name.
+ * only finds the tasks of their stores), and the task whose whole id it is. The design space's source of the palette
+ * (`static-spaces.ts`): choosing a task opens it on the board.
  */
-export function DesignTaskResults({
-  text,
-  item,
-  heading,
-  empty,
-  onChoose,
-}: {
-  text: string
-  item: string
-  heading: string
-  empty: ReactNode
-  onChoose: (task: string) => void
-}) {
+export function DesignTaskResults({ text, item, heading, empty, onGo }: PaletteResultsProps) {
+  const onChoose = (task: string) => onGo({ to: designTaskPath(task) })
   const typed = text.trim()
   const q = useDebounced(typed, 250)
   const tasks = useDesignRows({ q }, 1, '', q !== '')

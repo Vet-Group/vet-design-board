@@ -31,9 +31,9 @@ import {
 import { useDensity } from '@/lib/density'
 import type { UiError } from '@/lib/errors'
 import { formatDate, formatNumber, formatPercent, formatServerDatetime, todayInVietnam } from '@/lib/format'
-import { useBoot } from '@/lib/frappe'
+import { useBoot } from '@/lib/frappe-core'
 import { MOBILE_QUERY, useMediaQuery } from '@/lib/media-query'
-import { orderLink } from '@/lib/order-route'
+import { orderLink } from '@/lib/order-link'
 import { NotFound } from '@/routes/not-found'
 import type { DesignPointsMonth, DesignPointsRow, DesignerMonth, UnscoredRequest } from '@/types/design-points'
 

@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SessionProvider } from '@/layout/session-context'
 import { shiftMonth } from '@/lib/design-points-api'
 import { formatNumber, todayInVietnam } from '@/lib/format'
-import type { Query } from '@/lib/frappe'
+import type { Query } from '@/lib/frappe-core'
 import { bootOf, bootState } from '@/test-support/boot-support'
 import { DESIGNER, OTHER_DESIGNER, options } from '@/test-support/design-board-fixtures'
 import { settleThenCleanup } from '@/test-support/nuqs-support'
@@ -24,7 +24,7 @@ const setInputs = vi.fn()
 const closeMonth = vi.fn()
 const reopenMonth = vi.fn()
 
-vi.mock('@/lib/frappe', async (original) => (await import('@/test-support/boot-support')).withBoot(await original<typeof import('@/lib/frappe')>()))
+vi.mock('@/lib/frappe-core', async (original) => (await import('@/test-support/boot-support')).withBoot(await original<typeof import('@/lib/frappe-core')>()))
 vi.mock('@/lib/design-board-api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/design-board-api')>()),
   useDesignBoardOptions: (enabled: boolean) => query(enabled ? options() : null),

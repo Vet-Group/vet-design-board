@@ -1,5 +1,5 @@
-/** What the points screen of the design board reads (`vet_design_board/screens/design_points.py`) and the points of an
- * order-bound design request (`vet_design_board/request_points.py`). Every number arrives as a JSON number. */
+/** What the points screen of the design board reads (`vet_design_board/screens/design_points.py`). Every number
+ * arrives as a JSON number. */
 
 export type DesignTier = 'none' | 'tier1' | 'tier2' | 'tier3'
 
@@ -86,17 +86,6 @@ export interface DesignerMonth {
   requests: DesignerMonthRequest[]
   /** Tasks approved at the first submission, after 2-3, after more. */
   quality: { first: number; few: number; many: number }
-}
-
-export type CustomerConfirmation = '' | 'not_needed' | 'needed' | 'waiting' | 'confirmed'
-
-export interface RequestPoints {
-  category: string | null
-  category_name: string | null
-  points: number
-  customer_confirmation: CustomerConfirmation
-  month_closed: boolean
-  can_edit: boolean
 }
 
 export interface MonthInputs extends Record<string, unknown> {

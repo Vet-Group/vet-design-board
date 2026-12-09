@@ -1,7 +1,7 @@
 import { useCallback } from 'react'
 import { useSWRConfig } from 'swr'
 import { toUiError } from './errors'
-import { useMutation, useQuery, type Mutation, type Query } from './frappe'
+import { useMutation, useQuery, type Mutation, type Query } from './frappe-core'
 import type {
   AmazonListing,
   CreativeRatio,
@@ -60,9 +60,6 @@ export const DESIGN_BOARD_METHOD = {
   overview: 'vet_design_board.screens.design_overview.overview',
   designerStats: 'vet_design_board.screens.design_overview.designer_stats',
 } as const
-
-/** The ToDo of a design task names the task; My Work opens it on the board. */
-export const DESIGN_TASK_REFERENCE = 'VET Design Task'
 
 export const DESIGN_BOARD_PATH = '/design/board'
 
