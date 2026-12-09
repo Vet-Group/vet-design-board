@@ -13,7 +13,26 @@ import {
 import { DESIGN_WORK_TYPE_LABEL, skuLabel } from '../../lib/design-board-api'
 import type { DesignBoardOptions, DesignTaskCard } from '../../types/design-board'
 
-const DesignLightbox = lazy(() => import('../../components/design-lightbox'))
+const loadLightbox = () => import('../../components/design-lightbox')
+const DesignLightbox = lazy(loadLightbox)
+
+const warmed = new Set<string>()
+
+/**
+ * A mouse on the quick look button: fetch the viewer's code and the large picture once, so the look opens at once.
+ * Not on a click or a touch of the card, nor on J/K or Tab (the original can weigh several megabytes), and not when
+ * the browser asks to save data.
+ */
+function warmQuickLook(full: string) {
+  const saveData = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData
+  if (warmed.has(full) || saveData) return
+  warmed.add(full)
+  // Warm-up only: opening the look reports a failed load itself.
+  loadLightbox().catch(() => undefined)
+  const picture = new Image()
+  picture.referrerPolicy = 'no-referrer'
+  picture.src = full
+}
 
 /** How the board draws its cards: wide puts the cover on top; compact ("Gọn") a small square beside one line of words each. */
 export type CardDensity = 'wide' | 'compact'
@@ -255,6 +274,9 @@ export function BoardCard({
           aria-label={`Xem nhanh ảnh ${skuLabel(card.sku)}`}
           title="Xem nhanh (phím cách)"
           onClick={() => setLooking(true)}
+          onPointerEnter={(event) => {
+            if (event.pointerType === 'mouse') warmQuickLook(full)
+          }}
           className={cn(
             'absolute grid place-items-center rounded-control border border-line bg-surface/90 text-fg shadow-card hover:bg-selected',
             // At the top right corner of the card; 44px to touch on a phone, where the words of "Gọn" leave it room.
