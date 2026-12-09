@@ -1,5 +1,5 @@
 import type { ColumnDef } from '@tanstack/react-table'
-import { ChevronsLeft, Plus } from 'lucide-react'
+import { ChevronDown, ChevronsLeft, Plus } from 'lucide-react'
 import { parseAsInteger, parseAsString, parseAsStringLiteral, useQueryStates } from 'nuqs'
 import { useEffect, useRef, useState } from 'react'
 import {
@@ -571,9 +571,28 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
   })
 
   const activeFilters = [url.store, url.designer, url.unassigned, url.type, url.due, url.priority, url.mine, url.legacy != null, list ? url.status : null, list ? null : url.done, url.from || url.to, url.category, url.product, url.by, url.theme].filter(Boolean).length
+  // The role preset's own filter ("Chờ duyệt" is a status, "Của tôi" is mine) is the person's default view, not a filter
+  // to count or clear.
+  const reviewPreset = presetOn && presetId === 'review'
+  const moreActive = [url.unassigned, url.type, url.due, url.priority, list && !reviewPreset ? url.status : null, list ? null : url.done, url.from || url.to, url.category, url.product, url.by, url.theme].filter(Boolean).length
+  const ownFilters = activeFilters - (presetOn ? (reviewPreset ? 1 : 0) + (preset?.on.mine ? 1 : 0) : 0)
+  const [moreOpen, setMoreOpen] = useState(() => moreActive > 0)
+  // A filter of the row set from outside it (a saved view, the company default, Back) opens the row: with the row shut
+  // nobody can set one from inside it.
+  const [hadMore, setHadMore] = useState(moreActive > 0)
+  if (moreActive > 0 !== hadMore) {
+    setHadMore(moreActive > 0)
+    if (moreActive > 0) setMoreOpen(true)
+  }
+  // Keeps the role preset, and gives the focus back to the row: the button pressed leaves with the filters.
+  const clearOwn = () => {
+    go({ ...CLEARED, ...(presetOn && preset ? preset.on : {}), page: 1 })
+    document.getElementById('board-more-button')?.focus()
+  }
   const search = <SearchBox value={url.q ?? ''} onSearch={(text) => void setUrl({ q: text.trim() || null, page: 1 }, { history: 'replace' })} label="Tìm SKU" placeholder="Tìm SKU" />
-  // The same controls fill the row of a computer and the sheet "Bộ lọc" of a phone.
-  const controls = (
+  // The filters a person reaches for every day stay in one row; the rest wait behind "Bộ lọc khác", which opens by
+  // itself when the address sets one of them. A phone shows them all in its sheet "Bộ lọc".
+  const primary = (
     <>
       {preset ? (
         <div role="group" aria-label="Chế độ xem" className="flex gap-1">
@@ -593,12 +612,6 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
           </option>
         ))}
       </Select>
-      {/* Lark rows show by default, after the board's own tasks in each column (`_page`); a source narrows to one. */}
-      <Select aria-label="Nguồn" className={FILTER_SELECT} value={url.legacy == null ? '' : String(url.legacy ? 1 : 0)} onChange={(event) => setFilter({ legacy: event.target.value === '' ? null : Number(event.target.value) })}>
-        <option value="">Mọi nguồn</option>
-        <option value="0">Task ERP</option>
-        <option value="1">Lịch sử Lark</option>
-      </Select>
       <Select aria-label="Designer" className={FILTER_SELECT} value={url.designer ?? ''} onChange={(event) => setFilter({ designer: event.target.value || null, unassigned: null })}>
         <option value="">Mọi designer</option>
         {designers.map((designer) => (
@@ -607,6 +620,21 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
           </option>
         ))}
       </Select>
+      {/* Lark rows show by default, after the board's own tasks in each column (`_page`); a source narrows to one. */}
+      <Select aria-label="Nguồn" className={FILTER_SELECT} value={url.legacy == null ? '' : String(url.legacy ? 1 : 0)} onChange={(event) => setFilter({ legacy: event.target.value === '' ? null : Number(event.target.value) })}>
+        <option value="">Mọi nguồn</option>
+        <option value="0">Task ERP</option>
+        <option value="1">Lịch sử Lark</option>
+      </Select>
+      {preset?.on.mine ? null : (
+        <Toggle pressed={Boolean(url.mine)} onChange={(next) => setFilter({ mine: next ? 1 : null })}>
+          Của tôi
+        </Toggle>
+      )}
+    </>
+  )
+  const secondary = (
+    <>
       <Toggle pressed={Boolean(url.unassigned)} onChange={(next) => setFilter({ unassigned: next ? 1 : null, designer: null })}>
         Chưa giao
       </Toggle>
@@ -673,11 +701,9 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
           </option>
         ))}
       </Select>
-      {preset?.on.mine ? null : (
-        <Toggle pressed={Boolean(url.mine)} onChange={(next) => setFilter({ mine: next ? 1 : null })}>
-          Của tôi
-        </Toggle>
-      )}
+      <div className="w-[220px] mobile:w-full">
+        <SearchBox value={url.theme ?? ''} onSearch={(text) => void setUrl({ theme: text.trim() || null, page: 1 }, { history: 'replace' })} label="Tìm chủ đề" placeholder="Tìm chủ đề" />
+      </div>
       {list ? null : (
         <Toggle pressed={url.sort === PRIORITY_FIRST} onChange={(next) => go({ sort: next ? PRIORITY_FIRST : null })}>
           Ưu tiên trước
@@ -688,9 +714,6 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
           Xong 30 ngày
         </Toggle>
       )}
-      <div className="w-[220px] mobile:w-full">
-        <SearchBox value={url.theme ?? ''} onSearch={(text) => void setUrl({ theme: text.trim() || null, page: 1 }, { history: 'replace' })} label="Tìm chủ đề" placeholder="Tìm chủ đề" />
-      </div>
       {list ? null : (
         <Toggle pressed={cardDensity === 'compact'} onChange={(next) => setCardDensity(next ? 'compact' : 'wide')}>
           Gọn
@@ -698,7 +721,12 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
       )}
     </>
   )
-
+  const controls = (
+    <>
+      {primary}
+      {secondary}
+    </>
+  )
   return (
     <div className="vet-board-wide grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       {/* The shell's top bar already names the page on a phone: the title stays for screen readers only, so the actions fit one row. */}
@@ -762,10 +790,26 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
           </Dialog>
         </div>
       ) : (
-        <div role="group" aria-label="Bộ lọc" className="flex min-w-0 flex-wrap items-center gap-2">
-          {controls}
-          <div className="flex flex-1">{search}</div>
-        </div>
+        <>
+          <div role="group" aria-label="Bộ lọc" className="flex min-w-0 flex-wrap items-center gap-2">
+            {primary}
+            <Button id="board-more-button" size="sm" aria-expanded={moreOpen} aria-controls="board-more-filters" onClick={() => setMoreOpen((open) => !open)}>
+              {moreActive ? `Bộ lọc khác (${moreActive})` : 'Bộ lọc khác'}
+              <ChevronDown aria-hidden className={cn('size-4 transition-transform duration-150 ease-out motion-reduce:transition-none', moreOpen && 'rotate-180')} />
+            </Button>
+            <div className="flex min-w-[200px] flex-1">{search}</div>
+            {ownFilters > 0 ? (
+              <Button size="sm" variant="ghost" onClick={clearOwn}>
+                Xoá lọc
+              </Button>
+            ) : null}
+          </div>
+          {moreOpen ? (
+            <div id="board-more-filters" role="group" aria-label="Bộ lọc khác" className="flex min-w-0 flex-wrap items-center gap-2">
+              {secondary}
+            </div>
+          ) : null}
+        </>
       )}
       {options.error ? <ErrorNotice error={options.error} /> : null}
       {moreError ? <ErrorNotice error={moreError} /> : null}
