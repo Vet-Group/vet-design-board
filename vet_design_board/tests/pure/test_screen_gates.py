@@ -8,7 +8,7 @@ SCREENS = Path(__file__).resolve().parents[2] / "screens"
 OWN_GATE_ENDPOINTS = {
 	# The design board: the people the feature matrix lets read it (`design.board.read`), then the store scope of every
 	# query; its moves are `vet_design_board.design_task`, each with its own gate.
-	*(("design_board.py", name) for name in ("options", "board", "column", "rows", "task")),
+	*(("design_board.py", name) for name in ("options", "board", "column", "rows", "palette", "task")),
 	# The duplicate brief warning: the people who may create a task (`design.task.create`), then the store scope.
 	("design_board.py", "duplicates"),
 	# The design points screen: `design.points.read` reads every designer and exports, a designer
