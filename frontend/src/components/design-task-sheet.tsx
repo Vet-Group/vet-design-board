@@ -151,6 +151,8 @@ export function DesignTaskSheet(props: {
   onOpenTask: (name: string) => void
   onCreateFrom: (prefill: TaskPrefill) => void
   onDone: (message: string) => void
+  /** The next task waiting for a decision, other than the open one: "Task tiếp" in the sheet offers it after a decision. */
+  nextReview?: string | null
 }) {
   return props.task ? <OpenSheet key={props.task} {...props} task={props.task} /> : null
 }
@@ -174,10 +176,16 @@ function OpenSheet({
   onOpenTask,
   onCreateFrom,
   onDone,
+  nextReview = null,
 }: Parameters<typeof DesignTaskSheet>[0] & { task: string }) {
   const sheet = useDesignTask(task)
   useDesignTaskChanged(sheet.reload)
   const [said, setSaid] = useState('')
+  const [decided, setDecided] = useState(false)
+  const say = (message: string, wasDecision = false) => {
+    setSaid(message)
+    setDecided(wasDecision)
+  }
   const data = sheet.data
   return (
     <Dialog open onOpenChange={(next) => (!next ? onClose() : undefined)}>
@@ -195,13 +203,16 @@ function OpenSheet({
       >
         <DialogBody>
           {/* The board's toast sits under this modal, out of sight and hidden from a screen reader, so the sheet says what was done. */}
-          <p
-            role="status"
-            aria-label="Kết quả thao tác"
-            className={said ? 'm-0 break-words rounded-control bg-success-bg px-3.5 py-2.5 font-medium text-success' : 'sr-only'}
-          >
-            {said}
-          </p>
+          <div className={said ? 'flex flex-wrap items-center gap-3 rounded-control bg-success-bg px-3.5 py-2.5' : 'sr-only'}>
+            <p role="status" aria-label="Kết quả thao tác" className="m-0 min-w-0 flex-1 basis-[240px] break-words font-medium text-success">
+              {said}
+            </p>
+            {decided && nextReview ? (
+              <Button size="sm" variant="secondary" className="mobile:h-11" onClick={() => onOpenTask(nextReview)}>
+                Task tiếp
+              </Button>
+            ) : null}
+          </div>
           <QueryState query={sheet} rows={6}>
             {(loaded) => (
               <SheetBody
@@ -213,17 +224,17 @@ function OpenSheet({
                 reviewer={reviewer}
                 onOpenTask={onOpenTask}
                 onCreateFrom={onCreateFrom}
-                onDone={(message) => {
-                  setSaid(message)
+                onDone={(message, wasDecision) => {
+                  say(message, wasDecision)
                   sheet.reload()
                   onDone(message)
                 }}
                 onPinned={(message) => {
-                  setSaid(message)
+                  say(message)
                   sheet.reload()
                 }}
                 onCommented={(message) => {
-                  setSaid(message)
+                  say(message)
                   sheet.reload()
                 }}
               />
@@ -263,7 +274,7 @@ function SheetBody({
   reviewer: boolean
   onOpenTask: (name: string) => void
   onCreateFrom: (prefill: TaskPrefill) => void
-  onDone: (message: string) => void
+  onDone: (message: string, decided?: boolean) => void
   onPinned: (message: string) => void
   onCommented: (message: string) => void
 }) {
@@ -313,7 +324,7 @@ function SheetBody({
                 void direct(async () => {
                   await move(task.name, 'done', () => approve.run({ task: task.name, seen_round: lastRound.round_no }))
                   return `Đã duyệt ${skuLabel(task.sku)}`
-                })
+                }, true)
             : undefined,
           onReturn: data.actions.return.allowed
             ? () => {
@@ -325,13 +336,13 @@ function SheetBody({
       : undefined
   const done = (message: string) => {
     back()
-    onDone(message)
+    onDone(message, step === 'decide')
   }
-  const direct = async (work: () => Promise<string>) => {
+  const direct = async (work: () => Promise<string>, decided = false) => {
     setBusy(true)
     setFailure(null)
     try {
-      onDone(await work())
+      onDone(await work(), decided)
     } catch (error) {
       setFailure(error as UiError)
     } finally {

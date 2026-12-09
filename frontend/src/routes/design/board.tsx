@@ -485,6 +485,9 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
   const columns = board.data ? withMore(board.data, more) : null
   const boardEmpty = columns?.every((column) => column.count === 0) ?? false
   const mayDecide = session.roles.includes(REVIEW_ROLE)
+  // The order the lead sees: the loaded "Chờ duyệt" cards of the board, or the submitted rows of the list page.
+  const submitted = list ? rows.data?.rows.filter((entry) => entry.status === 'submitted') : columns?.find((entry) => entry.status === 'submitted')?.cards
+  const nextReview = submitted?.find((entry) => entry.name !== url.task)?.name ?? null
   const keys = useBoardKeys({
     cards: columns?.flatMap((column) => column.cards) ?? [],
     enabled: !list && columns !== null,
@@ -751,6 +754,7 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
           setCreating({ prefill })
         }}
         reviewer={mayDecide}
+        nextReview={nextReview}
         // The open sheet says what was done itself; a toast beside it would say it twice.
         onDone={() => reload()}
       />
