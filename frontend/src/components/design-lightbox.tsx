@@ -8,7 +8,7 @@ import 'yet-another-react-lightbox/styles.css'
 import 'yet-another-react-lightbox/plugins/captions.css'
 import 'yet-another-react-lightbox/plugins/thumbnails.css'
 import { videoType, type PicturePin, type Review } from '@/components/design-round-images'
-import { Button } from '@/components/ui/button'
+import { Button } from '@vet/ui'
 
 /** A picture with pins: its own slide type, so the pins are drawn on it and move with it as it zooms. */
 interface PinnedSlide extends GenericSlide {

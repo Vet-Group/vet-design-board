@@ -4,12 +4,8 @@ import userEvent from '@testing-library/user-event'
 import { NuqsAdapter } from 'nuqs/adapters/react-router/v7'
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { SessionProvider } from '@/layout/session-context'
-import type { Query } from '@/lib/frappe-core'
-import { bootOf, bootState } from '@/test-support/boot-support'
-import { settleThenCleanup } from '@/test-support/nuqs-support'
-import { mockViewport, query } from '@/test-support/screen-support'
-import type { Paged } from '@/types/paged'
+import { SessionProvider, type Query, type Paged } from '@vet/ui'
+import { bootOf, bootState, settleThenCleanup, mockViewport, query } from '@vet/ui/test-support'
 import type { DesignCatalogOptions, DesignCategoryFilters, DesignCategoryRow, DesignPointsImpact } from '@/types/design-catalog'
 import { DesignCatalog } from './catalog'
 
@@ -32,7 +28,7 @@ const saveProduct = vi.fn()
 const setProductCode = vi.fn()
 const upload = vi.fn()
 
-vi.mock('@/lib/frappe-core', async (original) => (await import('@/test-support/boot-support')).withBoot(await original<typeof import('@/lib/frappe-core')>()))
+vi.mock('../../../packages/ui/src/lib/frappe-core', async (original) => (await import('@vet/ui/test-support')).withBoot(await original<typeof import('../../../packages/ui/src/lib/frappe-core')>()))
 vi.mock('@/lib/design-board-api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/design-board-api')>()),
   uploadPrivateImage: (file: File) => upload(file),

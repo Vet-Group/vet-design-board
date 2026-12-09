@@ -6,13 +6,9 @@ import { useState } from 'react'
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CommandPalette } from '@/layout/command-palette'
-import { SessionProvider } from '@/layout/session-context'
-import type { UiError } from '@/lib/errors'
-import type { Query } from '@/lib/frappe-core'
-import { bootOf, bootState } from '@/test-support/boot-support'
+import { SessionProvider, type UiError, type Query } from '@vet/ui'
+import { bootOf, bootState, settleThenCleanup, mockViewport, query } from '@vet/ui/test-support'
 import { actions, board, card, fields, options, round, row, sheet, DESIGNER, NOT_NOW, NO_RIGHT } from '@/test-support/design-board-fixtures'
-import { settleThenCleanup } from '@/test-support/nuqs-support'
-import { mockViewport, query } from '@/test-support/screen-support'
 import type { DesignBoardColumns, DesignBoardFilters, DesignDuplicate, DesignTaskRows, DesignTaskSheet } from '@/types/design-board'
 import { DesignBoard } from './board'
 import { CHECKING, NO_MOVE } from './board-drag'
@@ -37,7 +33,7 @@ const claimRun = vi.fn()
 const resumeRun = vi.fn()
 
 vi.mock('frappe-react-sdk', () => ({ useFrappeEventListener: () => undefined }))
-vi.mock('@/lib/frappe-core', async (original) => (await import('@/test-support/boot-support')).withBoot(await original<typeof import('@/lib/frappe-core')>()))
+vi.mock('../../../packages/ui/src/lib/frappe-core', async (original) => (await import('@vet/ui/test-support')).withBoot(await original<typeof import('../../../packages/ui/src/lib/frappe-core')>()))
 vi.mock('@/lib/design-board-api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/design-board-api')>()),
   useDesignBoardOptions: () => query({ ...options(), has_tasks: state.hasTasks }),

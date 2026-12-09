@@ -2,26 +2,38 @@ import type { ColumnDef } from '@tanstack/react-table'
 import { Plus, X } from 'lucide-react'
 import { parseAsInteger, parseAsString, parseAsStringLiteral, useQueryStates } from 'nuqs'
 import { useEffect, useState, type ReactNode } from 'react'
-import { ActionToast, type Toast } from '@/components/action-toast'
-import { BulkBar } from '@/components/data-table/bulk-bar'
-import { DataTable } from '@/components/data-table/data-table'
-import { ErrorNotice } from '@/components/error-notice'
-import { PageHeader } from '@/components/page-header'
-import { LoadingRows, OfflineNotice, QueryState } from '@/components/query-state'
-import { SearchBox } from '@/components/search-box'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { Dialog, DialogBody, DialogContent, DialogFooter } from '@/components/ui/dialog'
-import { Field, Input, Select, Textarea } from '@/components/ui/field'
-import { useSession } from '@/layout/session-context'
+import {
+  ActionToast,
+  type Toast,
+  BulkBar,
+  DataTable,
+  ErrorNotice,
+  PageHeader,
+  LoadingRows,
+  OfflineNotice,
+  QueryState,
+  SearchBox,
+  Badge,
+  Button,
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogFooter,
+  Field,
+  Input,
+  Select,
+  Textarea,
+  useSession,
+  useDensity,
+  type UiError,
+  hasFeature,
+  formatNumber,
+  formatServerDatetime,
+  useBoot,
+  NotFound,
+} from '@vet/ui'
 import { DESIGN_FEATURE, uploadPrivateImage } from '@/lib/design-board-api'
 import { CATEGORY_PAGE, useCategoryPage, useDesignCatalogOptions, usePointsImpact, useSaveCategory, useSaveProduct, useSetProductCode } from '@/lib/design-catalog-api'
-import { useDensity } from '@/lib/density'
-import type { UiError } from '@/lib/errors'
-import { hasFeature } from '@/lib/features'
-import { formatNumber, formatServerDatetime } from '@/lib/format'
-import { useBoot } from '@/lib/frappe-core'
-import { NotFound } from '@/routes/not-found'
 import type { DesignCategoryFilters, DesignCategoryRow, DesignProductLine, DesignProductRow, DesignSupplierRef } from '@/types/design-catalog'
 import { Toggle } from './board'
 

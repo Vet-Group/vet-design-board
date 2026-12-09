@@ -1,11 +1,16 @@
 import { ImageIcon, Maximize2 } from 'lucide-react'
 import { lazy, Suspense, useState, type KeyboardEvent } from 'react'
 import { lateDays, PriorityChip, SalesChip } from '@/components/design-task-sheet'
-import { Badge } from '@/components/ui/badge'
-import { cn } from '@/lib/cn'
+import {
+  Badge,
+  cn,
+  formatNumber,
+  formatServerDatetime,
+  parseServerDatetime,
+  todayInVietnam,
+  personColours,
+} from '@vet/ui'
 import { DESIGN_WORK_TYPE_LABEL, skuLabel } from '@/lib/design-board-api'
-import { formatNumber, formatServerDatetime, parseServerDatetime, todayInVietnam } from '@/lib/format'
-import { personColours } from '@/lib/person-color'
 import type { DesignBoardOptions, DesignTaskCard } from '@/types/design-board'
 
 const DesignLightbox = lazy(() => import('@/components/design-lightbox'))

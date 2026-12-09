@@ -2,18 +2,39 @@ import type { ColumnDef } from '@tanstack/react-table'
 import { parseAsString, useQueryStates } from 'nuqs'
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { ActionToast, type Toast } from '@/components/action-toast'
-import { DataTable } from '@/components/data-table/data-table'
-import { DetailPanel } from '@/components/data-table/detail-panel'
-import { ErrorNotice } from '@/components/error-notice'
-import { PageHeader } from '@/components/page-header'
-import { LoadingRows, OfflineNotice, QueryState } from '@/components/query-state'
-import { ReasonDialog } from '@/components/reason-dialog'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { Dialog, DialogBody, DialogContent, DialogFooter } from '@/components/ui/dialog'
-import { Field, Input } from '@/components/ui/field'
-import { useSession } from '@/layout/session-context'
+import {
+  ActionToast,
+  type Toast,
+  DataTable,
+  DetailPanel,
+  ErrorNotice,
+  PageHeader,
+  LoadingRows,
+  OfflineNotice,
+  QueryState,
+  ReasonDialog,
+  Badge,
+  Button,
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogFooter,
+  Field,
+  Input,
+  useSession,
+  useDensity,
+  type UiError,
+  formatDate,
+  formatNumber,
+  formatPercent,
+  formatServerDatetime,
+  todayInVietnam,
+  useBoot,
+  MOBILE_QUERY,
+  useMediaQuery,
+  orderLink,
+  NotFound,
+} from '@vet/ui'
 import { DESIGN_FEATURE, designTaskPath, useDesignBoardOptions } from '@/lib/design-board-api'
 import {
   TIER_LABEL,
@@ -28,13 +49,6 @@ import {
   useReopenMonth,
   useSetMonthInputs,
 } from '@/lib/design-points-api'
-import { useDensity } from '@/lib/density'
-import type { UiError } from '@/lib/errors'
-import { formatDate, formatNumber, formatPercent, formatServerDatetime, todayInVietnam } from '@/lib/format'
-import { useBoot } from '@/lib/frappe-core'
-import { MOBILE_QUERY, useMediaQuery } from '@/lib/media-query'
-import { orderLink } from '@/lib/order-link'
-import { NotFound } from '@/routes/not-found'
 import type { DesignPointsMonth, DesignPointsRow, DesignerMonth, UnscoredRequest } from '@/types/design-points'
 
 const TOAST_MS = 6000

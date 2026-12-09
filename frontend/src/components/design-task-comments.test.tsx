@@ -2,7 +2,7 @@
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { UiError } from '@/lib/errors'
+import type { UiError } from '@vet/ui'
 import type { DesignTaskComment } from '@/types/design-board'
 import { TaskComments } from './design-task-comments'
 

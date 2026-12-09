@@ -1,16 +1,28 @@
 import { useCallback, useEffect, useId, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { DuplicateNotice } from '@/components/design-duplicate-notice'
-import { ErrorNotice } from '@/components/error-notice'
-import { FieldRow } from '@/components/field-row'
-import { Button } from '@/components/ui/button'
-import { Dialog, DialogBody, DialogContent, DialogFooter } from '@/components/ui/dialog'
-import { Field, Input, Select, Textarea } from '@/components/ui/field'
-import { Option } from '@/components/ui/option'
-import { cn } from '@/lib/cn'
+import {
+  ErrorNotice,
+  FieldRow,
+  Button,
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogFooter,
+  Field,
+  Input,
+  Select,
+  Textarea,
+  Option,
+  cn,
+  type UiError,
+  formatNumber,
+  fromDatetimeLocal,
+  isFutureLocal,
+  parseServerDatetime,
+  toDatetimeLocal,
+  useDebounced,
+} from '@vet/ui'
 import { AMAZON_LISTING_LABEL, type BriefChanges, type CreateArgs, CREATIVE_RATIO_LABEL, DESIGN_PRIORITIES, DESIGN_PRIORITY_LABEL, DESIGN_WORK_TYPE_LABEL, type MoveRunner, skuLabel, uploadImages, useAnnotateDesignTask, useAssignDesignTask, newRequestKey, useCreateDesignTask, useSkuLookup, useSubmitDesignTask, useUpdateDesignTask, VIDEO_REVIEW_LABEL } from '@/lib/design-board-api'
-import type { UiError } from '@/lib/errors'
-import { formatNumber, fromDatetimeLocal, isFutureLocal, parseServerDatetime, toDatetimeLocal } from '@/lib/format'
-import { useDebounced } from '@/lib/use-debounced'
 import type { DesignBoardOptions, DesignCategoryOption, DesignPriority, DesignSkuMatch, DesignTaskCreated, DesignTaskFields } from '@/types/design-board'
 
 /** The longest theme the server keeps (`design_task.THEME_LENGTH`) and the most a brief may ask for. */

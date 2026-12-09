@@ -4,13 +4,9 @@ import userEvent from '@testing-library/user-event'
 import { NuqsAdapter } from 'nuqs/adapters/react-router/v7'
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { SessionProvider } from '@/layout/session-context'
-import type { Query } from '@/lib/frappe-core'
-import { todayInVietnam } from '@/lib/format'
-import { bootOf, bootState } from '@/test-support/boot-support'
+import { SessionProvider, type Query, todayInVietnam } from '@vet/ui'
+import { bootOf, bootState, settleThenCleanup, mockViewport, query } from '@vet/ui/test-support'
 import { DESIGNER, OTHER_DESIGNER, options } from '@/test-support/design-board-fixtures'
-import { settleThenCleanup } from '@/test-support/nuqs-support'
-import { mockViewport, query } from '@/test-support/screen-support'
 import type { DesignOverview as Overview, DesignOverviewCell, DesignOverviewQuery, DesignerStats, DesignerStatsRow } from '@/types/design-board'
 import { DesignOverview } from './overview'
 
@@ -23,7 +19,7 @@ const state: { overview: Query<Overview>; asked: DesignOverviewQuery[]; askedOve
 }
 
 vi.mock('frappe-react-sdk', () => ({ useFrappeEventListener: () => undefined }))
-vi.mock('@/lib/frappe-core', async (original) => (await import('@/test-support/boot-support')).withBoot(await original<typeof import('@/lib/frappe-core')>()))
+vi.mock('../../../packages/ui/src/lib/frappe-core', async (original) => (await import('@vet/ui/test-support')).withBoot(await original<typeof import('../../../packages/ui/src/lib/frappe-core')>()))
 vi.mock('@/lib/design-board-api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/design-board-api')>()),
   useDesignBoardOptions: () => query(options()),

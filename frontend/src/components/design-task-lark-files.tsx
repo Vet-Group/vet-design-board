@@ -1,5 +1,4 @@
-import { FieldRow } from '@/components/field-row'
-import { Thumb } from '@/components/thumb'
+import { FieldRow, Thumb } from '@vet/ui'
 import type { DesignTaskLarkFiles } from '@/types/design-board'
 
 /** What a browser shows as a picture; anything else (a video, a TIFF or PSD original, a ZIP) opens as a link. */

@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { personColours } from '@/lib/person-color'
+import { personColours } from '@vet/ui'
 import { card, options } from '@/test-support/design-board-fixtures'
 import type { DesignTaskCard } from '@/types/design-board'
 import { BoardCard, nameInitials, waiting, type CardDensity } from './board-card'

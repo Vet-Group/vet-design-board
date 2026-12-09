@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mockViewport } from '@/test-support/screen-support'
+import { mockViewport } from '@vet/ui/test-support'
 import { DESIGNER, fields, options, round } from '@/test-support/design-board-fixtures'
 import { CategoryStep, DecisionStep, ReasonStep, ReviseStep } from './design-task-decide-dialogs'
 

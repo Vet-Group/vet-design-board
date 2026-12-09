@@ -1,10 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { roundPictures, type Picture, type Review } from '@/components/design-round-images'
-import { Button } from '@/components/ui/button'
-import { Kbd } from '@/components/ui/kbd'
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { Button, Kbd, Popover, PopoverContent, PopoverTrigger, type UiError } from '@vet/ui'
 import { type MoveRunner, skuLabel, useApproveDesignTask, useDesignTaskRead } from '@/lib/design-board-api'
-import type { UiError } from '@/lib/errors'
 import type { DesignTaskCard, DesignTaskSheet } from '@/types/design-board'
 
 const DesignLightbox = lazy(() => import('@/components/design-lightbox'))

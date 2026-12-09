@@ -6,19 +6,27 @@ import { RoundPins } from '@/components/design-round-pins'
 import { TaskComments } from '@/components/design-task-comments'
 import { LarkFilesBlock } from '@/components/design-task-lark-files'
 import { WithdrawStep } from '@/components/design-task-withdraw'
-import { ErrorNotice } from '@/components/error-notice'
-import { FieldRow } from '@/components/field-row'
-import { QueryState } from '@/components/query-state'
-import { Badge, type Tone } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { Dialog, DialogBody, DialogContent } from '@/components/ui/dialog'
-import { Select } from '@/components/ui/field'
-import { Notice } from '@/components/ui/notice'
+import {
+  ErrorNotice,
+  FieldRow,
+  QueryState,
+  Badge,
+  type Tone,
+  Button,
+  Dialog,
+  DialogBody,
+  DialogContent,
+  Select,
+  Notice,
+  cn,
+  type UiError,
+  formatNumber,
+  formatServerDatetime,
+  parseServerDatetime,
+  MOBILE_QUERY,
+  useMediaQuery,
+} from '@vet/ui'
 import { AMAZON_LISTING_LABEL, CREATIVE_RATIO_LABEL, DESIGN_EVENT_LABEL, DESIGN_PRIORITIES, DESIGN_PRIORITY_LABEL, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, type MoveRunner, skuLabel, useApproveDesignTask, useClaimDesignTask, useDesignTask, useLockDesignPoints, useResumeDesignTask, useSetDesignPriority, VIDEO_REVIEW_LABEL } from '@/lib/design-board-api'
-import { cn } from '@/lib/cn'
-import type { UiError } from '@/lib/errors'
-import { formatNumber, formatServerDatetime, parseServerDatetime } from '@/lib/format'
-import { MOBILE_QUERY, useMediaQuery } from '@/lib/media-query'
 import { useDesignTaskChanged } from '@/lib/design-board-realtime'
 import type { DesignActionState, DesignBoardOptions, DesignPriority, DesignTaskLink, DesignTaskSheet as SheetData, DesignTaskStatus } from '@/types/design-board'
 

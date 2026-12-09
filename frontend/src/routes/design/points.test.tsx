@@ -4,14 +4,10 @@ import userEvent from '@testing-library/user-event'
 import { NuqsAdapter } from 'nuqs/adapters/react-router/v7'
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { SessionProvider } from '@/layout/session-context'
+import { SessionProvider, formatNumber, todayInVietnam, type Query } from '@vet/ui'
 import { shiftMonth } from '@/lib/design-points-api'
-import { formatNumber, todayInVietnam } from '@/lib/format'
-import type { Query } from '@/lib/frappe-core'
-import { bootOf, bootState } from '@/test-support/boot-support'
+import { bootOf, bootState, settleThenCleanup, mockViewport, query } from '@vet/ui/test-support'
 import { DESIGNER, OTHER_DESIGNER, options } from '@/test-support/design-board-fixtures'
-import { settleThenCleanup } from '@/test-support/nuqs-support'
-import { mockViewport, query } from '@/test-support/screen-support'
 import type { DesignerMonth, DesignPointsMonth, DesignPointsRow } from '@/types/design-points'
 import { DesignPoints } from './points'
 
@@ -24,7 +20,7 @@ const setInputs = vi.fn()
 const closeMonth = vi.fn()
 const reopenMonth = vi.fn()
 
-vi.mock('@/lib/frappe-core', async (original) => (await import('@/test-support/boot-support')).withBoot(await original<typeof import('@/lib/frappe-core')>()))
+vi.mock('../../../packages/ui/src/lib/frappe-core', async (original) => (await import('@vet/ui/test-support')).withBoot(await original<typeof import('../../../packages/ui/src/lib/frappe-core')>()))
 vi.mock('@/lib/design-board-api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/design-board-api')>()),
   useDesignBoardOptions: (enabled: boolean) => query(enabled ? options() : null),

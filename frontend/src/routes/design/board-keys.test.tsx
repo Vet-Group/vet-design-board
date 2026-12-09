@@ -4,12 +4,9 @@ import userEvent from '@testing-library/user-event'
 import { NuqsAdapter } from 'nuqs/adapters/react-router/v7'
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { SessionProvider } from '@/layout/session-context'
-import type { Query } from '@/lib/frappe-core'
-import { bootOf, bootState } from '@/test-support/boot-support'
+import { SessionProvider, type Query } from '@vet/ui'
+import { bootOf, bootState, settleThenCleanup, mockViewport, query } from '@vet/ui/test-support'
 import { actions, board, card, fields, round, sheet } from '@/test-support/design-board-fixtures'
-import { settleThenCleanup } from '@/test-support/nuqs-support'
-import { mockViewport, query } from '@/test-support/screen-support'
 import type { DesignBoardColumns, DesignTaskCard } from '@/types/design-board'
 import { DesignBoard } from './board'
 import { boardKey, NEWER_ROUND, NO_PICTURE } from './board-keys'
@@ -19,7 +16,7 @@ const readRun = vi.fn()
 const approveRun = vi.fn()
 
 vi.mock('frappe-react-sdk', () => ({ useFrappeEventListener: () => undefined }))
-vi.mock('@/lib/frappe-core', async (original) => (await import('@/test-support/boot-support')).withBoot(await original<typeof import('@/lib/frappe-core')>()))
+vi.mock('../../../packages/ui/src/lib/frappe-core', async (original) => (await import('@vet/ui/test-support')).withBoot(await original<typeof import('../../../packages/ui/src/lib/frappe-core')>()))
 vi.mock('@/lib/design-board-api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/design-board-api')>()),
   useDesignBoardOptions: () => query(null),

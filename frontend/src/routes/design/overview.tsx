@@ -1,11 +1,21 @@
 import { parseAsInteger, parseAsString, parseAsStringLiteral, useQueryStates } from 'nuqs'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { ErrorNotice } from '@/components/error-notice'
-import { PageHeader } from '@/components/page-header'
-import { LoadingRows, OfflineNotice, QueryState } from '@/components/query-state'
-import { Button } from '@/components/ui/button'
-import { Input, Select } from '@/components/ui/field'
+import {
+  ErrorNotice,
+  PageHeader,
+  LoadingRows,
+  OfflineNotice,
+  QueryState,
+  Button,
+  Input,
+  Select,
+  hasFeature,
+  formatNumber,
+  todayInVietnam,
+  useBoot,
+  NotFound,
+} from '@vet/ui'
 import {
   DESIGN_BOARD_PATH,
   DESIGN_FEATURE,
@@ -16,10 +26,6 @@ import {
   useDesignOverview,
 } from '@/lib/design-board-api'
 import { YEAR_MONTH, monthLabel } from '@/lib/design-points-api'
-import { hasFeature } from '@/lib/features'
-import { formatNumber, todayInVietnam } from '@/lib/format'
-import { useBoot } from '@/lib/frappe-core'
-import { NotFound } from '@/routes/not-found'
 import type { DesignOverviewCell, DesignOverviewCount, DesignOverviewQuery } from '@/types/design-board'
 import { Toggle } from './board'
 import { DesignerPerformance } from './designer-performance'

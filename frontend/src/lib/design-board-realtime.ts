@@ -1,4 +1,4 @@
-import { DEBOUNCE_MS, OPEN_RECORD_GAP_MS, useAnnouncement, useAnnouncementBridge, useLimitedRead } from '@/lib/realtime'
+import { DEBOUNCE_MS, OPEN_RECORD_GAP_MS, useAnnouncement, useAnnouncementBridge, useLimitedRead } from '@vet/ui'
 
 /**
  * Sent to the whole site after a design task moved (vet_design_board/design_task_notice.py), with the task's name only. Each

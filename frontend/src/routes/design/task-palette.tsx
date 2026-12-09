@@ -1,12 +1,8 @@
 import { Command } from 'cmdk'
 import { STATUS_TONE } from '@/components/design-task-sheet'
-import { ErrorNotice } from '@/components/error-notice'
-import { Badge } from '@/components/ui/badge'
-import { cn } from '@/lib/cn'
+import { ErrorNotice, Badge, cn, useDebounced, type PaletteResultsProps } from '@vet/ui'
 import { DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, designTaskPath, skuLabel, useDesignBoardOptions, useDesignRows } from '@/lib/design-board-api'
-import { useDebounced } from '@/lib/use-debounced'
 import type { DesignTaskRow } from '@/types/design-board'
-import type { PaletteResultsProps } from '@/types/palette'
 
 /** A task id is the record's hash: letters and digits only, so a SKU with a dash never reads as one. */
 const TASK_ID = /^[0-9a-z]{10}$/i

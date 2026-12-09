@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mockViewport, query } from '@/test-support/screen-support'
+import { mockViewport, query } from '@vet/ui/test-support'
 import { DESIGNER, OTHER_DESIGNER, fields, options } from '@/test-support/design-board-fixtures'
 import type { DesignDuplicate, DesignSkuMatch } from '@/types/design-board'
 import { replacementOf } from './design-task-decide-dialogs'

@@ -2,33 +2,44 @@ import type { ColumnDef } from '@tanstack/react-table'
 import { Plus } from 'lucide-react'
 import { parseAsInteger, parseAsString, parseAsStringLiteral, useQueryStates } from 'nuqs'
 import { useEffect, useRef, useState } from 'react'
-import { ActionToast, type Toast } from '@/components/action-toast'
-import { DataTable } from '@/components/data-table/data-table'
+import {
+  ActionToast,
+  type Toast,
+  DataTable,
+  ErrorNotice,
+  PageHeader,
+  OfflineNotice,
+  SearchBox,
+  Badge,
+  Button,
+  Dialog,
+  DialogBody,
+  DialogClose,
+  DialogContent,
+  DialogFooter,
+  DialogTrigger,
+  Select,
+  Skeleton,
+  tabBarClass,
+  tabClass,
+  useSession,
+  cn,
+  useDensity,
+  type UiError,
+  hasFeature,
+  formatNumber,
+  formatServerDatetime,
+  useBoot,
+  MOBILE_QUERY,
+  useMediaQuery,
+  withViewTransition,
+  NotFound,
+} from '@vet/ui'
 import { CreateTaskDialog, type TaskPrefill } from '@/components/design-task-dialogs'
 import { DesignTaskSheet, PriorityChip, STATUS_TONE, SalesChip, lateDays } from '@/components/design-task-sheet'
-import { ErrorNotice } from '@/components/error-notice'
-import { PageHeader } from '@/components/page-header'
-import { OfflineNotice } from '@/components/query-state'
-import { SearchBox } from '@/components/search-box'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { Dialog, DialogBody, DialogClose, DialogContent, DialogFooter, DialogTrigger } from '@/components/ui/dialog'
-import { Select } from '@/components/ui/field'
-import { Skeleton } from '@/components/ui/skeleton'
-import { tabBarClass, tabClass } from '@/components/ui/tabs'
-import { useSession } from '@/layout/session-context'
-import { cn } from '@/lib/cn'
-import { useDensity } from '@/lib/density'
 import { boardKey, DESIGN_COLUMNS, DESIGN_FEATURE, DESIGN_PRIORITY_LABEL, DESIGN_ROWS_PAGE, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, skuLabel, useDesignBoard, useDesignBoardOptions, useDesignColumnPage, useDesignRows, useOptimisticMove } from '@/lib/design-board-api'
-import type { UiError } from '@/lib/errors'
-import { hasFeature } from '@/lib/features'
-import { formatNumber, formatServerDatetime } from '@/lib/format'
-import { useBoot } from '@/lib/frappe-core'
-import { MOBILE_QUERY, useMediaQuery } from '@/lib/media-query'
 import { useDesignTaskChanged } from '@/lib/design-board-realtime'
 import { presetFor, readPresetChoice, REVIEW_ROLE, writePresetChoice, type BoardPresetId } from '@/lib/remembered-design-board'
-import { withViewTransition } from '@/lib/view-transition'
-import { NotFound } from '@/routes/not-found'
 import { BoardCard, CardBody, storeLabel, useCardDensity, type CardDensity } from './board-card'
 import { DragCard, DropColumn, useBoardDrag, type BoardDrag } from './board-drag'
 import { ShortcutHint, useBoardKeys } from './board-keys'

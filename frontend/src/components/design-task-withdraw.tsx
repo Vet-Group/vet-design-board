@@ -1,8 +1,6 @@
 import { useState } from 'react'
 import { Step, useStepRun, type StepDone } from '@/components/design-task-dialogs'
-import { ReasonField } from '@/components/reason-dialog'
-import { Button } from '@/components/ui/button'
-import { Box } from '@/components/ui/notice'
+import { ReasonField, Button, Box } from '@vet/ui'
 import { type MoveRunner, skuLabel, useWithdrawDesignTask } from '@/lib/design-board-api'
 import type { DesignTaskFields } from '@/types/design-board'
 

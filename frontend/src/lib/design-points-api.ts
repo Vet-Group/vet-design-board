@@ -1,5 +1,5 @@
 import { DESIGN_FEATURE } from './design-board-api'
-import { useMutation, useQuery, type Mutation, type Query } from './frappe-core'
+import { useMutation, useQuery, type Mutation, type Query } from '@vet/ui'
 import type { DesignerMonth, DesignPointsMonth, DesignTier, MonthInputs } from '@/types/design-points'
 
 const SCREEN = 'vet_design_board.screens.design_points'
