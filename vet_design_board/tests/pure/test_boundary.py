@@ -60,6 +60,7 @@ TEST_HELPERS = frozenset(
 		"vet_erp.vet_governance.tests.store_limited_matrix",
 		"vet_erp.vet_governance.tests.test_store_limited_staff",
 		"vet_erp.vet_fulfillment.transition",
+		"vet_erp.vet_workspace.saved_views",  # the saved views the board registers through its hook
 		"vet_erp.vet_governance.my_work",
 		"vet_erp.vet_governance.sso",
 		"vet_erp.vet_governance.store_bound_frappe",
