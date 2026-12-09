@@ -386,6 +386,20 @@ describe('DesignTaskSheet states', () => {
     expect(within(screen.getByRole('region', { name: 'Lý do trả sửa lần 1' })).getByText('Màu chưa đúng')).toBeTruthy()
   })
 
+  it.each([
+    ['submitted', true],
+    ['returned', true],
+    ['todo', false],
+    ['in_progress', false],
+  ] as const)('orders the hand-ins against the request in the DOM for a %s task (hand-ins first: %s)', (status, roundsFirst) => {
+    renderSheet(sheet({ task: fields({ status, designer: DESIGNER, first_designer: DESIGNER, rounds_count: 1 }), rounds: [round()] }))
+    const rounds = screen.getByRole('region', { name: 'Bài nộp' })
+    const brief = screen.getByRole('region', { name: 'Yêu cầu' })
+    const before = roundsFirst ? rounds : brief
+    const after = roundsFirst ? brief : rounds
+    expect(before.compareDocumentPosition(after) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
   it('opens a related task from "Liên quan"', async () => {
     const props = renderSheet(
       sheet({ related: { parent: [], revisions: [{ name: 'DT-0002', sku: 'MUG-ABC61', status: 'todo' }], siblings: [], replaces: [], replaced_by: [] } }),
