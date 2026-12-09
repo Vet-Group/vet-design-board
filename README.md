@@ -7,7 +7,18 @@ moved here with its history; its DocTypes keep their names and tables, in the mo
 
 - Requires: Frappe and ERPNext version 16 (`pyproject.toml`), and `vet_erp` (`required_apps` in `hooks.py`).
 - Release: tag this repository (`vX.Y.Z`); the `erp` repository pins the tag in `infra/image/apps.json`, builds one
-  image with every app and deploys it. This repository has no deploy of its own.
+  image with every app and deploys it. This repository has no deploy of its own. Right after pushing the tag, open the
+  pin pull request from an up-to-date `erp` checkout:
+
+  ```
+  python3 scripts/pin_app.py pin vet-design-board vX.Y.Z
+  ```
+
+  It changes that one line on a fresh branch of `erp` `main` and opens the pull request, listing the pull requests
+  merged here since the previous pin and saying whether migrate has work (a patch, a DocType or another file the
+  migrate fingerprint covers), which decides the deploy path. It only moves the pin forward; to go back, revert the
+  pin pull request. The release reaches production in the next night deploy batch, where
+  `python3 scripts/pin_app.py check` first lists any app tag that is still unpinned.
 - Tests: `.github/workflows/ci.yml` builds a bench with Frappe, ERPNext and `vet_erp` at the `erp` tag or commit in
   `.github/erp-ref`, installs this app on a test site and runs `bench run-tests --app vet_design_board`; the pure
   tests (`pytest`, `vet_design_board/core` and `vet_design_board/tests/pure`) run without a site. The `erp` CI also
