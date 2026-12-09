@@ -294,6 +294,7 @@ function SheetBody({
   const opener = useRef<ButtonKey | null>(null)
   const states = buttonStates(data)
   const lastRound = data.rounds.at(-1) ?? null
+  const reviewing = task.status === 'submitted' || task.status === 'returned'
   // A link from a submission's notice opens the decision at once, for a person who may decide, and a card dropped on a
   // column opens the step of its move, for a person who may take it; once only.
   const asked = decide ? (data.actions.approve.allowed && lastRound ? 'decide' : null) : opening && data.actions[opening].allowed ? opening : null
@@ -390,6 +391,7 @@ function SheetBody({
     }
   }
 
+  const roundsBlock = <RoundsBlock data={data} nameOf={nameOf} review={review} onPinned={onPinned} />
   return (
     <>
       <div className="flex flex-wrap items-center gap-2">
@@ -432,9 +434,11 @@ function SheetBody({
       ) : (
         <ActionBar barRef={bar} entries={entries.filter((entry) => !pinned.includes(entry))} states={states} busy={busy || !options} onPress={press} />
       )}
+      {/* A task waiting on its Creative Lead puts the hand-ins first, so the work shows without a scroll; DOM order = visual order. */}
+      {reviewing ? roundsBlock : null}
       <BriefBlock data={data} options={options} nameOf={nameOf} onPriority={changePriority} />
       <LarkFilesBlock groups={data.lark_files} />
-      <RoundsBlock data={data} nameOf={nameOf} review={review} onPinned={onPinned} />
+      {reviewing ? null : roundsBlock}
       {task.status === 'done' ? <ResultBlock data={data} /> : null}
       <HistoryBlock data={data} nameOf={nameOf} />
       <Block title="Bình luận">

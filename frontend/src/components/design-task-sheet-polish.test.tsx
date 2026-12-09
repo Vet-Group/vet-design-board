@@ -95,14 +95,14 @@ describe('DesignTaskSheet return banner', () => {
 })
 
 describe('DesignTaskSheet body order', () => {
-  it('puts the brief before the rounds and the rounds before the history and the comments', () => {
+  it('puts the rounds before the brief, and the brief before the history and the comments, for a returned task', () => {
     renderSheet(returned())
     const brief = screen.getByRole('region', { name: 'Yêu cầu' })
     const rounds = screen.getByRole('region', { name: 'Bài nộp' })
     const history = screen.getByRole('region', { name: 'Lịch sử' })
     const comments = screen.getByRole('region', { name: 'Bình luận' })
-    expect(before(brief, rounds)).toBe(true)
-    expect(before(rounds, history)).toBe(true)
+    expect(before(rounds, brief)).toBe(true)
+    expect(before(brief, history)).toBe(true)
     expect(before(history, comments)).toBe(true)
   })
 })
