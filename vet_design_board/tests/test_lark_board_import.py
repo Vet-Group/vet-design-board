@@ -31,6 +31,7 @@ from vet_design_board.design_board_setup import (
 	TASK,
 	writing,
 )
+from vet_design_board.patches import fill_legacy_design_product
 from vet_design_board.tests.design_board_testing import CHANNEL_A, DRAWER, LEAD, SELLER_A, DesignBoardCase
 
 DUMP = Path(__file__).resolve().parents[1] / "core" / "tests" / "fixtures" / "lark_board"
@@ -187,6 +188,8 @@ class TestApply(ImportCase):
 		self.assertEqual(
 			(task.requested_by, task.category, task.done_day), (SELLER_A, category, date(2026, 3, 12))
 		)
+		# A design task carries its category's product, as one asked for on the ERP does.
+		self.assertEqual(task.product, "MUG")
 		self.assertEqual(
 			(task.request_text, task.reference_links, task.note),
 			("Test brief A004\nsecond line", "https://example.test/ref-a004", "Test note A004"),
@@ -275,6 +278,19 @@ class TestApply(ImportCase):
 		report = self.report_data()
 		self.assertEqual((report["sku"]["registry_created"], report["months"]["written"]), (0, []))
 		self.assertEqual(report["stores"]["created"], [])
+
+	def test_the_patch_gives_an_older_lark_design_task_its_category_product_once(self):
+		self.apply()
+		task = task_of("recFakeA004")
+		# As the import left a design task before it set the product.
+		frappe.db.set_value(TASK, task.name, "product", None, update_modified=False)
+
+		self.assertEqual(fill_legacy_design_product.execute(), 1)
+
+		self.assertEqual(
+			frappe.db.get_value(TASK, task.name, ["product", "modified"]), ("MUG", task.modified)
+		)
+		self.assertEqual(fill_legacy_design_product.execute(), 0)
 
 	def test_a_category_differing_only_in_accents_is_the_existing_one(self):
 		existing = frappe.get_doc(
