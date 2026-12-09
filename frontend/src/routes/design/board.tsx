@@ -156,6 +156,7 @@ function DueText({ card }: { card: DesignTaskCard }) {
 interface ColumnView {
   status: DesignColumnStatus
   count: number
+  late: number
   cards: DesignTaskCard[]
 }
 
@@ -206,6 +207,7 @@ function Board({
           >
             {DESIGN_STATUS_LABEL[column.status]}
             <span className="font-mono text-[11.5px]">{formatNumber(column.count)}</span>
+            {column.late ? <span className="whitespace-nowrap text-[11.5px] font-medium text-danger-strong">· {formatNumber(column.late)} trễ</span> : null}
           </button>
         ))}
       </div>
@@ -236,6 +238,7 @@ function Board({
                     {formatNumber(column.count)}
                   </Badge>
                   <span className="[writing-mode:vertical-rl]">{DESIGN_STATUS_LABEL[column.status]}</span>
+                  {column.late ? <span className="text-[11.5px] font-medium text-danger-strong [writing-mode:vertical-rl]">{formatNumber(column.late)} trễ</span> : null}
                 </button>
               </h2>
             </DropColumn>
@@ -254,6 +257,7 @@ function Board({
                   <Badge tone={STATUS_TONE[column.status]} className="font-mono tabular-nums">
                     {formatNumber(column.count)}
                   </Badge>
+                  {column.late ? <span className="whitespace-nowrap text-[12px] font-medium text-danger-strong">· {formatNumber(column.late)} trễ</span> : null}
                   {phone ? null : (
                     <button
                       type="button"
@@ -385,7 +389,7 @@ function withMore(board: DesignBoardColumns, more: MoreCards | null): ColumnView
     const column = board.columns[status]
     const extra = more?.base === board ? (more.cards[status] ?? []) : []
     const seen = new Set(column.cards.map((card) => card.name))
-    return { status, count: column.count, cards: [...column.cards, ...extra.filter((card) => !seen.has(card.name))] }
+    return { status, count: column.count, late: column.late, cards: [...column.cards, ...extra.filter((card) => !seen.has(card.name))] }
   })
 }
 

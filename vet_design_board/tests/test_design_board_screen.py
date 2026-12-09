@@ -6,7 +6,7 @@ from datetime import date, timedelta
 from unittest.mock import patch
 
 import frappe
-from frappe.utils import getdate
+from frappe.utils import getdate, now_datetime
 from vet_erp.vet_design import thumb_store
 
 from vet_design_board import design_points, design_task, task_cover
@@ -74,6 +74,28 @@ class TestColumns(BoardCase):
 				seen = self.cards(user)
 				self.assertEqual(sorted(seen["todo"]), sorted([self.todo, self.other]))
 				self.assertNotIn(self.voided, [name for names in seen.values() for name in names])
+
+	def test_each_column_counts_its_late_tasks_as_the_overdue_filter_finds_them(self):
+		yesterday = now_datetime() - timedelta(days=1)
+		# A task past its deadline is late only while someone still has to work on it.
+		for name in (self.todo, self.handed_in, self.done, self.paused):
+			frappe.db.set_value(TASK, name, "deadline", yesterday)
+
+		def late(user, filters=None) -> dict[str, int]:
+			columns = self.as_user(user, design_board.board, filters)["columns"]
+			return {status: column["late"] for status, column in columns.items()}
+
+		none = {status: 0 for status in design_board.COLUMNS}
+		self.assertEqual(late(SELLER_A), none | {"todo": 1, "submitted": 1})
+		overdue = {"due": "overdue"}
+		self.assertEqual(
+			late(SELLER_A), {status: len(names) for status, names in self.cards(SELLER_A, overdue).items()}
+		)
+		# The filters of the board narrow the count, and a person counts only the tasks of their stores.
+		self.assertEqual(late(SELLER_A, {"design_store": "XYZ"}), none)
+		self.assertEqual(late(SELLER_A, {"q": "NO-SUCH-SKU"}), none)
+		self.assertEqual(late(SELLER_B), none)
+		self.assertEqual(late(SELLER_A, {"designer": DRAWER}), none | {"todo": 1, "submitted": 1})
 
 	def test_a_done_card_leaves_the_board_after_its_window_unless_every_done_is_asked(self):
 		frappe.db.set_value(

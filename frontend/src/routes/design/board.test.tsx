@@ -262,6 +262,25 @@ describe('DesignBoard columns and cards', () => {
     expect(due.textContent).not.toContain('Lần')
   })
 
+  it('says in each column header how many of its tasks are late, from the count of the server and not the cards loaded', () => {
+    state.board = query(board(cards, { todo: 40 }, { todo: 12, in_progress: 0 }))
+    renderBoard('/design/board')
+    expect(within(column(/^Chờ làm/)).getByText('· 12 trễ')).toBeTruthy()
+    for (const name of [/^Đang thiết kế/, /^Chờ duyệt/, /^Cần sửa/, /^Xong/, /^Tạm ngưng/]) expect(within(column(name)).queryByText(/trễ/)).toBeNull()
+  })
+
+  it('keeps the late count on a folded column and on the tab of a phone', async () => {
+    state.board = query(board(cards, {}, { todo: 3 }))
+    window.localStorage.setItem('vet.design-collapsed:seller@example.test', JSON.stringify(['todo']))
+    const view = renderBoard('/design/board')
+    expect(within(screen.getByRole('button', { name: 'Mở cột Chờ làm' })).getByText('3 trễ')).toBeTruthy()
+    view.unmount()
+    mockViewport(400)
+    renderBoard('/design/board')
+    expect(within(screen.getByRole('tab', { name: /^Chờ làm/ })).getByText('· 3 trễ')).toBeTruthy()
+    expect(screen.getByRole('tab', { name: /^Xong/ }).textContent).toBe('Xong1')
+  })
+
   it('shows "Có sales" with the order count on a card whose SKU was ordered', () => {
     state.board = query(board([card({ name: 'DT-1', sales: 12 }), card({ name: 'DT-2', sku: 'MUG-ABC62', sales: 0 })]))
     renderBoard('/design/board')
@@ -333,7 +352,7 @@ describe('DesignBoard columns and cards', () => {
     state.board = query(board(cards))
     renderBoard('/design/board')
     const tabs = within(screen.getByRole('tablist', { name: 'Cột trạng thái' })).getAllByRole('tab')
-    expect(tabs.map((tab) => tab.textContent)).toEqual(['Chờ làm2', 'Đang thiết kế0', 'Chờ duyệt0', 'Cần sửa0', 'Xong1', 'Tạm ngưng0'])
+    expect(tabs.map((tab) => tab.textContent)).toEqual(['Chờ làm2· 1 trễ', 'Đang thiết kế0', 'Chờ duyệt0', 'Cần sửa0', 'Xong1', 'Tạm ngưng0'])
     expect(tabs[0]?.getAttribute('aria-selected')).toBe('true')
     await userEvent.click(tabs[4]!)
     expect(tabs[4]?.getAttribute('aria-selected')).toBe('true')

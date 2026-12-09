@@ -22,6 +22,15 @@ describe('moveCard', () => {
     ])
   })
 
+  it('moves the late count with a late card, and adds none to "Xong" or "Tạm ngưng"', () => {
+    const late = board([card({ name: 'DT-1', overdue: true }), card({ name: 'DT-2', sku: 'MUG-ABC62' })], { todo: 40 }, { todo: 5 })
+    const working = moveCard(late, 'DT-1', 'in_progress')
+    expect([working.columns.todo.late, working.columns.in_progress.late]).toEqual([4, 1])
+    const done = moveCard(late, 'DT-1', 'done')
+    expect([done.columns.todo.late, done.columns.done.late]).toEqual([4, 0])
+    expect(moveCard(late, 'DT-2', 'in_progress').columns.todo.late).toBe(5)
+  })
+
   it('drops a voided task from the board and leaves a board without the card as it was', () => {
     const after = moveCard(before, 'DT-1', 'void')
     expect(after.columns.todo.count).toBe(39)

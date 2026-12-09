@@ -273,6 +273,20 @@ def _count(where: list, either: list) -> int:
 	return int(rows[0].total) if rows else 0
 
 
+def _late(where: list, either: list) -> dict[str, int]:
+	"""Per status, the tasks `flow.is_overdue` flags late under the filters of the board: one grouped read for every
+	column, not a count each. A status with none late is not in the answer."""
+	rows = frappe.get_list(
+		TASK,
+		filters=where + overdue_filters(now_datetime()),
+		or_filters=either,
+		fields=["status", {"COUNT": "*", "as": "total"}],
+		group_by="status",
+		limit_page_length=0,
+	)
+	return {row.status: int(row.total) for row in rows}
+
+
 def _people(rows: list) -> list:
 	"""Beside each person field of `rows`, `<field>_name`. A partner never reads a user id, which is the person's
 	e-mail: to them the field is a key that names nobody (`partner_access.person_key`, what `design_task` takes back
@@ -467,10 +481,15 @@ def board(filters: dict | str | None = None) -> dict:
 	given = _parse(filters)
 	where, either = _where(given)
 	ranked = _ranked(given)
+	late = _late(where, either)
 	columns = {}
 	for status in COLUMNS:
 		here = where + _in_column(status, given)
-		columns[status] = {"count": _count(here, either), "cards": _page(here, either, status, 0, ranked)}
+		columns[status] = {
+			"count": _count(here, either),
+			"late": late.get(status, 0),
+			"cards": _page(here, either, status, 0, ranked),
+		}
 	return {"columns": columns}
 
 
