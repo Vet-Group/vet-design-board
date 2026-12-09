@@ -75,6 +75,24 @@ class TestPartnerScope(TaskCase):
 		for code in ("PTB", "ABC", "NOCH"):
 			self.assertFalse(self.as_user(PARTNER_A, frappe.has_permission, STORE, "read", code), code)
 
+	def test_a_partner_counts_the_late_tasks_of_its_stores_only(self):
+		for name in (self.theirs, self.vets):
+			frappe.db.set_value(
+				TASK, name, "deadline", frappe.utils.add_days(frappe.utils.now_datetime(), -1)
+			)
+
+		def late(user) -> int:
+			return sum(
+				column["late"] for column in self.as_user(user, design_board.board)["columns"].values()
+			)
+
+		self.assertEqual(late(PARTNER_A), 0)
+		self.assertEqual(late(PARTNER_NONE), 0)
+		self.assertEqual(late(PARTNER_B), 1)
+		self.assertEqual(late(PARTNER_TWO), 1)
+		# A VET seller does not count a partner's late task either.
+		self.assertEqual(late(SELLER_A), 1)
+
 	def test_a_partner_is_offered_no_requester_and_a_link_naming_one_shows_no_task(self):
 		mine = self.new(user=PARTNER_A, design_store="PTA")["task"]
 		options = self.as_user(PARTNER_A, design_board.options)
