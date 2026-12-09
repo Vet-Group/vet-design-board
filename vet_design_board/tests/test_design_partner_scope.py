@@ -75,6 +75,17 @@ class TestPartnerScope(TaskCase):
 		for code in ("PTB", "ABC", "NOCH"):
 			self.assertFalse(self.as_user(PARTNER_A, frappe.has_permission, STORE, "read", code), code)
 
+	def test_a_partner_is_offered_no_requester_and_a_link_naming_one_shows_no_task(self):
+		mine = self.new(user=PARTNER_A, design_store="PTA")["task"]
+		options = self.as_user(PARTNER_A, design_board.options)
+		self.assertEqual(options["requesters"], [])
+		cards = self.as_user(PARTNER_A, design_board.board, {"requested_by": PARTNER_A})
+		self.assertNotIn(
+			mine, [card.name for column in cards["columns"].values() for card in column["cards"]]
+		)
+		every = self.as_user(PARTNER_A, design_board.board)
+		self.assertIn(mine, [card.name for column in every["columns"].values() for card in column["cards"]])
+
 	def test_a_partner_is_offered_the_tasks_of_its_stores_only_in_the_palette(self):
 		mine = self.new(user=PARTNER_A, design_store="PTA")["task"]
 		sku = lambda task: frappe.db.get_value(TASK, task, "sku")  # noqa: E731

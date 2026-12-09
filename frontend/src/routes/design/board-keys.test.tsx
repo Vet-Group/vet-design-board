@@ -16,6 +16,8 @@ const readRun = vi.fn()
 const approveRun = vi.fn()
 
 vi.mock('frappe-react-sdk', () => ({ useFrappeEventListener: () => undefined }))
+// The saved views of the board are the Workspace's menu, checked in erp; here it reads nothing.
+vi.mock('@vet/ui-src/components/saved-views-menu', () => ({ SavedViewsMenu: () => null }))
 vi.mock('@vet/ui-src/lib/frappe-core', async (original) => (await import('@vet/ui/test-support')).withBoot(await original<object>()))
 vi.mock('../../lib/design-board-api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../lib/design-board-api')>()),

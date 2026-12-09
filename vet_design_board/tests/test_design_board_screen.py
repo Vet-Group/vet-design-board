@@ -117,6 +117,65 @@ class TestColumns(BoardCase):
 		self.assertEqual(actions["void"]["reason"], design_board.READ_ONLY)
 
 
+class TestMoreFilters(BoardCase):
+	def test_the_day_the_task_was_asked_for_bounds_the_columns_both_days_included(self):
+		long_ago = getdate() - timedelta(days=10)
+		frappe.db.set_value(TASK, self.todo, "requested_at", f"{long_ago} 09:00:00")
+		before = {"to": str(long_ago)}
+		self.assertEqual(self.cards(SELLER_A, before)["todo"], [self.todo])
+		self.assertEqual(self.cards(SELLER_A, before)["paused"], [])
+		after = {"from": str(long_ago + timedelta(days=1))}
+		self.assertEqual(self.cards(SELLER_A, after)["todo"], [])
+		self.assertEqual(self.cards(SELLER_A, after)["paused"], [self.paused])
+		self.assertEqual(
+			self.cards(SELLER_A, {"from": str(long_ago), "to": str(long_ago)})["todo"], [self.todo]
+		)
+		for wrong in ("2026-13-01", "yesterday", 5, "20261209", "2026W501", "9999-12-31"):
+			with self.subTest(wrong=wrong):
+				self.assertRaises(
+					frappe.ValidationError, self.as_user, SELLER_A, design_board.board, {"from": wrong}
+				)
+		# The last day there is has no next day to end on: refused, not a server error.
+		self.assertRaises(
+			frappe.ValidationError, self.as_user, SELLER_A, design_board.board, {"to": "9999-12-31"}
+		)
+
+	def test_category_product_and_requester_narrow_the_columns(self):
+		every = self.cards(LEAD)
+		self.assertEqual(self.cards(LEAD, {"category": self.mug}), every)
+		self.assertEqual(self.cards(LEAD, {"product": "MUG"}), every)
+		self.assertEqual(self.cards(LEAD, {"product": "TEE"}), {s: [] for s in design_board.COLUMNS})
+		self.assertEqual(
+			self.cards(LEAD, {"requested_by": LEAD}),
+			{s: [] for s in design_board.COLUMNS} | {"todo": [self.other]},
+		)
+		self.assertNotIn(self.other, self.cards(LEAD, {"requested_by": SELLER_A})["todo"])
+
+	def test_the_theme_is_found_by_any_part_of_it_and_its_wildcards_are_plain_text(self):
+		frappe.db.set_value(TASK, self.todo, "theme", "Giáng sinh 50% off")
+		self.assertEqual(self.cards(SELLER_A, {"theme": "sinh 50%"})["todo"], [self.todo])
+		self.assertEqual(self.cards(SELLER_A, {"theme": "%"})["todo"], [self.todo])
+		self.assertEqual(self.cards(SELLER_A, {"theme": "_"})["todo"], [])
+		self.assertEqual(self.cards(SELLER_A, {"theme": "tết"})["todo"], [])
+
+	def test_the_options_offer_the_products_and_the_requesters_of_the_tasks_seen(self):
+		options = self.as_user(LEAD, design_board.options)
+		self.assertIn("MUG", [p.name for p in options["products"]])
+		self.assertEqual(sorted(r.name for r in options["requesters"]), sorted({SELLER_A, LEAD}))
+		seller = self.as_user(SELLER_A, design_board.options)
+		self.assertNotIn(LEAD, [r.name for r in seller["requesters"]])
+
+	def test_the_saved_views_of_the_board_are_behind_the_board_gate(self):
+		self.as_user(SELLER_A, design_board.require_read)
+		self.assertRaises(frappe.PermissionError, self.as_user, OUTSIDER, design_board.require_read)
+
+	def test_the_creative_lead_may_set_the_company_default_of_the_board_and_a_seller_may_not(self):
+		from vet_erp.vet_workspace import saved_views
+
+		self.assertTrue(self.as_user(LEAD, saved_views.views, "design_board")["can_share"])
+		self.assertFalse(self.as_user(SELLER_A, saved_views.views, "design_board")["can_share"])
+
+
 class TestOptions(BoardCase):
 	def test_a_store_carries_its_default_designer_and_a_store_without_one_carries_none(self):
 		frappe.db.set_value(STORE, "ABC", "default_designer", DRAWER)

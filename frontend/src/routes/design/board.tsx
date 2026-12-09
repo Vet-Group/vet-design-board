@@ -34,6 +34,7 @@ import {
   useMediaQuery,
   withViewTransition,
   NotFound,
+  SavedViewsMenu,
 } from '@vet/ui'
 import { CreateTaskDialog, type TaskPrefill } from '../../components/design-task-dialogs'
 import { DesignTaskSheet, PriorityChip, STATUS_TONE, SalesChip, lateDays } from '../../components/design-task-sheet'
@@ -41,6 +42,7 @@ import { boardKey, DESIGN_COLUMNS, DESIGN_FEATURE, DESIGN_PRIORITY_LABEL, DESIGN
 import { useDesignTaskChanged } from '../../lib/design-board-realtime'
 import { presetFor, readPresetChoice, REVIEW_ROLE, writePresetChoice, type BoardPresetId } from '../../lib/remembered-design-board'
 import { BoardCard, CardBody, storeLabel, useCardDensity, type CardDensity } from './board-card'
+import { CreatedDaysFilter } from './board-created-filter'
 import { DragCard, DropColumn, useBoardDrag, type BoardDrag } from './board-drag'
 import { ShortcutHint, useBoardKeys } from './board-keys'
 import type {
@@ -73,9 +75,12 @@ const EMPTY = 'Chưa có task nào.'
 /** A filter of the head: as wide as its words on a computer, two to a line on a phone so none is cut. */
 const FILTER_SELECT = 'w-auto max-w-[220px] mobile:w-[calc(50%-4px)] mobile:max-w-none'
 const NO_MATCH = 'Không có task khớp bộ lọc.'
+/** A design partner keeps no saved view: the Workspace's views may name staff (`partner_access`). */
+const PARTNER_ROLE = 'VET Design Partner'
 
 /**
- * What the address carries (`?store=&designer=&unassigned=1&type=&due=&priority=1|2&mine=1&legacy=1&q=&view=list|board&task=&decide=1`): a link from the
+ * What the address carries (`?store=&designer=&unassigned=1&type=&due=&priority=1|2&mine=1&legacy=1&q=&view=list|board&task=&decide=1`,
+ * and `from=&to=` for the days the task was asked for, `category=`, `product=`, `by=` for its requester, `theme=`): a link from the
  * bell, Web Push or a Lark card opens the same board, list and sheet for whoever receives it. `done=all` lifts the 30
  * days of "Xong" on the board; `status`, `page` and `sort` belong to the list; `step` opens the sheet at the step a card
  * dropped on a column asks for.
@@ -98,6 +103,12 @@ const urlParsers = {
   task: parseAsString,
   decide: parseAsInteger,
   step: parseAsStringLiteral(['submit', 'pause'] as const),
+  from: parseAsString,
+  to: parseAsString,
+  category: parseAsString,
+  product: parseAsString,
+  by: parseAsString,
+  theme: parseAsString,
 }
 
 interface FilterValues {
@@ -112,6 +123,12 @@ interface FilterValues {
   q: string | null
   status: DesignTaskStatus | null
   done: 'all' | null
+  from: string | null
+  to: string | null
+  category: string | null
+  product: string | null
+  by: string | null
+  theme: string | null
 }
 
 /**
@@ -124,7 +141,7 @@ const PRESETS: Record<BoardPresetId, { label: string; on: Partial<FilterValues> 
   requested: { label: 'Tôi yêu cầu', on: { mine: 1 }, off: { mine: null }, active: (url) => Boolean(url.mine) },
 }
 
-const CLEARED: FilterValues = { store: null, designer: null, unassigned: null, type: null, due: null, priority: null, mine: null, legacy: null, q: null, status: null, done: null }
+const CLEARED: FilterValues = { store: null, designer: null, unassigned: null, type: null, due: null, priority: null, mine: null, legacy: null, q: null, status: null, done: null, from: null, to: null, category: null, product: null, by: null, theme: null }
 
 /** "Hạn 05/12", or in words how late a task in hand is ("Quá hạn 3 ngày"): colour is never the only sign. */
 function DueText({ card }: { card: DesignTaskCard }) {
@@ -338,7 +355,7 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
   const preset = presetId ? PRESETS[presetId] : null
   const presetOn = preset?.active(url) ?? false
   // An address that names a view (`?view=`) is as explicit as one that names a filter.
-  const noFilter = !(url.view || url.store || url.designer || url.unassigned || url.type || url.due || url.priority || url.mine || url.legacy || url.q?.trim() || url.status || url.done)
+  const noFilter = !(url.view || url.store || url.designer || url.unassigned || url.type || url.due || url.priority || url.mine || url.legacy || url.q?.trim() || url.status || url.done || url.from || url.to || url.category || url.product || url.by || url.theme?.trim())
 
   const shared: DesignBoardFilters = {
     ...(url.store ? { design_store: url.store } : {}),
@@ -350,6 +367,12 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
     ...(url.mine ? { mine: 1 as const } : {}),
     ...(url.legacy ? { legacy: 1 as const } : {}),
     ...(url.q?.trim() ? { q: url.q.trim() } : {}),
+    ...(url.from ? { from: url.from } : {}),
+    ...(url.to ? { to: url.to } : {}),
+    ...(url.category ? { category: url.category } : {}),
+    ...(url.product ? { product: url.product } : {}),
+    ...(url.by ? { requested_by: url.by } : {}),
+    ...(url.theme?.trim() ? { theme: url.theme.trim() } : {}),
   }
   const boardFilters: DesignBoardFilters = {
     ...shared,
@@ -427,6 +450,9 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
 
   const stores = options.data?.stores ?? []
   const designers = options.data?.designers ?? []
+  const categories = options.data?.categories ?? []
+  const products = options.data?.products ?? []
+  const requesters = options.data?.requesters ?? []
   // No task at all (a first run): not a filter to clear, but a first task to create for a person who may.
   const empty = options.data?.has_tasks === false ? (
     <span className="flex flex-col items-start gap-2">
@@ -463,7 +489,7 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
     onDecide: (task) => void setUrl({ task, decide: 1, step: null }),
   })
 
-  const activeFilters = [url.store, url.designer, url.unassigned, url.type, url.due, url.priority, url.mine, url.legacy, list ? url.status : null, list ? null : url.done].filter(Boolean).length
+  const activeFilters = [url.store, url.designer, url.unassigned, url.type, url.due, url.priority, url.mine, url.legacy, list ? url.status : null, list ? null : url.done, url.from || url.to, url.category, url.product, url.by, url.theme].filter(Boolean).length
   const search = <SearchBox value={url.q ?? ''} onSearch={(text) => void setUrl({ q: text.trim() || null, page: 1 }, { history: 'replace' })} label="Tìm SKU" placeholder="Tìm SKU" />
   // The same controls fill the row of a computer and the sheet "Bộ lọc" of a phone.
   const controls = (
@@ -505,6 +531,35 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
           </option>
         ))}
       </Select>
+      <Select aria-label="Loại thiết kế" className={FILTER_SELECT} value={url.category ?? ''} onChange={(event) => setFilter({ category: event.target.value || null })}>
+        <option value="">Mọi loại thiết kế</option>
+        {categories.map((category) => (
+          <option key={category.name} value={category.name}>
+            {category.category_name}
+          </option>
+        ))}
+      </Select>
+      {products.length ? (
+        <Select aria-label="Sản phẩm" className={FILTER_SELECT} value={url.product ?? ''} onChange={(event) => setFilter({ product: event.target.value || null })}>
+          <option value="">Mọi sản phẩm</option>
+          {products.map((product) => (
+            <option key={product.name} value={product.name}>
+              {product.label ? `${product.name} · ${product.label}` : product.name}
+            </option>
+          ))}
+        </Select>
+      ) : null}
+      {requesters.length ? (
+        <Select aria-label="Người yêu cầu" className={FILTER_SELECT} value={url.by ?? ''} onChange={(event) => setFilter({ by: event.target.value || null })}>
+          <option value="">Mọi người yêu cầu</option>
+          {requesters.map((person) => (
+            <option key={person.name} value={person.name}>
+              {person.full_name || person.name}
+            </option>
+          ))}
+        </Select>
+      ) : null}
+      <CreatedDaysFilter from={url.from ?? ''} to={url.to ?? ''} onChange={(range) => setFilter({ from: range.from || null, to: range.to || null })} />
       <Select aria-label="Hạn" className={FILTER_SELECT} value={url.due ?? ''} onChange={(event) => setFilter({ due: (event.target.value || null) as DesignBoardFilters['due'] | null })}>
         <option value="">Mọi hạn</option>
         {DUE.map((entry) => (
@@ -549,6 +604,9 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
           Xong 30 ngày
         </Toggle>
       )}
+      <div className="w-[220px] mobile:w-full">
+        <SearchBox value={url.theme ?? ''} onSearch={(text) => void setUrl({ theme: text.trim() || null, page: 1 }, { history: 'replace' })} label="Tìm chủ đề" placeholder="Tìm chủ đề" />
+      </div>
       {list ? null : (
         <Toggle pressed={cardDensity === 'compact'} onChange={(next) => setCardDensity(next ? 'compact' : 'wide')}>
           Gọn
@@ -582,6 +640,7 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
                 </Button>
               ))}
             </div>
+            {session.roles.includes(PARTNER_ROLE) ? null : <SavedViewsMenu list="design_board" skipDefault={Boolean(url.task || presetId)} />}
             {list ? null : <ShortcutHint open={keys.help} onOpenChange={keys.setHelp} mayDecide={mayDecide} />}
             {mayCreate ? (
               <Button variant="primary" size="touch" disabled={!options.data} onClick={() => setCreating({ prefill: null })}>
@@ -625,7 +684,7 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
       {moreError ? <ErrorNotice error={moreError} /> : null}
       {list ? (
         rows.error ? (
-          <Retry error={rows.error} onRetry={rows.reload} />
+          <Retry error={rows.error} onRetry={rows.reload} onClear={noFilter ? undefined : clear} />
         ) : (
           <DataTable<DesignTaskRow>
             label="Task thiết kế"
@@ -649,7 +708,7 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
           />
         )
       ) : board.error ? (
-        <Retry error={board.error} onRetry={board.reload} />
+        <Retry error={board.error} onRetry={board.reload} onClear={noFilter ? undefined : clear} />
       ) : board.offline ? (
         <OfflineNotice onRetry={board.reload} />
       ) : !columns ? (
@@ -704,11 +763,15 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
   )
 }
 
-function Retry({ error, onRetry }: { error: UiError; onRetry: () => void }) {
+/** "Xoá bộ lọc" beside "Thử lại": a filter of a shared link the server refuses would otherwise fail again on every try. */
+function Retry({ error, onRetry, onClear }: { error: UiError; onRetry: () => void; onClear?: () => void }) {
   return (
     <div className="flex flex-col items-start gap-2">
       <ErrorNotice error={error} />
-      <Button size="touch" onClick={onRetry}>Thử lại</Button>
+      <div className="flex gap-2">
+        <Button size="touch" onClick={onRetry}>Thử lại</Button>
+        {onClear ? <Button size="touch" onClick={onClear}>Xoá bộ lọc</Button> : null}
+      </div>
     </div>
   )
 }

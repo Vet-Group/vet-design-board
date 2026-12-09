@@ -63,8 +63,9 @@ deploy together, in one image:
   `design_reminder.run` and the board's enqueued jobs name the old paths). The steps, the checks and the rollback are
   in `docs/runbooks/design-board-app.md` of the `erp` repository.
 - `rehearsal.py` counts the board's rows and the records that point at them, before and after (`snapshot`,
-  `compare`). CI rehearses the move and its rollback on a test site (`.github/rehearsal.sh`, with `vet_erp` at
-  `.github/erp-before-ref` before the move); a rehearsal on a copy of a real site is run by hand, never on production
+  `compare`). `.github/rehearsal.sh` rehearses the move and its rollback on a test site (with `vet_erp` at
+  `.github/erp-before-ref` before the move); CI no longer runs it, as the move runs in production since erp v0.6.51.
+  A rehearsal on a copy of a real site is run by hand, never on production
   or the preview bench. The staging drills (downtime of a code-only deploy, the real `remove-from-installed-apps`
   rollback) are written in the same runbook and run by the owner's deploy window.
 
