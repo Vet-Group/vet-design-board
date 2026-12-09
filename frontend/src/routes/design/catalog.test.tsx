@@ -110,6 +110,7 @@ const sentValues = (mock: ReturnType<typeof vi.fn>) => JSON.parse((mock.mock.cal
 
 beforeEach(() => {
   mockViewport(1440)
+  bootState.offline = false
   state.page = pageOf([category(), category({ name: 'DCAT-0002', category_name: 'Áo in hai mặt', product: 'TEE', group_name: 'Áo', points: 3.5, active: 0 })])
   state.options = query(catalogOf(LEAD_CAN))
   state.asked = []
@@ -123,6 +124,12 @@ beforeEach(() => {
 afterEach(settleThenCleanup)
 
 describe('DesignCatalog', () => {
+  it('says there is no network when the boot cannot load offline', () => {
+    bootState.offline = true
+    renderCatalog('/design/catalog')
+    expect(screen.getByText('Không có mạng')).toBeTruthy()
+  })
+
   it('shows the not-found page to a person who neither reads the board nor keeps the product codes', () => {
     renderCatalog('/design/catalog', [])
     expect(screen.queryByRole('heading', { name: 'Danh mục thiết kế' })).toBeNull()

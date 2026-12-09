@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { ErrorNotice } from '@/components/error-notice'
 import { PageHeader } from '@/components/page-header'
-import { LoadingRows, QueryState } from '@/components/query-state'
+import { LoadingRows, OfflineNotice, QueryState } from '@/components/query-state'
 import { Button } from '@/components/ui/button'
 import { Input, Select } from '@/components/ui/field'
 import {
@@ -93,7 +93,7 @@ function Count({ value, to, label }: { value: number; to: string | null; label: 
  */
 export function DesignOverview() {
   const boot = useBoot()
-  if (!boot.data) return boot.error ? <ErrorNotice error={boot.error} /> : <LoadingRows rows={6} />
+  if (!boot.data) return boot.error ? <ErrorNotice error={boot.error} /> : boot.offline ? <OfflineNotice onRetry={boot.reload} /> : <LoadingRows rows={6} />
   // HR reads the performance of the designers without the board: the page then holds only that view.
   const canBoard = hasFeature(boot.data, DESIGN_FEATURE.read)
   const canStats = hasFeature(boot.data, DESIGN_FEATURE.pointsRead)

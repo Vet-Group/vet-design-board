@@ -7,7 +7,7 @@ import { BulkBar } from '@/components/data-table/bulk-bar'
 import { DataTable } from '@/components/data-table/data-table'
 import { ErrorNotice } from '@/components/error-notice'
 import { PageHeader } from '@/components/page-header'
-import { LoadingRows, QueryState } from '@/components/query-state'
+import { LoadingRows, OfflineNotice, QueryState } from '@/components/query-state'
 import { SearchBox } from '@/components/search-box'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -115,7 +115,7 @@ function productColumns(onEdit: ((row: DesignProductRow) => void) | null): Colum
  */
 export function DesignCatalog() {
   const boot = useBoot()
-  if (!boot.data) return boot.error ? <ErrorNotice error={boot.error} /> : <LoadingRows rows={6} />
+  if (!boot.data) return boot.error ? <ErrorNotice error={boot.error} /> : boot.offline ? <OfflineNotice onRetry={boot.reload} /> : <LoadingRows rows={6} />
   if (!hasFeature(boot.data, DESIGN_FEATURE.read) && !hasFeature(boot.data, DESIGN_FEATURE.productManage)) return <NotFound />
   return <CatalogScreen />
 }
