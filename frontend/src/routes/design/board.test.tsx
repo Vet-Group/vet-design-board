@@ -31,6 +31,8 @@ const claimRun = vi.fn()
 const resumeRun = vi.fn()
 
 vi.mock('frappe-react-sdk', () => ({ useFrappeEventListener: () => undefined }))
+// The saved views of the board are the Workspace's menu, checked in erp; here it reads nothing.
+vi.mock('@vet/ui-src/components/saved-views-menu', () => ({ SavedViewsMenu: () => null }))
 vi.mock('@vet/ui-src/lib/frappe-core', async (original) => (await import('@vet/ui/test-support')).withBoot(await original<object>()))
 vi.mock('../../lib/design-board-api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../lib/design-board-api')>()),
@@ -396,6 +398,23 @@ describe('DesignBoard address', () => {
     await waitFor(() => {
       const params = new URLSearchParams(window.location.search)
       expect([params.get('priority'), params.get('sort')]).toEqual(['2', 'priority desc'])
+    })
+  })
+
+  it('asks the server for the days, category, product, requester and theme the address names', () => {
+    renderBoard('/design/board?from=2026-12-01&to=2026-12-05&category=CAT-WRAP&product=MUG&by=seller@example.test&theme=Cats')
+    expect(lastBoardFilters()).toEqual({ from: '2026-12-01', to: '2026-12-05', category: 'CAT-WRAP', product: 'MUG', requested_by: 'seller@example.test', theme: 'Cats' })
+    expect(screen.getByRole('button', { name: 'Ngày tạo: 01/12 – 05/12' })).toBeTruthy()
+  })
+
+  it('keeps the design category in the address and finds a theme by any part of it', async () => {
+    renderBoard('/design/board')
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Loại thiết kế' }), 'CAT-WRAP')
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Tìm chủ đề' }), 'Cats')
+    await waitFor(() => expect(lastBoardFilters()).toEqual({ category: 'CAT-WRAP', theme: 'Cats' }))
+    await waitFor(() => {
+      const params = new URLSearchParams(window.location.search)
+      expect([params.get('category'), params.get('theme')]).toEqual(['CAT-WRAP', 'Cats'])
     })
   })
 

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState, type DragEvent, type R
 import { DuplicateNotice } from './design-duplicate-notice'
 import {
   ErrorNotice,
+  Notice,
   FieldRow,
   Button,
   Dialog,
@@ -463,6 +464,11 @@ function CreateForm({ options, prefill, onClose, onCreated, onOpenTask }: { opti
             ))}
           </div>
         </fieldset>
+        {live.length === 0 && !fixed ? (
+          <Notice tone="warn" title="Chưa có store nào mở trên ERP">
+            Các store thiết kế vẫn nhận task trên Lark. Tạo task ở đây được sau khi Creative Lead chuyển store sang ERP.
+          </Notice>
+        ) : null}
         <Field label="Store">
           <Select
             value={store}

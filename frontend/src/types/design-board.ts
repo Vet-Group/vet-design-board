@@ -106,6 +106,15 @@ export interface DesignBoardFilters {
   priority?: 1 | 2
   /** The urgent ones first in each column of the board. */
   sort?: 'priority'
+  /** The first and last day (`YYYY-MM-DD`) the task was asked for, both included. */
+  from?: string
+  to?: string
+  category?: string
+  /** A product code of the SKU. */
+  product?: string
+  requested_by?: string
+  /** A part of the theme. */
+  theme?: string
 }
 
 export interface DesignStoreOption {
@@ -130,6 +139,10 @@ export interface DesignBoardOptions {
   categories: DesignCategoryOption[]
   video_products: { name: string; label: string | null }[]
   designers: { name: string; full_name: string | null }[]
+  /** Every product code, for the filter "Sản phẩm" (absent from an older server). */
+  products?: { name: string; label: string | null }[]
+  /** The people who asked for a task the person sees; none for a design partner (absent from an older server). */
+  requesters?: { name: string; full_name: string | null }[]
   /** Whether the person sees any task at all (absent from an older server). */
   has_tasks?: boolean
   /** The person's design feature keys. */

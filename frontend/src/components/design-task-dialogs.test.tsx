@@ -219,6 +219,19 @@ describe('CreateTaskDialog', () => {
     await waitFor(() => expect(runs.create).toHaveBeenCalledWith(expect.objectContaining({ reuse_sku: 'SKU-0001', category: 'CAT-TEE' })))
   })
 
+  it('says that no store is open on ERP yet when every store still works on Lark', () => {
+    const legacy = { name: 'E2EOLD', label: 'E2EOLD', status: 'legacy' as const, default_designer: null }
+    const { dialog } = openCreate(null, options({ stores: [legacy] }))
+    expect(within(dialog).getByText('Chưa có store nào mở trên ERP')).toBeTruthy()
+    const store = within(dialog).getByRole('combobox', { name: 'Store' })
+    expect(within(store).getAllByRole('option').map((option) => option.textContent)).toEqual(['Chọn store'])
+  })
+
+  it('says nothing about stores when one is open on ERP', () => {
+    const { dialog } = openCreate()
+    expect(within(dialog).queryByText('Chưa có store nào mở trên ERP')).toBeNull()
+  })
+
   it("starts the designer from the store's own until the person picks one", async () => {
     const live = (name: string, default_designer: string | null) => ({ name, label: name, status: 'live' as const, default_designer })
     const { dialog } = openCreate(null, options({ stores: [live('E2EDS', DESIGNER), live('E2ESECOND', OTHER_DESIGNER), live('E2EBARE', null), live('E2EGHOST', 'ghost@example.test')] }))

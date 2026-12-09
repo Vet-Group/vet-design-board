@@ -26,3 +26,31 @@ _add_hooks(globals())
 
 # The paths of the board's methods while it lived in vet_erp, for one release (`old_paths.py`).
 override_whitelisted_methods = dict(_OLD_PATHS)
+
+# The saved filter views of the board (`vet_erp.vet_workspace.saved_views`): the parameters of its address that a view
+# keeps. Left out: the searches `q` and `theme`, the page and the task open in the sheet.
+vet_saved_view_lists = [
+	{
+		"key": "design_board",
+		"params": [
+			"view",
+			"store",
+			"designer",
+			"unassigned",
+			"type",
+			"due",
+			"priority",
+			"mine",
+			"legacy",
+			"done",
+			"status",
+			"sort",
+			"from",
+			"to",
+			"category",
+			"product",
+			"by",
+		],
+		"gate": "vet_design_board.screens.design_board.require_read",
+	}
+]

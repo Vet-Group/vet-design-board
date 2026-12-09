@@ -17,14 +17,15 @@ Every read is `frappe.get_list`, so the DocPerms and the store register decide w
 another store is counted nowhere and answers as one that does not exist. Filters: `design_store`, `designer`,
 `work_type`, `status`, `due` (`overdue`, `today`, `week`), `mine` (given to me or asked by me), `unassigned` (no
 designer yet), `legacy` (off: the board's own tasks; on: only the rows taken over from Lark), `q` (start of the SKU),
-`all_done`, `priority` (1: high and urgent, 2: urgent only) and `sort` (`priority`: the urgent ones first in each
-column). Nothing here writes.
+`all_done`, `priority` (1: high and urgent, 2: urgent only), `sort` (`priority`: the urgent ones first in each
+column), `from` and `to` (the day the task was asked for, both included), `category`, `product`, `requested_by` (not for
+a partner, who reads no requester) and `theme` (a part of the theme). Nothing here writes.
 """
 
 import json
 import re
 import unicodedata
-from datetime import timedelta
+from datetime import date, timedelta
 from urllib.parse import quote
 
 import frappe
@@ -61,6 +62,12 @@ FILTERS = frozenset(
 		"all_done",
 		"priority",
 		"sort",
+		"from",
+		"to",
+		"category",
+		"product",
+		"requested_by",
+		"theme",
 	}
 )
 CARD_FIELDS = [
@@ -159,8 +166,25 @@ def _parse(raw) -> dict:
 	return given
 
 
+def _like_escaped(text: str) -> str:
+	return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
 def _like_start(text: str) -> str:
-	return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+	return _like_escaped(text) + "%"
+
+
+def _day(value) -> date | None:
+	"""The day of a `from` or `to` filter (`YYYY-MM-DD`)."""
+	try:
+		return date.fromisoformat(value) if isinstance(value, str) else None
+	except ValueError:
+		return None
+
+
+def require_read():
+	"""The gate of the board's saved views (`hooks.vet_saved_view_lists`): whoever reads the board."""
+	feature_access.require(READ)
 
 
 def overdue_filters(now) -> list:
@@ -172,13 +196,16 @@ def overdue_filters(now) -> list:
 def _where(given: dict) -> tuple[list, list]:
 	"""(filters, or-filters) of `given`, whatever the column."""
 	where = [["is_legacy", "=", 1 if cint(given.get("legacy")) else 0]]
-	for field in ("design_store", "designer", "work_type", "status"):
+	partner = partner_access.is_partner(frappe.session.user)
+	if partner and given.get("requested_by") not in (None, ""):
+		frappe.throw(_("Bộ lọc không hợp lệ."))
+	for field in ("design_store", "designer", "work_type", "status", "category", "product", "requested_by"):
 		value = given.get(field)
 		if value in (None, ""):
 			continue
 		if not isinstance(value, str):
 			frappe.throw(_("Bộ lọc không hợp lệ."))
-		if field == "designer" and partner_access.is_partner(frappe.session.user):
+		if field == "designer" and partner:
 			# A partner filters by the key they read; a key that names no designer matches no task.
 			value = partner_access.person_of(value, design_task.workers()) or "-"
 		where.append([field, "=", value])
@@ -197,6 +224,19 @@ def _where(given: dict) -> tuple[list, list]:
 		if not isinstance(q, str):
 			frappe.throw(_("Bộ lọc không hợp lệ."))
 		where.append(["sku", "like", _like_start(q.strip())])
+	theme = given.get("theme")
+	if theme not in (None, ""):
+		if not isinstance(theme, str):
+			frappe.throw(_("Bộ lọc không hợp lệ."))
+		where.append(["theme", "like", f"%{_like_escaped(theme.strip())}%"])
+	for key, op, shift in (("from", ">=", 0), ("to", "<", 1)):
+		value = given.get(key)
+		if value in (None, ""):
+			continue
+		day = _day(value)
+		if day is None:
+			frappe.throw(_("Bộ lọc không hợp lệ."))
+		where.append(["requested_at", op, get_datetime(day + timedelta(days=shift))])
 	priority = given.get("priority")
 	if priority not in (None, ""):
 		if priority not in (flow.HIGH, flow.URGENT, str(flow.HIGH), str(flow.URGENT)):
@@ -375,13 +415,36 @@ def options() -> dict:
 		"video_products": frappe.get_list(
 			PRODUCT, filters={"active": 1, "for_video": 1}, fields=["name", "label"], limit_page_length=0
 		),
+		"products": frappe.get_list(
+			PRODUCT, fields=["name", "label"], order_by="name asc", limit_page_length=0
+		),
 		"designers": designers,
+		"requesters": [] if partner_access.is_partner(frappe.session.user) else _requesters(),
 		# Whether the person sees any task at all: an empty board then invites a first task rather than a filter change.
 		"has_tasks": bool(frappe.get_list(TASK, pluck="name", limit_page_length=1)),
 		"features": [
 			key for key in feature_access.features_of(frappe.session.user) if key.startswith("design.")
 		],
 	}
+
+
+def _requesters() -> list[dict]:
+	"""The people who asked for a task the person sees, by name, for the filter "Người yêu cầu"."""
+	users = frappe.get_list(
+		TASK,
+		filters={"requested_by": ["is", "set"]},
+		pluck="requested_by",
+		distinct=True,
+		limit_page_length=0,
+	)
+	if not users:
+		return []
+	return frappe.get_all(
+		"User",
+		filters={"name": ["in", sorted(set(users))]},
+		fields=["name", "full_name"],
+		order_by="full_name asc",
+	)
 
 
 @frappe.whitelist()
