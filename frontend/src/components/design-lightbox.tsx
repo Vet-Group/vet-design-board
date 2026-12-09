@@ -16,11 +16,16 @@ interface PinnedSlide extends GenericSlide {
   src: string
   alt: string
   pins: PicturePin[]
+  preview?: string
 }
 
 declare module 'yet-another-react-lightbox' {
   interface SlideTypes {
     pinned: PinnedSlide
+  }
+  /** A small WebP of the picture, for its thumbnail in the strip. */
+  interface SlideImage {
+    preview?: string
   }
 }
 
@@ -41,6 +46,23 @@ const LABELS = {
 }
 
 const none = () => null
+
+/** A picture of the strip: its small copy, or the picture itself when the copy does not load. */
+function StripThumb({ src, preview }: { src: string; preview?: string }) {
+  const [failed, setFailed] = useState(false)
+  return (
+    <img
+      src={preview && !failed ? preview : src}
+      alt=""
+      loading="lazy"
+      decoding="async"
+      referrerPolicy="no-referrer"
+      draggable={false}
+      className="size-full object-cover"
+      onError={() => setFailed(true)}
+    />
+  )
+}
 /** A key typed into a field is text there, not a decision. */
 const typedIn = (target: EventTarget | null): boolean =>
   target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))
@@ -59,7 +81,7 @@ export default function DesignLightbox({
   onClose,
   review,
 }: {
-  pictures: { url: string; label: string; pins?: PicturePin[] }[]
+  pictures: { url: string; preview?: string; label: string; pins?: PicturePin[] }[]
   index: number
   onClose: () => void
   review?: Review
@@ -69,8 +91,9 @@ export default function DesignLightbox({
     pictures.map((picture): Slide => {
       const video = videoType(picture.url)
       if (video) return { type: 'video', title: picture.label, sources: [{ src: picture.url, type: video }] }
-      if (picture.pins?.length) return { type: 'pinned', src: picture.url, alt: picture.label, title: picture.label, pins: picture.pins }
-      return { src: picture.url, alt: picture.label, title: picture.label }
+      const { preview } = picture
+      if (picture.pins?.length) return { type: 'pinned', src: picture.url, alt: picture.label, title: picture.label, pins: picture.pins, preview }
+      return { src: picture.url, alt: picture.label, title: picture.label, preview }
     }),
   )
   const single = slides.length < 2
@@ -98,12 +121,12 @@ export default function DesignLightbox({
   }, [])
   const decisions = [
     review?.onReturn ? (
-      <Button key="return" size="sm" aria-keyshortcuts="R" className="my-2 mr-2" onClick={() => decide(review.onReturn)}>
+      <Button key="return" size="sm" aria-keyshortcuts="R" className="my-2 mr-2 mobile:h-11" onClick={() => decide(review.onReturn)}>
         Trả sửa
       </Button>
     ) : null,
     review?.onApprove ? (
-      <Button key="approve" size="sm" variant="primary" aria-keyshortcuts="A" className="my-2 mr-2" onClick={() => decide(review.onApprove)}>
+      <Button key="approve" size="sm" variant="primary" aria-keyshortcuts="A" className="my-2 mr-2 mobile:h-11" onClick={() => decide(review.onApprove)}>
         Duyệt
       </Button>
     ) : null,
@@ -127,7 +150,7 @@ export default function DesignLightbox({
         ...(single ? { buttonPrev: none, buttonNext: none } : {}),
         // A video keeps the default play icon; a picture, pinned or not, is its own thumbnail.
         thumbnail: ({ slide }) =>
-          slide.type === 'video' ? undefined : <img src={slide.src} alt="" referrerPolicy="no-referrer" draggable={false} className="size-full object-cover" />,
+          slide.type === 'video' ? undefined : <StripThumb src={slide.src} preview={slide.preview} />,
         slide: ({ slide, rect, offset, zoom }) =>
           slide.type === 'pinned' ? (
             <div className="relative inline-block">

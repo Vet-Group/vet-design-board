@@ -385,7 +385,7 @@ function SheetBody({
           title="Task nhập từ Lark, chỉ xem."
           action={
             task.legacy_url ? (
-              <Button size="sm" asChild>
+              <Button size="sm" className="mobile:h-11" asChild>
                 <a href={task.legacy_url} target="_blank" rel="noreferrer noopener">
                   Mở trên Lark
                 </a>
@@ -705,7 +705,7 @@ function RoundsBlock({ data, nameOf, review, onPinned }: { data: SheetData; name
   return (
     <Block title="Bài nộp">
       {data.rounds.length > 1 ? (
-        <Button size="sm" className="self-start" aria-pressed={comparing} onClick={() => setComparing(!comparing)}>
+        <Button size="sm" className="self-start mobile:h-11" aria-pressed={comparing} onClick={() => setComparing(!comparing)}>
           So sánh các lần nộp
         </Button>
       ) : null}
@@ -792,7 +792,7 @@ function RelatedBlock({ data, onOpenTask }: { data: SheetData; onOpenTask: (name
         <FieldRow key={label} label={label}>
           <span className="flex flex-wrap gap-1.5">
             {links.map((link) => (
-              <Button key={link.name} size="sm" variant="ghost" className="font-mono" onClick={() => onOpenTask(link.name)}>
+              <Button key={link.name} size="sm" variant="ghost" className="font-mono mobile:h-11" onClick={() => onOpenTask(link.name)}>
                 {skuLabel(link.sku)} · {DESIGN_STATUS_LABEL[link.status]}
               </Button>
             ))}

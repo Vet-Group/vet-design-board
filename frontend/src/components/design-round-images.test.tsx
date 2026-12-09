@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { round } from '@/test-support/design-board-fixtures'
 import { RoundCompare, RoundFileCheck, roundPictures } from './design-round-images'
 
@@ -89,6 +89,11 @@ describe('RoundCompare', () => {
     }),
   ]
 
+  it('gives the mode buttons a phone-sized height', () => {
+    render(<RoundCompare rounds={rounds} />)
+    expect(screen.getByRole('button', { name: 'Cạnh nhau' }).className).toContain('mobile:h-11')
+  })
+
   it('shows the two last rounds side by side first', () => {
     render(<RoundCompare rounds={rounds} />)
     expect(screen.getByRole('button', { name: 'Cạnh nhau' }).getAttribute('aria-pressed')).toBe('true')
@@ -109,6 +114,23 @@ describe('RoundCompare', () => {
     expect(screen.getByText('Ghim 1: Trái')).toBeTruthy()
     // The video of round 2 is no picture to lay over another: only one picture to choose, so no picker.
     expect(screen.queryByRole('combobox', { name: 'Ảnh so sánh' })).toBeNull()
+  })
+
+  it('keeps the divider under a drag that leaves the frame, clamped to its two ends', () => {
+    render(<RoundCompare rounds={rounds} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Thanh trượt' }))
+    const frame = screen.getByRole('img', { name: 'Lần 1 · ảnh 1' }).parentElement!
+    vi.spyOn(frame, 'getBoundingClientRect').mockReturnValue({ left: 100, width: 200, top: 0, right: 300, bottom: 100, height: 100, x: 100, y: 0, toJSON: () => ({}) })
+    const capture = vi.fn()
+    frame.setPointerCapture = capture
+    const slider = screen.getByRole('slider', { name: 'Vị trí thanh chia' })
+    fireEvent.pointerDown(frame, { pointerId: 7, buttons: 1, clientX: 150 })
+    expect(capture).toHaveBeenCalledWith(7)
+    expect(slider.getAttribute('aria-valuetext')).toBe('25%')
+    fireEvent.pointerMove(frame, { pointerId: 7, buttons: 1, clientX: 900 })
+    expect(slider.getAttribute('aria-valuetext')).toBe('100%')
+    fireEvent.pointerMove(frame, { pointerId: 7, buttons: 1, clientX: -50 })
+    expect(slider.getAttribute('aria-valuetext')).toBe('0%')
   })
 
   it('lays the right round over the left one at the chosen opacity, with all its pins', () => {

@@ -90,6 +90,7 @@ export function RoundPins({ task, round, canPin, onChanged }: { task: string; ro
           <Button
             id={toggleId}
             size="sm"
+            className="mobile:h-11"
             aria-pressed={on}
             onClick={() => {
               setPinning(!on)
@@ -136,10 +137,10 @@ export function RoundPins({ task, round, canPin, onChanged }: { task: string; ro
                 />
               </label>
               <div className="flex gap-2">
-                <Button type="submit" size="sm" variant="primary" disabled={note.trim() === '' || add.busy}>
+                <Button type="submit" size="sm" className="mobile:h-11" variant="primary" disabled={note.trim() === '' || add.busy}>
                   Lưu ghim
                 </Button>
-                <Button size="sm" onClick={cancel} disabled={add.busy}>
+                <Button size="sm" className="mobile:h-11" onClick={cancel} disabled={add.busy}>
                   Huỷ
                 </Button>
               </div>
@@ -174,6 +175,7 @@ export function RoundPins({ task, round, canPin, onChanged }: { task: string; ro
               {pin.mine && canPin ? (
                 <Button
                   size="sm"
+                  className="mobile:h-11"
                   variant="ghost"
                   disabled={remove.busy}
                   onClick={async () => {

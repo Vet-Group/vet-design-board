@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import DesignLightbox from './design-lightbox'
@@ -63,6 +63,37 @@ describe('DesignLightbox', () => {
     expect(calls).toEqual([])
     await userEvent.keyboard('r')
     expect(calls).toEqual(['close', 'return'])
+  })
+
+  it('gives the decision buttons a phone-sized height', async () => {
+    render(<DesignLightbox pictures={[{ url: '/private/files/a.png', label: 'Ảnh 1' }]} index={0} onClose={vi.fn()} review={{ onApprove: vi.fn(), onReturn: vi.fn() }} />)
+    expect((await screen.findByRole('button', { name: 'Duyệt' })).className).toContain('mobile:h-11')
+    expect(screen.getByRole('button', { name: 'Trả sửa' }).className).toContain('mobile:h-11')
+  })
+
+  it('draws the small copy in the strip, and the picture itself when it has none', async () => {
+    const pictures = [
+      { url: '/private/files/a.png', preview: 'https://thumbs.example.test/a.webp', label: 'Ảnh 1' },
+      { url: '/private/files/b.png', label: 'Ảnh 2' },
+    ]
+    const { baseElement } = render(<DesignLightbox pictures={pictures} index={0} onClose={vi.fn()} />)
+    await screen.findByRole('img', { name: 'Ảnh 1' })
+    const thumbs = [...baseElement.querySelectorAll('.yarl__thumbnails_thumbnail:not(.yarl__thumbnails_thumbnail_placeholder) img')]
+    expect(thumbs.map((img) => img.getAttribute('src'))).toEqual(['https://thumbs.example.test/a.webp', '/private/files/b.png'])
+    expect(thumbs.every((img) => img.getAttribute('loading') === 'lazy' && img.getAttribute('decoding') === 'async')).toBe(true)
+  })
+
+  it('falls back to the picture itself when the small copy does not load', async () => {
+    const pictures = [
+      { url: '/private/files/a.png', preview: 'https://thumbs.example.test/a.webp', label: 'Ảnh 1' },
+      { url: '/private/files/b.png', label: 'Ảnh 2' },
+    ]
+    const { baseElement } = render(<DesignLightbox pictures={pictures} index={0} onClose={vi.fn()} />)
+    await screen.findByRole('img', { name: 'Ảnh 1' })
+    const first = baseElement.querySelector('.yarl__thumbnails_thumbnail:not(.yarl__thumbnails_thumbnail_placeholder) img')!
+    expect(first.getAttribute('src')).toBe('https://thumbs.example.test/a.webp')
+    fireEvent.error(first)
+    await waitFor(() => expect(first.getAttribute('src')).toBe('/private/files/a.png'))
   })
 
   it('has no decision buttons without a review', async () => {

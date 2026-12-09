@@ -84,7 +84,7 @@ export function TaskComments({ task, comments, closed, onAdded }: { task: string
           </label>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-[12.5px] text-muted">Ctrl + Enter để gửi</span>
-            <Button type="submit" size="sm" variant="primary" disabled={!ready || add.busy}>
+            <Button type="submit" size="sm" className="mobile:h-11" variant="primary" disabled={!ready || add.busy}>
               {add.busy ? 'Đang gửi…' : 'Gửi'}
             </Button>
           </div>

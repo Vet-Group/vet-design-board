@@ -75,7 +75,7 @@ export function Pictures({ pictures, large = false, review }: { pictures: Pictur
             onClick={() => setShown(index)}
             className={cn('relative block aspect-square w-full cursor-zoom-in overflow-hidden rounded-[8px] border border-line p-0 hover:border-line-strong', CHECKER)}
           >
-            <img src={picture.url} alt={picture.label} loading="lazy" referrerPolicy="no-referrer" className={FIT_IMAGE} />
+            <img src={picture.url} alt={picture.label} loading="lazy" decoding="async" referrerPolicy="no-referrer" className={FIT_IMAGE} />
           </button>
         ) : (
           <Thumb key={picture.url} small label={picture.label} url={picture.url} preview={picture.preview} missing="" onOpen={() => setShown(index)} />
@@ -152,7 +152,7 @@ export function RoundCompare({ rounds }: { rounds: DesignTaskRound[] }) {
     <section aria-label="So sánh các lần nộp" className="flex flex-col gap-3">
       <div role="group" aria-label="Cách so sánh" className="flex flex-wrap gap-1">
         {COMPARE_MODES.map((entry) => (
-          <Button key={entry.key} size="sm" variant={mode === entry.key ? 'ink' : 'secondary'} aria-pressed={mode === entry.key} onClick={() => setMode(entry.key)}>
+          <Button key={entry.key} size="sm" className="mobile:h-11" variant={mode === entry.key ? 'ink' : 'secondary'} aria-pressed={mode === entry.key} onClick={() => setMode(entry.key)}>
             {entry.label}
           </Button>
         ))}
@@ -211,10 +211,16 @@ function Stacked({ before, after, mode, at, onAt }: { before?: Picture; after?: 
     const box = event.currentTarget.getBoundingClientRect()
     if (box.width) onAt(Math.round(Math.min(100, Math.max(0, ((event.clientX - box.left) / box.width) * 100))))
   }
+  // The divider keeps following a drag that leaves the frame, and a drag that ends outside it.
+  const grab = (event: PointerEvent<HTMLDivElement>) => {
+    if (mode === 'slider') event.currentTarget.setPointerCapture?.(event.pointerId)
+    follow(event)
+  }
   const right = (
     <img
       src={after.url}
       alt={after.label}
+      decoding="async"
       referrerPolicy="no-referrer"
       draggable={false}
       className="relative block h-auto w-full"
@@ -225,6 +231,7 @@ function Stacked({ before, after, mode, at, onAt }: { before?: Picture; after?: 
     <img
       src={before.url}
       alt={before.label}
+      decoding="async"
       referrerPolicy="no-referrer"
       draggable={false}
       className="absolute inset-0 size-full object-contain"
@@ -233,7 +240,7 @@ function Stacked({ before, after, mode, at, onAt }: { before?: Picture; after?: 
   )
   return (
     <div
-      onPointerDown={follow}
+      onPointerDown={grab}
       onPointerMove={follow}
       className={cn('relative w-full touch-pan-y select-none overflow-hidden rounded-[8px] border border-line', CHECKER, mode === 'slider' && 'cursor-ew-resize')}
     >

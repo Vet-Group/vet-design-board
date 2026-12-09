@@ -8,6 +8,7 @@ import { CreateTaskDialog, type TaskPrefill } from '@/components/design-task-dia
 import { DesignTaskSheet, PriorityChip, STATUS_TONE, SalesChip, lateDays } from '@/components/design-task-sheet'
 import { ErrorNotice } from '@/components/error-notice'
 import { PageHeader } from '@/components/page-header'
+import { OfflineNotice } from '@/components/query-state'
 import { SearchBox } from '@/components/search-box'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -178,7 +179,7 @@ function Board({
             aria-label={`${DESIGN_STATUS_LABEL[column.status]}, ${column.count}`}
             className={cn('flex min-w-0 flex-col gap-2 rounded-card border border-divider p-2 mobile:border-0 mobile:p-0', tab === column.status ? null : 'mobile:hidden')}
           >
-            <h2 className="m-0 flex items-baseline justify-between gap-2 px-0.5 text-[13px] font-semibold mobile:hidden">
+            <h2 className="sticky top-0 z-[2] m-0 flex items-baseline justify-between gap-2 bg-inherit px-0.5 text-[13px] font-semibold mobile:hidden">
               <span>{DESIGN_STATUS_LABEL[column.status]}</span>
               <span className="font-mono text-[11.5px] text-muted">{formatNumber(column.count)}</span>
             </h2>
@@ -305,7 +306,7 @@ function withMore(board: DesignBoardColumns, more: MoreCards | null): ColumnView
 export function DesignBoard() {
   const boot = useBoot()
   const allowed = hasFeature(boot.data, DESIGN_FEATURE.read)
-  if (!boot.data) return boot.error ? <ErrorNotice error={boot.error} /> : <BoardSkeleton />
+  if (!boot.data) return boot.error ? <ErrorNotice error={boot.error} /> : boot.offline ? <OfflineNotice onRetry={boot.reload} /> : <BoardSkeleton />
   if (!allowed) return <NotFound />
   return <BoardScreen mayCreate={hasFeature(boot.data, DESIGN_FEATURE.create)} />
 }
@@ -420,7 +421,7 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
     <span className="flex flex-col items-start gap-2">
       {mayCreate ? 'Chưa có task nào. Tạo task đầu tiên để giao việc cho designer.' : EMPTY}
       {mayCreate ? (
-        <Button size="sm" variant="primary" onClick={() => setCreating({ prefill: null })}>
+        <Button size="sm" variant="primary" className="mobile:h-11" onClick={() => setCreating({ prefill: null })}>
           Tạo task
         </Button>
       ) : null}
@@ -638,6 +639,8 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
         )
       ) : board.error ? (
         <Retry error={board.error} onRetry={board.reload} />
+      ) : board.offline ? (
+        <OfflineNotice onRetry={board.reload} />
       ) : !columns ? (
         <BoardSkeleton />
       ) : boardEmpty ? (

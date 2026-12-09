@@ -58,6 +58,16 @@ const CARD = 'designTaskCard'
 const cardOf = (data: Record<string | symbol, unknown>): DesignTaskCard | null => (data[CARD] as DesignTaskCard | undefined) ?? null
 const errorText = (error: UiError): string => error.detail || error.title
 
+/** A ring that fades round the card a drop moved, once it is in its new column; WAAPI ignores the CSS reduced-motion rules, so it asks itself. */
+function flashLanded(task: string, to: DesignColumnStatus) {
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  requestAnimationFrame(() => {
+    const cards = document.querySelectorAll<HTMLElement>(`[data-column="${to}"] [data-task]`)
+    const card = [...cards].find((element) => element.dataset.task === task)
+    card?.animate([{ boxShadow: '0 0 0 3px var(--vet-success-dot)' }, { boxShadow: '0 0 0 3px transparent' }], { duration: 600, easing: 'ease-out' })
+  })
+}
+
 /** Null on the card's own column: no move, nothing to say. */
 function stateOf(column: DesignColumnStatus, drag: Drag | null): DropState | null {
   if (!drag || column === (drag.sheet?.task.status ?? drag.card.status)) return null
@@ -110,9 +120,11 @@ export function useBoardDrag(handlers: {
         if (lead.action === 'claim') {
           await on.move(card.name, 'in_progress', () => claimRun({ task: card.name, seen_status: sheet.task.status }))
           on.onDone(`Đã nhận việc ${skuLabel(card.sku)}`)
+          flashLanded(card.name, 'in_progress')
         } else {
           await on.move(card.name, column, () => resumeRun({ task: card.name }))
           on.onDone(`Đã tiếp tục ${skuLabel(card.sku)}`)
+          flashLanded(card.name, column)
         }
       } catch (error) {
         on.onSay(errorText(error as UiError))
@@ -203,7 +215,7 @@ export function DropColumn({
     <section
       ref={ref}
       data-column={status}
-      className={cn('relative', className, state?.allowed && 'border-dashed border-line-strong', state?.allowed && drag.over === status && 'bg-selected')}
+      className={cn('relative bg-app', className, state?.allowed && 'border-dashed border-line-strong', state?.allowed && drag.over === status && 'bg-selected')}
       {...props}
     >
       {children}
