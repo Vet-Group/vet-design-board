@@ -53,5 +53,7 @@ vet_saved_view_lists = [
 			"by",
 		],
 		"gate": "vet_design_board.screens.design_board.require_read",
+		# The Creative Lead runs the board, so may set its company default besides the Operations Lead.
+		"default_roles": ["VET Creative Lead"],
 	}
 ]

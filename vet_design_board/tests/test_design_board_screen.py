@@ -169,6 +169,12 @@ class TestMoreFilters(BoardCase):
 		self.as_user(SELLER_A, design_board.require_read)
 		self.assertRaises(frappe.PermissionError, self.as_user, OUTSIDER, design_board.require_read)
 
+	def test_the_creative_lead_may_set_the_company_default_of_the_board_and_a_seller_may_not(self):
+		from vet_erp.vet_workspace import saved_views
+
+		self.assertTrue(self.as_user(LEAD, saved_views.views, "design_board")["can_share"])
+		self.assertFalse(self.as_user(SELLER_A, saved_views.views, "design_board")["can_share"])
+
 
 class TestOptions(BoardCase):
 	def test_a_store_carries_its_default_designer_and_a_store_without_one_carries_none(self):
