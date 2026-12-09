@@ -265,7 +265,7 @@ describe('DesignBoard columns and cards', () => {
   it('says in each column header how many of its tasks are late, from the count of the server and not the cards loaded', () => {
     state.board = query(board(cards, { todo: 40 }, { todo: 12, in_progress: 0 }))
     renderBoard('/design/board')
-    expect(within(column(/^Chờ làm/)).getByText('· 12 quá hạn')).toBeTruthy()
+    expect(within(column(/^Chờ làm/)).getByText('12 quá hạn')).toBeTruthy()
     for (const name of [/^Đang thiết kế/, /^Chờ duyệt/, /^Cần sửa/, /^Xong/, /^Tạm ngưng/]) expect(within(column(name)).queryByText(/quá hạn/)).toBeNull()
   })
 

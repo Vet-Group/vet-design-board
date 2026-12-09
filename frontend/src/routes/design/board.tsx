@@ -257,13 +257,12 @@ function Board({
               aria-label={`${DESIGN_STATUS_LABEL[column.status]}, ${column.count}`}
               className={cn('flex min-w-0 flex-col gap-2 rounded-card border border-divider p-2 mobile:border-0 mobile:p-0', tab === column.status ? null : 'mobile:hidden')}
             >
-              <h2 className="sticky top-0 z-[2] m-0 flex items-baseline justify-between gap-2 bg-inherit px-0.5 text-[13px] font-semibold mobile:hidden">
+              <h2 className="sticky top-0 z-[2] m-0 flex flex-wrap items-baseline justify-between gap-x-2 bg-inherit px-0.5 text-[13px] font-semibold mobile:hidden">
                 <span>{DESIGN_STATUS_LABEL[column.status]}</span>
                 <span className="flex items-center gap-1">
                   <Badge tone={STATUS_TONE[column.status]} className="font-mono tabular-nums">
                     {formatNumber(column.count)}
                   </Badge>
-                  {column.late ? <span className="whitespace-nowrap text-[12px] font-medium text-danger-strong">· {formatNumber(column.late)} quá hạn</span> : null}
                   {phone ? null : (
                     <button
                       type="button"
@@ -278,6 +277,8 @@ function Board({
                     </button>
                   )}
                 </span>
+                {/* On its own row under the label, so a narrow column keeps its label on one line. */}
+                {column.late ? <span className="basis-full text-[12px] font-medium text-danger-strong">{formatNumber(column.late)} quá hạn</span> : null}
               </h2>
               {column.cards.length ? (
                 <ul className="m-0 flex list-none flex-col gap-2 p-0">
