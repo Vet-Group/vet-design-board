@@ -225,7 +225,10 @@ def whitelisted() -> set[str]:
 
 
 # Whitelisted methods added after the move: they never had a path in vet_erp.
-ADDED_AFTER_MOVE = {"vet_design_board.screens.design_catalog.set_product_code"}
+ADDED_AFTER_MOVE = {
+	"vet_design_board.screens.design_catalog.set_product_code",
+	"vet_design_board.screens.design_board.palette",
+}
 
 
 def test_every_whitelisted_method_keeps_its_old_path_for_one_release():

@@ -17,6 +17,27 @@ moved here with its history; its DocTypes keep their names and tables, in the mo
 - Local development: clone this repository into a folder, set `VET_DEV_APPS_SRC` to that folder and run
   `scripts/dev.sh up` and `bootstrap` in an `erp` checkout; the dev bench then uses this checkout instead of the tag.
 
+## Frontend: the design space of the Workspace
+
+The screens of the board (`frontend/`) are the Design space of the Workspace, the SPA of `vet_erp` (ADR-14 of the `erp`
+repository). This repository ships no bundle: when the `erp` image is built, its shell compiles `frontend/src/space.tsx`
+into its own build, so there is one React and one router. What this repository builds is the data of the space,
+`vet_design_board/public/workspace/space.json` (git-ignored; written by `npm run build` from `src/space-data.ts`): the
+space's id, label, icon, order, screens with the feature keys that show them, and the Ctrl+K read method
+`vet_design_board.screens.design_board.palette`. `vet_erp` lists the spaces of the installed apps from those files.
+
+- No `package.json` at the root, so `bench build` runs no yarn build here; the frontend is a folder of its own.
+- The shared package `@vet/ui`, the ESLint rule for colours and the install of React, the router, nuqs, SWR and the
+  Frappe SDK come from an `erp` checkout: set `VET_ERP_DIR` to its root and run `npm ci` in its `frontend/` first. The
+  libraries this app shares with the shell are exact versions equal to the ones in that checkout's `frontend/package.json`
+  (`npm run check:versions` fails on a drift); the tests and the types resolve them there, so there is one React.
+- In `frontend/`: `npm ci`, then `npm run lint`, `npm run typecheck` (writes the git-ignored `tsconfig.erp.json`),
+  `npm test` and `npm run build`; then `python -I scripts/check-space-file.py` checks `space.json` the way the Workspace
+  server reads it. CI runs these against the `erp` commit in `.github/erp-ref`, which must hold the shell's side of the
+  contract (`@vet/ui`, the space loader).
+- A screen added or renamed changes `src/space.tsx` and `src/space-data.ts` together (`src/space.test.tsx` fails when
+  they disagree, or when a feature key is not one of the board's).
+
 ## What this app may use of `vet_erp`
 
 `vet_erp` never imports this app: its guard BOARD-01 checks that. The other way, `tests/pure/test_boundary.py`

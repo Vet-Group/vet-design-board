@@ -1,0 +1,27 @@
+import { Route, Routes } from 'react-router-dom'
+import { NotFound } from '@vet/ui'
+import { DesignBoard } from './routes/design/board'
+import { DesignCatalog } from './routes/design/catalog'
+import { DesignOverview } from './routes/design/overview'
+import { DesignPoints } from './routes/design/points'
+import { DesignSpace } from './routes/design/space'
+
+/**
+ * The screens of the design board's space (ADR-14): the Workspace shell compiles this module into its build and
+ * mounts it at `/design/*`, so the paths below are the ones under `/design` that `space-data.ts` lists. The default
+ * export is what the shell's registry (`scripts/gen-spaces.mjs`) imports.
+ */
+export default function BoardSpace() {
+  return (
+    <Routes>
+      {/* No path of its own: /design alone is not found. */}
+      <Route element={<DesignSpace />}>
+        <Route path="board" element={<DesignBoard />} />
+        <Route path="points" element={<DesignPoints />} />
+        <Route path="overview" element={<DesignOverview />} />
+        <Route path="catalog" element={<DesignCatalog />} />
+      </Route>
+      <Route path="*" element={<NotFound />} />
+    </Routes>
+  )
+}

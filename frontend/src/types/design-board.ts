@@ -1,0 +1,391 @@
+/** What the design board reads and sends (`vet_design_board/screens/design_board.py`, `vet_design_board/design_task.py`). */
+
+/** The states of `vet_design_board/core/design_task_flow.py`; a void task is in no column of the board. */
+export type DesignTaskStatus = 'todo' | 'in_progress' | 'submitted' | 'returned' | 'done' | 'paused' | 'void'
+
+/** The columns of the board, in the server's order (`design_board.COLUMNS`). */
+export type DesignColumnStatus = Exclude<DesignTaskStatus, 'void'>
+
+/** `order` is only on rows taken over from Lark's order-return table. */
+export type DesignWorkType = 'design' | 'video' | 'order'
+
+/** How soon a task is wanted, as `vet_design_board/core/design_task_flow.py` numbers it: 0 normal, 1 high, 2 urgent. */
+export type DesignPriority = 0 | 1 | 2
+
+/** The moves `design_board.task` says the person may take now, each with the reason when not. */
+export type DesignTaskAction =
+  | 'claim'
+  | 'submit'
+  | 'approve'
+  | 'return'
+  | 'assign'
+  | 'update'
+  | 'pause'
+  | 'resume'
+  | 'void'
+  | 'annotate'
+  | 'void_sku'
+  | 'revise'
+  | 'change_category'
+  | 'lock_points'
+  | 'sibling'
+  | 'priority'
+
+export interface DesignActionState {
+  allowed: boolean
+  reason: string | null
+}
+
+/** One card of the board (`CARD_FIELDS` with the category's and designer's names and whether it is late). */
+export interface DesignTaskCard {
+  name: string
+  sku: string | null
+  design_store: string
+  work_type: DesignWorkType
+  category: string | null
+  designer: string | null
+  /** Server datetime. */
+  deadline: string | null
+  priority: DesignPriority
+  status: DesignTaskStatus
+  /** Server datetime of the latest hand-in: how long a task in review has waited. Null before the first one (and for Lark rows). */
+  last_submitted_at?: string | null
+  rounds_count: number
+  has_sales: 0 | 1
+  /** Orders with an item of this SKU, cancelled items not counted; the server leaves it out for a design partner. */
+  sales?: number
+  is_legacy: 0 | 1
+  category_name: string | null
+  designer_name: string | null
+  overdue: boolean
+  /** Public URL of the card's small preview (`task_cover`); null: the card shows its placeholder. */
+  cover: string | null
+  /** Private URL of the image the preview was made from, for the quick look; null when the card has no cover. */
+  cover_full: string | null
+}
+
+/** One row of the list view: a card and what the list adds (`ROW_FIELDS`). */
+export interface DesignTaskRow extends DesignTaskCard {
+  product: string | null
+  quantity: number | null
+  requested_by: string | null
+  requested_by_name: string | null
+  requested_at: string | null
+  done_day: string | null
+  points: number | null
+}
+
+export interface DesignBoardColumn {
+  count: number
+  cards: DesignTaskCard[]
+}
+
+export interface DesignBoardColumns {
+  columns: Record<DesignColumnStatus, DesignBoardColumn>
+}
+
+export interface DesignTaskRows {
+  rows: DesignTaskRow[]
+  total: number
+}
+
+/** The filters the screen sends; a key left out is no filter (`design_board.FILTERS`). */
+export interface DesignBoardFilters {
+  design_store?: string
+  designer?: string
+  work_type?: DesignWorkType
+  status?: DesignTaskStatus
+  due?: 'overdue' | 'today' | 'week'
+  mine?: 1
+  /** Tasks with no designer yet. */
+  unassigned?: 1
+  legacy?: 1
+  q?: string
+  all_done?: 1
+  /** 1: high and urgent, 2: urgent only. */
+  priority?: 1 | 2
+  /** The urgent ones first in each column of the board. */
+  sort?: 'priority'
+}
+
+export interface DesignStoreOption {
+  name: string
+  label: string | null
+  /** A legacy store only shows its Lark history; tasks are made in live stores. */
+  status: 'live' | 'legacy'
+  /** The designer a new task of the store starts with: a user id, or for a design partner the key `designers` lists. */
+  default_designer: string | null
+}
+
+export interface DesignCategoryOption {
+  name: string
+  category_name: string
+  product: string | null
+  points: number
+  group_name: string | null
+}
+
+export interface DesignBoardOptions {
+  stores: DesignStoreOption[]
+  categories: DesignCategoryOption[]
+  video_products: { name: string; label: string | null }[]
+  designers: { name: string; full_name: string | null }[]
+  /** Whether the person sees any task at all (absent from an older server). */
+  has_tasks?: boolean
+  /** The person's design feature keys. */
+  features: string[]
+}
+
+export interface DesignTaskRound {
+  round_no: number
+  designer: string
+  submitted_at: string
+  result_links: string | null
+  /** Private file URLs, one a line. */
+  result_files: string | null
+  decision: 'approved' | 'returned' | null
+  decided_by: string | null
+  decided_at: string | null
+  return_reason: string | null
+  /** What the server read from each result image; null until its job ran (and on a round handed in before it). */
+  file_check?: DesignFileCheck[] | null
+  designer_name?: string | null
+  decided_by_name?: string | null
+  /** The notes reviewers pinned on its images, in the order they were added (`design_pins`). */
+  pins?: DesignPin[]
+  /** Result image URL -> its small WebP preview; one not made yet fails to load and the original shows instead. */
+  thumbs?: Record<string, string>
+}
+
+/** A note pinned on a point of one result image; `x` and `y` are fractions of its width and height. */
+export interface DesignPin {
+  name: string
+  file_url: string
+  x: number
+  y: number
+  note: string
+  /** The person's user id, or for a partner a key that names nobody. */
+  author: string
+  author_name?: string | null
+  creation: string
+  /** 1 when the person reading added it. */
+  mine: 0 | 1
+}
+
+/** A comment on a task: plain text, with the round the task was in when it was written. */
+export interface DesignTaskComment {
+  name: string
+  /** 0 before the first round was handed in. */
+  round_no: number
+  /** Always a name, never an e-mail address. */
+  author_name: string
+  body: string
+  creation: string
+}
+
+export type DesignFileWarning = 'low_dpi' | 'small' | 'unreadable'
+
+/** One result image as `file_check` read it; only `file` and `warnings` when it could not be opened. */
+export interface DesignFileCheck {
+  file: string
+  width?: number
+  height?: number
+  dpi?: number | null
+  mode?: string
+  format?: string
+  /** Null for an image too large to decode for the check. */
+  transparent?: boolean | null
+  warnings: DesignFileWarning[]
+}
+
+export type DesignTaskEventKind =
+  | 'created'
+  | 'updated'
+  | 'assigned'
+  | 'claimed'
+  | 'submitted'
+  | 'approved'
+  | 'returned'
+  | 'paused'
+  | 'resumed'
+  | 'voided'
+  | 'sku_voided'
+  | 'revised'
+  | 'category_changed'
+  | 'points_locked'
+  | 'annotated'
+  | 'prioritized'
+  | 'withdrawn'
+  | 'imported'
+
+export interface DesignTaskEvent {
+  idx: number
+  event: DesignTaskEventKind
+  by_user: string | null
+  at: string | null
+  note: string | null
+  by_user_name?: string | null
+}
+
+export interface DesignTaskLink {
+  name: string
+  sku: string | null
+  status: DesignTaskStatus
+}
+
+export type AmazonListing = 'allowed' | 'not_allowed'
+export type CreativeRatio = 'original' | 'redesign_70' | 'redesign_50' | 'redesign_under_50' | 'not_listed'
+export type VideoReview = 'analyzed' | 'awaiting_analysis' | 'tracking' | 'not_run'
+
+/** The fields of the task the sheet reads (`design_board.task`, the record without its child tables). */
+export interface DesignTaskFields {
+  name: string
+  sku: string | null
+  sku_ref: string | null
+  design_store: string
+  work_type: DesignWorkType
+  category: string | null
+  product: string | null
+  personalized: 0 | 1
+  quantity: number | null
+  theme: string | null
+  deadline: string | null
+  priority: DesignPriority
+  request_text: string | null
+  reference_links: string | null
+  note: string | null
+  /** The other Lark columns of a legacy task, as JSON by key (`level`, `result_link`…); only for the roles that read them. */
+  legacy_data?: string | null
+  status: DesignTaskStatus
+  /** Where `resume` takes a paused task back to. */
+  paused_from: DesignTaskStatus | null
+  designer: string | null
+  first_designer: string | null
+  requested_by: string | null
+  requested_at: string | null
+  done_day: string | null
+  points: number | null
+  points_status: 'open' | 'locked' | null
+  rounds_count: number
+  events_count: number
+  has_sales: 0 | 1
+  /** As on a card. */
+  sales?: number
+  amazon_listing: AmazonListing | null
+  creative_ratio: CreativeRatio | null
+  video_review: VideoReview | null
+  revision_of: string | null
+  replaces: string | null
+  void_reason: string | null
+  is_legacy: 0 | 1
+  legacy_url: string | null
+  designer_name?: string | null
+  first_designer_name?: string | null
+  requested_by_name?: string | null
+}
+
+/** One Lark column of a legacy task: its label as Lark shows it and its files (private File URLs). */
+export interface DesignTaskLarkFiles {
+  field: string
+  label: string
+  files: { url: string; name: string }[]
+}
+
+/**
+ * The person fields come with `<field>_name`. To a design partner each person field is a key (`p-…`) that the server
+ * takes back, never a user id (an e-mail).
+ */
+export interface DesignTaskSheet {
+  task: DesignTaskFields
+  /** File URLs of the brief's images. */
+  reference_files: string[]
+  /** The files copied from Lark onto a legacy task, by Lark column; only the columns that have files. */
+  lark_files: DesignTaskLarkFiles[]
+  rounds: DesignTaskRound[]
+  /** Oldest first, so the newest is last. */
+  comments: DesignTaskComment[]
+  events: DesignTaskEvent[]
+  related: {
+    parent: DesignTaskLink[]
+    revisions: DesignTaskLink[]
+    siblings: DesignTaskLink[]
+    replaces: DesignTaskLink[]
+    replaced_by: DesignTaskLink[]
+  }
+  actions: Record<DesignTaskAction, DesignActionState>
+}
+
+/** A recent task that may be the same work as a brief being filled in (`design_board.duplicates`). */
+export interface DesignDuplicate {
+  name: string
+  sku: string
+  theme: string | null
+  status: DesignTaskStatus
+  designer_name: string | null
+  creation: string
+}
+
+/** An active SKU `design_sku.lookup` finds. */
+export interface DesignSkuMatch {
+  name: string
+  sku: string
+  origin: 'minted' | 'sibling' | 'legacy'
+  design_store: string
+  seq: number | null
+  design_code: string | null
+  product: string | null
+  personalized: 0 | 1
+  work_type: 'design' | 'video'
+}
+
+/** What `create` and `revise` answer. */
+export interface DesignTaskCreated {
+  task: string
+  sku: string
+}
+
+/** What `design_overview.overview` counts per designer and store: each open column now, done in the month, overdue. */
+export type DesignOverviewCount = DesignColumnStatus | 'overdue'
+
+export type DesignOverviewCell = Record<DesignOverviewCount, number> & {
+  /** A user id, or for a design partner the key `designers` lists; none for tasks nobody holds. */
+  designer: string | null
+  designer_name: string | null
+  design_store: string
+}
+
+export interface DesignOverview {
+  month: string
+  cells: DesignOverviewCell[]
+}
+
+/** The filters of the overview; `legacy` has the board's meaning (only the rows taken over from Lark). */
+export type DesignOverviewQuery = {
+  month: string
+  work_type?: 'design' | 'video'
+  design_store?: string
+  legacy?: 1
+}
+
+/** One designer's month in `design_overview.designer_stats`; a metric the tasks cannot give is null, never a wrong number. */
+export interface DesignerStatsRow {
+  /** A user id, or for a design partner the key `designers` lists. */
+  designer: string
+  designer_name: string | null
+  /** Tasks approved in the month. */
+  done: number
+  /** Done tasks that had a deadline and an approval moment, and how many of them were at or before the deadline. */
+  with_deadline: number
+  on_time: number
+  /** `on_time / with_deadline`, 0 to 1; null when no done task had a deadline. */
+  on_time_rate: number | null
+  /** Returns before the approval, on average per done task. */
+  avg_revisions: number | null
+  /** Days from the claim to the approval, on average, to one decimal. */
+  avg_lead_days: number | null
+}
+
+export interface DesignerStats {
+  month: string
+  rows: DesignerStatsRow[]
+}

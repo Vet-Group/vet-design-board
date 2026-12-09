@@ -1,0 +1,423 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router-dom'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { mockViewport, query } from '@vet/ui/test-support'
+import { DESIGNER, OTHER_DESIGNER, fields, options } from '../test-support/design-board-fixtures'
+import type { DesignDuplicate, DesignSkuMatch } from '../types/design-board'
+import { replacementOf } from './design-task-decide-dialogs'
+import { addImages, AnnotateStep, AssignStep, CreateTaskDialog, EditBriefStep, SubmitStep, type TaskPrefill } from './design-task-dialogs'
+
+const runs = { create: vi.fn(), update: vi.fn(), assign: vi.fn(), submit: vi.fn(), annotate: vi.fn() }
+const lookup: { matches: DesignSkuMatch[] } = { matches: [] }
+const duplicates = { found: [] as DesignDuplicate[], ask: vi.fn() }
+vi.mock('../lib/design-board-api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../lib/design-board-api')>()),
+  useCreateDesignTask: () => ({ run: runs.create, busy: false }),
+  useUpdateDesignTask: () => ({ run: runs.update, busy: false }),
+  useAssignDesignTask: () => ({ run: runs.assign, busy: false }),
+  useSubmitDesignTask: () => ({ run: runs.submit, busy: false }),
+  useAnnotateDesignTask: () => ({ run: runs.annotate, busy: false }),
+  useSkuLookup: (q: string) => query(q ? lookup.matches : null),
+  useDesignDuplicates: (...asked: string[]) => {
+    duplicates.ask(...asked)
+    return query(duplicates.found)
+  },
+}))
+
+const match = (extra: Partial<DesignSkuMatch> = {}): DesignSkuMatch => ({
+  name: 'SKU-0001',
+  sku: 'MUG-ABC61',
+  origin: 'minted',
+  design_store: 'E2EDS',
+  seq: 61,
+  design_code: 'ABC61',
+  product: 'MUG',
+  personalized: 0,
+  work_type: 'design',
+  ...extra,
+})
+
+const duplicate = (extra: Partial<DesignDuplicate> = {}): DesignDuplicate => ({
+  name: 'DT-0007',
+  sku: 'MUG-ABC55',
+  theme: 'Cats and dogs',
+  status: 'in_progress',
+  designer_name: 'Lan Designer',
+  creation: '2026-11-20 09:15:00.123456',
+  ...extra,
+})
+
+function openCreate(prefill: TaskPrefill | null = null, given = options()) {
+  const onCreated = vi.fn()
+  const onOpenTask = vi.fn()
+  render(
+    <MemoryRouter>
+      <CreateTaskDialog open options={given} prefill={prefill} onClose={vi.fn()} onCreated={onCreated} onOpenTask={onOpenTask} />
+    </MemoryRouter>,
+  )
+  return { onCreated, onOpenTask, dialog: screen.getByRole('dialog', { name: 'Tạo task' }) }
+}
+const createButton = () => screen.getByRole('button', { name: 'Tạo task' }) as HTMLButtonElement
+
+beforeEach(() => {
+  mockViewport(1440)
+  lookup.matches = []
+  duplicates.found = []
+  duplicates.ask.mockReset()
+  for (const run of Object.values(runs)) run.mockReset()
+  runs.create.mockResolvedValue({ task: 'DT-0009', sku: 'MUG-ABC70' })
+})
+afterEach(cleanup)
+
+describe('CreateTaskDialog', () => {
+  it('asks for a category before it creates a design task, and shows the product the category draws on', async () => {
+    const { onCreated, dialog } = openCreate()
+    expect(within(dialog).getByText('SKU: cấp khi lưu')).toBeTruthy()
+    // The only live store is chosen; the store of Lark history is never offered for a new task.
+    const store = within(dialog).getByRole('combobox', { name: 'Store' }) as HTMLSelectElement
+    expect(store.value).toBe('E2EDS')
+    expect(within(store).queryByRole('option', { name: /E2EOLD/ })).toBeNull()
+    expect(createButton().disabled).toBe(true)
+    // A design task takes only categories that name a product.
+    const category = within(dialog).getByRole('combobox', { name: 'Loại thiết kế' })
+    expect(within(category).queryByRole('option', { name: /Short reel/ })).toBeNull()
+    await userEvent.selectOptions(category, 'CAT-WRAP')
+    expect(within(dialog).queryByRole('combobox', { name: 'Sản phẩm' })).toBeNull()
+    expect(within(dialog).getByText('MUG')).toBeTruthy()
+    await userEvent.type(within(dialog).getByRole('textbox', { name: 'Chủ đề' }), 'Cats')
+    await userEvent.click(createButton())
+    await waitFor(() => expect(onCreated).toHaveBeenCalledWith({ task: 'DT-0009', sku: 'MUG-ABC70' }, null))
+    expect(runs.create).toHaveBeenCalledWith(
+      expect.objectContaining({ work_type: 'design', design_store: 'E2EDS', category: 'CAT-WRAP', personalized: 0, quantity: 1, theme: 'Cats', product: undefined }),
+    )
+  })
+
+  it('creates again with the same key after a lost answer, so the task and its SKU are made once', async () => {
+    runs.create.mockRejectedValueOnce(new Error('network'))
+    const { onCreated, dialog } = openCreate()
+    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Loại thiết kế' }), 'CAT-WRAP')
+    await userEvent.click(createButton())
+    await waitFor(() => expect(runs.create).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(createButton().disabled).toBe(false))
+    await userEvent.click(createButton())
+    await waitFor(() => expect(onCreated).toHaveBeenCalledWith({ task: 'DT-0009', sku: 'MUG-ABC70' }, null))
+    const [first, second] = runs.create.mock.calls.map(([args]) => args.request_key)
+    expect(first).toMatch(/^[A-Za-z0-9-]{16,64}$/)
+    expect(second).toBe(first)
+  })
+
+  it('asks a video for its product', async () => {
+    const { dialog } = openCreate()
+    await userEvent.click(within(dialog).getByRole('radio', { name: 'Video' }))
+    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Loại thiết kế' }), 'CAT-REEL')
+    expect(createButton().disabled).toBe(true)
+    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Sản phẩm' }), 'REEL-15')
+    await userEvent.click(createButton())
+    await waitFor(() => expect(runs.create).toHaveBeenCalledWith(expect.objectContaining({ work_type: 'video', category: 'CAT-REEL', product: 'REEL-15' })))
+  })
+
+  it('lists only the categories a video may take, and drops a design category when the work turns to video', async () => {
+    const { dialog } = openCreate()
+    const category = within(dialog).getByRole('combobox', { name: 'Loại thiết kế' }) as HTMLSelectElement
+    await userEvent.selectOptions(category, 'CAT-WRAP')
+    await userEvent.click(within(dialog).getByRole('radio', { name: 'Video' }))
+    expect(category.value).toBe('')
+    expect(Array.from(category.options, (option) => option.value).filter(Boolean)).toEqual(['CAT-REEL'])
+  })
+
+  it('reads the deadline as Vietnam time, whatever the clock of the browser', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    // 10:00 in Vietnam: 09:30 the same day has passed there, though not yet in a browser set to UTC.
+    vi.setSystemTime(new Date('2026-12-07T03:00:00Z'))
+    try {
+      const { dialog } = openCreate()
+      fireEvent.change(within(dialog).getByLabelText('Hạn'), { target: { value: '2026-12-07T09:30' } })
+      expect(within(dialog).getByText(/Hạn đã qua/)).toBeTruthy()
+      fireEvent.change(within(dialog).getByLabelText('Hạn'), { target: { value: '2026-12-07T10:30' } })
+      expect(within(dialog).queryByText(/Hạn đã qua/)).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('refuses a deadline that has passed, and lets it be left blank', async () => {
+    const { dialog } = openCreate()
+    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Loại thiết kế' }), 'CAT-WRAP')
+    const deadline = within(dialog).getByLabelText('Hạn')
+    fireEvent.change(deadline, { target: { value: '2020-01-01T09:00' } })
+    expect(within(dialog).getByText('Hạn đã qua. Chọn một thời điểm sau bây giờ, hoặc để trống.')).toBeTruthy()
+    expect(deadline.getAttribute('aria-describedby')).toBeTruthy()
+    expect(createButton().disabled).toBe(true)
+    fireEvent.change(deadline, { target: { value: '' } })
+    expect(within(dialog).queryByText(/Hạn đã qua/)).toBeNull()
+    expect(createButton().disabled).toBe(false)
+  })
+
+  it('refuses a quantity outside 1 to 1000', async () => {
+    const { dialog } = openCreate()
+    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Loại thiết kế' }), 'CAT-WRAP')
+    const quantity = within(dialog).getByRole('spinbutton', { name: 'Số lượng' })
+    await userEvent.clear(quantity)
+    await userEvent.type(quantity, '0')
+    expect(within(dialog).getByText('Từ 1 đến 1000')).toBeTruthy()
+    expect(createButton().disabled).toBe(true)
+  })
+
+  it('warns of likely duplicate briefs once a store and a category are chosen, and still lets the brief be created', async () => {
+    duplicates.found = [duplicate(), duplicate({ name: 'DT-0008', sku: 'MUG-ABC56', theme: null, status: 'done', designer_name: null })]
+    const { onOpenTask, dialog } = openCreate()
+    // Nothing is asked until a category is chosen.
+    expect(duplicates.ask).not.toHaveBeenCalled()
+    expect(within(dialog).queryByText('Có thể đã có task này')).toBeNull()
+    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Loại thiết kế' }), 'CAT-WRAP')
+    expect(await within(dialog).findByText('Có thể đã có task này')).toBeTruthy()
+    expect(duplicates.ask).toHaveBeenCalledWith('E2EDS', 'CAT-WRAP', '')
+    // The list is announced politely and holds what a card shows.
+    const region = within(dialog).getByRole('status')
+    expect(region.getAttribute('aria-live')).toBe('polite')
+    // It sits right under the theme it compares, before the designer.
+    expect(within(dialog).getByLabelText('Chủ đề').compareDocumentPosition(region) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(region.compareDocumentPosition(within(dialog).getByRole('combobox', { name: 'Designer' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(within(region).getByText('Cats and dogs · Đang thiết kế · Lan Designer · 20/11/2026')).toBeTruthy()
+    expect(within(region).getByText('Chưa có chủ đề · Xong · 20/11/2026')).toBeTruthy()
+    // A link is reachable by keyboard and opens the sheet of the task instead of creating a second one.
+    const link = within(region).getByRole('link', { name: 'MUG-ABC55' })
+    expect(link.getAttribute('href')).toBe('/design/board?task=DT-0007')
+    expect(createButton().disabled).toBe(false)
+    await userEvent.click(link)
+    expect(onOpenTask).toHaveBeenCalledWith('DT-0007')
+  })
+
+  it('shows no notice, and keeps its region, when nothing looks like a duplicate', async () => {
+    const { dialog } = openCreate()
+    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Loại thiết kế' }), 'CAT-WRAP')
+    expect(within(dialog).getByRole('status').childElementCount).toBe(0)
+    expect(within(dialog).queryByText('Có thể đã có task này')).toBeNull()
+  })
+
+  it('asks for the theme only once typing stops, and for the new category when it changes', async () => {
+    const { dialog } = openCreate()
+    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Loại thiết kế' }), 'CAT-WRAP')
+    await userEvent.type(within(dialog).getByRole('textbox', { name: 'Chủ đề' }), 'Cats')
+    expect(duplicates.ask).not.toHaveBeenCalledWith('E2EDS', 'CAT-WRAP', 'Ca')
+    await waitFor(() => expect(duplicates.ask).toHaveBeenLastCalledWith('E2EDS', 'CAT-WRAP', 'Cats'))
+    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Loại thiết kế' }), 'CAT-TEE')
+    expect(duplicates.ask).toHaveBeenLastCalledWith('E2EDS', 'CAT-TEE', 'Cats')
+  })
+
+  it('reuses the design code of a SKU of the same store and work type found by its start', async () => {
+    lookup.matches = [match(), match({ name: 'SKU-0002', sku: 'MUG-ABC99', design_store: 'E2EOTHER' }), match({ name: 'SKU-0003', sku: 'MUG-ABC62', work_type: 'video' })]
+    const { dialog } = openCreate()
+    await userEvent.type(within(dialog).getByRole('textbox', { name: /^Dùng lại mã thiết kế/ }), 'MUG-ABC')
+    const found = await within(dialog).findByRole('radiogroup', { name: 'SKU dùng lại mã thiết kế' })
+    expect(within(found).getAllByRole('radio')).toHaveLength(1)
+    await userEvent.click(within(found).getByRole('radio', { name: 'MUG-ABC61' }))
+    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Loại thiết kế' }), 'CAT-TEE')
+    await userEvent.click(createButton())
+    await waitFor(() => expect(runs.create).toHaveBeenCalledWith(expect.objectContaining({ reuse_sku: 'SKU-0001', category: 'CAT-TEE' })))
+  })
+
+  it("starts the designer from the store's own until the person picks one", async () => {
+    const live = (name: string, default_designer: string | null) => ({ name, label: name, status: 'live' as const, default_designer })
+    const { dialog } = openCreate(null, options({ stores: [live('E2EDS', DESIGNER), live('E2ESECOND', OTHER_DESIGNER), live('E2EBARE', null), live('E2EGHOST', 'ghost@example.test')] }))
+    const store = within(dialog).getByRole('combobox', { name: 'Store' })
+    const designer = within(dialog).getByRole('combobox', { name: 'Designer' }) as HTMLSelectElement
+    expect(designer.value).toBe('')
+    await userEvent.selectOptions(store, 'E2EDS')
+    expect(designer.value).toBe(DESIGNER)
+    // The store's own follows a change of store; one nobody may give the task to is left out.
+    await userEvent.selectOptions(store, 'E2ESECOND')
+    expect(designer.value).toBe(OTHER_DESIGNER)
+    await userEvent.selectOptions(store, 'E2EGHOST')
+    expect(designer.value).toBe('')
+    await userEvent.selectOptions(store, 'E2EDS')
+    // A designer the person picked stays.
+    await userEvent.selectOptions(designer, OTHER_DESIGNER)
+    await userEvent.selectOptions(store, 'E2EBARE')
+    expect(designer.value).toBe(OTHER_DESIGNER)
+  })
+
+  it('says when no SKU matches what was typed', async () => {
+    const { dialog } = openCreate()
+    await userEvent.type(within(dialog).getByRole('textbox', { name: /^Dùng lại mã thiết kế/ }), 'TEE-Z')
+    expect(await within(dialog).findByText('Không có SKU khớp.')).toBeTruthy()
+  })
+
+  it('fills the brief of a voided task for the task that replaces it', async () => {
+    const voided = fields({ status: 'void', designer: DESIGNER, quantity: 3, deadline: '2999-12-10 17:00:00' })
+    const prefill = replacementOf(voided)
+    const { onCreated, dialog } = openCreate(prefill)
+    expect((within(dialog).getByRole('combobox', { name: 'Loại thiết kế' }) as HTMLSelectElement).value).toBe('CAT-WRAP')
+    expect((within(dialog).getByRole('textbox', { name: 'Chủ đề' }) as HTMLInputElement).value).toBe('Cats')
+    expect((within(dialog).getByRole('textbox', { name: 'Yêu cầu thiết kế' }) as HTMLTextAreaElement).value).toBe('Cat on a mug')
+    expect((within(dialog).getByRole('combobox', { name: 'Designer' }) as HTMLSelectElement).value).toBe(DESIGNER)
+    await userEvent.click(createButton())
+    await waitFor(() => expect(onCreated).toHaveBeenCalledWith({ task: 'DT-0009', sku: 'MUG-ABC70' }, prefill))
+    expect(runs.create).toHaveBeenCalledWith(expect.objectContaining({ replaces: 'DT-0001', quantity: 3, designer: DESIGNER, deadline: '2999-12-10 17:00:00' }))
+  })
+
+  it('leaves out the deadline of a voided task once it has passed', () => {
+    expect(replacementOf(fields({ status: 'void', deadline: '2020-01-01 09:00:00' })).deadline).toBeNull()
+  })
+
+  it('keeps the store and work type of the SKU whose code another product takes', async () => {
+    const { dialog } = openCreate({ work_type: 'design', design_store: 'E2EDS', personalized: 0, reuse: { name: 'SKU-0001', sku: 'MUG-ABC61' } })
+    expect((within(dialog).getByRole('combobox', { name: 'Store' }) as HTMLSelectElement).disabled).toBe(true)
+    expect(within(dialog).getByRole('radio', { name: 'Video' }).matches(':disabled')).toBe(true)
+    expect(within(dialog).getByText('MUG-ABC61')).toBeTruthy()
+    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Loại thiết kế' }), 'CAT-TEE')
+    await userEvent.click(createButton())
+    await waitFor(() => expect(runs.create).toHaveBeenCalledWith(expect.objectContaining({ reuse_sku: 'SKU-0001' })))
+  })
+
+  it('shows a refusal of the server in its words and creates nothing', async () => {
+    runs.create.mockRejectedValue({ kind: 'server', status: 417, title: 'Máy chủ báo lỗi', detail: 'Store này chưa có mã.' })
+    const { onCreated, dialog } = openCreate()
+    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Loại thiết kế' }), 'CAT-WRAP')
+    await userEvent.click(createButton())
+    expect(await within(dialog).findByText('Store này chưa có mã.')).toBeTruthy()
+    expect(onCreated).not.toHaveBeenCalled()
+  })
+})
+
+describe('steps of the sheet', () => {
+  const move = vi.fn((_task: string, _to: unknown, run: () => Promise<unknown>) => run())
+
+  it('hands in a round only with a link or an image', async () => {
+    runs.submit.mockResolvedValue('submitted')
+    const onDone = vi.fn()
+    render(<SubmitStep task={fields({ status: 'in_progress', designer: DESIGNER })} move={move as never} onBack={vi.fn()} onDone={onDone} />)
+    const send = screen.getByRole('button', { name: 'Nộp bài' }) as HTMLButtonElement
+    expect(send.disabled).toBe(true)
+    expect(screen.getByText('Cần ít nhất một link hoặc ảnh kết quả.')).toBeTruthy()
+    await userEvent.type(screen.getByRole('textbox', { name: /^Link kết quả/ }), 'https://example.test/done-1')
+    await userEvent.click(send)
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith('Đã nộp bài MUG-ABC61'))
+    expect(move.mock.calls.at(-1)?.slice(0, 2)).toEqual(['DT-0001', 'submitted'])
+    expect(runs.submit).toHaveBeenCalledWith({ task: 'DT-0001', seen_status: 'in_progress', result_links: 'https://example.test/done-1', result_files: undefined })
+  })
+
+  it('hands in the optional note with the round, trimmed, and none when it is left empty', async () => {
+    runs.submit.mockResolvedValue('submitted')
+    render(<SubmitStep task={fields({ status: 'in_progress', designer: DESIGNER })} move={move as never} onBack={vi.fn()} onDone={vi.fn()} />)
+    const note = screen.getByRole('textbox', { name: /^Ghi chú/ })
+    expect(screen.getByText(/Không bắt buộc/)).toBeTruthy()
+    await userEvent.type(screen.getByRole('textbox', { name: /^Link kết quả/ }), 'https://example.test/done-2')
+    await userEvent.type(note, '  Đã đổi màu theo ý chị  ')
+    await userEvent.click(screen.getByRole('button', { name: 'Nộp bài' }))
+    await waitFor(() => expect(runs.submit).toHaveBeenCalled())
+    expect(runs.submit.mock.calls.at(-1)?.[0]).toMatchObject({ result_links: 'https://example.test/done-2', note: 'Đã đổi màu theo ý chị' })
+    cleanup()
+    runs.submit.mockClear()
+    render(<SubmitStep task={fields({ status: 'in_progress', designer: DESIGNER })} move={move as never} onBack={vi.fn()} onDone={vi.fn()} />)
+    await userEvent.type(screen.getByRole('textbox', { name: /^Link kết quả/ }), 'https://example.test/done-3')
+    await userEvent.type(screen.getByRole('textbox', { name: /^Ghi chú/ }), '   ')
+    await userEvent.click(screen.getByRole('button', { name: 'Nộp bài' }))
+    await waitFor(() => expect(runs.submit).toHaveBeenCalled())
+    expect(runs.submit.mock.calls.at(-1)?.[0].note).toBeUndefined()
+  })
+
+  it('takes images dropped or pasted on the round, checked as the picker checks them', async () => {
+    render(<SubmitStep task={fields({ status: 'in_progress', designer: DESIGNER })} move={vi.fn() as never} onBack={vi.fn()} onDone={vi.fn()} />)
+    const send = screen.getByRole('button', { name: 'Nộp bài' }) as HTMLButtonElement
+    expect(screen.getByText('Tối đa 10 ảnh. Kéo thả hoặc dán (Ctrl+V) ảnh vào đây.')).toBeTruthy()
+    const zone = document.querySelector('[data-dropzone]')!
+    const art = new File(['a'], 'art.png', { type: 'image/png' })
+    const brief = new File(['b'], 'brief.pdf', { type: 'application/pdf' })
+    fireEvent.drop(zone, { dataTransfer: { types: ['Files'], files: [art, brief] } })
+    expect(screen.getByText('Đã bỏ qua 1 tệp: chỉ nhận ảnh, tối đa 10 ảnh.')).toBeTruthy()
+    expect(send.disabled).toBe(false)
+    // Pasted anywhere while the step is open, the image joins the dropped one.
+    const shot = new File(['c'], 'shot.jpg', { type: 'image/jpeg' })
+    fireEvent.paste(document.body, { clipboardData: { files: [shot] } })
+    expect(within(screen.getByRole('list', { name: 'Ảnh kết quả đã chọn' })).getAllByRole('listitem').map((row) => row.textContent)).toEqual(['art.pngBỏ', 'shot.jpgBỏ'])
+  })
+
+  it('leaves text pasted into a field as text, even when the copy also carries a picture of it', () => {
+    render(<SubmitStep task={fields({ status: 'in_progress', designer: DESIGNER })} move={vi.fn() as never} onBack={vi.fn()} onDone={vi.fn()} />)
+    const field = screen.getByRole('textbox', { name: /^Link kết quả/ })
+    const cells = new File(['x'], 'cells.png', { type: 'image/png' })
+    // Excel and Word put the text and a bitmap of it on the clipboard together.
+    const kept = fireEvent.paste(field, { clipboardData: { types: ['text/plain', 'Files'], files: [cells], getData: () => 'https://example.test/sheet' } })
+    expect(kept).toBe(true)
+    expect(screen.queryByText('cells.png')).toBeNull()
+    // A paste another handler already took is left alone too.
+    const taken = new Event('paste', { bubbles: true, cancelable: true })
+    Object.assign(taken, { clipboardData: { types: ['Files'], files: [cells] } })
+    taken.preventDefault()
+    document.body.dispatchEvent(taken)
+    expect(screen.queryByText('cells.png')).toBeNull()
+  })
+
+  it('adds dropped images up to the most the server takes, and only images', () => {
+    const image = (name: string) => new File(['x'], name, { type: 'image/png' })
+    const nine = Array.from({ length: 9 }, (_, index) => image(`${index}.png`))
+    const added = addImages(nine, [image('a.png'), image('b.png'), new File(['x'], 'c.txt', { type: 'text/plain' })])
+    expect(added.files.map((file) => file.name)).toEqual([...nine.map((file) => file.name), 'a.png'])
+    expect(added.skipped).toBe(2)
+    expect(addImages([], [image('a.png')])).toEqual({ files: [expect.objectContaining({ name: 'a.png' })], skipped: 0 })
+  })
+
+  it('shows each picked image with its preview, and drops one with "Bỏ" before it is sent', async () => {
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:preview'), revokeObjectURL: vi.fn() }))
+    render(<SubmitStep task={fields({ status: 'in_progress', designer: DESIGNER })} move={move as never} onBack={vi.fn()} onDone={vi.fn()} />)
+    const picker = screen.getByLabelText('Ảnh kết quả')
+    await userEvent.upload(picker, [new File(['a'], 'front.png', { type: 'image/png' }), new File(['b'], 'back.png', { type: 'image/png' })])
+    const picked = screen.getByRole('list', { name: 'Ảnh kết quả đã chọn' })
+    expect(within(picked).getAllByRole('listitem').map((row) => row.textContent)).toEqual(['front.pngBỏ', 'back.pngBỏ'])
+    expect(picked.querySelector('img')?.getAttribute('src')).toBe('blob:preview')
+    await userEvent.click(screen.getByRole('button', { name: 'Bỏ front.png' }))
+    expect(within(picked).getAllByRole('listitem').map((row) => row.textContent)).toEqual(['back.pngBỏ'])
+    vi.unstubAllGlobals()
+  })
+
+  it('sends only the changed fields of the brief, then the new designer', async () => {
+    runs.update.mockResolvedValue('todo')
+    runs.assign.mockResolvedValue('todo')
+    const onDone = vi.fn()
+    render(<EditBriefStep task={fields({ designer: DESIGNER })} options={options()} onBack={vi.fn()} onDone={onDone} />)
+    const theme = screen.getByRole('textbox', { name: 'Chủ đề' })
+    await userEvent.clear(theme)
+    await userEvent.type(theme, 'Dogs')
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Designer' }), OTHER_DESIGNER)
+    await userEvent.click(screen.getByRole('button', { name: 'Lưu' }))
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith('Đã lưu yêu cầu'))
+    expect(runs.update).toHaveBeenCalledWith({ task: 'DT-0001', seen_status: 'todo', changes: JSON.stringify({ theme: 'Dogs' }) })
+    expect(runs.assign).toHaveBeenCalledWith({ task: 'DT-0001', designer: OTHER_DESIGNER, seen_status: 'todo' })
+  })
+
+  it('hands a task to another designer', async () => {
+    runs.assign.mockResolvedValue('todo')
+    const onDone = vi.fn()
+    render(<AssignStep task={fields({ designer: DESIGNER })} options={options()} onBack={vi.fn()} onDone={onDone} />)
+    const give = screen.getByRole('button', { name: 'Giao' }) as HTMLButtonElement
+    expect(give.disabled).toBe(true)
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Designer' }), OTHER_DESIGNER)
+    await userEvent.click(give)
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith('Đã giao MUG-ABC61 cho Designer Two'))
+  })
+
+  it('records each changed note of a done design task in its own call, without "Đánh giá video"', async () => {
+    runs.annotate.mockResolvedValue('done')
+    const onDone = vi.fn()
+    render(<AnnotateStep task={fields({ status: 'done' })} onBack={vi.fn()} onDone={onDone} />)
+    expect(screen.queryByRole('combobox', { name: 'Đánh giá video' })).toBeNull()
+    const save = screen.getByRole('button', { name: 'Lưu' }) as HTMLButtonElement
+    expect(save.disabled).toBe(true)
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Có Sales' }))
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Mức sáng tạo' }), 'original')
+    await userEvent.click(save)
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith('Đã cập nhật kết quả'))
+    expect(runs.annotate.mock.calls.map(([args]) => args)).toEqual([
+      { task: 'DT-0001', field: 'has_sales', value: 1 },
+      { task: 'DT-0001', field: 'creative_ratio', value: 'original' },
+    ])
+  })
+
+  it('asks a video for "Đánh giá video"', () => {
+    render(<AnnotateStep task={fields({ status: 'done', work_type: 'video' })} onBack={vi.fn()} onDone={vi.fn()} />)
+    expect(screen.getByRole('combobox', { name: 'Đánh giá video' })).toBeTruthy()
+  })
+})

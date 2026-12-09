@@ -9,6 +9,7 @@
 - `task(name)`: the sheet of one task: its fields (with `sales`), rounds with the pins on their images (`design_pins`),
   the comments on it (`design_comment`), history, related tasks, the files copied from Lark by column (`lark_board_attachments`), and each move with whether
   the person may take it now and why not;
+- `palette(q)`: the Ctrl+K rows of the Workspace for a SKU start or a task id, in the board's tasks and the Lark history;
 - `duplicates(design_store, category, theme)`: for a person who may create a task in that store, the few recent tasks
   of the same store and category (and theme, when one is typed) that may be the same work.
 
@@ -24,6 +25,7 @@ import json
 import re
 import unicodedata
 from datetime import timedelta
+from urllib.parse import quote
 
 import frappe
 from frappe import _
@@ -125,6 +127,24 @@ POINTS_LOCKED = "Điểm đã chốt."
 # store and category are read to match a theme. shortcut: a theme is matched among those newest only, so an older
 # match goes unseen; raise the scan if a store and category ever hold more than that in `DUPLICATE_DAYS`.
 DUPLICATE_DAYS, DUPLICATE_LIMIT, DUPLICATE_SCAN = 90, 5, 200
+# `palette`: the badge (text and Badge tone) of each status and the words of a task's second line, as the board says
+# them (`DESIGN_STATUS_LABEL`, `STATUS_TONE` and `DESIGN_WORK_TYPE_LABEL` in the frontend, which these must equal); the
+# rows of each group, which a person narrows by typing more; the longest text read (a SKU is far shorter).
+PALETTE_STATUS = {
+	flow.TODO: ("Chờ làm", "info"),
+	flow.IN_PROGRESS: ("Đang thiết kế", "review"),
+	flow.SUBMITTED: ("Chờ duyệt", "attention"),
+	flow.RETURNED: ("Cần sửa", "blocked"),
+	flow.DONE: ("Xong", "success"),
+	flow.PAUSED: ("Tạm ngưng", "neutral"),
+	flow.VOID: ("Đã huỷ", "neutral"),
+}
+PALETTE_WORK_TYPES = {"design": "Thiết kế", "video": "Video", "order": "Trả đơn"}
+PALETTE_GROUPS = {"tasks": "Task thiết kế", "lark": "Lịch sử Lark", "id": "Mã task"}
+PALETTE_FIELDS = ["name", "sku", "design_store", "work_type", "category", "status"]
+PALETTE_LIMIT, PALETTE_TEXT_MAX = 8, 64
+# A task id is the record's hash: letters and digits only, so a SKU with a dash never reads as one.
+TASK_ID = re.compile(r"[0-9a-z]{10}", re.IGNORECASE)
 
 
 def _parse(raw) -> dict:
@@ -410,6 +430,100 @@ def rows(
 		limit_page_length=page_length,
 	)
 	return {"rows": _cards(found), "total": _count(where, either)}
+
+
+@frappe.whitelist()
+def palette(q: str | None = None) -> list[dict]:
+	"""The Ctrl+K rows for the text `q`, as the Workspace draws them (`space.json` names this method): the board's
+	tasks whose SKU starts with `q`, the tasks taken over from Lark, and the task whose whole id `q` is, each a row
+	`{id, label, group, target, badge, detail}` that opens the task on the board. Every task is read as `rows` reads
+	it (`_where` and `frappe.get_list`), so a person is offered only the tasks of their stores, and the id of a task
+	of another store answers as one that does not exist."""
+	feature_access.require(READ)
+	# A text of any other type is refused by the type hint, before this body runs.
+	text = (q or "").strip()
+	# No SKU is longer than the cap, so a longer text finds nothing: it is not read as a pattern.
+	if not text or len(text) > PALETTE_TEXT_MAX:
+		return []
+	found = []
+	for group, legacy in (("tasks", 0), ("lark", 1)):
+		where, either = _where({"q": text, "legacy": legacy})
+		found += [
+			(group, task)
+			for task in frappe.get_list(
+				TASK,
+				filters=where,
+				or_filters=either,
+				fields=PALETTE_FIELDS,
+				order_by="sku asc, name asc",
+				limit_page_length=PALETTE_LIMIT,
+			)
+		]
+	if TASK_ID.fullmatch(text):
+		found += [
+			("id", task)
+			for task in frappe.get_list(
+				TASK, filters={"name": text}, fields=PALETTE_FIELDS, limit_page_length=1
+			)
+		]
+	return _palette_rows(found)
+
+
+def _palette_rows(found: list[tuple[str, dict]]) -> list[dict]:
+	"""The rows of `palette` for the tasks `found`, each with the group it was found in: the label of its store and
+	the name of its category beside the id, and the way to open it."""
+	stores, categories = {}, {}
+	if found:
+		stores = {
+			s.name: s.label
+			for s in frappe.get_list(
+				STORE,
+				filters={
+					"name": ["in", sorted({task.design_store for _, task in found if task.design_store})]
+				},
+				fields=["name", "label"],
+				limit_page_length=0,
+			)
+		}
+		categories = {
+			c.name: c.category_name
+			for c in frappe.get_list(
+				CATEGORY,
+				filters={"name": ["in", sorted({task.category for _, task in found if task.category})]},
+				fields=["name", "category_name"],
+				limit_page_length=0,
+			)
+		}
+	rows = []
+	for group, task in found:
+		status, tone = PALETTE_STATUS.get(task.status, (task.status, "neutral"))
+		detail = " · ".join(
+			part
+			for part in (
+				stores.get(task.design_store) or task.design_store,
+				PALETTE_WORK_TYPES.get(task.work_type, task.work_type),
+				categories.get(task.category),
+			)
+			if part
+		)
+		sku = task.sku or "Chưa có SKU"
+		row = {
+			"id": task.name,
+			"label": sku,
+			"group": PALETTE_GROUPS[group],
+			"target": {"to": f"/design/board?task={quote(task.name, safe='')}"},
+			"badge": {"text": status, "tone": tone},
+			"detail": detail,
+		}
+		if group == "id":
+			# Not the id of the row of the same task found by its SKU: the palette tells its rows apart by it.
+			row |= {
+				"id": f"id:{task.name}",
+				"label": f"Mở task mã {task.name}",
+				"detail": f"{sku} · {detail}",
+			}
+		rows.append(row)
+	return rows
 
 
 def _related(doc) -> dict:

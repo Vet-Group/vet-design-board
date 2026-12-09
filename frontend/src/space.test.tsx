@@ -1,0 +1,71 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen } from '@testing-library/react'
+import { MemoryRouter, Outlet, Route, Routes } from 'react-router-dom'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { parseAppSpace } from '@vet/ui'
+import { DESIGN_FEATURE } from './lib/design-board-api'
+import BoardSpace from './space'
+import { SPACE } from './space-data'
+
+vi.mock('./routes/design/board', () => ({ DesignBoard: () => <h1>screen board</h1> }))
+vi.mock('./routes/design/points', () => ({ DesignPoints: () => <h1>screen points</h1> }))
+vi.mock('./routes/design/overview', () => ({ DesignOverview: () => <h1>screen overview</h1> }))
+vi.mock('./routes/design/catalog', () => ({ DesignCatalog: () => <h1>screen catalog</h1> }))
+// The frame listens on the socket of the Workspace's provider, which a test has none of.
+vi.mock('./routes/design/space', () => ({ DesignSpace: () => <Outlet /> }))
+
+afterEach(cleanup)
+
+/** The space as the shell mounts it: at `/design/*`, inside the Workspace's own routes. */
+function open(path: string) {
+  render(
+    <MemoryRouter initialEntries={[path]}>
+      <Routes>
+        <Route path="design/*" element={<BoardSpace />} />
+        <Route path="*" element={<h1>shell not found</h1>} />
+      </Routes>
+    </MemoryRouter>,
+  )
+}
+
+describe('the data of the space', () => {
+  it('is a space the shell reads', () => {
+    expect(parseAppSpace({ app: 'vet_design_board', ...SPACE })).toEqual({ app: 'vet_design_board', ...SPACE })
+  })
+
+  // The rules of vet_erp.vet_workspace.app_spaces, which leaves out a space that breaks one of them.
+  it('keeps the rules of the server that lists it', () => {
+    expect(SPACE.id).toMatch(/^[a-z][a-z0-9-]*$/)
+    expect(Number.isFinite(SPACE.order)).toBe(true)
+    expect(SPACE.label.trim()).not.toBe('')
+    expect(SPACE.icon.trim()).not.toBe('')
+    expect(SPACE.palette.method).toMatch(/^[a-z_][a-z0-9_]*(\.[a-z_][a-z0-9_]*)+$/)
+    expect(SPACE.palette.group.trim()).not.toBe('')
+    expect(new Set(SPACE.sub.map((screen) => screen.id)).size).toBe(SPACE.sub.length)
+    for (const screen of SPACE.sub) {
+      expect(screen.path).toMatch(new RegExp(`^/${SPACE.id}(/[A-Za-z0-9_-]+)*$`))
+      expect(screen.label.trim()).not.toBe('')
+      expect(screen.features.length).toBeGreaterThan(0)
+    }
+  })
+
+  it('names only features of the design board', () => {
+    const known = new Set<string>(Object.values(DESIGN_FEATURE))
+    for (const screen of SPACE.sub) for (const key of screen.features) expect(known, `${screen.id}: ${key}`).toContain(key)
+  })
+})
+
+describe('the routes of the space', () => {
+  it.each(SPACE.sub.map((entry) => [entry.path, entry.id.replace('design-', '')] as const))('open %s', (path, name) => {
+    open(path)
+    expect(screen.getByRole('heading', { name: `screen ${name}` })).toBeTruthy()
+  })
+
+  it('have no page at /design itself, nor under an unknown name', () => {
+    open('/design')
+    expect(screen.getByRole('heading', { name: 'Không tìm thấy màn này' })).toBeTruthy()
+    cleanup()
+    open('/design/unknown')
+    expect(screen.getByRole('heading', { name: 'Không tìm thấy màn này' })).toBeTruthy()
+  })
+})

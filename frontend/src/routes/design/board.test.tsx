@@ -1,0 +1,756 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { NuqsAdapter } from 'nuqs/adapters/react-router/v7'
+import { BrowserRouter, Route, Routes } from 'react-router-dom'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { SessionProvider, type UiError, type Query } from '@vet/ui'
+import { bootOf, bootState, settleThenCleanup, mockViewport, query } from '@vet/ui/test-support'
+import { actions, board, card, fields, options, round, row, sheet, DESIGNER, NOT_NOW, NO_RIGHT } from '../../test-support/design-board-fixtures'
+import type { DesignBoardColumns, DesignBoardFilters, DesignDuplicate, DesignTaskRows, DesignTaskSheet } from '../../types/design-board'
+import { DesignBoard } from './board'
+import { CHECKING, NO_MOVE } from './board-drag'
+
+const state: {
+  board: Query<DesignBoardColumns>
+  rows: Query<DesignTaskRows>
+  /** The rows of the Lark history, when a test tells them apart from the others. */
+  larkRows: Query<DesignTaskRows> | null
+  sheet: DesignTaskSheet | null
+  /** What the duplicate notice of the create dialog is told. */
+  duplicates: DesignDuplicate[]
+  /** Whether the person sees any task at all, as the options say. */
+  hasTasks: boolean
+  boardAsked: DesignBoardFilters[]
+  rowsAsked: { filters: DesignBoardFilters; page: number; sort: string }[]
+} = { board: query<DesignBoardColumns>(null), rows: query<DesignTaskRows>(null), larkRows: null, sheet: null, duplicates: [], hasTasks: true, boardAsked: [], rowsAsked: [] }
+const columnRun = vi.fn()
+const createRun = vi.fn()
+const readRun = vi.fn()
+const claimRun = vi.fn()
+const resumeRun = vi.fn()
+
+vi.mock('frappe-react-sdk', () => ({ useFrappeEventListener: () => undefined }))
+vi.mock('@vet/ui-src/lib/frappe-core', async (original) => (await import('@vet/ui/test-support')).withBoot(await original<object>()))
+vi.mock('../../lib/design-board-api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../lib/design-board-api')>()),
+  useDesignBoardOptions: () => query({ ...options(), has_tasks: state.hasTasks }),
+  useDesignBoard: (filters: DesignBoardFilters, enabled: boolean) => {
+    if (enabled) state.boardAsked.push(filters)
+    return state.board
+  },
+  useDesignRows: (filters: DesignBoardFilters, page: number, sort: string, enabled: boolean) => {
+    if (enabled) state.rowsAsked.push({ filters, page, sort })
+    return (filters.legacy && state.larkRows) || state.rows
+  },
+  useDesignTaskRead: () => ({ run: readRun, busy: false }),
+  useDesignColumnPage: () => ({ run: columnRun, busy: false }),
+  useDesignTask: (name: string | null) => query(name && state.sheet?.task.name === name ? state.sheet : null),
+  useOptimisticMove: () => (_task: string, _to: unknown, run: () => Promise<unknown>) => run(),
+  useCreateDesignTask: () => ({ run: createRun, busy: false }),
+  useSkuLookup: () => query(null),
+  useDesignDuplicates: () => query(state.duplicates),
+  ...Object.fromEntries(
+    ['Claim', 'Resume', 'Approve', 'Return', 'Assign', 'Update', 'Submit', 'Pause', 'Void', 'Revise', 'Annotate']
+      .map((move) => `use${move}DesignTask`)
+      .concat(['useVoidDesignSku', 'useLockDesignPoints', 'useChangeDesignCategory', 'useAddDesignPin', 'useAddDesignComment', 'useRemoveDesignPin', 'useSetDesignPriority'])
+      .map((hook) => [hook, () => ({ run: vi.fn(), busy: false })]),
+  ),
+  useClaimDesignTask: () => ({ run: claimRun, busy: false }),
+  useResumeDesignTask: () => ({ run: resumeRun, busy: false }),
+}))
+
+const READ = 'design.board.read'
+const SELLER = [READ, 'design.task.create', 'design.task.decide']
+
+const PRESET_KEY = 'vet.design.board.preset:seller@example.test'
+
+function renderBoard(url: string, features: string[] = SELLER, roles: string[] = ['VET Seller']) {
+  bootState.boot = bootOf(roles, { features })
+  bootState.pending = false
+  window.history.pushState({}, '', url)
+  return render(
+    <BrowserRouter>
+      <NuqsAdapter>
+        <SessionProvider value={{ user: 'seller@example.test', full_name: 'Seller', roles }}>
+          <Routes>
+            <Route path="/design/board" element={<DesignBoard />} />
+          </Routes>
+        </SessionProvider>
+      </NuqsAdapter>
+    </BrowserRouter>,
+  )
+}
+
+const lastBoardFilters = () => state.boardAsked.at(-1)
+const column = (name: RegExp) => screen.getByRole('region', { name })
+
+beforeEach(() => {
+  mockViewport(1440)
+  bootState.offline = false
+  // Most tests look at the board as it is asked for, not at the first view of a role.
+  window.localStorage.clear()
+  window.localStorage.setItem(PRESET_KEY, 'all')
+  state.board = query(board())
+  state.rows = query({ rows: [], total: 0 })
+  state.larkRows = null
+  state.sheet = null
+  state.duplicates = []
+  state.hasTasks = true
+  state.boardAsked = []
+  state.rowsAsked = []
+  columnRun.mockReset()
+  createRun.mockReset()
+  readRun.mockReset()
+  claimRun.mockReset()
+  resumeRun.mockReset()
+})
+afterEach(settleThenCleanup)
+
+describe('DesignBoard access and states', () => {
+  it('is the not-found page for a person without the board', () => {
+    renderBoard('/design/board', [])
+    expect(screen.getByText('Không tìm thấy màn này')).toBeTruthy()
+  })
+
+  it('says there is no network instead of a skeleton that never ends, and tries again on request', async () => {
+    state.board = query<DesignBoardColumns>(null, { offline: true })
+    renderBoard('/design/board')
+    expect(screen.getByText('Không có mạng')).toBeTruthy()
+    expect(screen.queryByLabelText('Đang tải bảng')).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Thử lại' }))
+    expect(state.board.reload).toHaveBeenCalledTimes(1)
+  })
+
+  it('says there is no network when the boot itself cannot load offline', () => {
+    bootState.offline = true
+    renderBoard('/design/board')
+    expect(screen.getByText('Không có mạng')).toBeTruthy()
+    expect(screen.queryByLabelText('Đang tải bảng')).toBeNull()
+  })
+
+  it('shows a skeleton while the board loads', () => {
+    state.board = query<DesignBoardColumns>(null, { loading: true })
+    renderBoard('/design/board')
+    expect(screen.getByLabelText('Đang tải bảng')).toBeTruthy()
+  })
+
+  it('says there is no task yet on an empty board', () => {
+    renderBoard('/design/board')
+    expect(screen.getByText('Chưa có task nào.')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Xoá bộ lọc' })).toBeNull()
+  })
+
+  it('invites a person who may create to make the first task when there is no task at all', async () => {
+    state.hasTasks = false
+    renderBoard('/design/board?store=E2EDS')
+    expect(screen.getByText('Chưa có task nào. Tạo task đầu tiên để giao việc cho designer.')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Xoá bộ lọc' })).toBeNull()
+    await userEvent.click(screen.getAllByRole('button', { name: 'Tạo task' }).at(-1)!)
+    expect(await screen.findByRole('dialog', { name: 'Tạo task' })).toBeTruthy()
+  })
+
+  it('keeps each column header on top of its cards while the column scrolls', () => {
+    state.board = query(board([card({ name: 'DT-0001', status: 'in_progress' })]))
+    renderBoard('/design/board')
+    const header = screen.getAllByRole('heading', { level: 2 })[0]!
+    expect(header.className).toContain('sticky')
+    expect(header.className).toContain('top-0')
+    expect(header.className).toContain('bg-inherit')
+    expect(header.closest('section')!.className).toContain('bg-app')
+  })
+
+  it('gives the first-task button a phone-sized height', () => {
+    state.hasTasks = false
+    renderBoard('/design/board?store=E2EDS')
+    expect(screen.getAllByRole('button', { name: 'Tạo task' }).at(-1)!.className).toContain('mobile:h-11')
+  })
+
+  it('only says there is no task to a person who may not create one', () => {
+    state.hasTasks = false
+    renderBoard('/design/board', [READ, 'design.task.work'])
+    expect(screen.getByText('Chưa có task nào.')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Tạo task' })).toBeNull()
+  })
+
+  it('says nothing matches the filters and clears them', async () => {
+    renderBoard('/design/board?store=E2EDS&mine=1')
+    expect(lastBoardFilters()).toEqual({ design_store: 'E2EDS', mine: 1 })
+    expect(screen.getByText('Không có task khớp bộ lọc.')).toBeTruthy()
+    await userEvent.click(screen.getByRole('button', { name: 'Xoá bộ lọc' }))
+    await waitFor(() => expect(lastBoardFilters()).toEqual({}))
+    await waitFor(() => expect(window.location.search).toBe(''))
+  })
+
+  it('shows the error of the read and reads again on "Thử lại"', async () => {
+    const reload = vi.fn()
+    state.board = query<DesignBoardColumns>(null, { error: { kind: 'server', status: 500, title: 'Máy chủ báo lỗi', detail: 'Lỗi đọc bảng.' } satisfies UiError, reload })
+    renderBoard('/design/board')
+    expect(screen.getByText('Lỗi đọc bảng.')).toBeTruthy()
+    await userEvent.click(screen.getByRole('button', { name: 'Thử lại' }))
+    expect(reload).toHaveBeenCalled()
+  })
+
+  it('offers "Tạo task" only to people who ask for design', () => {
+    renderBoard('/design/board', [READ, 'design.task.work'])
+    expect(screen.queryByRole('button', { name: 'Tạo task' })).toBeNull()
+  })
+})
+
+describe('DesignBoard columns and cards', () => {
+  const cards = [
+    card({ name: 'DT-1', sku: 'MUG-ABC61', deadline: '2026-11-01 10:00:00', overdue: true, rounds_count: 3, designer: DESIGNER, designer_name: 'Designer One' }),
+    card({ name: 'DT-2', sku: 'MUG-ABC62-PERSONALIZED-EXTRA-LONG-SKU-0000000001', deadline: '2026-12-24 17:00:00', has_sales: 1 }),
+    card({ name: 'DT-3', sku: 'MUG-ABC63', status: 'done', category_name: null }),
+  ]
+
+  it('shows each column with its count and each card with what the person looks for', () => {
+    state.board = query(board(cards))
+    renderBoard('/design/board')
+    for (const name of [/^Chờ làm, 2$/, /^Đang thiết kế, 0$/, /^Chờ duyệt, 0$/, /^Cần sửa, 0$/, /^Xong, 1$/, /^Tạm ngưng, 0$/]) expect(column(name)).toBeTruthy()
+    const todo = column(/^Chờ làm/)
+    const late = within(todo).getByRole('button', { name: /MUG-ABC61/ })
+    expect(late.textContent).toContain('Demo design store · Thiết kế')
+    expect(late.textContent).toContain('Designer One')
+    expect(late.textContent).toMatch(/Quá hạn \d+ ngày/)
+    expect(late.textContent).toContain('Lần 3')
+    const due = within(todo).getByRole('button', { name: /MUG-ABC62/ })
+    expect(due.textContent).toContain('Chưa giao')
+    expect(due.textContent).toContain('Hạn 24/12')
+    expect(due.textContent).toContain('Có Sales')
+    expect(due.textContent).not.toContain('Lần')
+  })
+
+  it('shows "Có sales" with the order count on a card whose SKU was ordered', () => {
+    state.board = query(board([card({ name: 'DT-1', sales: 12 }), card({ name: 'DT-2', sku: 'MUG-ABC62', sales: 0 })]))
+    renderBoard('/design/board')
+    expect(screen.getAllByText(/^Có sales/).map((chip) => chip.textContent)).toEqual(['Có sales · 12'])
+  })
+
+  it('loads the next cards of a column on "Xem thêm"', async () => {
+    state.board = query(board([cards[0]!], { todo: 31 }))
+    columnRun.mockResolvedValue({ count: 31, cards: [card({ name: 'DT-31', sku: 'MUG-ABC91' })] })
+    renderBoard('/design/board?store=E2EDS')
+    await userEvent.click(within(column(/^Chờ làm/)).getByRole('button', { name: 'Xem thêm' }))
+    expect(columnRun).toHaveBeenCalledWith({ status: 'todo', filters: JSON.stringify({ design_store: 'E2EDS' }), start: 1 })
+    expect(await within(column(/^Chờ làm/)).findByRole('button', { name: /MUG-ABC91/ })).toBeTruthy()
+  })
+
+  it('shows tasks from Lark with their chip under "Lịch sử Lark"', async () => {
+    state.board = query(board([card({ is_legacy: 1, status: 'done' })]))
+    renderBoard('/design/board')
+    await userEvent.click(screen.getByRole('button', { name: 'Lịch sử Lark' }))
+    await waitFor(() => expect(lastBoardFilters()).toEqual({ legacy: 1 }))
+    expect(within(column(/^Xong/)).getByText('Lark')).toBeTruthy()
+  })
+
+  it('switches the cards to compact with one "Gọn" toggle and remembers the choice of the person', async () => {
+    window.localStorage.clear()
+    state.board = query(board([card()]))
+    const first = renderBoard('/design/board')
+    const opener = () => screen.getByRole('button', { name: /MUG-ABC61/ })
+    const toggle = () => screen.getByRole('button', { name: 'Gọn' })
+    expect(screen.queryByRole('group', { name: 'Kiểu thẻ' })).toBeNull()
+    expect(toggle().getAttribute('aria-pressed')).toBe('false')
+    expect(opener().getAttribute('data-density')).toBe('wide')
+    await userEvent.click(toggle())
+    expect(toggle().getAttribute('aria-pressed')).toBe('true')
+    expect(opener().getAttribute('data-density')).toBe('compact')
+    expect(window.localStorage.getItem('vet.design-card:seller@example.test')).toBe('compact')
+    first.unmount()
+    renderBoard('/design/board')
+    expect(toggle().getAttribute('aria-pressed')).toBe('true')
+    expect(opener().getAttribute('data-density')).toBe('compact')
+    await userEvent.click(toggle())
+    expect(window.localStorage.getItem('vet.design-card:seller@example.test')).toBe('wide')
+  })
+
+  it('draws wide cards when the browser keeps no preference, and offers the toggle on the board only', () => {
+    const blocked = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new Error('blocked')
+    })
+    state.board = query(board([card()]))
+    const view = renderBoard('/design/board')
+    expect(screen.getByRole('button', { name: /MUG-ABC61/ }).getAttribute('data-density')).toBe('wide')
+    blocked.mockRestore()
+    view.unmount()
+    renderBoard('/design/board?view=list')
+    expect(screen.queryByRole('button', { name: 'Gọn' })).toBeNull()
+  })
+
+  it('shows how long a task in review has waited, and warns after a day', () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-06T08:00:00+07:00').getTime() + 30 * 3_600_000)
+    state.board = query(board([card({ status: 'submitted', last_submitted_at: '2026-12-06 08:00:00' })]))
+    renderBoard('/design/board')
+    expect(within(column(/^Chờ duyệt/)).getByText('chờ duyệt 1 ngày').className).toContain('text-warn')
+    vi.useRealTimers()
+  })
+
+  it('gives a phone one tab per column, with its count', async () => {
+    mockViewport(400)
+    state.board = query(board(cards))
+    renderBoard('/design/board')
+    const tabs = within(screen.getByRole('tablist', { name: 'Cột trạng thái' })).getAllByRole('tab')
+    expect(tabs.map((tab) => tab.textContent)).toEqual(['Chờ làm2', 'Đang thiết kế0', 'Chờ duyệt0', 'Cần sửa0', 'Xong1', 'Tạm ngưng0'])
+    expect(tabs[0]?.getAttribute('aria-selected')).toBe('true')
+    await userEvent.click(tabs[4]!)
+    expect(tabs[4]?.getAttribute('aria-selected')).toBe('true')
+    expect(column(/^Xong/).className).not.toContain('mobile:hidden')
+    expect(column(/^Chờ làm/).className).toContain('mobile:hidden')
+  })
+})
+
+describe('DesignBoard on a phone', () => {
+  it('folds the toolbar into a search row and a "Bộ lọc" sheet, with the touch size on the controls', async () => {
+    mockViewport(375)
+    renderBoard('/design/board?store=E2EDS')
+    expect(screen.queryByRole('group', { name: 'Bộ lọc' })).toBeNull()
+    expect(screen.queryByRole('combobox', { name: 'Store' })).toBeNull()
+    expect(screen.getByRole('searchbox', { name: 'Tìm SKU' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Bảng' }).className).toContain('mobile:h-11')
+    await userEvent.click(screen.getByRole('button', { name: 'Bộ lọc (1)' }))
+    const sheet = await screen.findByRole('dialog', { name: 'Bộ lọc' })
+    expect((within(sheet).getByRole('combobox', { name: 'Store' }) as HTMLSelectElement).value).toBe('E2EDS')
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Chưa giao' }))
+    await waitFor(() => expect(lastBoardFilters()).toEqual({ design_store: 'E2EDS', unassigned: 1 }))
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Xong' }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Bộ lọc' })).toBeNull())
+    expect(screen.getByRole('button', { name: 'Bộ lọc (2)' })).toBeTruthy()
+  })
+
+  it('keeps the toolbar of a computer on a wide screen', () => {
+    renderBoard('/design/board')
+    expect(screen.getByRole('group', { name: 'Bộ lọc' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /^Bộ lọc/ })).toBeNull()
+  })
+})
+
+describe('DesignBoard views and filters in a view transition', () => {
+  const start = vi.fn((update: () => void) => void update())
+  beforeEach(() => {
+    start.mockClear()
+    Object.defineProperty(document, 'startViewTransition', { configurable: true, value: start })
+  })
+  afterEach(() => void Reflect.deleteProperty(document, 'startViewTransition'))
+
+  it('cross-fades a filter changed with the pointer', async () => {
+    renderBoard('/design/board')
+    await userEvent.click(screen.getByRole('button', { name: 'Chưa giao' }))
+    expect(start).toHaveBeenCalledTimes(1)
+    await userEvent.click(screen.getByRole('button', { name: 'Danh sách' }))
+    expect(start).toHaveBeenCalledTimes(2)
+  })
+
+  it('applies a change made with the keyboard at once, with no animation', async () => {
+    renderBoard('/design/board')
+    screen.getByRole('button', { name: 'Chưa giao' }).focus()
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(lastBoardFilters()).toEqual({ unassigned: 1 }))
+    expect(start).not.toHaveBeenCalled()
+  })
+
+  it('does not animate the density toggle, which is neither a view nor a filter', async () => {
+    renderBoard('/design/board')
+    await userEvent.click(screen.getByRole('button', { name: 'Gọn' }))
+    expect(start).not.toHaveBeenCalled()
+  })
+})
+
+describe('DesignBoard address', () => {
+  it('keeps the filters in the address', async () => {
+    renderBoard('/design/board', SELLER, ['VET Operations Lead'])
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Store' }), 'E2EDS')
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Hạn' }), 'overdue')
+    await userEvent.click(screen.getByRole('button', { name: 'Của tôi' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Xong 30 ngày' }))
+    await waitFor(() => expect(lastBoardFilters()).toEqual({ design_store: 'E2EDS', due: 'overdue', mine: 1, all_done: 1 }))
+    await waitFor(() => {
+      const params = new URLSearchParams(window.location.search)
+      expect([params.get('store'), params.get('due'), params.get('mine'), params.get('done')]).toEqual(['E2EDS', 'overdue', '1', 'all'])
+    })
+  })
+
+  it('keeps "Chưa giao" in the address, asks the server for the tasks without a designer and drops a chosen designer', async () => {
+    renderBoard('/design/board?designer=designer@example.test')
+    expect(lastBoardFilters()).toEqual({ designer: 'designer@example.test' })
+    const toggle = screen.getByRole('button', { name: 'Chưa giao' })
+    expect(toggle.getAttribute('aria-pressed')).toBe('false')
+    await userEvent.click(toggle)
+    await waitFor(() => expect(lastBoardFilters()).toEqual({ unassigned: 1 }))
+    expect(toggle.getAttribute('aria-pressed')).toBe('true')
+    await waitFor(() => {
+      const params = new URLSearchParams(window.location.search)
+      expect([params.get('unassigned'), params.get('designer')]).toEqual(['1', null])
+    })
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Designer' }), 'designer@example.test')
+    await waitFor(() => expect(lastBoardFilters()).toEqual({ designer: 'designer@example.test' }))
+    expect(screen.getByRole('button', { name: 'Chưa giao' }).getAttribute('aria-pressed')).toBe('false')
+  })
+
+  it('keeps the priority filter and the priority-first sort in the address and asks the server for them', async () => {
+    renderBoard('/design/board')
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Mức ưu tiên' }), '2')
+    await userEvent.click(screen.getByRole('button', { name: 'Ưu tiên trước' }))
+    await waitFor(() => expect(lastBoardFilters()).toEqual({ priority: 2, sort: 'priority' }))
+    await waitFor(() => {
+      const params = new URLSearchParams(window.location.search)
+      expect([params.get('priority'), params.get('sort')]).toEqual(['2', 'priority desc'])
+    })
+  })
+
+  it('searches the start of a SKU', async () => {
+    renderBoard('/design/board')
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Tìm SKU' }), 'MUG-ABC')
+    await waitFor(() => expect(lastBoardFilters()).toEqual({ q: 'MUG-ABC' }))
+  })
+
+  it('opens the sheet of a card in the address and gives focus back to the card on close', async () => {
+    state.board = query(board([card()]))
+    state.sheet = sheet()
+    renderBoard('/design/board')
+    const opener = screen.getByRole('button', { name: /MUG-ABC61/ })
+    await userEvent.click(opener)
+    expect(await screen.findByRole('dialog', { name: 'MUG-ABC61' })).toBeTruthy()
+    await waitFor(() => expect(new URLSearchParams(window.location.search).get('task')).toBe('DT-0001'))
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: /MUG-ABC61/ })))
+  })
+
+  it('says what a step of the open sheet did once, in the sheet, with no toast of the board beside it', async () => {
+    state.board = query(board([card()]))
+    state.sheet = sheet({ actions: actions(['claim']) })
+    claimRun.mockResolvedValue('in_progress')
+    renderBoard('/design/board?task=DT-0001')
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'MUG-ABC61' })).getByRole('button', { name: 'Nhận việc' }))
+    await waitFor(() => expect(claimRun).toHaveBeenCalled())
+    expect(await screen.findByText('Đã nhận việc MUG-ABC61')).toBeTruthy()
+    expect(screen.getAllByText('Đã nhận việc MUG-ABC61')).toHaveLength(1)
+  })
+
+  it('opens the decision from a link with decide=1 for a person who may approve', () => {
+    state.board = query(board([card({ status: 'submitted' })]))
+    state.sheet = sheet({ task: fields({ status: 'submitted', designer: DESIGNER }), rounds: [round()], actions: actions(['approve', 'return']) })
+    renderBoard('/design/board?task=DT-0001&decide=1')
+    expect(within(screen.getByRole('dialog', { name: 'MUG-ABC61' })).getByRole('region', { name: 'Duyệt bài nộp' })).toBeTruthy()
+  })
+})
+
+describe('DesignBoard list', () => {
+  it('lists the tasks with the columns of the list and filters by status, "Đã huỷ" included', async () => {
+    state.rows = query({ rows: [row({ status: 'void' })], total: 1 })
+    renderBoard('/design/board?view=list')
+    const table = screen.getByRole('table')
+    expect(within(table).getAllByRole('columnheader').map((header) => header.textContent)).toEqual([
+      'SKU',
+      'Store',
+      'Loại việc',
+      'Loại thiết kế',
+      'Designer',
+      'Trạng thái',
+      'Ưu tiên',
+      'Hạn',
+      'Lần nộp',
+      'Điểm',
+    ])
+    expect(within(table).getByText('Đã huỷ')).toBeTruthy()
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Trạng thái' }), 'void')
+    await waitFor(() => expect(state.rowsAsked.at(-1)?.filters).toEqual({ status: 'void' }))
+    expect(screen.queryByRole('button', { name: 'Xong 30 ngày' })).toBeNull()
+  })
+})
+
+describe('DesignBoard list sales', () => {
+  it('adds a Sales column when the server sends the count, and leaves it out for a partner', () => {
+    state.rows = query({ rows: [row({ sales: 3 }), row({ name: 'DT-2', sku: 'MUG-ABC62', sales: 0 })], total: 2 })
+    const sold = renderBoard('/design/board?view=list')
+    const table = screen.getByRole('table')
+    expect(within(table).getAllByRole('columnheader').map((header) => header.textContent)).toContain('Sales')
+    expect(within(table).getByText('Có sales · 3')).toBeTruthy()
+    sold.unmount()
+    state.rows = query({ rows: [row()], total: 1 })
+    renderBoard('/design/board?view=list')
+    expect(within(screen.getByRole('table')).getAllByRole('columnheader').map((header) => header.textContent)).not.toContain('Sales')
+  })
+})
+
+describe('DesignBoard create', () => {
+  it('creates a task and says its SKU', async () => {
+    createRun.mockResolvedValue({ task: 'DT-0009', sku: 'MUG-ABC70' })
+    renderBoard('/design/board')
+    await userEvent.click(screen.getByRole('button', { name: 'Tạo task' }))
+    const dialog = screen.getByRole('dialog', { name: 'Tạo task' })
+    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Loại thiết kế' }), 'CAT-WRAP')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Tạo task' }))
+    expect(await screen.findByText('Đã tạo task MUG-ABC70')).toBeTruthy()
+    expect(screen.queryByRole('dialog', { name: 'Tạo task' })).toBeNull()
+  })
+
+  it('closes the dialog and opens the sheet of a likely duplicate the notice links to', async () => {
+    state.duplicates = [{ name: 'DT-0007', sku: 'MUG-ABC55', theme: 'Cats', status: 'todo', designer_name: null, creation: '2026-11-20 09:15:00' }]
+    renderBoard('/design/board')
+    await userEvent.click(screen.getByRole('button', { name: 'Tạo task' }))
+    const dialog = screen.getByRole('dialog', { name: 'Tạo task' })
+    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Loại thiết kế' }), 'CAT-WRAP')
+    await userEvent.click(await within(dialog).findByRole('link', { name: 'MUG-ABC55' }))
+    await waitFor(() => expect(new URLSearchParams(window.location.search).get('task')).toBe('DT-0007'))
+    expect(screen.queryByRole('dialog', { name: 'Tạo task' })).toBeNull()
+    expect(createRun).not.toHaveBeenCalled()
+  })
+})
+
+describe('DesignBoard drag and drop', () => {
+  // The window auto-scroll reads elementsFromPoint on each frame of a drag; jsdom has none.
+  const animate = vi.fn()
+  beforeEach(() => {
+    document.elementsFromPoint = () => []
+    // jsdom has no Web Animations; a landed card rings through it.
+    animate.mockReset()
+    Element.prototype.animate = animate
+  })
+  afterEach(async () => {
+    // A ring asked for by the last drop is drawn on the next frame, before the stub goes.
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+    Reflect.deleteProperty(Element.prototype, 'animate')
+    // What a test stubbed goes; the screens the cleanup after this one unmounts still read the computer viewport.
+    vi.unstubAllGlobals()
+    mockViewport(1440)
+  })
+  /** The data transfer of a browser drag, which jsdom does not have. */
+  const transfer = () => ({ setData: vi.fn(), getData: () => '', clearData: vi.fn(), setDragImage: vi.fn(), types: [], items: [], files: [], dropEffect: 'none', effectAllowed: 'all' })
+  const pick = async (sku: RegExp) => {
+    fireEvent.dragStart(screen.getByRole('button', { name: sku }).closest('li') as HTMLElement, { dataTransfer: transfer() })
+    await waitFor(() => expect(readRun).toHaveBeenCalled())
+  }
+  /** Drags over `target` and lets go; whether it took the drag over as a drop target (it cancels the event). */
+  const dropOn = (target: HTMLElement): boolean => {
+    fireEvent.dragEnter(target, { dataTransfer: transfer() })
+    const taken = !fireEvent.dragOver(target, { dataTransfer: transfer() })
+    fireEvent.drop(target, { dataTransfer: transfer() })
+    return taken
+  }
+  const toast = () => screen.getByRole('status', { name: 'Kết quả thao tác' })
+
+  it('claims a task dropped on "Đang thiết kế" through the call of the sheet', async () => {
+    state.board = query(board([card()]))
+    readRun.mockResolvedValue(sheet({ actions: actions(['claim'], { submit: { allowed: false, reason: 'Chỉ designer của task mới nộp bài được.' } }, NOT_NOW) }))
+    claimRun.mockResolvedValue('in_progress')
+    renderBoard('/design/board')
+    await pick(/MUG-ABC61/)
+    expect(readRun).toHaveBeenCalledWith({ name: 'DT-0001' })
+    // While the card moves, a column whose move is closed says why.
+    expect(await within(column(/^Chờ duyệt/)).findByText('Chỉ designer của task mới nộp bài được.')).toBeTruthy()
+    expect(dropOn(column(/^Đang thiết kế/))).toBe(true)
+    await waitFor(() => expect(claimRun).toHaveBeenCalledWith({ task: 'DT-0001', seen_status: 'todo' }))
+    expect(await within(toast()).findByText('Đã nhận việc MUG-ABC61')).toBeTruthy()
+    expect(within(column(/^Chờ duyệt/)).queryByText('Chỉ designer của task mới nộp bài được.')).toBeNull()
+  })
+
+  describe('landing flash', () => {
+    const land = async () => {
+      state.board = query(board([card()]))
+      readRun.mockResolvedValue(sheet({ actions: actions(['claim'], {}, NOT_NOW) }))
+      // The move shows on the board at once: the card is in its new column when the ring is drawn.
+      claimRun.mockImplementation(async () => {
+        state.board = query(board([card({ status: 'in_progress' })]))
+        return 'in_progress'
+      })
+      renderBoard('/design/board')
+      await pick(/MUG-ABC61/)
+      await waitFor(() => expect(dropOn(column(/^Đang thiết kế/))).toBe(true))
+      await waitFor(() => expect(claimRun).toHaveBeenCalled())
+      await within(toast()).findByText('Đã nhận việc MUG-ABC61')
+    }
+    it('rings the card that landed once', async () => {
+      await land()
+      await waitFor(() => expect(animate).toHaveBeenCalledTimes(1))
+      expect(animate.mock.instances[0]).toBe(column(/^Đang thiết kế/).querySelector('[data-task="DT-0001"]'))
+    })
+
+    it('stays still for a person who asked for less motion', async () => {
+      const viewport = window.matchMedia
+      vi.stubGlobal('matchMedia', (q: string) => ({ ...viewport(q), matches: q.includes('prefers-reduced-motion') || viewport(q).matches }))
+      await land()
+      await new Promise((resolve) => requestAnimationFrame(resolve))
+      expect(animate).not.toHaveBeenCalled()
+    })
+  })
+
+  it('takes no drop on a column the server refuses, and says its reason', async () => {
+    state.board = query(board([card()]))
+    readRun.mockResolvedValue(sheet({ actions: actions([], { claim: { allowed: false, reason: 'Task đã giao cho người khác.' } }, NOT_NOW) }))
+    renderBoard('/design/board')
+    await pick(/MUG-ABC61/)
+    const target = column(/^Đang thiết kế/)
+    expect(await within(target).findByText('Task đã giao cho người khác.')).toBeTruthy()
+    expect(dropOn(target)).toBe(false)
+    expect(await within(toast()).findByText('Task đã giao cho người khác.')).toBeTruthy()
+    expect(claimRun).not.toHaveBeenCalled()
+    expect(within(target).queryByText('Task đã giao cho người khác.')).toBeNull()
+  })
+
+  it('runs no move for a card let go before the server answered', async () => {
+    state.board = query(board([card()]))
+    readRun.mockReturnValue(new Promise(() => {}))
+    renderBoard('/design/board')
+    await pick(/MUG-ABC61/)
+    expect(dropOn(column(/^Đang thiết kế/))).toBe(false)
+    expect(await within(toast()).findByText(CHECKING)).toBeTruthy()
+    expect(claimRun).not.toHaveBeenCalled()
+  })
+
+  it('opens the sheet at "Nộp bài" for a card dropped on "Chờ duyệt", a move that asks for files', async () => {
+    const inHand = sheet({ task: fields({ status: 'in_progress', designer: DESIGNER }), actions: actions(['submit']) })
+    state.board = query(board([card({ status: 'in_progress', designer: DESIGNER })]))
+    state.sheet = inHand
+    readRun.mockResolvedValue(inHand)
+    renderBoard('/design/board')
+    await pick(/MUG-ABC61/)
+    expect(await within(column(/^Xong/)).findByText(NO_RIGHT)).toBeTruthy()
+    expect(dropOn(column(/^Chờ duyệt/))).toBe(true)
+    const dialog = await screen.findByRole('dialog', { name: 'MUG-ABC61' })
+    expect(within(dialog).getByRole('region', { name: 'Nộp bài' })).toBeTruthy()
+    await waitFor(() => expect(new URLSearchParams(window.location.search).get('step')).toBe('submit'))
+  })
+
+  it('resumes a paused task dropped on the column it was paused from', async () => {
+    state.board = query(board([card({ status: 'paused' })]))
+    readRun.mockResolvedValue(sheet({ task: fields({ status: 'paused', paused_from: 'returned' }), actions: actions(['resume'], {}, NOT_NOW) }))
+    resumeRun.mockResolvedValue('returned')
+    renderBoard('/design/board')
+    await pick(/MUG-ABC61/)
+    expect(await within(column(/^Chờ làm/)).findByText(NO_MOVE)).toBeTruthy()
+    expect(dropOn(column(/^Cần sửa/))).toBe(true)
+    await waitFor(() => expect(resumeRun).toHaveBeenCalledWith({ task: 'DT-0001' }))
+    expect(await within(toast()).findByText('Đã tiếp tục MUG-ABC61')).toBeTruthy()
+  })
+
+  it('lets a card be dragged, but not a task from Lark', () => {
+    state.board = query(board([card(), card({ name: 'DT-0009', sku: 'MUG-OLD19', is_legacy: 1, status: 'done' })]))
+    renderBoard('/design/board')
+    expect(screen.getByRole('button', { name: /MUG-ABC61/ }).closest('li')?.getAttribute('draggable')).toBe('true')
+    expect(screen.getByRole('button', { name: /MUG-OLD19/ }).closest('li')?.hasAttribute('draggable')).toBe(false)
+  })
+})
+
+describe('DesignBoard first view by role', () => {
+  beforeEach(() => window.localStorage.removeItem(PRESET_KEY))
+
+  it('opens a Seller on the tasks they asked for, replacing the address so Back does not return to an empty board', async () => {
+    window.history.pushState({}, '', '/design/board')
+    const before = window.history.length
+    renderBoard('/design/board')
+    await waitFor(() => expect(window.location.search).toBe('?mine=1'))
+    expect(lastBoardFilters()).toEqual({ mine: 1 })
+    expect(window.history.length).toBe(before + 1)
+    expect(screen.getByRole('button', { name: 'Tôi yêu cầu' }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByRole('button', { name: 'Tất cả' }).getAttribute('aria-pressed')).toBe('false')
+  })
+
+  it('opens Customer Support like a Seller and a Designer on their own work', () => {
+    renderBoard('/design/board', SELLER, ['VET CS'])
+    expect(lastBoardFilters()).toEqual({ mine: 1 })
+    expect(screen.getByRole('button', { name: 'Tôi yêu cầu' })).toBeTruthy()
+  })
+
+  it('opens a Designer on their queue', () => {
+    renderBoard('/design/board', [READ, 'design.task.work'], ['VET Designer'])
+    expect(lastBoardFilters()).toEqual({ mine: 1 })
+    expect(screen.getByRole('button', { name: 'Việc của tôi' }).getAttribute('aria-pressed')).toBe('true')
+  })
+
+  it('opens a Creative Lead on the list of tasks waiting for a decision', async () => {
+    renderBoard('/design/board', SELLER, ['VET Creative Lead'])
+    await waitFor(() => expect(window.location.search).toContain('view=list'))
+    expect(window.location.search).toContain('status=submitted')
+    expect(state.rowsAsked.at(-1)?.filters).toEqual({ status: 'submitted' })
+    expect(screen.getByRole('button', { name: 'Chờ duyệt' }).getAttribute('aria-pressed')).toBe('true')
+  })
+
+  it('stops showing the Creative Lead view as chosen once the person goes back to the board', async () => {
+    renderBoard('/design/board', SELLER, ['VET Creative Lead'])
+    await waitFor(() => expect(window.location.search).toContain('view=list'))
+    await userEvent.click(screen.getByRole('button', { name: 'Bảng' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Chờ duyệt' }).getAttribute('aria-pressed')).toBe('false'))
+  })
+
+  it('takes the first matching role when a person has several', () => {
+    renderBoard('/design/board', SELLER, ['VET Seller', 'VET Designer'])
+    expect(screen.getByRole('button', { name: 'Việc của tôi' })).toBeTruthy()
+    renderBoard('/design/board', SELLER, ['VET Seller', 'VET Designer', 'VET Creative Lead'])
+    expect(screen.getAllByRole('button', { name: 'Chờ duyệt' }).length).toBeGreaterThan(0)
+  })
+
+  it('lets a view named in the address win over the view of the role, and keeps it', async () => {
+    renderBoard('/design/board?view=board', SELLER, ['VET Creative Lead'])
+    expect(lastBoardFilters()).toEqual({})
+    expect(window.location.search).toBe('?view=board')
+    expect(screen.getByRole('button', { name: 'Bảng' }).getAttribute('aria-pressed')).toBe('true')
+    cleanup()
+    renderBoard('/design/board?view=list', SELLER, ['VET Creative Lead'])
+    expect(state.rowsAsked.at(-1)?.filters).toEqual({})
+    expect(window.location.search).toBe('?view=list')
+    expect(screen.getByRole('button', { name: 'Chờ duyệt' }).getAttribute('aria-pressed')).toBe('false')
+  })
+
+  it('goes by the address, then the remembered choice, then the view of the role', async () => {
+    renderBoard('/design/board?view=board', SELLER, ['VET Creative Lead'])
+    expect(window.location.search).toBe('?view=board')
+    cleanup()
+    window.localStorage.setItem(PRESET_KEY, 'all')
+    renderBoard('/design/board', SELLER, ['VET Creative Lead'])
+    expect(window.location.search).toBe('')
+    cleanup()
+    window.localStorage.removeItem(PRESET_KEY)
+    renderBoard('/design/board', SELLER, ['VET Creative Lead'])
+    await waitFor(() => expect(window.location.search).toContain('view=list'))
+  })
+
+  it('shows the filter of the role once, not again as "Của tôi"', () => {
+    renderBoard('/design/board')
+    expect(screen.getByRole('button', { name: 'Tôi yêu cầu' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Của tôi' })).toBeNull()
+    cleanup()
+    renderBoard('/design/board', SELLER, ['VET Creative Lead'])
+    expect(screen.getByRole('button', { name: 'Của tôi' })).toBeTruthy()
+  })
+
+  it('lets an address that names a filter or a task win', () => {
+    renderBoard('/design/board?store=E2EDS')
+    expect(lastBoardFilters()).toEqual({ design_store: 'E2EDS' })
+    expect(window.location.search).toBe('?store=E2EDS')
+  })
+
+  it('lets a task link open without the view of the role', () => {
+    renderBoard('/design/board?task=DT-1')
+    expect(lastBoardFilters()).toEqual({})
+  })
+
+  it('shows no choice to a person whose roles have no view', () => {
+    renderBoard('/design/board', SELLER, ['VET Operations Lead'])
+    expect(lastBoardFilters()).toEqual({})
+    expect(screen.queryByRole('button', { name: 'Tất cả' })).toBeNull()
+  })
+
+  it('clears the view on "Tất cả" and opens on all the next time', async () => {
+    const view = renderBoard('/design/board')
+    await userEvent.click(screen.getByRole('button', { name: 'Tất cả' }))
+    await waitFor(() => expect(window.location.search).toBe(''))
+    expect(lastBoardFilters()).toEqual({})
+    expect(window.localStorage.getItem(PRESET_KEY)).toBe('all')
+    view.unmount()
+    renderBoard('/design/board')
+    expect(lastBoardFilters()).toEqual({})
+    expect(window.location.search).toBe('')
+  })
+
+  it('brings the view back when it is chosen again', async () => {
+    renderBoard('/design/board')
+    await userEvent.click(screen.getByRole('button', { name: 'Tất cả' }))
+    await waitFor(() => expect(window.location.search).toBe(''))
+    await userEvent.click(screen.getByRole('button', { name: 'Tôi yêu cầu' }))
+    await waitFor(() => expect(lastBoardFilters()).toEqual({ mine: 1 }))
+    expect(window.localStorage.getItem(PRESET_KEY)).toBeNull()
+  })
+})

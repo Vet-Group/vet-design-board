@@ -1,0 +1,812 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { CategoryStep, DecisionStep, ReasonStep, ReviseStep, type NameOf, type ReasonAction } from './design-task-decide-dialogs'
+import { AnnotateStep, AssignStep, EditBriefStep, SubmitStep, type TaskPrefill } from './design-task-dialogs'
+import { Pictures, RoundCompare, RoundFileCheck, roundPictures, type Review } from './design-round-images'
+import { RoundPins } from './design-round-pins'
+import { TaskComments } from './design-task-comments'
+import { LarkFilesBlock } from './design-task-lark-files'
+import { WithdrawStep } from './design-task-withdraw'
+import {
+  ErrorNotice,
+  FieldRow,
+  QueryState,
+  Badge,
+  type Tone,
+  Button,
+  Dialog,
+  DialogBody,
+  DialogContent,
+  Select,
+  Notice,
+  cn,
+  type UiError,
+  formatNumber,
+  formatServerDatetime,
+  parseServerDatetime,
+  MOBILE_QUERY,
+  useMediaQuery,
+} from '@vet/ui'
+import { AMAZON_LISTING_LABEL, CREATIVE_RATIO_LABEL, DESIGN_EVENT_LABEL, DESIGN_PRIORITIES, DESIGN_PRIORITY_LABEL, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, type MoveRunner, skuLabel, useApproveDesignTask, useClaimDesignTask, useDesignTask, useLockDesignPoints, useResumeDesignTask, useSetDesignPriority, VIDEO_REVIEW_LABEL } from '../lib/design-board-api'
+import { useDesignTaskChanged } from '../lib/design-board-realtime'
+import type { DesignActionState, DesignBoardOptions, DesignPriority, DesignTaskLink, DesignTaskSheet as SheetData, DesignTaskStatus } from '../types/design-board'
+
+export const STATUS_TONE: Record<DesignTaskStatus, Tone> = {
+  todo: 'info',
+  in_progress: 'review',
+  submitted: 'attention',
+  returned: 'blocked',
+  done: 'success',
+  paused: 'neutral',
+  void: 'neutral',
+}
+
+/** Whole days a task is late, at least one: a deadline passed this morning reads "Quá hạn 1 ngày". */
+export function lateDays(deadline: string, now: Date = new Date()): number {
+  return Math.max(1, Math.ceil((now.getTime() - parseServerDatetime(deadline).getTime()) / 86_400_000))
+}
+
+/**
+ * "Có sales · 12": how many orders hold the SKU of the task. Without any, the plain "Có Sales" a person marked on the
+ * task, if they did. The server leaves `sales` out for a design partner, who is shown no count.
+ */
+export function SalesChip({ task }: { task: { sales?: number; has_sales: 0 | 1 } }) {
+  if (task.sales) {
+    return (
+      <Badge tone="success" title={`${formatNumber(task.sales)} đơn có SKU này (không tính dòng đã huỷ)`}>
+        Có sales · {formatNumber(task.sales)}
+      </Badge>
+    )
+  }
+  return task.has_sales ? <Badge tone="success">Có Sales</Badge> : null
+}
+
+/** "Ưu tiên khẩn" or "Ưu tiên cao" on a task; a normal task shows nothing. The words say it, the tone only helps. */
+export function PriorityChip({ priority }: { priority: DesignPriority }) {
+  if (priority < 1) return null
+  return <Badge tone={priority === 2 ? 'critical' : 'attention'}>Ưu tiên {DESIGN_PRIORITY_LABEL[priority].toLowerCase()}</Badge>
+}
+
+/** The answer `lock_points` gives for a task changed meanwhile (`design_points.MOVED`). */
+const MOVED = 'Task đã đổi trạng thái, tải lại để xem.'
+
+/**
+ * Reasons that say only that the person never takes this move, or not in this state (`design_board._actions`): such a
+ * button is left out rather than shown disabled. Any other reason (given to someone else, not your own round) stands
+ * beside its disabled button.
+ */
+const QUIET_REASONS = new Set(['Bạn không có quyền này.', 'Không làm được ở trạng thái này.', 'Task nhập từ Lark chỉ để xem.', 'Điểm đã chốt.'])
+
+type Step = 'decide' | 'submit' | 'assign' | 'update' | 'annotate' | 'revise' | 'category' | 'withdraw' | ReasonAction
+type ButtonKey = Step | 'claim' | 'resume' | 'sibling' | 'lock'
+/** The steps a link may open the sheet at besides the decision (`?step=`): a card dropped on "Chờ duyệt" or "Tạm ngưng". */
+export type OpenStep = 'submit' | 'pause'
+
+/** The buttons of the sheet in the order they stand, with their words. */
+const BUTTONS: readonly { key: ButtonKey; label: string; variant?: 'primary' | 'danger' }[] = [
+  { key: 'claim', label: 'Nhận việc', variant: 'primary' },
+  { key: 'submit', label: 'Nộp bài', variant: 'primary' },
+  { key: 'decide', label: 'Duyệt bài nộp', variant: 'primary' },
+  { key: 'assign', label: 'Giao cho' },
+  { key: 'update', label: 'Sửa yêu cầu' },
+  { key: 'pause', label: 'Tạm ngưng' },
+  { key: 'resume', label: 'Tiếp tục' },
+  { key: 'revise', label: 'Yêu cầu sửa thêm' },
+  { key: 'sibling', label: 'Thêm SKU sản phẩm khác' },
+  { key: 'annotate', label: 'Cập nhật kết quả' },
+  { key: 'category', label: 'Đổi loại thiết kế' },
+  { key: 'lock', label: 'Chốt điểm' },
+  { key: 'withdraw', label: 'Rút yêu cầu', variant: 'danger' },
+  { key: 'void', label: 'Huỷ task', variant: 'danger' },
+  { key: 'void_sku', label: 'Huỷ SKU', variant: 'danger' },
+]
+
+const ALLOWED: DesignActionState = { allowed: true, reason: null }
+/** The statuses in which nobody has handed in work yet: only there may the requester take a task back. */
+const WITHDRAWABLE = new Set<DesignTaskStatus>(['todo', 'in_progress', 'paused'])
+const shown = (state: DesignActionState): DesignActionState | null => (state.allowed || !state.reason || !QUIET_REASONS.has(state.reason) ? state : null)
+
+/**
+ * What each button is for this person on this task: the server's answer for its move. Null: no button.
+ */
+export function buttonStates(data: SheetData): Record<ButtonKey, DesignActionState | null> {
+  const { actions } = data
+  const decide = actions.approve.allowed || actions.return.allowed ? ALLOWED : shown(actions.approve)
+  // The same people as the priority (`design_withdraw`); the server refuses once a round exists, so the button is not offered then.
+  const withdraw = actions.priority.allowed && WITHDRAWABLE.has(data.task.status) && !data.rounds.length ? ALLOWED : null
+  return {
+    claim: shown(actions.claim),
+    submit: shown(actions.submit),
+    decide: data.rounds.length ? decide : null,
+    assign: shown(actions.assign),
+    update: shown(actions.update),
+    pause: shown(actions.pause),
+    resume: shown(actions.resume),
+    withdraw,
+    void: shown(actions.void),
+    revise: shown(actions.revise),
+    sibling: shown(actions.sibling),
+    annotate: shown(actions.annotate),
+    category: shown(actions.change_category),
+    lock: shown(actions.lock_points),
+    void_sku: shown(actions.void_sku),
+  }
+}
+
+/**
+ * The sheet of one design task over the board (`?task=`), as a dialog: its SKU and state, the moves the server lets the
+ * person take (a disabled one says why beside it), the brief, the rounds newest first, the notes of a done task, its
+ * history and the tasks around it. A move asks what it needs inside the same dialog. `decide` opens "Duyệt bài nộp"
+ * at once when the person may decide, and `step` the step of its move ("Nộp bài", "Tạm ngưng") when the person may
+ * take it; otherwise only the sheet.
+ */
+export function DesignTaskSheet(props: {
+  task: string | null
+  decide: boolean
+  step?: OpenStep | null
+  options: DesignBoardOptions | null
+  move: MoveRunner
+  /** A Creative Lead: the lightbox of a round waiting for a decision offers "Duyệt" and "Trả sửa". */
+  reviewer?: boolean
+  onClose: () => void
+  onOpenTask: (name: string) => void
+  onCreateFrom: (prefill: TaskPrefill) => void
+  onDone: (message: string) => void
+}) {
+  return props.task ? <OpenSheet key={props.task} {...props} task={props.task} /> : null
+}
+
+/** Back on the board, focus goes to the card the sheet was opened from, when it is still there. */
+function focusCard(event: Event, task: string) {
+  const card = Array.from(document.querySelectorAll<HTMLElement>('[data-task]')).find((element) => element.dataset.task === task)
+  if (!card) return
+  event.preventDefault()
+  card.focus()
+}
+
+function OpenSheet({
+  task,
+  decide,
+  step = null,
+  options,
+  move,
+  reviewer = false,
+  onClose,
+  onOpenTask,
+  onCreateFrom,
+  onDone,
+}: Parameters<typeof DesignTaskSheet>[0] & { task: string }) {
+  const sheet = useDesignTask(task)
+  useDesignTaskChanged(sheet.reload)
+  const [said, setSaid] = useState('')
+  const data = sheet.data
+  return (
+    <Dialog open onOpenChange={(next) => (!next ? onClose() : undefined)}>
+      <DialogContent
+        placement="center"
+        size="wide"
+        title={data ? skuLabel(data.task.sku) : 'Task thiết kế'}
+        description={data ? `${storeText(options, data.task.design_store)} · ${DESIGN_WORK_TYPE_LABEL[data.task.work_type]}` : undefined}
+        className={PHONE_SHEET}
+        onCloseAutoFocus={(event) => focusCard(event, task)}
+        // Escape in the lightbox of a picture closes the lightbox only, and in a new pin drops the pin only.
+        onEscapeKeyDown={(event) =>
+          event.target instanceof Element && event.target.closest('.yarl__portal, [data-pin-composer]') ? event.preventDefault() : undefined
+        }
+      >
+        <DialogBody>
+          {/* The board's toast sits under this modal, out of sight and hidden from a screen reader, so the sheet says what was done. */}
+          <p
+            role="status"
+            aria-label="Kết quả thao tác"
+            className={said ? 'm-0 break-words rounded-control bg-success-bg px-3.5 py-2.5 font-medium text-success' : 'sr-only'}
+          >
+            {said}
+          </p>
+          <QueryState query={sheet} rows={6}>
+            {(loaded) => (
+              <SheetBody
+                data={loaded}
+                decide={decide}
+                opening={step}
+                options={options}
+                move={move}
+                reviewer={reviewer}
+                onOpenTask={onOpenTask}
+                onCreateFrom={onCreateFrom}
+                onDone={(message) => {
+                  setSaid(message)
+                  sheet.reload()
+                  onDone(message)
+                }}
+                onPinned={(message) => {
+                  setSaid(message)
+                  sheet.reload()
+                }}
+                onCommented={(message) => {
+                  setSaid(message)
+                  sheet.reload()
+                }}
+              />
+            )}
+          </QueryState>
+        </DialogBody>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+/** On a phone the sheet is the whole screen (its head and its main action stay in view, `DialogContent` and `ActionBar`). */
+const PHONE_SHEET =
+  'mobile:left-0 mobile:top-0 mobile:h-dvh mobile:max-h-none mobile:w-screen mobile:max-w-none mobile:translate-x-0 mobile:translate-y-0 mobile:overflow-x-hidden mobile:rounded-none mobile:border-0'
+
+const storeText = (options: DesignBoardOptions | null, store: string): string =>
+  options?.stores.find((entry) => entry.name === store)?.label || store
+
+function SheetBody({
+  data,
+  decide,
+  opening,
+  options,
+  move,
+  reviewer,
+  onOpenTask,
+  onCreateFrom,
+  onDone,
+  onPinned,
+  onCommented,
+}: {
+  data: SheetData
+  decide: boolean
+  opening: OpenStep | null
+  options: DesignBoardOptions | null
+  move: MoveRunner
+  reviewer: boolean
+  onOpenTask: (name: string) => void
+  onCreateFrom: (prefill: TaskPrefill) => void
+  onDone: (message: string) => void
+  onPinned: (message: string) => void
+  onCommented: (message: string) => void
+}) {
+  const { task } = data
+  const [asking, setAsking] = useState<Step | null>(null)
+  const [dismissed, setDismissed] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [failure, setFailure] = useState<UiError | null>(null)
+  const claim = useClaimDesignTask()
+  const resume = useResumeDesignTask()
+  const lock = useLockDesignPoints()
+  const setPriority = useSetDesignPriority()
+  const phone = useMediaQuery(MOBILE_QUERY)
+  const approve = useApproveDesignTask()
+  const bar = useRef<HTMLDivElement>(null)
+  const pinnedBar = useRef<HTMLDivElement>(null)
+  const opener = useRef<ButtonKey | null>(null)
+  const states = buttonStates(data)
+  const lastRound = data.rounds.at(-1) ?? null
+  // A link from a submission's notice opens the decision at once, for a person who may decide, and a card dropped on a
+  // column opens the step of its move, for a person who may take it; once only.
+  const asked = decide ? (data.actions.approve.allowed && lastRound ? 'decide' : null) : opening && data.actions[opening].allowed ? opening : null
+  const step: Step | null = asking ?? (dismissed ? null : asked)
+  // On a phone the main moves of the person stand in a bar at the foot of the sheet, in sight whatever is scrolled.
+  const entries = BUTTONS.filter((entry) => states[entry.key])
+  const pinned = phone ? entries.filter((entry) => entry.variant === 'primary' && states[entry.key]?.allowed) : []
+  const names = peopleNames(data)
+  const nameOf: NameOf = (user) => (user ? names.get(user) || options?.designers.find((entry) => entry.name === user)?.full_name || user : '—')
+
+  useEffect(() => {
+    if (step || !opener.current) return
+    const target = `[data-action="${opener.current}"]`
+    ;(bar.current?.querySelector<HTMLElement>(target) ?? pinnedBar.current?.querySelector<HTMLElement>(target))?.focus()
+    opener.current = null
+  }, [step])
+
+  const back = () => {
+    setAsking(null)
+    setDismissed(true)
+  }
+  // From the lightbox of the last round: "Duyệt" through the call of the decision step, "Trả sửa" opens that step for its reason.
+  const review: Review | undefined =
+    reviewer && task.status === 'submitted' && lastRound && !step
+      ? {
+          onApprove: data.actions.approve.allowed
+            ? () =>
+                void direct(async () => {
+                  await move(task.name, 'done', () => approve.run({ task: task.name, seen_round: lastRound.round_no }))
+                  return `Đã duyệt ${skuLabel(task.sku)}`
+                })
+            : undefined,
+          onReturn: data.actions.return.allowed
+            ? () => {
+                setFailure(null)
+                setAsking('decide')
+              }
+            : undefined,
+        }
+      : undefined
+  const done = (message: string) => {
+    back()
+    onDone(message)
+  }
+  const direct = async (work: () => Promise<string>) => {
+    setBusy(true)
+    setFailure(null)
+    try {
+      onDone(await work())
+    } catch (error) {
+      setFailure(error as UiError)
+    } finally {
+      setBusy(false)
+    }
+  }
+  // True once the server has taken the level; a refusal is shown by `direct` and the control goes back to the server's.
+  const changePriority = async (priority: DesignPriority) => {
+    let saved = false
+    await direct(async () => {
+      await setPriority.run({ task: task.name, priority })
+      saved = true
+      return `Đã đổi mức ưu tiên ${skuLabel(task.sku)}: ${DESIGN_PRIORITY_LABEL[priority]}`
+    })
+    return saved
+  }
+  const press = (key: ButtonKey) => {
+    opener.current = key
+    if (key === 'claim') {
+      void direct(async () => {
+        await move(task.name, 'in_progress', () => claim.run({ task: task.name, seen_status: task.status }))
+        return `Đã nhận việc ${skuLabel(task.sku)}`
+      })
+    } else if (key === 'resume') {
+      void direct(async () => {
+        await resume.run({ task: task.name })
+        return `Đã tiếp tục ${skuLabel(task.sku)}`
+      })
+    } else if (key === 'lock') {
+      void direct(async () => {
+        const answer = await lock.run({ tasks: JSON.stringify([task.name]) })
+        if (!answer.locked.includes(task.name)) throw { kind: 'server', status: 0, title: 'Máy chủ báo lỗi', detail: MOVED } satisfies UiError
+        return `Đã chốt điểm ${skuLabel(task.sku)}`
+      })
+    } else if (key === 'sibling') {
+      onCreateFrom({
+        work_type: task.work_type === 'video' ? 'video' : 'design',
+        design_store: task.design_store,
+        personalized: task.personalized,
+        reuse: { name: task.sku_ref ?? '', sku: task.sku ?? '' },
+      })
+    } else {
+      setFailure(null)
+      setAsking(key)
+    }
+  }
+
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-2">
+        <Badge tone={STATUS_TONE[task.status]}>{DESIGN_STATUS_LABEL[task.status]}</Badge>
+        <PriorityChip priority={task.priority} />
+        <SalesChip task={task} />
+        {task.is_legacy ? <Badge tone="line">Lark</Badge> : null}
+      </div>
+      {task.is_legacy ? (
+        <Notice
+          tone="info"
+          title="Task nhập từ Lark, chỉ xem."
+          action={
+            task.legacy_url ? (
+              <Button size="sm" className="mobile:h-11" asChild>
+                <a href={task.legacy_url} target="_blank" rel="noreferrer noopener">
+                  Mở trên Lark
+                </a>
+              </Button>
+            ) : undefined
+          }
+        />
+      ) : null}
+      <ReturnBanner data={data} nameOf={nameOf} />
+      {task.status === 'void' ? (
+        <Notice tone="warn" title={`${data.events.some((event) => event.event === 'withdrawn') ? 'Đã rút yêu cầu' : 'Đã huỷ task'}: ${task.void_reason ?? ''}`} />
+      ) : null}
+      {failure ? <ErrorNotice error={failure} /> : null}
+      {step && options ? (
+        <StepView
+          step={step}
+          data={data}
+          options={options}
+          nameOf={nameOf}
+          move={move}
+          onBack={back}
+          onDone={done}
+          onCreateFrom={onCreateFrom}
+        />
+      ) : (
+        <ActionBar barRef={bar} entries={entries.filter((entry) => !pinned.includes(entry))} states={states} busy={busy || !options} onPress={press} />
+      )}
+      <BriefBlock data={data} options={options} nameOf={nameOf} onPriority={changePriority} />
+      <LarkFilesBlock groups={data.lark_files} />
+      <RoundsBlock data={data} nameOf={nameOf} review={review} onPinned={onPinned} />
+      {task.status === 'done' ? <ResultBlock data={data} /> : null}
+      <HistoryBlock data={data} nameOf={nameOf} />
+      <Block title="Bình luận">
+        <TaskComments task={task.name} comments={data.comments} closed={Boolean(task.is_legacy)} onAdded={onCommented} />
+      </Block>
+      <RelatedBlock data={data} onOpenTask={onOpenTask} />
+      {step ? null : <ActionBar pinned barRef={pinnedBar} entries={pinned} states={states} busy={busy || !options} onPress={press} />}
+    </>
+  )
+}
+
+/**
+ * "Cần sửa", at the top of a returned task: who sent the last round back, when, and the reason the designer has to act on.
+ * A warning notice, which a screen reader announces when the sheet opens.
+ */
+function ReturnBanner({ data, nameOf }: { data: SheetData; nameOf: NameOf }) {
+  const round = data.rounds.at(-1)
+  if (data.task.status !== 'returned' || round?.decision !== 'returned') return null
+  return (
+    <Notice tone="warn" title="Cần sửa">
+      <p className="m-0">
+        Trả sửa lần {round.round_no} · {nameOf(round.decided_by)}
+        {round.decided_at ? ` · ${formatServerDatetime(round.decided_at)}` : ''}
+      </p>
+      <p className="m-0 mt-1 whitespace-pre-wrap font-medium">{round.return_reason ?? '—'}</p>
+    </Notice>
+  )
+}
+
+function StepView({
+  step,
+  data,
+  options,
+  nameOf,
+  move,
+  onBack,
+  onDone,
+  onCreateFrom,
+}: {
+  step: Step
+  data: SheetData
+  options: DesignBoardOptions
+  nameOf: NameOf
+  move: MoveRunner
+  onBack: () => void
+  onDone: (message: string) => void
+  onCreateFrom: (prefill: TaskPrefill) => void
+}) {
+  const { task } = data
+  const round = data.rounds.at(-1)
+  switch (step) {
+    case 'decide':
+      return round ? <DecisionStep task={task} round={round} nameOf={nameOf} move={move} onBack={onBack} onDone={onDone} /> : null
+    case 'submit':
+      return <SubmitStep task={task} move={move} onBack={onBack} onDone={onDone} />
+    case 'assign':
+      return <AssignStep task={task} options={options} onBack={onBack} onDone={onDone} />
+    case 'update':
+      return <EditBriefStep task={task} options={options} onBack={onBack} onDone={onDone} />
+    case 'annotate':
+      return <AnnotateStep task={task} onBack={onBack} onDone={onDone} />
+    case 'revise':
+      return <ReviseStep task={task} options={options} onBack={onBack} onDone={onDone} />
+    case 'category':
+      return <CategoryStep task={task} options={options} onBack={onBack} onDone={onDone} />
+    case 'withdraw':
+      return <WithdrawStep task={task} move={move} onBack={onBack} onDone={onDone} />
+    default:
+      return <ReasonStep action={step} task={task} move={move} onBack={onBack} onDone={onDone} onReplace={onCreateFrom} />
+  }
+}
+
+/**
+ * The buttons of the sheet. `pinned` is the bar of the main moves a phone keeps at the foot of the sheet (the last thing
+ * in the body, so that it sticks to the bottom of the scrolling dialog); every button is at least 44px high there.
+ */
+function ActionBar({
+  barRef,
+  entries,
+  states,
+  busy,
+  onPress,
+  pinned = false,
+}: {
+  barRef: React.RefObject<HTMLDivElement | null>
+  entries: typeof BUTTONS
+  states: Record<ButtonKey, DesignActionState | null>
+  busy: boolean
+  onPress: (key: ButtonKey) => void
+  pinned?: boolean
+}) {
+  if (!entries.length) return null
+  return (
+    <div
+      ref={barRef}
+      role="group"
+      aria-label={pinned ? 'Thao tác chính' : 'Thao tác'}
+      className={cn(
+        'flex flex-wrap items-start gap-2',
+        pinned && 'sticky bottom-0 z-10 -mx-[18px] -mb-4 border-t border-divider bg-surface px-[18px] pt-3 pb-[calc(12px+env(safe-area-inset-bottom))]',
+      )}
+    >
+      {entries.map((entry) => {
+        const state = states[entry.key] as DesignActionState
+        return (
+          <span key={entry.key} className={cn('inline-flex max-w-full flex-wrap items-center gap-1.5', pinned && 'flex-1')}>
+            <Button
+              size="sm"
+              className={cn('mobile:min-h-11', pinned && 'w-full')}
+              data-action={entry.key}
+              variant={state.allowed ? (entry.variant ?? 'secondary') : 'secondary'}
+              disabled={!state.allowed || busy}
+              onClick={() => onPress(entry.key)}
+            >
+              {entry.label}
+            </Button>
+            {state.allowed ? null : <span className="text-[12.5px] text-muted">{state.reason}</span>}
+          </span>
+        )
+      })}
+    </div>
+  )
+}
+
+function Block({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section aria-label={title} className="flex flex-col gap-1">
+      <h3 className="m-0 text-[12px] font-semibold uppercase tracking-[0.06em] text-muted">{title}</h3>
+      {children}
+    </section>
+  )
+}
+
+const isLink = (value: string): boolean => /^https?:\/\/\S+$/i.test(value)
+
+/** Links typed one a line (or separated by spaces): each a link that opens in a new tab, anything else as it was typed. */
+function Links({ text }: { text: string | null }) {
+  const parts = (text ?? '').split(/\s+/).filter(Boolean)
+  if (!parts.length) return <>—</>
+  return (
+    <span className="flex flex-col gap-0.5">
+      {parts.map((part, index) =>
+        isLink(part) ? (
+          <a key={`${index}-${part}`} href={part} target="_blank" rel="noreferrer noopener" className="underline [overflow-wrap:anywhere]">
+            {part}
+          </a>
+        ) : (
+          <span key={`${index}-${part}`} className="[overflow-wrap:anywhere]">
+            {part}
+          </span>
+        ),
+      )}
+    </span>
+  )
+}
+
+/** The names the server gives beside each person field of the sheet, by the value of that field. */
+function peopleNames({ task, rounds, events }: SheetData): Map<string, string> {
+  const pairs: [string | null | undefined, string | null | undefined][] = [
+    [task.designer, task.designer_name],
+    [task.first_designer, task.first_designer_name],
+    [task.requested_by, task.requested_by_name],
+    ...rounds.flatMap((round): [string | null, string | null | undefined][] => [
+      [round.designer, round.designer_name],
+      [round.decided_by, round.decided_by_name],
+    ]),
+    ...events.map((event): [string | null, string | null | undefined] => [event.by_user, event.by_user_name]),
+  ]
+  return new Map(pairs.filter((pair): pair is [string, string] => Boolean(pair[0] && pair[1])))
+}
+
+/** The other Lark columns of a legacy task by key; nothing when the server sent none or they do not read as JSON. */
+function larkData(text: string | null | undefined): { level?: string; result_link?: string } {
+  try {
+    const data: unknown = JSON.parse(text || '{}')
+    return data && typeof data === 'object' ? data : {}
+  } catch {
+    return {}
+  }
+}
+
+const dash = (value: string | number | null | undefined): ReactNode => (value === null || value === undefined || value === '' ? '—' : value)
+
+/**
+ * The priority of a task as a select that saves when the person leaves it or presses Enter, not at each step: arrow keys on
+ * a closed select fire a change for every level they pass. It stays enabled while saving (a disabled control drops focus)
+ * and a second save is ignored while one is in flight. The picked level is local; it goes back to the server's when the
+ * server's changes or refuses.
+ */
+function PriorityControl({ value, onSave }: { value: DesignPriority; onSave: (priority: DesignPriority) => Promise<boolean> }) {
+  const [picked, setPicked] = useState(value)
+  const saving = useRef(false)
+  const [seen, setSeen] = useState(value)
+  if (seen !== value) {
+    setSeen(value)
+    setPicked(value)
+  }
+  const save = async () => {
+    if (picked === value || saving.current) return
+    saving.current = true
+    try {
+      if (!(await onSave(picked))) setPicked(value)
+    } finally {
+      saving.current = false
+    }
+  }
+  return (
+    <Select
+      aria-label="Mức ưu tiên"
+      value={String(picked)}
+      onChange={(event) => setPicked(Number(event.target.value) as DesignPriority)}
+      onBlur={() => void save()}
+      onKeyDown={(event) => {
+        if (event.key !== 'Enter') return
+        event.preventDefault()
+        void save()
+      }}
+    >
+      {DESIGN_PRIORITIES.map((level) => (
+        <option key={level} value={level}>
+          {DESIGN_PRIORITY_LABEL[level]}
+        </option>
+      ))}
+    </Select>
+  )
+}
+
+function BriefBlock({ data, options, nameOf, onPriority }: { data: SheetData; options: DesignBoardOptions | null; nameOf: NameOf; onPriority: (priority: DesignPriority) => Promise<boolean> }) {
+  const { task } = data
+  const category = options?.categories.find((entry) => entry.name === task.category)?.category_name ?? task.category
+  const late = task.deadline && ['todo', 'in_progress', 'submitted', 'returned'].includes(task.status) && parseServerDatetime(task.deadline) < new Date()
+  const lark = larkData(task.legacy_data)
+  return (
+    <Block title="Yêu cầu">
+      <FieldRow label="Store">{storeText(options, task.design_store)}</FieldRow>
+      <FieldRow label="Loại thiết kế">{dash(category)}</FieldRow>
+      <FieldRow label="Sản phẩm">{dash(task.product)}</FieldRow>
+      <FieldRow label="Cá nhân hoá">{task.personalized ? 'Có' : 'Không'}</FieldRow>
+      <FieldRow label="Số lượng">{task.quantity === null ? '—' : formatNumber(task.quantity)}</FieldRow>
+      <FieldRow label="Chủ đề">{dash(task.theme)}</FieldRow>
+      <FieldRow label="Hạn">
+        {task.deadline ? formatServerDatetime(task.deadline) : '—'}
+        {late && task.deadline ? <span className="font-medium text-danger-strong"> · Quá hạn {lateDays(task.deadline)} ngày</span> : null}
+      </FieldRow>
+      <FieldRow label="Mức ưu tiên">
+        {data.actions.priority.allowed ? (
+          <PriorityControl value={task.priority} onSave={onPriority} />
+        ) : (
+          DESIGN_PRIORITY_LABEL[task.priority]
+        )}
+      </FieldRow>
+      <FieldRow label="Người yêu cầu">{nameOf(task.requested_by)}</FieldRow>
+      <FieldRow label="Lúc yêu cầu">{task.requested_at ? formatServerDatetime(task.requested_at) : '—'}</FieldRow>
+      <FieldRow label="Designer">{task.designer ? nameOf(task.designer) : 'Chưa giao'}</FieldRow>
+      <FieldRow label="Người vẽ đầu tiên">{nameOf(task.first_designer)}</FieldRow>
+      <FieldRow label="Người vẽ gần nhất">{nameOf(data.rounds.at(-1)?.designer)}</FieldRow>
+      <FieldRow label="Điểm">{task.points === null || task.status !== 'done' ? '—' : formatNumber(task.points)}</FieldRow>
+      <FieldRow label="Yêu cầu thiết kế">
+        <span className="whitespace-pre-wrap">{dash(task.request_text)}</span>
+      </FieldRow>
+      <FieldRow label="Link tham khảo">
+        <Links text={task.reference_links} />
+      </FieldRow>
+      {task.note ? (
+        <FieldRow label="Ghi chú">
+          <span className="whitespace-pre-wrap">{task.note}</span>
+        </FieldRow>
+      ) : null}
+      {lark.result_link ? (
+        <FieldRow label="Link kết quả">
+          <Links text={lark.result_link} />
+        </FieldRow>
+      ) : null}
+      {lark.level ? <FieldRow label="Cấp độ">{lark.level}</FieldRow> : null}
+      {data.reference_files.length ? (
+        <FieldRow label="Ảnh tham khảo">
+          <Pictures pictures={data.reference_files.map((url, index) => ({ url, label: `Ảnh tham khảo ${index + 1}` }))} />
+        </FieldRow>
+      ) : null}
+    </Block>
+  )
+}
+
+function RoundsBlock({ data, nameOf, review, onPinned }: { data: SheetData; nameOf: NameOf; review?: Review; onPinned: (message: string) => void }) {
+  const [comparing, setComparing] = useState(false)
+  if (!data.rounds.length) return null
+  return (
+    <Block title="Bài nộp">
+      {data.rounds.length > 1 ? (
+        <Button size="sm" className="self-start mobile:h-11" aria-pressed={comparing} onClick={() => setComparing(!comparing)}>
+          So sánh các lần nộp
+        </Button>
+      ) : null}
+      {comparing ? <RoundCompare rounds={data.rounds} /> : null}
+      <ol className="m-0 flex list-none flex-col gap-3 p-0">
+        {[...data.rounds].reverse().map((round) => {
+          return (
+            <li key={round.round_no} className="flex flex-col gap-1.5 rounded-card border border-line p-2.5">
+              <p className="m-0 text-[13px] font-medium">
+                Lần {round.round_no} · {nameOf(round.designer)} · {formatServerDatetime(round.submitted_at)}
+              </p>
+              {round.result_links ? <Links text={round.result_links} /> : null}
+              <Pictures pictures={roundPictures(round)} review={round === data.rounds.at(-1) ? review : undefined} />
+              <RoundFileCheck round={round} />
+              <RoundPins task={data.task.name} round={round} canPin={round === data.rounds.at(-1) && data.actions.return.allowed} onChanged={onPinned} />
+              {round.decision === 'approved' ? (
+                <p className="m-0 text-[13px] text-success">
+                  Đã duyệt · {nameOf(round.decided_by)} · {round.decided_at ? formatServerDatetime(round.decided_at) : '—'}
+                </p>
+              ) : null}
+              {round.decision === 'returned' ? (
+                <>
+                  <p className="m-0 text-[13px]">
+                    Trả sửa · {nameOf(round.decided_by)} · {round.decided_at ? formatServerDatetime(round.decided_at) : '—'}
+                  </p>
+                  <FieldRow as="section" aria-label={`Lý do trả sửa lần ${round.round_no}`} tone="info" label="Lý do">
+                    <span className="whitespace-pre-wrap">{round.return_reason ?? '—'}</span>
+                  </FieldRow>
+                </>
+              ) : null}
+            </li>
+          )
+        })}
+      </ol>
+    </Block>
+  )
+}
+
+function ResultBlock({ data }: { data: SheetData }) {
+  const { task } = data
+  return (
+    <Block title="Kết quả">
+      <FieldRow label="Có Sales">{task.has_sales ? 'Có' : 'Không'}</FieldRow>
+      <FieldRow label="Đăng Amazon">{task.amazon_listing ? AMAZON_LISTING_LABEL[task.amazon_listing] : '—'}</FieldRow>
+      <FieldRow label="Mức sáng tạo">{task.creative_ratio ? CREATIVE_RATIO_LABEL[task.creative_ratio] : '—'}</FieldRow>
+      {task.work_type === 'video' ? (
+        <FieldRow label="Đánh giá video">{task.video_review ? VIDEO_REVIEW_LABEL[task.video_review] : '—'}</FieldRow>
+      ) : null}
+    </Block>
+  )
+}
+
+function HistoryBlock({ data, nameOf }: { data: SheetData; nameOf: NameOf }) {
+  if (!data.events.length) return null
+  return (
+    <Block title="Lịch sử">
+      <ol className="m-0 flex list-none flex-col gap-1 p-0 text-[13px]">
+        {[...data.events].reverse().map((event) => (
+          <li key={event.idx} className="flex flex-col">
+            <span>
+              {DESIGN_EVENT_LABEL[event.event] ?? event.event} · {nameOf(event.by_user)}
+              {event.at ? ` · ${formatServerDatetime(event.at)}` : ''}
+            </span>
+            {event.note ? <span className="whitespace-pre-wrap text-[12.5px] text-muted [overflow-wrap:anywhere]">{event.note}</span> : null}
+          </li>
+        ))}
+      </ol>
+    </Block>
+  )
+}
+
+function RelatedBlock({ data, onOpenTask }: { data: SheetData; onOpenTask: (name: string) => void }) {
+  const groups: [string, DesignTaskLink[]][] = [
+    ['Task gốc', data.related.parent],
+    [`Task sửa thêm (${data.related.revisions.length})`, data.related.revisions],
+    [`SKU cùng mã design (${data.related.siblings.length})`, data.related.siblings],
+    ['Thay cho', data.related.replaces],
+  ]
+  const filled = groups.filter(([, links]) => links.length)
+  if (!filled.length) return null
+  return (
+    <Block title="Liên quan">
+      {filled.map(([label, links]) => (
+        <FieldRow key={label} label={label}>
+          <span className="flex flex-wrap gap-1.5">
+            {links.map((link) => (
+              <Button key={link.name} size="sm" variant="ghost" className="font-mono mobile:h-11" onClick={() => onOpenTask(link.name)}>
+                {skuLabel(link.sku)} · {DESIGN_STATUS_LABEL[link.status]}
+              </Button>
+            ))}
+          </span>
+        </FieldRow>
+      ))}
+    </Block>
+  )
+}

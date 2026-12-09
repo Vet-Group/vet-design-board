@@ -13,9 +13,11 @@ from vet_design_board import design_points, design_task, task_cover
 from vet_design_board.design_board_setup import SETTINGS, SKU, STORE, TASK
 from vet_design_board.screens import design_board
 from vet_design_board.tests.design_board_testing import (
+	CATEGORY_NAME,
 	CHANNEL_B,
 	DRAWER,
 	LEAD,
+	OUTSIDER,
 	SELLER_A,
 	SELLER_B,
 	order_item,
@@ -140,6 +142,100 @@ class TestOtherStore(BoardCase):
 		self.assertIn(
 			self.other, [row.name for row in self.as_user(LEAD, design_board.rows, None, 0, 100)["rows"]]
 		)
+
+
+class TestPalette(BoardCase):
+	def sku(self, task) -> str:
+		return frappe.db.get_value(TASK, task, "sku")
+
+	def palette(self, user, text):
+		return self.as_user(user, design_board.palette, text)
+
+	def test_a_row_names_the_task_its_status_and_where_it_is_and_opens_it_on_the_board(self):
+		(row,) = [r for r in self.palette(SELLER_A, self.sku(self.todo)) if r["id"] == self.todo]
+		self.assertEqual(
+			row,
+			{
+				"id": self.todo,
+				"label": self.sku(self.todo),
+				"group": "Task thiết kế",
+				"target": {"to": f"/design/board?task={self.todo}"},
+				"badge": {"text": "Chờ làm", "tone": "info"},
+				"detail": f"Store ABC · Thiết kế · {CATEGORY_NAME}",
+			},
+		)
+
+	def test_the_start_of_a_sku_finds_the_tasks_of_the_stores_of_the_person_only(self):
+		mine = {self.todo, self.working, self.handed_in, self.done, self.returned, self.paused, self.voided}
+		self.assertEqual({row["id"] for row in self.palette(SELLER_A, "MUG-ABC")}, mine)
+		self.assertEqual({row["id"] for row in self.palette(SELLER_B, "MUG-")}, {self.other})
+		with patch.object(design_board, "PALETTE_LIMIT", 50):
+			self.assertEqual({row["id"] for row in self.palette(LEAD, "MUG-")}, mine | {self.other})
+
+	def test_a_seller_never_finds_the_task_of_another_store_by_its_sku_or_its_id(self):
+		self.assertEqual(self.palette(SELLER_A, self.sku(self.other)), [])
+		self.assertEqual(self.palette(SELLER_A, self.other), [])
+		self.assertEqual([r["id"] for r in self.palette(LEAD, self.other)], [f"id:{self.other}"])
+		for row in self.palette(SELLER_A, "MUG-"):
+			self.assertNotIn(self.other, row["target"]["to"])
+			self.assertNotIn("XYZ", row["detail"])
+
+	def test_a_task_id_opens_that_task(self):
+		(row,) = self.palette(SELLER_A, self.todo)
+		self.assertEqual(
+			row,
+			{
+				"id": f"id:{self.todo}",
+				"label": f"Mở task mã {self.todo}",
+				"group": "Mã task",
+				"target": {"to": f"/design/board?task={self.todo}"},
+				"badge": {"text": "Chờ làm", "tone": "info"},
+				"detail": f"{self.sku(self.todo)} · Store ABC · Thiết kế · {CATEGORY_NAME}",
+			},
+		)
+
+	def test_the_tasks_taken_over_from_lark_are_a_group_of_their_own(self):
+		legacy = self.legacy_task()
+		rows = {row["id"]: row for row in self.palette(SELLER_A, "MUG-ABC")}
+		self.assertEqual(rows[legacy]["group"], "Lịch sử Lark")
+		self.assertEqual(rows[self.todo]["group"], "Task thiết kế")
+		self.assertEqual(rows[legacy]["badge"], {"text": "Chờ làm", "tone": "info"})
+		self.assertEqual(rows[legacy]["target"], {"to": f"/design/board?task={legacy}"})
+
+	def test_a_group_is_cut_to_its_limit_in_the_order_of_the_skus(self):
+		with patch.object(design_board, "PALETTE_LIMIT", 2):
+			rows = self.palette(SELLER_A, "MUG-ABC")
+		self.assertEqual(
+			[r["label"] for r in rows],
+			sorted(
+				self.sku(task)
+				for task in (
+					self.todo,
+					self.working,
+					self.handed_in,
+					self.done,
+					self.returned,
+					self.paused,
+					self.voided,
+				)
+			)[:2],
+		)
+
+	def test_a_text_is_the_start_of_a_sku_not_a_pattern_and_has_a_length_cap(self):
+		for text in ("%", "_", "MUG-_BC", "  ", ""):
+			with self.subTest(text=text):
+				self.assertEqual(self.palette(LEAD, text), [])
+		self.assertEqual(self.palette(LEAD, None), [])
+		self.assertEqual(self.palette(LEAD, "M" * (design_board.PALETTE_TEXT_MAX + 1)), [])
+		self.assertTrue(self.palette(LEAD, f" {self.sku(self.todo)} "))
+
+	def test_a_text_that_is_not_text_is_refused_by_the_type_hint(self):
+		for text in (1, ["MUG"], {"q": "MUG"}):
+			with self.subTest(text=text):
+				self.assertRaises(frappe.FrappeTypeError, self.as_user, SELLER_A, design_board.palette, text)
+
+	def test_nobody_outside_the_board_is_offered_a_task(self):
+		self.assertRaises(frappe.PermissionError, self.as_user, OUTSIDER, design_board.palette, "MUG-")
 
 
 class TestSheet(BoardCase):
