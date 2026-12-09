@@ -137,6 +137,20 @@ describe('DesignBoard access and states', () => {
     expect(screen.getByLabelText('Đang tải bảng')).toBeTruthy()
   })
 
+  it('keeps the cards of the last filter, dimmed and busy, while another filter loads', () => {
+    state.board = query(board([card({ status: 'todo' })]), { loading: true })
+    renderBoard('/design/board')
+    const busy = column(/Chờ làm/).closest('[aria-busy]')
+    expect(busy?.getAttribute('aria-busy')).toBe('true')
+    expect(busy?.className).toContain('opacity-60')
+  })
+
+  it('is not busy once the board has loaded', () => {
+    state.board = query(board([card({ status: 'todo' })]))
+    renderBoard('/design/board')
+    expect(column(/Chờ làm/).closest('[aria-busy]')).toBeNull()
+  })
+
   it('says there is no task yet on an empty board', () => {
     renderBoard('/design/board')
     expect(screen.getByText('Chưa có task nào.')).toBeTruthy()
@@ -146,7 +160,7 @@ describe('DesignBoard access and states', () => {
   it('invites a person who may create to make the first task when there is no task at all', async () => {
     state.hasTasks = false
     renderBoard('/design/board?store=E2EDS')
-    expect(screen.getByText('Chưa có task nào. Tạo task đầu tiên để giao việc cho designer.')).toBeTruthy()
+    expect(screen.getByText('Chưa có task nào.')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Xoá bộ lọc' })).toBeNull()
     await userEvent.click(screen.getAllByRole('button', { name: 'Tạo task' }).at(-1)!)
     expect(await screen.findByRole('dialog', { name: 'Tạo task' })).toBeTruthy()

@@ -550,7 +550,8 @@ function ActionBar({
 
 function Block({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section aria-label={title} className="flex flex-col gap-1">
+    // A wider label column than the kit's 88px, so "Người vẽ đầu tiên" and "Yêu cầu thiết kế" stay on one line.
+    <section aria-label={title} className="flex flex-col gap-1 [&>[data-tone]]:grid-cols-[120px_minmax(0,1fr)]">
       <h3 className="m-0 text-[12px] font-semibold uppercase tracking-[0.06em] text-muted">{title}</h3>
       {children}
     </section>
@@ -633,6 +634,7 @@ function PriorityControl({ value, onSave }: { value: DesignPriority; onSave: (pr
   return (
     <Select
       aria-label="Mức ưu tiên"
+      className="w-auto min-w-40"
       value={String(picked)}
       onChange={(event) => setPicked(Number(event.target.value) as DesignPriority)}
       onBlur={() => void save()}
