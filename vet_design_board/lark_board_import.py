@@ -49,6 +49,7 @@ from vet_design_board.core import design_sku as core_sku
 from vet_design_board.core import design_task_flow as flow
 from vet_design_board.core import lark_board_import as core
 from vet_design_board.design_board_setup import (
+	CATEGORY,
 	IMPORT_FLAG,
 	MONTH,
 	SETTINGS,
@@ -375,6 +376,9 @@ def _values(ctx: frappe._dict, row: dict) -> dict:
 	"""The task fields of a row, its store and category resolved."""
 	values = {k: v for k, v in row.items() if k not in core.META}
 	values["category"] = ctx.categories.get((row.get("category") or "").casefold())
+	if row["work_type"] == "design" and values["category"] and not values.get("product"):
+		# A design task's product is its category's, as on a task asked for on the ERP, so the board filters it by product.
+		values["product"] = frappe.get_cached_value(CATEGORY, values["category"], "product")
 	values["points"] = float(row["points"])
 	if row["store_code"]:
 		values["design_store"] = ctx.stores[row["store_code"]].name
