@@ -30,11 +30,11 @@ jobs:
     timeout-minutes: 60
     services:
       redis-cache:
-        image: redis:6.2-alpine
+        image: redis:8.6-alpine
         ports:
           - 13000:6379
       redis-queue:
-        image: redis:6.2-alpine
+        image: redis:8.6-alpine
         ports:
           - 11000:6379
       mariadb:
@@ -114,7 +114,7 @@ jobs:
       - name: Pinned service images
         run: |
           grep -qx 'MARIADB_IMAGE=mariadb:11.8' erp/infra/versions.env
-          grep -qx 'REDIS_IMAGE=redis:6.2-alpine' erp/infra/versions.env
+          grep -qx 'REDIS_IMAGE=redis:8.6-alpine' erp/infra/versions.env
 
       - name: Bench image tag
         id: image
