@@ -101,7 +101,8 @@ export interface DesignBoardFilters {
   mine?: 1
   /** Tasks with no designer yet. */
   unassigned?: 1
-  legacy?: 1
+  /** Absent: every task, the board's own first; 0: the board's own tasks only; 1: only the rows taken over from Lark. */
+  legacy?: 0 | 1
   q?: string
   all_done?: 1
   /** 1: high and urgent, 2: urgent only. */

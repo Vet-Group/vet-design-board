@@ -82,7 +82,7 @@ const NO_MATCH = 'Không có task khớp bộ lọc.'
 const PARTNER_ROLE = 'VET Design Partner'
 
 /**
- * What the address carries (`?store=&designer=&unassigned=1&type=&due=&priority=1|2&mine=1&legacy=1&q=&view=list|board&task=&decide=1`,
+ * What the address carries (`?store=&designer=&unassigned=1&type=&due=&priority=1|2&mine=1&legacy=0|1&q=&view=list|board&task=&decide=1`,
  * and `from=&to=` for the days the task was asked for, `category=`, `product=`, `by=` for its requester, `theme=`): a link from the
  * bell, Web Push or a Lark card opens the same board, list and sheet for whoever receives it. `done=all` lifts the 30
  * days of "Xong" on the board; `status`, `page` and `sort` belong to the list; `step` opens the sheet at the step a card
@@ -433,7 +433,7 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
   const preset = presetId ? PRESETS[presetId] : null
   const presetOn = preset?.active(url) ?? false
   // An address that names a view (`?view=`) is as explicit as one that names a filter.
-  const noFilter = !(url.view || url.store || url.designer || url.unassigned || url.type || url.due || url.priority || url.mine || url.legacy || url.q?.trim() || url.status || url.done || url.from || url.to || url.category || url.product || url.by || url.theme?.trim())
+  const noFilter = !(url.view || url.store || url.designer || url.unassigned || url.type || url.due || url.priority || url.mine || url.legacy != null || url.q?.trim() || url.status || url.done || url.from || url.to || url.category || url.product || url.by || url.theme?.trim())
 
   const shared: DesignBoardFilters = {
     ...(url.store ? { design_store: url.store } : {}),
@@ -443,7 +443,7 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
     ...(url.due ? { due: url.due } : {}),
     ...(url.priority ? { priority: Number(url.priority) as 1 | 2 } : {}),
     ...(url.mine ? { mine: 1 as const } : {}),
-    ...(url.legacy ? { legacy: 1 as const } : {}),
+    ...(url.legacy != null ? { legacy: url.legacy ? (1 as const) : (0 as const) } : {}),
     ...(url.q?.trim() ? { q: url.q.trim() } : {}),
     ...(url.from ? { from: url.from } : {}),
     ...(url.to ? { to: url.to } : {}),
@@ -570,7 +570,7 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
     onDecide: (task) => void setUrl({ task, decide: 1, step: null }),
   })
 
-  const activeFilters = [url.store, url.designer, url.unassigned, url.type, url.due, url.priority, url.mine, url.legacy, list ? url.status : null, list ? null : url.done, url.from || url.to, url.category, url.product, url.by, url.theme].filter(Boolean).length
+  const activeFilters = [url.store, url.designer, url.unassigned, url.type, url.due, url.priority, url.mine, url.legacy != null, list ? url.status : null, list ? null : url.done, url.from || url.to, url.category, url.product, url.by, url.theme].filter(Boolean).length
   const search = <SearchBox value={url.q ?? ''} onSearch={(text) => void setUrl({ q: text.trim() || null, page: 1 }, { history: 'replace' })} label="Tìm SKU" placeholder="Tìm SKU" />
   // The same controls fill the row of a computer and the sheet "Bộ lọc" of a phone.
   const controls = (
@@ -592,6 +592,12 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
             {store.label || store.name}
           </option>
         ))}
+      </Select>
+      {/* Lark rows show by default, after the board's own tasks in each column (`_page`); a source narrows to one. */}
+      <Select aria-label="Nguồn" className={FILTER_SELECT} value={url.legacy == null ? '' : String(url.legacy ? 1 : 0)} onChange={(event) => setFilter({ legacy: event.target.value === '' ? null : Number(event.target.value) })}>
+        <option value="">Mọi nguồn</option>
+        <option value="0">Task ERP</option>
+        <option value="1">Lịch sử Lark</option>
       </Select>
       <Select aria-label="Designer" className={FILTER_SELECT} value={url.designer ?? ''} onChange={(event) => setFilter({ designer: event.target.value || null, unassigned: null })}>
         <option value="">Mọi designer</option>
@@ -672,9 +678,6 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
           Của tôi
         </Toggle>
       )}
-      <Toggle pressed={Boolean(url.legacy)} onChange={(next) => setFilter({ legacy: next ? 1 : null })}>
-        Lịch sử Lark
-      </Toggle>
       {list ? null : (
         <Toggle pressed={url.sort === PRIORITY_FIRST} onChange={(next) => go({ sort: next ? PRIORITY_FIRST : null })}>
           Ưu tiên trước

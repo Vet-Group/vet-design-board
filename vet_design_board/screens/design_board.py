@@ -16,7 +16,8 @@
 Every read is `frappe.get_list`, so the DocPerms and the store register decide what is seen before any limit: a task of
 another store is counted nowhere and answers as one that does not exist. Filters: `design_store`, `designer`,
 `work_type`, `status`, `due` (`overdue`, `today`, `week`), `mine` (given to me or asked by me), `unassigned` (no
-designer yet), `legacy` (off: the board's own tasks; on: only the rows taken over from Lark), `q` (start of the SKU),
+designer yet), `legacy` (absent: every task, the board's own first in a column; 0: the board's own tasks; 1: only the
+rows taken over from Lark), `q` (start of the SKU),
 `all_done`, `priority` (1: high and urgent, 2: urgent only), `sort` (`priority`: the urgent ones first in each
 column), `from` and `to` (the day the task was asked for, both included), `category`, `product`, `requested_by` (not for
 a partner, who reads no requester) and `theme` (a part of the theme). Nothing here writes.
@@ -198,7 +199,12 @@ def overdue_filters(now) -> list:
 
 def _where(given: dict) -> tuple[list, list]:
 	"""(filters, or-filters) of `given`, whatever the column."""
-	where = [["is_legacy", "=", 1 if cint(given.get("legacy")) else 0]]
+	where = []
+	legacy = given.get("legacy")
+	if legacy not in (None, ""):
+		if legacy not in (0, 1, "0", "1"):
+			frappe.throw(_("Bộ lọc không hợp lệ."))
+		where.append(["is_legacy", "=", cint(legacy)])
 	partner = partner_access.is_partner(frappe.session.user)
 	for field in ("design_store", "designer", "work_type", "status", "category", "product", "requested_by"):
 		value = given.get(field)
@@ -258,6 +264,11 @@ def _ranked(given: dict) -> bool:
 	if given.get("sort") not in (None, "", "priority"):
 		frappe.throw(_("Bộ lọc không hợp lệ."))
 	return given.get("sort") == "priority"
+
+
+def _mixed(given: dict) -> bool:
+	"""Whether the board shows its own tasks and the Lark rows together (no `legacy` filter)."""
+	return given.get("legacy") in (None, "")
 
 
 def _in_column(status: str, given: dict) -> list:
@@ -376,12 +387,18 @@ def _cards(rows: list) -> list[dict]:
 	return _people(_with_sales(rows))
 
 
-def _page(where: list, either: list, status: str, start: int, ranked: bool = False) -> list[dict]:
+def _page(
+	where: list, either: list, status: str, start: int, ranked: bool = False, mixed: bool = False
+) -> list[dict]:
+	"""One page of a column. `mixed` (no `legacy` filter): an open column puts the board's own tasks, the ones a person
+	can move, before the read-only rows taken over from Lark; "Xong" stays newest first, whatever the source."""
 	order = "deadline asc, name asc"
 	if status == flow.DONE:
 		order = "done_day desc, name desc"
 	elif ranked:
 		order = "priority desc, deadline asc, name asc"
+	if mixed and status != flow.DONE:
+		order = f"is_legacy asc, {order}"
 	return _cards(
 		frappe.get_list(
 			TASK,
@@ -488,7 +505,7 @@ def board(filters: dict | str | None = None) -> dict:
 		columns[status] = {
 			"count": _count(here, either),
 			"late": late.get(status, 0),
-			"cards": _page(here, either, status, 0, ranked),
+			"cards": _page(here, either, status, 0, ranked, _mixed(given)),
 		}
 	return {"columns": columns}
 
@@ -502,7 +519,10 @@ def column(status: str, filters: dict | str | None = None, start: int = 0) -> di
 	where, either = _where(given)
 	here = where + _in_column(status, given)
 	start = max(cint(start), 0)
-	return {"count": _count(here, either), "cards": _page(here, either, status, start, _ranked(given))}
+	return {
+		"count": _count(here, either),
+		"cards": _page(here, either, status, start, _ranked(given), _mixed(given)),
+	}
 
 
 @frappe.whitelist()

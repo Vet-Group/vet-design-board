@@ -296,12 +296,18 @@ describe('DesignBoard columns and cards', () => {
     expect(await within(column(/^Chờ làm/)).findByRole('button', { name: /MUG-ABC91/ })).toBeTruthy()
   })
 
-  it('shows tasks from Lark with their chip under "Lịch sử Lark"', async () => {
+  it('shows tasks from Lark with their chip by default, and narrows to one source under "Nguồn"', async () => {
     state.board = query(board([card({ is_legacy: 1, status: 'done' })]))
     renderBoard('/design/board')
-    await userEvent.click(screen.getByRole('button', { name: 'Lịch sử Lark' }))
-    await waitFor(() => expect(lastBoardFilters()).toEqual({ legacy: 1 }))
+    await waitFor(() => expect(lastBoardFilters()).toEqual({}))
     expect(within(column(/^Xong/)).getByText('Lark')).toBeTruthy()
+    const source = screen.getByRole('combobox', { name: 'Nguồn' })
+    await userEvent.selectOptions(source, 'Lịch sử Lark')
+    await waitFor(() => expect(lastBoardFilters()).toEqual({ legacy: 1 }))
+    await userEvent.selectOptions(source, 'Task ERP')
+    await waitFor(() => expect(lastBoardFilters()).toEqual({ legacy: 0 }))
+    await userEvent.selectOptions(source, 'Mọi nguồn')
+    await waitFor(() => expect(lastBoardFilters()).toEqual({}))
   })
 
   it('switches the cards to compact with one "Gọn" toggle and remembers the choice of the person', async () => {
