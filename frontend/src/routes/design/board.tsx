@@ -242,8 +242,8 @@ function Board({
 /** The board's own frame while it loads (columns on a wide screen, the tab bar and one column on a phone), so nothing jumps when the cards arrive. */
 function BoardSkeleton() {
   return (
-    <div role="status" aria-busy="true" aria-label="Đang tải bảng" className="flex flex-col gap-3">
-      <Skeleton className="hidden h-10 mobile:block" />
+    <div role="status" aria-busy="true" aria-label="Đang tải bảng" className="grid min-w-0 gap-4">
+      <Skeleton className="hidden h-11 mobile:block" />
       <div className="grid grid-cols-6 gap-3 mobile:grid-cols-1">
         {DESIGN_COLUMNS.map((status, index) => (
           <div key={status} className={cn('flex flex-col gap-2 rounded-card border border-divider bg-app p-2 mobile:border-0 mobile:p-0', index > 0 && 'mobile:hidden')}>
@@ -726,7 +726,7 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
         <div className="rounded-card border border-line p-4 text-[13.5px] text-fg-2">{empty}</div>
       ) : (
         // Another filter is being read: the cards of the last one stay, dimmed, until the new ones arrive.
-        <div aria-busy={board.loading || undefined} className={cn('transition-opacity duration-150 ease-out motion-reduce:transition-none', board.loading && 'opacity-60')}>
+        <div aria-busy={board.loading || undefined} className={cn('grid min-w-0 gap-4 transition-opacity duration-150 ease-out motion-reduce:transition-none', board.loading && 'opacity-60')}>
           <Board
             columns={columns}
             options={options.data}

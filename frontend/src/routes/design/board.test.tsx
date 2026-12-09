@@ -134,7 +134,7 @@ describe('DesignBoard access and states', () => {
   it('shows a skeleton while the board loads', () => {
     state.board = query<DesignBoardColumns>(null, { loading: true })
     renderBoard('/design/board')
-    expect(screen.getByLabelText('Đang tải bảng')).toBeTruthy()
+    expect(screen.getByRole('status', { name: 'Đang tải bảng' })).toBeTruthy()
   })
 
   it('keeps the cards of the last filter, dimmed and busy, while another filter loads', () => {
@@ -143,6 +143,13 @@ describe('DesignBoard access and states', () => {
     const busy = column(/Chờ làm/).closest('[aria-busy]')
     expect(busy?.getAttribute('aria-busy')).toBe('true')
     expect(busy?.className).toContain('opacity-60')
+  })
+
+  it('says an empty column has no task instead of a bare dash on a phone', () => {
+    mockViewport(390)
+    state.board = query(board([card({ status: 'todo' })]))
+    renderBoard('/design/board')
+    expect(within(column(/Chờ duyệt/)).getByText('Không có task nào.')).toBeTruthy()
   })
 
   it('is not busy once the board has loaded', () => {
