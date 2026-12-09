@@ -209,7 +209,9 @@ function Board({
           >
             <h2 className="sticky top-0 z-[2] m-0 flex items-baseline justify-between gap-2 bg-inherit px-0.5 text-[13px] font-semibold mobile:hidden">
               <span>{DESIGN_STATUS_LABEL[column.status]}</span>
-              <span className="font-mono text-[11.5px] text-muted">{formatNumber(column.count)}</span>
+              <Badge tone={STATUS_TONE[column.status]} className="font-mono tabular-nums">
+                {formatNumber(column.count)}
+              </Badge>
             </h2>
             {column.cards.length ? (
               <ul className="m-0 flex list-none flex-col gap-2 p-0">
@@ -220,7 +222,10 @@ function Board({
                 ))}
               </ul>
             ) : (
-              <p className="m-0 px-0.5 text-[12.5px] text-muted">—</p>
+              <p className="m-0 px-0.5 text-[12.5px] text-muted">
+                <span className="mobile:hidden">—</span>
+                <span className="hidden mobile:inline">Không có task nào.</span>
+              </p>
             )}
             {column.cards.length < column.count ? (
               <Button size="sm" variant="ghost" className="mobile:h-11" disabled={loadingMore === column.status} onClick={() => onMore(column.status, column.cards.length)}>
@@ -234,16 +239,20 @@ function Board({
   )
 }
 
+/** The board's own frame while it loads (columns on a wide screen, the tab bar and one column on a phone), so nothing jumps when the cards arrive. */
 function BoardSkeleton() {
   return (
-    <div aria-busy="true" aria-label="Đang tải bảng" className="grid grid-cols-6 gap-3 mobile:grid-cols-1">
-      {DESIGN_COLUMNS.map((status) => (
-        <div key={status} className="flex flex-col gap-2">
-          <Skeleton className="h-5 w-24" />
-          <Skeleton className="h-24 rounded-card" />
-          <Skeleton className="h-24 rounded-card" />
-        </div>
-      ))}
+    <div role="status" aria-busy="true" aria-label="Đang tải bảng" className="grid min-w-0 gap-4">
+      <Skeleton className="hidden h-11 mobile:block" />
+      <div className="grid grid-cols-6 gap-3 mobile:grid-cols-1">
+        {DESIGN_COLUMNS.map((status, index) => (
+          <div key={status} className={cn('flex flex-col gap-2 rounded-card border border-divider bg-app p-2 mobile:border-0 mobile:p-0', index > 0 && 'mobile:hidden')}>
+            <Skeleton className="h-5 w-24 mobile:hidden" />
+            <Skeleton className="h-24 rounded-card" />
+            <Skeleton className="h-24 rounded-card" />
+          </div>
+        ))}
+      </div>
     </div>
   )
 }
@@ -456,7 +465,7 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
   // No task at all (a first run): not a filter to clear, but a first task to create for a person who may.
   const empty = options.data?.has_tasks === false ? (
     <span className="flex flex-col items-start gap-2">
-      {mayCreate ? 'Chưa có task nào. Tạo task đầu tiên để giao việc cho designer.' : EMPTY}
+      {EMPTY}
       {mayCreate ? (
         <Button size="sm" variant="primary" className="mobile:h-11" onClick={() => setCreating({ prefill: null })}>
           Tạo task
@@ -716,15 +725,18 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
       ) : boardEmpty ? (
         <div className="rounded-card border border-line p-4 text-[13.5px] text-fg-2">{empty}</div>
       ) : (
-        <Board
-          columns={columns}
-          options={options.data}
-          density={cardDensity}
-          loadingMore={loadingMore}
-          drag={drag}
-          onMore={(status, start) => void loadMore(status, start)}
-          onOpen={open}
-        />
+        // Another filter is being read: the cards of the last one stay, dimmed, until the new ones arrive.
+        <div aria-busy={board.loading || undefined} className={cn('grid min-w-0 gap-4 transition-opacity duration-150 ease-out motion-reduce:transition-none', board.loading && 'opacity-60')}>
+          <Board
+            columns={columns}
+            options={options.data}
+            density={cardDensity}
+            loadingMore={loadingMore}
+            drag={drag}
+            onMore={(status, start) => void loadMore(status, start)}
+            onOpen={open}
+          />
+        </div>
       )}
       <DesignTaskSheet
         task={url.task}
