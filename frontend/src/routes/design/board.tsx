@@ -629,6 +629,8 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
 
   return (
     <div className="vet-board-wide grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+      {/* The shell's top bar already names the page on a phone: the title stays for screen readers only, so the actions fit one row. */}
+      <div className="contents mobile:[&_h1]:sr-only mobile:[&>div>div:first-child]:absolute">
       <PageHeader
         title="Bảng thiết kế"
         actions={
@@ -655,14 +657,15 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
             {session.roles.includes(PARTNER_ROLE) ? null : <SavedViewsMenu list="design_board" skipDefault={Boolean(url.task || presetId)} />}
             {list ? null : <ShortcutHint open={keys.help} onOpenChange={keys.setHelp} mayDecide={mayDecide} />}
             {mayCreate ? (
-              <Button variant="primary" size="touch" disabled={!options.data} onClick={() => setCreating({ prefill: null })}>
+              <Button variant="primary" size="touch" disabled={!options.data} onClick={() => setCreating({ prefill: null })} className="mobile:w-11 mobile:px-0">
                 <Plus className="size-4" aria-hidden />
-                Tạo task
+                <span className="mobile:sr-only">Tạo task</span>
               </Button>
             ) : null}
           </>
         }
       />
+      </div>
       {phone ? (
         <div className="flex min-w-0 items-center gap-2">
           <div className="flex min-w-0 flex-1">{search}</div>
