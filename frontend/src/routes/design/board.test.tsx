@@ -189,6 +189,17 @@ describe('DesignBoard access and states', () => {
     expect(screen.getAllByRole('button', { name: 'Tạo task' }).at(-1)!.className).toContain('mobile:h-11')
   })
 
+  it('keeps the page title for screen readers and names the header "Tạo task" when a phone shows only its icon', () => {
+    renderBoard('/design/board')
+    const title = screen.getByRole('heading', { level: 1, name: 'Bảng thiết kế' })
+    expect(title.closest('.contents')!.className).toContain('mobile:[&_h1]:sr-only')
+    // Out of the row, so the actions start at the left edge instead of after an empty title.
+    expect(title.closest('.contents')!.className).toContain('mobile:[&>div>div:first-child]:absolute')
+    const create = screen.getAllByRole('button', { name: 'Tạo task' })[0]!
+    expect(create.className).toContain('mobile:w-11')
+    expect(within(create).getByText('Tạo task').className).toBe('mobile:sr-only')
+  })
+
   it('only says there is no task to a person who may not create one', () => {
     state.hasTasks = false
     renderBoard('/design/board', [READ, 'design.task.work'])
