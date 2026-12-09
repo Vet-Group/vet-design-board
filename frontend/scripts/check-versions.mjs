@@ -1,6 +1,8 @@
 // The libraries this app shares with the Workspace shell (React, the router, the tools) must be the exact versions of
 // the erp checkout's frontend/package.json: the screens are compiled into the shell's build, and the tests run on the
 // shell's install (ADR-14). A drift fails here, and the fix is to change this app's package.json.
+// `@vet/ui` is the exception: it is a release URL of the vet-ui repository, and this app may lead the shell by a patch
+// (same 0.minor, patch at least the shell's), so a fix released as a patch needs no change in erp first.
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -11,11 +13,21 @@ const mine = read(fileURLToPath(new URL('../package.json', import.meta.url)))
 const erp = read(resolve(erpFrontend(), 'package.json'))
 const theirs = { ...erp.devDependencies, ...erp.dependencies }
 const EXACT = /^\d+\.\d+\.\d+$/
+const UI_URL = /^https:\/\/github\.com\/Vet-Group\/vet-ui\/releases\/download\/v(\d+)\.(\d+)\.(\d+)\/vet-ui-\1\.\2\.\3\.tgz$/
+const uiVersion = (spec) => UI_URL.exec(spec)?.slice(1).map(Number)
 
 const problems = []
 for (const section of ['dependencies', 'devDependencies']) {
   for (const [name, version] of Object.entries(mine[section] ?? {})) {
-    if (!EXACT.test(version)) problems.push(`${name} ${version}: not an exact version`)
+    if (name === '@vet/ui') {
+      const have = uiVersion(version)
+      const shell = uiVersion(theirs[name])
+      if (!have) problems.push(`${name} ${version}: not a release URL of vet-ui`)
+      else if (!shell) problems.push(`${name}: erp declares ${theirs[name]}, not a release URL of vet-ui`)
+      else if (have[0] !== shell[0] || have[1] !== shell[1] || have[2] < shell[2]) {
+        problems.push(`${name}: ${have.join('.')} here, ${shell.join('.')} in erp (same 0.minor, patch not older)`)
+      }
+    } else if (!EXACT.test(version)) problems.push(`${name} ${version}: not an exact version`)
     else if (!(name in theirs)) problems.push(`${name}: not in erp's package.json, so the shell's build cannot resolve it`)
     else if (theirs[name] !== version) problems.push(`${name}: ${version} here, ${theirs[name]} in erp`)
   }

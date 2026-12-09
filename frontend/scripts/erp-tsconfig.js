@@ -1,7 +1,7 @@
 // Writes tsconfig.erp.json, the config `npm run typecheck` uses: tsconfig.json plus the paths of the erp checkout
-// (VET_ERP_DIR) that TypeScript cannot read from the environment. `@vet/ui` is its source, and React's types are the
-// ones of its install: the types of `@vet/ui` and of these screens must be one copy, or `className`, `ref` and
-// `style` of one are not those of the other.
+// (VET_ERP_DIR) that TypeScript cannot read from the environment: React's types are the ones of its install, since
+// the types of `@vet/ui` and of these screens must be one copy, or `className`, `ref` and `style` of one are not
+// those of the other.
 import { writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -10,8 +10,6 @@ import { erpFrontend } from './erp-dir.js'
 const erp = erpFrontend().replaceAll('\\', '/')
 const types = (name) => [`${erp}/node_modules/@types/${name}`]
 const paths = {
-  '@vet/ui': [`${erp}/packages/ui/src/index.ts`],
-  '@vet/ui/test-support': [`${erp}/packages/ui/src/test-support/index.ts`],
   react: types('react'),
   'react/jsx-runtime': [`${erp}/node_modules/@types/react/jsx-runtime`],
   'react/jsx-dev-runtime': [`${erp}/node_modules/@types/react/jsx-dev-runtime`],
