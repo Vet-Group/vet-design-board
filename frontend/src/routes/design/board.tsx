@@ -75,6 +75,8 @@ const EMPTY = 'Chưa có task nào.'
 /** A filter of the head: as wide as its words on a computer, two to a line on a phone so none is cut. */
 const FILTER_SELECT = 'w-auto max-w-[220px] mobile:w-[calc(50%-4px)] mobile:max-w-none'
 const NO_MATCH = 'Không có task khớp bộ lọc.'
+/** A design partner keeps no saved view: the Workspace's views may name staff (`partner_access`). */
+const PARTNER_ROLE = 'VET Design Partner'
 
 /**
  * What the address carries (`?store=&designer=&unassigned=1&type=&due=&priority=1|2&mine=1&legacy=1&q=&view=list|board&task=&decide=1`,
@@ -638,7 +640,7 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
                 </Button>
               ))}
             </div>
-            <SavedViewsMenu list="design_board" skipDefault={Boolean(url.task)} />
+            {session.roles.includes(PARTNER_ROLE) ? null : <SavedViewsMenu list="design_board" skipDefault={Boolean(url.task || presetId)} />}
             {list ? null : <ShortcutHint open={keys.help} onOpenChange={keys.setHelp} mayDecide={mayDecide} />}
             {mayCreate ? (
               <Button variant="primary" size="touch" disabled={!options.data} onClick={() => setCreating({ prefill: null })}>
@@ -682,7 +684,7 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
       {moreError ? <ErrorNotice error={moreError} /> : null}
       {list ? (
         rows.error ? (
-          <Retry error={rows.error} onRetry={rows.reload} />
+          <Retry error={rows.error} onRetry={rows.reload} onClear={noFilter ? undefined : clear} />
         ) : (
           <DataTable<DesignTaskRow>
             label="Task thiết kế"
@@ -706,7 +708,7 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
           />
         )
       ) : board.error ? (
-        <Retry error={board.error} onRetry={board.reload} />
+        <Retry error={board.error} onRetry={board.reload} onClear={noFilter ? undefined : clear} />
       ) : board.offline ? (
         <OfflineNotice onRetry={board.reload} />
       ) : !columns ? (
@@ -761,11 +763,15 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
   )
 }
 
-function Retry({ error, onRetry }: { error: UiError; onRetry: () => void }) {
+/** "Xoá bộ lọc" beside "Thử lại": a filter of a shared link the server refuses would otherwise fail again on every try. */
+function Retry({ error, onRetry, onClear }: { error: UiError; onRetry: () => void; onClear?: () => void }) {
   return (
     <div className="flex flex-col items-start gap-2">
       <ErrorNotice error={error} />
-      <Button size="touch" onClick={onRetry}>Thử lại</Button>
+      <div className="flex gap-2">
+        <Button size="touch" onClick={onRetry}>Thử lại</Button>
+        {onClear ? <Button size="touch" onClick={onClear}>Xoá bộ lọc</Button> : null}
+      </div>
     </div>
   )
 }

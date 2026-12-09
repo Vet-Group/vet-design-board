@@ -227,9 +227,12 @@ describe('CreateTaskDialog', () => {
     expect(within(store).getAllByRole('option').map((option) => option.textContent)).toEqual(['Chọn store'])
   })
 
-  it('says nothing about stores when one is open on ERP', () => {
+  it('says nothing about stores when one is open on ERP, or when the person sees no store at all', () => {
     const { dialog } = openCreate()
     expect(within(dialog).queryByText('Chưa có store nào mở trên ERP')).toBeNull()
+    cleanup()
+    const none = openCreate(null, options({ stores: [] }))
+    expect(within(none.dialog).queryByText('Chưa có store nào mở trên ERP')).toBeNull()
   })
 
   it("starts the designer from the store's own until the person picks one", async () => {

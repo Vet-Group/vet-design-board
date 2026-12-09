@@ -130,11 +130,15 @@ class TestMoreFilters(BoardCase):
 		self.assertEqual(
 			self.cards(SELLER_A, {"from": str(long_ago), "to": str(long_ago)})["todo"], [self.todo]
 		)
-		for wrong in ("2026-13-01", "yesterday", 5):
+		for wrong in ("2026-13-01", "yesterday", 5, "20261209", "2026W501", "9999-12-31"):
 			with self.subTest(wrong=wrong):
 				self.assertRaises(
 					frappe.ValidationError, self.as_user, SELLER_A, design_board.board, {"from": wrong}
 				)
+		# The last day there is has no next day to end on: refused, not a server error.
+		self.assertRaises(
+			frappe.ValidationError, self.as_user, SELLER_A, design_board.board, {"to": "9999-12-31"}
+		)
 
 	def test_category_product_and_requester_narrow_the_columns(self):
 		every = self.cards(LEAD)
@@ -154,7 +158,7 @@ class TestMoreFilters(BoardCase):
 		self.assertEqual(self.cards(SELLER_A, {"theme": "_"})["todo"], [])
 		self.assertEqual(self.cards(SELLER_A, {"theme": "tết"})["todo"], [])
 
-	def test_the_options_offer_every_product_and_the_requesters_of_the_tasks_seen(self):
+	def test_the_options_offer_the_products_and_the_requesters_of_the_tasks_seen(self):
 		options = self.as_user(LEAD, design_board.options)
 		self.assertIn("MUG", [p.name for p in options["products"]])
 		self.assertEqual(sorted(r.name for r in options["requesters"]), sorted({SELLER_A, LEAD}))

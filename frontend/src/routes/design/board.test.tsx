@@ -193,6 +193,13 @@ describe('DesignBoard access and states', () => {
     expect(reload).toHaveBeenCalled()
   })
 
+  it('offers to clear the filters of a read that failed, so a refused filter of a link is no dead end', async () => {
+    state.board = query<DesignBoardColumns>(null, { error: { kind: 'server', status: 417, title: 'Máy chủ báo lỗi', detail: 'Bộ lọc không hợp lệ.' } satisfies UiError })
+    renderBoard('/design/board?from=bad')
+    await userEvent.click(screen.getByRole('button', { name: 'Xoá bộ lọc' }))
+    await waitFor(() => expect(new URLSearchParams(window.location.search).get('from')).toBeNull())
+  })
+
   it('offers "Tạo task" only to people who ask for design', () => {
     renderBoard('/design/board', [READ, 'design.task.work'])
     expect(screen.queryByRole('button', { name: 'Tạo task' })).toBeNull()

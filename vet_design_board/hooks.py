@@ -45,6 +45,7 @@ vet_saved_view_lists = [
 			"done",
 			"status",
 			"sort",
+			"theme",
 			"from",
 			"to",
 			"category",

@@ -175,11 +175,14 @@ def _like_start(text: str) -> str:
 
 
 def _day(value) -> date | None:
-	"""The day of a `from` or `to` filter (`YYYY-MM-DD`)."""
+	"""The day of a `from` or `to` filter (`YYYY-MM-DD`); the last day there is has no next day to end on."""
+	if not isinstance(value, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+		return None
 	try:
-		return date.fromisoformat(value) if isinstance(value, str) else None
+		day = date.fromisoformat(value)
 	except ValueError:
 		return None
+	return day if day < date.max else None
 
 
 def require_read():
@@ -197,8 +200,6 @@ def _where(given: dict) -> tuple[list, list]:
 	"""(filters, or-filters) of `given`, whatever the column."""
 	where = [["is_legacy", "=", 1 if cint(given.get("legacy")) else 0]]
 	partner = partner_access.is_partner(frappe.session.user)
-	if partner and given.get("requested_by") not in (None, ""):
-		frappe.throw(_("Bộ lọc không hợp lệ."))
 	for field in ("design_store", "designer", "work_type", "status", "category", "product", "requested_by"):
 		value = given.get(field)
 		if value in (None, ""):
@@ -208,6 +209,9 @@ def _where(given: dict) -> tuple[list, list]:
 		if field == "designer" and partner:
 			# A partner filters by the key they read; a key that names no designer matches no task.
 			value = partner_access.person_of(value, design_task.workers()) or "-"
+		elif field == "requested_by" and partner:
+			# A partner reads no requester, so a link that names one (shared by staff) shows no task rather than an error.
+			value = "-"
 		where.append([field, "=", value])
 	now = now_datetime()
 	due = given.get("due")
@@ -415,9 +419,7 @@ def options() -> dict:
 		"video_products": frappe.get_list(
 			PRODUCT, filters={"active": 1, "for_video": 1}, fields=["name", "label"], limit_page_length=0
 		),
-		"products": frappe.get_list(
-			PRODUCT, fields=["name", "label"], order_by="name asc", limit_page_length=0
-		),
+		"products": _products(),
 		"designers": designers,
 		"requesters": [] if partner_access.is_partner(frappe.session.user) else _requesters(),
 		# Whether the person sees any task at all: an empty board then invites a first task rather than a filter change.
@@ -426,6 +428,18 @@ def options() -> dict:
 			key for key in feature_access.features_of(frappe.session.user) if key.startswith("design.")
 		],
 	}
+
+
+def _products() -> list[dict]:
+	"""The products of the tasks the person sees, with their label, for the filter "Sản phẩm"."""
+	codes = frappe.get_list(
+		TASK, filters={"product": ["is", "set"]}, pluck="product", distinct=True, limit_page_length=0
+	)
+	if not codes:
+		return []
+	return frappe.get_all(
+		PRODUCT, filters={"name": ["in", sorted(set(codes))]}, fields=["name", "label"], order_by="name asc"
+	)
 
 
 def _requesters() -> list[dict]:

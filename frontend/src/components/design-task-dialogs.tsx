@@ -464,7 +464,7 @@ function CreateForm({ options, prefill, onClose, onCreated, onOpenTask }: { opti
             ))}
           </div>
         </fieldset>
-        {live.length === 0 && !fixed ? (
+        {live.length === 0 && options.stores.length > 0 && !fixed ? (
           <Notice tone="warn" title="Chưa có store nào mở trên ERP">
             Các store thiết kế vẫn nhận task trên Lark. Tạo task ở đây được sau khi Creative Lead chuyển store sang ERP.
           </Notice>
