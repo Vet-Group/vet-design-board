@@ -482,6 +482,52 @@ describe('DesignBoard address', () => {
     renderBoard('/design/board?task=DT-0001&decide=1')
     expect(within(screen.getByRole('dialog', { name: 'MUG-ABC61' })).getByRole('region', { name: 'Duyệt bài nộp' })).toBeTruthy()
   })
+
+  describe('after a decision', () => {
+    const waiting = [card({ name: 'DT-0001', status: 'submitted' }), card({ name: 'DT-0002', sku: 'MUG-ABC62', status: 'submitted' }), card({ name: 'DT-0003', sku: 'MUG-ABC63', status: 'submitted' })]
+    const decide = () => {
+      state.sheet = sheet({ task: fields({ status: 'submitted', designer: DESIGNER }), rounds: [round()], actions: actions(['approve', 'return']) })
+      renderBoard('/design/board?task=DT-0001&decide=1')
+      return screen.findByRole('dialog', { name: 'MUG-ABC61' })
+    }
+
+    it('offers "Task tiếp" for the next submitted task of the board after "Duyệt", and opens it on a click', async () => {
+      state.board = query(board(waiting))
+      const dialog = await decide()
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Duyệt' }))
+      expect(await within(dialog).findByText('Đã duyệt MUG-ABC61')).toBeTruthy()
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Task tiếp' }))
+      await waitFor(() => expect(new URLSearchParams(window.location.search).get('task')).toBe('DT-0002'))
+    })
+
+    it('offers it after "Trả sửa" too, and skips the task just decided wherever it stands in the column', async () => {
+      state.board = query(board([...waiting].reverse()))
+      const dialog = await decide()
+      await userEvent.type(within(dialog).getByRole('textbox', { name: /Ghi chú/ }), 'Sửa màu nền.')
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Trả sửa' }))
+      expect(await within(dialog).findByText('Đã trả sửa MUG-ABC61')).toBeTruthy()
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Task tiếp' }))
+      await waitFor(() => expect(new URLSearchParams(window.location.search).get('task')).toBe('DT-0003'))
+    })
+
+    it('has no "Task tiếp" when no other task waits for a decision', async () => {
+      state.board = query(board([waiting[0]!]))
+      const dialog = await decide()
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Duyệt' }))
+      expect(await within(dialog).findByText('Đã duyệt MUG-ABC61')).toBeTruthy()
+      expect(screen.queryByRole('button', { name: 'Task tiếp' })).toBeNull()
+    })
+
+    it('does not offer it after a step that is no decision', async () => {
+      state.board = query(board([card({ name: 'DT-0001', status: 'in_progress' }), card({ name: 'DT-0002', status: 'submitted' })]))
+      state.sheet = sheet({ actions: actions(['claim']) })
+      claimRun.mockResolvedValue('in_progress')
+      renderBoard('/design/board?task=DT-0001')
+      await userEvent.click(within(await screen.findByRole('dialog', { name: 'MUG-ABC61' })).getByRole('button', { name: 'Nhận việc' }))
+      expect(await screen.findByText('Đã nhận việc MUG-ABC61')).toBeTruthy()
+      expect(screen.queryByRole('button', { name: 'Task tiếp' })).toBeNull()
+    })
+  })
 })
 
 describe('DesignBoard list', () => {
