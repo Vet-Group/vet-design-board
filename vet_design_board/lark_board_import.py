@@ -376,13 +376,20 @@ def _values(ctx: frappe._dict, row: dict) -> dict:
 	"""The task fields of a row, its store and category resolved."""
 	values = {k: v for k, v in row.items() if k not in core.META}
 	values["category"] = ctx.categories.get((row.get("category") or "").casefold())
-	if row["work_type"] == "design" and values["category"] and not values.get("product"):
-		# A design task's product is its category's, as on a task asked for on the ERP, so the board filters it by product.
-		values["product"] = frappe.get_cached_value(CATEGORY, values["category"], "product")
+	values["product"] = _product(ctx, row)
 	values["points"] = float(row["points"])
 	if row["store_code"]:
 		values["design_store"] = ctx.stores[row["store_code"]].name
 	return values
+
+
+def _product(ctx: frappe._dict, row: dict) -> str | None:
+	"""The product of a row. A design task's is its category's, as on a task asked for on the ERP, so the board filters
+	it by product: Lark's `Mã sản phẩm` only looks that up, and a dump can hold the lookup's internal ids instead."""
+	if row["work_type"] != "design":
+		return row.get("product")
+	category = ctx.categories.get((row.get("category") or "").casefold())
+	return frappe.get_cached_value(CATEGORY, category, "product") if category else None
 
 
 def _sku_ref(ctx: frappe._dict, key: str) -> str | None:
@@ -404,7 +411,7 @@ def _sku_ref(ctx: frappe._dict, key: str) -> str | None:
 				"design_store": store.name if store else None,
 				"seq": seq,
 				"design_code": core_sku.design_code(code, seq) if code and seq else None,
-				"product": first.get("product"),
+				"product": _product(ctx, first),
 				"personalized": first.get("personalized") or 0,
 				"work_type": first["work_type"],
 				"status": "active",

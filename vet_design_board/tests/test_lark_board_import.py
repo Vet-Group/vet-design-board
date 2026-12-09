@@ -31,7 +31,7 @@ from vet_design_board.design_board_setup import (
 	TASK,
 	writing,
 )
-from vet_design_board.patches import fill_legacy_design_product
+from vet_design_board.patches import fill_legacy_design_product, replace_lark_lookup_product
 from vet_design_board.tests.design_board_testing import CHANNEL_A, DRAWER, LEAD, SELLER_A, DesignBoardCase
 
 DUMP = Path(__file__).resolve().parents[1] / "core" / "tests" / "fixtures" / "lark_board"
@@ -291,6 +291,35 @@ class TestApply(ImportCase):
 			frappe.db.get_value(TASK, task.name, ["product", "modified"]), ("MUG", task.modified)
 		)
 		self.assertEqual(fill_legacy_design_product.execute(), 0)
+
+	def test_a_design_task_takes_its_category_product_when_lark_holds_the_lookup_id(self):
+		copy = self.dump_copy()
+		records = copy / "records" / f"{DESIGN_A}.jsonl"
+		lines = records.read_text(encoding="utf-8").splitlines()
+		for i, line in enumerate(lines):
+			record = json.loads(line)
+			if record["record_id"] == "recFakeA004":
+				record["fields"]["Mã sản phẩm"] = ["optFakeLookup"]
+				lines[i] = json.dumps(record, ensure_ascii=False)
+		records.write_text("\n".join(lines) + "\n", encoding="utf-8")
+		self.apply(copy)
+		task = task_of("recFakeA004")
+		self.assertEqual((task.product, frappe.db.get_value(SKU, task.sku_ref, "product")), ("MUG", "MUG"))
+
+	def test_the_patch_replaces_a_lark_lookup_id_on_an_older_task_and_its_sku_once(self):
+		self.apply()
+		task = task_of("recFakeA004")
+		# As the import left a design task and its SKU when it took Lark's lookup id for their product.
+		frappe.db.set_value(TASK, task.name, "product", "optFakeLookup", update_modified=False)
+		frappe.db.set_value(SKU, task.sku_ref, "product", "optFakeLookup", update_modified=False)
+
+		self.assertEqual(replace_lark_lookup_product.execute(), 2)
+
+		self.assertEqual(
+			frappe.db.get_value(TASK, task.name, ["product", "modified"]), ("MUG", task.modified)
+		)
+		self.assertEqual(frappe.db.get_value(SKU, task.sku_ref, "product"), "MUG")
+		self.assertEqual(replace_lark_lookup_product.execute(), 0)
 
 	def test_a_category_differing_only_in_accents_is_the_existing_one(self):
 		existing = frappe.get_doc(
