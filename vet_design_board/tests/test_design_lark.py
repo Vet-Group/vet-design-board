@@ -310,7 +310,7 @@ class TestDigest(LarkCase):
 		card = json.loads(body["content"])
 		self.assertEqual(
 			card["body"]["elements"][-1]["behaviors"][0]["default_url"],
-			f"{HOST}/workspace/design/board?store=ABC&due=overdue",
+			f"{HOST}/workspace/design/board?store=ABC&legacy=0&due=overdue",
 		)
 		for private in (SELLER_A, DRAWER, "Nguyễn", "chữ đỏ"):
 			self.assertNotIn(private, body["content"])
@@ -339,7 +339,8 @@ class TestDigest(LarkCase):
 		body = json.loads(self.calls[1][2]["data"])
 		buttons = [e for e in json.loads(body["content"])["body"]["elements"] if e["tag"] == "button"]
 		self.assertEqual(
-			[b["behaviors"][0]["default_url"] for b in buttons], [f"{HOST}/workspace/design/board?store=ABC"]
+			[b["behaviors"][0]["default_url"] for b in buttons],
+			[f"{HOST}/workspace/design/board?store=ABC&legacy=0"],
 		)
 
 	def test_work_is_an_event_of_the_task_and_not_its_modified_time(self):
@@ -406,8 +407,8 @@ class TestDigest(LarkCase):
 		self.assertEqual(
 			[b["behaviors"][0]["default_url"] for b in buttons],
 			[
-				f"{HOST}/workspace/design/board?store=ABC&due=overdue",
-				f"{HOST}/workspace/design/board?store=ABC",
+				f"{HOST}/workspace/design/board?store=ABC&legacy=0&due=overdue",
+				f"{HOST}/workspace/design/board?store=ABC&legacy=0",
 			],
 		)
 

@@ -168,7 +168,8 @@ export function CardBody({
 
 /**
  * The picture of a card: its cover fading in once loaded. Without one, or when it fails to load, the start of the SKU
- * on a quiet strip (a square in "Gọn"), so the cards with real pictures stand out. Never a broken image.
+ * on a quiet strip (a square in "Gọn"), so the cards with real pictures stand out; a wide card with no SKU either
+ * draws nothing. Never a broken image.
  */
 function Cover({ card, compact, onFail }: { card: DesignTaskCard; compact: boolean; onFail: () => void }) {
   const [shown, setShown] = useState<'loading' | 'loaded' | 'failed'>('loading')

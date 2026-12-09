@@ -135,7 +135,8 @@ function OverviewScreen({ canBoard, canStats }: { canBoard: boolean; canStats: b
     if (where) query.set('store', where)
     if (designer) query.set('designer', designer)
     if (url.type) query.set('type', url.type)
-    if (url.legacy) query.set('legacy', '1')
+    // The board shows both sources when none is named; the overview counts one, so the link names it.
+    query.set('legacy', url.legacy ? '1' : '0')
     return `${DESIGN_BOARD_PATH}?${query.toString()}`
   }
 

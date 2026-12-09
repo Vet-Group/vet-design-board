@@ -239,7 +239,7 @@ class TestCard(ReminderCase):
 		self.assertEqual(self.lines(card), [*first[1], *second[1]])
 		buttons = [e["behaviors"][0]["default_url"] for e in card["body"]["elements"] if e["tag"] == "button"]
 		self.assertEqual(
-			buttons, [f"{HOST}/workspace/design/board?due={due}" for due in ("overdue", "today")]
+			buttons, [f"{HOST}/workspace/design/board?legacy=0&due={due}" for due in ("overdue", "today")]
 		)
 		everything = json.dumps(card, ensure_ascii=False)
 		for text in ("chu-de-rieng-tu", "yeu-cau-rieng-tu", DRAWER, DRAWER_2):

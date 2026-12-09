@@ -492,7 +492,7 @@ def _requesters() -> list[dict]:
 	)
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["GET"])
 def board(filters: dict | str | None = None) -> dict:
 	feature_access.require(READ)
 	given = _parse(filters)
@@ -510,7 +510,8 @@ def board(filters: dict | str | None = None) -> dict:
 	return {"columns": columns}
 
 
-@frappe.whitelist()
+# A read, but "Xem thêm" sends it as a POST (`useDesignColumnPage` is a mutation).
+@frappe.whitelist(methods=["GET", "POST"])
 def column(status: str, filters: dict | str | None = None, start: int = 0) -> dict:
 	feature_access.require(READ)
 	if status not in COLUMNS:
