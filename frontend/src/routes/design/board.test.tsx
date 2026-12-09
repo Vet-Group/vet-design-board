@@ -67,6 +67,12 @@ const SELLER = [READ, 'design.task.create', 'design.task.decide']
 
 const PRESET_KEY = 'vet.design.board.preset:seller@example.test'
 
+/** Opens the row "Bộ lọc khác" of a computer, unless the address already opened it. */
+async function openMoreFilters() {
+  if (screen.queryByRole('group', { name: 'Bộ lọc khác' })) return
+  await userEvent.click(await screen.findByRole('button', { name: /^Bộ lọc khác/ }))
+}
+
 function renderBoard(url: string, features: string[] = SELLER, roles: string[] = ['VET Seller']) {
   bootState.boot = bootOf(roles, { features })
   bootState.pending = false
@@ -314,6 +320,7 @@ describe('DesignBoard columns and cards', () => {
     window.localStorage.clear()
     state.board = query(board([card()]))
     const first = renderBoard('/design/board')
+    await openMoreFilters()
     const opener = () => screen.getByRole('button', { name: /MUG-ABC61/ })
     const toggle = () => screen.getByRole('button', { name: 'Gọn' })
     expect(screen.queryByRole('group', { name: 'Kiểu thẻ' })).toBeNull()
@@ -325,6 +332,7 @@ describe('DesignBoard columns and cards', () => {
     expect(window.localStorage.getItem('vet.design-card:seller@example.test')).toBe('compact')
     first.unmount()
     renderBoard('/design/board')
+    await openMoreFilters()
     expect(toggle().getAttribute('aria-pressed')).toBe('true')
     expect(opener().getAttribute('data-density')).toBe('compact')
     await userEvent.click(toggle())
@@ -441,10 +449,28 @@ describe('DesignBoard on a phone', () => {
     expect(screen.getByRole('button', { name: 'Bộ lọc (2)' })).toBeTruthy()
   })
 
+  it('keeps the daily filters in one row and the rest behind "Bộ lọc khác", open by itself when the address sets one', async () => {
+    const first = renderBoard('/design/board')
+    expect(screen.queryByRole('group', { name: 'Bộ lọc khác' })).toBeNull()
+    expect(screen.getByRole('combobox', { name: 'Store' })).toBeTruthy()
+    expect(screen.queryByRole('combobox', { name: 'Loại việc' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Xoá lọc' })).toBeNull()
+    const more = screen.getByRole('button', { name: 'Bộ lọc khác' })
+    expect(more.getAttribute('aria-expanded')).toBe('false')
+    await userEvent.click(more)
+    expect(more.getAttribute('aria-expanded')).toBe('true')
+    expect(within(screen.getByRole('group', { name: 'Bộ lọc khác' })).getByRole('combobox', { name: 'Loại việc' })).toBeTruthy()
+    first.unmount()
+    renderBoard('/design/board?type=video&store=E2EDS')
+    expect(screen.getByRole('button', { name: 'Bộ lọc khác (1)' }).getAttribute('aria-expanded')).toBe('true')
+    await userEvent.click(screen.getByRole('button', { name: 'Xoá lọc' }))
+    await waitFor(() => expect(lastBoardFilters()).toEqual({}))
+  })
+
   it('keeps the toolbar of a computer on a wide screen', () => {
     renderBoard('/design/board')
     expect(screen.getByRole('group', { name: 'Bộ lọc' })).toBeTruthy()
-    expect(screen.queryByRole('button', { name: /^Bộ lọc/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /^Bộ lọc( \(\d+\))?$/ })).toBeNull()
   })
 })
 
@@ -458,6 +484,7 @@ describe('DesignBoard views and filters in a view transition', () => {
 
   it('cross-fades a filter changed with the pointer', async () => {
     renderBoard('/design/board')
+    await openMoreFilters()
     await userEvent.click(screen.getByRole('button', { name: 'Chưa giao' }))
     expect(start).toHaveBeenCalledTimes(1)
     await userEvent.click(screen.getByRole('button', { name: 'Danh sách' }))
@@ -466,6 +493,7 @@ describe('DesignBoard views and filters in a view transition', () => {
 
   it('applies a change made with the keyboard at once, with no animation', async () => {
     renderBoard('/design/board')
+    await openMoreFilters()
     screen.getByRole('button', { name: 'Chưa giao' }).focus()
     await userEvent.keyboard('{Enter}')
     await waitFor(() => expect(lastBoardFilters()).toEqual({ unassigned: 1 }))
@@ -474,6 +502,7 @@ describe('DesignBoard views and filters in a view transition', () => {
 
   it('does not animate the density toggle, which is neither a view nor a filter', async () => {
     renderBoard('/design/board')
+    await openMoreFilters()
     await userEvent.click(screen.getByRole('button', { name: 'Gọn' }))
     expect(start).not.toHaveBeenCalled()
   })
@@ -482,6 +511,7 @@ describe('DesignBoard views and filters in a view transition', () => {
 describe('DesignBoard address', () => {
   it('keeps the filters in the address', async () => {
     renderBoard('/design/board', SELLER, ['VET Operations Lead'])
+    await openMoreFilters()
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Store' }), 'E2EDS')
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Hạn' }), 'overdue')
     await userEvent.click(screen.getByRole('button', { name: 'Của tôi' }))
@@ -495,6 +525,7 @@ describe('DesignBoard address', () => {
 
   it('keeps "Chưa giao" in the address, asks the server for the tasks without a designer and drops a chosen designer', async () => {
     renderBoard('/design/board?designer=designer@example.test')
+    await openMoreFilters()
     expect(lastBoardFilters()).toEqual({ designer: 'designer@example.test' })
     const toggle = screen.getByRole('button', { name: 'Chưa giao' })
     expect(toggle.getAttribute('aria-pressed')).toBe('false')
@@ -512,6 +543,7 @@ describe('DesignBoard address', () => {
 
   it('keeps the priority filter and the priority-first sort in the address and asks the server for them', async () => {
     renderBoard('/design/board')
+    await openMoreFilters()
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Mức ưu tiên' }), '2')
     await userEvent.click(screen.getByRole('button', { name: 'Ưu tiên trước' }))
     await waitFor(() => expect(lastBoardFilters()).toEqual({ priority: 2, sort: 'priority' }))
@@ -529,6 +561,7 @@ describe('DesignBoard address', () => {
 
   it('keeps the design category in the address and finds a theme by any part of it', async () => {
     renderBoard('/design/board')
+    await openMoreFilters()
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Loại thiết kế' }), 'CAT-WRAP')
     await userEvent.type(screen.getByRole('searchbox', { name: 'Tìm chủ đề' }), 'Cats')
     await waitFor(() => expect(lastBoardFilters()).toEqual({ category: 'CAT-WRAP', theme: 'Cats' }))
@@ -626,6 +659,7 @@ describe('DesignBoard list', () => {
   it('lists the tasks with the columns of the list and filters by status, "Đã huỷ" included', async () => {
     state.rows = query({ rows: [row({ status: 'void' })], total: 1 })
     renderBoard('/design/board?view=list')
+    await openMoreFilters()
     const table = screen.getByRole('table')
     expect(within(table).getAllByRole('columnheader').map((header) => header.textContent)).toEqual([
       'SKU',
