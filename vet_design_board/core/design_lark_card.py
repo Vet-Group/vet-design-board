@@ -38,15 +38,17 @@ BUTTONS = {CREATED: "Mở trên ERP", SUBMITTED: "Duyệt trên ERP"}
 NO_DEADLINE = "Không có hạn"
 # A link opens the task's sheet on the board of this site; a submission opens its decision box too.
 LINK = re.compile(r"https://[a-z0-9.-]+(:\d+)?/workspace/design/board\?task=[A-Za-z0-9]+")
-# The digest opens the board of one store, and with `&due=overdue` on its late tasks.
-STORE_LINK = re.compile(r"https://[a-z0-9.-]+(:\d+)?/workspace/design/board\?store=[A-Za-z0-9%._~-]+")
+# The digest opens the board's own tasks (not the Lark rows) of one store, and with `&due=overdue` on its late tasks.
+STORE_LINK = re.compile(
+	r"https://[a-z0-9.-]+(:\d+)?/workspace/design/board\?store=[A-Za-z0-9%._~-]+&legacy=0"
+)
 OVERDUE_SUFFIX = "&due=overdue"
 # The reminder: the board filtered on the tasks that are late, or due today.
 TODAY = "today"
 REMINDER_TITLE = "Nhắc việc thiết kế"
 REMINDER_LABELS = {OVERDUE: "quá hạn", TODAY: "đến hạn hôm nay"}
 REMINDER_BUTTONS = {OVERDUE: "Mở task quá hạn", TODAY: "Mở task đến hạn hôm nay"}
-REMINDER_LINK = re.compile(r"https://[a-z0-9.-]+(:\d+)?/workspace/design/board\?due=(overdue|today)")
+REMINDER_LINK = re.compile(r"https://[a-z0-9.-]+(:\d+)?/workspace/design/board\?legacy=0&due=(overdue|today)")
 # The comment card: the task's sheet opens from its button.
 COMMENT_TITLE, COMMENT_BUTTON = "Bình luận mới trên task thiết kế", "Mở task"
 # At most this many designers on a card, and this many of the tasks of each.

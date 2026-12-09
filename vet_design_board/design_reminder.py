@@ -42,7 +42,8 @@ CLAIM_PREFIX = "design_reminder:"
 CLAIM_SECONDS = 24 * 60 * 60
 # How long a handed-in task waits for a decision before the Creative Leads are told.
 REVIEW_AFTER = timedelta(hours=24)
-BOARD = "/workspace/design/board?due="
+# The reminder counts the board's own tasks only, so its links name that source (the board shows both by default).
+BOARD = "/workspace/design/board?legacy=0&due="
 
 
 def slot_of(now) -> str | None:

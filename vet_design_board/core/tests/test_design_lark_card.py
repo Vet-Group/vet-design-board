@@ -92,7 +92,7 @@ def test_a_link_is_only_to_a_task_of_the_board(event, link):
 		lc.card(event, **INPUTS, link=link)
 
 
-STORE_LINK = "https://erp.example.test/workspace/design/board?store=ABC"
+STORE_LINK = "https://erp.example.test/workspace/design/board?store=ABC&legacy=0"
 OVERDUE_LINK = STORE_LINK + "&due=overdue"
 
 
@@ -220,8 +220,8 @@ def test_a_digest_needs_a_task_to_show_and_links_to_the_board_of_a_store(section
 		digest(sections, store_link, overdue_link)
 
 
-REMINDER_OVERDUE = "https://erp.example.test/workspace/design/board?due=overdue"
-REMINDER_TODAY = "https://erp.example.test/workspace/design/board?due=today"
+REMINDER_OVERDUE = "https://erp.example.test/workspace/design/board?legacy=0&due=overdue"
+REMINDER_TODAY = "https://erp.example.test/workspace/design/board?legacy=0&due=today"
 
 
 def designer(name="Designer One", overdue=1, today=0, tasks=None):
@@ -326,7 +326,8 @@ def test_a_reminder_with_nothing_to_show_is_refused(people):
 	"link",
 	[
 		"http://erp.example.test/workspace/design/board?due=overdue",
-		"https://erp.example.test/workspace/design/board?due=week",
+		"https://erp.example.test/workspace/design/board?legacy=0&due=week",
+		"https://erp.example.test/workspace/design/board?due=overdue",
 		"https://erp.example.test/workspace/design/board?mine=1&due=overdue",
 		"https://erp.example.test/workspace/design/board?due=overdue&x=1",
 		"javascript:alert(1)",

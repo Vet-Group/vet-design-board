@@ -97,6 +97,14 @@ describe('BoardCard', () => {
     expect(screen.getByRole('button', { name: 'Xem nhanh ảnh Chưa có SKU' })).toBeTruthy()
   })
 
+  it('draws no empty strip and no stray separator for a Lark row with neither SKU, cover nor store', () => {
+    const { container } = render(<BoardCard card={card({ sku: null, cover: null, design_store: '', is_legacy: 1 })} options={options()} density="wide" onOpen={vi.fn()} />)
+    const opener = screen.getByRole('button', { name: /^Chưa có SKU/ })
+    expect(opener.firstElementChild?.getAttribute('aria-hidden')).toBeNull()
+    expect(container.querySelector('svg')).toBeNull()
+    expect(screen.getByText('Thiết kế')).toBeTruthy()
+  })
+
   it('puts a small square beside the words in the compact density, with the chips under both at full width', () => {
     const { opener } = renderCard({ cover: COVER, cover_full: FULL, deadline: '2099-12-24 17:00:00', has_sales: 1 }, 'compact')
     expect(opener.querySelector('[aria-hidden]')?.className).toContain('size-10')

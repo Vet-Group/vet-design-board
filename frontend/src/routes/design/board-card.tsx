@@ -132,11 +132,13 @@ export function CardBody({
 }) {
   const designer = card.designer_name || card.designer
   const tone = card.designer ? personColours(card.designer) : null
+  // A Lark row may have no store: the line then starts at the kind of work, not at a stray separator.
+  const where = [storeLabel(options, card.design_store), DESIGN_WORK_TYPE_LABEL[card.work_type]].filter(Boolean).join(' · ')
   return (
     <span className={cn('flex min-w-0 flex-col text-left text-[12.5px]', compact ? 'gap-0.5' : 'gap-1')}>
       <span className={cn('text-[13px] font-semibold', compact ? 'truncate' : '[overflow-wrap:anywhere]', card.sku ? 'font-mono text-fg' : 'text-muted')}>{skuLabel(card.sku)}</span>
-      <span className={cn('text-muted', compact ? 'truncate' : 'line-clamp-2 [overflow-wrap:anywhere]')} title={`${storeLabel(options, card.design_store)} · ${DESIGN_WORK_TYPE_LABEL[card.work_type]}`}>
-        {storeLabel(options, card.design_store)} · {DESIGN_WORK_TYPE_LABEL[card.work_type]}
+      <span className={cn('text-muted', compact ? 'truncate' : 'line-clamp-2 [overflow-wrap:anywhere]')} title={where}>
+        {where}
       </span>
       {card.category_name ? (
         <span className={compact ? 'truncate' : 'line-clamp-2 [overflow-wrap:anywhere]'} title={card.category_name}>
@@ -166,12 +168,15 @@ export function CardBody({
 
 /**
  * The picture of a card: its cover fading in once loaded. Without one, or when it fails to load, the start of the SKU
- * on a quiet strip (a square in "Gọn"), so the cards with real pictures stand out. Never a broken image.
+ * on a quiet strip (a square in "Gọn"), so the cards with real pictures stand out; a wide card with no SKU either
+ * draws nothing. Never a broken image.
  */
 function Cover({ card, compact, onFail }: { card: DesignTaskCard; compact: boolean; onFail: () => void }) {
   const [shown, setShown] = useState<'loading' | 'loaded' | 'failed'>('loading')
   const picture = shown === 'failed' ? null : card.cover
   const prefix = card.sku?.split('-')[0]
+  // Nothing to show on a wide card (no picture, no SKU yet): no empty strip above the text.
+  if (!compact && !picture && !prefix) return null
   return (
     <span
       aria-hidden

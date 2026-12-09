@@ -285,7 +285,7 @@ def _send_digest(store: str, names: dict, tokens: dict) -> None:
 	if not any(total for _tasks, total in sections.values()):
 		return
 	try:
-		link = get_url(f"/workspace/design/board?store={quote(store, safe='')}")
+		link = get_url(f"/workspace/design/board?store={quote(store, safe='')}&legacy=0")
 		content = design_lark_card.digest(
 			store_code=store_code,
 			sections=sections,

@@ -128,12 +128,24 @@ class TestColumns(BoardCase):
 		self.assertTrue(handed_in.last_submitted_at)
 		self.assertIsNone(todo.last_submitted_at)
 
-	def test_the_lark_rows_show_apart_and_take_no_move(self):
+	def test_the_lark_rows_show_after_the_boards_own_tasks_and_take_no_move(self):
 		legacy = self.legacy_task()
-		self.assertNotIn(legacy, [name for names in self.cards(SELLER_A).values() for name in names])
+		# Earlier than every task of the board, so only the source puts it last in its column.
+		frappe.db.set_value(TASK, legacy, "deadline", "2000-01-01 09:00:00")
+		self.assertEqual(self.cards(SELLER_A)["todo"], [self.todo, legacy])
+		self.assertNotIn(
+			legacy, [name for names in self.cards(SELLER_A, {"legacy": 0}).values() for name in names]
+		)
 		self.assertEqual(
 			self.cards(SELLER_A, {"legacy": 1}), {s: [] for s in design_board.COLUMNS} | {"todo": [legacy]}
 		)
+		self.assertRaises(frappe.ValidationError, self.as_user, SELLER_A, design_board.board, {"legacy": 2})
+		self.assertEqual(self.cards(SELLER_A, {"legacy": ""})["todo"], [self.todo, legacy])
+		# "Xong" stays newest first whatever the source.
+		done = self.legacy_task("done")
+		frappe.db.set_value(TASK, self.done, "done_day", getdate() - timedelta(days=2))
+		frappe.db.set_value(TASK, done, "done_day", getdate())
+		self.assertEqual(self.cards(SELLER_A)["done"], [done, self.done])
 		actions = self.as_user(SELLER_A, design_board.task, legacy)["actions"]
 		self.assertEqual([a for a, v in actions.items() if v["allowed"]], [])
 		self.assertEqual(actions["void"]["reason"], design_board.READ_ONLY)
