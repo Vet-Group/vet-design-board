@@ -1,18 +1,13 @@
-import { resolve } from "node:path";
-import { pathToFileURL } from "node:url";
 import js from "@eslint/js";
 import reactHooks from "eslint-plugin-react-hooks";
+import { noHardcodedColors } from "@vet/ui/eslint-rule";
 import globals from "globals";
 import tseslint from "typescript-eslint";
-import { erpFrontend } from "./scripts/erp-dir.js";
 
-// FE-02 (colours come from the tokens of @vet/ui only) is the rule of the erp checkout, so both repositories apply one.
-const { noHardcodedColors } = await import(
-	pathToFileURL(resolve(erpFrontend(), "eslint-rules/no-hardcoded-colors.js")).href
-);
+// FE-02 (colours come from the tokens of @vet/ui only) is the rule of the package, so both repositories apply one.
 
 const RELATIVE = "Import by a relative path: the Workspace shell maps `@` to its own src, not this app's.";
-const UI_FILES = "(^|/)packages/ui(/|$)|^@vet/ui/(?!test-support$|theme\\.css$)";
+const UI_FILES = "(^|/)node_modules/@vet/ui(/|$)|^@vet/ui/(?!test-support$|theme\\.css$)";
 const UI_MESSAGE = "Import from `@vet/ui` (or `@vet/ui/test-support` in a test), never from a file of it.";
 
 export default tseslint.config(
@@ -41,9 +36,9 @@ export default tseslint.config(
 							message: "`@vet/ui-src` is for `vi.mock` in tests only.",
 						},
 						{
-							// The shared code is `@vet/ui`; the files of the erp checkout are never reached by their path.
-							regex: "(^|/)packages/ui(/|$)|^@vet/ui/(?!test-support$|theme\\.css$)",
-							message: "Import from `@vet/ui` (or `@vet/ui/test-support` in a test), never from a file of it.",
+							// The shared code is `@vet/ui`; the files of the package are never reached by their path.
+							regex: UI_FILES,
+							message: UI_MESSAGE,
 						},
 					],
 				},

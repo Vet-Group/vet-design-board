@@ -38,10 +38,14 @@ space's id, label, icon, order, screens with the feature keys that show them, an
 `vet_design_board.screens.design_board.palette`. `vet_erp` lists the spaces of the installed apps from those files.
 
 - No `package.json` at the root, so `bench build` runs no yarn build here; the frontend is a folder of its own.
-- The shared package `@vet/ui`, the ESLint rule for colours and the install of React, the router, nuqs, SWR and the
-  Frappe SDK come from an `erp` checkout: set `VET_ERP_DIR` to its root and run `npm ci` in its `frontend/` first. The
-  libraries this app shares with the shell are exact versions equal to the ones in that checkout's `frontend/package.json`
-  (`npm run check:versions` fails on a drift); the tests and the types resolve them there, so there is one React.
+- The shared UI package `@vet/ui` (components, the colour rule for ESLint, the tokens) comes from the `Vet-Group/vet-ui`
+  repository: `frontend/package.json` lists its release tarball, and `frontend/.npmrc` allows that one remote
+  dependency (`allow-remote=root`, which npm 12 needs). UI fixes that other apps share go to `vet-ui`, not here. The
+  install of React, the router, nuqs, SWR, the Frappe SDK and the peers of `@vet/ui` comes from an `erp` checkout: set
+  `VET_ERP_DIR` to its root and run `npm ci` in its `frontend/` first. The libraries this app shares with the shell are
+  exact versions equal to the ones in that checkout's `frontend/package.json`; `@vet/ui` may be a newer patch of the
+  same 0.minor than the shell's (`npm run check:versions` fails on any other drift); the tests and the types resolve the
+  shared libraries there, so there is one React.
 - In `frontend/`: `npm ci`, then `npm run lint`, `npm run typecheck` (writes the git-ignored `tsconfig.erp.json`),
   `npm test` and `npm run build`; then `python -I scripts/check-space-file.py` checks `space.json` the way the Workspace
   server reads it. CI runs these against the `erp` commit in `.github/erp-ref`, which must hold the shell's side of the
