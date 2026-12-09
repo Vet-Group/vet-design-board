@@ -132,6 +132,16 @@ describe('the keys of the board', () => {
     expect(document.activeElement).toBe(cardButton('MUG-ABC62'))
   })
 
+  it('skips the cards of a folded column with J and K', () => {
+    window.localStorage.setItem(`vet.design-collapsed:${USER}`, JSON.stringify(['submitted']))
+    renderBoard()
+    press('j')
+    press('j')
+    expect(document.activeElement).toBe(cardButton('MUG-ABC63'))
+    press('k')
+    expect(document.activeElement).toBe(cardButton('MUG-ABC61'))
+  })
+
   it('opens the quick look of the focused card on Space, with the pictures of its last round', async () => {
     readRun.mockResolvedValue(reviewSheet())
     renderBoard()

@@ -262,6 +262,25 @@ describe('DesignBoard columns and cards', () => {
     expect(due.textContent).not.toContain('Lần')
   })
 
+  it('says in each column header how many of its tasks are late, from the count of the server and not the cards loaded', () => {
+    state.board = query(board(cards, { todo: 40 }, { todo: 12, in_progress: 0 }))
+    renderBoard('/design/board')
+    expect(within(column(/^Chờ làm/)).getByText('12 quá hạn')).toBeTruthy()
+    for (const name of [/^Đang thiết kế/, /^Chờ duyệt/, /^Cần sửa/, /^Xong/, /^Tạm ngưng/]) expect(within(column(name)).queryByText(/quá hạn/)).toBeNull()
+  })
+
+  it('keeps the late count on a folded column and on the tab of a phone', async () => {
+    state.board = query(board(cards, {}, { todo: 3 }))
+    window.localStorage.setItem('vet.design-collapsed:seller@example.test', JSON.stringify(['todo']))
+    const view = renderBoard('/design/board')
+    expect(within(screen.getByRole('button', { name: 'Mở cột Chờ làm, 3 quá hạn' })).getByText('3 quá hạn')).toBeTruthy()
+    view.unmount()
+    mockViewport(400)
+    renderBoard('/design/board')
+    expect(within(screen.getByRole('tab', { name: /^Chờ làm/ })).getByText('· 3 quá hạn')).toBeTruthy()
+    expect(screen.getByRole('tab', { name: /^Xong/ }).textContent).toBe('Xong1')
+  })
+
   it('shows "Có sales" with the order count on a card whose SKU was ordered', () => {
     state.board = query(board([card({ name: 'DT-1', sales: 12 }), card({ name: 'DT-2', sku: 'MUG-ABC62', sales: 0 })]))
     renderBoard('/design/board')
@@ -333,12 +352,68 @@ describe('DesignBoard columns and cards', () => {
     state.board = query(board(cards))
     renderBoard('/design/board')
     const tabs = within(screen.getByRole('tablist', { name: 'Cột trạng thái' })).getAllByRole('tab')
-    expect(tabs.map((tab) => tab.textContent)).toEqual(['Chờ làm2', 'Đang thiết kế0', 'Chờ duyệt0', 'Cần sửa0', 'Xong1', 'Tạm ngưng0'])
+    expect(tabs.map((tab) => tab.textContent)).toEqual(['Chờ làm2· 1 quá hạn', 'Đang thiết kế0', 'Chờ duyệt0', 'Cần sửa0', 'Xong1', 'Tạm ngưng0'])
     expect(tabs[0]?.getAttribute('aria-selected')).toBe('true')
     await userEvent.click(tabs[4]!)
     expect(tabs[4]?.getAttribute('aria-selected')).toBe('true')
     expect(column(/^Xong/).className).not.toContain('mobile:hidden')
     expect(column(/^Chờ làm/).className).toContain('mobile:hidden')
+  })
+})
+
+describe('DesignBoard collapsible columns', () => {
+  const cards = [card({ name: 'DT-1', sku: 'MUG-ABC61' }), card({ name: 'DT-3', sku: 'MUG-ABC63', status: 'done' })]
+  const COLLAPSED_KEY = 'vet.design-collapsed:seller@example.test'
+
+  it('folds a column to a strip of its label and count, and opens it again', async () => {
+    state.board = query(board(cards))
+    renderBoard('/design/board')
+    const fold = screen.getByRole('button', { name: 'Thu gọn cột Xong' })
+    expect(fold.getAttribute('aria-expanded')).toBe('true')
+    expect(within(column(/^Xong/)).getByText('MUG-ABC63')).toBeTruthy()
+    await userEvent.click(fold)
+    const open = screen.getByRole('button', { name: 'Mở cột Xong' })
+    expect(open.getAttribute('aria-expanded')).toBe('false')
+    // The keyboard stays on the button that took the folded one's place.
+    await waitFor(() => expect(document.activeElement).toBe(open))
+    expect(within(open).getByText('Xong')).toBeTruthy()
+    expect(within(open).getByText('1')).toBeTruthy()
+    expect(screen.queryByText('MUG-ABC63')).toBeNull()
+    expect(column(/^Xong, 1$/).getAttribute('data-column')).toBe('done')
+    expect(column(/^Chờ làm/).parentElement?.style.gridTemplateColumns).toBe('minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) 2.75rem minmax(0, 1fr)')
+    await userEvent.click(open)
+    expect(screen.getByRole('button', { name: 'Thu gọn cột Xong' }).getAttribute('aria-expanded')).toBe('true')
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Thu gọn cột Xong' })))
+    expect(screen.getByText('MUG-ABC63')).toBeTruthy()
+  })
+
+  it('opens every column on the first visit and remembers the folded ones for the person', async () => {
+    state.board = query(board(cards))
+    const first = renderBoard('/design/board')
+    expect(screen.queryByRole('button', { name: /^Mở cột/ })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Thu gọn cột Xong' }))
+    expect(JSON.parse(window.localStorage.getItem(COLLAPSED_KEY)!)).toEqual(['done'])
+    first.unmount()
+    renderBoard('/design/board')
+    expect(screen.getByRole('button', { name: 'Mở cột Xong' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Thu gọn cột Chờ làm' })).toBeTruthy()
+  })
+
+  it('keeps every column open when the stored choice is not a list of columns', () => {
+    window.localStorage.setItem(COLLAPSED_KEY, '{"done":true}')
+    state.board = query(board(cards))
+    renderBoard('/design/board')
+    expect(screen.queryByRole('button', { name: /^Mở cột/ })).toBeNull()
+  })
+
+  it('folds nothing on a phone, whatever was folded on a computer', () => {
+    window.localStorage.setItem(COLLAPSED_KEY, JSON.stringify(['done']))
+    mockViewport(400)
+    state.board = query(board(cards))
+    renderBoard('/design/board')
+    expect(screen.queryByRole('button', { name: /^(Mở|Thu gọn) cột/ })).toBeNull()
+    expect((column(/^Xong/).parentElement as HTMLElement).style.gridTemplateColumns).toBe('')
+    expect(within(column(/^Xong/)).getByText('MUG-ABC63')).toBeTruthy()
   })
 })
 
@@ -679,6 +754,17 @@ describe('DesignBoard drag and drop', () => {
       await new Promise((resolve) => requestAnimationFrame(resolve))
       expect(animate).not.toHaveBeenCalled()
     })
+  })
+
+  it('still takes a drop on a folded column', async () => {
+    window.localStorage.setItem('vet.design-collapsed:seller@example.test', JSON.stringify(['in_progress']))
+    state.board = query(board([card()]))
+    readRun.mockResolvedValue(sheet({ actions: actions(['claim'], {}, NOT_NOW) }))
+    claimRun.mockResolvedValue('in_progress')
+    renderBoard('/design/board')
+    await pick(/MUG-ABC61/)
+    expect(dropOn(column(/^Đang thiết kế/))).toBe(true)
+    await waitFor(() => expect(claimRun).toHaveBeenCalledWith({ task: 'DT-0001', seen_status: 'todo' }))
   })
 
   it('takes no drop on a column the server refuses, and says its reason', async () => {

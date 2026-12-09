@@ -77,6 +77,8 @@ export interface DesignTaskRow extends DesignTaskCard {
 
 export interface DesignBoardColumn {
   count: number
+  /** Of `count`, the tasks past their deadline and still open (`flow.is_overdue`); 0 in "Xong" and "Tạm ngưng". */
+  late: number
   cards: DesignTaskCard[]
 }
 

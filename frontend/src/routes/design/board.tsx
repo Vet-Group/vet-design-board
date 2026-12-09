@@ -1,5 +1,5 @@
 import type { ColumnDef } from '@tanstack/react-table'
-import { Plus } from 'lucide-react'
+import { ChevronsLeft, Plus } from 'lucide-react'
 import { parseAsInteger, parseAsString, parseAsStringLiteral, useQueryStates } from 'nuqs'
 import { useEffect, useRef, useState } from 'react'
 import {
@@ -41,6 +41,7 @@ import { DesignTaskSheet, PriorityChip, STATUS_TONE, SalesChip, lateDays } from 
 import { boardKey, DESIGN_COLUMNS, DESIGN_FEATURE, DESIGN_PRIORITY_LABEL, DESIGN_ROWS_PAGE, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, skuLabel, useDesignBoard, useDesignBoardOptions, useDesignColumnPage, useDesignRows, useOptimisticMove } from '../../lib/design-board-api'
 import { useDesignTaskChanged } from '../../lib/design-board-realtime'
 import { presetFor, readPresetChoice, REVIEW_ROLE, writePresetChoice, type BoardPresetId } from '../../lib/remembered-design-board'
+import { useCollapsedColumns } from './board-collapse'
 import { BoardCard, CardBody, storeLabel, useCardDensity, type CardDensity } from './board-card'
 import { CreatedDaysFilter } from './board-created-filter'
 import { DragCard, DropColumn, useBoardDrag, type BoardDrag } from './board-drag'
@@ -72,6 +73,8 @@ const PRIORITY_FILTER = [
 /** `sort` of the address that puts the urgent ones first: the list's own sort by priority, and on the board the order of each column. */
 const PRIORITY_FIRST = 'priority desc'
 const EMPTY = 'Chưa có task nào.'
+/** The width a folded column keeps in the grid: its count and its label turned on end. */
+const COLLAPSED_TRACK = '2.75rem'
 /** A filter of the head: as wide as its words on a computer, two to a line on a phone so none is cut. */
 const FILTER_SELECT = 'w-auto max-w-[220px] mobile:w-[calc(50%-4px)] mobile:max-w-none'
 const NO_MATCH = 'Không có task khớp bộ lọc.'
@@ -153,31 +156,46 @@ function DueText({ card }: { card: DesignTaskCard }) {
 interface ColumnView {
   status: DesignColumnStatus
   count: number
+  late: number
   cards: DesignTaskCard[]
 }
 
 /**
  * The six columns, or on a phone one at a time behind a tab of its label and count. Each column says how many tasks it
- * holds under the filters and offers "Xem thêm" while it shows fewer. A card can be dragged to another column.
+ * holds under the filters and offers "Xem thêm" while it shows fewer. A card can be dragged to another column. On a
+ * computer a column folds to a narrow strip of its label and count, which still takes a drop.
  */
 function Board({
   columns,
   options,
   density,
+  phone,
+  collapsed,
   loadingMore,
   drag,
+  onToggle,
   onMore,
   onOpen,
 }: {
   columns: ColumnView[]
   options: DesignBoardOptions | null
   density: CardDensity
+  phone: boolean
+  collapsed: ReadonlySet<DesignColumnStatus>
   loadingMore: DesignColumnStatus | null
   drag: BoardDrag
+  onToggle: (status: DesignColumnStatus) => void
   onMore: (status: DesignColumnStatus, start: number) => void
   onOpen: (name: string) => void
 }) {
   const [tab, setTab] = useState<DesignColumnStatus>('todo')
+  // A phone shows one column behind its tab: nothing folds there.
+  const folded = (status: DesignColumnStatus) => !phone && collapsed.has(status)
+  // Folding swaps the strip and the header button: keep the keyboard on the button that took its place.
+  const fold = (status: DesignColumnStatus) => {
+    onToggle(status)
+    requestAnimationFrame(() => document.getElementById(`design-fold-${status}`)?.focus())
+  }
   return (
     <>
       <div role="tablist" aria-label="Cột trạng thái" className={cn(tabBarClass, 'hidden mobile:flex')}>
@@ -194,46 +212,96 @@ function Board({
           >
             {DESIGN_STATUS_LABEL[column.status]}
             <span className="font-mono text-[11.5px]">{formatNumber(column.count)}</span>
+            {column.late ? <span className="whitespace-nowrap text-[11.5px] font-medium text-danger-strong">· {formatNumber(column.late)} quá hạn</span> : null}
           </button>
         ))}
       </div>
-      <div className="grid min-w-0 grid-cols-6 gap-3 mobile:grid-cols-1">
-        {columns.map((column) => (
-          <DropColumn
-            key={column.status}
-            status={column.status}
-            drag={drag}
-            id={`design-column-${column.status}`}
-            aria-label={`${DESIGN_STATUS_LABEL[column.status]}, ${column.count}`}
-            className={cn('flex min-w-0 flex-col gap-2 rounded-card border border-divider p-2 mobile:border-0 mobile:p-0', tab === column.status ? null : 'mobile:hidden')}
-          >
-            <h2 className="sticky top-0 z-[2] m-0 flex items-baseline justify-between gap-2 bg-inherit px-0.5 text-[13px] font-semibold mobile:hidden">
-              <span>{DESIGN_STATUS_LABEL[column.status]}</span>
-              <Badge tone={STATUS_TONE[column.status]} className="font-mono tabular-nums">
-                {formatNumber(column.count)}
-              </Badge>
-            </h2>
-            {column.cards.length ? (
-              <ul className="m-0 flex list-none flex-col gap-2 p-0">
-                {column.cards.map((card) => (
-                  <DragCard key={card.name} card={card} drag={drag}>
-                    <BoardCard card={card} options={options} density={density} onOpen={onOpen} />
-                  </DragCard>
-                ))}
-              </ul>
-            ) : (
-              <p className="m-0 px-0.5 text-[12.5px] text-muted">
-                <span className="mobile:hidden">—</span>
-                <span className="hidden mobile:inline">Không có task nào.</span>
-              </p>
-            )}
-            {column.cards.length < column.count ? (
-              <Button size="sm" variant="ghost" className="mobile:h-11" disabled={loadingMore === column.status} onClick={() => onMore(column.status, column.cards.length)}>
-                {loadingMore === column.status ? 'Đang tải…' : 'Xem thêm'}
-              </Button>
-            ) : null}
-          </DropColumn>
-        ))}
+      <div
+        className="grid min-w-0 grid-cols-6 gap-3 mobile:grid-cols-1"
+        style={phone ? undefined : { gridTemplateColumns: columns.map((column) => (folded(column.status) ? COLLAPSED_TRACK : 'minmax(0, 1fr)')).join(' ') }}
+      >
+        {columns.map((column) =>
+          folded(column.status) ? (
+            <DropColumn
+              key={column.status}
+              status={column.status}
+              drag={drag}
+              id={`design-column-${column.status}`}
+              aria-label={`${DESIGN_STATUS_LABEL[column.status]}, ${column.count}`}
+              data-collapsed
+              className="flex min-w-0 flex-col items-center rounded-card border border-divider p-1"
+            >
+              <h2 className="m-0 w-full text-[13px] font-semibold">
+                <button
+                  type="button"
+                  id={`design-fold-${column.status}`}
+                  aria-expanded={false}
+                  aria-label={`Mở cột ${DESIGN_STATUS_LABEL[column.status]}${column.late ? `, ${formatNumber(column.late)} quá hạn` : ''}`}
+                  onClick={() => fold(column.status)}
+                  className="flex w-full flex-col items-center gap-2 rounded-control py-1 hover:bg-selected"
+                >
+                  <Badge tone={STATUS_TONE[column.status]} className="font-mono tabular-nums">
+                    {formatNumber(column.count)}
+                  </Badge>
+                  <span className="[writing-mode:vertical-rl]">{DESIGN_STATUS_LABEL[column.status]}</span>
+                  {column.late ? <span className="text-[11.5px] font-medium text-danger-strong [writing-mode:vertical-rl]">{formatNumber(column.late)} quá hạn</span> : null}
+                </button>
+              </h2>
+            </DropColumn>
+          ) : (
+            <DropColumn
+              key={column.status}
+              status={column.status}
+              drag={drag}
+              id={`design-column-${column.status}`}
+              aria-label={`${DESIGN_STATUS_LABEL[column.status]}, ${column.count}`}
+              className={cn('flex min-w-0 flex-col gap-2 rounded-card border border-divider p-2 mobile:border-0 mobile:p-0', tab === column.status ? null : 'mobile:hidden')}
+            >
+              <h2 className="sticky top-0 z-[2] m-0 flex flex-wrap items-baseline justify-between gap-x-2 bg-inherit px-0.5 text-[13px] font-semibold mobile:hidden">
+                <span>{DESIGN_STATUS_LABEL[column.status]}</span>
+                <span className="flex items-center gap-1">
+                  <Badge tone={STATUS_TONE[column.status]} className="font-mono tabular-nums">
+                    {formatNumber(column.count)}
+                  </Badge>
+                  {phone ? null : (
+                    <button
+                      type="button"
+                      id={`design-fold-${column.status}`}
+                      aria-expanded
+                      aria-label={`Thu gọn cột ${DESIGN_STATUS_LABEL[column.status]}`}
+                      title={`Thu gọn cột ${DESIGN_STATUS_LABEL[column.status]}`}
+                      onClick={() => fold(column.status)}
+                      className="inline-flex size-6 items-center justify-center rounded-control text-muted hover:bg-selected hover:text-fg"
+                    >
+                      <ChevronsLeft className="size-4" aria-hidden />
+                    </button>
+                  )}
+                </span>
+                {/* On its own row under the label, so a narrow column keeps its label on one line. */}
+                {column.late ? <span className="basis-full text-[12px] font-medium text-danger-strong">{formatNumber(column.late)} quá hạn</span> : null}
+              </h2>
+              {column.cards.length ? (
+                <ul className="m-0 flex list-none flex-col gap-2 p-0">
+                  {column.cards.map((card) => (
+                    <DragCard key={card.name} card={card} drag={drag}>
+                      <BoardCard card={card} options={options} density={density} onOpen={onOpen} />
+                    </DragCard>
+                  ))}
+                </ul>
+              ) : (
+                <p className="m-0 px-0.5 text-[12.5px] text-muted">
+                  <span className="mobile:hidden">—</span>
+                  <span className="hidden mobile:inline">Không có task nào.</span>
+                </p>
+              )}
+              {column.cards.length < column.count ? (
+                <Button size="sm" variant="ghost" className="mobile:h-11" disabled={loadingMore === column.status} onClick={() => onMore(column.status, column.cards.length)}>
+                  {loadingMore === column.status ? 'Đang tải…' : 'Xem thêm'}
+                </Button>
+              ) : null}
+            </DropColumn>
+          ),
+        )}
       </div>
     </>
   )
@@ -330,7 +398,7 @@ function withMore(board: DesignBoardColumns, more: MoreCards | null): ColumnView
     const column = board.columns[status]
     const extra = more?.base === board ? (more.cards[status] ?? []) : []
     const seen = new Set(column.cards.map((card) => card.name))
-    return { status, count: column.count, cards: [...column.cards, ...extra.filter((card) => !seen.has(card.name))] }
+    return { status, count: column.count, late: column.late, cards: [...column.cards, ...extra.filter((card) => !seen.has(card.name))] }
   })
 }
 
@@ -352,6 +420,7 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
   const session = useSession()
   const [density] = useDensity(session.user, session.roles)
   const [cardDensity, setCardDensity] = useCardDensity(session.user)
+  const [collapsed, toggleColumn] = useCollapsedColumns(session.user)
   const [url, setUrl] = useQueryStates(urlParsers, { history: 'push' })
   const [toast, setToast] = useState<Toast | null>(null)
   const [creating, setCreating] = useState<{ prefill: TaskPrefill | null } | null>(null)
@@ -737,8 +806,11 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
             columns={columns}
             options={options.data}
             density={cardDensity}
+            phone={phone}
+            collapsed={collapsed}
             loadingMore={loadingMore}
             drag={drag}
+            onToggle={toggleColumn}
             onMore={(status, start) => void loadMore(status, start)}
             onOpen={open}
           />

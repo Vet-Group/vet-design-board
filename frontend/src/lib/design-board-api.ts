@@ -353,8 +353,10 @@ export function moveCard(board: DesignBoardColumns, task: string, to: DesignTask
   const card = board.columns[from].cards.find((entry) => entry.name === task)
   if (!card) return board
   const columns = { ...board.columns }
-  columns[from] = { count: Math.max(0, columns[from].count - 1), cards: columns[from].cards.filter((entry) => entry.name !== task) }
-  if (to !== 'void') columns[to] = { count: columns[to].count + 1, cards: [{ ...card, status: to }, ...columns[to].cards] }
+  const late = card.overdue ? 1 : 0
+  columns[from] = { count: Math.max(0, columns[from].count - 1), late: Math.max(0, columns[from].late - late), cards: columns[from].cards.filter((entry) => entry.name !== task) }
+  // A task moved to "Xong" or "Tạm ngưng" is no longer late; the board is read again after the move.
+  if (to !== 'void') columns[to] = { count: columns[to].count + 1, late: columns[to].late + (to === 'done' || to === 'paused' ? 0 : late), cards: [{ ...card, status: to }, ...columns[to].cards] }
   return { columns }
 }
 

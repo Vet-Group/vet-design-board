@@ -55,11 +55,11 @@ export const row = (extra: Partial<DesignTaskRow> = {}): DesignTaskRow => ({
 })
 
 /** A board holding `cards` in the columns of their status; `counts` says a column holds more than it shows. */
-export function board(cards: DesignTaskCard[] = [], counts: Partial<Record<DesignColumnStatus, number>> = {}): DesignBoardColumns {
+export function board(cards: DesignTaskCard[] = [], counts: Partial<Record<DesignColumnStatus, number>> = {}, late: Partial<Record<DesignColumnStatus, number>> = {}): DesignBoardColumns {
   const columns = Object.fromEntries(
     DESIGN_COLUMNS.map((status) => {
       const here = cards.filter((entry) => entry.status === status)
-      return [status, { count: counts[status] ?? here.length, cards: here }]
+      return [status, { count: counts[status] ?? here.length, late: late[status] ?? here.filter((entry) => entry.overdue).length, cards: here }]
     }),
   ) as DesignBoardColumns['columns']
   return { columns }
