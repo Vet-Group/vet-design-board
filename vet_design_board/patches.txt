@@ -6,3 +6,4 @@ vet_design_board.patches.module_def
 # Patches added in this section run after DocTypes are migrated
 vet_design_board.patches.defuse_stored_html
 vet_design_board.patches.fill_legacy_design_product
+vet_design_board.patches.replace_lark_lookup_product
