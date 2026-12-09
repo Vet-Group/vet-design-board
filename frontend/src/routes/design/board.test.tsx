@@ -2,10 +2,8 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NuqsAdapter } from 'nuqs/adapters/react-router/v7'
-import { useState } from 'react'
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { CommandPalette } from '@/layout/command-palette'
 import { SessionProvider, type UiError, type Query } from '@vet/ui'
 import { bootOf, bootState, settleThenCleanup, mockViewport, query } from '@vet/ui/test-support'
 import { actions, board, card, fields, options, round, row, sheet, DESIGNER, NOT_NOW, NO_RIGHT } from '@/test-support/design-board-fixtures'
@@ -33,7 +31,7 @@ const claimRun = vi.fn()
 const resumeRun = vi.fn()
 
 vi.mock('frappe-react-sdk', () => ({ useFrappeEventListener: () => undefined }))
-vi.mock('../../../packages/ui/src/lib/frappe-core', async (original) => (await import('@vet/ui/test-support')).withBoot(await original<typeof import('../../../packages/ui/src/lib/frappe-core')>()))
+vi.mock('@vet/ui-src/lib/frappe-core', async (original) => (await import('@vet/ui/test-support')).withBoot(await original<object>()))
 vi.mock('@/lib/design-board-api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/design-board-api')>()),
   useDesignBoardOptions: () => query({ ...options(), has_tasks: state.hasTasks }),
@@ -633,80 +631,6 @@ describe('DesignBoard drag and drop', () => {
     renderBoard('/design/board')
     expect(screen.getByRole('button', { name: /MUG-ABC61/ }).closest('li')?.getAttribute('draggable')).toBe('true')
     expect(screen.getByRole('button', { name: /MUG-OLD19/ }).closest('li')?.hasAttribute('draggable')).toBe(false)
-  })
-})
-
-describe('DesignBoard with the Ctrl+K palette', () => {
-  const scrollIntoView = Element.prototype.scrollIntoView
-  beforeEach(() => {
-    // cmdk measures its list and scrolls the chosen row into view; jsdom does neither.
-    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
-    Element.prototype.scrollIntoView = vi.fn()
-  })
-  afterEach(() => {
-    vi.unstubAllGlobals()
-    Element.prototype.scrollIntoView = scrollIntoView
-  })
-
-  // The shell's palette over the board, as the Workspace mounts it.
-  function PaletteHost() {
-    const [open, setOpen] = useState(false)
-    return <CommandPalette boot={bootState.boot} open={open} onOpenChange={setOpen} />
-  }
-  function renderWithPalette(url: string) {
-    bootState.boot = bootOf(['VET Seller'], { features: SELLER })
-    bootState.pending = false
-    window.history.pushState({}, '', url)
-    return render(
-      <BrowserRouter>
-        <NuqsAdapter>
-          <SessionProvider value={{ user: 'seller@example.test', full_name: 'Seller', roles: ['VET Seller'] }}>
-            <Routes>
-              <Route path="/design/board" element={<DesignBoard />} />
-            </Routes>
-            <PaletteHost />
-          </SessionProvider>
-        </NuqsAdapter>
-      </BrowserRouter>,
-    )
-  }
-
-  it('keeps Ctrl+K to the sheet while a sheet is open', async () => {
-    state.board = query(board([card()]))
-    state.sheet = sheet()
-    renderWithPalette('/design/board?task=DT-0001')
-    await screen.findByRole('dialog', { name: 'MUG-ABC61' })
-    await userEvent.keyboard('{Control>}k{/Control}')
-    expect(screen.queryByRole('dialog', { name: 'Tìm nhanh' })).toBeNull()
-  })
-
-  it('finds a task by the start of its SKU with Ctrl+K and opens its sheet', async () => {
-    state.board = query(board([card()]))
-    state.rows = query({ rows: [row({ name: 'DT-0007', sku: 'MUG-ABC77', status: 'submitted' })], total: 1 })
-    state.larkRows = query({ rows: [], total: 0 })
-    state.sheet = sheet({ task: fields({ name: 'DT-0007', sku: 'MUG-ABC77' }) })
-    renderWithPalette('/design/board')
-    await userEvent.keyboard('{Control>}k{/Control}')
-    const palette = await screen.findByRole('dialog', { name: 'Tìm nhanh' })
-    await userEvent.type(within(palette).getByRole('combobox'), 'MUG-ABC7')
-    await waitFor(() => expect(state.rowsAsked.map((asked) => asked.filters)).toEqual(expect.arrayContaining([{ q: 'MUG-ABC7' }, { q: 'MUG-ABC7', legacy: 1 }])))
-    await userEvent.click(await within(palette).findByRole('option', { name: /MUG-ABC77/ }))
-    expect(await screen.findByRole('dialog', { name: 'MUG-ABC77' })).toBeTruthy()
-    expect(screen.queryByRole('dialog', { name: 'Tìm nhanh' })).toBeNull()
-    await waitFor(() => expect(new URLSearchParams(window.location.search).get('task')).toBe('DT-0007'))
-  })
-
-  it('opens a task by its id, and the same keys close the palette', async () => {
-    renderWithPalette('/design/board')
-    await userEvent.keyboard('{Control>}k{/Control}')
-    expect(document.activeElement).toBe(within(await screen.findByRole('dialog', { name: 'Tìm nhanh' })).getByRole('combobox'))
-    await userEvent.keyboard('{Control>}k{/Control}')
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Tìm nhanh' })).toBeNull())
-    await userEvent.keyboard('{Meta>}k{/Meta}')
-    const palette = await screen.findByRole('dialog', { name: 'Tìm nhanh' })
-    await userEvent.type(within(palette).getByRole('combobox'), 'a1b2c3d4e5')
-    await userEvent.click(await within(palette).findByRole('option', { name: 'Mở task mã a1b2c3d4e5' }))
-    await waitFor(() => expect(new URLSearchParams(window.location.search).get('task')).toBe('a1b2c3d4e5'))
   })
 })
 

@@ -20,7 +20,7 @@ const setInputs = vi.fn()
 const closeMonth = vi.fn()
 const reopenMonth = vi.fn()
 
-vi.mock('../../../packages/ui/src/lib/frappe-core', async (original) => (await import('@vet/ui/test-support')).withBoot(await original<typeof import('../../../packages/ui/src/lib/frappe-core')>()))
+vi.mock('@vet/ui-src/lib/frappe-core', async (original) => (await import('@vet/ui/test-support')).withBoot(await original<object>()))
 vi.mock('@/lib/design-board-api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/design-board-api')>()),
   useDesignBoardOptions: (enabled: boolean) => query(enabled ? options() : null),

@@ -3,3 +3,7 @@ __pycache__/
 *.egg-info/
 .ruff_cache/
 node_modules/
+
+# The Workspace data and the config the frontend checks write (frontend/)
+vet_design_board/public/workspace/
+frontend/tsconfig.erp.json
