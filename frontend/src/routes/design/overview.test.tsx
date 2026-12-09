@@ -87,6 +87,7 @@ const rowNamed = (name: string) => screen.getByRole('rowheader', { name }).close
 
 beforeEach(() => {
   mockViewport(1440)
+  bootState.offline = false
   state.overview = query({ month: '2026-12', cells: CELLS })
   state.asked = []
   state.askedOverview = []
@@ -96,6 +97,12 @@ beforeEach(() => {
 afterEach(settleThenCleanup)
 
 describe('DesignOverview', () => {
+  it('says there is no network when the boot cannot load offline', () => {
+    bootState.offline = true
+    renderOverview('/design/overview')
+    expect(screen.getByText('Không có mạng')).toBeTruthy()
+  })
+
   it('shows the not-found page to a person who does not read the board', () => {
     renderOverview('/design/overview', [])
     expect(screen.queryByRole('heading', { name: 'Tổng quan thiết kế' })).toBeNull()

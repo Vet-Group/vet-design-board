@@ -103,6 +103,7 @@ const button = (name: string) => screen.queryByRole('button', { name })
 
 beforeEach(() => {
   mockViewport(1440)
+  bootState.offline = false
   state.month = query(monthOf())
   state.asked = []
   state.detail = null
@@ -111,6 +112,12 @@ beforeEach(() => {
 afterEach(settleThenCleanup)
 
 describe('DesignPoints', () => {
+  it('says there is no network when the boot cannot load offline', () => {
+    bootState.offline = true
+    renderPoints('/design/points', ['design.points.read'])
+    expect(screen.getByText('Không có mạng')).toBeTruthy()
+  })
+
   it('shows the not-found page to a person with no design points', () => {
     renderPoints('/design/points', ['design.board.read'], ['VET Seller'])
     expect(screen.queryByRole('heading', { name: 'Điểm thiết kế' })).toBeNull()

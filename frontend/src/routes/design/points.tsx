@@ -7,7 +7,7 @@ import { DataTable } from '@/components/data-table/data-table'
 import { DetailPanel } from '@/components/data-table/detail-panel'
 import { ErrorNotice } from '@/components/error-notice'
 import { PageHeader } from '@/components/page-header'
-import { LoadingRows, QueryState } from '@/components/query-state'
+import { LoadingRows, OfflineNotice, QueryState } from '@/components/query-state'
 import { ReasonDialog } from '@/components/reason-dialog'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -112,7 +112,7 @@ function RowCard({ row, nameOf }: { row: DesignPointsRow; nameOf: NameOf }) {
 
 export function DesignPoints() {
   const boot = useBoot()
-  if (!boot.data) return boot.error ? <ErrorNotice error={boot.error} /> : <LoadingRows rows={6} />
+  if (!boot.data) return boot.error ? <ErrorNotice error={boot.error} /> : boot.offline ? <OfflineNotice onRetry={boot.reload} /> : <LoadingRows rows={6} />
   const features = boot.data.user.features
   if (!mayReadPoints(features)) return <NotFound />
   return <PointsScreen everyone={features.includes(DESIGN_FEATURE.pointsRead)} readsBoard={features.includes(DESIGN_FEATURE.read)} />
