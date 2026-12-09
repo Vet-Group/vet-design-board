@@ -1,0 +1,318 @@
+import { parseAsInteger, parseAsString, parseAsStringLiteral, useQueryStates } from 'nuqs'
+import type { ReactNode } from 'react'
+import { Link } from 'react-router-dom'
+import {
+  ErrorNotice,
+  PageHeader,
+  LoadingRows,
+  OfflineNotice,
+  QueryState,
+  Button,
+  Input,
+  Select,
+  hasFeature,
+  formatNumber,
+  todayInVietnam,
+  useBoot,
+  NotFound,
+} from '@vet/ui'
+import {
+  DESIGN_BOARD_PATH,
+  DESIGN_FEATURE,
+  DESIGN_STATUS_LABEL,
+  DESIGN_WORK_TYPE_LABEL,
+  useDesignBoardOptions,
+  useDesignerStats,
+  useDesignOverview,
+} from '@/lib/design-board-api'
+import { YEAR_MONTH, monthLabel } from '@/lib/design-points-api'
+import type { DesignOverviewCell, DesignOverviewCount, DesignOverviewQuery } from '@/types/design-board'
+import { Toggle } from './board'
+import { DesignerPerformance } from './designer-performance'
+
+const COUNTS: DesignOverviewCount[] = ['todo', 'in_progress', 'submitted', 'returned', 'paused', 'done', 'overdue']
+const WORK_TYPES = ['design', 'video'] as const
+const TABS = ['counts', 'performance'] as const
+const FILTER_SELECT = 'w-auto max-w-[220px] mobile:w-[calc(50%-4px)] mobile:max-w-none'
+const EMPTY = 'Không có task nào khớp bộ lọc.'
+const EMPTY_STATS = 'Không có task nào xong trong tháng này theo bộ lọc.'
+const NOBODY = 'Chưa giao'
+const cellClass = 'whitespace-nowrap border-b border-divider px-3 py-2 text-right'
+const firstClass = 'sticky left-0 z-[1] min-w-[140px] border-b border-divider bg-surface px-3 py-2 text-left font-normal [overflow-wrap:anywhere]'
+
+/** What the address carries (`?type=&month=&store=&legacy=1&count=&tab=`): `count` is the status the table counts, `tab`
+ * says whether the page shows those counts or the performance of the designers (`performance`, which only a person with
+ * `design.points.read` gets). */
+const urlParsers = {
+  type: parseAsStringLiteral(WORK_TYPES),
+  month: parseAsString,
+  store: parseAsString,
+  legacy: parseAsInteger,
+  count: parseAsStringLiteral(COUNTS).withDefault('todo'),
+  tab: parseAsStringLiteral(TABS).withDefault('counts'),
+}
+
+const countLabel = (count: DesignOverviewCount, month: string): string =>
+  count === 'overdue' ? 'Quá hạn' : count === 'done' ? `Xong ${monthLabel(month)}` : DESIGN_STATUS_LABEL[count]
+
+interface PersonRow {
+  designer: string | null
+  name: string
+  cells: Map<string, DesignOverviewCell>
+}
+
+/** The cells by designer (by name, the tasks nobody holds last) and the stores they fall in. */
+function matrix(cells: DesignOverviewCell[]): { people: PersonRow[]; stores: string[] } {
+  const people = new Map<string, PersonRow>()
+  for (const cell of cells) {
+    const key = cell.designer ?? ''
+    const row = people.get(key) ?? { designer: cell.designer, name: cell.designer ? cell.designer_name || cell.designer : NOBODY, cells: new Map() }
+    row.cells.set(cell.design_store, cell)
+    people.set(key, row)
+  }
+  const sorted = [...people.values()].sort((a, b) => Number(a.designer === null) - Number(b.designer === null) || a.name.localeCompare(b.name, 'vi'))
+  return { people: sorted, stores: [...new Set(cells.map((cell) => cell.design_store))] }
+}
+
+const sum = (cells: Iterable<DesignOverviewCell | undefined>, count: DesignOverviewCount): number => {
+  let total = 0
+  for (const cell of cells) total += cell?.[count] ?? 0
+  return total
+}
+
+/** A count that opens the list of the board on those tasks, or a plain number when there is nothing to open. */
+function Count({ value, to, label }: { value: number; to: string | null; label: string }) {
+  if (value === 0) return <span className="text-muted">0</span>
+  return to ? (
+    <Link to={to} aria-label={label} className="font-medium underline">
+      {formatNumber(value)}
+    </Link>
+  ) : (
+    <>{formatNumber(value)}</>
+  )
+}
+
+/**
+ * Tổng quan thiết kế (`/design/overview`): how many tasks each designer has in each store, for one status at a time,
+ * with the totals of each row and column. The filters are those of the board and stay in the address; a count opens
+ * the list of the board on those tasks.
+ */
+export function DesignOverview() {
+  const boot = useBoot()
+  if (!boot.data) return boot.error ? <ErrorNotice error={boot.error} /> : boot.offline ? <OfflineNotice onRetry={boot.reload} /> : <LoadingRows rows={6} />
+  // HR reads the performance of the designers without the board: the page then holds only that view.
+  const canBoard = hasFeature(boot.data, DESIGN_FEATURE.read)
+  const canStats = hasFeature(boot.data, DESIGN_FEATURE.pointsRead)
+  if (!canBoard && !canStats) return <NotFound />
+  return <OverviewScreen canBoard={canBoard} canStats={canStats} />
+}
+
+function OverviewScreen({ canBoard, canStats }: { canBoard: boolean; canStats: boolean }) {
+  const [url, setUrl] = useQueryStates(urlParsers, { history: 'push' })
+  const month = url.month && YEAR_MONTH.test(url.month) ? url.month : todayInVietnam().slice(0, 7)
+  const params: DesignOverviewQuery = {
+    month,
+    ...(url.type ? { work_type: url.type } : {}),
+    ...(url.store ? { design_store: url.store } : {}),
+    ...(url.legacy ? { legacy: 1 as const } : {}),
+  }
+  const overview = useDesignOverview(params, canBoard)
+  const performance = canStats && (url.tab === 'performance' || !canBoard)
+  const stats = useDesignerStats(params, performance)
+  const options = useDesignBoardOptions(canBoard)
+  const stores = options.data?.stores ?? []
+  const storeLabel = (store: string) => stores.find((entry) => entry.name === store)?.label || store
+  const count = url.count
+  const cells = overview.data?.cells ?? []
+  const filtered = Boolean(url.type || url.store || url.legacy)
+
+  // The list of the board under the same filters, narrowed to a store, a designer and the status counted. The board
+  // has no month, so its done list would hold more than the done count of the month: that count opens nothing.
+  const boardLink = (store: string | null, designer: string | null): string | null => {
+    if (count === 'done') return null
+    const query = new URLSearchParams({ view: 'list', ...(count === 'overdue' ? { due: 'overdue' } : { status: count }) })
+    const where = store ?? url.store
+    if (where) query.set('store', where)
+    if (designer) query.set('designer', designer)
+    if (url.type) query.set('type', url.type)
+    if (url.legacy) query.set('legacy', '1')
+    return `${DESIGN_BOARD_PATH}?${query.toString()}`
+  }
+
+  return (
+    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+      <PageHeader title="Tổng quan thiết kế" />
+      <div role="group" aria-label="Bộ lọc" className="flex min-w-0 flex-wrap items-center gap-2">
+        <Select aria-label="Loại việc" className={FILTER_SELECT} value={url.type ?? ''} onChange={(event) => void setUrl({ type: (event.target.value || null) as (typeof WORK_TYPES)[number] | null })}>
+          <option value="">Mọi loại việc</option>
+          {WORK_TYPES.map((type) => (
+            <option key={type} value={type}>
+              {DESIGN_WORK_TYPE_LABEL[type]}
+            </option>
+          ))}
+        </Select>
+        {canBoard ? (
+          <Select aria-label="Store" className={FILTER_SELECT} value={url.store ?? ''} onChange={(event) => void setUrl({ store: event.target.value || null })}>
+            <option value="">Mọi store</option>
+            {stores.map((store) => (
+              <option key={store.name} value={store.name}>
+                {store.label || store.name}
+              </option>
+            ))}
+          </Select>
+        ) : null}
+        <Input
+          aria-label="Tháng tính task xong"
+          type="month"
+          className="w-auto mobile:w-[calc(50%-4px)]"
+          value={month}
+          onChange={(event) => (YEAR_MONTH.test(event.target.value) ? void setUrl({ month: event.target.value }) : undefined)}
+        />
+        <Toggle pressed={Boolean(url.legacy)} onChange={(next) => void setUrl({ legacy: next ? 1 : null })}>
+          Lịch sử Lark
+        </Toggle>
+      </div>
+      {canBoard && canStats ? (
+        <div role="group" aria-label="Chế độ xem" className="flex flex-wrap gap-1">
+          <Button size="sm" variant={performance ? 'secondary' : 'ink'} aria-pressed={!performance} onClick={() => void setUrl({ tab: null })}>
+            Số task
+          </Button>
+          <Button size="sm" variant={performance ? 'ink' : 'secondary'} aria-pressed={performance} onClick={() => void setUrl({ tab: 'performance' })}>
+            Hiệu suất designer
+          </Button>
+        </div>
+      ) : null}
+      {performance ? null : (
+        <div role="group" aria-label="Đếm theo" className="flex flex-wrap gap-1">
+          {COUNTS.map((entry) => (
+            <Button key={entry} size="sm" variant={count === entry ? 'ink' : 'secondary'} aria-pressed={count === entry} onClick={() => void setUrl({ count: entry })}>
+              {countLabel(entry, month)}
+              {/* The space keeps the label and the number apart in the name a screen reader says; the flex gap draws it. */}
+              {overview.data ? <> <span className="tabular-nums">{formatNumber(sum(cells, entry))}</span></> : null}
+            </Button>
+          ))}
+        </div>
+      )}
+      {options.error ? <ErrorNotice error={options.error} /> : null}
+      {performance ? (
+        <QueryState query={stats} rows={6}>
+          {(data) =>
+            data.rows.length === 0 ? (
+              <EmptyNotice text={EMPTY_STATS} filtered={filtered} onClear={() => void setUrl({ type: null, store: null, legacy: null })} />
+            ) : (
+              <DesignerPerformance rows={data.rows} caption={`Hiệu suất designer ${monthLabel(month)}`} />
+            )
+          }
+        </QueryState>
+      ) : (
+        <QueryState query={overview} rows={6}>
+          {(data) =>
+            data.cells.length === 0 ? (
+              <EmptyNotice text={EMPTY} filtered={filtered} onClear={() => void setUrl({ type: null, store: null, legacy: null })} />
+            ) : (
+              <Matrix cells={data.cells} caption={`${countLabel(count, month)} theo designer và store`} count={count} storeLabel={storeLabel} boardLink={boardLink} />
+            )
+          }
+        </QueryState>
+      )}
+    </div>
+  )
+}
+
+function EmptyNotice({ text, filtered, onClear }: { text: string; filtered: boolean; onClear: () => void }) {
+  return (
+    <div className="flex flex-col items-start gap-2 rounded-card border border-line p-4 text-[13.5px] text-fg-2">
+      {text}
+      {filtered ? (
+        <Button size="sm" onClick={onClear}>
+          Xoá bộ lọc
+        </Button>
+      ) : null}
+    </div>
+  )
+}
+
+function Matrix({
+  cells,
+  caption,
+  count,
+  storeLabel,
+  boardLink,
+}: {
+  cells: DesignOverviewCell[]
+  caption: string
+  count: DesignOverviewCount
+  storeLabel: (store: string) => string
+  boardLink: (store: string | null, designer: string | null) => string | null
+}) {
+  const { people, stores } = matrix(cells)
+  // What a screen reader says of a count link: "3 task chờ làm, <designer>, <store>".
+  const what = count === 'overdue' ? 'quá hạn' : DESIGN_STATUS_LABEL[count].toLowerCase()
+  const name = (value: number, person: string, store: string) => `${formatNumber(value)} task ${what}, ${person}, ${store}`
+  const ordered = [...stores].sort((a, b) => storeLabel(a).localeCompare(storeLabel(b), 'vi'))
+  const head = (children: ReactNode, key?: string) => (
+    <th key={key} scope="col" className={`${cellClass} font-medium`}>
+      {children}
+    </th>
+  )
+  return (
+    <div className="overflow-x-auto rounded-card border border-divider">
+      <table className="w-full border-collapse text-[13px] tabular-nums">
+        <caption className="sr-only">{caption}</caption>
+        <thead className="text-muted">
+          <tr>
+            <th scope="col" className={`${firstClass} font-medium`}>
+              Designer
+            </th>
+            {ordered.map((store) => head(storeLabel(store), store))}
+            {head('Tổng')}
+          </tr>
+        </thead>
+        <tbody>
+          {people.map((person) => (
+            <tr key={person.designer ?? ''}>
+              <th scope="row" className={firstClass}>
+                {person.name}
+              </th>
+              {ordered.map((store) => (
+                <td key={store} className={cellClass}>
+                  <Count
+                    value={person.cells.get(store)?.[count] ?? 0}
+                    to={person.designer ? boardLink(store, person.designer) : null}
+                    label={name(person.cells.get(store)?.[count] ?? 0, person.name, storeLabel(store))}
+                  />
+                </td>
+              ))}
+              <td className={`${cellClass} font-semibold`}>
+                <Count
+                  value={sum(person.cells.values(), count)}
+                  to={person.designer ? boardLink(null, person.designer) : null}
+                  label={name(sum(person.cells.values(), count), person.name, 'mọi store')}
+                />
+              </td>
+            </tr>
+          ))}
+        </tbody>
+        <tfoot className="font-semibold">
+          <tr>
+            <th scope="row" className={`${firstClass} font-semibold`}>
+              Tổng
+            </th>
+            {ordered.map((store) => (
+              <td key={store} className={cellClass}>
+                <Count
+                  value={sum(cells.filter((cell) => cell.design_store === store), count)}
+                  to={boardLink(store, null)}
+                  label={name(sum(cells.filter((cell) => cell.design_store === store), count), 'mọi designer', storeLabel(store))}
+                />
+              </td>
+            ))}
+            <td className={cellClass}>
+              <Count value={sum(cells, count)} to={boardLink(null, null)} label={name(sum(cells, count), 'mọi designer', 'mọi store')} />
+            </td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+  )
+}

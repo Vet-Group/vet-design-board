@@ -1,0 +1,391 @@
+import { useCallback } from 'react'
+import { useSWRConfig } from 'swr'
+import { toUiError, useMutation, useQuery, type Mutation, type Query } from '@vet/ui'
+import type {
+  AmazonListing,
+  CreativeRatio,
+  DesignBoardColumn,
+  DesignBoardColumns,
+  DesignBoardFilters,
+  DesignBoardOptions,
+  DesignColumnStatus,
+  DesignerStats,
+  DesignOverview,
+  DesignOverviewQuery,
+  DesignDuplicate,
+  DesignPriority,
+  DesignSkuMatch,
+  DesignTaskCreated,
+  DesignTaskEventKind,
+  DesignTaskRows,
+  DesignTaskSheet,
+  DesignTaskStatus,
+  DesignWorkType,
+  VideoReview,
+} from '@/types/design-board'
+
+const SCREEN = 'vet_design_board.screens.design_board'
+const TASK = 'vet_design_board.design_task'
+
+/** Server methods of the design board: the reads of the screen, the moves of a task, and the points a Creative Lead keeps. */
+export const DESIGN_BOARD_METHOD = {
+  options: `${SCREEN}.options`,
+  board: `${SCREEN}.board`,
+  column: `${SCREEN}.column`,
+  rows: `${SCREEN}.rows`,
+  task: `${SCREEN}.task`,
+  duplicates: `${SCREEN}.duplicates`,
+  create:`${TASK}.create`,
+  update: `${TASK}.update`,
+  assign: `${TASK}.assign`,
+  claim: `${TASK}.claim`,
+  submit: `${TASK}.submit`,
+  approve: `${TASK}.approve`,
+  return: `${TASK}.return_`,
+  pause: `${TASK}.pause`,
+  resume: `${TASK}.resume`,
+  void: `${TASK}.void`,
+  voidSku: `${TASK}.void_sku`,
+  withdraw: 'vet_design_board.design_withdraw.withdraw',
+  revise: `${TASK}.revise`,
+  annotate: `${TASK}.annotate`,
+  setPriority: `${TASK}.set_priority`,
+  addPin: 'vet_design_board.design_pins.add_pin',
+  addComment: 'vet_design_board.design_comment.add_comment',
+  removePin: 'vet_design_board.design_pins.remove_pin',
+  changeCategory: 'vet_design_board.design_points.change_category',
+  lockPoints: 'vet_design_board.design_points.lock_points',
+  lookup: 'vet_design_board.design_sku.lookup',
+  overview: 'vet_design_board.screens.design_overview.overview',
+  designerStats: 'vet_design_board.screens.design_overview.designer_stats',
+} as const
+
+export const DESIGN_BOARD_PATH = '/design/board'
+
+/** The board with the sheet of `task` open (`design_board_hooks.task_link`); `decide` opens the decision box too. */
+export const designTaskPath = (task: string, decide = false): string =>
+  `${DESIGN_BOARD_PATH}?task=${encodeURIComponent(task)}${decide ? '&decide=1' : ''}`
+
+/** The feature keys of the design board (`core/feature_access.py`). */
+export const DESIGN_FEATURE = {
+  read: 'design.board.read',
+  create: 'design.task.create',
+  manage: 'design.task.manage',
+  work: 'design.task.work',
+  decide: 'design.task.decide',
+  pointsRead: 'design.points.read',
+  pointsManage: 'design.points.manage',
+  catalogManage: 'design.catalog.manage',
+  productManage: 'design.product.manage',
+} as const
+
+export const DESIGN_COLUMNS: readonly DesignColumnStatus[] = ['todo', 'in_progress', 'submitted', 'returned', 'done', 'paused']
+
+export const DESIGN_STATUS_LABEL: Record<DesignTaskStatus, string> = {
+  todo: 'Chờ làm',
+  in_progress: 'Đang thiết kế',
+  submitted: 'Chờ duyệt',
+  returned: 'Cần sửa',
+  done: 'Xong',
+  paused: 'Tạm ngưng',
+  void: 'Đã huỷ',
+}
+
+/** A task taken over from Lark may have no SKU. */
+export const skuLabel = (sku: string | null): string => sku || 'Chưa có SKU'
+
+export const DESIGN_WORK_TYPE_LABEL: Record<DesignWorkType, string> = {
+  design: 'Thiết kế',
+  video: 'Video',
+  order: 'Trả đơn',
+}
+
+/** The three levels in the order of their number; the words of the card, the sheet and the filter. */
+export const DESIGN_PRIORITY_LABEL: Record<DesignPriority, string> = { 0: 'Bình thường', 1: 'Cao', 2: 'Khẩn' }
+export const DESIGN_PRIORITIES: readonly DesignPriority[] = [0, 1, 2]
+
+export const DESIGN_EVENT_LABEL: Record<DesignTaskEventKind, string> = {
+  created: 'Tạo task',
+  updated: 'Sửa yêu cầu',
+  assigned: 'Giao việc',
+  claimed: 'Nhận việc',
+  submitted: 'Nộp bài',
+  approved: 'Duyệt',
+  returned: 'Trả sửa',
+  paused: 'Tạm ngưng',
+  resumed: 'Tiếp tục',
+  voided: 'Huỷ task',
+  sku_voided: 'Huỷ SKU',
+  revised: 'Tạo task sửa',
+  category_changed: 'Đổi loại thiết kế',
+  points_locked: 'Chốt điểm',
+  annotated: 'Cập nhật kết quả',
+  prioritized: 'Đổi mức ưu tiên',
+  withdrawn: 'Rút yêu cầu',
+  imported: 'Nhập từ Lark',
+}
+
+/** The choices of the notes on a done task, in the words of the Lark Base they come from. */
+export const AMAZON_LISTING_LABEL: Record<AmazonListing, string> = { allowed: 'Được phép', not_allowed: 'Không được phép' }
+export const CREATIVE_RATIO_LABEL: Record<CreativeRatio, string> = {
+  original: 'Sáng tạo 100%',
+  redesign_70: 'Redesign trên 70%',
+  redesign_50: 'Redesign trên 50%',
+  redesign_under_50: 'Redesign dưới 50%',
+  not_listed: 'Chưa listing',
+}
+export const VIDEO_REVIEW_LABEL: Record<VideoReview, string> = {
+  analyzed: 'Đã phân tích chỉ số',
+  awaiting_analysis: 'Chờ phân tích chỉ số',
+  tracking: 'Đang theo dõi kết quả',
+  not_run: 'Chưa chạy',
+}
+
+/** Rows a page of the list view holds (the server's default page). */
+export const DESIGN_ROWS_PAGE = 50
+
+/** The parameters of a read that filters, as the screen and the cache key both write them. */
+const filterParams = (filters: DesignBoardFilters) => ({ filters: JSON.stringify(filters) })
+
+/** The cache key `useQuery` gives a read: an optimistic move writes the same entry. */
+export const queryKey = (method: string, params: Record<string, unknown>): string => JSON.stringify([method, params])
+
+export const boardKey = (filters: DesignBoardFilters): string => queryKey(DESIGN_BOARD_METHOD.board, filterParams(filters))
+
+export const useDesignBoardOptions = (enabled = true): Query<DesignBoardOptions> =>
+  useQuery(DESIGN_BOARD_METHOD.options, undefined, enabled)
+
+export const useDesignBoard = (filters: DesignBoardFilters, enabled = true): Query<DesignBoardColumns> =>
+  useQuery(DESIGN_BOARD_METHOD.board, filterParams(filters), enabled, { keepPrevious: true })
+
+export const designRowsParams = (filters: DesignBoardFilters, page: number, sort: string) => ({
+  ...filterParams(filters),
+  start: (page - 1) * DESIGN_ROWS_PAGE,
+  page_length: DESIGN_ROWS_PAGE,
+  order_by: sort || 'deadline',
+})
+
+export const useDesignRows = (filters: DesignBoardFilters, page: number, sort: string, enabled = true): Query<DesignTaskRows> =>
+  useQuery(DESIGN_BOARD_METHOD.rows, designRowsParams(filters, page, sort), enabled, { keepPrevious: true })
+
+/** The next cards of one column ("Xem thêm"). */
+export const useDesignColumnPage = (): Mutation<{ status: DesignColumnStatus; filters: string; start: number }, DesignBoardColumn> =>
+  useMutation(DESIGN_BOARD_METHOD.column)
+
+export const useDesignTask = (name: string | null): Query<DesignTaskSheet> =>
+  useQuery(DESIGN_BOARD_METHOD.task, name ? { name } : undefined, name !== null)
+
+/** The sheet of a card read as it starts to be dragged: the server's answer for each move says where it may drop. */
+export const useDesignTaskRead = (): Mutation<{ name: string }, DesignTaskSheet> => useMutation(DESIGN_BOARD_METHOD.task)
+
+/** Active SKUs that start with `query`, in the person's stores; nothing is asked for an empty query. */
+export const useSkuLookup = (query: string): Query<DesignSkuMatch[]> =>
+  useQuery(DESIGN_BOARD_METHOD.lookup, { query }, query.trim() !== '')
+
+export const DESIGN_OVERVIEW_PATH = '/design/overview'
+
+/** The board's tasks counted per designer and store (`design_overview.overview`). */
+export const useDesignOverview = (params: DesignOverviewQuery, enabled = true): Query<DesignOverview> =>
+  useQuery(DESIGN_BOARD_METHOD.overview, params, enabled, { keepPrevious: true })
+
+/** How many days back a task may be the same work as a new brief (`design_board.DUPLICATE_DAYS`). */
+export const DESIGN_DUPLICATE_DAYS = 90
+
+/**
+ * The recent tasks of the store and category (and theme, when typed) that may be the same work as a brief being filled
+ * in. The previous answer stays while the next one is read, so the notice does not blink as the theme is typed.
+ */
+export const useDesignDuplicates = (store: string, category: string, theme: string): Query<DesignDuplicate[]> =>
+  useQuery(DESIGN_BOARD_METHOD.duplicates, { design_store: store, category, theme: theme || undefined }, true, { keepPrevious: true })
+
+/** The performance of each designer in a month (`design_overview.designer_stats`); asked only while `enabled`, which is
+ * for a person with `design.points.read` looking at it. */
+export const useDesignerStats = (params: DesignOverviewQuery, enabled: boolean): Query<DesignerStats> =>
+  useQuery(DESIGN_BOARD_METHOD.designerStats, params, enabled, { keepPrevious: true })
+
+export interface CreateArgs extends Record<string, unknown> {
+  work_type: 'design' | 'video'
+  design_store: string
+  category: string
+  personalized: 0 | 1
+  quantity: number
+  deadline?: string
+  theme?: string
+  request_text?: string
+  reference_links?: string
+  /** A JSON list of the person's own File names, uploaded before (`uploadPrivateImage`). */
+  reference_files?: string
+  designer?: string
+  product?: string
+  reuse_sku?: string
+  replaces?: string
+  priority?: DesignPriority
+  /** One per opened form (`newRequestKey`): a create sent again after a lost answer gets the task it made, not a second. */
+  request_key?: string
+}
+
+/** The key `create` and `revise` take so a request sent again makes no second task (`design_task._sent_before`). */
+export const newRequestKey = (): string => crypto.randomUUID()
+
+/** The brief fields `update` takes; files are added, never removed. */
+export interface BriefChanges {
+  category?: string
+  quantity?: number
+  theme?: string
+  deadline?: string | null
+  request_text?: string
+  reference_links?: string
+  reference_files?: string[]
+}
+
+export const useCreateDesignTask = (): Mutation<CreateArgs, DesignTaskCreated> => useMutation(DESIGN_BOARD_METHOD.create)
+export const useUpdateDesignTask = (): Mutation<{ task: string; seen_status: string; changes: string }, DesignTaskStatus> =>
+  useMutation(DESIGN_BOARD_METHOD.update)
+export const useAssignDesignTask = (): Mutation<{ task: string; designer: string; seen_status: string }, DesignTaskStatus> =>
+  useMutation(DESIGN_BOARD_METHOD.assign)
+export const useClaimDesignTask = (): Mutation<{ task: string; seen_status: string }, DesignTaskStatus> =>
+  useMutation(DESIGN_BOARD_METHOD.claim)
+export const useSubmitDesignTask = (): Mutation<
+  { task: string; seen_status: string; result_links?: string; result_files?: string; note?: string },
+  DesignTaskStatus
+> => useMutation(DESIGN_BOARD_METHOD.submit)
+export const useApproveDesignTask = (): Mutation<{ task: string; seen_round: number }, DesignTaskStatus> =>
+  useMutation(DESIGN_BOARD_METHOD.approve)
+export const useReturnDesignTask = (): Mutation<{ task: string; seen_round: number; reason: string }, DesignTaskStatus> =>
+  useMutation(DESIGN_BOARD_METHOD.return)
+export const usePauseDesignTask = (): Mutation<{ task: string; seen_status: string; reason: string }, DesignTaskStatus> =>
+  useMutation(DESIGN_BOARD_METHOD.pause)
+export const useResumeDesignTask = (): Mutation<{ task: string }, DesignTaskStatus> => useMutation(DESIGN_BOARD_METHOD.resume)
+export const useVoidDesignTask = (): Mutation<{ task: string; seen_status: string; reason: string }, DesignTaskStatus> =>
+  useMutation(DESIGN_BOARD_METHOD.void)
+export const useWithdrawDesignTask = (): Mutation<{ task: string; seen_status: string; reason: string }, DesignTaskStatus> =>
+  useMutation(DESIGN_BOARD_METHOD.withdraw)
+export const useVoidDesignSku = (): Mutation<{ task: string; reason: string }, DesignTaskStatus> => useMutation(DESIGN_BOARD_METHOD.voidSku)
+export const useReviseDesignTask = (): Mutation<
+  { task: string; request_text: string; category?: string; deadline?: string; designer?: string; request_key?: string },
+  DesignTaskCreated
+> => useMutation(DESIGN_BOARD_METHOD.revise)
+export const useSetDesignPriority = (): Mutation<{ task: string; priority: DesignPriority }, DesignTaskStatus> =>
+  useMutation(DESIGN_BOARD_METHOD.setPriority)
+export const useAnnotateDesignTask = (): Mutation<{ task: string; field: string; value: string | number }, DesignTaskStatus> =>
+  useMutation(DESIGN_BOARD_METHOD.annotate)
+export const useAddDesignPin = (): Mutation<{ task: string; round_no: number; file_url: string; x: number; y: number; note: string }, string> =>
+  useMutation(DESIGN_BOARD_METHOD.addPin)
+export const useAddDesignComment = (): Mutation<{ name: string; body: string }, string> => useMutation(DESIGN_BOARD_METHOD.addComment)
+export const useRemoveDesignPin = (): Mutation<{ task: string; pin: string }, null> => useMutation(DESIGN_BOARD_METHOD.removePin)
+export const useChangeDesignCategory = (): Mutation<{ task: string; category: string; reason: string }, DesignTaskStatus> =>
+  useMutation(DESIGN_BOARD_METHOD.changeCategory)
+export const useLockDesignPoints = (): Mutation<{ tasks: string }, { locked: string[]; skipped: string[] }> =>
+  useMutation(DESIGN_BOARD_METHOD.lockPoints)
+
+/**
+ * Uploads a picked image as the person's own private File and answers its name, which `create`, `update` and `submit`
+ * attach. Only the file and `is_private` are sent: a design partner's account is refused any other upload.
+ */
+export function uploadPrivateImage(file: File, onProgress?: (share: number) => void): Promise<string> {
+  if (!navigator.onLine) return Promise.reject(toUiError({ httpStatus: 0 }, false))
+  const body = new FormData()
+  body.set('file', file, file.name)
+  body.set('is_private', '1')
+  // XMLHttpRequest rather than fetch: only it reports how much of the body is sent.
+  return new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest()
+    request.open('POST', '/api/method/upload_file')
+    request.setRequestHeader('X-Frappe-CSRF-Token', window.csrf_token ?? '')
+    request.setRequestHeader('Accept', 'application/json')
+    request.upload.onprogress = (event) => {
+      if (event.lengthComputable) onProgress?.(event.loaded / event.total)
+    }
+    request.onerror = () => reject(toUiError(new TypeError('Failed to fetch'), navigator.onLine))
+    request.onload = () => {
+      let answer: Record<string, unknown> = {}
+      try {
+        answer = JSON.parse(request.responseText) as Record<string, unknown>
+      } catch {
+        // Not JSON: the status says what happened.
+      }
+      if (request.status < 200 || request.status >= 300) return reject(toUiError({ ...answer, httpStatus: request.status }, true))
+      const name = (answer.message as { name?: unknown } | undefined)?.name
+      if (typeof name !== 'string') return reject(toUiError({ httpStatus: 500, message: 'Máy chủ không trả tên file đã tải lên' }, true))
+      onProgress?.(1)
+      resolve(name)
+    }
+    request.send(body)
+  })
+}
+
+/** How many images go up at once. */
+export const UPLOADS_AT_ONCE = 3
+
+/**
+ * Uploads the images `UPLOADS_AT_ONCE` at a time and answers the JSON list of their File names in the order picked, or
+ * undefined when there is none. `onProgress(index, share)` tells how much of each is sent. After a failure no other image
+ * starts; it rejects with the first failure once the uploads already under way have ended, so nothing is still sending.
+ */
+export async function uploadImages(files: readonly File[], onProgress?: (index: number, share: number) => void): Promise<string | undefined> {
+  const names: string[] = []
+  let next = 0
+  let failed = false
+  const worker = async () => {
+    while (!failed && next < files.length) {
+      const at = next++
+      try {
+        names[at] = await uploadPrivateImage(files[at]!, (share) => onProgress?.(at, share))
+      } catch (error) {
+        failed = true
+        throw error
+      }
+    }
+  }
+  const ends = await Promise.allSettled(Array.from({ length: Math.min(UPLOADS_AT_ONCE, files.length) }, worker))
+  const refused = ends.find((end) => end.status === 'rejected')
+  if (refused) throw refused.reason
+  return names.length ? JSON.stringify(names) : undefined
+}
+
+/**
+ * The board as it stands once `task` moves to `to`: its card leaves its column (one less there) and heads the column
+ * of `to` (one more there); a void task leaves the board. The board itself when the card is not on it or stays.
+ */
+export function moveCard(board: DesignBoardColumns, task: string, to: DesignTaskStatus): DesignBoardColumns {
+  const from = DESIGN_COLUMNS.find((status) => board.columns[status].cards.some((card) => card.name === task))
+  if (!from || from === to) return board
+  const card = board.columns[from].cards.find((entry) => entry.name === task)
+  if (!card) return board
+  const columns = { ...board.columns }
+  columns[from] = { count: Math.max(0, columns[from].count - 1), cards: columns[from].cards.filter((entry) => entry.name !== task) }
+  if (to !== 'void') columns[to] = { count: columns[to].count + 1, cards: [{ ...card, status: to }, ...columns[to].cards] }
+  return { columns }
+}
+
+export type MoveRunner = <R>(task: string, to: DesignTaskStatus | null, run: () => Promise<R>) => Promise<R>
+
+/**
+ * Runs a move while the open board already shows the card where the move takes it. A refused move puts the board
+ * back and rejects with the server's words; either way the board is read again. Without a board open, or for a move
+ * that keeps the status, it only runs.
+ */
+export function useOptimisticMove(key: string | null): MoveRunner {
+  const { mutate } = useSWRConfig()
+  return useCallback(
+    async <R,>(task: string, to: DesignTaskStatus | null, run: () => Promise<R>): Promise<R> => {
+      if (!key || !to) return run()
+      let answer: R | undefined
+      await mutate<{ message: DesignBoardColumns } | undefined>(
+        key,
+        async () => {
+          answer = await run()
+          return undefined
+        },
+        {
+          optimisticData: (current) => (current ? { message: moveCard(current.message, task, to) } : current),
+          rollbackOnError: true,
+          populateCache: false,
+          revalidate: true,
+        },
+      )
+      return answer as R
+    },
+    [key, mutate],
+  )
+}
