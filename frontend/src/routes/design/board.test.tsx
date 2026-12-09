@@ -265,19 +265,19 @@ describe('DesignBoard columns and cards', () => {
   it('says in each column header how many of its tasks are late, from the count of the server and not the cards loaded', () => {
     state.board = query(board(cards, { todo: 40 }, { todo: 12, in_progress: 0 }))
     renderBoard('/design/board')
-    expect(within(column(/^Chờ làm/)).getByText('· 12 trễ')).toBeTruthy()
-    for (const name of [/^Đang thiết kế/, /^Chờ duyệt/, /^Cần sửa/, /^Xong/, /^Tạm ngưng/]) expect(within(column(name)).queryByText(/trễ/)).toBeNull()
+    expect(within(column(/^Chờ làm/)).getByText('· 12 quá hạn')).toBeTruthy()
+    for (const name of [/^Đang thiết kế/, /^Chờ duyệt/, /^Cần sửa/, /^Xong/, /^Tạm ngưng/]) expect(within(column(name)).queryByText(/quá hạn/)).toBeNull()
   })
 
   it('keeps the late count on a folded column and on the tab of a phone', async () => {
     state.board = query(board(cards, {}, { todo: 3 }))
     window.localStorage.setItem('vet.design-collapsed:seller@example.test', JSON.stringify(['todo']))
     const view = renderBoard('/design/board')
-    expect(within(screen.getByRole('button', { name: 'Mở cột Chờ làm' })).getByText('3 trễ')).toBeTruthy()
+    expect(within(screen.getByRole('button', { name: 'Mở cột Chờ làm, 3 quá hạn' })).getByText('3 quá hạn')).toBeTruthy()
     view.unmount()
     mockViewport(400)
     renderBoard('/design/board')
-    expect(within(screen.getByRole('tab', { name: /^Chờ làm/ })).getByText('· 3 trễ')).toBeTruthy()
+    expect(within(screen.getByRole('tab', { name: /^Chờ làm/ })).getByText('· 3 quá hạn')).toBeTruthy()
     expect(screen.getByRole('tab', { name: /^Xong/ }).textContent).toBe('Xong1')
   })
 
@@ -352,7 +352,7 @@ describe('DesignBoard columns and cards', () => {
     state.board = query(board(cards))
     renderBoard('/design/board')
     const tabs = within(screen.getByRole('tablist', { name: 'Cột trạng thái' })).getAllByRole('tab')
-    expect(tabs.map((tab) => tab.textContent)).toEqual(['Chờ làm2· 1 trễ', 'Đang thiết kế0', 'Chờ duyệt0', 'Cần sửa0', 'Xong1', 'Tạm ngưng0'])
+    expect(tabs.map((tab) => tab.textContent)).toEqual(['Chờ làm2· 1 quá hạn', 'Đang thiết kế0', 'Chờ duyệt0', 'Cần sửa0', 'Xong1', 'Tạm ngưng0'])
     expect(tabs[0]?.getAttribute('aria-selected')).toBe('true')
     await userEvent.click(tabs[4]!)
     expect(tabs[4]?.getAttribute('aria-selected')).toBe('true')
@@ -374,6 +374,8 @@ describe('DesignBoard collapsible columns', () => {
     await userEvent.click(fold)
     const open = screen.getByRole('button', { name: 'Mở cột Xong' })
     expect(open.getAttribute('aria-expanded')).toBe('false')
+    // The keyboard stays on the button that took the folded one's place.
+    await waitFor(() => expect(document.activeElement).toBe(open))
     expect(within(open).getByText('Xong')).toBeTruthy()
     expect(within(open).getByText('1')).toBeTruthy()
     expect(screen.queryByText('MUG-ABC63')).toBeNull()
@@ -381,6 +383,7 @@ describe('DesignBoard collapsible columns', () => {
     expect(column(/^Chờ làm/).parentElement?.style.gridTemplateColumns).toBe('minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) 2.75rem minmax(0, 1fr)')
     await userEvent.click(open)
     expect(screen.getByRole('button', { name: 'Thu gọn cột Xong' }).getAttribute('aria-expanded')).toBe('true')
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Thu gọn cột Xong' })))
     expect(screen.getByText('MUG-ABC63')).toBeTruthy()
   })
 

@@ -191,6 +191,11 @@ function Board({
   const [tab, setTab] = useState<DesignColumnStatus>('todo')
   // A phone shows one column behind its tab: nothing folds there.
   const folded = (status: DesignColumnStatus) => !phone && collapsed.has(status)
+  // Folding swaps the strip and the header button: keep the keyboard on the button that took its place.
+  const fold = (status: DesignColumnStatus) => {
+    onToggle(status)
+    requestAnimationFrame(() => document.getElementById(`design-fold-${status}`)?.focus())
+  }
   return (
     <>
       <div role="tablist" aria-label="Cột trạng thái" className={cn(tabBarClass, 'hidden mobile:flex')}>
@@ -207,7 +212,7 @@ function Board({
           >
             {DESIGN_STATUS_LABEL[column.status]}
             <span className="font-mono text-[11.5px]">{formatNumber(column.count)}</span>
-            {column.late ? <span className="whitespace-nowrap text-[11.5px] font-medium text-danger-strong">· {formatNumber(column.late)} trễ</span> : null}
+            {column.late ? <span className="whitespace-nowrap text-[11.5px] font-medium text-danger-strong">· {formatNumber(column.late)} quá hạn</span> : null}
           </button>
         ))}
       </div>
@@ -229,16 +234,17 @@ function Board({
               <h2 className="m-0 w-full text-[13px] font-semibold">
                 <button
                   type="button"
+                  id={`design-fold-${column.status}`}
                   aria-expanded={false}
-                  aria-label={`Mở cột ${DESIGN_STATUS_LABEL[column.status]}`}
-                  onClick={() => onToggle(column.status)}
+                  aria-label={`Mở cột ${DESIGN_STATUS_LABEL[column.status]}${column.late ? `, ${formatNumber(column.late)} quá hạn` : ''}`}
+                  onClick={() => fold(column.status)}
                   className="flex w-full flex-col items-center gap-2 rounded-control py-1 hover:bg-selected"
                 >
                   <Badge tone={STATUS_TONE[column.status]} className="font-mono tabular-nums">
                     {formatNumber(column.count)}
                   </Badge>
                   <span className="[writing-mode:vertical-rl]">{DESIGN_STATUS_LABEL[column.status]}</span>
-                  {column.late ? <span className="text-[11.5px] font-medium text-danger-strong [writing-mode:vertical-rl]">{formatNumber(column.late)} trễ</span> : null}
+                  {column.late ? <span className="text-[11.5px] font-medium text-danger-strong [writing-mode:vertical-rl]">{formatNumber(column.late)} quá hạn</span> : null}
                 </button>
               </h2>
             </DropColumn>
@@ -257,13 +263,15 @@ function Board({
                   <Badge tone={STATUS_TONE[column.status]} className="font-mono tabular-nums">
                     {formatNumber(column.count)}
                   </Badge>
-                  {column.late ? <span className="whitespace-nowrap text-[12px] font-medium text-danger-strong">· {formatNumber(column.late)} trễ</span> : null}
+                  {column.late ? <span className="whitespace-nowrap text-[12px] font-medium text-danger-strong">· {formatNumber(column.late)} quá hạn</span> : null}
                   {phone ? null : (
                     <button
                       type="button"
+                      id={`design-fold-${column.status}`}
                       aria-expanded
                       aria-label={`Thu gọn cột ${DESIGN_STATUS_LABEL[column.status]}`}
-                      onClick={() => onToggle(column.status)}
+                      title={`Thu gọn cột ${DESIGN_STATUS_LABEL[column.status]}`}
+                      onClick={() => fold(column.status)}
                       className="inline-flex size-6 items-center justify-center rounded-control text-muted hover:bg-selected hover:text-fg"
                     >
                       <ChevronsLeft className="size-4" aria-hidden />

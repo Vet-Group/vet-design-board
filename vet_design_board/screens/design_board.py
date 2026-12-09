@@ -2,8 +2,8 @@
 
 - `options()`: the stores the person sees (live and Lark history), active categories, video products, the people who
   work design tasks, and the person's design feature keys;
-- `board(filters)`: per column (status), its count and its first `PAGE` cards; a done card only for `DONE_DAYS` unless
-  the filter `all_done` is on; a void task is in no column;
+- `board(filters)`: per column (status), its count, how many of them are late (`flow.is_overdue`) and its first `PAGE`
+  cards; a done card only for `DONE_DAYS` unless the filter `all_done` is on; a void task is in no column;
 - `column(status, filters, start)`: the next `PAGE` cards of one column;
 - `rows(filters, start, page_length, order_by)`: one page of the list view and its total;
 - `task(name)`: the sheet of one task: its fields (with `sales`), rounds with the pins on their images (`design_pins`),
