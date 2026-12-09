@@ -2,7 +2,9 @@ name: CI
 
 # Builds the bench of the erp CI (frappe and erpnext from infra/ci-bench of erp, vet_erp from erp at the tag or commit
 # in .github/erp-ref), installs this app on its test site and runs its tests, then rehearses the deploy that moves the
-# board from vet_erp (at .github/erp-before-ref) to this app, and its rollback (.github/rehearsal.sh). erp is private: it is checked out with a
+# board from vet_erp (at .github/erp-before-ref) to this app, and its rollback (.github/rehearsal.sh). The frontend job
+# checks the screens of the board's space (frontend/) against the shell and the shared package of the same erp commit
+# (ADR-14 of erp). erp is private: it is checked out with a
 # token of the read-only vet-apps-reader GitHub App (organization variable VET_APPS_READER_CLIENT_ID and secret
 # VET_APPS_READER_PRIVATE_KEY). The jobs run on GitHub-hosted runners: this repository is public, and the org's
 # self-hosted runners serve private repositories only. The erp-ci-bench package of the GitHub registry is not shared
@@ -180,3 +182,86 @@ jobs:
           python-version: '3.14'
       - run: python -m pip install --quiet --require-hashes -r .github/ci-requirements.txt
       - run: ruff check . && ruff format --check .
+
+  # The screens of the design space are compiled into the Workspace shell of erp when its image is built, so they are
+  # checked here against that shell's own install: erp's `npm ci` provides React and the shared packages, and
+  # VET_ERP_DIR points the tests, the types and the lint rules at it.
+  frontend:
+    name: frontend
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      VET_ERP_DIR: ${{ github.workspace }}/erp
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: app
+
+      - name: erp ref
+        id: erp
+        run: |
+          ref="$(tr -d '[:space:]' < app/.github/erp-ref)"
+          [[ "$ref" =~ ^(v[0-9]+\.[0-9]+\.[0-9]+|[0-9a-f]{40})$ ]] ||
+            { echo "::error::.github/erp-ref must name an erp tag or a full commit, got '$ref'"; exit 1; }
+          echo "erp=$ref" >> "$GITHUB_OUTPUT"
+
+      # A one-hour, read-only token of the vet-apps-reader GitHub App (contents of erp only).
+      - id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.VET_APPS_READER_CLIENT_ID }}
+          private-key: ${{ secrets.VET_APPS_READER_PRIVATE_KEY }}
+          repositories: erp
+          permission-contents: read
+
+      # The shell's frontend (its shared package, ESLint rules and install) and the server code that reads the space file.
+      - uses: actions/checkout@v6
+        with:
+          repository: Vet-Group/erp
+          ref: ${{ steps.erp.outputs.erp }}
+          token: ${{ steps.token.outputs.token }}
+          persist-credentials: false
+          path: erp
+          sparse-checkout: |
+            frontend
+            vet_erp/vet_workspace
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            app/frontend/package-lock.json
+            erp/frontend/package-lock.json
+
+      - name: Install, shell
+        working-directory: erp/frontend
+        run: npm ci
+
+      - name: Install
+        working-directory: app/frontend
+        run: npm ci
+
+      # The libraries shared with the shell are the versions of erp's frontend/package.json.
+      - name: Versions
+        working-directory: app/frontend
+        run: npm run check:versions
+
+      - name: ESLint
+        working-directory: app/frontend
+        run: npm run lint
+
+      - name: Types
+        working-directory: app/frontend
+        run: npm run typecheck
+
+      - name: Tests
+        working-directory: app/frontend
+        run: npm test
+
+      # Writes vet_design_board/public/workspace/space.json, then checks it as the Workspace server reads it.
+      - name: Build
+        working-directory: app/frontend
+        run: |
+          npm run build
+          python3 -I scripts/check-space-file.py
