@@ -3,8 +3,8 @@ import { draggable, dropTargetForElements, monitorForElements } from '@atlaskit/
 import { autoScrollWindowForElements } from '@atlaskit/pragmatic-drag-and-drop-auto-scroll/element'
 import { useCallback, useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { cn, type UiError } from '@vet/ui'
-import { type MoveRunner, skuLabel, useClaimDesignTask, useDesignTaskRead, useResumeDesignTask } from '@/lib/design-board-api'
-import type { DesignActionState, DesignColumnStatus, DesignTaskAction, DesignTaskCard, DesignTaskSheet } from '@/types/design-board'
+import { type MoveRunner, skuLabel, useClaimDesignTask, useDesignTaskRead, useResumeDesignTask } from '../../lib/design-board-api'
+import type { DesignActionState, DesignColumnStatus, DesignTaskAction, DesignTaskCard, DesignTaskSheet } from '../../types/design-board'
 
 /** The step of the sheet a dropped card opens, for a move that asks for files, a decision or a reason. */
 export type DropStep = 'submit' | 'decide' | 'pause'

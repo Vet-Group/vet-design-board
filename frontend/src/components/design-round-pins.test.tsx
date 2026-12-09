@@ -2,13 +2,13 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { DESIGNER, SELLER, round } from '@/test-support/design-board-fixtures'
-import type { DesignPin } from '@/types/design-board'
+import { DESIGNER, SELLER, round } from '../test-support/design-board-fixtures'
+import type { DesignPin } from '../types/design-board'
 import { RoundPins } from './design-round-pins'
 
 const runs = { add: vi.fn(), remove: vi.fn() }
-vi.mock('@/lib/design-board-api', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/design-board-api')>()),
+vi.mock('../lib/design-board-api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../lib/design-board-api')>()),
   useAddDesignPin: () => ({ run: runs.add, busy: false }),
   useRemoveDesignPin: () => ({ run: runs.remove, busy: false }),
 }))

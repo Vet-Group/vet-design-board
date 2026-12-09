@@ -1,7 +1,7 @@
 import { ArrowDown, ArrowUp, ArrowUpDown } from 'lucide-react'
 import { useState } from 'react'
 import { formatNumber } from '@vet/ui'
-import type { DesignerStatsRow } from '@/types/design-board'
+import type { DesignerStatsRow } from '../../types/design-board'
 
 type SortKey = 'name' | 'done' | 'on_time_rate' | 'avg_revisions' | 'avg_lead_days'
 

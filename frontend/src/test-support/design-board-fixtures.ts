@@ -1,4 +1,4 @@
-import { DESIGN_COLUMNS } from '@/lib/design-board-api'
+import { DESIGN_COLUMNS } from '../lib/design-board-api'
 import type {
   DesignActionState,
   DesignBoardColumns,
@@ -10,7 +10,7 @@ import type {
   DesignTaskRound,
   DesignTaskRow,
   DesignTaskSheet,
-} from '@/types/design-board'
+} from '../types/design-board'
 
 /** Made-up stores, SKUs and people of the design board tests; nothing here is real data. */
 export const SELLER = 'seller@example.test'

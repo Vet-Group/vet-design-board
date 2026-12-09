@@ -3,16 +3,16 @@ import { cleanup, render, screen } from '@testing-library/react'
 import { MemoryRouter, Outlet, Route, Routes } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { parseAppSpace } from '@vet/ui'
-import { DESIGN_FEATURE } from '@/lib/design-board-api'
+import { DESIGN_FEATURE } from './lib/design-board-api'
 import BoardSpace from './space'
 import { SPACE } from './space-data'
 
-vi.mock('@/routes/design/board', () => ({ DesignBoard: () => <h1>screen board</h1> }))
-vi.mock('@/routes/design/points', () => ({ DesignPoints: () => <h1>screen points</h1> }))
-vi.mock('@/routes/design/overview', () => ({ DesignOverview: () => <h1>screen overview</h1> }))
-vi.mock('@/routes/design/catalog', () => ({ DesignCatalog: () => <h1>screen catalog</h1> }))
+vi.mock('./routes/design/board', () => ({ DesignBoard: () => <h1>screen board</h1> }))
+vi.mock('./routes/design/points', () => ({ DesignPoints: () => <h1>screen points</h1> }))
+vi.mock('./routes/design/overview', () => ({ DesignOverview: () => <h1>screen overview</h1> }))
+vi.mock('./routes/design/catalog', () => ({ DesignCatalog: () => <h1>screen catalog</h1> }))
 // The frame listens on the socket of the Workspace's provider, which a test has none of.
-vi.mock('@/routes/design/space', () => ({ DesignSpace: () => <Outlet /> }))
+vi.mock('./routes/design/space', () => ({ DesignSpace: () => <Outlet /> }))
 
 afterEach(cleanup)
 

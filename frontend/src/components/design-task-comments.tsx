@@ -1,7 +1,7 @@
 import { useRef, useState, type KeyboardEvent } from 'react'
 import { ErrorNotice, Button, Textarea, type UiError, formatAge, formatServerDatetime } from '@vet/ui'
-import { useAddDesignComment } from '@/lib/design-board-api'
-import type { DesignTaskComment } from '@/types/design-board'
+import { useAddDesignComment } from '../lib/design-board-api'
+import type { DesignTaskComment } from '../types/design-board'
 
 /** The longest comment the server keeps (`design_comment.MAX_BODY`). */
 export const MAX_COMMENT = 2000

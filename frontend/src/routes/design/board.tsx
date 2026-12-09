@@ -35,11 +35,11 @@ import {
   withViewTransition,
   NotFound,
 } from '@vet/ui'
-import { CreateTaskDialog, type TaskPrefill } from '@/components/design-task-dialogs'
-import { DesignTaskSheet, PriorityChip, STATUS_TONE, SalesChip, lateDays } from '@/components/design-task-sheet'
-import { boardKey, DESIGN_COLUMNS, DESIGN_FEATURE, DESIGN_PRIORITY_LABEL, DESIGN_ROWS_PAGE, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, skuLabel, useDesignBoard, useDesignBoardOptions, useDesignColumnPage, useDesignRows, useOptimisticMove } from '@/lib/design-board-api'
-import { useDesignTaskChanged } from '@/lib/design-board-realtime'
-import { presetFor, readPresetChoice, REVIEW_ROLE, writePresetChoice, type BoardPresetId } from '@/lib/remembered-design-board'
+import { CreateTaskDialog, type TaskPrefill } from '../../components/design-task-dialogs'
+import { DesignTaskSheet, PriorityChip, STATUS_TONE, SalesChip, lateDays } from '../../components/design-task-sheet'
+import { boardKey, DESIGN_COLUMNS, DESIGN_FEATURE, DESIGN_PRIORITY_LABEL, DESIGN_ROWS_PAGE, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, skuLabel, useDesignBoard, useDesignBoardOptions, useDesignColumnPage, useDesignRows, useOptimisticMove } from '../../lib/design-board-api'
+import { useDesignTaskChanged } from '../../lib/design-board-realtime'
+import { presetFor, readPresetChoice, REVIEW_ROLE, writePresetChoice, type BoardPresetId } from '../../lib/remembered-design-board'
 import { BoardCard, CardBody, storeLabel, useCardDensity, type CardDensity } from './board-card'
 import { DragCard, DropColumn, useBoardDrag, type BoardDrag } from './board-drag'
 import { ShortcutHint, useBoardKeys } from './board-keys'
@@ -52,7 +52,7 @@ import type {
   DesignTaskRow,
   DesignTaskStatus,
   DesignWorkType,
-} from '@/types/design-board'
+} from '../../types/design-board'
 
 const TOAST_MS = 6000
 const WORK_TYPES: DesignWorkType[] = ['design', 'video', 'order']

@@ -1,10 +1,10 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
-import { roundPictures, type Picture, type Review } from '@/components/design-round-images'
+import { roundPictures, type Picture, type Review } from '../../components/design-round-images'
 import { Button, Kbd, Popover, PopoverContent, PopoverTrigger, type UiError } from '@vet/ui'
-import { type MoveRunner, skuLabel, useApproveDesignTask, useDesignTaskRead } from '@/lib/design-board-api'
-import type { DesignTaskCard, DesignTaskSheet } from '@/types/design-board'
+import { type MoveRunner, skuLabel, useApproveDesignTask, useDesignTaskRead } from '../../lib/design-board-api'
+import type { DesignTaskCard, DesignTaskSheet } from '../../types/design-board'
 
-const DesignLightbox = lazy(() => import('@/components/design-lightbox'))
+const DesignLightbox = lazy(() => import('../../components/design-lightbox'))
 
 export type BoardKey = 'next' | 'prev' | 'look' | 'approve' | 'return' | 'help'
 

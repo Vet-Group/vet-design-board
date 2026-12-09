@@ -1,8 +1,8 @@
 import { lazy, Suspense, useState, type PointerEvent } from 'react'
 import { Thumb, Badge, Button, Select, cn, CHECKER, FIT_IMAGE } from '@vet/ui'
-import type { DesignFileCheck, DesignFileWarning, DesignTaskRound } from '@/types/design-board'
+import type { DesignFileCheck, DesignFileWarning, DesignTaskRound } from '../types/design-board'
 
-const DesignLightbox = lazy(() => import('@/components/design-lightbox'))
+const DesignLightbox = lazy(() => import('./design-lightbox'))
 
 /** A file of a round the browser plays as a video, by its extension; anything else shows as a picture. */
 const VIDEO_TYPES: Record<string, string> = { mp4: 'video/mp4', m4v: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime' }

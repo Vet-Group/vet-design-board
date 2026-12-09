@@ -5,10 +5,10 @@ import { NuqsAdapter } from 'nuqs/adapters/react-router/v7'
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SessionProvider, formatNumber, todayInVietnam, type Query } from '@vet/ui'
-import { shiftMonth } from '@/lib/design-points-api'
+import { shiftMonth } from '../../lib/design-points-api'
 import { bootOf, bootState, settleThenCleanup, mockViewport, query } from '@vet/ui/test-support'
-import { DESIGNER, OTHER_DESIGNER, options } from '@/test-support/design-board-fixtures'
-import type { DesignerMonth, DesignPointsMonth, DesignPointsRow } from '@/types/design-points'
+import { DESIGNER, OTHER_DESIGNER, options } from '../../test-support/design-board-fixtures'
+import type { DesignerMonth, DesignPointsMonth, DesignPointsRow } from '../../types/design-points'
 import { DesignPoints } from './points'
 
 const state: { month: Query<DesignPointsMonth>; asked: string[]; detail: DesignerMonth | null } = {
@@ -21,12 +21,12 @@ const closeMonth = vi.fn()
 const reopenMonth = vi.fn()
 
 vi.mock('@vet/ui-src/lib/frappe-core', async (original) => (await import('@vet/ui/test-support')).withBoot(await original<object>()))
-vi.mock('@/lib/design-board-api', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/design-board-api')>()),
+vi.mock('../../lib/design-board-api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../lib/design-board-api')>()),
   useDesignBoardOptions: (enabled: boolean) => query(enabled ? options() : null),
 }))
-vi.mock('@/lib/design-points-api', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/design-points-api')>()),
+vi.mock('../../lib/design-points-api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../lib/design-points-api')>()),
   useDesignPointsMonth: (month: string) => {
     state.asked.push(month)
     return state.month

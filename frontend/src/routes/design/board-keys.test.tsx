@@ -6,8 +6,8 @@ import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SessionProvider, type Query } from '@vet/ui'
 import { bootOf, bootState, settleThenCleanup, mockViewport, query } from '@vet/ui/test-support'
-import { actions, board, card, fields, round, sheet } from '@/test-support/design-board-fixtures'
-import type { DesignBoardColumns, DesignTaskCard } from '@/types/design-board'
+import { actions, board, card, fields, round, sheet } from '../../test-support/design-board-fixtures'
+import type { DesignBoardColumns, DesignTaskCard } from '../../types/design-board'
 import { DesignBoard } from './board'
 import { boardKey, NEWER_ROUND, NO_PICTURE } from './board-keys'
 
@@ -17,8 +17,8 @@ const approveRun = vi.fn()
 
 vi.mock('frappe-react-sdk', () => ({ useFrappeEventListener: () => undefined }))
 vi.mock('@vet/ui-src/lib/frappe-core', async (original) => (await import('@vet/ui/test-support')).withBoot(await original<object>()))
-vi.mock('@/lib/design-board-api', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/design-board-api')>()),
+vi.mock('../../lib/design-board-api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../lib/design-board-api')>()),
   useDesignBoardOptions: () => query(null),
   useDesignBoard: () => state.board,
   useDesignRows: () => query({ rows: [], total: 0 }),

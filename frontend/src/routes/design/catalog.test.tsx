@@ -6,7 +6,7 @@ import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SessionProvider, type Query, type Paged } from '@vet/ui'
 import { bootOf, bootState, settleThenCleanup, mockViewport, query } from '@vet/ui/test-support'
-import type { DesignCatalogOptions, DesignCategoryFilters, DesignCategoryRow, DesignPointsImpact } from '@/types/design-catalog'
+import type { DesignCatalogOptions, DesignCategoryFilters, DesignCategoryRow, DesignPointsImpact } from '../../types/design-catalog'
 import { DesignCatalog } from './catalog'
 
 type Asked = { filters: DesignCategoryFilters; q: string; page: number; sort: string }
@@ -29,12 +29,12 @@ const setProductCode = vi.fn()
 const upload = vi.fn()
 
 vi.mock('@vet/ui-src/lib/frappe-core', async (original) => (await import('@vet/ui/test-support')).withBoot(await original<object>()))
-vi.mock('@/lib/design-board-api', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/design-board-api')>()),
+vi.mock('../../lib/design-board-api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../lib/design-board-api')>()),
   uploadPrivateImage: (file: File) => upload(file),
 }))
-vi.mock('@/lib/design-catalog-api', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/design-catalog-api')>()),
+vi.mock('../../lib/design-catalog-api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../lib/design-catalog-api')>()),
   useDesignCatalogOptions: () => state.options,
   useCategoryPage: (filters: DesignCategoryFilters, q: string, page: number, sort: string) => {
     state.asked.push({ filters, q, page, sort })

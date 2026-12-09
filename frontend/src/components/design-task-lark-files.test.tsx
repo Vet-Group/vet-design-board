@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
-import type { DesignTaskLarkFiles } from '@/types/design-board'
+import type { DesignTaskLarkFiles } from '../types/design-board'
 import { LarkFilesBlock } from './design-task-lark-files'
 
 const GROUPS: DesignTaskLarkFiles[] = [

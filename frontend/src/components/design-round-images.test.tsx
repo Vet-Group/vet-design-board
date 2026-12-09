@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { round } from '@/test-support/design-board-fixtures'
+import { round } from '../test-support/design-board-fixtures'
 import { RoundCompare, RoundFileCheck, roundPictures } from './design-round-images'
 
 afterEach(cleanup)

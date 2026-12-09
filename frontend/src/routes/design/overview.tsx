@@ -24,9 +24,9 @@ import {
   useDesignBoardOptions,
   useDesignerStats,
   useDesignOverview,
-} from '@/lib/design-board-api'
-import { YEAR_MONTH, monthLabel } from '@/lib/design-points-api'
-import type { DesignOverviewCell, DesignOverviewCount, DesignOverviewQuery } from '@/types/design-board'
+} from '../../lib/design-board-api'
+import { YEAR_MONTH, monthLabel } from '../../lib/design-points-api'
+import type { DesignOverviewCell, DesignOverviewCount, DesignOverviewQuery } from '../../types/design-board'
 import { Toggle } from './board'
 import { DesignerPerformance } from './designer-performance'
 

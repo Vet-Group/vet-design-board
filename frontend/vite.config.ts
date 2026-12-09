@@ -1,4 +1,3 @@
-import { fileURLToPath } from 'node:url'
 import react from '@vitejs/plugin-react'
 import type { Plugin } from 'vite'
 import { defineConfig } from 'vitest/config'
@@ -33,7 +32,10 @@ function sharedFromErp(): Plugin {
     enforce: 'pre',
     async resolveId(source, _importer, options) {
       if (!SHARED_IMPORT.test(source)) return null
-      return this.resolve(source, `${erp}/package.json`, { ...options, skipSelf: true })
+      const found = await this.resolve(source, `${erp}/package.json`, { ...options, skipSelf: true })
+      // Falling back to this app's own copy would load a second React without a word.
+      if (!found) throw new Error(`${source} is a shared library but the erp checkout does not install it`)
+      return found
     },
   }
 }
@@ -48,7 +50,6 @@ export default defineConfig({
       // For `vi.mock` only: the file of @vet/ui that a test replaces (`lib/frappe-core`), by the path the package's own
       // modules import it with, which is the one the mock must name.
       { find: /^@vet\/ui-src\//, replacement: `${ui}/` },
-      { find: '@', replacement: fileURLToPath(new URL('./src', import.meta.url)) },
     ],
     // The ES build of a library that imports React, so that the import goes through the resolution above.
     mainFields: ['module', 'main'],

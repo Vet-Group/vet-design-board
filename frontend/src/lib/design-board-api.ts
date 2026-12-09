@@ -22,7 +22,7 @@ import type {
   DesignTaskStatus,
   DesignWorkType,
   VideoReview,
-} from '@/types/design-board'
+} from '../types/design-board'
 
 const SCREEN = 'vet_design_board.screens.design_board'
 const TASK = 'vet_design_board.design_task'

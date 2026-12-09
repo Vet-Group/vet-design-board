@@ -1,10 +1,10 @@
 import { Route, Routes } from 'react-router-dom'
 import { NotFound } from '@vet/ui'
-import { DesignBoard } from '@/routes/design/board'
-import { DesignCatalog } from '@/routes/design/catalog'
-import { DesignOverview } from '@/routes/design/overview'
-import { DesignPoints } from '@/routes/design/points'
-import { DesignSpace } from '@/routes/design/space'
+import { DesignBoard } from './routes/design/board'
+import { DesignCatalog } from './routes/design/catalog'
+import { DesignOverview } from './routes/design/overview'
+import { DesignPoints } from './routes/design/points'
+import { DesignSpace } from './routes/design/space'
 
 /**
  * The screens of the design board's space (ADR-14): the Workspace shell compiles this module into its build and

@@ -6,8 +6,8 @@ import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SessionProvider, type Query, todayInVietnam } from '@vet/ui'
 import { bootOf, bootState, settleThenCleanup, mockViewport, query } from '@vet/ui/test-support'
-import { DESIGNER, OTHER_DESIGNER, options } from '@/test-support/design-board-fixtures'
-import type { DesignOverview as Overview, DesignOverviewCell, DesignOverviewQuery, DesignerStats, DesignerStatsRow } from '@/types/design-board'
+import { DESIGNER, OTHER_DESIGNER, options } from '../../test-support/design-board-fixtures'
+import type { DesignOverview as Overview, DesignOverviewCell, DesignOverviewQuery, DesignerStats, DesignerStatsRow } from '../../types/design-board'
 import { DesignOverview } from './overview'
 
 const state: { overview: Query<Overview>; asked: DesignOverviewQuery[]; askedOverview: boolean[]; stats: Query<DesignerStats>; askedStats: { params: DesignOverviewQuery; enabled: boolean }[] } = {
@@ -20,8 +20,8 @@ const state: { overview: Query<Overview>; asked: DesignOverviewQuery[]; askedOve
 
 vi.mock('frappe-react-sdk', () => ({ useFrappeEventListener: () => undefined }))
 vi.mock('@vet/ui-src/lib/frappe-core', async (original) => (await import('@vet/ui/test-support')).withBoot(await original<object>()))
-vi.mock('@/lib/design-board-api', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/design-board-api')>()),
+vi.mock('../../lib/design-board-api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../lib/design-board-api')>()),
   useDesignBoardOptions: () => query(options()),
   useDesignOverview: (params: DesignOverviewQuery, enabled = true) => {
     state.asked.push(params)

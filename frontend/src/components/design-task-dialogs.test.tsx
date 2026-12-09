@@ -4,16 +4,16 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mockViewport, query } from '@vet/ui/test-support'
-import { DESIGNER, OTHER_DESIGNER, fields, options } from '@/test-support/design-board-fixtures'
-import type { DesignDuplicate, DesignSkuMatch } from '@/types/design-board'
+import { DESIGNER, OTHER_DESIGNER, fields, options } from '../test-support/design-board-fixtures'
+import type { DesignDuplicate, DesignSkuMatch } from '../types/design-board'
 import { replacementOf } from './design-task-decide-dialogs'
 import { addImages, AnnotateStep, AssignStep, CreateTaskDialog, EditBriefStep, SubmitStep, type TaskPrefill } from './design-task-dialogs'
 
 const runs = { create: vi.fn(), update: vi.fn(), assign: vi.fn(), submit: vi.fn(), annotate: vi.fn() }
 const lookup: { matches: DesignSkuMatch[] } = { matches: [] }
 const duplicates = { found: [] as DesignDuplicate[], ask: vi.fn() }
-vi.mock('@/lib/design-board-api', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/design-board-api')>()),
+vi.mock('../lib/design-board-api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../lib/design-board-api')>()),
   useCreateDesignTask: () => ({ run: runs.create, busy: false }),
   useUpdateDesignTask: () => ({ run: runs.update, busy: false }),
   useAssignDesignTask: () => ({ run: runs.assign, busy: false }),

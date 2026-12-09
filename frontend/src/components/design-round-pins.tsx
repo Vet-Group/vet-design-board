@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
-import { roundPictures } from '@/components/design-round-images'
-import { PICTURE } from '@/components/design-task-lark-files'
+import { roundPictures } from './design-round-images'
+import { PICTURE } from './design-task-lark-files'
 import { ErrorNotice, Button, Textarea, cn, type UiError, formatServerDatetime } from '@vet/ui'
-import { useAddDesignPin, useRemoveDesignPin } from '@/lib/design-board-api'
-import type { DesignPin, DesignTaskRound } from '@/types/design-board'
+import { useAddDesignPin, useRemoveDesignPin } from '../lib/design-board-api'
+import type { DesignPin, DesignTaskRound } from '../types/design-board'
 
 const MAX_NOTE = 500
 const STEP = 0.02

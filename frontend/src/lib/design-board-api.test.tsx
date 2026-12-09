@@ -4,8 +4,8 @@ import type { ReactNode } from 'react'
 import { SWRConfig, useSWRConfig } from 'swr'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { UiError } from '@vet/ui'
-import { board, card } from '@/test-support/design-board-fixtures'
-import type { DesignBoardColumns } from '@/types/design-board'
+import { board, card } from '../test-support/design-board-fixtures'
+import type { DesignBoardColumns } from '../types/design-board'
 import { boardKey, designTaskPath, moveCard, UPLOADS_AT_ONCE, uploadImages, useOptimisticMove } from './design-board-api'
 
 describe('moveCard', () => {

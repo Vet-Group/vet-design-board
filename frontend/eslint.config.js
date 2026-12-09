@@ -11,6 +11,10 @@ const { noHardcodedColors } = await import(
 	pathToFileURL(resolve(erpFrontend(), "eslint-rules/no-hardcoded-colors.js")).href
 );
 
+const RELATIVE = "Import by a relative path: the Workspace shell maps `@` to its own src, not this app's.";
+const UI_FILES = "(^|/)packages/ui(/|$)|^@vet/ui/(?!test-support$|theme\\.css$)";
+const UI_MESSAGE = "Import from `@vet/ui` (or `@vet/ui/test-support` in a test), never from a file of it.";
+
 export default tseslint.config(
 	{ ignores: ["node_modules", "dist"] },
 	js.configs.recommended,
@@ -22,12 +26,22 @@ export default tseslint.config(
 		extends: [reactHooks.configs.flat.recommended],
 		rules: {
 			"vet/no-hardcoded-colors": "error",
-			// The shared code is `@vet/ui`; the files of the erp checkout are never reached by their path.
 			"no-restricted-imports": [
 				"error",
 				{
 					patterns: [
 						{
+							// The shell compiles these files with its own `@` (its `src`): the imports are relative.
+							regex: "^@/",
+							message: RELATIVE,
+						},
+						{
+							// The test-only alias of the file a test replaces (see vite.config.ts); production code names none.
+							regex: "^@vet/ui-src/",
+							message: "`@vet/ui-src` is for `vi.mock` in tests only.",
+						},
+						{
+							// The shared code is `@vet/ui`; the files of the erp checkout are never reached by their path.
 							regex: "(^|/)packages/ui(/|$)|^@vet/ui/(?!test-support$|theme\\.css$)",
 							message: "Import from `@vet/ui` (or `@vet/ui/test-support` in a test), never from a file of it.",
 						},
@@ -43,6 +57,17 @@ export default tseslint.config(
 	{
 		// Test fixtures contain colour strings on purpose, to prove the rule catches them.
 		files: ["src/**/*.test.ts", "src/**/*.test.tsx"],
-		rules: { "vet/no-hardcoded-colors": "off" },
+		rules: {
+			"vet/no-hardcoded-colors": "off",
+			"no-restricted-imports": [
+				"error",
+				{
+					patterns: [
+						{ regex: "^@/", message: RELATIVE },
+						{ regex: UI_FILES, message: UI_MESSAGE },
+					],
+				},
+			],
+		},
 	}
 );

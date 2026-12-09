@@ -1,6 +1,6 @@
 import { ImageIcon, Maximize2 } from 'lucide-react'
 import { lazy, Suspense, useState, type KeyboardEvent } from 'react'
-import { lateDays, PriorityChip, SalesChip } from '@/components/design-task-sheet'
+import { lateDays, PriorityChip, SalesChip } from '../../components/design-task-sheet'
 import {
   Badge,
   cn,
@@ -10,10 +10,10 @@ import {
   todayInVietnam,
   personColours,
 } from '@vet/ui'
-import { DESIGN_WORK_TYPE_LABEL, skuLabel } from '@/lib/design-board-api'
-import type { DesignBoardOptions, DesignTaskCard } from '@/types/design-board'
+import { DESIGN_WORK_TYPE_LABEL, skuLabel } from '../../lib/design-board-api'
+import type { DesignBoardOptions, DesignTaskCard } from '../../types/design-board'
 
-const DesignLightbox = lazy(() => import('@/components/design-lightbox'))
+const DesignLightbox = lazy(() => import('../../components/design-lightbox'))
 
 /** How the board draws its cards: wide puts the cover on top; compact ("Gọn") a small square beside one line of words each. */
 export type CardDensity = 'wide' | 'compact'

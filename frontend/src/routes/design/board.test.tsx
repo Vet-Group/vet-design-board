@@ -6,8 +6,8 @@ import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SessionProvider, type UiError, type Query } from '@vet/ui'
 import { bootOf, bootState, settleThenCleanup, mockViewport, query } from '@vet/ui/test-support'
-import { actions, board, card, fields, options, round, row, sheet, DESIGNER, NOT_NOW, NO_RIGHT } from '@/test-support/design-board-fixtures'
-import type { DesignBoardColumns, DesignBoardFilters, DesignDuplicate, DesignTaskRows, DesignTaskSheet } from '@/types/design-board'
+import { actions, board, card, fields, options, round, row, sheet, DESIGNER, NOT_NOW, NO_RIGHT } from '../../test-support/design-board-fixtures'
+import type { DesignBoardColumns, DesignBoardFilters, DesignDuplicate, DesignTaskRows, DesignTaskSheet } from '../../types/design-board'
 import { DesignBoard } from './board'
 import { CHECKING, NO_MOVE } from './board-drag'
 
@@ -32,8 +32,8 @@ const resumeRun = vi.fn()
 
 vi.mock('frappe-react-sdk', () => ({ useFrappeEventListener: () => undefined }))
 vi.mock('@vet/ui-src/lib/frappe-core', async (original) => (await import('@vet/ui/test-support')).withBoot(await original<object>()))
-vi.mock('@/lib/design-board-api', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/design-board-api')>()),
+vi.mock('../../lib/design-board-api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../lib/design-board-api')>()),
   useDesignBoardOptions: () => query({ ...options(), has_tasks: state.hasTasks }),
   useDesignBoard: (filters: DesignBoardFilters, enabled: boolean) => {
     if (enabled) state.boardAsked.push(filters)

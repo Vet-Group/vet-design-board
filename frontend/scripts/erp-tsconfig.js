@@ -10,7 +10,6 @@ import { erpFrontend } from './erp-dir.js'
 const erp = erpFrontend().replaceAll('\\', '/')
 const types = (name) => [`${erp}/node_modules/@types/${name}`]
 const paths = {
-  '@/*': ['./src/*'],
   '@vet/ui': [`${erp}/packages/ui/src/index.ts`],
   '@vet/ui/test-support': [`${erp}/packages/ui/src/test-support/index.ts`],
   react: types('react'),

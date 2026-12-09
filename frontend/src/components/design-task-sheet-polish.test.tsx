@@ -4,8 +4,8 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { UiError } from '@vet/ui'
 import { mockViewport, query, allowForLoadedMachine } from '@vet/ui/test-support'
-import { DESIGNER, NOT_NOW, SELLER, actions, fields, options, round, sheet } from '@/test-support/design-board-fixtures'
-import type { DesignTaskSheet as SheetData } from '@/types/design-board'
+import { DESIGNER, NOT_NOW, SELLER, actions, fields, options, round, sheet } from '../test-support/design-board-fixtures'
+import type { DesignTaskSheet as SheetData } from '../types/design-board'
 import { DesignTaskSheet } from './design-task-sheet'
 
 const runs = { claim: vi.fn(), withdraw: vi.fn() }
@@ -13,8 +13,8 @@ const state: { sheet: SheetData | null } = { sheet: null }
 const idle = (run: () => unknown = vi.fn()) => ({ run, busy: false })
 
 vi.mock('frappe-react-sdk', () => ({ useFrappeEventListener: () => undefined }))
-vi.mock('@/lib/design-board-api', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/design-board-api')>()),
+vi.mock('../lib/design-board-api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../lib/design-board-api')>()),
   useDesignTask: () => query(state.sheet),
   useClaimDesignTask: () => idle(runs.claim),
   useWithdrawDesignTask: () => idle(runs.withdraw),

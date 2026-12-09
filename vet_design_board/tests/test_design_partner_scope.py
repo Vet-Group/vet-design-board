@@ -75,6 +75,16 @@ class TestPartnerScope(TaskCase):
 		for code in ("PTB", "ABC", "NOCH"):
 			self.assertFalse(self.as_user(PARTNER_A, frappe.has_permission, STORE, "read", code), code)
 
+	def test_a_partner_is_offered_the_tasks_of_its_stores_only_in_the_palette(self):
+		mine = self.new(user=PARTNER_A, design_store="PTA")["task"]
+		sku = lambda task: frappe.db.get_value(TASK, task, "sku")  # noqa: E731
+		self.assertEqual([r["id"] for r in self.as_user(PARTNER_A, design_board.palette, sku(mine))], [mine])
+		for text in (sku(self.theirs), self.theirs, sku(self.vets), self.vets):
+			self.assertEqual(self.as_user(PARTNER_A, design_board.palette, text), [], text)
+		found = self.as_user(PARTNER_A, design_board.palette, sku(mine)[:-1])
+		self.assertEqual({row["id"] for row in found} & {mine, self.theirs, self.vets}, {mine})
+		self.assertNotIn("@", json.dumps(found))
+
 	def test_a_partner_reads_no_task_or_sku_of_another_store(self):
 		mine = self.new(user=PARTNER_A, design_store="PTA")["task"]
 		self.assertEqual(self.names(PARTNER_A, TASK) & {mine, self.theirs, self.vets}, {mine})

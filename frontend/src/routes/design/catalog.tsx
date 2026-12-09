@@ -32,9 +32,9 @@ import {
   useBoot,
   NotFound,
 } from '@vet/ui'
-import { DESIGN_FEATURE, uploadPrivateImage } from '@/lib/design-board-api'
-import { CATEGORY_PAGE, useCategoryPage, useDesignCatalogOptions, usePointsImpact, useSaveCategory, useSaveProduct, useSetProductCode } from '@/lib/design-catalog-api'
-import type { DesignCategoryFilters, DesignCategoryRow, DesignProductLine, DesignProductRow, DesignSupplierRef } from '@/types/design-catalog'
+import { DESIGN_FEATURE, uploadPrivateImage } from '../../lib/design-board-api'
+import { CATEGORY_PAGE, useCategoryPage, useDesignCatalogOptions, usePointsImpact, useSaveCategory, useSaveProduct, useSetProductCode } from '../../lib/design-catalog-api'
+import type { DesignCategoryFilters, DesignCategoryRow, DesignProductLine, DesignProductRow, DesignSupplierRef } from '../../types/design-catalog'
 import { Toggle } from './board'
 
 const TOAST_MS = 6000

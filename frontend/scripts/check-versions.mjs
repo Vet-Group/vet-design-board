@@ -16,7 +16,8 @@ const problems = []
 for (const section of ['dependencies', 'devDependencies']) {
   for (const [name, version] of Object.entries(mine[section] ?? {})) {
     if (!EXACT.test(version)) problems.push(`${name} ${version}: not an exact version`)
-    else if (name in theirs && theirs[name] !== version) problems.push(`${name}: ${version} here, ${theirs[name]} in erp`)
+    else if (!(name in theirs)) problems.push(`${name}: not in erp's package.json, so the shell's build cannot resolve it`)
+    else if (theirs[name] !== version) problems.push(`${name}: ${version} here, ${theirs[name]} in erp`)
   }
 }
 // What the shell's build resolves for the screens, which they must therefore declare for their own tests and types.

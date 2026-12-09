@@ -35,7 +35,7 @@ import {
   orderLink,
   NotFound,
 } from '@vet/ui'
-import { DESIGN_FEATURE, designTaskPath, useDesignBoardOptions } from '@/lib/design-board-api'
+import { DESIGN_FEATURE, designTaskPath, useDesignBoardOptions } from '../../lib/design-board-api'
 import {
   TIER_LABEL,
   YEAR_MONTH,
@@ -48,8 +48,8 @@ import {
   useDesignerMonth,
   useReopenMonth,
   useSetMonthInputs,
-} from '@/lib/design-points-api'
-import type { DesignPointsMonth, DesignPointsRow, DesignerMonth, UnscoredRequest } from '@/types/design-points'
+} from '../../lib/design-points-api'
+import type { DesignPointsMonth, DesignPointsRow, DesignerMonth, UnscoredRequest } from '../../types/design-points'
 
 const TOAST_MS = 6000
 const EMPTY = 'Chưa có điểm trong tháng này.'

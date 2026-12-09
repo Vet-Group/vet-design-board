@@ -13,10 +13,10 @@ import {
   parseServerDatetime,
   toDatetimeLocal,
 } from '@vet/ui'
-import { Pictures, RoundFileCheck, roundPictures } from '@/components/design-round-images'
-import { CategoryPicker, DesignerSelect, isPast, PAST_DEADLINE, Step, useStepRun, type StepDone, type TaskPrefill } from '@/components/design-task-dialogs'
-import { DESIGN_STATUS_LABEL, type MoveRunner, newRequestKey, skuLabel, useApproveDesignTask, useChangeDesignCategory, usePauseDesignTask, useReturnDesignTask, useReviseDesignTask, useVoidDesignSku, useVoidDesignTask } from '@/lib/design-board-api'
-import type { DesignBoardOptions, DesignTaskFields, DesignTaskRound } from '@/types/design-board'
+import { Pictures, RoundFileCheck, roundPictures } from './design-round-images'
+import { CategoryPicker, DesignerSelect, isPast, PAST_DEADLINE, Step, useStepRun, type StepDone, type TaskPrefill } from './design-task-dialogs'
+import { DESIGN_STATUS_LABEL, type MoveRunner, newRequestKey, skuLabel, useApproveDesignTask, useChangeDesignCategory, usePauseDesignTask, useReturnDesignTask, useReviseDesignTask, useVoidDesignSku, useVoidDesignTask } from '../lib/design-board-api'
+import type { DesignBoardOptions, DesignTaskFields, DesignTaskRound } from '../types/design-board'
 
 /** A person's name from the designers the board knows, else their user id. */
 export type NameOf = (user: string | null | undefined) => string

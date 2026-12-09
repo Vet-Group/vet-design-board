@@ -1,8 +1,8 @@
 import { useState } from 'react'
-import { Step, useStepRun, type StepDone } from '@/components/design-task-dialogs'
+import { Step, useStepRun, type StepDone } from './design-task-dialogs'
 import { ReasonField, Button, Box } from '@vet/ui'
-import { type MoveRunner, skuLabel, useWithdrawDesignTask } from '@/lib/design-board-api'
-import type { DesignTaskFields } from '@/types/design-board'
+import { type MoveRunner, skuLabel, useWithdrawDesignTask } from '../lib/design-board-api'
+import type { DesignTaskFields } from '../types/design-board'
 
 /**
  * "Rút yêu cầu": the person who asked for a task takes it back before any round was handed in. It asks for a reason and

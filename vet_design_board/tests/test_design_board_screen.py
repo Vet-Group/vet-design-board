@@ -229,10 +229,10 @@ class TestPalette(BoardCase):
 		self.assertEqual(self.palette(LEAD, "M" * (design_board.PALETTE_TEXT_MAX + 1)), [])
 		self.assertTrue(self.palette(LEAD, f" {self.sku(self.todo)} "))
 
-	def test_a_text_that_is_not_text_is_refused(self):
+	def test_a_text_that_is_not_text_is_refused_by_the_type_hint(self):
 		for text in (1, ["MUG"], {"q": "MUG"}):
 			with self.subTest(text=text):
-				self.assertRaises(frappe.ValidationError, self.as_user, SELLER_A, design_board.palette, text)
+				self.assertRaises(frappe.FrappeTypeError, self.as_user, SELLER_A, design_board.palette, text)
 
 	def test_nobody_outside_the_board_is_offered_a_task(self):
 		self.assertRaises(frappe.PermissionError, self.as_user, OUTSIDER, design_board.palette, "MUG-")

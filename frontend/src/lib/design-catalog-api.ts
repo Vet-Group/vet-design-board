@@ -1,5 +1,5 @@
 import { useMutation, useQuery, type Mutation, type Query, type Paged } from '@vet/ui'
-import type { DesignCatalogOptions, DesignCategoryFilters, DesignCategoryRow, DesignPointsImpact, DesignProductCodeResult } from '@/types/design-catalog'
+import type { DesignCatalogOptions, DesignCategoryFilters, DesignCategoryRow, DesignPointsImpact, DesignProductCodeResult } from '../types/design-catalog'
 
 const SCREEN = 'vet_design_board.screens.design_catalog'
 

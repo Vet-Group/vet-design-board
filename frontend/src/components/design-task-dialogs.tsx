@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState, type DragEvent, type ReactNode } from 'react'
-import { DuplicateNotice } from '@/components/design-duplicate-notice'
+import { DuplicateNotice } from './design-duplicate-notice'
 import {
   ErrorNotice,
   FieldRow,
@@ -22,8 +22,8 @@ import {
   toDatetimeLocal,
   useDebounced,
 } from '@vet/ui'
-import { AMAZON_LISTING_LABEL, type BriefChanges, type CreateArgs, CREATIVE_RATIO_LABEL, DESIGN_PRIORITIES, DESIGN_PRIORITY_LABEL, DESIGN_WORK_TYPE_LABEL, type MoveRunner, skuLabel, uploadImages, useAnnotateDesignTask, useAssignDesignTask, newRequestKey, useCreateDesignTask, useSkuLookup, useSubmitDesignTask, useUpdateDesignTask, VIDEO_REVIEW_LABEL } from '@/lib/design-board-api'
-import type { DesignBoardOptions, DesignCategoryOption, DesignPriority, DesignSkuMatch, DesignTaskCreated, DesignTaskFields } from '@/types/design-board'
+import { AMAZON_LISTING_LABEL, type BriefChanges, type CreateArgs, CREATIVE_RATIO_LABEL, DESIGN_PRIORITIES, DESIGN_PRIORITY_LABEL, DESIGN_WORK_TYPE_LABEL, type MoveRunner, skuLabel, uploadImages, useAnnotateDesignTask, useAssignDesignTask, newRequestKey, useCreateDesignTask, useSkuLookup, useSubmitDesignTask, useUpdateDesignTask, VIDEO_REVIEW_LABEL } from '../lib/design-board-api'
+import type { DesignBoardOptions, DesignCategoryOption, DesignPriority, DesignSkuMatch, DesignTaskCreated, DesignTaskFields } from '../types/design-board'
 
 /** The longest theme the server keeps (`design_task.THEME_LENGTH`) and the most a brief may ask for. */
 const THEME_LENGTH = 140

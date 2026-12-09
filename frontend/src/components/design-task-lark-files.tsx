@@ -1,5 +1,5 @@
 import { FieldRow, Thumb } from '@vet/ui'
-import type { DesignTaskLarkFiles } from '@/types/design-board'
+import type { DesignTaskLarkFiles } from '../types/design-board'
 
 /** What a browser shows as a picture; anything else (a video, a TIFF or PSD original, a ZIP) opens as a link. */
 export const PICTURE = /\.(png|jpe?g|gif|webp)$/i

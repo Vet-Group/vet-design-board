@@ -19,9 +19,7 @@
     "noUnusedLocals": true,
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true,
-    "noUncheckedSideEffectImports": true,
-
-    "paths": { "@/*": ["./src/*"] }
+    "noUncheckedSideEffectImports": true
   },
   "include": ["src", "vite.config.ts", "scripts/erp-dir.js"]
 }

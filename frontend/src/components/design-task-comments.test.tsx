@@ -3,13 +3,13 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { UiError } from '@vet/ui'
-import type { DesignTaskComment } from '@/types/design-board'
+import type { DesignTaskComment } from '../types/design-board'
 import { TaskComments } from './design-task-comments'
 
 const runs = { add: vi.fn() }
 const state = { busy: false }
-vi.mock('@/lib/design-board-api', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/design-board-api')>()),
+vi.mock('../lib/design-board-api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../lib/design-board-api')>()),
   useAddDesignComment: () => ({ run: runs.add, busy: state.busy }),
 }))
 

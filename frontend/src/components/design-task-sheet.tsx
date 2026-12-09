@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { CategoryStep, DecisionStep, ReasonStep, ReviseStep, type NameOf, type ReasonAction } from '@/components/design-task-decide-dialogs'
-import { AnnotateStep, AssignStep, EditBriefStep, SubmitStep, type TaskPrefill } from '@/components/design-task-dialogs'
-import { Pictures, RoundCompare, RoundFileCheck, roundPictures, type Review } from '@/components/design-round-images'
-import { RoundPins } from '@/components/design-round-pins'
-import { TaskComments } from '@/components/design-task-comments'
-import { LarkFilesBlock } from '@/components/design-task-lark-files'
-import { WithdrawStep } from '@/components/design-task-withdraw'
+import { CategoryStep, DecisionStep, ReasonStep, ReviseStep, type NameOf, type ReasonAction } from './design-task-decide-dialogs'
+import { AnnotateStep, AssignStep, EditBriefStep, SubmitStep, type TaskPrefill } from './design-task-dialogs'
+import { Pictures, RoundCompare, RoundFileCheck, roundPictures, type Review } from './design-round-images'
+import { RoundPins } from './design-round-pins'
+import { TaskComments } from './design-task-comments'
+import { LarkFilesBlock } from './design-task-lark-files'
+import { WithdrawStep } from './design-task-withdraw'
 import {
   ErrorNotice,
   FieldRow,
@@ -26,9 +26,9 @@ import {
   MOBILE_QUERY,
   useMediaQuery,
 } from '@vet/ui'
-import { AMAZON_LISTING_LABEL, CREATIVE_RATIO_LABEL, DESIGN_EVENT_LABEL, DESIGN_PRIORITIES, DESIGN_PRIORITY_LABEL, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, type MoveRunner, skuLabel, useApproveDesignTask, useClaimDesignTask, useDesignTask, useLockDesignPoints, useResumeDesignTask, useSetDesignPriority, VIDEO_REVIEW_LABEL } from '@/lib/design-board-api'
-import { useDesignTaskChanged } from '@/lib/design-board-realtime'
-import type { DesignActionState, DesignBoardOptions, DesignPriority, DesignTaskLink, DesignTaskSheet as SheetData, DesignTaskStatus } from '@/types/design-board'
+import { AMAZON_LISTING_LABEL, CREATIVE_RATIO_LABEL, DESIGN_EVENT_LABEL, DESIGN_PRIORITIES, DESIGN_PRIORITY_LABEL, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, type MoveRunner, skuLabel, useApproveDesignTask, useClaimDesignTask, useDesignTask, useLockDesignPoints, useResumeDesignTask, useSetDesignPriority, VIDEO_REVIEW_LABEL } from '../lib/design-board-api'
+import { useDesignTaskChanged } from '../lib/design-board-realtime'
+import type { DesignActionState, DesignBoardOptions, DesignPriority, DesignTaskLink, DesignTaskSheet as SheetData, DesignTaskStatus } from '../types/design-board'
 
 export const STATUS_TONE: Record<DesignTaskStatus, Tone> = {
   todo: 'info',

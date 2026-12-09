@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom'
 import { Box, formatDate, useDebounced } from '@vet/ui'
-import { DESIGN_DUPLICATE_DAYS, DESIGN_STATUS_LABEL, designTaskPath, useDesignDuplicates } from '@/lib/design-board-api'
+import { DESIGN_DUPLICATE_DAYS, DESIGN_STATUS_LABEL, designTaskPath, useDesignDuplicates } from '../lib/design-board-api'
 
 /**
  * Under "Tạo task": the recent tasks of the same store and category (and theme, once one is typed) that may be the same

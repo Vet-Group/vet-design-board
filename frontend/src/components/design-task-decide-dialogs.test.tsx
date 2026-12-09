@@ -3,12 +3,12 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mockViewport } from '@vet/ui/test-support'
-import { DESIGNER, fields, options, round } from '@/test-support/design-board-fixtures'
+import { DESIGNER, fields, options, round } from '../test-support/design-board-fixtures'
 import { CategoryStep, DecisionStep, ReasonStep, ReviseStep } from './design-task-decide-dialogs'
 
 const runs = { approve: vi.fn(), giveBack: vi.fn(), pause: vi.fn(), voidTask: vi.fn(), voidSku: vi.fn(), revise: vi.fn(), change: vi.fn() }
-vi.mock('@/lib/design-board-api', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/design-board-api')>()),
+vi.mock('../lib/design-board-api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../lib/design-board-api')>()),
   useApproveDesignTask: () => ({ run: runs.approve, busy: false }),
   useReturnDesignTask: () => ({ run: runs.giveBack, busy: false }),
   usePauseDesignTask: () => ({ run: runs.pause, busy: false }),
