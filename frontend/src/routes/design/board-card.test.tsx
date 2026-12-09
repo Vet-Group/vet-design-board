@@ -28,23 +28,28 @@ describe('nameInitials', () => {
 })
 
 describe('BoardCard', () => {
-  it('fetches the large picture once when the card is focused or the quick look is pointed at, not before', () => {
-    const fetched: string[] = []
+  it('fetches the large picture once when a mouse reaches the quick look, not on a touch or on focus of the card', () => {
+    const fetched: { src: string; referrerPolicy: string }[] = []
     vi.stubGlobal(
       'Image',
       class {
         referrerPolicy = ''
         set src(value: string) {
-          fetched.push(value)
+          fetched.push({ src: value, referrerPolicy: this.referrerPolicy })
         }
       },
     )
     try {
+      // A picture of its own: the set of warmed pictures outlives a test.
       const { opener } = renderCard({ cover: COVER, cover_full: '/private/files/warm-once.png' })
-      expect(fetched).toEqual([])
+      const look = screen.getByRole('button', { name: /Xem nhanh/ })
       fireEvent.focus(opener)
-      fireEvent.pointerEnter(screen.getByRole('button', { name: /Xem nhanh/ }))
-      expect(fetched).toEqual(['/private/files/warm-once.png'])
+      fireEvent.pointerEnter(look, { pointerType: 'touch' })
+      expect(fetched).toEqual([])
+      fireEvent.pointerEnter(look, { pointerType: 'mouse' })
+      fireEvent.pointerEnter(look, { pointerType: 'mouse' })
+      // The same referrer policy as the lightbox's <img>, so it reuses this download.
+      expect(fetched).toEqual([{ src: '/private/files/warm-once.png', referrerPolicy: 'no-referrer' }])
     } finally {
       vi.unstubAllGlobals()
     }
