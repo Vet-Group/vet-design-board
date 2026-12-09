@@ -571,8 +571,24 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
   })
 
   const activeFilters = [url.store, url.designer, url.unassigned, url.type, url.due, url.priority, url.mine, url.legacy != null, list ? url.status : null, list ? null : url.done, url.from || url.to, url.category, url.product, url.by, url.theme].filter(Boolean).length
-  const moreActive = [url.unassigned, url.type, url.due, url.priority, list ? url.status : null, list ? null : url.done, url.from || url.to, url.category, url.product, url.by, url.theme].filter(Boolean).length
+  // The role preset's own filter ("Chờ duyệt" is a status, "Của tôi" is mine) is the person's default view, not a filter
+  // to count or clear.
+  const reviewPreset = presetOn && presetId === 'review'
+  const moreActive = [url.unassigned, url.type, url.due, url.priority, list && !reviewPreset ? url.status : null, list ? null : url.done, url.from || url.to, url.category, url.product, url.by, url.theme].filter(Boolean).length
+  const ownFilters = activeFilters - (presetOn ? (reviewPreset ? 1 : 0) + (preset?.on.mine ? 1 : 0) : 0)
   const [moreOpen, setMoreOpen] = useState(() => moreActive > 0)
+  // A filter of the row set from outside it (a saved view, the company default, Back) opens the row: with the row shut
+  // nobody can set one from inside it.
+  const [hadMore, setHadMore] = useState(moreActive > 0)
+  if (moreActive > 0 !== hadMore) {
+    setHadMore(moreActive > 0)
+    if (moreActive > 0) setMoreOpen(true)
+  }
+  // Keeps the role preset, and gives the focus back to the row: the button pressed leaves with the filters.
+  const clearOwn = () => {
+    go({ ...CLEARED, ...(presetOn && preset ? preset.on : {}), page: 1 })
+    document.getElementById('board-more-button')?.focus()
+  }
   const search = <SearchBox value={url.q ?? ''} onSearch={(text) => void setUrl({ q: text.trim() || null, page: 1 }, { history: 'replace' })} label="Tìm SKU" placeholder="Tìm SKU" />
   // The filters a person reaches for every day stay in one row; the rest wait behind "Bộ lọc khác", which opens by
   // itself when the address sets one of them. A phone shows them all in its sheet "Bộ lọc".
@@ -777,13 +793,13 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
         <>
           <div role="group" aria-label="Bộ lọc" className="flex min-w-0 flex-wrap items-center gap-2">
             {primary}
-            <Button size="sm" aria-expanded={moreOpen} aria-controls="board-more-filters" onClick={() => setMoreOpen((open) => !open)}>
+            <Button id="board-more-button" size="sm" aria-expanded={moreOpen} aria-controls="board-more-filters" onClick={() => setMoreOpen((open) => !open)}>
               {moreActive ? `Bộ lọc khác (${moreActive})` : 'Bộ lọc khác'}
               <ChevronDown aria-hidden className={cn('size-4 transition-transform duration-150 ease-out motion-reduce:transition-none', moreOpen && 'rotate-180')} />
             </Button>
             <div className="flex min-w-[200px] flex-1">{search}</div>
-            {activeFilters ? (
-              <Button size="sm" variant="ghost" onClick={clear}>
+            {ownFilters > 0 ? (
+              <Button size="sm" variant="ghost" onClick={clearOwn}>
                 Xoá lọc
               </Button>
             ) : null}

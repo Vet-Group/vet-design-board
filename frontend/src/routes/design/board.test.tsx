@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NuqsAdapter } from 'nuqs/adapters/react-router/v7'
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
@@ -465,6 +465,29 @@ describe('DesignBoard on a phone', () => {
     expect(screen.getByRole('button', { name: 'Bộ lọc khác (1)' }).getAttribute('aria-expanded')).toBe('true')
     await userEvent.click(screen.getByRole('button', { name: 'Xoá lọc' }))
     await waitFor(() => expect(lastBoardFilters()).toEqual({}))
+  })
+
+  it('opens "Bộ lọc khác" when a filter of it arrives after the first render, as Back or a saved view brings one', async () => {
+    renderBoard('/design/board?store=E2EDS')
+    expect(screen.queryByRole('group', { name: 'Bộ lọc khác' })).toBeNull()
+    act(() => {
+      window.history.pushState({}, '', '/design/board?store=E2EDS&type=video')
+      window.dispatchEvent(new PopStateEvent('popstate'))
+    })
+    expect(await screen.findByRole('group', { name: 'Bộ lọc khác' })).toBeTruthy()
+  })
+
+  it('clears every filter but the role preset with "Xoá lọc", and gives the focus to "Bộ lọc khác"', async () => {
+    window.localStorage.removeItem(PRESET_KEY)
+    renderBoard('/design/board', [READ, 'design.task.work'], ['VET Designer'])
+    await waitFor(() => expect(lastBoardFilters()).toEqual({ mine: 1 }))
+    // The preset alone is the person's default view: nothing to clear.
+    expect(screen.queryByRole('button', { name: 'Xoá lọc' })).toBeNull()
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Store' }), 'E2EDS')
+    await userEvent.click(await screen.findByRole('button', { name: 'Xoá lọc' }))
+    await waitFor(() => expect(lastBoardFilters()).toEqual({ mine: 1 }))
+    expect(screen.queryByRole('button', { name: 'Xoá lọc' })).toBeNull()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Bộ lọc khác' }))
   })
 
   it('keeps the toolbar of a computer on a wide screen', () => {
