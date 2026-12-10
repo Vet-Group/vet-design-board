@@ -159,6 +159,12 @@ class TestColumns(BoardCase):
 		self.assertTrue(handed_in.last_submitted_at)
 		self.assertIsNone(todo.last_submitted_at)
 
+	def test_a_card_says_the_theme_it_was_asked_with(self):
+		frappe.db.set_value(TASK, self.todo, "theme", "Giáng sinh mèo")
+		columns = self.as_user(SELLER_A, design_board.board)["columns"]
+		todo = next(card for card in columns["todo"]["cards"] if card.name == self.todo)
+		self.assertEqual(todo.theme, "Giáng sinh mèo")
+
 	def test_a_card_says_when_its_task_was_asked_for_and_taken(self):
 		frappe.db.set_value(TASK, self.todo, "requested_at", "2026-12-01 09:00:00")
 		columns = self.as_user(SELLER_A, design_board.board)["columns"]

@@ -249,6 +249,39 @@ describe('DesignTaskSheet on a phone', () => {
     await waitFor(() => expect(props.onDone).toHaveBeenCalledWith('Đã nhận việc MUG-ABC61'))
   })
 
+  it('keeps two moves as buttons and folds the others in a "Thêm" menu, the ones that end the task last', async () => {
+    mockViewport(375)
+    renderSheet(sheet({ actions: actions(['assign', 'update', 'pause', 'sibling', 'void', 'priority']) }))
+    const others = screen.getByRole('group', { name: 'Thao tác' })
+    expect(within(others).getAllByRole('button').map((button) => button.textContent)).toEqual(['Giao cho', 'Sửa yêu cầu', 'Thêm'])
+    await userEvent.click(within(others).getByRole('button', { name: 'Thêm' }))
+    const items = screen.getAllByRole('menuitem')
+    expect(items.map((item) => item.textContent)).toEqual(['Tạm ngưng', 'Thêm SKU sản phẩm khác', 'Rút yêu cầu', 'Huỷ task'])
+    expect(items[3]!.className).toContain('text-danger-strong')
+    expect(screen.getAllByRole('separator')).toHaveLength(1)
+    await userEvent.click(items[3]!)
+    expect(screen.queryByRole('group', { name: 'Thao tác' })).toBeNull()
+  })
+
+  it('gives the focus back to the "Thêm" button after a step opened from its menu', async () => {
+    mockViewport(375)
+    renderSheet(sheet({ actions: actions(['claim', 'assign', 'update', 'pause', 'void']) }))
+    await userEvent.click(screen.getByRole('button', { name: 'Thêm' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Tạm ngưng' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Quay lại' }))
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Thêm' })))
+  })
+
+  it('folds nothing for a single move left over, nor on a wide screen', () => {
+    mockViewport(375)
+    renderSheet(sheet({ actions: actions(['assign', 'update', 'void']) }))
+    expect(within(screen.getByRole('group', { name: 'Thao tác' })).getAllByRole('button').map((button) => button.textContent)).toEqual(['Giao cho', 'Sửa yêu cầu', 'Huỷ task'])
+    cleanup()
+    mockViewport(1440)
+    renderSheet(sheet({ actions: actions(['assign', 'update', 'pause', 'void']) }))
+    expect(within(screen.getByRole('group', { name: 'Thao tác' })).queryByRole('button', { name: 'Thêm' })).toBeNull()
+  })
+
   it('keeps every button in one bar on a wide screen', () => {
     renderSheet(todo())
     expect(screen.queryByRole('group', { name: 'Thao tác chính' })).toBeNull()

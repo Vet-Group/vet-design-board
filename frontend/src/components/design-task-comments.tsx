@@ -12,7 +12,8 @@ const ago = (since: string): string => {
   return age === '0 phút' ? 'Vừa xong' : `${age} trước`
 }
 
-const roundText = (round: number): string => (round > 0 ? `Lần ${round}` : 'Chưa nộp bài')
+// The round a comment was written in; none before the first hand-in, where "not handed in" read as a reminder to hand in.
+const roundText = (round: number): string => (round > 0 ? ` · Lần ${round}` : '')
 
 /**
  * The comments of a task, oldest first, as text only, and the box to write one: sent with the button or Ctrl/Cmd+Enter,
@@ -54,7 +55,7 @@ export function TaskComments({ task, comments, closed, onAdded }: { task: string
           {comments.map((comment) => (
             <li key={comment.name} className="flex flex-col gap-0.5 rounded-card border border-line p-2.5">
               <p className="m-0 text-[12.5px] text-muted">
-                <span className="font-medium text-fg">{comment.author_name}</span> · <time title={formatServerDatetime(comment.creation)}>{ago(comment.creation)}</time> · {roundText(comment.round_no)}
+                <span className="font-medium text-fg">{comment.author_name}</span> · <time title={formatServerDatetime(comment.creation)}>{ago(comment.creation)}</time>{roundText(comment.round_no)}
               </p>
               <p className="m-0 whitespace-pre-wrap text-[13px] [overflow-wrap:anywhere]">{comment.body}</p>
             </li>

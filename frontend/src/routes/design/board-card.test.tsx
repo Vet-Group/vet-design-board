@@ -144,6 +144,19 @@ describe('BoardCard', () => {
     expect(renderCard().opener.textContent).not.toMatch(/Có [Ss]ales/)
   })
 
+  it('says what the task is about on a line of its own, at most two lines read in full from its title', () => {
+    const { opener, unmount } = renderCard({ theme: 'Giáng sinh mèo đen cho shop Etsy' })
+    expect(opener.textContent).toContain('Giáng sinh mèo đen cho shop Etsy')
+    expect(screen.getByTitle('Giáng sinh mèo đen cho shop Etsy').className).toContain('line-clamp-2')
+    unmount()
+    expect(renderCard({ theme: null }).opener.textContent).not.toContain('Giáng sinh')
+  })
+
+  it('puts the design type and the theme on one line of a compact card', () => {
+    renderCard({ theme: 'Giáng sinh mèo' }, 'compact')
+    expect(screen.getByTitle(`${card().category_name} · Giáng sinh mèo`).className).toContain('truncate')
+  })
+
   it('names the designer beside an avatar of their initials, and says when nobody has the task', () => {
     const { opener, unmount } = renderCard({ designer: 'phuong@example.test', designer_name: 'Trần Thị Bích Phượng' })
     expect(opener.textContent).toContain('BPTrần Thị Bích Phượng')

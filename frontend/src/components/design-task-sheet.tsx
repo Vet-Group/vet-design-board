@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Ellipsis } from 'lucide-react'
 import { CategoryStep, DecisionStep, ReasonStep, ReviseStep, type NameOf, type ReasonAction } from './design-task-decide-dialogs'
 import { AnnotateStep, AssignStep, EditBriefStep, SubmitStep, type TaskPrefill } from './design-task-dialogs'
 import { Pictures, RoundCompare, RoundFileCheck, roundPictures, type Review } from './design-round-images'
@@ -16,6 +17,11 @@ import {
   Dialog,
   DialogBody,
   DialogContent,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
   Select,
   Notice,
   cn,
@@ -308,7 +314,9 @@ function SheetBody({
   useEffect(() => {
     if (step || !opener.current) return
     const target = `[data-action="${opener.current}"]`
-    ;(bar.current?.querySelector<HTMLElement>(target) ?? pinnedBar.current?.querySelector<HTMLElement>(target))?.focus()
+    const find = (selector: string) => bar.current?.querySelector<HTMLElement>(selector) ?? pinnedBar.current?.querySelector<HTMLElement>(selector)
+    // A move picked from the phone's "Thêm" menu has no button of its own: the focus goes back to that menu's button.
+    ;(find(target) ?? find(`[data-action="${MORE}"]`))?.focus()
     opener.current = null
   }, [step])
 
@@ -432,7 +440,7 @@ function SheetBody({
           onCreateFrom={onCreateFrom}
         />
       ) : (
-        <ActionBar barRef={bar} entries={entries.filter((entry) => !pinned.includes(entry))} states={states} busy={busy || !options} onPress={press} />
+        <ActionBar barRef={bar} entries={entries.filter((entry) => !pinned.includes(entry))} states={states} busy={busy || !options} onPress={press} folded={phone} />
       )}
       {/* A task waiting on its Creative Lead puts the hand-ins first, so the work shows without a scroll; DOM order = visual order. */}
       {reviewing ? roundsBlock : null}
@@ -522,6 +530,7 @@ function ActionBar({
   busy,
   onPress,
   pinned = false,
+  folded = false,
 }: {
   barRef: React.RefObject<HTMLDivElement | null>
   entries: typeof BUTTONS
@@ -529,8 +538,11 @@ function ActionBar({
   busy: boolean
   onPress: (key: ButtonKey) => void
   pinned?: boolean
+  /** A phone: past the first moves, the others wait in a "Thêm" menu (`foldActions`). */
+  folded?: boolean
 }) {
   if (!entries.length) return null
+  const { shown, more } = folded ? foldActions(entries, states) : { shown: entries, more: [] }
   return (
     <div
       ref={barRef}
@@ -541,7 +553,7 @@ function ActionBar({
         pinned && 'sticky bottom-0 z-10 -mx-[18px] -mb-4 border-t border-divider bg-surface px-[18px] pt-3 pb-[calc(12px+env(safe-area-inset-bottom))]',
       )}
     >
-      {entries.map((entry) => {
+      {shown.map((entry) => {
         const state = states[entry.key] as DesignActionState
         return (
           <span key={entry.key} className={cn('inline-flex max-w-full flex-wrap items-center gap-1.5', pinned && 'flex-1')}>
@@ -559,8 +571,47 @@ function ActionBar({
           </span>
         )
       })}
+      {more.length ? (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button size="sm" variant="secondary" className="mobile:min-h-11" data-action={MORE} disabled={busy}>
+              <Ellipsis aria-hidden className="size-4" />
+              Thêm
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            {more.map((entry, index) => (
+              <Fragment key={entry.key}>
+                {index > 0 && entry.variant === 'danger' && more[index - 1]?.variant !== 'danger' ? <DropdownMenuSeparator /> : null}
+                <DropdownMenuItem className={cn('min-h-11', entry.variant === 'danger' && 'text-danger-strong')} onSelect={() => onPress(entry.key)}>
+                  {entry.label}
+                </DropdownMenuItem>
+              </Fragment>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      ) : null}
     </div>
   )
+}
+
+const MORE = 'more'
+/** How many moves a phone keeps as buttons above the sheet before the rest go in its "Thêm" menu. */
+const FOLD_AFTER = 2
+
+/**
+ * On a phone: the first moves the person may make stay buttons, and a move refused with its reason too (the reason
+ * must stay readable); the others, the ones that end the task last, go in the "Thêm" menu. A single move left over
+ * stays a button, a menu of one being a tap more for nothing.
+ */
+export function foldActions(
+  entries: typeof BUTTONS,
+  states: Record<ButtonKey, DesignActionState | null>,
+): { shown: typeof BUTTONS; more: typeof BUTTONS } {
+  const open = entries.filter((entry) => states[entry.key]?.allowed)
+  const spare = [...open.filter((entry) => entry.variant !== 'danger').slice(FOLD_AFTER), ...open.filter((entry) => entry.variant === 'danger')]
+  if (spare.length < 2) return { shown: entries, more: [] }
+  return { shown: entries.filter((entry) => !spare.includes(entry)), more: spare }
 }
 
 function Block({ title, children }: { title: string; children: ReactNode }) {
