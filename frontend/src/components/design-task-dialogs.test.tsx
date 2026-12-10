@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mockViewport, query } from '@vet/ui/test-support'
+import { choose, listed } from '../test-support/combobox'
 import { DESIGNER, OTHER_DESIGNER, fields, options } from '../test-support/design-board-fixtures'
 import type { DesignDuplicate, DesignSkuMatch } from '../types/design-board'
 import { replacementOf } from './design-task-decide-dialogs'
@@ -76,14 +77,13 @@ describe('CreateTaskDialog', () => {
     const { onCreated, dialog } = openCreate()
     expect(within(dialog).getByText('SKU: cấp khi lưu')).toBeTruthy()
     // The only live store is chosen; the store of Lark history is never offered for a new task.
-    const store = within(dialog).getByRole('combobox', { name: 'Store' }) as HTMLSelectElement
-    expect(store.value).toBe('E2EDS')
-    expect(within(store).queryByRole('option', { name: /E2EOLD/ })).toBeNull()
+    expect(within(dialog).getByRole('combobox', { name: 'Store' }).textContent).toContain('Demo design store')
+    expect(await listed(dialog, 'Store')).toEqual(['Demo design storeE2EDS'])
     expect(createButton().disabled).toBe(true)
-    // A design task takes only categories that name a product.
-    const category = within(dialog).getByRole('combobox', { name: 'Loại thiết kế' })
-    expect(within(category).queryByRole('option', { name: /Short reel/ })).toBeNull()
-    await userEvent.selectOptions(category, 'CAT-WRAP')
+    // A design task takes only categories that name a product; each shows its product and points under its name.
+    expect(await listed(dialog, 'Loại thiết kế')).toEqual(['Mug wrapMUG · 2 điểm', 'Mug full printMUG · 3,5 điểm', 'Tee frontTEE · 1 điểm'])
+    await choose(dialog, 'Loại thiết kế', 'Mug wrap')
+    expect(within(dialog).getByRole('combobox', { name: 'Loại thiết kế' }).textContent).toContain('MUG · 2 điểm')
     expect(within(dialog).queryByRole('combobox', { name: 'Sản phẩm' })).toBeNull()
     expect(within(dialog).getByText('MUG')).toBeTruthy()
     await userEvent.type(within(dialog).getByRole('textbox', { name: 'Chủ đề' }), 'Cats')
@@ -97,7 +97,7 @@ describe('CreateTaskDialog', () => {
   it('creates again with the same key after a lost answer, so the task and its SKU are made once', async () => {
     runs.create.mockRejectedValueOnce(new Error('network'))
     const { onCreated, dialog } = openCreate()
-    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Loại thiết kế' }), 'CAT-WRAP')
+    await choose(dialog, 'Loại thiết kế', 'Mug wrap')
     await userEvent.click(createButton())
     await waitFor(() => expect(runs.create).toHaveBeenCalledTimes(1))
     await waitFor(() => expect(createButton().disabled).toBe(false))
@@ -111,7 +111,7 @@ describe('CreateTaskDialog', () => {
   it('asks a video for its product', async () => {
     const { dialog } = openCreate()
     await userEvent.click(within(dialog).getByRole('radio', { name: 'Video' }))
-    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Loại thiết kế' }), 'CAT-REEL')
+    await choose(dialog, 'Loại thiết kế', 'Short reel')
     expect(createButton().disabled).toBe(true)
     await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Sản phẩm' }), 'REEL-15')
     await userEvent.click(createButton())
@@ -120,11 +120,10 @@ describe('CreateTaskDialog', () => {
 
   it('lists only the categories a video may take, and drops a design category when the work turns to video', async () => {
     const { dialog } = openCreate()
-    const category = within(dialog).getByRole('combobox', { name: 'Loại thiết kế' }) as HTMLSelectElement
-    await userEvent.selectOptions(category, 'CAT-WRAP')
+    await choose(dialog, 'Loại thiết kế', 'Mug wrap')
     await userEvent.click(within(dialog).getByRole('radio', { name: 'Video' }))
-    expect(category.value).toBe('')
-    expect(Array.from(category.options, (option) => option.value).filter(Boolean)).toEqual(['CAT-REEL'])
+    expect(within(dialog).getByRole('combobox', { name: 'Loại thiết kế' }).textContent).toBe('Chọn loại thiết kế')
+    expect(await listed(dialog, 'Loại thiết kế')).toEqual(['Short reel4 điểm'])
   })
 
   it('reads the deadline as Vietnam time, whatever the clock of the browser', async () => {
@@ -133,31 +132,93 @@ describe('CreateTaskDialog', () => {
     vi.setSystemTime(new Date('2026-12-07T03:00:00Z'))
     try {
       const { dialog } = openCreate()
-      fireEvent.change(within(dialog).getByLabelText('Hạn'), { target: { value: '2026-12-07T09:30' } })
+      await userEvent.click(within(dialog).getByRole('button', { name: /^Hạn/ }))
+      await userEvent.click(screen.getByRole('button', { name: 'Ngày 7 tháng 12 năm 2026' }))
+      fireEvent.change(screen.getByLabelText('Giờ'), { target: { value: '09:30' } })
       expect(within(dialog).getByText(/Hạn đã qua/)).toBeTruthy()
-      fireEvent.change(within(dialog).getByLabelText('Hạn'), { target: { value: '2026-12-07T10:30' } })
+      fireEvent.change(screen.getByLabelText('Giờ'), { target: { value: '10:30' } })
       expect(within(dialog).queryByText(/Hạn đã qua/)).toBeNull()
+      expect(within(dialog).getByRole('button', { name: /^Hạn/ }).textContent).toBe('T2 07/12/2026 · 10:30')
     } finally {
       vi.useRealTimers()
     }
   })
 
   it('refuses a deadline that has passed, and lets it be left blank', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-07T03:00:00Z'))
+    try {
+      const { dialog } = openCreate()
+      await choose(dialog, 'Loại thiết kế', 'Mug wrap')
+      const deadline = within(dialog).getByRole('button', { name: /^Hạn/ })
+      await userEvent.click(deadline)
+      // Today at 09:00 is behind the clock (10:00 in Vietnam): the time is the person's to choose, the rule is the same.
+      fireEvent.change(screen.getByLabelText('Giờ'), { target: { value: '09:00' } })
+      await userEvent.click(screen.getByRole('button', { name: 'Ngày 7 tháng 12 năm 2026' }))
+      expect(within(dialog).getByText('Hạn đã qua. Chọn một thời điểm sau bây giờ, hoặc để trống.')).toBeTruthy()
+      expect(deadline.getAttribute('aria-describedby')).toBeTruthy()
+      expect(deadline.getAttribute('aria-invalid')).toBe('true')
+      expect(createButton().disabled).toBe(true)
+      await userEvent.click(screen.getByRole('button', { name: 'Xong' }))
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Bỏ hạn' }))
+      expect(within(dialog).queryByText(/Hạn đã qua/)).toBeNull()
+      expect(within(dialog).getByRole('button', { name: /^Hạn/ }).textContent).toBe('Chọn hạn')
+      expect(createButton().disabled).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('sets the deadline from a quick choice, in the Vietnam time format of the server', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    // Monday 14 December 2026, 10:00 in Vietnam.
+    vi.setSystemTime(new Date('2026-12-14T03:00:00Z'))
+    try {
+      const { dialog } = openCreate()
+      await choose(dialog, 'Loại thiết kế', 'Mug wrap')
+      await userEvent.click(within(dialog).getByRole('button', { name: /^Hạn/ }))
+      const quick = within(screen.getByRole('group', { name: 'Chọn nhanh' }))
+      expect(quick.getAllByRole('button').map((chip) => chip.textContent)).toEqual(['Hôm nay 17:00', 'Ngày mai', '+3 ngày', 'Thứ Sáu tuần này'])
+      await userEvent.click(quick.getByRole('button', { name: 'Thứ Sáu tuần này' }))
+      expect(within(dialog).getByRole('button', { name: /^Hạn/ }).textContent).toBe('T6 18/12/2026 · 17:00')
+      await userEvent.click(screen.getByRole('button', { name: 'Ngày 21 tháng 12 năm 2026' }))
+      await userEvent.click(screen.getByRole('button', { name: 'Xong' }))
+      await userEvent.click(createButton())
+      await waitFor(() => expect(runs.create).toHaveBeenCalledWith(expect.objectContaining({ deadline: '2026-12-21 17:00:00' })))
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('takes the priority from three segments, normal first, and sends it', async () => {
     const { dialog } = openCreate()
-    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Loại thiết kế' }), 'CAT-WRAP')
-    const deadline = within(dialog).getByLabelText('Hạn')
-    fireEvent.change(deadline, { target: { value: '2020-01-01T09:00' } })
-    expect(within(dialog).getByText('Hạn đã qua. Chọn một thời điểm sau bây giờ, hoặc để trống.')).toBeTruthy()
-    expect(deadline.getAttribute('aria-describedby')).toBeTruthy()
-    expect(createButton().disabled).toBe(true)
-    fireEvent.change(deadline, { target: { value: '' } })
-    expect(within(dialog).queryByText(/Hạn đã qua/)).toBeNull()
-    expect(createButton().disabled).toBe(false)
+    const group = within(dialog).getByRole('radiogroup', { name: 'Mức ưu tiên' })
+    expect(within(group).getAllByRole('radio').map((radio) => (radio as HTMLInputElement).labels?.[0]?.textContent)).toEqual(['Bình thường', 'Cao', 'Khẩn'])
+    expect((within(group).getByRole('radio', { name: 'Bình thường' }) as HTMLInputElement).checked).toBe(true)
+    // Cao and Khẩn take the tones of the priority chip of the cards.
+    expect(within(group).getByRole('radio', { name: 'Khẩn' }).parentElement?.className).toContain('has-[:checked]:text-critical')
+    expect(within(group).getByRole('radio', { name: 'Cao' }).parentElement?.className).toContain('has-[:checked]:text-attention')
+    // The group is named by a line of text, which is not a label of one control; the sections are named by their headings once.
+    expect(group.getAttribute('aria-labelledby')).toBeTruthy()
+    expect(within(dialog).getAllByRole('group', { name: 'Ai làm, khi nào' })).toHaveLength(1)
+    await userEvent.click(within(group).getByText('Khẩn'))
+    expect((within(group).getByRole('radio', { name: 'Khẩn' }) as HTMLInputElement).checked).toBe(true)
+    // The arrow keys move the choice, as in any radio group.
+    await userEvent.keyboard('{ArrowLeft}')
+    expect((within(group).getByRole('radio', { name: 'Cao' }) as HTMLInputElement).checked).toBe(true)
+    await choose(dialog, 'Loại thiết kế', 'Mug wrap')
+    await userEvent.click(createButton())
+    await waitFor(() => expect(runs.create).toHaveBeenCalledWith(expect.objectContaining({ priority: 1 })))
+  })
+
+  it('lists the designers by name only, never by account e-mail (the avatar letters come first)', async () => {
+    const { dialog } = openCreate()
+    expect(await listed(dialog, 'Designer')).toEqual(['Chưa giao', 'DODesigner One', 'DTDesigner Two'])
   })
 
   it('refuses a quantity outside 1 to 1000', async () => {
     const { dialog } = openCreate()
-    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Loại thiết kế' }), 'CAT-WRAP')
+    await choose(dialog, 'Loại thiết kế', 'Mug wrap')
     const quantity = within(dialog).getByRole('spinbutton', { name: 'Số lượng' })
     await userEvent.clear(quantity)
     await userEvent.type(quantity, '0')
@@ -171,15 +232,14 @@ describe('CreateTaskDialog', () => {
     // Nothing is asked until a category is chosen.
     expect(duplicates.ask).not.toHaveBeenCalled()
     expect(within(dialog).queryByText('Có thể đã có task này')).toBeNull()
-    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Loại thiết kế' }), 'CAT-WRAP')
+    await choose(dialog, 'Loại thiết kế', 'Mug wrap')
     expect(await within(dialog).findByText('Có thể đã có task này')).toBeTruthy()
     expect(duplicates.ask).toHaveBeenCalledWith('E2EDS', 'CAT-WRAP', '')
     // The list is announced politely and holds what a card shows.
     const region = within(dialog).getByRole('status')
     expect(region.getAttribute('aria-live')).toBe('polite')
-    // It sits right under the theme it compares, before the designer.
+    // It sits right under the theme it compares.
     expect(within(dialog).getByLabelText('Chủ đề').compareDocumentPosition(region) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(region.compareDocumentPosition(within(dialog).getByRole('combobox', { name: 'Designer' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(within(region).getByText('Cats and dogs · Đang thiết kế · Lan Designer · 20/11/2026')).toBeTruthy()
     expect(within(region).getByText('Chưa có chủ đề · Xong · 20/11/2026')).toBeTruthy()
     // A link is reachable by keyboard and opens the sheet of the task instead of creating a second one.
@@ -192,18 +252,18 @@ describe('CreateTaskDialog', () => {
 
   it('shows no notice, and keeps its region, when nothing looks like a duplicate', async () => {
     const { dialog } = openCreate()
-    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Loại thiết kế' }), 'CAT-WRAP')
+    await choose(dialog, 'Loại thiết kế', 'Mug wrap')
     expect(within(dialog).getByRole('status').childElementCount).toBe(0)
     expect(within(dialog).queryByText('Có thể đã có task này')).toBeNull()
   })
 
   it('asks for the theme only once typing stops, and for the new category when it changes', async () => {
     const { dialog } = openCreate()
-    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Loại thiết kế' }), 'CAT-WRAP')
+    await choose(dialog, 'Loại thiết kế', 'Mug wrap')
     await userEvent.type(within(dialog).getByRole('textbox', { name: 'Chủ đề' }), 'Cats')
     expect(duplicates.ask).not.toHaveBeenCalledWith('E2EDS', 'CAT-WRAP', 'Ca')
     await waitFor(() => expect(duplicates.ask).toHaveBeenLastCalledWith('E2EDS', 'CAT-WRAP', 'Cats'))
-    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Loại thiết kế' }), 'CAT-TEE')
+    await choose(dialog, 'Loại thiết kế', 'Tee front')
     expect(duplicates.ask).toHaveBeenLastCalledWith('E2EDS', 'CAT-TEE', 'Cats')
   })
 
@@ -214,17 +274,20 @@ describe('CreateTaskDialog', () => {
     const found = await within(dialog).findByRole('radiogroup', { name: 'SKU dùng lại mã thiết kế' })
     expect(within(found).getAllByRole('radio')).toHaveLength(1)
     await userEvent.click(within(found).getByRole('radio', { name: 'MUG-ABC61' }))
-    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Loại thiết kế' }), 'CAT-TEE')
+    await choose(dialog, 'Loại thiết kế', 'Tee front')
     await userEvent.click(createButton())
     await waitFor(() => expect(runs.create).toHaveBeenCalledWith(expect.objectContaining({ reuse_sku: 'SKU-0001', category: 'CAT-TEE' })))
   })
 
-  it('says that no store is open on ERP yet when every store still works on Lark', () => {
+  it('says that no store is open on ERP yet when every store still works on Lark', async () => {
     const legacy = { name: 'E2EOLD', label: 'E2EOLD', status: 'legacy' as const, default_designer: null }
     const { dialog } = openCreate(null, options({ stores: [legacy] }))
     expect(within(dialog).getByText('Chưa có store nào mở trên ERP')).toBeTruthy()
     const store = within(dialog).getByRole('combobox', { name: 'Store' })
-    expect(within(store).getAllByRole('option').map((option) => option.textContent)).toEqual(['Chọn store'])
+    expect(store.textContent).toBe('Chọn store')
+    await userEvent.click(store)
+    expect(screen.queryByRole('option')).toBeNull()
+    expect(screen.getByText('Không có store khớp.')).toBeTruthy()
   })
 
   it('says nothing about stores when one is open on ERP, or when the person sees no store at all', () => {
@@ -238,21 +301,20 @@ describe('CreateTaskDialog', () => {
   it("starts the designer from the store's own until the person picks one", async () => {
     const live = (name: string, default_designer: string | null) => ({ name, label: name, status: 'live' as const, default_designer })
     const { dialog } = openCreate(null, options({ stores: [live('E2EDS', DESIGNER), live('E2ESECOND', OTHER_DESIGNER), live('E2EBARE', null), live('E2EGHOST', 'ghost@example.test')] }))
-    const store = within(dialog).getByRole('combobox', { name: 'Store' })
-    const designer = within(dialog).getByRole('combobox', { name: 'Designer' }) as HTMLSelectElement
-    expect(designer.value).toBe('')
-    await userEvent.selectOptions(store, 'E2EDS')
-    expect(designer.value).toBe(DESIGNER)
+    const designer = within(dialog).getByRole('combobox', { name: 'Designer' })
+    expect(designer.textContent).toBe('Chưa giao')
+    await choose(dialog, 'Store', /^E2EDS/)
+    expect(designer.textContent).toContain('Designer One')
     // The store's own follows a change of store; one nobody may give the task to is left out.
-    await userEvent.selectOptions(store, 'E2ESECOND')
-    expect(designer.value).toBe(OTHER_DESIGNER)
-    await userEvent.selectOptions(store, 'E2EGHOST')
-    expect(designer.value).toBe('')
-    await userEvent.selectOptions(store, 'E2EDS')
+    await choose(dialog, 'Store', /^E2ESECOND/)
+    expect(designer.textContent).toContain('Designer Two')
+    await choose(dialog, 'Store', /^E2EGHOST/)
+    expect(designer.textContent).toBe('Chưa giao')
+    await choose(dialog, 'Store', /^E2EDS/)
     // A designer the person picked stays.
-    await userEvent.selectOptions(designer, OTHER_DESIGNER)
-    await userEvent.selectOptions(store, 'E2EBARE')
-    expect(designer.value).toBe(OTHER_DESIGNER)
+    await choose(dialog, 'Designer', /^Designer Two/)
+    await choose(dialog, 'Store', /^E2EBARE/)
+    expect(designer.textContent).toContain('Designer Two')
   })
 
   it('says when no SKU matches what was typed', async () => {
@@ -265,10 +327,10 @@ describe('CreateTaskDialog', () => {
     const voided = fields({ status: 'void', designer: DESIGNER, quantity: 3, deadline: '2999-12-10 17:00:00' })
     const prefill = replacementOf(voided)
     const { onCreated, dialog } = openCreate(prefill)
-    expect((within(dialog).getByRole('combobox', { name: 'Loại thiết kế' }) as HTMLSelectElement).value).toBe('CAT-WRAP')
+    expect(within(dialog).getByRole('combobox', { name: 'Loại thiết kế' }).textContent).toContain('Mug wrap')
     expect((within(dialog).getByRole('textbox', { name: 'Chủ đề' }) as HTMLInputElement).value).toBe('Cats')
     expect((within(dialog).getByRole('textbox', { name: 'Yêu cầu thiết kế' }) as HTMLTextAreaElement).value).toBe('Cat on a mug')
-    expect((within(dialog).getByRole('combobox', { name: 'Designer' }) as HTMLSelectElement).value).toBe(DESIGNER)
+    expect(within(dialog).getByRole('combobox', { name: 'Designer' }).textContent).toContain('Designer One')
     await userEvent.click(createButton())
     await waitFor(() => expect(onCreated).toHaveBeenCalledWith({ task: 'DT-0009', sku: 'MUG-ABC70' }, prefill))
     expect(runs.create).toHaveBeenCalledWith(expect.objectContaining({ replaces: 'DT-0001', quantity: 3, designer: DESIGNER, deadline: '2999-12-10 17:00:00' }))
@@ -280,10 +342,10 @@ describe('CreateTaskDialog', () => {
 
   it('keeps the store and work type of the SKU whose code another product takes', async () => {
     const { dialog } = openCreate({ work_type: 'design', design_store: 'E2EDS', personalized: 0, reuse: { name: 'SKU-0001', sku: 'MUG-ABC61' } })
-    expect((within(dialog).getByRole('combobox', { name: 'Store' }) as HTMLSelectElement).disabled).toBe(true)
+    expect((within(dialog).getByRole('combobox', { name: 'Store' }) as HTMLButtonElement).disabled).toBe(true)
     expect(within(dialog).getByRole('radio', { name: 'Video' }).matches(':disabled')).toBe(true)
     expect(within(dialog).getByText('MUG-ABC61')).toBeTruthy()
-    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Loại thiết kế' }), 'CAT-TEE')
+    await choose(dialog, 'Loại thiết kế', 'Tee front')
     await userEvent.click(createButton())
     await waitFor(() => expect(runs.create).toHaveBeenCalledWith(expect.objectContaining({ reuse_sku: 'SKU-0001' })))
   })
@@ -291,7 +353,7 @@ describe('CreateTaskDialog', () => {
   it('shows a refusal of the server in its words and creates nothing', async () => {
     runs.create.mockRejectedValue({ kind: 'server', status: 417, title: 'Máy chủ báo lỗi', detail: 'Store này chưa có mã.' })
     const { onCreated, dialog } = openCreate()
-    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Loại thiết kế' }), 'CAT-WRAP')
+    await choose(dialog, 'Loại thiết kế', 'Mug wrap')
     await userEvent.click(createButton())
     expect(await within(dialog).findByText('Store này chưa có mã.')).toBeTruthy()
     expect(onCreated).not.toHaveBeenCalled()
@@ -397,7 +459,7 @@ describe('steps of the sheet', () => {
     const theme = screen.getByRole('textbox', { name: 'Chủ đề' })
     await userEvent.clear(theme)
     await userEvent.type(theme, 'Dogs')
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Designer' }), OTHER_DESIGNER)
+    await choose(null, 'Designer', /^Designer Two/)
     await userEvent.click(screen.getByRole('button', { name: 'Lưu' }))
     await waitFor(() => expect(onDone).toHaveBeenCalledWith('Đã lưu yêu cầu'))
     expect(runs.update).toHaveBeenCalledWith({ task: 'DT-0001', seen_status: 'todo', changes: JSON.stringify({ theme: 'Dogs' }) })
@@ -410,7 +472,7 @@ describe('steps of the sheet', () => {
     render(<AssignStep task={fields({ designer: DESIGNER })} options={options()} onBack={vi.fn()} onDone={onDone} />)
     const give = screen.getByRole('button', { name: 'Giao' }) as HTMLButtonElement
     expect(give.disabled).toBe(true)
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Designer' }), OTHER_DESIGNER)
+    await choose(null, 'Designer', /^Designer Two/)
     await userEvent.click(give)
     await waitFor(() => expect(onDone).toHaveBeenCalledWith('Đã giao MUG-ABC61 cho Designer Two'))
   })

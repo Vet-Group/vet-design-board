@@ -6,6 +6,7 @@ import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SessionProvider, type UiError, type Query } from '@vet/ui'
 import { bootOf, bootState, settleThenCleanup, mockViewport, query } from '@vet/ui/test-support'
+import { choose } from '../../test-support/combobox'
 import { actions, board, card, fields, options, round, row, sheet, DESIGNER, NOT_NOW, NO_RIGHT } from '../../test-support/design-board-fixtures'
 import type { DesignBoardColumns, DesignBoardFilters, DesignDuplicate, DesignSkuSuggestion, DesignTaskRows, DesignTaskSheet, DesignThemeSuggestion } from '../../types/design-board'
 import { DesignBoard } from './board'
@@ -788,7 +789,7 @@ describe('DesignBoard create', () => {
     renderBoard('/design/board')
     await userEvent.click(screen.getByRole('button', { name: 'Tạo task' }))
     const dialog = screen.getByRole('dialog', { name: 'Tạo task' })
-    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Loại thiết kế' }), 'CAT-WRAP')
+    await choose(dialog, 'Loại thiết kế', 'Mug wrap')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Tạo task' }))
     expect(await screen.findByText('Đã tạo task MUG-ABC70')).toBeTruthy()
     expect(screen.queryByRole('dialog', { name: 'Tạo task' })).toBeNull()
@@ -799,7 +800,7 @@ describe('DesignBoard create', () => {
     renderBoard('/design/board')
     await userEvent.click(screen.getByRole('button', { name: 'Tạo task' }))
     const dialog = screen.getByRole('dialog', { name: 'Tạo task' })
-    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Loại thiết kế' }), 'CAT-WRAP')
+    await choose(dialog, 'Loại thiết kế', 'Mug wrap')
     await userEvent.click(await within(dialog).findByRole('link', { name: 'MUG-ABC55' }))
     await waitFor(() => expect(new URLSearchParams(window.location.search).get('task')).toBe('DT-0007'))
     expect(screen.queryByRole('dialog', { name: 'Tạo task' })).toBeNull()

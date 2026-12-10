@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useId, useRef, useState, type DragEvent, type ReactNode } from 'react'
+import { Combobox, PickerField, type ComboOption } from './combobox'
+import { DeadlineField } from './deadline-picker'
 import { DuplicateNotice } from './design-duplicate-notice'
+import { PrioritySegments } from './priority-segments'
 import {
   ErrorNotice,
   Notice,
@@ -18,12 +21,15 @@ import {
   type UiError,
   formatNumber,
   fromDatetimeLocal,
+  initials,
   isFutureLocal,
   parseServerDatetime,
+  personColours,
+  storeTone,
   toDatetimeLocal,
   useDebounced,
 } from '@vet/ui'
-import { AMAZON_LISTING_LABEL, type BriefChanges, type CreateArgs, CREATIVE_RATIO_LABEL, DESIGN_PRIORITIES, DESIGN_PRIORITY_LABEL, DESIGN_WORK_TYPE_LABEL, type MoveRunner, skuLabel, uploadImages, useAnnotateDesignTask, useAssignDesignTask, newRequestKey, useCreateDesignTask, useSkuLookup, useSubmitDesignTask, useUpdateDesignTask, VIDEO_REVIEW_LABEL } from '../lib/design-board-api'
+import { AMAZON_LISTING_LABEL, type BriefChanges, type CreateArgs, CREATIVE_RATIO_LABEL, DESIGN_WORK_TYPE_LABEL, type MoveRunner, skuLabel, uploadImages, useAnnotateDesignTask, useAssignDesignTask, newRequestKey, useCreateDesignTask, useSkuLookup, useSubmitDesignTask, useUpdateDesignTask, VIDEO_REVIEW_LABEL } from '../lib/design-board-api'
 import type { DesignBoardOptions, DesignCategoryOption, DesignPriority, DesignSkuMatch, DesignTaskCreated, DesignTaskFields } from '../types/design-board'
 
 /** The longest theme the server keeps (`design_task.THEME_LENGTH`) and the most a brief may ask for. */
@@ -78,12 +84,23 @@ export function useStepRun(onDone: StepDone) {
   return { busy, error, written, run }
 }
 
-const categoryText = (category: DesignCategoryOption): string =>
-  [category.category_name, category.product, `${formatNumber(category.points)} điểm`].filter(Boolean).join(' · ')
+/** A titled group of fields: two columns on a wide screen when `wide`, one on a phone. */
+function Section({ title, wide = false, children }: { title: string; wide?: boolean; children: ReactNode }) {
+  const heading = useId()
+  return (
+    <div role="group" aria-labelledby={heading} className="flex flex-col gap-2.5">
+      <h4 id={heading} className="m-0 border-b border-divider pb-1 text-[12.5px] font-semibold text-fg-2">{title}</h4>
+      <div className={cn('grid gap-3', wide ? 'grid-cols-2 mobile:grid-cols-1' : 'grid-cols-1')}>{children}</div>
+    </div>
+  )
+}
+/** The class of a field that takes the whole row of a wide `Section`. */
+const FULL = 'col-span-2 mobile:col-span-1'
 
 /**
- * "Loại thiết kế": a search over the names, then the choice. `product` keeps the choices to the categories of one product
- * (the SKU of a design task starts with it); `needsProduct` drops categories without one.
+ * "Loại thiết kế": one searchable list of the names, each with its product code and points under it, grouped by the
+ * product line of the catalog. `product` keeps the choices to the categories of one product (the SKU of a design task
+ * starts with it); `needsProduct` drops categories without one.
  */
 export function CategoryPicker({
   categories,
@@ -98,26 +115,27 @@ export function CategoryPicker({
   product?: string | null
   needsProduct?: boolean
 }) {
-  const [search, setSearch] = useState('')
-  const words = search.trim().toLowerCase()
   const fit = categories.filter((category) => (!product || category.product === product) && (!needsProduct || category.product))
-  const shown = fit.filter((category) => !words || category.category_name.toLowerCase().includes(words) || category.name === value)
+  const options: ComboOption[] = fit.map((category) => ({
+    value: category.name,
+    label: category.category_name,
+    detail: [category.product, `${formatNumber(category.points)} điểm`].filter(Boolean).join(' · '),
+    group: category.group_name ?? undefined,
+  }))
   return (
-    <div className="grid grid-cols-2 gap-2 mobile:grid-cols-1">
-      <Field label="Tìm loại thiết kế">
-        <Input type="search" value={search} onChange={(event) => setSearch(event.target.value)} autoComplete="off" />
-      </Field>
-      <Field label="Loại thiết kế" hint={fit.length === 0 ? 'Không có loại thiết kế dùng được.' : undefined}>
-        <Select value={value} onChange={(event) => onChange(event.target.value)}>
-          <option value="">Chọn loại thiết kế</option>
-          {shown.map((category) => (
-            <option key={category.name} value={category.name}>
-              {categoryText(category)}
-            </option>
-          ))}
-        </Select>
-      </Field>
-    </div>
+    <PickerField label="Loại thiết kế" hint={fit.length === 0 ? 'Không có loại thiết kế dùng được.' : undefined}>
+      {(aria) => <Combobox {...aria} options={options} value={value} onChange={onChange} placeholder="Chọn loại thiết kế" emptyText="Không có loại thiết kế khớp." />}
+    </PickerField>
+  )
+}
+
+/** A person's initials on their own colour, the avatar of the cards of the board. */
+function Avatar({ name, label }: { name: string; label: string }) {
+  const tone = personColours(name)
+  return (
+    <span aria-hidden style={{ color: tone.color, background: tone.background }} className="grid size-5 flex-none place-items-center rounded-full text-[9.5px] font-semibold">
+      {initials(label)}
+    </span>
   )
 }
 
@@ -132,17 +150,17 @@ export function DesignerSelect({
   onChange: (designer: string) => void
   empty?: string | null
 }) {
+  const options: ComboOption[] = [
+    ...(empty === null ? [] : [{ value: '', label: empty, leading: <span aria-hidden className="size-5 flex-none rounded-full border border-dashed border-line-strong" /> }]),
+    ...designers.map((designer) => {
+      const label = designer.full_name || designer.name
+      return { value: designer.name, label, leading: <Avatar name={designer.name} label={label} /> }
+    }),
+  ]
   return (
-    <Field label="Designer">
-      <Select value={value} onChange={(event) => onChange(event.target.value)}>
-        {empty === null ? <option value="">Chọn designer</option> : <option value="">{empty}</option>}
-        {designers.map((designer) => (
-          <option key={designer.name} value={designer.name}>
-            {designer.full_name || designer.name}
-          </option>
-        ))}
-      </Select>
-    </Field>
+    <PickerField label="Designer">
+      {(aria) => <Combobox {...aria} options={options} value={value} onChange={onChange} placeholder="Chọn designer" emptyText="Không có designer khớp." />}
+    </PickerField>
   )
 }
 
@@ -442,88 +460,92 @@ function CreateForm({ options, prefill, onClose, onCreated, onOpenTask }: { opti
     }
   }
 
+  const storeOptions: ComboOption[] = live.map((entry) => ({
+    value: entry.name,
+    label: entry.label || entry.name,
+    detail: entry.label && entry.label !== entry.name ? entry.name : undefined,
+    leading: <span aria-hidden style={{ background: `var(--vet-store-${storeTone(entry.name)})` }} className="size-2.5 flex-none rounded-full" />,
+  }))
+
   return (
     <>
-      <DialogBody>
+      <DialogBody className="gap-5">
         {error ? <ErrorNotice error={error} /> : null}
-        <fieldset className="m-0 flex min-w-0 flex-col gap-1.5 border-0 p-0" disabled={Boolean(fixed)}>
-          <legend className="mb-1.5 p-0 text-[13px] font-medium">Loại việc</legend>
-          <div className="grid grid-cols-2 gap-2">
-            {(['design', 'video'] as const).map((type) => (
-              <Option
-                key={type}
-                name="work_type"
-                label={DESIGN_WORK_TYPE_LABEL[type]}
-                checked={workType === type}
-                onChange={() => {
-                  setWorkType(type)
+        <Section title="Việc cần làm" wide>
+          <fieldset className={cn('m-0 flex min-w-0 flex-col gap-1.5 border-0 p-0', FULL)} disabled={Boolean(fixed)}>
+            <legend className="mb-1.5 p-0 text-[13px] font-medium">Loại việc</legend>
+            <div className="grid grid-cols-2 gap-2">
+              {(['design', 'video'] as const).map((type) => (
+                <Option
+                  key={type}
+                  name="work_type"
+                  label={DESIGN_WORK_TYPE_LABEL[type]}
+                  checked={workType === type}
+                  onChange={() => {
+                    setWorkType(type)
+                    setReuse(null)
+                    if (!categoriesFor(type).some((entry) => entry.name === category)) setCategory('')
+                  }}
+                />
+              ))}
+            </div>
+          </fieldset>
+          {live.length === 0 && options.stores.length > 0 && !fixed ? (
+            <div className={FULL}>
+              <Notice tone="warn" title="Chưa có store nào mở trên ERP">
+                Các store thiết kế vẫn nhận task trên Lark. Tạo task ở đây được sau khi Creative Lead chuyển store sang ERP.
+              </Notice>
+            </div>
+          ) : null}
+          <PickerField label="Store">
+            {(aria) => (
+              <Combobox
+                {...aria}
+                options={storeOptions}
+                value={store}
+                disabled={Boolean(fixed)}
+                placeholder="Chọn store"
+                emptyText="Không có store khớp."
+                onChange={(next) => {
+                  // A designer the person did not pick follows the store: none yet, or the last store's own.
+                  setDesigner((now) => (now === '' || now === defaultDesigner(store) ? defaultDesigner(next) : now))
+                  setStore(next)
                   setReuse(null)
-                  if (!categoriesFor(type).some((entry) => entry.name === category)) setCategory('')
                 }}
               />
-            ))}
+            )}
+          </PickerField>
+          <CategoryPicker categories={categoriesFor(workType)} value={category} onChange={setCategory} needsProduct={workType === 'design'} />
+          {workType === 'video' ? (
+            <Field label="Sản phẩm">
+              <Select value={product} onChange={(event) => setProduct(event.target.value)}>
+                <option value="">Chọn sản phẩm video</option>
+                {options.video_products.map((entry) => (
+                  <option key={entry.name} value={entry.name}>
+                    {entry.label ? `${entry.name} · ${entry.label}` : entry.name}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          ) : (
+            <FieldRow label="Sản phẩm">{chosen?.product ?? '—'}</FieldRow>
+          )}
+          <label className="flex min-h-9 items-center gap-2 self-end text-[13px] font-medium mobile:min-h-11">
+            <input type="checkbox" className="size-4 accent-accent" checked={personalized} onChange={(event) => setPersonalized(event.target.checked)} />
+            Cá nhân hoá
+          </label>
+          <div className={FULL}>
+            {fixed ? (
+              <FieldRow label="Dùng lại mã thiết kế">
+                <span className="font-mono [overflow-wrap:anywhere]">{fixed.sku}</span>
+              </FieldRow>
+            ) : (
+              <SkuReuse store={store} workType={workType} value={reuse} onChange={setReuse} />
+            )}
           </div>
-        </fieldset>
-        {live.length === 0 && options.stores.length > 0 && !fixed ? (
-          <Notice tone="warn" title="Chưa có store nào mở trên ERP">
-            Các store thiết kế vẫn nhận task trên Lark. Tạo task ở đây được sau khi Creative Lead chuyển store sang ERP.
-          </Notice>
-        ) : null}
-        <Field label="Store">
-          <Select
-            value={store}
-            disabled={Boolean(fixed)}
-            onChange={(event) => {
-              // A designer the person did not pick follows the store: none yet, or the last store's own.
-              setDesigner((now) => (now === '' || now === defaultDesigner(store) ? defaultDesigner(event.target.value) : now))
-              setStore(event.target.value)
-              setReuse(null)
-            }}
-          >
-            <option value="">Chọn store</option>
-            {live.map((entry) => (
-              <option key={entry.name} value={entry.name}>
-                {entry.label ? `${entry.name} · ${entry.label}` : entry.name}
-              </option>
-            ))}
-          </Select>
-        </Field>
-        <CategoryPicker categories={categoriesFor(workType)} value={category} onChange={setCategory} needsProduct={workType === 'design'} />
-        {workType === 'video' ? (
-          <Field label="Sản phẩm">
-            <Select value={product} onChange={(event) => setProduct(event.target.value)}>
-              <option value="">Chọn sản phẩm video</option>
-              {options.video_products.map((entry) => (
-                <option key={entry.name} value={entry.name}>
-                  {entry.label ? `${entry.name} · ${entry.label}` : entry.name}
-                </option>
-              ))}
-            </Select>
-          </Field>
-        ) : (
-          <FieldRow label="Sản phẩm">{chosen?.product ?? '—'}</FieldRow>
-        )}
-        <label className="flex items-center gap-2 text-[13px] font-medium">
-          <input type="checkbox" className="size-4 accent-accent" checked={personalized} onChange={(event) => setPersonalized(event.target.checked)} />
-          Cá nhân hoá
-        </label>
-        {fixed ? (
-          <FieldRow label="Dùng lại mã thiết kế">
-            <span className="font-mono [overflow-wrap:anywhere]">{fixed.sku}</span>
-          </FieldRow>
-        ) : (
-          <SkuReuse store={store} workType={workType} value={reuse} onChange={setReuse} />
-        )}
-        <Field label="Mức ưu tiên">
-          <Select value={String(priority)} onChange={(event) => setPriority(Number(event.target.value) as DesignPriority)}>
-            {DESIGN_PRIORITIES.map((level) => (
-              <option key={level} value={level}>
-                {DESIGN_PRIORITY_LABEL[level]}
-              </option>
-            ))}
-          </Select>
-        </Field>
+        </Section>
         <BriefFields
+          wide
           quantity={quantity}
           onQuantity={setQuantity}
           theme={theme}
@@ -534,6 +556,7 @@ function CreateForm({ options, prefill, onClose, onCreated, onOpenTask }: { opti
           designer={designer}
           onDesigner={setDesigner}
           designers={options.designers}
+          priority={<PickerField label="Mức ưu tiên" group>{(aria) => <PrioritySegments labelledBy={aria['aria-labelledby']} value={priority} onChange={setPriority} />}</PickerField>}
           requestText={requestText}
           onRequestText={setRequestText}
           links={links}
@@ -555,8 +578,12 @@ function CreateForm({ options, prefill, onClose, onCreated, onOpenTask }: { opti
   )
 }
 
-/** The fields of a brief that "Tạo task" and "Sửa yêu cầu" share. */
+/**
+ * The fields of a brief that "Tạo task" and "Sửa yêu cầu" share, in two groups: who does it and by when, then what is
+ * asked. `wide` sets them in two columns (the dialog); `priority` is the dialog's own field.
+ */
 function BriefFields(props: {
+  wide?: boolean
   quantity: string
   onQuantity: (value: string) => void
   theme: string
@@ -567,6 +594,7 @@ function BriefFields(props: {
   designer: string
   onDesigner: (value: string) => void
   designers: DesignBoardOptions['designers']
+  priority?: ReactNode
   requestText: string
   onRequestText: (value: string) => void
   links: string
@@ -575,28 +603,32 @@ function BriefFields(props: {
   /** Under the theme: the warning of likely duplicates, while the theme is typed. */
   themeNote?: ReactNode
 }) {
+  const full = props.wide ? FULL : undefined
   return (
     <>
-      <div className="grid grid-cols-2 gap-2 mobile:grid-cols-1">
+      <Section title="Ai làm, khi nào" wide={props.wide}>
+        <DesignerSelect designers={props.designers} value={props.designer} onChange={props.onDesigner} />
+        {props.priority}
+        <DeadlineField value={props.deadline} onChange={props.onDeadline} error={props.deadlineError} />
         <Field label="Số lượng" error={quantityOk(props.quantity) ? undefined : `Từ 1 đến ${MAX_QUANTITY}`}>
           <Input type="number" inputMode="numeric" min={1} max={MAX_QUANTITY} value={props.quantity} onChange={(event) => props.onQuantity(event.target.value)} />
         </Field>
-        <Field label="Hạn" error={props.deadlineError}>
-          <Input type="datetime-local" min={toDatetimeLocal(new Date())} value={props.deadline} onChange={(event) => props.onDeadline(event.target.value)} />
+      </Section>
+      <Section title="Nội dung yêu cầu" wide={props.wide}>
+        <Field label="Chủ đề" className={full}>
+          <Input value={props.theme} maxLength={THEME_LENGTH} onChange={(event) => props.onTheme(event.target.value)} />
         </Field>
-      </div>
-      <Field label="Chủ đề">
-        <Input value={props.theme} maxLength={THEME_LENGTH} onChange={(event) => props.onTheme(event.target.value)} />
-      </Field>
-      {props.themeNote}
-      <DesignerSelect designers={props.designers} value={props.designer} onChange={props.onDesigner} />
-      <Field label="Yêu cầu thiết kế">
-        <Textarea rows={4} value={props.requestText} onChange={(event) => props.onRequestText(event.target.value)} />
-      </Field>
-      <Field label="Link tham khảo">
-        <Textarea rows={2} value={props.links} onChange={(event) => props.onLinks(event.target.value)} spellCheck={false} />
-      </Field>
-      <ImagesField label="Ảnh tham khảo" files={props.images.files} onChange={props.images.setFiles} progress={props.images.progress} />
+        {props.themeNote ? <div className={full}>{props.themeNote}</div> : null}
+        <Field label="Yêu cầu thiết kế" className={full}>
+          <Textarea rows={4} value={props.requestText} onChange={(event) => props.onRequestText(event.target.value)} />
+        </Field>
+        <Field label="Link tham khảo" className={full}>
+          <Textarea rows={2} value={props.links} onChange={(event) => props.onLinks(event.target.value)} spellCheck={false} />
+        </Field>
+        <div className={full}>
+          <ImagesField label="Ảnh tham khảo" files={props.images.files} onChange={props.images.setFiles} progress={props.images.progress} />
+        </div>
+      </Section>
     </>
   )
 }
