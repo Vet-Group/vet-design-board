@@ -171,10 +171,11 @@ export function historyNote(event: DesignTaskEventKind, note: string | null | un
 }
 
 function noteValue(field: string, value: string, nameOf: (user: string) => string): string {
+  // A check box unset is written as nothing ("has_sales:  → 1").
+  if (field === 'has_sales') return value === '1' ? 'Có' : 'Không'
   if (value === '' || value === 'None') return field === 'designer' ? 'Chưa giao' : '—'
   if (field === 'priority') return DESIGN_PRIORITY_LABEL[Number(value) as DesignPriority] ?? value
   if (field === 'designer') return nameOf(value)
-  if (field === 'has_sales') return value === '1' ? 'Có' : 'Không'
   if (field === 'amazon_listing') return AMAZON_LISTING_LABEL[value as AmazonListing] ?? value
   if (field === 'creative_ratio') return CREATIVE_RATIO_LABEL[value as CreativeRatio] ?? value
   if (field === 'video_review') return VIDEO_REVIEW_LABEL[value as VideoReview] ?? value

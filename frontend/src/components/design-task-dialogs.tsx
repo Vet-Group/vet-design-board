@@ -279,14 +279,15 @@ export function ImagesField({ label, files, onChange, progress = null }: { label
           {/* A button of its own rather than the browser's, whose "no file chosen" stays after a pick: the input is
               emptied so the same file may be picked again after "Bỏ", and the picked images are listed below. */}
           <span className="flex flex-wrap items-center gap-2 text-[13px]">
-            <label className="inline-flex cursor-pointer items-center rounded-control border border-line bg-surface px-2.5 py-1.5 text-fg hover:bg-selected has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50 has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-fg">
+            <label className="inline-flex cursor-pointer items-center rounded-control border border-line bg-surface px-2.5 py-1.5 text-fg hover:bg-selected has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50 has-[:disabled]:hover:bg-surface has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-fg">
               Chọn ảnh
               <input
                 type="file"
                 accept="image/*"
                 multiple
-                // The drop zone sits between the label and the input, so the field's label is not tied to it.
-                aria-label={label}
+                // The drop zone sits between the label and the input, so the field's label is not tied to it; the
+                // name also holds the button's own words, for whoever names it by what it shows.
+                aria-label={`${label}: Chọn ảnh`}
                 disabled={sending || files.length >= MAX_IMAGES}
                 onChange={(event) => {
                   add(Array.from(event.target.files ?? []))

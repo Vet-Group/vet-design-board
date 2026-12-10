@@ -10,7 +10,8 @@ describe('historyNote', () => {
     expect(historyNote('updated', 'theme, request_text, reference_files +2', nameOf)).toBe('Chủ đề, Yêu cầu thiết kế, Ảnh tham khảo +2')
     expect(historyNote('updated', 'quantity: None → 3', nameOf)).toBe('Số lượng: — → 3')
     expect(historyNote('annotated', 'creative_ratio:  → redesign_70', nameOf)).toBe('Mức sáng tạo: — → Redesign trên 70%')
-    expect(historyNote('annotated', 'has_sales: 0 → 1', nameOf)).toBe('Có Sales: Không → Có')
+    expect(historyNote('annotated', 'has_sales:  → 1', nameOf)).toBe('Có Sales: Không → Có')
+    expect(historyNote('annotated', 'has_sales: 1 → 0', nameOf)).toBe('Có Sales: Có → Không')
   })
 
   it('names the designers of an assignment, and says "Chưa giao" for none', () => {
