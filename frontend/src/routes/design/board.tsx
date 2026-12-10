@@ -2,6 +2,7 @@ import type { ColumnDef } from '@tanstack/react-table'
 import { ChevronDown, ChevronsLeft, Plus } from 'lucide-react'
 import { parseAsInteger, parseAsString, parseAsStringLiteral, useQueryStates } from 'nuqs'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useSWRConfig } from 'swr'
 import {
   ActionToast,
   type Toast,
@@ -37,7 +38,7 @@ import {
 } from '@vet/ui'
 import { CreateTaskDialog, type TaskPrefill } from '../../components/design-task-dialogs'
 import { DesignTaskSheet, PriorityChip, STATUS_TONE, SalesChip, lateDays } from '../../components/design-task-sheet'
-import { boardKey, DESIGN_COLUMNS, DESIGN_FEATURE, DESIGN_PRIORITY_LABEL, DESIGN_ROWS_PAGE, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, skuLabel, useDesignBoard, useDesignBoardOptions, useDesignColumnPage, useDesignRows, useDesignSuggest, useOptimisticMove } from '../../lib/design-board-api'
+import { boardKey, DESIGN_COLUMNS, DESIGN_FEATURE, DESIGN_PRIORITY_LABEL, DESIGN_ROWS_PAGE, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, skuLabel, useDesignBoard, useDesignBoardOptions, useDesignColumnPage, useDesignRows, useDesignSuggest, useOptimisticMove, type ShownCards } from '../../lib/design-board-api'
 import { useDesignTaskChanged } from '../../lib/design-board-realtime'
 import { presetFor, readPresetChoice, REVIEW_ROLE, writePresetChoice, type BoardPresetId } from '../../lib/remembered-design-board'
 import { useCollapsedColumns } from './board-collapse'
@@ -417,19 +418,8 @@ export function Toggle({ pressed, onChange, children }: { pressed: boolean; onCh
   )
 }
 
-/** The next cards of the columns, loaded by "Xem thêm" against one answer of the board; a new answer starts again. */
-interface MoreCards {
-  base: DesignBoardColumns
-  cards: Partial<Record<DesignColumnStatus, DesignTaskCard[]>>
-}
-
-function withMore(board: DesignBoardColumns, more: MoreCards | null): ColumnView[] {
-  return DESIGN_COLUMNS.map((status) => {
-    const column = board.columns[status]
-    const extra = more?.base === board ? (more.cards[status] ?? []) : []
-    const seen = new Set(column.cards.map((card) => card.name))
-    return { status, count: column.count, late: column.late, late_lark: column.late_lark, cards: [...column.cards, ...extra.filter((card) => !seen.has(card.name))] }
-  })
+function columnsOf(board: DesignBoardColumns): ColumnView[] {
+  return DESIGN_COLUMNS.map((status) => ({ status, ...board.columns[status] }))
 }
 
 /**
@@ -454,7 +444,9 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
   const [url, setUrl] = useQueryStates(urlParsers, { history: 'push' })
   const [toast, setToast] = useState<Toast | null>(null)
   const [creating, setCreating] = useState<{ prefill: TaskPrefill | null } | null>(null)
-  const [more, setMore] = useState<MoreCards | null>(null)
+  // The cards "Xem thêm" loaded, per column, for the filters in force: the board is read with them (`shown`), so a read
+  // again (a move, a change elsewhere, the window's focus) keeps them and a move of one of them shows at once.
+  const [shown, setShown] = useState<{ key: string; counts: ShownCards } | null>(null)
   const [loadingMore, setLoadingMore] = useState<DesignColumnStatus | null>(null)
   const [moreError, setMoreError] = useState<{ status: DesignColumnStatus; error: UiError } | null>(null)
   const phone = useMediaQuery(MOBILE_QUERY)
@@ -494,7 +486,10 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
   const filtered = Object.keys(list ? listFilters : shared).length > 0
 
   const options = useDesignBoardOptions()
-  const board = useDesignBoard(boardFilters, !list)
+  const filterKey = boardKey(boardFilters)
+  const counts = shown?.key === filterKey ? shown.counts : {}
+  const board = useDesignBoard(boardFilters, !list, counts)
+  const { mutate } = useSWRConfig()
   const rows = useDesignRows(listFilters, url.page, url.sort ?? '', list)
   const columnPage = useDesignColumnPage()
   // What the search boxes offer under them, read only for the box in use and with the filters of the view, so a theme's
@@ -504,7 +499,7 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
   const themeSuggest = useDesignSuggest('theme', suggestFilters, suggesting === 'theme')
   const skuSuggest = useDesignSuggest('q', suggestFilters, suggesting === 'q')
   const suggestFocus = (field: 'theme' | 'q') => (focused: boolean) => setSuggesting((now) => (focused ? field : now === field ? null : now))
-  const move = useOptimisticMove(list ? null : boardKey(boardFilters))
+  const move = useOptimisticMove(list ? null : boardKey(boardFilters, counts))
 
   const reload = () => (list ? rows.reload() : board.reload())
   useDesignTaskChanged(reload)
@@ -554,10 +549,13 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
     setMoreError(null)
     try {
       const page = await columnPage.run({ status, filters: JSON.stringify(boardFilters), start })
-      setMore((current) => {
-        const kept = current?.base === base ? current.cards : {}
-        return { base, cards: { ...kept, [status]: [...(kept[status] ?? []), ...page.cards] } }
-      })
+      const column = base.columns[status]
+      const seen = new Set(column.cards.map((card) => card.name))
+      const cards = [...column.cards, ...page.cards.filter((card) => !seen.has(card.name))]
+      const next = { ...counts, [status]: cards.length }
+      // The board read with the new counts is the one on screen now: no second read and no flash before it.
+      await mutate(boardKey(boardFilters, next), { message: { columns: { ...base.columns, [status]: { ...column, count: page.count, cards } } } }, { revalidate: false })
+      setShown({ key: filterKey, counts: next })
     } catch (error) {
       setMoreError({ status, error: error as UiError })
     } finally {
@@ -590,7 +588,7 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
   ) : (
     EMPTY
   )
-  const columns = board.data ? withMore(board.data, more) : null
+  const columns = board.data ? columnsOf(board.data) : null
   const boardEmpty = columns?.every((column) => column.count === 0) ?? false
   const mayDecide = session.roles.includes(REVIEW_ROLE)
   // The order the lead sees: the loaded "Chờ duyệt" cards of the board, or the submitted rows of the list page.

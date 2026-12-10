@@ -27,7 +27,8 @@ const state: {
   suggest: { theme: DesignThemeSuggestion[]; q: DesignSkuSuggestion[] }
   suggestAsked: { field: 'theme' | 'q'; filters: DesignBoardFilters }[]
   rowsAsked: { filters: DesignBoardFilters; page: number; sort: string }[]
-} = { board: query<DesignBoardColumns>(null), rows: query<DesignTaskRows>(null), larkRows: null, sheet: null, duplicates: [], hasTasks: true, boardAsked: [], suggest: { theme: [], q: [] }, suggestAsked: [], rowsAsked: [] }
+  shownAsked: object[]
+} = { board: query<DesignBoardColumns>(null), rows: query<DesignTaskRows>(null), larkRows: null, sheet: null, duplicates: [], hasTasks: true, boardAsked: [], suggest: { theme: [], q: [] }, suggestAsked: [], rowsAsked: [], shownAsked: [] }
 const columnRun = vi.fn()
 const createRun = vi.fn()
 const readRun = vi.fn()
@@ -46,8 +47,9 @@ vi.mock('../../lib/design-board-api', async (importOriginal) => ({
     return query(state.suggest[field])
   },
   useDesignBoardOptions: () => query({ ...options(), has_tasks: state.hasTasks }),
-  useDesignBoard: (filters: DesignBoardFilters, enabled: boolean) => {
+  useDesignBoard: (filters: DesignBoardFilters, enabled: boolean, shown?: object) => {
     if (enabled) state.boardAsked.push(filters)
+    if (enabled) state.shownAsked.push(shown ?? {})
     return state.board
   },
   useDesignRows: (filters: DesignBoardFilters, page: number, sort: string, enabled: boolean) => {
@@ -119,6 +121,7 @@ beforeEach(() => {
   state.suggest = { theme: [], q: [] }
   state.suggestAsked = []
   state.rowsAsked = []
+  state.shownAsked = []
   columnRun.mockReset()
   createRun.mockReset()
   readRun.mockReset()
@@ -305,13 +308,23 @@ describe('DesignBoard columns and cards', () => {
     expect(screen.getAllByText(/^Có sales/).map((chip) => chip.textContent)).toEqual(['Có sales · 12'])
   })
 
-  it('loads the next cards of a column on "Xem thêm"', async () => {
+  it('loads the next cards of a column on "Xem thêm", and reads the board with them from then on', async () => {
     state.board = query(board([cards[0]!], { todo: 31 }))
-    columnRun.mockResolvedValue({ count: 31, cards: [card({ name: 'DT-31', sku: 'MUG-ABC91' })] })
+    const more = card({ name: 'DT-31', sku: 'MUG-ABC91' })
+    columnRun.mockImplementation(async () => {
+      // The server's answer to the board read with `shown`: the loaded card stays.
+      state.board = query(board([cards[0]!, more], { todo: 31 }))
+      return { count: 31, cards: [more] }
+    })
     renderBoard('/design/board?store=E2EDS')
+    expect(state.shownAsked.at(-1)).toEqual({})
     await userEvent.click(within(column(/^Chờ làm/)).getByRole('button', { name: 'Xem thêm' }))
     expect(columnRun).toHaveBeenCalledWith({ status: 'todo', filters: JSON.stringify({ design_store: 'E2EDS' }), start: 1 })
     expect(await within(column(/^Chờ làm/)).findByRole('button', { name: /MUG-ABC91/ })).toBeTruthy()
+    await waitFor(() => expect(state.shownAsked.at(-1)).toEqual({ todo: 2 }))
+    // Other filters start again from the first page of each column.
+    await userEvent.click(screen.getByRole('button', { name: 'Xoá lọc' }))
+    await waitFor(() => expect(state.shownAsked.at(-1)).toEqual({}))
   })
 
   it('tells a failed "Xem thêm" under the button of its column', async () => {
