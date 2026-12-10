@@ -2,6 +2,7 @@
 is in no column, row or sheet; the Lark rows show apart and take no move; each move says whether the person may take
 it and why not."""
 
+import json
 from datetime import date, timedelta
 from unittest.mock import patch
 
@@ -224,6 +225,14 @@ class TestMoreFilters(BoardCase):
 			suggest("theme", {"theme": "sinh", "status": "paused"}), [{"theme": "Giáng sinh mèo", "count": 1}]
 		)
 		self.assertEqual(suggest("theme", {"theme": "  "}), [])
+		# Under a free filter too, an "any" group included.
+		either = {
+			"match": "any",
+			"rows": [{"field": "status", "op": "is", "value": s} for s in ("paused", "todo")],
+		}
+		self.assertEqual(
+			suggest("theme", {"theme": "sinh", "cond": either}), [{"theme": "Giáng sinh mèo", "count": 2}]
+		)
 		# A count is the cards a pick shows: a task done before the done column's days only with `all_done`.
 		frappe.db.set_value(TASK, self.done, "theme", "Giáng sinh mèo")
 		frappe.db.set_value(
@@ -256,6 +265,144 @@ class TestMoreFilters(BoardCase):
 
 		self.assertTrue(self.as_user(LEAD, saved_views.views, "design_board")["can_share"])
 		self.assertFalse(self.as_user(SELLER_A, saved_views.views, "design_board")["can_share"])
+
+
+class TestFreeFilter(BoardCase):
+	"""The free filter (`cond`): conditions joined by all or any of them, on top of the fixed filters."""
+
+	def found(self, user, *rows, match="all", **filters) -> set[str]:
+		cond = {
+			"match": match,
+			"rows": [dict(zip(("field", "op", "value"), row, strict=False)) for row in rows],
+		}
+		return {name for names in self.cards(user, {**filters, "cond": cond}).values() for name in names}
+
+	def test_all_conditions_narrow_and_any_condition_widens(self):
+		frappe.db.set_value(TASK, self.todo, "theme", "Giáng sinh")
+		frappe.db.set_value(TASK, self.working, "theme", "Tết")
+		xmas, tet = ("theme", "contains", "Giáng"), ("theme", "contains", "Tết")
+		self.assertEqual(self.found(SELLER_A, xmas), {self.todo})
+		self.assertEqual(self.found(SELLER_A, ("theme", "not_contains", "Giáng"), tet), {self.working})
+		self.assertEqual(self.found(SELLER_A, xmas, tet), set())
+		self.assertEqual(self.found(SELLER_A, xmas, tet, match="any"), {self.todo, self.working})
+		self.assertEqual(self.found(SELLER_A, xmas, ("status", "is", "todo")), {self.todo})
+		self.assertEqual(self.found(SELLER_A, xmas, ("status", "is", "paused")), set())
+		self.assertEqual(
+			self.found(SELLER_A, xmas, ("status", "is", "paused"), match="any"), {self.todo, self.paused}
+		)
+		# Next to a fixed filter, which still holds.
+		self.assertEqual(self.found(SELLER_A, xmas, tet, match="any", status="todo"), {self.todo})
+		self.assertEqual(self.found(SELLER_A, xmas, tet, match="any", q="NO-SUCH-SKU"), set())
+
+	def test_the_any_group_and_the_mine_filter_both_hold(self):
+		frappe.db.set_value(TASK, self.todo, "theme", "Giáng sinh")
+		frappe.db.set_value(TASK, self.other, "theme", "Tết")
+		xmas, tet = ("theme", "contains", "Giáng"), ("theme", "contains", "Tết")
+		self.assertEqual(self.found(LEAD, xmas, tet, match="any"), {self.todo, self.other})
+		# LEAD asked for `other` and for none of the tasks of SELLER_A.
+		self.assertEqual(self.found(LEAD, xmas, tet, match="any", mine=1), {self.other})
+		self.assertEqual(self.found(LEAD, xmas, tet, match="any", mine=1, design_store="ABC"), set())
+
+	def test_a_free_filter_reads_only_what_the_person_sees(self):
+		frappe.db.set_value(TASK, self.other, "theme", "Tết")
+		self.assertEqual(self.found(LEAD, ("theme", "contains", "Tết")), {self.other})
+		self.assertEqual(self.found(SELLER_A, ("theme", "contains", "Tết")), set())
+		self.assertEqual(
+			self.found(SELLER_A, ("theme", "contains", "Tết"), ("status", "is", "todo"), match="any"),
+			{self.todo},
+		)
+
+	def test_an_empty_or_filled_theme_and_a_date_are_found_by_their_day(self):
+		frappe.db.set_value(TASK, self.todo, {"theme": "Tết", "deadline": "2030-05-10 09:00:00"})
+		frappe.db.set_value(TASK, self.working, "deadline", "2030-05-10 23:59:00")
+		frappe.db.set_value(TASK, self.handed_in, "deadline", "2030-05-11 00:00:00")
+		frappe.db.set_value(TASK, self.paused, "deadline", None)
+		ours = {self.todo, self.working, self.handed_in, self.paused}
+
+		def of(*row, **kwargs):
+			return self.found(SELLER_A, row, **kwargs) & ours
+
+		self.assertEqual(of("deadline", "on", "2030-05-10"), {self.todo, self.working})
+		self.assertEqual(of("deadline", "before", "2030-05-10"), set())
+		self.assertEqual(of("deadline", "before", "2030-05-11"), {self.todo, self.working})
+		self.assertEqual(of("deadline", "after", "2030-05-10"), {self.handed_in})
+		self.assertEqual(of("deadline", "after", "2030-05-11"), set())
+		self.assertEqual(of("deadline", "is_empty"), {self.paused})
+		self.assertEqual(of("deadline", "is_not_empty"), {self.todo, self.working, self.handed_in})
+		self.assertEqual(of("theme", "is_empty") | of("theme", "is_not_empty"), ours)
+		self.assertEqual(of("theme", "is_not_empty"), {self.todo})
+		# A day inside an any group keeps both its bounds.
+		self.assertEqual(
+			self.found(SELLER_A, ("deadline", "on", "2030-05-11"), ("theme", "is_not_empty"), match="any")
+			& ours,
+			{self.todo, self.handed_in},
+		)
+		day = str(getdate() - timedelta(days=10))
+		frappe.db.set_value(TASK, self.done, "requested_at", f"{day} 09:00:00")
+		self.assertEqual(
+			self.found(SELLER_A, ("requested_at", "on", day)) & {self.done, self.todo}, {self.done}
+		)
+
+	def test_numbers_flags_priority_and_the_source(self):
+		frappe.db.set_value(TASK, self.todo, {"quantity": 5, "priority": 2})
+		frappe.db.set_value(TASK, self.working, "quantity", 9)
+		frappe.db.set_value(TASK, self.done, "has_sales", 1)
+		legacy = self.legacy_task()
+		ours = {self.todo, self.working, self.handed_in, self.done, legacy}
+
+		def of(*row):
+			return self.found(SELLER_A, row) & ours
+
+		self.assertEqual(of("quantity", "eq", "5"), {self.todo})
+		self.assertEqual(of("quantity", "gt", "5"), {self.working})
+		self.assertEqual(of("quantity", "lt", "9") & {self.todo, self.working}, {self.todo})
+		self.assertIn(self.handed_in, of("rounds_count", "gt", "0"))
+		self.assertNotIn(self.todo, of("rounds_count", "gt", "0"))
+		self.assertEqual(of("priority", "is", "2"), {self.todo})
+		self.assertNotIn(self.todo, of("priority", "is_not", "2"))
+		self.assertEqual(of("has_sales", "yes"), {self.done})
+		self.assertNotIn(self.done, of("has_sales", "no"))
+		self.assertEqual(of("is_legacy", "yes"), {legacy})
+		self.assertNotIn(legacy, of("is_legacy", "no"))
+		self.assertEqual(of("work_type", "is", "design"), ours)
+		self.assertEqual(of("design_store", "is_not", "XYZ"), ours)
+		self.assertEqual(of("designer", "is", DRAWER) & {self.todo}, {self.todo})
+		self.assertEqual(of("sku", "starts_with", frappe.db.get_value(TASK, self.todo, "sku")), {self.todo})
+
+	def test_the_list_reads_the_same_free_filter_as_the_board(self):
+		frappe.db.set_value(TASK, self.todo, "theme", "Tết")
+		cond = json.dumps({"match": "any", "rows": [{"field": "theme", "op": "contains", "value": "Tết"}]})
+		listed = self.as_user(SELLER_A, design_board.rows, {"cond": cond}, 0, 100)
+		self.assertEqual(([row.name for row in listed["rows"]], listed["total"]), ([self.todo], 1))
+
+	def test_a_condition_outside_the_allow_list_is_refused(self):
+		def row(field="theme", op="contains", value="x"):
+			return {"field": field, "op": op, "value": value}
+
+		wrong = [
+			{"match": "all", "rows": [row("name", "is", self.todo)]},
+			{"match": "all", "rows": [row("legacy_data", "contains")]},
+			{"match": "all", "rows": [row("theme", "like")]},
+			{"match": "all", "rows": [row("status", "is", "finished")]},
+			{"match": "all", "rows": [row("quantity", "eq", "1; drop")]},
+			{"match": "none", "rows": [row()]},
+			{"match": "all", "rows": [row()] * (design_board.free_filter.MAX_ROWS + 1)},
+			{"rows": [row()]},
+			"not json",
+			[],
+		]
+		for cond in wrong:
+			with self.subTest(cond=cond):
+				self.assertRaises(
+					frappe.ValidationError, self.as_user, SELLER_A, design_board.board, {"cond": cond}
+				)
+				self.assertRaises(
+					frappe.ValidationError, self.as_user, SELLER_A, design_board.rows, {"cond": cond}
+				)
+		# Nothing set is no filter.
+		for none in (None, "", {}):
+			self.assertEqual(self.cards(SELLER_A, {"cond": none}), self.cards(SELLER_A))
+		self.assertEqual(self.cards(SELLER_A, {"cond": {"match": "all", "rows": []}}), self.cards(SELLER_A))
 
 
 class TestOptions(BoardCase):

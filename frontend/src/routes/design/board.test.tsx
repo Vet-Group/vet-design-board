@@ -660,6 +660,46 @@ describe('DesignBoard address', () => {
     })
   })
 
+  it('asks the server for the free filter the address names, counts it, shows its chips, and "Xoá lọc" drops it', async () => {
+    const cond = JSON.stringify(['any', ['theme', 'contains', 'Tết'], ['status', 'is', 'done']])
+    renderBoard(`/design/board?cond=${encodeURIComponent(cond)}`)
+    expect(lastBoardFilters()).toEqual({
+      cond: {
+        match: 'any',
+        rows: [
+          { field: 'theme', op: 'contains', value: 'Tết' },
+          { field: 'status', op: 'is', value: 'done' },
+        ],
+      },
+    })
+    // It opens the row of the other filters, which holds its button.
+    expect(screen.getByRole('button', { name: 'Bộ lọc khác (1)' }).getAttribute('aria-expanded')).toBe('true')
+    expect(screen.getByRole('button', { name: 'Lọc nâng cao (2)' })).toBeTruthy()
+    const chips = screen.getByRole('group', { name: 'Điều kiện lọc nâng cao' })
+    expect(within(chips).getByText('Chủ đề chứa Tết')).toBeTruthy()
+    await userEvent.click(within(chips).getByRole('button', { name: 'Bỏ điều kiện: Chủ đề chứa Tết' }))
+    await waitFor(() => expect(lastBoardFilters()).toEqual({ cond: { match: 'any', rows: [{ field: 'status', op: 'is', value: 'done' }] } }))
+    await userEvent.click(screen.getByRole('button', { name: 'Xoá lọc' }))
+    await waitFor(() => expect(lastBoardFilters()).toEqual({}))
+    expect(screen.queryByRole('group', { name: 'Điều kiện lọc nâng cao' })).toBeNull()
+    // The address is written after the state, on the router's own schedule.
+    await waitFor(() => expect(new URLSearchParams(window.location.search).get('cond')).toBeNull())
+  })
+  it('keeps the conditions built in "Lọc nâng cao" in the address, so a link and a saved view carry them', async () => {
+    renderBoard('/design/board')
+    await openMoreFilters()
+    await userEvent.click(screen.getByRole('button', { name: 'Lọc nâng cao' }))
+    await userEvent.type(screen.getByRole('textbox', { name: 'Giá trị' }), 'Cats')
+    await userEvent.click(screen.getByRole('button', { name: 'Áp dụng' }))
+    await waitFor(() => expect(lastBoardFilters()).toEqual({ cond: { match: 'all', rows: [{ field: 'theme', op: 'contains', value: 'Cats' }] } }))
+    expect(JSON.parse(new URLSearchParams(window.location.search).get('cond') ?? 'null')).toEqual(['all', ['theme', 'contains', 'Cats']])
+  })
+  it('reads a free filter in the address that it cannot read as none', () => {
+    renderBoard('/design/board?cond=%5B%22all%22%2C%5B%22name%22%2C%22is%22%2C%22x%22%5D%5D')
+    expect(lastBoardFilters()).toEqual({})
+    expect(screen.queryByRole('group', { name: 'Điều kiện lọc nâng cao' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Xoá lọc' })).toBeNull()
+  })
   it('searches the start of a SKU', async () => {
     renderBoard('/design/board')
     await userEvent.type(screen.getByRole('combobox', { name: 'Tìm SKU' }), 'MUG-ABC')
