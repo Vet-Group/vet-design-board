@@ -77,9 +77,26 @@ export interface DesignTaskRow extends DesignTaskCard {
 
 export interface DesignBoardColumn {
   count: number
-  /** Of `count`, the tasks past their deadline and still open (`flow.is_overdue`); 0 in "Xong" and "Tạm ngưng". */
+  /** Of `count`, the board's own tasks past their deadline and still open (`flow.is_overdue`); 0 in "Xong" and "Tạm ngưng". */
   late: number
+  /** The same of the Lark rows, which finish on Lark: counted apart so the board's own late tasks stand out. */
+  late_lark: number
   cards: DesignTaskCard[]
+}
+
+/** What `design_board.suggest` offers under the theme search box: a theme and how many tasks carry it. */
+export interface DesignThemeSuggestion {
+  theme: string
+  count: number
+}
+
+/** What it offers under the SKU search box: a task whose SKU starts with the text, newest first. */
+export interface DesignSkuSuggestion {
+  name: string
+  sku: string
+  theme: string | null
+  status: DesignTaskStatus
+  is_legacy: 0 | 1
 }
 
 export interface DesignBoardColumns {
@@ -380,7 +397,8 @@ export type DesignOverviewQuery = {
   month: string
   work_type?: 'design' | 'video'
   design_store?: string
-  legacy?: 1
+  /** The source counted: absent the board's own tasks, 1 the Lark rows, `all` both. */
+  legacy?: 1 | 'all'
 }
 
 /** One designer's month in `design_overview.designer_stats`; a metric the tasks cannot give is null, never a wrong number. */

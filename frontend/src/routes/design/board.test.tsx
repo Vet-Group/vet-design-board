@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SessionProvider, type UiError, type Query } from '@vet/ui'
 import { bootOf, bootState, settleThenCleanup, mockViewport, query } from '@vet/ui/test-support'
 import { actions, board, card, fields, options, round, row, sheet, DESIGNER, NOT_NOW, NO_RIGHT } from '../../test-support/design-board-fixtures'
-import type { DesignBoardColumns, DesignBoardFilters, DesignDuplicate, DesignTaskRows, DesignTaskSheet } from '../../types/design-board'
+import type { DesignBoardColumns, DesignBoardFilters, DesignDuplicate, DesignSkuSuggestion, DesignTaskRows, DesignTaskSheet, DesignThemeSuggestion } from '../../types/design-board'
 import { DesignBoard } from './board'
 import { CHECKING, NO_MOVE } from './board-drag'
 
@@ -22,8 +22,11 @@ const state: {
   /** Whether the person sees any task at all, as the options say. */
   hasTasks: boolean
   boardAsked: DesignBoardFilters[]
+  /** What the search boxes offer, and what they were asked with. */
+  suggest: { theme: DesignThemeSuggestion[]; q: DesignSkuSuggestion[] }
+  suggestAsked: { field: 'theme' | 'q'; filters: DesignBoardFilters }[]
   rowsAsked: { filters: DesignBoardFilters; page: number; sort: string }[]
-} = { board: query<DesignBoardColumns>(null), rows: query<DesignTaskRows>(null), larkRows: null, sheet: null, duplicates: [], hasTasks: true, boardAsked: [], rowsAsked: [] }
+} = { board: query<DesignBoardColumns>(null), rows: query<DesignTaskRows>(null), larkRows: null, sheet: null, duplicates: [], hasTasks: true, boardAsked: [], suggest: { theme: [], q: [] }, suggestAsked: [], rowsAsked: [] }
 const columnRun = vi.fn()
 const createRun = vi.fn()
 const readRun = vi.fn()
@@ -36,6 +39,10 @@ vi.mock('@vet/ui-src/components/saved-views-menu', () => ({ SavedViewsMenu: () =
 vi.mock('@vet/ui-src/lib/frappe-core', async (original) => (await import('@vet/ui/test-support')).withBoot(await original<object>()))
 vi.mock('../../lib/design-board-api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../lib/design-board-api')>()),
+  useDesignSuggest: (field: 'theme' | 'q', filters: DesignBoardFilters) => {
+    state.suggestAsked.push({ field, filters })
+    return query(filters[field] ? state.suggest[field] : [])
+  },
   useDesignBoardOptions: () => query({ ...options(), has_tasks: state.hasTasks }),
   useDesignBoard: (filters: DesignBoardFilters, enabled: boolean) => {
     if (enabled) state.boardAsked.push(filters)
@@ -106,6 +113,8 @@ beforeEach(() => {
   state.duplicates = []
   state.hasTasks = true
   state.boardAsked = []
+  state.suggest = { theme: [], q: [] }
+  state.suggestAsked = []
   state.rowsAsked = []
   columnRun.mockReset()
   createRun.mockReset()
@@ -307,6 +316,9 @@ describe('DesignBoard columns and cards', () => {
     renderBoard('/design/board')
     await waitFor(() => expect(lastBoardFilters()).toEqual({}))
     expect(within(column(/^Xong/)).getByText('Lark')).toBeTruthy()
+    // Old history few people ask for: behind "Bộ lọc khác", not in the first row.
+    expect(screen.queryByRole('combobox', { name: 'Nguồn' })).toBeNull()
+    await openMoreFilters()
     const source = screen.getByRole('combobox', { name: 'Nguồn' })
     await userEvent.selectOptions(source, 'Lịch sử Lark')
     await waitFor(() => expect(lastBoardFilters()).toEqual({ legacy: 1 }))
@@ -314,6 +326,44 @@ describe('DesignBoard columns and cards', () => {
     await waitFor(() => expect(lastBoardFilters()).toEqual({ legacy: 0 }))
     await userEvent.selectOptions(source, 'Mọi nguồn')
     await waitFor(() => expect(lastBoardFilters()).toEqual({}))
+  })
+
+  it('counts the late Lark rows of a column apart, muted, from the board\'s own late tasks', async () => {
+    const yesterday = '2026-01-01 09:00:00'
+    state.board = query(board([card({ name: 'DT-1', deadline: yesterday, overdue: true }), card({ name: 'DT-2', sku: 'MUG-ABC-L1', deadline: yesterday, overdue: true, is_legacy: 1 }), card({ name: 'DT-3', sku: 'MUG-ABC-L2', deadline: yesterday, overdue: true, is_legacy: 1 })]))
+    renderBoard('/design/board')
+    const todo = await screen.findByRole('region', { name: /^Chờ làm/ })
+    expect(within(todo).getByText('1 quá hạn').className).toContain('text-danger')
+    expect(within(todo).getByText('2 task Lark quá hạn').className).toContain('text-muted')
+  })
+
+  it('offers the themes the typed text finds under the theme box, and a pick filters on the whole theme', async () => {
+    state.suggest.theme = [{ theme: 'Giáng sinh mèo', count: 12 }, { theme: 'Giáng sinh chó', count: 3 }]
+    renderBoard('/design/board?store=E2EDS')
+    await openMoreFilters()
+    const box = screen.getByRole('combobox', { name: 'Tìm chủ đề' })
+    await userEvent.type(box, 'sinh')
+    await waitFor(() => expect(lastBoardFilters()).toEqual({ design_store: 'E2EDS', theme: 'sinh' }))
+    // Read under the other filters, so a pick never empties the board.
+    expect(state.suggestAsked.filter((asked) => asked.field === 'theme').at(-1)?.filters).toEqual({ design_store: 'E2EDS', theme: 'sinh' })
+    const list = await screen.findByRole('listbox', { name: 'Tìm chủ đề' })
+    expect(within(list).getByText('12 task')).toBeTruthy()
+    await userEvent.keyboard('{ArrowDown}{Enter}')
+    await waitFor(() => expect(lastBoardFilters()).toEqual({ design_store: 'E2EDS', theme: 'Giáng sinh chó' }))
+    expect(screen.queryByRole('listbox')).toBeNull()
+  })
+
+  it('offers the tasks whose SKU starts with the text, and a pick opens the task', async () => {
+    state.suggest.q = [{ name: 'DT-0009', sku: 'MUG-ABC9', theme: 'Mèo', status: 'todo', is_legacy: 1 }]
+    renderBoard('/design/board')
+    await userEvent.type(screen.getByRole('combobox', { name: 'Tìm SKU' }), 'MUG-ABC9')
+    const option = await screen.findByRole('option', { name: /MUG-ABC9/ })
+    expect(within(option).getByText('Lark')).toBeTruthy()
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByRole('listbox')).toBeNull()
+    await userEvent.keyboard('{ArrowDown}')
+    await userEvent.click(await screen.findByRole('option', { name: /MUG-ABC9/ }))
+    await waitFor(() => expect(new URLSearchParams(window.location.search).get('task')).toBe('DT-0009'))
   })
 
   it('switches the cards to compact with one "Gọn" toggle and remembers the choice of the person', async () => {
@@ -437,7 +487,7 @@ describe('DesignBoard on a phone', () => {
     renderBoard('/design/board?store=E2EDS')
     expect(screen.queryByRole('group', { name: 'Bộ lọc' })).toBeNull()
     expect(screen.queryByRole('combobox', { name: 'Store' })).toBeNull()
-    expect(screen.getByRole('searchbox', { name: 'Tìm SKU' })).toBeTruthy()
+    expect(screen.getByRole('combobox', { name: 'Tìm SKU' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Bảng' }).className).toContain('mobile:h-11')
     await userEvent.click(screen.getByRole('button', { name: 'Bộ lọc (1)' }))
     const sheet = await screen.findByRole('dialog', { name: 'Bộ lọc' })
@@ -586,7 +636,7 @@ describe('DesignBoard address', () => {
     renderBoard('/design/board')
     await openMoreFilters()
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Loại thiết kế' }), 'CAT-WRAP')
-    await userEvent.type(screen.getByRole('searchbox', { name: 'Tìm chủ đề' }), 'Cats')
+    await userEvent.type(screen.getByRole('combobox', { name: 'Tìm chủ đề' }), 'Cats')
     await waitFor(() => expect(lastBoardFilters()).toEqual({ category: 'CAT-WRAP', theme: 'Cats' }))
     await waitFor(() => {
       const params = new URLSearchParams(window.location.search)
@@ -596,7 +646,7 @@ describe('DesignBoard address', () => {
 
   it('searches the start of a SKU', async () => {
     renderBoard('/design/board')
-    await userEvent.type(screen.getByRole('searchbox', { name: 'Tìm SKU' }), 'MUG-ABC')
+    await userEvent.type(screen.getByRole('combobox', { name: 'Tìm SKU' }), 'MUG-ABC')
     await waitFor(() => expect(lastBoardFilters()).toEqual({ q: 'MUG-ABC' }))
   })
 

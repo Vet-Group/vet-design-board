@@ -21,6 +21,7 @@ vi.mock('@vet/ui-src/components/saved-views-menu', () => ({ SavedViewsMenu: () =
 vi.mock('@vet/ui-src/lib/frappe-core', async (original) => (await import('@vet/ui/test-support')).withBoot(await original<object>()))
 vi.mock('../../lib/design-board-api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../lib/design-board-api')>()),
+  useDesignSuggest: () => query([]),
   useDesignBoardOptions: () => query(null),
   useDesignBoard: () => state.board,
   useDesignRows: () => query({ rows: [], total: 0 }),

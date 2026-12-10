@@ -15,11 +15,13 @@ import type {
   DesignDuplicate,
   DesignPriority,
   DesignSkuMatch,
+  DesignSkuSuggestion,
   DesignTaskCreated,
   DesignTaskEventKind,
   DesignTaskRows,
   DesignTaskSheet,
   DesignTaskStatus,
+  DesignThemeSuggestion,
   DesignWorkType,
   VideoReview,
 } from '../types/design-board'
@@ -35,6 +37,7 @@ export const DESIGN_BOARD_METHOD = {
   rows: `${SCREEN}.rows`,
   task: `${SCREEN}.task`,
   duplicates: `${SCREEN}.duplicates`,
+  suggest: `${SCREEN}.suggest`,
   create:`${TASK}.create`,
   update: `${TASK}.update`,
   assign: `${TASK}.assign`,
@@ -181,6 +184,13 @@ export const useDesignTaskRead = (): Mutation<{ name: string }, DesignTaskSheet>
 /** Active SKUs that start with `query`, in the person's stores; nothing is asked for an empty query. */
 export const useSkuLookup = (query: string): Query<DesignSkuMatch[]> =>
   useQuery(DESIGN_BOARD_METHOD.lookup, { query }, query.trim() !== '')
+
+/** What a search box of the board offers for its typed text under the other filters; nothing is asked without text. */
+export function useDesignSuggest(field: 'theme', filters: DesignBoardFilters): Query<DesignThemeSuggestion[]>
+export function useDesignSuggest(field: 'q', filters: DesignBoardFilters): Query<DesignSkuSuggestion[]>
+export function useDesignSuggest(field: 'theme' | 'q', filters: DesignBoardFilters): Query<DesignThemeSuggestion[] | DesignSkuSuggestion[]> {
+  return useQuery(DESIGN_BOARD_METHOD.suggest, { field, ...filterParams(filters) }, Boolean(filters[field]?.trim()), { keepPrevious: true })
+}
 
 export const DESIGN_OVERVIEW_PATH = '/design/overview'
 
@@ -354,9 +364,9 @@ export function moveCard(board: DesignBoardColumns, task: string, to: DesignTask
   if (!card) return board
   const columns = { ...board.columns }
   const late = card.overdue ? 1 : 0
-  columns[from] = { count: Math.max(0, columns[from].count - 1), late: Math.max(0, columns[from].late - late), cards: columns[from].cards.filter((entry) => entry.name !== task) }
+  columns[from] = { ...columns[from], count: Math.max(0, columns[from].count - 1), late: Math.max(0, columns[from].late - late), cards: columns[from].cards.filter((entry) => entry.name !== task) }
   // A task moved to "Xong" or "Tạm ngưng" is no longer late; the board is read again after the move.
-  if (to !== 'void') columns[to] = { count: columns[to].count + 1, late: columns[to].late + (to === 'done' || to === 'paused' ? 0 : late), cards: [{ ...card, status: to }, ...columns[to].cards] }
+  if (to !== 'void') columns[to] = { ...columns[to], count: columns[to].count + 1, late: columns[to].late + (to === 'done' || to === 'paused' ? 0 : late), cards: [{ ...card, status: to }, ...columns[to].cards] }
   return { columns }
 }
 

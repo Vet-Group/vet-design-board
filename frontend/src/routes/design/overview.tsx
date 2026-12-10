@@ -1,4 +1,4 @@
-import { parseAsInteger, parseAsString, parseAsStringLiteral, useQueryStates } from 'nuqs'
+import { parseAsString, parseAsStringLiteral, useQueryStates } from 'nuqs'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import {
@@ -27,12 +27,12 @@ import {
 } from '../../lib/design-board-api'
 import { YEAR_MONTH, monthLabel } from '../../lib/design-points-api'
 import type { DesignOverviewCell, DesignOverviewCount, DesignOverviewQuery } from '../../types/design-board'
-import { Toggle } from './board'
 import { DesignerPerformance } from './designer-performance'
 
 const COUNTS: DesignOverviewCount[] = ['todo', 'in_progress', 'submitted', 'returned', 'paused', 'done', 'overdue']
 const WORK_TYPES = ['design', 'video'] as const
 const TABS = ['counts', 'performance'] as const
+const SOURCES = ['1', 'all'] as const
 const FILTER_SELECT = 'w-auto max-w-[220px] mobile:w-[calc(50%-4px)] mobile:max-w-none'
 const EMPTY = 'Không có task nào khớp bộ lọc.'
 const EMPTY_STATS = 'Không có task nào xong trong tháng này theo bộ lọc.'
@@ -40,14 +40,14 @@ const NOBODY = 'Chưa giao'
 const cellClass = 'whitespace-nowrap border-b border-divider px-3 py-2 text-right'
 const firstClass = 'sticky left-0 z-[1] min-w-[140px] border-b border-divider bg-surface px-3 py-2 text-left font-normal [overflow-wrap:anywhere]'
 
-/** What the address carries (`?type=&month=&store=&legacy=1&count=&tab=`): `count` is the status the table counts, `tab`
+/** What the address carries (`?type=&month=&store=&legacy=1|all&count=&tab=`): `count` is the status the table counts, `tab`
  * says whether the page shows those counts or the performance of the designers (`performance`, which only a person with
  * `design.points.read` gets). */
 const urlParsers = {
   type: parseAsStringLiteral(WORK_TYPES),
   month: parseAsString,
   store: parseAsString,
-  legacy: parseAsInteger,
+  legacy: parseAsStringLiteral(SOURCES),
   count: parseAsStringLiteral(COUNTS).withDefault('todo'),
   tab: parseAsStringLiteral(TABS).withDefault('counts'),
 }
@@ -114,7 +114,7 @@ function OverviewScreen({ canBoard, canStats }: { canBoard: boolean; canStats: b
     month,
     ...(url.type ? { work_type: url.type } : {}),
     ...(url.store ? { design_store: url.store } : {}),
-    ...(url.legacy ? { legacy: 1 as const } : {}),
+    ...(url.legacy === '1' ? { legacy: 1 as const } : url.legacy === 'all' ? { legacy: 'all' as const } : {}),
   }
   const overview = useDesignOverview(params, canBoard)
   const performance = canStats && (url.tab === 'performance' || !canBoard)
@@ -135,8 +135,9 @@ function OverviewScreen({ canBoard, canStats }: { canBoard: boolean; canStats: b
     if (where) query.set('store', where)
     if (designer) query.set('designer', designer)
     if (url.type) query.set('type', url.type)
-    // The board shows both sources when none is named; the overview counts one, so the link names it.
-    query.set('legacy', url.legacy ? '1' : '0')
+    // The board shows both sources when none is named; the overview counts the board's own tasks unless told otherwise,
+    // so the link names the source it counted.
+    if (url.legacy !== 'all') query.set('legacy', url.legacy === '1' ? '1' : '0')
     return `${DESIGN_BOARD_PATH}?${query.toString()}`
   }
 
@@ -169,9 +170,12 @@ function OverviewScreen({ canBoard, canStats }: { canBoard: boolean; canStats: b
           value={month}
           onChange={(event) => (YEAR_MONTH.test(event.target.value) ? void setUrl({ month: event.target.value }) : undefined)}
         />
-        <Toggle pressed={Boolean(url.legacy)} onChange={(next) => void setUrl({ legacy: next ? 1 : null })}>
-          Lịch sử Lark
-        </Toggle>
+        {/* The board's own tasks by default: points and performance are judged on them, the Lark rows only on request. */}
+        <Select aria-label="Nguồn" className={FILTER_SELECT} value={url.legacy ?? ''} onChange={(event) => void setUrl({ legacy: (event.target.value || null) as (typeof SOURCES)[number] | null })}>
+          <option value="">Task ERP</option>
+          <option value="1">Lịch sử Lark</option>
+          <option value="all">Mọi nguồn</option>
+        </Select>
       </div>
       {canBoard && canStats ? (
         <div role="group" aria-label="Chế độ xem" className="flex flex-wrap gap-1">
