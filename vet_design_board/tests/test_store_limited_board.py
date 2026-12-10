@@ -6,9 +6,13 @@ Paths leave out the leading `vet_design_board.`.
 """
 
 import frappe
-from vet_erp.vet_governance.tests import test_store_limited_staff as staff
-from vet_erp.vet_governance.tests.store_bound_testing import STORE_A, STORE_B, TAG, row
-from vet_erp.vet_governance.tests.store_limited_matrix import LIST, RECORD, TOKENS
+from vet_erp.contract import testing
+from vet_erp.contract.testing import MATRIX_LIST as LIST
+from vet_erp.contract.testing import MATRIX_RECORD as RECORD
+from vet_erp.contract.testing import MATRIX_TOKENS as TOKENS
+from vet_erp.contract.testing import STORE_A, STORE_B
+from vet_erp.contract.testing import STORE_TAG as TAG
+from vet_erp.contract.testing import store_bound_row as row
 
 _DTASK = {"task": "@dtask"}
 
@@ -53,23 +57,23 @@ NO_STORE = {
 
 # Each refuses the three roles at this statement of its body.
 CLOSED = {
-	"design_board_setup.readiness": "feature_access.require('design.points.manage')",
-	"design_points.set_inputs": "feature_access.require(MANAGE)",
-	"design_points.close_month": "feature_access.require(MANAGE)",
-	"design_points.reopen_month": "feature_access.require(MANAGE)",
+	"design_board_setup.readiness": "access.require('design.points.manage')",
+	"design_points.set_inputs": "access.require(MANAGE)",
+	"design_points.close_month": "access.require(MANAGE)",
+	"design_points.reopen_month": "access.require(MANAGE)",
 	"design_points.change_category": "doc = design_task._task(task, 'design.points.manage')",
-	"design_points.lock_points": "feature_access.require(MANAGE)",
+	"design_points.lock_points": "access.require(MANAGE)",
 	"design_task.claim": "doc = _task(task, 'design.task.work')",
 	"design_task.submit": "doc = _task(task, 'design.task.work')",
 	"design_task.void_sku": "doc = _task(task, 'design.points.manage')",
 	"screens.design_points.month": "everyone = _require_reader()",
 	"screens.design_points.designer_month": "everyone = _require_reader()",
-	"screens.design_points.export_month": "feature_access.require(READ)",
-	"screens.design_overview.designer_stats": "feature_access.require(STATS)",
-	"screens.design_catalog.save_category": "feature_access.require(MANAGE)",
-	"screens.design_catalog.save_product": "feature_access.require(PRODUCTS)",
-	"screens.design_catalog.set_product_code": "feature_access.require(PRODUCTS)",
-	"screens.design_catalog.points_impact": "feature_access.require(MANAGE)",
+	"screens.design_points.export_month": "access.require(READ)",
+	"screens.design_overview.designer_stats": "access.require(STATS)",
+	"screens.design_catalog.save_category": "access.require(MANAGE)",
+	"screens.design_catalog.save_product": "access.require(PRODUCTS)",
+	"screens.design_catalog.set_product_code": "access.require(PRODUCTS)",
+	"screens.design_catalog.points_impact": "access.require(MANAGE)",
 }
 
 # Commands whose answer to the records of the test is the same for a store of the person and for one that does
@@ -102,7 +106,7 @@ SHALLOW = dict.fromkeys(
 )
 
 
-class BoardMatrixCase(staff.MatrixCase):
+class BoardMatrixCase(testing.MatrixCase):
 	"""Beside the records of `MatrixCase`, a design board store of each channel store, a SKU it minted and a task."""
 
 	app, tokens, matrix, no_store, closed, shallow, reads_no_wave = (
@@ -162,17 +166,17 @@ class BoardMatrixCase(staff.MatrixCase):
 				),
 			)
 			cls.facts[store]["design_sku"] = design_sku
-		cls.facts[staff.MISSING_STORE]["design_sku"] = f"MUG-{TAG}-missing"
+		cls.facts[testing.MISSING_STORE]["design_sku"] = f"MUG-{TAG}-missing"
 		frappe.db.commit()
 
 
-class TestEveryCommandIsSorted(BoardMatrixCase, staff.TestEveryCommandIsSorted):
+class TestEveryCommandIsSorted(BoardMatrixCase, testing.TestEveryCommandIsSorted):
 	pass
 
 
-class TestARecordOfAnotherStore(BoardMatrixCase, staff.TestARecordOfAnotherStore):
+class TestARecordOfAnotherStore(BoardMatrixCase, testing.TestARecordOfAnotherStore):
 	pass
 
 
-class TestAListOfEveryStore(BoardMatrixCase, staff.TestAListOfEveryStore):
+class TestAListOfEveryStore(BoardMatrixCase, testing.TestAListOfEveryStore):
 	pass

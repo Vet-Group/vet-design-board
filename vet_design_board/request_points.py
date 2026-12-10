@@ -10,9 +10,8 @@ through its order's store."""
 
 import frappe
 from frappe import _
-from vet_erp.vet_design import design_request
-from vet_erp.vet_governance import feature_access
-from vet_erp.vet_governance.sensitive import log_sensitive_action
+from vet_erp.contract import access, design
+from vet_erp.contract.access import log_sensitive_action
 
 from vet_design_board import design_points, design_task
 from vet_design_board.core import design_points as core
@@ -24,7 +23,7 @@ CONFIRMATIONS = ("not_needed", "needed", "waiting", "confirmed")
 
 def _month_state(doc) -> tuple[bool, bool]:
 	"""(closed, frozen) of the month an accepted request counts in: frozen when ERP may not change its points."""
-	if doc.status != design_request.ACCEPTED or not doc.decided_at:
+	if doc.status != design.REQUEST_ACCEPTED or not doc.decided_at:
 		return False, False
 	year_month = design_points.month_of(doc.decided_at)
 	month = frappe.db.get_value(MONTH, year_month, ["status", "source"], as_dict=True)
@@ -36,7 +35,7 @@ def _month_state(doc) -> tuple[bool, bool]:
 @frappe.whitelist()
 def extra(request: str) -> dict:
 	"""The points fields of a request the person may read, and whether they may score it now."""
-	doc = design_request.load(request)
+	doc = design.read_request(request)
 	closed, frozen = _month_state(doc)
 	return {
 		"category": doc.category,
@@ -46,10 +45,10 @@ def extra(request: str) -> dict:
 		"points": doc.points or 0,
 		"customer_confirmation": doc.customer_confirmation or "",
 		"month_closed": closed,
-		"can_edit": feature_access.allows(SCORE)
+		"can_edit": access.allows(SCORE)
 		and bool(doc.designer)
 		and not _drew(doc)
-		and doc.status != design_request.CANCELLED
+		and doc.status != design.REQUEST_CANCELLED
 		and not frozen,
 	}
 
@@ -61,8 +60,8 @@ def _drew(doc) -> bool:
 def _scored(request: str) -> frappe._dict:
 	"""The request, for a person who may score it: someone other than its designer, like whoever decides on it. A
 	request nobody claimed yet waits: its designer is fixed once claimed, so the one who scores it never draws it."""
-	feature_access.require(SCORE)
-	doc = design_request.load(request)
+	access.require(SCORE)
+	doc = design.read_request(request)
 	if not doc.designer:
 		frappe.throw(_("Chưa có designer nhận yêu cầu này, nên chưa chấm điểm được."))
 	if _drew(doc):
@@ -75,10 +74,10 @@ def set_category(request: str, category: str) -> dict:
 	"""Score a request with a category: its points are the category's. An accepted request is scored only while its
 	month is open and not Lark's."""
 	doc = _scored(request)
-	if doc.status == design_request.CANCELLED:
+	if doc.status == design.REQUEST_CANCELLED:
 		frappe.throw(_("Yêu cầu đã huỷ."))
 	cat = design_task._category(category)
-	if doc.status == design_request.ACCEPTED:
+	if doc.status == design.REQUEST_ACCEPTED:
 		design_points.open_month(design_points.month_of(doc.decided_at))
 	# A Float field: its text is the number the person typed, so no float arithmetic reaches the points.
 	points = core.task_points(str(cat.points or 0), 1)

@@ -103,7 +103,7 @@ def compare(before: str, after: str, module: str) -> None:
 def seed(per_doctype: int = 2) -> None:
 	"""Rows in every table of the board, stored as they are (no controller runs), and a File attached to a task.
 	Refused unless the site is a disposable test site. `bench execute` commits them."""
-	from vet_erp.install import require_disposable_site
+	from vet_erp.contract.ops import require_disposable_site
 
 	require_disposable_site()
 	for doctype in DOCTYPES:

@@ -6,19 +6,24 @@ from decimal import Decimal
 
 import frappe
 from frappe.utils import getdate
-from vet_erp.vet_design import design_request as dr
-from vet_erp.vet_design.tests.design_testing import APPROVER, COORDINATOR_B, DRAWER, DUAL, OUTSIDER
-from vet_erp.vet_design.tests.test_design_request import DesignRequestCase
-from vet_erp.vet_design.tests.test_upload import SKU
-from vet_erp.vet_fulfillment.tests.blocker_testing import OTHER_STORE
-from vet_erp.vet_governance.sensitive import LOG_DOCTYPE
-from vet_erp.vet_governance.tests import governance_testing as gt
+from vet_erp.contract import design, testing
+from vet_erp.contract.testing import (
+	APPROVER,
+	COORDINATOR_B,
+	DRAWER,
+	DUAL,
+	OTHER_STORE,
+	OUTSIDER,
+	DesignRequestCase,
+)
+from vet_erp.contract.testing import REQUEST_SKU as SKU
+from vet_erp.contract.testing import SENSITIVE_LOG as LOG_DOCTYPE
 
 from vet_design_board import design_points, request_points
 from vet_design_board.design_board_setup import CATEGORY, CREATIVE_LEAD, PRODUCT, REQUEST, SETTINGS
 
 CATEGORY_NAME = "Trả đơn thường"
-CREATIVE = gt.email("reqpoints-creative")
+CREATIVE = testing.email("reqpoints-creative")
 
 
 class RequestPointsCase(DesignRequestCase):
@@ -40,7 +45,7 @@ class RequestPointsCase(DesignRequestCase):
 
 	def accepted(self) -> str:
 		name = self.submitted()
-		self.as_user(APPROVER, dr.accept, name, self.seen(SKU))
+		self.as_user(APPROVER, testing.accept_request, name, self.seen(SKU))
 		return name
 
 
@@ -104,7 +109,7 @@ class TestScoring(RequestPointsCase):
 
 	def test_the_creative_lead_scores_a_request_of_any_store(self):
 		name = self.claimed()
-		gt.make_user(CREATIVE, (CREATIVE_LEAD,))
+		testing.make_user(CREATIVE, (CREATIVE_LEAD,))
 		out = self.as_user(CREATIVE, request_points.set_category, name, self.category)
 		self.assertEqual((out["category"], out["points"], out["can_edit"]), (self.category, 1.5, True))
 
@@ -127,7 +132,7 @@ class TestScoring(RequestPointsCase):
 
 	def test_a_cancelled_request_is_not_scored(self):
 		name = self.claimed()
-		self.as_user(APPROVER, dr.cancel, name, "Khách huỷ đơn")
+		self.as_user(APPROVER, testing.cancel_request, name, "Khách huỷ đơn")
 		with self.assertRaisesRegex(frappe.ValidationError, "đã huỷ"):
 			self.as_user(APPROVER, request_points.set_category, name, self.category)
 		self.assertIsNone(frappe.db.get_value(REQUEST, name, "category"))
@@ -140,7 +145,7 @@ class TestConfirmation(RequestPointsCase):
 			self.as_user(APPROVER, request_points.set_customer_confirmation, name, "maybe")
 		out = self.as_user(APPROVER, request_points.set_customer_confirmation, name, "waiting")
 		self.assertEqual(out["customer_confirmation"], "waiting")
-		self.as_user(APPROVER, dr.accept, name, self.seen(SKU))
-		self.assertEqual(self.status(name), dr.ACCEPTED)
+		self.as_user(APPROVER, testing.accept_request, name, self.seen(SKU))
+		self.assertEqual(self.status(name), design.REQUEST_ACCEPTED)
 		self.as_user(APPROVER, request_points.set_customer_confirmation, name, "")
 		self.assertEqual(frappe.db.get_value(REQUEST, name, "customer_confirmation"), "")

@@ -1,4 +1,3 @@
-from vet_design_board.design_board_hooks import add_hooks as _add_hooks
 from vet_design_board.old_paths import OLD_PATHS as _OLD_PATHS
 
 app_name = "vet_design_board"
@@ -20,41 +19,35 @@ scheduler_events = {
 	}
 }
 
-# Read by vet_erp (`design_board_hooks`): the methods a design partner may call, the board's E2E seed, its DocTypes in
-# the store register with their permission hooks, and the rest vet_erp reads of the board without naming it.
-_add_hooks(globals())
-
 # The paths of the board's methods while it lived in vet_erp, for one release (`old_paths.py`).
 override_whitelisted_methods = dict(_OLD_PATHS)
 
-# The saved filter views of the board (`vet_erp.vet_workspace.saved_views`): the parameters of its address that a view
-# keeps. Left out: the searches `q` and `theme`, the page and the task open in the sheet.
-vet_saved_view_lists = [
-	{
-		"key": "design_board",
-		"params": [
-			"view",
-			"store",
-			"designer",
-			"unassigned",
-			"type",
-			"due",
-			"priority",
-			"mine",
-			"legacy",
-			"done",
-			"status",
-			"sort",
-			"theme",
-			"from",
-			"to",
-			"category",
-			"product",
-			"by",
-			"cond",
-		],
-		"gate": "vet_design_board.screens.design_board.require_read",
-		# The Creative Lead runs the board, so may set its company default besides the Operations Lead.
-		"default_roles": ["VET Creative Lead"],
-	}
-]
+# Read by vet_erp's store rule (`design_board_hooks`): the board's DocTypes whose store scope also limits Customer
+# Support and HR, and the DocType of its design stores. What else the board registers with vet_erp is in
+# `vet_contract.py`.
+vet_design_scope_doctypes = ["vet_design_board.design_board_hooks.DESIGN_SCOPE"]
+vet_design_store_doctype = ["vet_design_board.design_board_hooks.DESIGN_STORE"]
+
+# The store rule of vet_erp on the board's DocTypes of the store register (`STORE_BOUND` of `vet_contract.py`):
+# `registration.QUERY_CONDITIONS` and `registration.HAS_PERMISSION` of the contract, written as strings because this
+# file imports nothing of vet_erp.
+permission_query_conditions = {
+	"VET Design Store": "vet_erp.vet_governance.store_bound.query_conditions",
+	"VET Design SKU": "vet_erp.vet_governance.store_bound.query_conditions",
+	"VET Design Counter": "vet_erp.vet_governance.store_bound.query_conditions",
+	"VET Design Task": "vet_erp.vet_governance.store_bound.query_conditions",
+	"VET Design Task Round": "vet_erp.vet_governance.store_bound.query_conditions",
+	"VET Design Task Event": "vet_erp.vet_governance.store_bound.query_conditions",
+	"VET Design Pin": "vet_erp.vet_governance.store_bound.query_conditions",
+	"VET Design Task Comment": "vet_erp.vet_governance.store_bound.query_conditions",
+}
+has_permission = {
+	"VET Design Store": "vet_erp.vet_governance.store_bound.has_permission",
+	"VET Design SKU": "vet_erp.vet_governance.store_bound.has_permission",
+	"VET Design Counter": "vet_erp.vet_governance.store_bound.has_permission",
+	"VET Design Task": "vet_erp.vet_governance.store_bound.has_permission",
+	"VET Design Task Round": "vet_erp.vet_governance.store_bound.has_permission",
+	"VET Design Task Event": "vet_erp.vet_governance.store_bound.has_permission",
+	"VET Design Pin": "vet_erp.vet_governance.store_bound.has_permission",
+	"VET Design Task Comment": "vet_erp.vet_governance.store_bound.has_permission",
+}

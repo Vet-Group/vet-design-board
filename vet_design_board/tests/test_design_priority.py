@@ -3,7 +3,7 @@ Creative Lead and the admins change it, and everyone else reads it. The server d
 nothing. The board sorts and filters by it."""
 
 import frappe
-from vet_erp.vet_governance.tests import governance_testing as gt
+from vet_erp.contract import testing
 
 from vet_design_board import design_task
 from vet_design_board.core import design_task_flow as flow
@@ -13,15 +13,15 @@ from vet_design_board.tests.design_board_testing import DRAWER, LEAD, SELLER_A, 
 from vet_design_board.tests.test_design_task_flow import SELLER_DRAWER, TaskCase
 
 REFUSED = (frappe.ValidationError, frappe.exceptions.FrappeTypeError)
-OPS_LEAD, ADMIN_USER = (gt.email(f"desboard-{n}") for n in ("ops-lead", "admin"))
+OPS_LEAD, ADMIN_USER = (testing.email(f"desboard-{n}") for n in ("ops-lead", "admin"))
 
 
 class PriorityCase(TaskCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()
-		gt.make_user(OPS_LEAD, ("VET Operations Lead",))
-		gt.make_user(ADMIN_USER, ("System Manager",))
+		testing.make_user(OPS_LEAD, ("VET Operations Lead",))
+		testing.make_user(ADMIN_USER, ("System Manager",))
 
 	def priority(self, task: str) -> int:
 		return frappe.db.get_value(TASK, task, "priority")

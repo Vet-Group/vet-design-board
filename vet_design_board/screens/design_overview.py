@@ -16,7 +16,7 @@ enough. Nothing here writes.
 import frappe
 from frappe import _
 from frappe.utils import cint, now_datetime
-from vet_erp.vet_governance import feature_access, store_bound
+from vet_erp.contract import access
 
 from vet_design_board import design_points
 from vet_design_board.core import design_task_flow as flow
@@ -72,7 +72,7 @@ def overview(
 	design_store: str | None = None,
 	legacy: int | str = 0,
 ) -> dict:
-	feature_access.require(design_board.READ)
+	access.require(design_board.READ)
 	month = month or now_datetime().strftime("%Y-%m")
 	first, last = design_points.bounds(month)
 	source = _source(legacy)
@@ -113,13 +113,13 @@ def designer_stats(
 
 	One grouped read. It is raw SQL, not `get_list`, because the conditional averages need it and the board's DocPerms
 	would narrow HR to the stores it asks designs for; the store scope is the one outside the board
-	(`store_bound.condition(every_board_store=True)`), as for the points, so HR judges every designer.
+	(`access.store_condition(outside_audience=True)`), as for the points, so HR judges every designer.
 
 	The fields used: `done_day` (the month), `deadline`, `done_at` (the approval moment), `started_at` (the claim
 	moment) and `rounds_count` (submissions; revisions = submissions - 1). A task taken over from Lark has no
 	submissions counted and may lack `started_at`, `done_at` or `deadline`: it drops out of the metric that needs the
 	missing field, never into a wrong number. `modified` is never used."""
-	feature_access.require(STATS)
+	access.require(STATS)
 	month = month or now_datetime().strftime("%Y-%m")
 	first, last = design_points.bounds(month)
 	narrow = _narrow(work_type, design_store)
@@ -129,7 +129,7 @@ def designer_stats(
 	conditions = [f"t.`{field}` = %({field})s" for field, _op, _value in narrow]
 	if source is not None:
 		conditions.append("t.is_legacy = %(legacy)s")
-	if scope := store_bound.condition(TASK, alias="t", every_board_store=True):
+	if scope := access.store_condition(TASK, alias="t", outside_audience=True):
 		conditions.append(scope)
 	extra = "".join(f" and {condition}" for condition in conditions)
 	# nosemgrep: frappe-sql-format-injection  # constants, %(name)s placeholders and the store condition (escaped) are formatted in

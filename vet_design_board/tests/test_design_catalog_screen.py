@@ -7,10 +7,9 @@ from unittest.mock import patch
 
 import frappe
 from frappe.utils import get_fullname
-from vet_erp.vet_governance import feature_access, partner_access
-from vet_erp.vet_governance.partner_access import PARTNER_ROLE
-from vet_erp.vet_governance.sensitive import LOG_DOCTYPE
-from vet_erp.vet_governance.tests import governance_testing as gt
+from vet_erp.contract import access, testing
+from vet_erp.contract.testing import PARTNER_ROLE
+from vet_erp.contract.testing import SENSITIVE_LOG as LOG_DOCTYPE
 
 from vet_design_board import design_task
 from vet_design_board.design_board_setup import CATEGORY, PRODUCT, TASK
@@ -19,7 +18,7 @@ from vet_design_board.tests.design_board_testing import CATEGORY_NAME, DRAWER, L
 from vet_design_board.tests.test_design_task_flow import TaskCase
 
 # Fulfillment's catalog staff, with no role of the design board; a design partner.
-CATALOG, PARTNER = gt.email("descat-catalog"), gt.email("descat-partner")
+CATALOG, PARTNER = testing.email("descat-catalog"), testing.email("descat-partner")
 LINE = "DESCAT-LINE"
 
 
@@ -27,8 +26,8 @@ class CatalogCase(TaskCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()
-		gt.make_user(CATALOG, ("VET Catalog",))
-		gt.make_user(PARTNER, (PARTNER_ROLE,))
+		testing.make_user(CATALOG, ("VET Catalog",))
+		testing.make_user(PARTNER, (PARTNER_ROLE,))
 
 	def save(self, values: dict, name: str | None = None, user: str = LEAD, **kwargs) -> str:
 		return self.as_user(user, design_catalog.save_category, values, name, **kwargs)["name"]
@@ -77,11 +76,11 @@ class TestWhoReadsAndWrites(CatalogCase):
 				self.assertRaises(frappe.PermissionError, self.as_user, user, design_catalog.categories)
 				self.assertRaises(frappe.PermissionError, self.as_user, user, design_catalog.options)
 		# A partner's request for any of them is refused before it runs, too.
-		self.assertEqual({m for m in partner_access.allowed_methods() if ".design_catalog." in m}, set())
+		self.assertEqual({m for m in testing.allowed_methods() if ".design_catalog." in m}, set())
 
 	def test_the_feature_without_the_docperm_writes_nothing(self):
 		# A role the matrix gave the feature to, but whose DocPerm only reads: the save checks the DocPerm too.
-		with patch.object(feature_access, "allows", return_value=True):
+		with patch.object(access, "allows", return_value=True), patch.object(access, "require"):
 			self.assertRaises(frappe.PermissionError, self.save, {"points": 9}, self.mug, user=SELLER_A)
 			self.assertRaises(
 				frappe.PermissionError,

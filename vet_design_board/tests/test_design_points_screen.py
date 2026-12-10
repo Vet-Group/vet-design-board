@@ -8,7 +8,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import frappe
-from vet_erp.vet_governance.sensitive import LOG_DOCTYPE
+from vet_erp.contract.testing import SENSITIVE_LOG as LOG_DOCTYPE
 
 from vet_design_board import design_points
 from vet_design_board.design_board_setup import MONTH

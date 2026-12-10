@@ -15,8 +15,9 @@ dependencies = [
 requires = ["flit_core >=3.4,<4"]
 build-backend = "flit_core.buildapi"
 
-# Read by bench. vet_erp has no release numbers of its own: the erp repository pins this app's tag in
-# infra/image/apps.json, and .github/erp-ref names the erp tag this app is tested against.
+# Read by bench. This app uses vet_erp only through vet_erp.contract and declares the contract version it needs in
+# vet_design_board/vet_contract.py (CONTRACT). The erp repository pins this app's tag in infra/image/apps.json, and
+# .github/erp-ref names the erp release tag this app is tested against.
 [tool.bench.frappe-dependencies]
 frappe = ">=16.35.0,<17.0.0"
 erpnext = ">=16.36.0,<17.0.0"

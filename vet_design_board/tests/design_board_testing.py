@@ -4,7 +4,7 @@ points. Every test runs inside a savepoint that is rolled back after it, so each
 
 import frappe
 from frappe.tests import IntegrationTestCase
-from vet_erp.vet_governance.tests import governance_testing as gt
+from vet_erp.contract import testing
 
 from vet_design_board import design_task
 from vet_design_board.design_board_setup import (
@@ -20,7 +20,7 @@ from vet_design_board.design_board_setup import (
 
 CHANNEL_A, CHANNEL_B = "DESBOARD-A", "DESBOARD-B"
 SELLER_A, SELLER_B, DRAWER, LEAD, HR_USER, OUTSIDER = (
-	gt.email(f"desboard-{n}") for n in ("seller-a", "seller-b", "drawer", "lead", "hr", "outsider")
+	testing.email(f"desboard-{n}") for n in ("seller-a", "seller-b", "drawer", "lead", "hr", "outsider")
 )
 CATEGORY_NAME = "Mug thường"
 
@@ -71,7 +71,7 @@ class DesignBoardCase(IntegrationTestCase):
 			(HR_USER, (HR,)),
 			(OUTSIDER, ("VET Finance",)),
 		):
-			gt.make_user(user, roles)
+			testing.make_user(user, roles)
 		for user, store in ((SELLER_A, CHANNEL_A), (SELLER_B, CHANNEL_B)):
 			frappe.get_doc(
 				{"doctype": "User Permission", "user": user, "allow": "VET Channel Store", "for_value": store}
@@ -130,8 +130,8 @@ class DesignBoardCase(IntegrationTestCase):
 		)
 
 
-# The design stores of the persona E2E suite (`vet_workspace/tests/e2e_fixture.py`, which seeds the board through the
-# hook `vet_e2e_seeds`): one of the seller's channel store, one of the other store, which the seller must never see.
+# The design stores of the persona E2E suite (`vet_workspace/tests/e2e_fixture.py`, which seeds the board through
+# `vet_contract.E2E_SEEDS`): one of the seller's channel store, one of the other store, which the seller must never see.
 E2E_STORES = {"store": "E2EDS", "other_store": "E2EOS"}
 
 

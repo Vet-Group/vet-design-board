@@ -8,8 +8,8 @@ from datetime import datetime, timedelta
 
 import frappe
 from frappe.utils import add_months, getdate, now_datetime
-from vet_erp.vet_governance.partner_access import PARTNER_ROLE
-from vet_erp.vet_governance.tests import governance_testing as gt
+from vet_erp.contract import testing
+from vet_erp.contract.testing import PARTNER_ROLE
 
 from vet_design_board import design_task
 from vet_design_board.design_board_setup import CREATIVE_LEAD, TASK
@@ -26,8 +26,8 @@ from vet_design_board.tests.design_board_testing import (
 from vet_design_board.tests.test_design_board_screen import BoardCase
 from vet_design_board.tests.test_design_task_flow import DRAWER_2, LINK
 
-PARTNER, CHANNEL_P = gt.email("desboard-ov-partner"), "DESBOARD-OVP"
-LIMITED_LEAD = gt.email("desboard-ov-limited-lead")
+PARTNER, CHANNEL_P = testing.email("desboard-ov-partner"), "DESBOARD-OVP"
+LIMITED_LEAD = testing.email("desboard-ov-limited-lead")
 MARCH = "2026-03"
 ZERO = dict.fromkeys(design_overview.COUNTS, 0)
 
@@ -86,7 +86,7 @@ class TestPartnerOverview(BoardCase):
 	def setUpClass(cls):
 		super().setUpClass()
 		channel_store(CHANNEL_P)
-		gt.make_user(PARTNER, (PARTNER_ROLE,))
+		testing.make_user(PARTNER, (PARTNER_ROLE,))
 		frappe.get_doc(
 			{
 				"doctype": "User Permission",
@@ -118,7 +118,7 @@ class TestDesignerStats(BoardCase):
 	def setUpClass(cls):
 		super().setUpClass()
 		# A Creative Lead who sees one store only.
-		gt.make_user(LIMITED_LEAD, (CREATIVE_LEAD,))
+		testing.make_user(LIMITED_LEAD, (CREATIVE_LEAD,))
 		frappe.get_doc(
 			{
 				"doctype": "User Permission",

@@ -1,45 +1,53 @@
 """The method paths the design board had in vet_erp, kept for one release after its move to this app.
 
 An open page of the old SPA, a saved export link or a partner's client still reaches the method: `hooks.py` hands
-these to Frappe as `override_whitelisted_methods`, and `design_board_setup.PARTNER_METHODS` lets a partner call the
-old path of a method of theirs. Drop this file the release after."""
+these to Frappe as `override_whitelisted_methods`, and `vet_contract.PARTNER_METHODS` lets a partner call the old path
+of a method of theirs. Written out in full: each old path is a key of `override_whitelisted_methods`, the one form of
+a `vet_erp.` path outside the contract that the contract check accepts. Drop this file the release after."""
 
-# Old module: (new module, its whitelisted methods).
-_MOVED = {
-	"vet_erp.vet_design.design_board_setup": ("vet_design_board.design_board_setup", "readiness"),
-	"vet_erp.vet_design.design_comment": ("vet_design_board.design_comment", "add_comment"),
-	"vet_erp.vet_design.design_pins": ("vet_design_board.design_pins", "add_pin remove_pin"),
-	"vet_erp.vet_design.design_points": (
-		"vet_design_board.design_points",
-		"set_inputs close_month reopen_month change_category lock_points",
-	),
-	"vet_erp.vet_design.design_sku": ("vet_design_board.design_sku", "lookup"),
-	"vet_erp.vet_design.design_task": (
-		"vet_design_board.design_task",
-		"create update set_priority assign claim submit approve return_ pause resume void void_sku revise annotate",
-	),
-	"vet_erp.vet_design.design_withdraw": ("vet_design_board.design_withdraw", "withdraw"),
-	"vet_erp.vet_design.request_points": (
-		"vet_design_board.request_points",
-		"extra set_category set_customer_confirmation",
-	),
-	"vet_erp.vet_workspace.screens.design_board": (
-		"vet_design_board.screens.design_board",
-		"options board column rows task duplicates",
-	),
-	"vet_erp.vet_workspace.screens.design_catalog": (
-		"vet_design_board.screens.design_catalog",
-		"options categories points_impact save_category save_product",
-	),
-	"vet_erp.vet_workspace.screens.design_overview": (
-		"vet_design_board.screens.design_overview",
-		"overview designer_stats",
-	),
-	"vet_erp.vet_workspace.screens.design_points": (
-		"vet_design_board.screens.design_points",
-		"month designer_month export_month",
-	),
-}
 OLD_PATHS = {
-	f"{old}.{name}": f"{new}.{name}" for old, (new, names) in _MOVED.items() for name in names.split()
+	"vet_erp.vet_design.design_board_setup.readiness": "vet_design_board.design_board_setup.readiness",
+	"vet_erp.vet_design.design_comment.add_comment": "vet_design_board.design_comment.add_comment",
+	"vet_erp.vet_design.design_pins.add_pin": "vet_design_board.design_pins.add_pin",
+	"vet_erp.vet_design.design_pins.remove_pin": "vet_design_board.design_pins.remove_pin",
+	"vet_erp.vet_design.design_points.set_inputs": "vet_design_board.design_points.set_inputs",
+	"vet_erp.vet_design.design_points.close_month": "vet_design_board.design_points.close_month",
+	"vet_erp.vet_design.design_points.reopen_month": "vet_design_board.design_points.reopen_month",
+	"vet_erp.vet_design.design_points.change_category": "vet_design_board.design_points.change_category",
+	"vet_erp.vet_design.design_points.lock_points": "vet_design_board.design_points.lock_points",
+	"vet_erp.vet_design.design_sku.lookup": "vet_design_board.design_sku.lookup",
+	"vet_erp.vet_design.design_task.create": "vet_design_board.design_task.create",
+	"vet_erp.vet_design.design_task.update": "vet_design_board.design_task.update",
+	"vet_erp.vet_design.design_task.set_priority": "vet_design_board.design_task.set_priority",
+	"vet_erp.vet_design.design_task.assign": "vet_design_board.design_task.assign",
+	"vet_erp.vet_design.design_task.claim": "vet_design_board.design_task.claim",
+	"vet_erp.vet_design.design_task.submit": "vet_design_board.design_task.submit",
+	"vet_erp.vet_design.design_task.approve": "vet_design_board.design_task.approve",
+	"vet_erp.vet_design.design_task.return_": "vet_design_board.design_task.return_",
+	"vet_erp.vet_design.design_task.pause": "vet_design_board.design_task.pause",
+	"vet_erp.vet_design.design_task.resume": "vet_design_board.design_task.resume",
+	"vet_erp.vet_design.design_task.void": "vet_design_board.design_task.void",
+	"vet_erp.vet_design.design_task.void_sku": "vet_design_board.design_task.void_sku",
+	"vet_erp.vet_design.design_task.revise": "vet_design_board.design_task.revise",
+	"vet_erp.vet_design.design_task.annotate": "vet_design_board.design_task.annotate",
+	"vet_erp.vet_design.design_withdraw.withdraw": "vet_design_board.design_withdraw.withdraw",
+	"vet_erp.vet_design.request_points.extra": "vet_design_board.request_points.extra",
+	"vet_erp.vet_design.request_points.set_category": "vet_design_board.request_points.set_category",
+	"vet_erp.vet_design.request_points.set_customer_confirmation": "vet_design_board.request_points.set_customer_confirmation",
+	"vet_erp.vet_workspace.screens.design_board.options": "vet_design_board.screens.design_board.options",
+	"vet_erp.vet_workspace.screens.design_board.board": "vet_design_board.screens.design_board.board",
+	"vet_erp.vet_workspace.screens.design_board.column": "vet_design_board.screens.design_board.column",
+	"vet_erp.vet_workspace.screens.design_board.rows": "vet_design_board.screens.design_board.rows",
+	"vet_erp.vet_workspace.screens.design_board.task": "vet_design_board.screens.design_board.task",
+	"vet_erp.vet_workspace.screens.design_board.duplicates": "vet_design_board.screens.design_board.duplicates",
+	"vet_erp.vet_workspace.screens.design_catalog.options": "vet_design_board.screens.design_catalog.options",
+	"vet_erp.vet_workspace.screens.design_catalog.categories": "vet_design_board.screens.design_catalog.categories",
+	"vet_erp.vet_workspace.screens.design_catalog.points_impact": "vet_design_board.screens.design_catalog.points_impact",
+	"vet_erp.vet_workspace.screens.design_catalog.save_category": "vet_design_board.screens.design_catalog.save_category",
+	"vet_erp.vet_workspace.screens.design_catalog.save_product": "vet_design_board.screens.design_catalog.save_product",
+	"vet_erp.vet_workspace.screens.design_overview.overview": "vet_design_board.screens.design_overview.overview",
+	"vet_erp.vet_workspace.screens.design_overview.designer_stats": "vet_design_board.screens.design_overview.designer_stats",
+	"vet_erp.vet_workspace.screens.design_points.month": "vet_design_board.screens.design_points.month",
+	"vet_erp.vet_workspace.screens.design_points.designer_month": "vet_design_board.screens.design_points.designer_month",
+	"vet_erp.vet_workspace.screens.design_points.export_month": "vet_design_board.screens.design_points.export_month",
 }

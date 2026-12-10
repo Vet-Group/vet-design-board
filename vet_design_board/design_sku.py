@@ -17,8 +17,8 @@ Frappe's naming series is not used: deleting the last document gives its number 
 import frappe
 from frappe import _
 from frappe.utils import cint, get_datetime, now_datetime
-from vet_erp.vet_governance import feature_access
-from vet_erp.vet_governance.sensitive import log_sensitive_action
+from vet_erp.contract import access
+from vet_erp.contract.access import log_sensitive_action
 
 from vet_design_board.core import design_sku as core_sku
 from vet_design_board.core import design_task_flow
@@ -197,8 +197,8 @@ def raise_floor(design_store: str, floor: int, dumped_at) -> bool:
 
 
 def personalized(skus: list[str] | None = None) -> set[str]:
-	"""The SKUs of `skus` (every one when None) whose active registry row says personalized: hook
-	`vet_personalized_skus`, read by `custom_design` (a `#` in the name alone does not count)."""
+	"""The SKUs of `skus` (every one when None) whose active registry row says personalized:
+	`vet_contract.PERSONALIZED_SKUS`, read by `custom_design` (a `#` in the name alone does not count)."""
 	filters = {"personalized": 1, "status": "active"}
 	if skus is not None:
 		if not skus:
@@ -210,7 +210,7 @@ def personalized(skus: list[str] | None = None) -> set[str]:
 @frappe.whitelist()
 def lookup(query: str, limit: int = 20) -> list[dict]:
 	"""Active SKUs that start with `query`, among the stores the person may see (store scope through the register)."""
-	feature_access.require("design.board.read")
+	access.require("design.board.read")
 	prefix = (query or "").strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 	if not prefix:
 		return []

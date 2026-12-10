@@ -19,12 +19,14 @@ moved here with its history; its DocTypes keep their names and tables, in the mo
   migrate fingerprint covers), which decides the deploy path. It only moves the pin forward; to go back, revert the
   pin pull request. The release reaches production in the next night deploy batch, where
   `python3 scripts/pin_app.py check` first lists any app tag that is still unpinned.
-- Tests: `.github/workflows/ci.yml` builds a bench with Frappe, ERPNext and `vet_erp` at the `erp` tag or commit in
-  `.github/erp-ref`, installs this app on a test site and runs `bench run-tests --app vet_design_board`; the pure
-  tests (`pytest`, `vet_design_board/core` and `vet_design_board/tests/pure`) run without a site. The `erp` CI also
+- Tests: `.github/workflows/ci.yml` builds a bench with Frappe, ERPNext and `vet_erp` at the `erp` release tag in
+  `.github/erp-ref`, installs this app on a test site and runs `bench run-tests --app vet_design_board`; the contract
+  check (`scripts/child_app_contract.py` of `erp`) and the pure tests (`pytest`, `vet_design_board/core` and
+  `vet_design_board/tests/pure`) run without a site. The `erp` CI also
   runs the bench tests at the pinned tag, so a change in `vet_erp` that breaks this app fails there.
-- No version range for `vet_erp`: it has no version number kept in step with the `erp` releases, so a range would
-  check nothing. The two CI runs above are what keep this app and `vet_erp` compatible (ADR-13).
+- No version range for `vet_erp` in `pyproject.toml`: the app declares the version of the `vet_erp` contract it needs
+  in `vet_design_board/vet_contract.py` (`CONTRACT`), and the two CI runs above keep this app and `vet_erp`
+  compatible (ADR-13).
 - Local development: clone this repository into a folder, set `VET_DEV_APPS_SRC` to that folder and run
   `scripts/dev.sh up` and `bootstrap` in an `erp` checkout; the dev bench then uses this checkout instead of the tag.
 
@@ -48,20 +50,28 @@ space's id, label, icon, order, screens with the feature keys that show them, an
   shared libraries there, so there is one React.
 - In `frontend/`: `npm ci`, then `npm run lint`, `npm run typecheck` (writes the git-ignored `tsconfig.erp.json`),
   `npm test` and `npm run build`; then `python -I scripts/check-space-file.py` checks `space.json` the way the Workspace
-  server reads it. CI runs these against the `erp` commit in `.github/erp-ref`, which must hold the shell's side of the
+  server reads it. CI runs these against the `erp` release in `.github/erp-ref`, which must hold the shell's side of the
   contract (`@vet/ui`, the space loader).
 - A screen added or renamed changes `src/space.tsx` and `src/space-data.ts` together (`src/space.test.tsx` fails when
   they disagree, or when a feature key is not one of the board's).
 
 ## What this app may use of `vet_erp`
 
-`vet_erp` never imports this app: its guard BOARD-01 checks that. The other way, `tests/pure/test_boundary.py`
-checks that the app's code imports only the modules in `ENTRY_POINTS` and none of their private names, and that its
-tests import only those and the modules in `TEST_HELPERS` (test helpers of `vet_erp` and the modules they check).
-A change in `vet_erp` to one of these is a change to this app's contract: run this app's tests against it.
+`vet_erp` never imports this app: its guard BOARD-01 checks that. The other way, the app uses `vet_erp` only through
+its child-app contract, `vet_erp.contract` (and `vet_erp.contract.testing` under `tests/`), whose names are listed in
+`vet_erp/contract/surface.json` of `erp`. A name the board needs that the contract lacks is added on the `erp` side
+first (a minor contract version), then `.github/erp-ref` and `CONTRACT` move to that release. CI runs
+`scripts/child_app_contract.py` of `erp` on this app before the pure tests; run it locally beside an `erp` checkout:
 
-`vet_erp` reads two hooks of this app: `vet_partner_methods` (the methods a design partner may call) and
-`vet_e2e_seeds` (the board's rows in the persona E2E suite).
+```
+python3 ../erp/scripts/child_app_contract.py .   # prints "no problem"
+python3 ../erp/scripts/child_app_hooks.py .
+```
+
+What the board registers with `vet_erp` (the methods a design partner may call, its DocTypes in the store register,
+its kept and partner files, My Work kinds, bell notices, personalized SKUs, saved views and the E2E seed) is plain data
+in `vet_design_board/vet_contract.py`, outside the migrate fingerprint. `hooks.py` keeps only Frappe hooks, written out as
+literals, and the two hooks of `vet_erp`'s store rule (`vet_design_scope_doctypes`, `vet_design_store_doctype`).
 
 ## Moving the board out of `vet_erp`
 
@@ -94,3 +104,4 @@ deploy together, in one image:
   `scripts/child_app_hooks.py` on this app; the erp CI runs it on every child app.
 - A change to a DocType JSON, a patch or `hooks.py` changes the migrate fingerprint, so its deploy takes the whole ERP
   to the maintenance page: batch it into the owner's scheduled deploys. A code-only change deploys without a migrate.
+  A change to `vet_contract.py` alone is code-only.

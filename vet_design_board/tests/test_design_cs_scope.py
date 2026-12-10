@@ -2,10 +2,9 @@
 assigned is no store, a store of a design partner is never theirs, and their other screens keep every store."""
 
 import frappe
-from vet_erp.vet_governance import feature_access, store_bound_frappe
-from vet_erp.vet_governance.permissions import design_scope, store_scope
-from vet_erp.vet_governance.sso import sync_store_permissions
-from vet_erp.vet_governance.tests import governance_testing as gt
+from vet_erp.contract import access, testing
+from vet_erp.contract.access import store_scope
+from vet_erp.contract.testing import design_scope, sync_store_permissions
 
 from vet_design_board import design_task
 from vet_design_board.design_board_setup import SKU, STORE, TASK
@@ -14,7 +13,7 @@ from vet_design_board.tests.design_board_testing import CHANNEL_A, CHANNEL_B, DR
 from vet_design_board.tests.test_design_task_flow import TaskCase
 
 CS_A, CS_B, CS_NONE, CS_PARTNER, CS_DESIGNER, CS_HAND, CS_MOVED, HR_A, HR_NONE = (
-	gt.email(f"desboard-{n}")
+	testing.email(f"desboard-{n}")
 	for n in (
 		"cs-a",
 		"cs-b",
@@ -48,7 +47,7 @@ class TestCustomerSupportScope(TaskCase):
 			(HR_A, ("VET HR",), (CHANNEL_A,)),
 			(HR_NONE, ("VET HR",), ()),
 		):
-			gt.make_user(user, roles)
+			testing.make_user(user, roles)
 			sync_store_permissions(user, set(channels), STORE)
 
 	def setUp(self):
@@ -66,15 +65,15 @@ class TestCustomerSupportScope(TaskCase):
 
 	def test_customer_support_has_the_seller_gates_and_none_of_the_designers(self):
 		for key in GATES:
-			self.assertTrue(feature_access.allows(key, CS_A), key)
+			self.assertTrue(access.allows(key, CS_A), key)
 		for key in ("design.task.work", "design.points.read", "design.catalog.manage"):
-			self.assertFalse(feature_access.allows(key, CS_A), key)
+			self.assertFalse(access.allows(key, CS_A), key)
 
 	def test_hr_asks_for_designs_like_customer_support_inside_its_granted_stores(self):
 		for key in GATES:
-			self.assertTrue(feature_access.allows(key, HR_A), key)
+			self.assertTrue(access.allows(key, HR_A), key)
 		for key in ("design.task.work", "design.catalog.manage"):
-			self.assertFalse(feature_access.allows(key, HR_A), key)
+			self.assertFalse(access.allows(key, HR_A), key)
 		self.assertIsNone(store_scope(HR_A))
 		self.assertEqual(design_scope(HR_A), {CHANNEL_A})
 		self.assertEqual(self.seen(HR_A), {self.at_a})
@@ -163,26 +162,24 @@ class TestCustomerSupportScope(TaskCase):
 		# Limited on the design board alone: the gate of the replaced Frappe commands must see it.
 		frappe.set_user(CS_A)
 		self.addCleanup(frappe.set_user, "Administrator")
-		self.assertTrue(store_bound_frappe._limited())
+		self.assertTrue(testing.is_limited())
 		frappe.set_user(CS_DESIGNER)
-		self.assertFalse(store_bound_frappe._limited())
+		self.assertFalse(testing.is_limited())
 		frappe.set_user(DRAWER)
-		self.assertFalse(store_bound_frappe._limited())
+		self.assertFalse(testing.is_limited())
 		frappe.set_user("Administrator")
 
 		ours, theirs = self.notice(CS_A, self.at_a), self.notice(CS_A, self.at_b)
-		self.as_user(CS_A, store_bound_frappe.mark_as_read, theirs)
+		self.as_user(CS_A, testing.mark_as_read, theirs)
 		self.assertEqual(frappe.db.get_value("Notification Log", theirs, "read"), 0)
-		self.as_user(CS_A, store_bound_frappe.mark_all_as_read)
+		self.as_user(CS_A, testing.mark_all_as_read)
 		self.assertEqual(frappe.db.get_value("Notification Log", ours, "read"), 1)
 		self.assertEqual(frappe.db.get_value("Notification Log", theirs, "read"), 0)
 
 		for task in (self.at_b, self.at_partner):
+			self.assertRaises(frappe.DoesNotExistError, self.as_user, CS_A, testing.linked_with, TASK, task)
 			self.assertRaises(
-				frappe.DoesNotExistError, self.as_user, CS_A, store_bound_frappe.linked_with, TASK, task
-			)
-			self.assertRaises(
-				frappe.DoesNotExistError, self.as_user, CS_A, store_bound_frappe.get_open_count, TASK, task
+				frappe.DoesNotExistError, self.as_user, CS_A, testing.get_open_count, TASK, task
 			)
 
 	def test_the_bytes_of_another_stores_task_are_not_downloadable(self):

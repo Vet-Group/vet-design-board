@@ -4,8 +4,8 @@ for): only its requester, or a person with a role that sees every store; and a r
 
 import frappe
 from frappe.utils import cint
-from vet_erp.vet_governance import feature_access
-from vet_erp.vet_governance.permissions import DESIGN_OPEN_ROLES, STAFF_ROLE
+from vet_erp.contract import access
+from vet_erp.contract.access import DESIGN_OPEN_ROLES, STAFF_ROLE
 
 from vet_design_board.design_board_setup import STORE
 
@@ -17,7 +17,7 @@ def staff_only(feature: str, user: str | None = None) -> bool:
 	"""True when the person holds `feature` through `STAFF_ROLE` alone: a Designer or Operations Lead who is also staff
 	asks for designs only as staff, in the internal stores."""
 	roles = set(frappe.get_roles(user or frappe.session.user))
-	return STAFF_ROLE in roles and not roles & (feature_access.roles_of(feature) - {STAFF_ROLE})
+	return STAFF_ROLE in roles and not roles & (access.roles_of(feature) - {STAFF_ROLE})
 
 
 def not_theirs(feature: str, doc, user: str | None = None) -> bool:

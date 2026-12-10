@@ -20,10 +20,9 @@ from decimal import Decimal
 import frappe
 from frappe import _
 from frappe.utils import getdate
-from vet_erp.core.fulfillment_cost import csv_text
-from vet_erp.vet_governance import feature_access
-from vet_erp.vet_governance.permissions import UNSCOPED, store_scope
-from vet_erp.vet_governance.sensitive import log_sensitive_action
+from vet_erp.contract import access
+from vet_erp.contract.access import UNSCOPED, log_sensitive_action, store_scope
+from vet_erp.contract.screens import csv_text
 
 from vet_design_board import design_points
 from vet_design_board.core import design_task_flow as flow
@@ -53,9 +52,9 @@ BUCKETS = ("first", "few", "many")
 def _require_reader() -> bool:
 	"""True for a person who reads every designer; False for a designer, who reads their own; anyone else is refused.
 	A month holds the work of every store, so a reader limited to some stores reads it no more than anyone else."""
-	if feature_access.allows(READ) and store_scope() is UNSCOPED:
+	if access.allows(READ) and store_scope() is UNSCOPED:
 		return True
-	if feature_access.allows(WORK):
+	if access.allows(WORK):
 		return False
 	raise frappe.PermissionError
 
@@ -71,10 +70,7 @@ def month(year_month: str) -> dict:
 	user = frappe.session.user
 	closed = data["status"] == "closed"
 	writable = (
-		everyone
-		and feature_access.allows(MANAGE)
-		and data["source"] == "erp"
-		and not design_points.fence(year_month)
+		everyone and access.allows(MANAGE) and data["source"] == "erp" and not design_points.fence(year_month)
 	)
 	out = {
 		"year_month": year_month,
@@ -101,7 +97,7 @@ def month(year_month: str) -> dict:
 			"rate": data["leader_rate"],
 			"bonus": data["leader_bonus"],
 		}
-	manage = everyone and feature_access.allows(MANAGE)
+	manage = everyone and access.allows(MANAGE)
 	unscored = []
 	if manage:
 		start, end = design_points.times(year_month)
@@ -227,7 +223,7 @@ def _cell(field: str, value):
 def export_month(year_month: str) -> None:
 	"""The month's table and leader block as a CSV file (UTF-8 with a byte order mark, so a spreadsheet reads the
 	Vietnamese); a cell a spreadsheet would run as a formula is quoted."""
-	feature_access.require(READ)
+	access.require(READ)
 	# A GET that writes the log row of the export: a page of another site that opens this URL is refused, so the log
 	# records only exports the person asked for. A browser says where the request came from; one that does not passes.
 	if frappe.request and frappe.get_request_header("Sec-Fetch-Site") not in (None, "same-origin", "none"):
