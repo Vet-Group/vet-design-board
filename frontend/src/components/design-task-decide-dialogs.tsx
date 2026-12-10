@@ -5,14 +5,13 @@ import {
   ReasonField,
   Button,
   Field,
-  Input,
   Textarea,
   formatNumber,
   formatServerDatetime,
   fromDatetimeLocal,
   parseServerDatetime,
-  toDatetimeLocal,
 } from '@vet/ui'
+import { DeadlineField } from './deadline-picker'
 import { Pictures, RoundFileCheck, roundPictures } from './design-round-images'
 import { CategoryPicker, DesignerSelect, isPast, PAST_DEADLINE, Step, useStepRun, type StepDone, type TaskPrefill } from './design-task-dialogs'
 import { DESIGN_STATUS_LABEL, type MoveRunner, newRequestKey, skuLabel, useApproveDesignTask, useChangeDesignCategory, usePauseDesignTask, useReturnDesignTask, useReviseDesignTask, useVoidDesignSku, useVoidDesignTask } from '../lib/design-board-api'
@@ -248,9 +247,7 @@ export function ReviseStep({
         <Textarea rows={4} value={text} onChange={(event) => setText(event.target.value)} />
       </Field>
       <CategoryPicker categories={options.categories} value={category} onChange={setCategory} product={task.work_type === 'design' ? task.product : null} />
-      <Field label="Hạn" error={isPast(deadline) ? PAST_DEADLINE : undefined}>
-        <Input type="datetime-local" min={toDatetimeLocal(new Date())} value={deadline} onChange={(event) => setDeadline(event.target.value)} />
-      </Field>
+      <DeadlineField value={deadline} onChange={setDeadline} error={isPast(deadline) ? PAST_DEADLINE : undefined} />
       <DesignerSelect designers={options.designers} value={designer} onChange={setDesigner} />
     </Step>
   )

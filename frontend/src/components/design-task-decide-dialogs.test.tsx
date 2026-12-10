@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mockViewport } from '@vet/ui/test-support'
+import { choose, listed } from '../test-support/combobox'
 import { DESIGNER, fields, options, round } from '../test-support/design-board-fixtures'
 import { CategoryStep, DecisionStep, ReasonStep, ReviseStep } from './design-task-decide-dialogs'
 
@@ -171,12 +172,21 @@ describe('ReviseStep', () => {
     expect(second).toBe(first)
   })
   it('refuses a deadline that has passed before it asks for the changes', async () => {
-    render(<ReviseStep task={fields({ status: 'done', designer: DESIGNER })} options={options()} onBack={vi.fn()} onDone={vi.fn()} />)
-    await userEvent.type(screen.getByRole('textbox', { name: 'Yêu cầu sửa' }), 'Đổi chữ')
-    fireEvent.change(screen.getByLabelText('Hạn'), { target: { value: '2020-01-01T09:00' } })
-    expect(screen.getByText('Hạn đã qua. Chọn một thời điểm sau bây giờ, hoặc để trống.')).toBeTruthy()
-    expect(button('Tạo task sửa').disabled).toBe(true)
-    expect(runs.revise).not.toHaveBeenCalled()
+    vi.useFakeTimers({ toFake: ['Date'] })
+    // 10:00 on Monday 7 December 2026 in Vietnam.
+    vi.setSystemTime(new Date('2026-12-07T03:00:00Z'))
+    try {
+      render(<ReviseStep task={fields({ status: 'done', designer: DESIGNER })} options={options()} onBack={vi.fn()} onDone={vi.fn()} />)
+      await userEvent.type(screen.getByRole('textbox', { name: 'Yêu cầu sửa' }), 'Đổi chữ')
+      await userEvent.click(screen.getByRole('button', { name: 'Hạn' }))
+      fireEvent.change(screen.getByLabelText('Giờ'), { target: { value: '09:00' } })
+      await userEvent.click(screen.getByRole('button', { name: 'Ngày 7 tháng 12 năm 2026' }))
+      expect(screen.getByText('Hạn đã qua. Chọn một thời điểm sau bây giờ, hoặc để trống.')).toBeTruthy()
+      expect(button('Tạo task sửa').disabled).toBe(true)
+      expect(runs.revise).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 
@@ -185,10 +195,9 @@ describe('CategoryStep', () => {
     runs.change.mockResolvedValue('done')
     const onDone = vi.fn()
     render(<CategoryStep task={fields({ status: 'done', points: 2 })} options={options()} onBack={vi.fn()} onDone={onDone} />)
-    const category = screen.getByRole('combobox', { name: 'Loại thiết kế' })
     // Only the categories of the task's product.
-    expect(within(category).queryByRole('option', { name: /Tee front/ })).toBeNull()
-    await userEvent.selectOptions(category, 'CAT-FULL')
+    expect(await listed(null, 'Loại thiết kế')).toEqual(['Mug wrapMUG · 2 điểm', 'Mug full printMUG · 3,5 điểm'])
+    await choose(null, 'Loại thiết kế', 'Mug full print')
     const change = screen.getByRole('region', { name: 'Thay đổi' })
     expect(change.textContent).toContain('Mug wrap')
     expect(change.textContent).toContain('Mug full print')
