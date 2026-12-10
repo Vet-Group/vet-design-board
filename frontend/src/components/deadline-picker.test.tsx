@@ -27,6 +27,11 @@ describe('deadlineChips', () => {
     expect(deadlineChips(at('2026-12-11T11:00:00Z'), '17:00').map((chip) => chip.label)).toEqual(['Ngày mai', '+3 ngày'])
   })
 
+  it('judges a choice by the clock before it looks for a day offered twice', () => {
+    // Friday 11 December, 18:00: "Hôm nay" is past, so Friday at a late time is still its own choice.
+    expect(deadlineChips(at('2026-12-11T11:00:00Z'), '23:00').map((chip) => chip.label)).toEqual(['Ngày mai', '+3 ngày', 'Thứ Sáu tuần này'])
+  })
+
   it('does not offer a day twice: this Friday is not listed beside "+3 ngày" of a Tuesday', () => {
     // Tuesday 15 December 2026: +3 ngày is Friday 18.
     expect(deadlineChips(at('2026-12-15T03:00:00Z'), '17:00').map((chip) => chip.label)).toEqual(['Hôm nay 17:00', 'Ngày mai', '+3 ngày'])
@@ -49,7 +54,7 @@ function Harness({ initial = '' }: { initial?: string }) {
   const [value, setValue] = useState(initial)
   return <DeadlineField value={value} onChange={setValue} />
 }
-const trigger = () => screen.getByRole('button', { name: 'Hạn' })
+const trigger = () => screen.getByRole('button', { name: /^Hạn/ })
 
 afterEach(() => {
   cleanup()
@@ -114,5 +119,51 @@ describe('DeadlinePicker', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Ngày 16 tháng 12 năm 2026' }))
     expect(trigger().textContent).toBe('T4 16/12/2026 · 12:00')
     expect(within(screen.getByRole('group', { name: 'Chọn nhanh' })).getByRole('button', { name: 'Ngày mai' }).getAttribute('aria-pressed')).toBe('false')
+  })
+
+  it('is named by its label and its value, and keeps the focus on itself when the value is cleared', async () => {
+    monday()
+    render(<Harness initial="2026-12-18T17:00" />)
+    expect(trigger().textContent).toBe('T6 18/12/2026 · 17:00')
+    expect(screen.getByRole('button', { name: 'Hạn T6 18/12/2026 · 17:00' })).toBe(trigger())
+    await userEvent.click(screen.getByRole('button', { name: 'Bỏ hạn' }))
+    expect(screen.getByRole('button', { name: 'Hạn Chọn hạn' })).toBe(trigger())
+    expect(document.activeElement).toBe(trigger())
+  })
+
+  it('keeps the quick choices and the days while the time field is empty', async () => {
+    monday()
+    render(<Harness />)
+    await userEvent.click(trigger())
+    fireEvent.change(screen.getByLabelText('Giờ'), { target: { value: '' } })
+    const quick = within(screen.getByRole('group', { name: 'Chọn nhanh' }))
+    expect(quick.getAllByRole('button')).toHaveLength(4)
+    await userEvent.click(quick.getByRole('button', { name: 'Ngày mai' }))
+    expect(trigger().textContent).toBe('T3 15/12/2026 · 17:00')
+    fireEvent.change(screen.getByLabelText('Giờ'), { target: { value: '' } })
+    await userEvent.click(screen.getByRole('button', { name: 'Ngày 16 tháng 12 năm 2026' }))
+    expect(trigger().textContent).toBe('T4 16/12/2026 · 17:00')
+  })
+
+  it('opens on the current month when the deadline is past, and puts the focus on the chosen day', async () => {
+    monday()
+    const { unmount } = render(<Harness initial="2026-10-02T09:00" />)
+    await userEvent.click(trigger())
+    expect(screen.getByText('Tháng 12/2026')).toBeTruthy()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Ngày 14 tháng 12 năm 2026' }))
+    unmount()
+    render(<Harness initial="2027-02-09T09:00" />)
+    await userEvent.click(trigger())
+    expect(screen.getByText('Tháng 2/2027')).toBeTruthy()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Ngày 9 tháng 2 năm 2027' }))
+  })
+
+  it('scrolls inside itself on a short screen', async () => {
+    monday()
+    render(<Harness />)
+    await userEvent.click(trigger())
+    const popover = screen.getByRole('dialog', { name: 'Chọn hạn' })
+    expect(popover.className).toContain('overflow-y-auto')
+    expect(popover.className).toContain('max-h-[var(--radix-popover-content-available-height)]')
   })
 })

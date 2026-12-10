@@ -132,13 +132,13 @@ describe('CreateTaskDialog', () => {
     vi.setSystemTime(new Date('2026-12-07T03:00:00Z'))
     try {
       const { dialog } = openCreate()
-      await userEvent.click(within(dialog).getByRole('button', { name: 'Hạn' }))
+      await userEvent.click(within(dialog).getByRole('button', { name: /^Hạn/ }))
       await userEvent.click(screen.getByRole('button', { name: 'Ngày 7 tháng 12 năm 2026' }))
       fireEvent.change(screen.getByLabelText('Giờ'), { target: { value: '09:30' } })
       expect(within(dialog).getByText(/Hạn đã qua/)).toBeTruthy()
       fireEvent.change(screen.getByLabelText('Giờ'), { target: { value: '10:30' } })
       expect(within(dialog).queryByText(/Hạn đã qua/)).toBeNull()
-      expect(within(dialog).getByRole('button', { name: 'Hạn' }).textContent).toBe('T2 07/12/2026 · 10:30')
+      expect(within(dialog).getByRole('button', { name: /^Hạn/ }).textContent).toBe('T2 07/12/2026 · 10:30')
     } finally {
       vi.useRealTimers()
     }
@@ -150,7 +150,7 @@ describe('CreateTaskDialog', () => {
     try {
       const { dialog } = openCreate()
       await choose(dialog, 'Loại thiết kế', 'Mug wrap')
-      const deadline = within(dialog).getByRole('button', { name: 'Hạn' })
+      const deadline = within(dialog).getByRole('button', { name: /^Hạn/ })
       await userEvent.click(deadline)
       // Today at 09:00 is behind the clock (10:00 in Vietnam): the time is the person's to choose, the rule is the same.
       fireEvent.change(screen.getByLabelText('Giờ'), { target: { value: '09:00' } })
@@ -162,7 +162,7 @@ describe('CreateTaskDialog', () => {
       await userEvent.click(screen.getByRole('button', { name: 'Xong' }))
       await userEvent.click(within(dialog).getByRole('button', { name: 'Bỏ hạn' }))
       expect(within(dialog).queryByText(/Hạn đã qua/)).toBeNull()
-      expect(within(dialog).getByRole('button', { name: 'Hạn' }).textContent).toBe('Chọn hạn')
+      expect(within(dialog).getByRole('button', { name: /^Hạn/ }).textContent).toBe('Chọn hạn')
       expect(createButton().disabled).toBe(false)
     } finally {
       vi.useRealTimers()
@@ -176,11 +176,11 @@ describe('CreateTaskDialog', () => {
     try {
       const { dialog } = openCreate()
       await choose(dialog, 'Loại thiết kế', 'Mug wrap')
-      await userEvent.click(within(dialog).getByRole('button', { name: 'Hạn' }))
+      await userEvent.click(within(dialog).getByRole('button', { name: /^Hạn/ }))
       const quick = within(screen.getByRole('group', { name: 'Chọn nhanh' }))
       expect(quick.getAllByRole('button').map((chip) => chip.textContent)).toEqual(['Hôm nay 17:00', 'Ngày mai', '+3 ngày', 'Thứ Sáu tuần này'])
       await userEvent.click(quick.getByRole('button', { name: 'Thứ Sáu tuần này' }))
-      expect(within(dialog).getByRole('button', { name: 'Hạn' }).textContent).toBe('T6 18/12/2026 · 17:00')
+      expect(within(dialog).getByRole('button', { name: /^Hạn/ }).textContent).toBe('T6 18/12/2026 · 17:00')
       await userEvent.click(screen.getByRole('button', { name: 'Ngày 21 tháng 12 năm 2026' }))
       await userEvent.click(screen.getByRole('button', { name: 'Xong' }))
       await userEvent.click(createButton())
@@ -198,6 +198,9 @@ describe('CreateTaskDialog', () => {
     // Cao and Khẩn take the tones of the priority chip of the cards.
     expect(within(group).getByRole('radio', { name: 'Khẩn' }).parentElement?.className).toContain('has-[:checked]:text-critical')
     expect(within(group).getByRole('radio', { name: 'Cao' }).parentElement?.className).toContain('has-[:checked]:text-attention')
+    // The group is named by a line of text, which is not a label of one control; the sections are named by their headings once.
+    expect(group.getAttribute('aria-labelledby')).toBeTruthy()
+    expect(within(dialog).getAllByRole('group', { name: 'Ai làm, khi nào' })).toHaveLength(1)
     await userEvent.click(within(group).getByText('Khẩn'))
     expect((within(group).getByRole('radio', { name: 'Khẩn' }) as HTMLInputElement).checked).toBe(true)
     // The arrow keys move the choice, as in any radio group.
@@ -206,6 +209,11 @@ describe('CreateTaskDialog', () => {
     await choose(dialog, 'Loại thiết kế', 'Mug wrap')
     await userEvent.click(createButton())
     await waitFor(() => expect(runs.create).toHaveBeenCalledWith(expect.objectContaining({ priority: 1 })))
+  })
+
+  it('lists the designers by name only, never by account e-mail (the avatar letters come first)', async () => {
+    const { dialog } = openCreate()
+    expect(await listed(dialog, 'Designer')).toEqual(['Chưa giao', 'DODesigner One', 'DTDesigner Two'])
   })
 
   it('refuses a quantity outside 1 to 1000', async () => {

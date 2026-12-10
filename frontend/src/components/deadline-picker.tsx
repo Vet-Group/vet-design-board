@@ -1,5 +1,5 @@
 import { CalendarDays, ChevronLeft, ChevronRight, X } from 'lucide-react'
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import { addDays, Button, cn, controlClass, isFutureLocal, Popover, PopoverContent, PopoverTrigger, todayInVietnam } from '@vet/ui'
 import { PickerField } from './combobox'
 
@@ -40,7 +40,7 @@ export interface DeadlineChip {
 
 /**
  * The quick choices: today at 17:00, tomorrow, in three days and this week's Friday, the last three at `time`. One that
- * is already past, or that falls on a day another one took, is left out.
+ * is already past is left out first; then one that falls on a day an earlier one took.
  */
 export function deadlineChips(now: Date, time: string): DeadlineChip[] {
   const today = todayInVietnam(now)
@@ -51,7 +51,8 @@ export function deadlineChips(now: Date, time: string): DeadlineChip[] {
     { label: 'Thứ Sáu tuần này', day: addDays(today, 4 - weekdayOf(today)), at: time },
   ]
   return all
-    .filter((chip, index) => !all.slice(0, index).some((before) => before.day === chip.day) && isFutureLocal(`${chip.day}T${chip.at}`, now))
+    .filter((chip) => isFutureLocal(`${chip.day}T${chip.at}`, now))
+    .filter((chip, index, ahead) => !ahead.slice(0, index).some((before) => before.day === chip.day))
     .map((chip) => ({ label: chip.label, value: `${chip.day}T${chip.at}` }))
 }
 
@@ -74,12 +75,18 @@ export interface DeadlinePickerProps {
 export function DeadlinePicker({ value, onChange, disabled = false, ...aria }: DeadlinePickerProps) {
   const [open, setOpen] = useState(false)
   const [day = '', stamp = ''] = value.split('T')
+  // What the time field holds, which is empty while the person retypes it; `at` is what the quick choices and the days use then.
   const [time, setTime] = useState(stamp || END_OF_DAY)
-  const [month, setMonth] = useState(monthOf(day || todayInVietnam()))
-  const grid = useRef<HTMLDivElement>(null)
-  const focusDay = useRef('')
+  const at = time || END_OF_DAY
   const now = new Date()
   const today = todayInVietnam(now)
+  // A deadline already past would open the calendar on days that cannot be picked.
+  const firstMonth = () => monthOf(day > today ? day : today)
+  const [month, setMonth] = useState(firstMonth)
+  const grid = useRef<HTMLDivElement>(null)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const valueId = useId()
+  const focusDay = useRef('')
 
   useEffect(() => {
     if (!focusDay.current) return
@@ -87,10 +94,10 @@ export function DeadlinePicker({ value, onChange, disabled = false, ...aria }: D
     focusDay.current = ''
   })
 
-  const apply = (next: string, at: string) => {
-    setTime(at)
+  const apply = (next: string, clock: string) => {
+    setTime(clock)
     setMonth(monthOf(next))
-    onChange(`${next}T${at}`)
+    onChange(`${next}T${clock}`)
   }
   const onDayKey = (event: KeyboardEvent<HTMLElement>, from: string) => {
     const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[event.key]
@@ -108,19 +115,28 @@ export function DeadlinePicker({ value, onChange, disabled = false, ...aria }: D
   }
   // The one day the Tab key stops on: the chosen one, else today, else the first of the month.
   const days = monthGrid(month).filter((entry): entry is string => entry !== null)
-  const stop = days.includes(day) ? day : days.includes(today) ? today : (days.find((entry) => entry >= today) ?? '')
+  const stop = days.includes(day) && day >= today ? day : days.includes(today) ? today : (days.find((entry) => entry >= today) ?? '')
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        if (next) setMonth(firstMonth())
+        setOpen(next)
+      }}
+    >
       <div className="relative min-w-0">
         <PopoverTrigger asChild>
           <button
             type="button"
+            ref={trigger}
             disabled={disabled}
             className={cn(controlClass, 'flex h-9 cursor-pointer items-center gap-2 text-left mobile:h-11', value ? 'pr-14' : 'pr-9')}
             {...aria}
+            // Named by the label and by what it says, so a screen reader hears the deadline, not only the field.
+            aria-labelledby={[aria['aria-labelledby'], valueId].filter(Boolean).join(' ')}
           >
-            <span className={cn('min-w-0 truncate tabular-nums', !value && 'text-muted')}>{value ? deadlineText(value) : 'Chọn hạn'}</span>
+            <span id={valueId} className={cn('min-w-0 truncate tabular-nums', !value && 'text-muted')}>{value ? deadlineText(value) : 'Chọn hạn'}</span>
             {value ? null : <CalendarDays aria-hidden className="pointer-events-none absolute right-2.5 top-1/2 size-4 -translate-y-1/2 text-muted" />}
           </button>
         </PopoverTrigger>
@@ -129,16 +145,30 @@ export function DeadlinePicker({ value, onChange, disabled = false, ...aria }: D
             type="button"
             aria-label="Bỏ hạn"
             title="Bỏ hạn"
-            onClick={() => onChange('')}
+            onClick={() => {
+              onChange('')
+              // The button goes with the value: the focus must not fall to the page.
+              trigger.current?.focus()
+            }}
             className="absolute right-2 top-1/2 grid size-6 -translate-y-1/2 place-items-center rounded-control text-muted hover:bg-selected hover:text-fg mobile:size-8"
           >
             <X aria-hidden className="size-3.5" />
           </button>
         ) : null}
       </div>
-      <PopoverContent aria-label="Chọn hạn" className="w-[304px] text-[13px]">
+      <PopoverContent
+        aria-label="Chọn hạn"
+        className="max-h-[var(--radix-popover-content-available-height)] w-[304px] overflow-y-auto overscroll-contain text-[13px]"
+        // On a short screen the popover scrolls; a dialog behind it must not take the wheel and the touch.
+        onWheel={(event) => event.stopPropagation()}
+        onTouchMove={(event) => event.stopPropagation()}
+        onOpenAutoFocus={(event) => {
+          event.preventDefault()
+          grid.current?.querySelector<HTMLElement>('button[tabindex="0"]:not(:disabled)')?.focus()
+        }}
+      >
         <div role="group" aria-label="Chọn nhanh" className="flex flex-wrap gap-1.5 border-b border-divider p-2.5">
-          {deadlineChips(now, time).map((chip) => (
+          {deadlineChips(now, at).map((chip) => (
             <button
               key={chip.label}
               type="button"
@@ -184,7 +214,7 @@ export function DeadlinePicker({ value, onChange, disabled = false, ...aria }: D
                   aria-current={entry === today ? 'date' : undefined}
                   disabled={entry < today}
                   tabIndex={entry === stop ? 0 : -1}
-                  onClick={() => apply(entry, time || END_OF_DAY)}
+                  onClick={() => apply(entry, at)}
                   onKeyDown={(event) => onDayKey(event, entry)}
                   className={cn(
                     'h-9 min-w-9 rounded-control tabular-nums mobile:h-10',

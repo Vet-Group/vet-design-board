@@ -178,7 +178,7 @@ describe('ReviseStep', () => {
     try {
       render(<ReviseStep task={fields({ status: 'done', designer: DESIGNER })} options={options()} onBack={vi.fn()} onDone={vi.fn()} />)
       await userEvent.type(screen.getByRole('textbox', { name: 'Yêu cầu sửa' }), 'Đổi chữ')
-      await userEvent.click(screen.getByRole('button', { name: 'Hạn' }))
+      await userEvent.click(screen.getByRole('button', { name: /^Hạn/ }))
       fireEvent.change(screen.getByLabelText('Giờ'), { target: { value: '09:00' } })
       await userEvent.click(screen.getByRole('button', { name: 'Ngày 7 tháng 12 năm 2026' }))
       expect(screen.getByText('Hạn đã qua. Chọn một thời điểm sau bây giờ, hoặc để trống.')).toBeTruthy()

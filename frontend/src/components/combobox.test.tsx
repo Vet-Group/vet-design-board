@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -30,7 +30,8 @@ function Harness({ onChange = vi.fn(), initial = '', ...rest }: Partial<React.Co
   )
 }
 
-const trigger = () => screen.getByRole('combobox', { name: 'Loại' })
+// The open list has a combobox of its own, the search box: the button is the one that is not an input.
+const trigger = () => screen.getAllByRole('combobox', { name: 'Loại' }).find((box) => box.tagName === 'BUTTON') as HTMLButtonElement
 const optionNames = () => within(screen.getByRole('listbox')).getAllByRole('option').map((option) => option.textContent)
 
 afterEach(cleanup)
@@ -54,6 +55,8 @@ describe('filterOptions', () => {
   })
 })
 
+const searchBox = () => screen.getAllByRole('combobox', { name: 'Loại' }).find((box) => box.tagName === 'INPUT') as HTMLInputElement
+
 describe('Combobox', () => {
   it('shows the chosen option on its button, or the placeholder, and opens a listbox with the options under their headings', async () => {
     mockViewport(1440)
@@ -72,7 +75,7 @@ describe('Combobox', () => {
     await userEvent.click(trigger())
     await userEvent.keyboard('DONG')
     expect(optionNames()).toEqual(['Đồng hồ treo tườngCLK · 3 điểm'])
-    await userEvent.clear(screen.getByRole('searchbox'))
+    await userEvent.clear(searchBox())
     await userEvent.keyboard('khong co')
     expect(screen.queryByRole('listbox')).toBeNull()
     expect(screen.getByText('Không có kết quả.')).toBeTruthy()
@@ -82,7 +85,7 @@ describe('Combobox', () => {
     const onChange = vi.fn()
     render(<Harness onChange={onChange} />)
     await userEvent.click(trigger())
-    const search = screen.getByRole('searchbox')
+    const search = searchBox()
     expect(document.activeElement).toBe(search)
     const active = () => document.getElementById(search.getAttribute('aria-activedescendant') ?? '')?.textContent
     expect(active()).toContain('Áo Hoodie')
@@ -106,7 +109,7 @@ describe('Combobox', () => {
     render(<Harness onChange={onChange} initial="tee" />)
     await userEvent.click(trigger())
     // The chosen option is the marked one when the list opens.
-    const search = screen.getByRole('searchbox')
+    const search = searchBox()
     expect(document.getElementById(search.getAttribute('aria-activedescendant') ?? '')?.getAttribute('aria-selected')).toBe('true')
     await userEvent.keyboard('{ArrowDown}{Escape}')
     expect(screen.queryByRole('listbox')).toBeNull()
@@ -122,12 +125,12 @@ describe('Combobox', () => {
     expect(screen.getByRole('listbox')).toBeTruthy()
     await userEvent.keyboard('{Escape}')
     await userEvent.keyboard('c')
-    expect((screen.getByRole('searchbox') as HTMLInputElement).value).toBe('c')
+    expect((searchBox() as HTMLInputElement).value).toBe('c')
     // The letter narrows the list at once: "Cốc sứ" by its name, the clock by its code.
     expect(optionNames()).toEqual(['Cốc sứMUG · 2 điểm', 'Đồng hồ treo tườngCLK · 3 điểm'])
   })
 
-  it('takes an option by a click, marks the chosen one, and offers none when it is disabled', async () => {
+  it('takes an option by a click, marks the chosen one, and opens none when it is disabled', async () => {
     const onChange = vi.fn()
     render(<Harness onChange={onChange} />)
     await userEvent.click(trigger())
@@ -141,22 +144,61 @@ describe('Combobox', () => {
     expect((trigger() as HTMLButtonElement).disabled).toBe(true)
   })
 
-  it('clears the value with its button when it is clearable, and not otherwise', async () => {
-    const onChange = vi.fn()
-    render(<Harness onChange={onChange} initial="tee" clearable />)
-    await userEvent.click(screen.getByRole('button', { name: 'Bỏ chọn' }))
-    expect(onChange).toHaveBeenCalledWith('')
-    expect(trigger().textContent).toBe('Chọn loại')
-    expect(screen.queryByRole('button', { name: 'Bỏ chọn' })).toBeNull()
-    cleanup()
-    render(<Harness initial="tee" />)
-    expect(screen.queryByRole('button', { name: 'Bỏ chọn' })).toBeNull()
-  })
-
   it('marks the part of a label that the typed words matched', async () => {
     render(<Harness />)
     await userEvent.click(trigger())
     await userEvent.keyboard('thun')
     expect(within(screen.getByRole('listbox')).getByText('thun').tagName).toBe('MARK')
+  })
+
+  it('names the search box like the field and tells that the list is open, and points at the listbox only while there is one', async () => {
+    render(
+      <>
+        <span id="field-label">Loại</span>
+        <Harness aria-label={undefined} aria-labelledby="field-label" />
+      </>,
+    )
+    expect(trigger().getAttribute('aria-controls')).toBeNull()
+    await userEvent.click(trigger())
+    const search = searchBox()
+    expect(search.getAttribute('aria-expanded')).toBe('true')
+    expect(search.getAttribute('aria-autocomplete')).toBe('list')
+    expect(search.getAttribute('aria-labelledby')).toBe('field-label')
+    const list = screen.getByRole('listbox')
+    expect(search.getAttribute('aria-controls')).toBe(list.id)
+    expect(trigger().getAttribute('aria-controls')).toBe(list.id)
+    await userEvent.keyboard('khong co')
+    expect(screen.queryByRole('listbox')).toBeNull()
+    expect(search.getAttribute('aria-controls')).toBeNull()
+    expect(trigger().getAttribute('aria-controls')).toBeNull()
+  })
+
+  it('leaves Enter and the arrows to the input method while it composes a word', async () => {
+    const onChange = vi.fn()
+    render(<Harness onChange={onChange} />)
+    await userEvent.click(trigger())
+    fireEvent.keyDown(searchBox(), { key: 'Enter', isComposing: true })
+    fireEvent.keyDown(searchBox(), { key: 'Enter', keyCode: 229 })
+    expect(onChange).not.toHaveBeenCalled()
+    expect(screen.getByRole('listbox')).toBeTruthy()
+    fireEvent.keyDown(searchBox(), { key: 'Enter' })
+    expect(onChange).toHaveBeenCalledWith('hoodie')
+  })
+
+  it('takes the focus into the list on an arrow key of a keyboard when a touch screen opened it without the search box focused', async () => {
+    const coarse = vi.fn(() => ({ matches: true }))
+    vi.stubGlobal('matchMedia', coarse)
+    try {
+      render(<Harness />)
+      await userEvent.click(trigger())
+      expect(document.activeElement).not.toBe(searchBox())
+      trigger().focus()
+      await userEvent.keyboard('{ArrowDown}')
+      expect(document.activeElement).toBe(searchBox())
+      // Still open, with what was typed kept.
+      expect(screen.getByRole('listbox')).toBeTruthy()
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })

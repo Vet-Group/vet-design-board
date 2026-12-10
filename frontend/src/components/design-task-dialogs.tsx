@@ -86,9 +86,10 @@ export function useStepRun(onDone: StepDone) {
 
 /** A titled group of fields: two columns on a wide screen when `wide`, one on a phone. */
 function Section({ title, wide = false, children }: { title: string; wide?: boolean; children: ReactNode }) {
+  const heading = useId()
   return (
-    <div role="group" aria-label={title} className="flex flex-col gap-2.5">
-      <h4 className="m-0 border-b border-divider pb-1 text-[12.5px] font-semibold text-fg-2">{title}</h4>
+    <div role="group" aria-labelledby={heading} className="flex flex-col gap-2.5">
+      <h4 id={heading} className="m-0 border-b border-divider pb-1 text-[12.5px] font-semibold text-fg-2">{title}</h4>
       <div className={cn('grid gap-3', wide ? 'grid-cols-2 mobile:grid-cols-1' : 'grid-cols-1')}>{children}</div>
     </div>
   )
@@ -153,7 +154,7 @@ export function DesignerSelect({
     ...(empty === null ? [] : [{ value: '', label: empty, leading: <span aria-hidden className="size-5 flex-none rounded-full border border-dashed border-line-strong" /> }]),
     ...designers.map((designer) => {
       const label = designer.full_name || designer.name
-      return { value: designer.name, label, detail: designer.full_name ? designer.name : undefined, leading: <Avatar name={designer.name} label={label} /> }
+      return { value: designer.name, label, leading: <Avatar name={designer.name} label={label} /> }
     }),
   ]
   return (
@@ -555,7 +556,7 @@ function CreateForm({ options, prefill, onClose, onCreated, onOpenTask }: { opti
           designer={designer}
           onDesigner={setDesigner}
           designers={options.designers}
-          priority={<PickerField label="Mức ưu tiên">{(aria) => <PrioritySegments labelledBy={aria['aria-labelledby']} value={priority} onChange={setPriority} />}</PickerField>}
+          priority={<PickerField label="Mức ưu tiên" group>{(aria) => <PrioritySegments labelledBy={aria['aria-labelledby']} value={priority} onChange={setPriority} />}</PickerField>}
           requestText={requestText}
           onRequestText={setRequestText}
           links={links}

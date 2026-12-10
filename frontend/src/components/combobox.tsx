@@ -1,4 +1,4 @@
-import { Check, ChevronDown, Search, X } from 'lucide-react'
+import { Check, ChevronDown, Search } from 'lucide-react'
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { cn, controlClass, Popover, PopoverContent, PopoverTrigger } from '@vet/ui'
 
@@ -48,21 +48,30 @@ export function PickerField({
   hint,
   error,
   className,
+  group = false,
   children,
 }: {
   label: ReactNode
   hint?: ReactNode
   error?: ReactNode
   className?: string
+  /** The control is a group (radio buttons): the label is a plain line the group is named by, not a `label` of one control. */
+  group?: boolean
   children: (aria: { id: string; 'aria-labelledby': string; 'aria-describedby'?: string; 'aria-invalid'?: true }) => ReactNode
 }) {
   const id = useId()
   const note = error || hint ? `${id}-note` : undefined
   return (
     <div className={cn('flex min-w-0 flex-col gap-1 text-[13px]', className)}>
-      <label id={`${id}-label`} htmlFor={id} className="font-medium">
-        {label}
-      </label>
+      {group ? (
+        <span id={`${id}-label`} className="font-medium">
+          {label}
+        </span>
+      ) : (
+        <label id={`${id}-label`} htmlFor={id} className="font-medium">
+          {label}
+        </label>
+      )}
       {children({ id, 'aria-labelledby': `${id}-label`, 'aria-describedby': note, 'aria-invalid': error ? true : undefined })}
       {error ? (
         <span id={note} className="text-[12.5px] text-danger-strong">
@@ -86,8 +95,6 @@ export interface ComboboxProps {
   placeholder?: string
   /** What the list says when nothing matches what was typed. */
   emptyText?: string
-  /** Shows a button that sets the value to "" when something is chosen. */
-  clearable?: boolean
   disabled?: boolean
   className?: string
   id?: string
@@ -112,7 +119,6 @@ export function Combobox({
   onChange,
   placeholder = 'Chọn',
   emptyText = 'Không có kết quả.',
-  clearable = false,
   disabled = false,
   className,
   ...aria
@@ -144,13 +150,17 @@ export function Combobox({
   const onButtonKey = (event: KeyboardEvent<HTMLButtonElement>) => {
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault()
-      show('')
+      // Open on a touch screen the search box was not focused: the arrow keys of a keyboard take the focus into the list.
+      if (open) input.current?.focus()
+      else show('')
     } else if (event.key.length === 1 && event.key !== ' ' && !event.ctrlKey && !event.metaKey && !event.altKey) {
       event.preventDefault()
       show(event.key)
     }
   }
   const onInputKey = (event: KeyboardEvent<HTMLInputElement>) => {
+    // A key that picks a candidate of an input method (Vietnamese Telex, Chinese, Japanese) is not a command of the list.
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return
     const key = event.key
     if (key === 'ArrowDown' || key === 'ArrowUp') move(active + (key === 'ArrowDown' ? 1 : -1))
     else if (key === 'Home') setActive(0)
@@ -176,11 +186,11 @@ export function Combobox({
             type="button"
             role="combobox"
             aria-haspopup="listbox"
-            aria-controls={open ? list : undefined}
+            aria-controls={open && shown.length ? list : undefined}
             aria-expanded={open}
             disabled={disabled}
             onKeyDown={onButtonKey}
-            className={cn(controlClass, 'flex h-9 cursor-pointer items-center gap-2 text-left mobile:h-11', clearable ? 'pr-14' : 'pr-8', className)}
+            className={cn(controlClass, 'flex h-9 cursor-pointer items-center gap-2 text-left mobile:h-11', 'pr-8', className)}
             {...aria}
           >
             {selected ? (
@@ -195,17 +205,6 @@ export function Combobox({
             <ChevronDown aria-hidden className="pointer-events-none absolute right-2.5 top-1/2 size-4 -translate-y-1/2 text-muted" />
           </button>
         </PopoverTrigger>
-        {clearable && selected && selected.value !== '' && !disabled ? (
-          <button
-            type="button"
-            aria-label="Bỏ chọn"
-            title="Bỏ chọn"
-            onClick={() => onChange('')}
-            className="absolute right-8 top-1/2 grid size-6 -translate-y-1/2 place-items-center rounded-control text-muted hover:bg-selected hover:text-fg mobile:size-8"
-          >
-            <X aria-hidden className="size-3.5" />
-          </button>
-        ) : null}
       </div>
       <PopoverContent
         // The listbox is the popup of the combobox; the wrapper is not a dialog of its own.
@@ -220,14 +219,18 @@ export function Combobox({
           <Search aria-hidden className="pointer-events-none absolute left-4 top-1/2 size-4 -translate-y-1/2 text-muted" />
           <input
             ref={input}
-            type="search"
+            type="text"
+            role="combobox"
+            aria-expanded
+            aria-autocomplete="list"
             value={query}
             onChange={(event) => {
               setQuery(event.target.value)
               setActive(0)
             }}
             onKeyDown={onInputKey}
-            aria-label={aria['aria-label'] ?? 'Tìm'}
+            aria-labelledby={aria['aria-labelledby']}
+            aria-label={aria['aria-labelledby'] ? undefined : (aria['aria-label'] ?? 'Tìm')}
             aria-controls={shown.length ? list : undefined}
             aria-activedescendant={activeId}
             autoComplete="off"
