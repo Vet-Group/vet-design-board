@@ -115,6 +115,31 @@ class TestPartnerScope(TaskCase):
 			found = [row["name"] for row in self.as_user(PARTNER_A, design_board.suggest, "q", {"q": sku})]
 			self.assertEqual(found, [mine] if task == mine else [], sku)
 
+	def test_a_free_filter_row_on_the_requester_matches_no_task_for_a_partner(self):
+		mine = self.new(user=PARTNER_A, design_store="PTA")["task"]
+		sku = frappe.db.get_value(TASK, mine, "sku")
+
+		def found(*rows, match="all"):
+			cond = {
+				"match": match,
+				"rows": [dict(zip(("field", "op", "value"), r, strict=False)) for r in rows],
+			}
+			board = self.as_user(PARTNER_A, design_board.board, {"cond": cond})
+			return {card.name for column in board["columns"].values() for card in column["cards"]}
+
+		starts = ("sku", "starts_with", sku)
+		self.assertEqual(found(starts), {mine})
+		self.assertEqual(found(("requested_by", "is", PARTNER_A)), set())
+		self.assertEqual(found(("requested_by", "is_not", PARTNER_A)), set())
+		self.assertEqual(found(starts, ("requested_by", "is", PARTNER_A)), set())
+		# A row that matches nothing does not take the others with it when any of them may hold.
+		self.assertEqual(found(("requested_by", "is", PARTNER_A), starts, match="any"), {mine})
+		# A designer is named by the key a partner reads; a key that names nobody matches no task.
+		self.assertEqual(found(starts, ("designer", "is", "no-such-key")), set())
+		self.assertEqual(found(starts, ("designer", "is_empty")) | {mine}, {mine})
+		# Tasks of another store stay out whatever a row says.
+		self.assertEqual(found(("sku", "contains", "-")) & {self.theirs, self.vets}, set())
+
 	def test_a_partner_is_offered_the_tasks_of_its_stores_only_in_the_palette(self):
 		mine = self.new(user=PARTNER_A, design_store="PTA")["task"]
 		sku = lambda task: frappe.db.get_value(TASK, task, "sku")  # noqa: E731

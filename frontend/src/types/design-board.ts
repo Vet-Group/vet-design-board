@@ -135,6 +135,20 @@ export interface DesignBoardFilters {
   requested_by?: string
   /** A part of the theme. */
   theme?: string
+  /** The free filter: conditions joined by all or any of them (`board_free_filter`). */
+  cond?: DesignFreeFilter
+}
+
+/** One condition of the free filter; a `value` the operator takes none of is left out. Dates are `YYYY-MM-DD`, numbers and priorities text. */
+export interface DesignFreeRow {
+  field: string
+  op: string
+  value?: string
+}
+
+export interface DesignFreeFilter {
+  match: 'all' | 'any'
+  rows: DesignFreeRow[]
 }
 
 export interface DesignStoreOption {

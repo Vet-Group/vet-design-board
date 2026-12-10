@@ -22,7 +22,9 @@ designer yet), `legacy` (absent: every task, the board's own first in a column; 
 rows taken over from Lark), `q` (start of the SKU),
 `all_done`, `priority` (1: high and urgent, 2: urgent only), `sort` (`priority`: the urgent ones first in each
 column), `from` and `to` (the day the task was asked for, both included), `category`, `product`, `requested_by` (not for
-a partner, who reads no requester) and `theme` (a part of the theme). Nothing here writes.
+a partner, who reads no requester), `theme` (a part of the theme) and `cond`, the free filter: up to
+`free_filter.MAX_ROWS` conditions "field, operator, value" joined by all or any of them, on the allow-list of
+`core.board_free_filter` only. Nothing here writes.
 """
 
 import json
@@ -41,6 +43,7 @@ from vet_erp.vet_governance import feature_access, partner_access
 from vet_erp.vet_workspace.screens import base
 
 from vet_design_board import design_points, design_requester, design_task, task_cover
+from vet_design_board.core import board_free_filter as free_filter
 from vet_design_board.core import design_task_flow as flow
 from vet_design_board.design_board_setup import CATEGORY, COMMENT, PIN, PRODUCT, SKU, STORE, TASK
 from vet_design_board.design_lark import NO_NAME, name_of
@@ -75,6 +78,7 @@ FILTERS = frozenset(
 		"product",
 		"requested_by",
 		"theme",
+		"cond",
 	}
 )
 CARD_FIELDS = [
@@ -173,23 +177,8 @@ def _parse(raw) -> dict:
 	return given
 
 
-def _like_escaped(text: str) -> str:
-	return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-
-
 def _like_start(text: str) -> str:
-	return _like_escaped(text) + "%"
-
-
-def _day(value) -> date | None:
-	"""The day of a `from` or `to` filter (`YYYY-MM-DD`); the last day there is has no next day to end on."""
-	if not isinstance(value, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
-		return None
-	try:
-		day = date.fromisoformat(value)
-	except ValueError:
-		return None
-	return day if day < date.max else None
+	return free_filter.like_escaped(text) + "%"
 
 
 def require_read():
@@ -244,12 +233,12 @@ def _where(given: dict) -> tuple[list, list]:
 	if theme not in (None, ""):
 		if not isinstance(theme, str):
 			frappe.throw(_("Bộ lọc không hợp lệ."))
-		where.append(["theme", "like", f"%{_like_escaped(theme.strip())}%"])
+		where.append(["theme", "like", f"%{free_filter.like_escaped(theme.strip())}%"])
 	for key, op, shift in (("from", ">=", 0), ("to", "<", 1)):
 		value = given.get(key)
 		if value in (None, ""):
 			continue
-		day = _day(value)
+		day = free_filter.day_of(value)
 		if day is None:
 			frappe.throw(_("Bộ lọc không hợp lệ."))
 		where.append(["requested_at", op, get_datetime(day + timedelta(days=shift))])
@@ -260,6 +249,18 @@ def _where(given: dict) -> tuple[list, list]:
 		where.append(["priority", ">=", cint(priority)])
 	if cint(given.get("unassigned")):
 		where.append(["designer", "is", "not set"])
+	cond = given.get("cond")
+	if cond not in (None, "", {}):
+		try:
+			match, rows = free_filter.parse(cond)
+		except ValueError:
+			frappe.throw(_("Bộ lọc không hợp lệ."))
+		where += free_filter.conditions(
+			match,
+			rows,
+			partner=partner,
+			person_of=lambda key: partner_access.person_of(key, design_task.workers()),
+		)
 	user = frappe.session.user
 	either = [["designer", "=", user], ["requested_by", "=", user]] if cint(given.get("mine")) else []
 	return where, either
@@ -285,8 +286,16 @@ def _in_column(status: str, given: dict) -> list:
 	return extra
 
 
+def _flat(where: list) -> list:
+	"""`where` as the `filters` of `frappe.get_list`. A group of the free filter (`[a, "or", b]`) cannot stand in a plain
+	list of filters, so when `where` holds one, every member is joined to the next with "and"."""
+	return free_filter.joined(where, "and") if any(isinstance(one[0], list) for one in where) else where
+
+
 def _count(where: list, either: list) -> int:
-	rows = frappe.get_list(TASK, filters=where, or_filters=either, fields=[{"COUNT": "*", "as": "total"}])
+	rows = frappe.get_list(
+		TASK, filters=_flat(where), or_filters=either, fields=[{"COUNT": "*", "as": "total"}]
+	)
 	return int(rows[0].total) if rows else 0
 
 
@@ -295,7 +304,7 @@ def _late(where: list, either: list) -> dict[tuple[str, int], int]:
 	grouped read for every column, not a count each. A pair with none late is not in the answer."""
 	rows = frappe.get_list(
 		TASK,
-		filters=where + overdue_filters(now_datetime()),
+		filters=_flat(where + overdue_filters(now_datetime())),
 		or_filters=either,
 		fields=["status", "is_legacy", {"COUNT": "*", "as": "total"}],
 		group_by="status, is_legacy",
@@ -408,7 +417,7 @@ def _page(
 	return _cards(
 		frappe.get_list(
 			TASK,
-			filters=where,
+			filters=_flat(where),
 			or_filters=either,
 			fields=CARD_FIELDS,
 			order_by=order,
@@ -546,7 +555,7 @@ def rows(
 	page_length = min(max(cint(page_length), 1), base.MAX_PAGE_SIZE)
 	found = frappe.get_list(
 		TASK,
-		filters=where,
+		filters=_flat(where),
 		or_filters=either,
 		fields=ROW_FIELDS,
 		order_by=f"{sort}, name asc",

@@ -44,6 +44,7 @@ import { useCollapsedColumns } from './board-collapse'
 import { BoardCard, CardBody, storeLabel, useCardDensity, type CardDensity } from './board-card'
 import { CreatedDaysFilter } from './board-created-filter'
 import { SuggestSearch } from './board-suggest'
+import { condFilter, condToUrl, FreeFilter, FreeFilterChips, parseCond } from './board-free-filter'
 import { DragCard, DropColumn, useBoardDrag, type BoardDrag } from './board-drag'
 import { ShortcutHint, useBoardKeys } from './board-keys'
 import type {
@@ -83,7 +84,7 @@ const PARTNER_ROLE = 'VET Design Partner'
 
 /**
  * What the address carries (`?store=&designer=&unassigned=1&type=&due=&priority=1|2&mine=1&legacy=0|1&q=&view=list|board&task=&decide=1`,
- * and `from=&to=` for the days the task was asked for, `category=`, `product=`, `by=` for its requester, `theme=`): a link from the
+ * and `from=&to=` for the days the task was asked for, `category=`, `product=`, `by=` for its requester, `theme=`, `cond=` for the free filter): a link from the
  * bell, Web Push or a Lark card opens the same board, list and sheet for whoever receives it. `done=all` lifts the 30
  * days of "Xong" on the board; `status`, `page` and `sort` belong to the list; `step` opens the sheet at the step a card
  * dropped on a column asks for.
@@ -112,6 +113,7 @@ const urlParsers = {
   product: parseAsString,
   by: parseAsString,
   theme: parseAsString,
+  cond: parseAsString,
 }
 
 interface FilterValues {
@@ -132,6 +134,7 @@ interface FilterValues {
   product: string | null
   by: string | null
   theme: string | null
+  cond: string | null
 }
 
 /**
@@ -144,7 +147,7 @@ const PRESETS: Record<BoardPresetId, { label: string; on: Partial<FilterValues> 
   requested: { label: 'Tôi yêu cầu', on: { mine: 1 }, off: { mine: null }, active: (url) => Boolean(url.mine) },
 }
 
-const CLEARED: FilterValues = { store: null, designer: null, unassigned: null, type: null, due: null, priority: null, mine: null, legacy: null, q: null, status: null, done: null, from: null, to: null, category: null, product: null, by: null, theme: null }
+const CLEARED: FilterValues = { store: null, designer: null, unassigned: null, type: null, due: null, priority: null, mine: null, legacy: null, q: null, status: null, done: null, from: null, to: null, category: null, product: null, by: null, theme: null, cond: null }
 
 /** "Hạn 05/12", or in words how late a task in hand is ("Quá hạn 3 ngày"): colour is never the only sign. */
 function DueText({ card }: { card: DesignTaskCard }) {
@@ -440,8 +443,10 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
   const presetId = presetFor(session.roles)
   const preset = presetId ? PRESETS[presetId] : null
   const presetOn = preset?.active(url) ?? false
+  const free = parseCond(url.cond)
+  const partner = session.roles.includes(PARTNER_ROLE)
   // An address that names a view (`?view=`) is as explicit as one that names a filter.
-  const noFilter = !(url.view || url.store || url.designer || url.unassigned || url.type || url.due || url.priority || url.mine || url.legacy != null || url.q?.trim() || url.status || url.done || url.from || url.to || url.category || url.product || url.by || url.theme?.trim())
+  const noFilter = !(url.view || url.store || url.designer || url.unassigned || url.type || url.due || url.priority || url.mine || url.legacy != null || url.q?.trim() || url.status || url.done || url.from || url.to || url.category || url.product || url.by || url.theme?.trim() || url.cond)
 
   const shared: DesignBoardFilters = {
     ...(url.store ? { design_store: url.store } : {}),
@@ -459,6 +464,7 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
     ...(url.product ? { product: url.product } : {}),
     ...(url.by ? { requested_by: url.by } : {}),
     ...(url.theme?.trim() ? { theme: url.theme.trim() } : {}),
+    ...(free ? { cond: condFilter(free) } : {}),
   }
   const boardFilters: DesignBoardFilters = {
     ...shared,
@@ -585,11 +591,11 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
     onDecide: (task) => void setUrl({ task, decide: 1, step: null }),
   })
 
-  const activeFilters = [url.store, url.designer, url.unassigned, url.type, url.due, url.priority, url.mine, url.legacy != null, list ? url.status : null, list ? null : url.done, url.from || url.to, url.category, url.product, url.by, url.theme].filter(Boolean).length
+  const activeFilters = [url.store, url.designer, url.unassigned, url.type, url.due, url.priority, url.mine, url.legacy != null, list ? url.status : null, list ? null : url.done, url.from || url.to, url.category, url.product, url.by, url.theme, free].filter(Boolean).length
   // The role preset's own filter ("Chờ duyệt" is a status, "Của tôi" is mine) is the person's default view, not a filter
   // to count or clear.
   const reviewPreset = presetOn && presetId === 'review'
-  const moreActive = [url.legacy != null, url.unassigned, url.type, url.due, url.priority, list && !reviewPreset ? url.status : null, list ? null : url.done, url.from || url.to, url.category, url.product, url.by, url.theme].filter(Boolean).length
+  const moreActive = [url.legacy != null, url.unassigned, url.type, url.due, url.priority, list && !reviewPreset ? url.status : null, list ? null : url.done, url.from || url.to, url.category, url.product, url.by, url.theme, free].filter(Boolean).length
   const ownFilters = activeFilters - (presetOn ? (reviewPreset ? 1 : 0) + (preset?.on.mine ? 1 : 0) : 0)
   const [moreOpen, setMoreOpen] = useState(() => moreActive > 0)
   // A filter of the row set from outside it (a saved view, the company default, Back) opens the row: with the row shut
@@ -753,6 +759,7 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
           </>
         )}
       />
+      <FreeFilter cond={free} options={options.data} partner={partner} onChange={(next) => setFilter({ cond: condToUrl(next) })} />
       {list ? null : (
         <Toggle pressed={url.sort === PRIORITY_FIRST} onChange={(next) => go({ sort: next ? PRIORITY_FIRST : null })}>
           Ưu tiên trước
@@ -803,7 +810,7 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
                 </Button>
               ))}
             </div>
-            {session.roles.includes(PARTNER_ROLE) ? null : <SavedViewsMenu list="design_board" skipDefault={Boolean(url.task || presetId)} />}
+            {partner ? null : <SavedViewsMenu list="design_board" skipDefault={Boolean(url.task || presetId)} />}
             {list ? null : <ShortcutHint open={keys.help} onOpenChange={keys.setHelp} mayDecide={mayDecide} />}
             {mayCreate ? (
               <Button variant="primary" size="touch" disabled={!options.data} onClick={() => setCreating({ prefill: null })} className="mobile:w-11 mobile:px-0">
@@ -860,6 +867,7 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
           ) : null}
         </>
       )}
+      <FreeFilterChips cond={free} options={options.data} onChange={(next) => setFilter({ cond: condToUrl(next) })} />
       {options.error ? <ErrorNotice error={options.error} /> : null}
       {moreError ? <ErrorNotice error={moreError} /> : null}
       {list ? (
