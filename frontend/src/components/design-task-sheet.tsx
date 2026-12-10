@@ -26,7 +26,7 @@ import {
   MOBILE_QUERY,
   useMediaQuery,
 } from '@vet/ui'
-import { AMAZON_LISTING_LABEL, CREATIVE_RATIO_LABEL, DESIGN_EVENT_LABEL, DESIGN_PRIORITIES, DESIGN_PRIORITY_LABEL, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, type MoveRunner, skuLabel, useApproveDesignTask, useClaimDesignTask, useDesignTask, useLockDesignPoints, useResumeDesignTask, useSetDesignPriority, VIDEO_REVIEW_LABEL } from '../lib/design-board-api'
+import { AMAZON_LISTING_LABEL, CREATIVE_RATIO_LABEL, DESIGN_EVENT_LABEL, DESIGN_PRIORITIES, DESIGN_PRIORITY_LABEL, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, historyNote, type MoveRunner, skuLabel, useApproveDesignTask, useClaimDesignTask, useDesignTask, useLockDesignPoints, useResumeDesignTask, useSetDesignPriority, VIDEO_REVIEW_LABEL } from '../lib/design-board-api'
 import { useDesignTaskChanged } from '../lib/design-board-realtime'
 import type { DesignActionState, DesignBoardOptions, DesignPriority, DesignTaskLink, DesignTaskSheet as SheetData, DesignTaskStatus } from '../types/design-board'
 
@@ -788,15 +788,18 @@ function HistoryBlock({ data, nameOf }: { data: SheetData; nameOf: NameOf }) {
   return (
     <Block title="Lịch sử">
       <ol className="m-0 flex list-none flex-col gap-1 p-0 text-[13px]">
-        {[...data.events].reverse().map((event) => (
-          <li key={event.idx} className="flex flex-col">
-            <span>
-              {DESIGN_EVENT_LABEL[event.event] ?? event.event} · {nameOf(event.by_user)}
-              {event.at ? ` · ${formatServerDatetime(event.at)}` : ''}
-            </span>
-            {event.note ? <span className="whitespace-pre-wrap text-[12.5px] text-muted [overflow-wrap:anywhere]">{event.note}</span> : null}
-          </li>
-        ))}
+        {[...data.events].reverse().map((event) => {
+          const note = historyNote(event.event, event.note, nameOf)
+          return (
+            <li key={event.idx} className="flex flex-col">
+              <span>
+                {DESIGN_EVENT_LABEL[event.event] ?? event.event} · {nameOf(event.by_user)}
+                {event.at ? ` · ${formatServerDatetime(event.at)}` : ''}
+              </span>
+              {note ? <span className="whitespace-pre-wrap text-[12.5px] text-muted [overflow-wrap:anywhere]">{note}</span> : null}
+            </li>
+          )
+        })}
       </ol>
     </Block>
   )

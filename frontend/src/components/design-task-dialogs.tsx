@@ -276,20 +276,27 @@ export function ImagesField({ label, files, onChange, progress = null }: { label
             over ? 'border-line-strong bg-selected' : 'border-line',
           )}
         >
-          <input
-            type="file"
-            accept="image/*"
-            multiple
-            // The drop zone sits between the label and the input, so the label is not tied to it.
-            aria-label={label}
-            disabled={sending || files.length >= MAX_IMAGES}
-            onChange={(event) => {
-              add(Array.from(event.target.files ?? []))
-              // The same file may be picked again after "Bỏ".
-              event.target.value = ''
-            }}
-            className="text-[13px] file:mr-2 file:rounded-control file:border file:border-line file:bg-surface file:px-2.5 file:py-1.5 file:text-fg"
-          />
+          {/* A button of its own rather than the browser's, whose "no file chosen" stays after a pick: the input is
+              emptied so the same file may be picked again after "Bỏ", and the picked images are listed below. */}
+          <span className="flex flex-wrap items-center gap-2 text-[13px]">
+            <label className="inline-flex cursor-pointer items-center rounded-control border border-line bg-surface px-2.5 py-1.5 text-fg hover:bg-selected has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50 has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-fg">
+              Chọn ảnh
+              <input
+                type="file"
+                accept="image/*"
+                multiple
+                // The drop zone sits between the label and the input, so the field's label is not tied to it.
+                aria-label={label}
+                disabled={sending || files.length >= MAX_IMAGES}
+                onChange={(event) => {
+                  add(Array.from(event.target.files ?? []))
+                  event.target.value = ''
+                }}
+                className="sr-only"
+              />
+            </label>
+            <span className="text-muted">{files.length ? `Đã chọn ${files.length}/${MAX_IMAGES} ảnh` : 'Chưa chọn ảnh'}</span>
+          </span>
         </span>
       </Field>
       {files.length ? (
