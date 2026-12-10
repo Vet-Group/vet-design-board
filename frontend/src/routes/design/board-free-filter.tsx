@@ -8,6 +8,16 @@ const NAME = 'Lọc nâng cao'
 /** The most conditions the server takes (`board_free_filter.MAX_ROWS`). */
 export const MAX_ROWS = 8
 const MAX_TEXT = 100
+/** The longest `cond` a saved view stores: 500 characters a value and 1000 the whole address once encoded
+ * (`saved_view_query.clean_query`); 700 encoded leaves the rest of the address room. */
+const MAX_SAVED_VALUE = 500
+const MAX_SAVED_ENCODED = 700
+
+/** Whether the conditions fit in a saved view, so a filter that applies can always be saved and shared. */
+export function condFits(cond: FreeCond): boolean {
+  const text = condToUrl(cond) ?? ''
+  return text.length <= MAX_SAVED_VALUE && encodeURIComponent(text).length <= MAX_SAVED_ENCODED
+}
 
 type Kind = 'text' | 'pick' | 'date' | 'number' | 'bool'
 
@@ -189,6 +199,8 @@ function Panel({ cond, options, partner, onApply }: { cond: FreeCond | null; opt
   // A design partner reads no requester, so is not offered the field (an address that names it still shows).
   const offered = (row: FreeRow) => FIELD_KEYS.filter((field) => field !== 'requested_by' || !partner || row.field === field)
   const complete = rows.every(rowComplete)
+  const next: FreeCond = { match: rows.length > 1 ? match : 'all', rows: rows.map((row) => ({ ...row, value: row.value.trim() })) }
+  const fits = condFits(next)
   return (
     <div className="flex min-w-0 flex-col gap-3">
       <ul className="m-0 flex list-none flex-col gap-2 p-0">
@@ -237,10 +249,15 @@ function Panel({ cond, options, partner, onApply }: { cond: FreeCond | null; opt
           ) : null}
         </div>
         <div className="flex items-center gap-2">
+          {complete && !fits ? (
+            <span role="status" className="text-[12.5px] text-danger-strong">
+              Bộ lọc quá dài, bớt điều kiện hoặc rút gọn giá trị
+            </span>
+          ) : null}
           <Button size="sm" variant="ghost" className="mobile:h-11" onClick={() => onApply(null)}>
             Xoá
           </Button>
-          <Button size="sm" variant="primary" className="mobile:h-11" disabled={!complete} onClick={() => onApply(rows.length ? { match: rows.length > 1 ? match : 'all', rows: rows.map((row) => ({ ...row, value: row.value.trim() })) } : null)}>
+          <Button size="sm" variant="primary" className="mobile:h-11" disabled={!complete || !fits} onClick={() => onApply(rows.length ? next : null)}>
             Áp dụng
           </Button>
         </div>

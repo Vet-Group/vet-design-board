@@ -97,6 +97,9 @@ def test_a_partner_reads_no_requester_and_names_a_designer_by_the_key_they_read(
 	assert build(rows(("designer", "is", "key1")), partner=True, person_of=lambda key: None) == [
 		["designer", "=", "-"]
 	]
+	assert build(rows(("designer", "is_not", "key1")), partner=True, person_of=lambda key: None) == [
+		["designer", "=", "-"]
+	]
 	assert build(rows(("designer", "is_empty")), partner=True, person_of=lambda key: pytest.fail(key)) == [
 		["designer", "is", "not set"]
 	]
@@ -198,3 +201,8 @@ def test_every_field_has_operators_and_every_emptiable_field_is_one_of_them():
 	assert set(free.KINDS.values()) == set(free.OPS)
 	assert free.EMPTIABLE <= set(free.KINDS)
 	assert not {"legacy_data", "events_count", "paused_from", "request_key", "cover_thumb"} & set(free.KINDS)
+
+
+def test_a_deeply_nested_text_is_refused_as_any_bad_filter():
+	with pytest.raises(ValueError, match=free.BAD):
+		free.parse("[" * 5000 + "]" * 5000)

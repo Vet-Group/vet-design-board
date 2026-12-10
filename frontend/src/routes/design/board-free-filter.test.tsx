@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mockViewport } from '@vet/ui/test-support'
 import { options } from '../../test-support/design-board-fixtures'
-import { condFilter, condToUrl, describeRow, FreeFilter, FreeFilterChips, MAX_ROWS, parseCond, rowComplete, valueChoices, type FreeCond } from './board-free-filter'
+import { condFilter, condFits, condToUrl, describeRow, FreeFilter, FreeFilterChips, MAX_ROWS, parseCond, rowComplete, valueChoices, type FreeCond } from './board-free-filter'
 
 const COND: FreeCond = {
   match: 'any',
@@ -213,5 +213,16 @@ describe('FreeFilterChips', () => {
     expect(screen.queryByText('Tất cả điều kiện:')).toBeNull()
     await userEvent.click(screen.getByRole('button', { name: 'Bỏ điều kiện: Chủ đề chứa Tết' }))
     expect(onChange).toHaveBeenLastCalledWith(null)
+  })
+})
+
+describe('condFits', () => {
+  it('takes only conditions a saved view can store', () => {
+    const row = (value: string) => ({ field: 'theme', op: 'contains', value })
+    expect(condFits({ match: 'all', rows: [row('Tết'), row('Giáng sinh')] })).toBe(true)
+    // Four rows of 100 plain characters pass the 500 characters of a saved value.
+    expect(condFits({ match: 'any', rows: Array.from({ length: 4 }, () => row('a'.repeat(100))) })).toBe(false)
+    // Accented text grows once encoded: under 500 characters, over what the saved address takes.
+    expect(condFits({ match: 'any', rows: Array.from({ length: 3 }, () => row('Giáng sinh mèo đẹp '.repeat(4))) })).toBe(false)
   })
 })

@@ -87,7 +87,7 @@ def parse(raw) -> tuple[str, list[tuple[str, str, object]]]:
 	if isinstance(raw, str):
 		try:
 			raw = json.loads(raw)
-		except ValueError:
+		except (ValueError, RecursionError):
 			raise ValueError(BAD) from None
 	if not isinstance(raw, dict) or set(raw) - {"match", "rows"}:
 		raise ValueError(BAD)
@@ -141,8 +141,10 @@ def _condition(
 		# A partner reads no requester: the row matches no task (as the fixed filter does), whatever it says.
 		return [[field, "=", "-"]]
 	if partner and field == "designer" and value is not None:
-		# A partner filters by the key they read; a key that names no designer matches no task.
-		value = person_of(value) or "-"
+		# A partner filters by the key they read; a key that names no designer matches no task, "is not" included.
+		value = person_of(value)
+		if value is None:
+			return [[field, "=", "-"]]
 	match op:
 		case "contains":
 			return [[field, "like", f"%{like_escaped(value)}%"]]

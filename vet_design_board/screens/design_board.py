@@ -542,7 +542,7 @@ def column(status: str, filters: dict | str | None = None, start: int = 0) -> di
 	}
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["GET"])
 def rows(
 	filters: dict | str | None = None,
 	start: int = 0,

@@ -136,9 +136,12 @@ class TestPartnerScope(TaskCase):
 		self.assertEqual(found(("requested_by", "is", PARTNER_A), starts, match="any"), {mine})
 		# A designer is named by the key a partner reads; a key that names nobody matches no task.
 		self.assertEqual(found(starts, ("designer", "is", "no-such-key")), set())
+		self.assertEqual(found(starts, ("designer", "is_not", "no-such-key")), set())
 		self.assertEqual(found(starts, ("designer", "is_empty")) | {mine}, {mine})
 		# Tasks of another store stay out whatever a row says.
 		self.assertEqual(found(("sku", "contains", "-")) & {self.theirs, self.vets}, set())
+		either = (("sku", "contains", "-"), ("theme", "is_empty"), ("theme", "is_not_empty"))
+		self.assertEqual(found(*either, match="any") & {self.theirs, self.vets}, set())
 
 	def test_a_partner_is_offered_the_tasks_of_its_stores_only_in_the_palette(self):
 		mine = self.new(user=PARTNER_A, design_store="PTA")["task"]
