@@ -91,17 +91,39 @@ export function waiting(since: string, now: Date = new Date()): { text: string; 
   return { text: hours < 1 ? 'chờ duyệt dưới 1 giờ' : `chờ duyệt ${hours} giờ`, late: false }
 }
 
-/** The chips of a card: the priority (only high and urgent), the deadline (none once done), the wait for review, the round, sales and the Lark origin. */
+/** From this many days in one column a card's age turns amber. */
+const AGE_LATE_DAYS = 7
+
+/**
+ * How long a task of the board has sat in "Chờ làm" (since it was asked for) or "Đang thiết kế" (since it was taken),
+ * in whole days; null under a day, for a Lark row (its dates are history, not work waiting) and in the other columns,
+ * which have their own clock ("chờ duyệt") or none.
+ */
+export function columnAge(card: DesignTaskCard, now: Date = new Date()): { text: string; late: boolean } | null {
+  if (card.is_legacy) return null
+  const since = card.status === 'todo' ? card.requested_at : card.status === 'in_progress' ? card.started_at : null
+  if (!since) return null
+  const days = Math.floor(Math.max(0, now.getTime() - parseServerDatetime(since).getTime()) / DAY_MS)
+  if (days < 1) return null
+  return { text: `${card.status === 'todo' ? 'chờ nhận' : 'đang làm'} ${formatNumber(days)} ngày`, late: days >= AGE_LATE_DAYS }
+}
+
+/**
+ * The chips of a card: the priority (only high and urgent), the deadline (none once done), the days in its column, the
+ * wait for review, the round, sales and the Lark origin.
+ */
 function CardChips({ card }: { card: DesignTaskCard }) {
   const due = Boolean(card.deadline) && card.status !== 'done'
   // A done task is no longer wanted by a date or a level.
   const priority = card.status === 'done' ? 0 : card.priority
   const wait = card.status === 'submitted' && card.last_submitted_at ? waiting(card.last_submitted_at) : null
-  if (!due && !wait && priority < 1 && card.rounds_count <= 1 && !card.has_sales && !card.sales && !card.is_legacy) return null
+  const age = columnAge(card)
+  if (!due && !wait && !age && priority < 1 && card.rounds_count <= 1 && !card.has_sales && !card.sales && !card.is_legacy) return null
   return (
     <span className="mt-0.5 flex flex-wrap gap-1 text-left text-[12.5px] tabular-nums">
       <PriorityChip priority={priority} />
       <DueChip card={card} />
+      {age ? <Badge tone={age.late ? 'warn' : 'neutral'}>{age.text}</Badge> : null}
       {wait ? <Badge tone={wait.late ? 'warn' : 'neutral'}>{wait.text}</Badge> : null}
       {card.rounds_count > 1 ? <Badge tone="neutral">Lần {formatNumber(card.rounds_count)}</Badge> : null}
       <SalesChip task={card} />
@@ -110,6 +132,15 @@ function CardChips({ card }: { card: DesignTaskCard }) {
           Lark
         </Badge>
       ) : null}
+    </span>
+  )
+}
+
+/** The SKU, whole: the code a designer reads and searches by wraps at its hyphens rather than end in an ellipsis. */
+function SkuLine({ card, className }: { card: DesignTaskCard; className?: string }) {
+  return (
+    <span className={cn('text-[13px] font-semibold [overflow-wrap:anywhere]', card.sku ? 'font-mono text-fg' : 'text-muted', className)}>
+      {skuLabel(card.sku)}
     </span>
   )
 }
@@ -124,11 +155,14 @@ export function CardBody({
   options,
   chips = true,
   compact = false,
+  sku = true,
 }: {
   card: DesignTaskCard
   options: DesignBoardOptions | null
   chips?: boolean
   compact?: boolean
+  /** False where the SKU has a line of its own above (the compact card). */
+  sku?: boolean
 }) {
   const designer = card.designer_name || card.designer
   const tone = card.designer ? personColours(card.designer) : null
@@ -136,7 +170,7 @@ export function CardBody({
   const where = [storeLabel(options, card.design_store), DESIGN_WORK_TYPE_LABEL[card.work_type]].filter(Boolean).join(' · ')
   return (
     <span className={cn('flex min-w-0 flex-col text-left text-[12.5px]', compact ? 'gap-0.5' : 'gap-1')}>
-      <span className={cn('text-[13px] font-semibold', compact ? 'truncate' : '[overflow-wrap:anywhere]', card.sku ? 'font-mono text-fg' : 'text-muted')}>{skuLabel(card.sku)}</span>
+      {sku ? <SkuLine card={card} /> : null}
       <span className={cn('text-muted', compact ? 'truncate' : 'line-clamp-2 [overflow-wrap:anywhere]')} title={where}>
         {where}
       </span>
@@ -167,9 +201,10 @@ export function CardBody({
 }
 
 /**
- * The picture of a card: its cover fading in once loaded. Without one, or when it fails to load, the start of the SKU
- * on a quiet strip (a square in "Gọn"), so the cards with real pictures stand out; a wide card with no SKU either
- * draws nothing. Never a broken image.
+ * The picture of a card, filling its frame (4:3 on a wide card, so a square mockup keeps most of itself; a square in
+ * "Gọn"), fading in once loaded. Without one, or when it fails to load: on a wide card the start of the SKU on a quiet
+ * strip, so the cards with real pictures stand out, or nothing when there is no SKU either; in "Gọn" an image sign, the
+ * whole SKU being on the line above. Never a broken image.
  */
 function Cover({ card, compact, onFail }: { card: DesignTaskCard; compact: boolean; onFail: () => void }) {
   const [shown, setShown] = useState<'loading' | 'loaded' | 'failed'>('loading')
@@ -182,16 +217,16 @@ function Cover({ card, compact, onFail }: { card: DesignTaskCard; compact: boole
       aria-hidden
       className={cn(
         'relative grid flex-none place-items-center overflow-hidden bg-app text-muted',
-        compact ? 'size-10 rounded-[8px]' : picture ? 'aspect-[16/10] w-full' : 'h-7 w-full border-b border-divider',
+        compact ? 'size-12 rounded-[8px]' : picture ? 'aspect-[4/3] w-full' : 'h-7 w-full border-b border-divider',
       )}
     >
-      {prefix ? <span className="max-w-full truncate px-1 font-mono text-[12px] font-semibold">{prefix}</span> : <ImageIcon className="size-4" />}
+      {prefix && !compact ? <span className="max-w-full truncate px-1 font-mono text-[12px] font-semibold">{prefix}</span> : <ImageIcon className="size-4" />}
       {picture ? (
         <img
           src={picture}
           alt=""
           width={640}
-          height={400}
+          height={480}
           loading="lazy"
           decoding="async"
           // A drag from the picture moves the card, not the image's URL.
@@ -257,10 +292,12 @@ export const BoardCard = memo(function BoardCard({
       >
         {compact ? (
           <>
+            {/* The SKU across the card, beside the quick look button and as tall as it; the rest beside the picture, under both. */}
+            <SkuLine card={card} className={cn(full && 'min-h-7 pr-8 mobile:min-h-11 mobile:pr-11')} />
             <span className="flex items-start gap-2">
               {cover}
-              <span className={cn('min-w-0 flex-1', full && 'pr-8 mobile:pr-11')}>
-                <CardBody card={card} options={options} chips={false} compact />
+              <span className="min-w-0 flex-1">
+                <CardBody card={card} options={options} chips={false} compact sku={false} />
               </span>
             </span>
             <CardChips card={card} />

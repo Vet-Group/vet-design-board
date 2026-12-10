@@ -95,13 +95,15 @@ CARD_FIELDS = [
 	"priority",
 	"status",
 	"last_submitted_at",
+	"requested_at",
+	"started_at",
 	"rounds_count",
 	"has_sales",
 	"is_legacy",
 	"cover_thumb",
 	"cover_source",
 ]
-ROW_FIELDS = [*CARD_FIELDS, "product", "quantity", "requested_by", "requested_at", "done_day", "points"]
+ROW_FIELDS = [*CARD_FIELDS, "product", "quantity", "requested_by", "done_day", "points"]
 ROUND_FIELDS = (
 	"round_no",
 	"designer",

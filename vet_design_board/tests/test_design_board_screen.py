@@ -159,6 +159,13 @@ class TestColumns(BoardCase):
 		self.assertTrue(handed_in.last_submitted_at)
 		self.assertIsNone(todo.last_submitted_at)
 
+	def test_a_card_says_when_its_task_was_asked_for_and_taken(self):
+		frappe.db.set_value(TASK, self.todo, "requested_at", "2026-12-01 09:00:00")
+		columns = self.as_user(SELLER_A, design_board.board)["columns"]
+		todo = next(card for card in columns["todo"]["cards"] if card.name == self.todo)
+		self.assertEqual(str(todo.requested_at), "2026-12-01 09:00:00")
+		self.assertIn("started_at", todo)
+
 	def test_the_lark_rows_show_after_the_boards_own_tasks_and_take_no_move(self):
 		legacy = self.legacy_task()
 		# Earlier than every task of the board, so only the source puts it last in its column.
