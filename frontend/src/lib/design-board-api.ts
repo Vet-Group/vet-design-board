@@ -128,6 +128,60 @@ export const DESIGN_EVENT_LABEL: Record<DesignTaskEventKind, string> = {
   imported: 'Nhập từ Lark',
 }
 
+/** The words of the fields a task's own moves name in their history notes. */
+const NOTE_FIELD_LABEL: Record<string, string> = {
+  category: 'Loại thiết kế',
+  quantity: 'Số lượng',
+  theme: 'Chủ đề',
+  deadline: 'Hạn',
+  request_text: 'Yêu cầu thiết kế',
+  reference_links: 'Link tham khảo',
+  reference_files: 'Ảnh tham khảo',
+  priority: 'Mức ưu tiên',
+  designer: 'Designer',
+  has_sales: 'Có Sales',
+  amazon_listing: 'Đăng Amazon',
+  creative_ratio: 'Mức sáng tạo',
+  video_review: 'Đánh giá video',
+}
+
+/** The moves whose note the server writes from field keys and raw values ("priority: 0 → 1", "quantity: 1 → 2, reference_links"). */
+const KEYED_NOTES = new Set<DesignTaskEventKind>(['updated', 'prioritized', 'assigned', 'annotated'])
+
+/**
+ * The note of a history line in words: a keyed note names each field by its label and each value by its words, a
+ * person by their name; a category change names categories by id, so it says nothing more than its title. Any other
+ * note (a person's reason, a Lark import's) and a keyed note this does not read are shown as written.
+ */
+export function historyNote(event: DesignTaskEventKind, note: string | null | undefined, nameOf: (user: string) => string): string | null {
+  if (!note) return null
+  if (event === 'category_changed') return null
+  if (!KEYED_NOTES.has(event)) return note
+  const parts = note.split(', ').map((part) => {
+    const [, filesField = '', count] = /^([a-z_]+) (\+\d+)$/.exec(part) ?? []
+    if (count) return NOTE_FIELD_LABEL[filesField] ? `${NOTE_FIELD_LABEL[filesField]} ${count}` : null
+    const changed = /^([a-z_]+)(?:: (.*) → (.*))?$/.exec(part)
+    const [, field = '', from = '', to] = changed ?? []
+    const label = NOTE_FIELD_LABEL[field]
+    if (!label) return null
+    if (to === undefined || field === 'category') return label
+    return `${label}: ${noteValue(field, from, nameOf)} → ${noteValue(field, to, nameOf)}`
+  })
+  return parts.every((part) => part !== null) ? parts.join(', ') : note
+}
+
+function noteValue(field: string, value: string, nameOf: (user: string) => string): string {
+  // A check box unset is written as nothing ("has_sales:  → 1").
+  if (field === 'has_sales') return value === '1' ? 'Có' : 'Không'
+  if (value === '' || value === 'None') return field === 'designer' ? 'Chưa giao' : '—'
+  if (field === 'priority') return DESIGN_PRIORITY_LABEL[Number(value) as DesignPriority] ?? value
+  if (field === 'designer') return nameOf(value)
+  if (field === 'amazon_listing') return AMAZON_LISTING_LABEL[value as AmazonListing] ?? value
+  if (field === 'creative_ratio') return CREATIVE_RATIO_LABEL[value as CreativeRatio] ?? value
+  if (field === 'video_review') return VIDEO_REVIEW_LABEL[value as VideoReview] ?? value
+  return value
+}
+
 /** The choices of the notes on a done task, in the words of the Lark Base they come from. */
 export const AMAZON_LISTING_LABEL: Record<AmazonListing, string> = { allowed: 'Được phép', not_allowed: 'Không được phép' }
 export const CREATIVE_RATIO_LABEL: Record<CreativeRatio, string> = {

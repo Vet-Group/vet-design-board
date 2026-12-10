@@ -445,13 +445,23 @@ describe('steps of the sheet', () => {
   it('shows each picked image with its preview, and drops one with "Bỏ" before it is sent', async () => {
     vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:preview'), revokeObjectURL: vi.fn() }))
     render(<SubmitStep task={fields({ status: 'in_progress', designer: DESIGNER })} move={move as never} onBack={vi.fn()} onDone={vi.fn()} />)
-    const picker = screen.getByLabelText('Ảnh kết quả')
+    const picker = screen.getByLabelText('Ảnh kết quả: Chọn ảnh')
     await userEvent.upload(picker, [new File(['a'], 'front.png', { type: 'image/png' }), new File(['b'], 'back.png', { type: 'image/png' })])
     const picked = screen.getByRole('list', { name: 'Ảnh kết quả đã chọn' })
     expect(within(picked).getAllByRole('listitem').map((row) => row.textContent)).toEqual(['front.pngBỏ', 'back.pngBỏ'])
     expect(picked.querySelector('img')?.getAttribute('src')).toBe('blob:preview')
     await userEvent.click(screen.getByRole('button', { name: 'Bỏ front.png' }))
     expect(within(picked).getAllByRole('listitem').map((row) => row.textContent)).toEqual(['back.pngBỏ'])
+    vi.unstubAllGlobals()
+  })
+
+  it('counts the picked images beside its own picker button, which the browser would show as "no file chosen"', async () => {
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:preview'), revokeObjectURL: vi.fn() }))
+    render(<SubmitStep task={fields({ status: 'in_progress', designer: DESIGNER })} move={move as never} onBack={vi.fn()} onDone={vi.fn()} />)
+    expect(screen.getByText('Chưa chọn ảnh')).toBeTruthy()
+    await userEvent.upload(screen.getByLabelText('Ảnh kết quả: Chọn ảnh'), [new File(['a'], 'front.png', { type: 'image/png' }), new File(['b'], 'back.png', { type: 'image/png' })])
+    expect(screen.getByText('Đã chọn 2/10 ảnh')).toBeTruthy()
+    expect(screen.getByText('Chọn ảnh').tagName).toBe('LABEL')
     vi.unstubAllGlobals()
   })
 
