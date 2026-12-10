@@ -1,5 +1,7 @@
 import { combine } from '@atlaskit/pragmatic-drag-and-drop/combine'
 import { draggable, dropTargetForElements, monitorForElements } from '@atlaskit/pragmatic-drag-and-drop/element/adapter'
+import { pointerOutsideOfPreview } from '@atlaskit/pragmatic-drag-and-drop/element/pointer-outside-of-preview'
+import { setCustomNativeDragPreview } from '@atlaskit/pragmatic-drag-and-drop/element/set-custom-native-drag-preview'
 import { autoScrollWindowForElements } from '@atlaskit/pragmatic-drag-and-drop-auto-scroll/element'
 import { useCallback, useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { cn, type UiError } from '@vet/ui'
@@ -172,13 +174,47 @@ export function useBoardDrag(handlers: {
 
 export type BoardDrag = ReturnType<typeof useBoardDrag>
 
+/**
+ * What follows the pointer while a card is dragged: its picture and SKU on a small raised tag beside the pointer, not a
+ * see-through copy of the whole card that hides the columns it passes over. The picture is the card's own, already
+ * loaded, so it is there in the first frame.
+ */
+export function renderDragPreview(container: HTMLElement, card: DesignTaskCard, source: HTMLElement) {
+  const tag = document.createElement('div')
+  tag.className =
+    'flex max-w-[260px] items-center gap-2 rounded-card border border-line-strong bg-surface p-1.5 pr-3 text-[13px] font-semibold text-fg shadow-raised'
+  const picture = source.querySelector('img')
+  if (picture?.complete && picture.naturalWidth) {
+    const copy = picture.cloneNode() as HTMLImageElement
+    // Drawn now, not lazily: the browser takes its picture of the tag as the drag starts.
+    copy.removeAttribute('loading')
+    copy.decoding = 'sync'
+    copy.className = 'size-9 flex-none rounded-[6px] object-cover'
+    tag.append(copy)
+  }
+  const label = document.createElement('span')
+  label.className = cn('min-w-0 truncate', card.sku ? 'font-mono' : 'text-muted')
+  label.textContent = skuLabel(card.sku)
+  tag.append(label)
+  container.append(tag)
+}
+
 /** A card of the board that can be dragged to another column; a task taken over from Lark only shows. */
 export function DragCard({ card, drag, children }: { card: DesignTaskCard; drag: BoardDrag; children: ReactNode }) {
   const ref = useRef<HTMLLIElement>(null)
   useEffect(() => {
     const element = ref.current
     if (!element || card.is_legacy) return undefined
-    return draggable({ element, getInitialData: () => ({ [CARD]: card }) })
+    return draggable({
+      element,
+      getInitialData: () => ({ [CARD]: card }),
+      onGenerateDragPreview: ({ nativeSetDragImage }) =>
+        setCustomNativeDragPreview({
+          nativeSetDragImage,
+          getOffset: pointerOutsideOfPreview({ x: '12px', y: '8px' }),
+          render: ({ container }) => renderDragPreview(container, card, element),
+        }),
+    })
   }, [card])
   return (
     <li ref={ref} className={drag.dragging === card.name ? 'opacity-50' : undefined}>

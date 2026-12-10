@@ -50,6 +50,10 @@ export interface DesignTaskCard {
   status: DesignTaskStatus
   /** Server datetime of the latest hand-in: how long a task in review has waited. Null before the first one (and for Lark rows). */
   last_submitted_at?: string | null
+  /** Server datetime the task was asked for: since when a task waits to be taken. */
+  requested_at?: string | null
+  /** Server datetime the designer took the task; null before. */
+  started_at?: string | null
   rounds_count: number
   has_sales: 0 | 1
   /** Orders with an item of this SKU, cancelled items not counted; the server leaves it out for a design partner. */
@@ -70,7 +74,6 @@ export interface DesignTaskRow extends DesignTaskCard {
   quantity: number | null
   requested_by: string | null
   requested_by_name: string | null
-  requested_at: string | null
   done_day: string | null
   points: number | null
 }

@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { personColours } from '@vet/ui'
 import { card, options } from '../../test-support/design-board-fixtures'
 import type { DesignTaskCard } from '../../types/design-board'
-import { BoardCard, nameInitials, waiting, type CardDensity } from './board-card'
+import { BoardCard, columnAge, nameInitials, waiting, type CardDensity } from './board-card'
 
 afterEach(cleanup)
 
@@ -60,7 +60,7 @@ describe('BoardCard', () => {
     const img = container.querySelector('img') as HTMLImageElement
     expect(img.getAttribute('src')).toBe(COVER)
     expect([img.getAttribute('alt'), img.getAttribute('loading'), img.getAttribute('decoding')]).toEqual(['', 'lazy', 'async'])
-    expect([img.getAttribute('width'), img.getAttribute('height')]).toEqual(['640', '400'])
+    expect([img.getAttribute('width'), img.getAttribute('height')]).toEqual(['640', '480'])
     expect(img.className).toContain('opacity-0')
     fireEvent.load(img)
     expect(img.className).toContain('opacity-100')
@@ -105,18 +105,27 @@ describe('BoardCard', () => {
     expect(screen.getByText('Thiết kế')).toBeTruthy()
   })
 
-  it('puts a small square beside the words in the compact density, with the chips under both at full width', () => {
+  it('puts the SKU across a compact card, a square picture beside the other words, and the chips under both at full width', () => {
     const { opener } = renderCard({ cover: COVER, cover_full: FULL, deadline: '2099-12-24 17:00:00', has_sales: 1 }, 'compact')
-    expect(opener.querySelector('[aria-hidden]')?.className).toContain('size-10')
+    // The SKU first, on a line of its own clear of the quick look button.
+    expect(opener.firstElementChild?.textContent).toBe('MUG-ABC61')
+    expect((opener.firstElementChild as HTMLElement).className).toContain('min-h-7 pr-8')
+    const square = opener.querySelector('[aria-hidden]') as HTMLElement
+    expect(square.className).toContain('size-12')
+    expect(square.querySelector('img')?.className).toContain('object-cover')
     expect(opener.className).toContain('p-2')
     expect(screen.getByText('Hạn 24/12').parentElement?.parentElement).toBe(opener)
     expect(screen.getByText('Có Sales')).toBeTruthy()
   })
 
-  it('keeps every line of a compact card to one, ending in an ellipsis', () => {
+  it('shows the whole SKU of a compact card, wrapping, and keeps its other lines to one, ending in an ellipsis', () => {
     const { opener } = renderCard({ sku: 'MUG-ABC61-PERSONALIZED-EXTRA-LONG-SKU', category_name: 'A very long name of a design category' }, 'compact')
     expect(opener.getAttribute('data-density')).toBe('compact')
-    expect(screen.getByText('MUG-ABC61-PERSONALIZED-EXTRA-LONG-SKU').className).toContain('truncate')
+    const sku = screen.getByText('MUG-ABC61-PERSONALIZED-EXTRA-LONG-SKU')
+    expect(sku.className).not.toContain('truncate')
+    expect(sku.className).toContain('[overflow-wrap:anywhere]')
+    // Its picture is an image sign, not a cut start of the SKU the line above already shows.
+    expect(screen.queryByText('MUG')).toBeNull()
     expect(screen.getByText('A very long name of a design category').className).toContain('truncate')
     expect(screen.getByText('Demo design store · Thiết kế').className).toContain('truncate')
   })
@@ -255,5 +264,24 @@ describe('BoardCard wait chip', () => {
     expect(inHand.opener.textContent).not.toContain('chờ duyệt')
     inHand.unmount()
     expect(renderCard({ status: 'submitted', last_submitted_at: null }).opener.textContent).not.toContain('chờ duyệt')
+  })
+})
+
+describe('columnAge', () => {
+  const now = new Date('2026-12-10T12:00:00+07:00')
+  it('counts the whole days a task of the board has waited to be taken or been worked on', () => {
+    expect(columnAge(card({ status: 'todo', requested_at: '2026-12-07 09:00:00' }), now)).toEqual({ text: 'chờ nhận 3 ngày', late: false })
+    expect(columnAge(card({ status: 'in_progress', started_at: '2026-12-01 08:00:00' }), now)).toEqual({ text: 'đang làm 9 ngày', late: true })
+  })
+  it('says nothing under a day, without a date, for a Lark row or in a column with its own clock', () => {
+    expect(columnAge(card({ status: 'todo', requested_at: '2026-12-10 01:00:00' }), now)).toBeNull()
+    expect(columnAge(card({ status: 'in_progress', started_at: null }), now)).toBeNull()
+    expect(columnAge(card({ status: 'todo', requested_at: '2026-11-01 09:00:00', is_legacy: 1 }), now)).toBeNull()
+    expect(columnAge(card({ status: 'submitted', requested_at: '2026-11-01 09:00:00' }), now)).toBeNull()
+    expect(columnAge(card({ status: 'done', started_at: '2026-11-01 09:00:00' }), now)).toBeNull()
+  })
+  it('shows on the card among its chips, amber from a week', () => {
+    renderCard({ status: 'todo', requested_at: '2020-01-01 09:00:00' })
+    expect(screen.getByText(/^chờ nhận [\d.]+ ngày$/).className).toContain('text-warn')
   })
 })
