@@ -225,6 +225,14 @@ class TestMoreFilters(BoardCase):
 			suggest("theme", {"theme": "sinh", "status": "paused"}), [{"theme": "Giáng sinh mèo", "count": 1}]
 		)
 		self.assertEqual(suggest("theme", {"theme": "  "}), [])
+		# Under a free filter too, an "any" group included.
+		either = {
+			"match": "any",
+			"rows": [{"field": "status", "op": "is", "value": s} for s in ("paused", "todo")],
+		}
+		self.assertEqual(
+			suggest("theme", {"theme": "sinh", "cond": either}), [{"theme": "Giáng sinh mèo", "count": 2}]
+		)
 		# A count is the cards a pick shows: a task done before the done column's days only with `all_done`.
 		frappe.db.set_value(TASK, self.done, "theme", "Giáng sinh mèo")
 		frappe.db.set_value(

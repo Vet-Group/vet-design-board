@@ -620,7 +620,7 @@ def suggest(field: str, filters: dict | str | None = None) -> list[dict]:
 	if field == "q":
 		found = frappe.get_list(
 			TASK,
-			filters=where,
+			filters=_flat(where),
 			or_filters=either,
 			fields=["name", "sku", "theme", "status", "is_legacy"],
 			order_by="creation desc, name desc",
@@ -632,7 +632,7 @@ def suggest(field: str, filters: dict | str | None = None) -> list[dict]:
 	for part in ([["status", "!=", flow.DONE]], _in_column(flow.DONE, given)):
 		for row in frappe.get_list(
 			TASK,
-			filters=where + part,
+			filters=_flat(where + part),
 			or_filters=either,
 			fields=["theme", {"COUNT": "*", "as": "total"}],
 			group_by="theme",
