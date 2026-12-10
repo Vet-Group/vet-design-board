@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { cn, Input } from '@vet/ui'
 
 /**
@@ -54,11 +54,38 @@ export function SuggestSearch<T>({
     setShut(false)
     setActive(-1)
     if (timer.current) clearTimeout(timer.current)
-    timer.current = setTimeout(() => onSearch(next), 350)
+    timer.current = setTimeout(() => {
+      timer.current = null
+      onSearch(next)
+    }, 350)
+  }
+  const stop = () => {
+    if (timer.current) clearTimeout(timer.current)
+    timer.current = null
+  }
+  // The box can go while a search waits: with its page (the address already names the next page: drop the search, or
+  // it lands there), or with the phone's filter sheet closed by Escape or a tap outside (same page: send it).
+  const latest = useRef({ onSearch, text })
+  useEffect(() => {
+    latest.current = { onSearch, text }
+  })
+  useEffect(() => {
+    const page = window.location.pathname
+    return () => {
+      if (!timer.current) return
+      clearTimeout(timer.current)
+      if (window.location.pathname === page) latest.current.onSearch(latest.current.text)
+    }
+  }, [])
+  // Leaving the box sends what was typed at once, so a tap elsewhere right after typing does not lose it.
+  const flush = () => {
+    if (!timer.current) return
+    stop()
+    onSearch(text)
   }
   const pick = (row: T) => {
     // A search still waiting to reach the address would replace the pick.
-    if (timer.current) clearTimeout(timer.current)
+    stop()
     setShut(true)
     onPick(row)
   }
@@ -98,6 +125,7 @@ export function SuggestSearch<T>({
           onFocusChange?.(true)
         }}
         onBlur={() => {
+          flush()
           setFocused(false)
           onFocusChange?.(false)
         }}

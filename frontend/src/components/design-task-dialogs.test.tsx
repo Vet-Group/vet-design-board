@@ -80,12 +80,15 @@ describe('CreateTaskDialog', () => {
     expect(within(dialog).getByRole('combobox', { name: 'Store' }).textContent).toContain('Demo design store')
     expect(await listed(dialog, 'Store')).toEqual(['Demo design storeE2EDS'])
     expect(createButton().disabled).toBe(true)
+    // The closed button says what it waits for.
+    expect(within(dialog).getByText('Còn thiếu: Loại thiết kế')).toBeTruthy()
     // A design task takes only categories that name a product; each shows its product and points under its name.
     expect(await listed(dialog, 'Loại thiết kế')).toEqual(['Mug wrapMUG · 2 điểm', 'Mug full printMUG · 3,5 điểm', 'Tee frontTEE · 1 điểm'])
     await choose(dialog, 'Loại thiết kế', 'Mug wrap')
     expect(within(dialog).getByRole('combobox', { name: 'Loại thiết kế' }).textContent).toContain('MUG · 2 điểm')
     expect(within(dialog).queryByRole('combobox', { name: 'Sản phẩm' })).toBeNull()
     expect(within(dialog).getByText('MUG')).toBeTruthy()
+    expect(within(dialog).queryByText(/^Còn thiếu/)).toBeNull()
     await userEvent.type(within(dialog).getByRole('textbox', { name: 'Chủ đề' }), 'Cats')
     await userEvent.click(createButton())
     await waitFor(() => expect(onCreated).toHaveBeenCalledWith({ task: 'DT-0009', sku: 'MUG-ABC70' }, null))
@@ -113,6 +116,7 @@ describe('CreateTaskDialog', () => {
     await userEvent.click(within(dialog).getByRole('radio', { name: 'Video' }))
     await choose(dialog, 'Loại thiết kế', 'Short reel')
     expect(createButton().disabled).toBe(true)
+    expect(within(dialog).getByText('Còn thiếu: Sản phẩm')).toBeTruthy()
     await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Sản phẩm' }), 'REEL-15')
     await userEvent.click(createButton())
     await waitFor(() => expect(runs.create).toHaveBeenCalledWith(expect.objectContaining({ work_type: 'video', category: 'CAT-REEL', product: 'REEL-15' })))

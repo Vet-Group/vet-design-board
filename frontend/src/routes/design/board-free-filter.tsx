@@ -321,7 +321,7 @@ export function FreeFilterChips({ cond, options, onChange }: { cond: FreeCond | 
                 const rows = cond.rows.filter((_, at) => at !== index)
                 onChange(rows.length ? { ...cond, rows } : null)
               }}
-              className="inline-flex size-6 shrink-0 items-center justify-center rounded-pill text-muted hover:bg-selected hover:text-fg mobile:size-9"
+              className="inline-flex size-6 shrink-0 items-center justify-center rounded-pill text-muted hover:bg-selected hover:text-fg mobile:-my-2.5 mobile:size-11"
             >
               <X className="size-3.5" aria-hidden />
             </button>

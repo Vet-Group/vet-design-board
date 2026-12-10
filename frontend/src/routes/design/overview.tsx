@@ -179,10 +179,10 @@ function OverviewScreen({ canBoard, canStats }: { canBoard: boolean; canStats: b
       </div>
       {canBoard && canStats ? (
         <div role="group" aria-label="Chế độ xem" className="flex flex-wrap gap-1">
-          <Button size="sm" variant={performance ? 'secondary' : 'ink'} aria-pressed={!performance} onClick={() => void setUrl({ tab: null })}>
+          <Button size="sm" className="mobile:h-11" variant={performance ? 'secondary' : 'ink'} aria-pressed={!performance} onClick={() => void setUrl({ tab: null })}>
             Số task
           </Button>
-          <Button size="sm" variant={performance ? 'ink' : 'secondary'} aria-pressed={performance} onClick={() => void setUrl({ tab: 'performance' })}>
+          <Button size="sm" className="mobile:h-11" variant={performance ? 'ink' : 'secondary'} aria-pressed={performance} onClick={() => void setUrl({ tab: 'performance' })}>
             Hiệu suất designer
           </Button>
         </div>
@@ -190,7 +190,7 @@ function OverviewScreen({ canBoard, canStats }: { canBoard: boolean; canStats: b
       {performance ? null : (
         <div role="group" aria-label="Đếm theo" className="flex flex-wrap gap-1">
           {COUNTS.map((entry) => (
-            <Button key={entry} size="sm" variant={count === entry ? 'ink' : 'secondary'} aria-pressed={count === entry} onClick={() => void setUrl({ count: entry })}>
+            <Button key={entry} size="sm" className="mobile:h-11" variant={count === entry ? 'ink' : 'secondary'} aria-pressed={count === entry} onClick={() => void setUrl({ count: entry })}>
               {countLabel(entry, month)}
               {/* The space keeps the label and the number apart in the name a screen reader says; the flex gap draws it. */}
               {overview.data ? <> <span className="tabular-nums">{formatNumber(sum(cells, entry))}</span></> : null}
@@ -229,7 +229,7 @@ function EmptyNotice({ text, filtered, onClear }: { text: string; filtered: bool
     <div className="flex flex-col items-start gap-2 rounded-card border border-line p-4 text-[13.5px] text-fg-2">
       {text}
       {filtered ? (
-        <Button size="sm" onClick={onClear}>
+        <Button size="sm" className="mobile:h-11" onClick={onClear}>
           Xoá bộ lọc
         </Button>
       ) : null}
