@@ -1,10 +1,10 @@
 name: CI
 
-# Builds the bench of the erp CI (frappe and erpnext from infra/ci-bench of erp, vet_erp from erp at the tag or commit
+# Builds the bench of the erp CI (frappe and erpnext from infra/ci-bench of erp, vet_erp from erp at the release tag
 # in .github/erp-ref), installs this app on its test site and runs its tests. The rehearsal of the move of the board
 # from vet_erp to this app (.github/rehearsal.sh, .github/erp-before-ref) no longer runs here: the move runs in
 # production since erp v0.6.51, and erp's move to Redis 8.6 put the two erp refs on different bench images. The frontend job
-# checks the screens of the board's space (frontend/) against the shell and the shared package of the same erp commit
+# checks the screens of the board's space (frontend/) against the shell and the shared package of the same erp release
 # (ADR-14 of erp). erp is private: it is checked out with a
 # token of the read-only vet-apps-reader GitHub App (organization variable VET_APPS_READER_CLIENT_ID and secret
 # VET_APPS_READER_PRIVATE_KEY). The jobs run on GitHub-hosted runners: this repository is public, and the org's
@@ -50,14 +50,14 @@ jobs:
         with:
           path: app
 
-      # A tag for a release; a full commit while erp's side of a change is not released yet.
+      # A release tag of erp: the contract this app builds on is released with it (vet_contract.CONTRACT).
       - name: erp refs
         id: erp
         run: |
           for name in erp-ref; do
             ref="$(tr -d '[:space:]' < "app/.github/$name")"
-            [[ "$ref" =~ ^(v[0-9]+\.[0-9]+\.[0-9]+|[0-9a-f]{40})$ ]] ||
-              { echo "::error::.github/$name must name an erp tag or a full commit, got '$ref'"; exit 1; }
+            [[ "$ref" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
+              { echo "::error::.github/$name must name an erp release tag (vX.Y.Z), got '$ref'"; exit 1; }
             echo "${name%-ref}=$ref" >> "$GITHUB_OUTPUT"
           done
 
@@ -85,10 +85,14 @@ jobs:
             README.md
             license.txt
 
-      # The pure tests of the board (its rules, and what it may import from vet_erp) need no site.
+      # The pure tests of the board (its rules) and the check that it uses vet_erp only through the contract need no
+      # site.
       - uses: actions/setup-python@v6
         with:
           python-version: '3.14'
+      - name: Child-app contract
+        run: python3 erp/scripts/child_app_contract.py app
+
       - name: Pure tests
         run: |
           # Pinned with hashes: this job has a checkout of erp on disk.
@@ -178,8 +182,8 @@ jobs:
         id: erp
         run: |
           ref="$(tr -d '[:space:]' < app/.github/erp-ref)"
-          [[ "$ref" =~ ^(v[0-9]+\.[0-9]+\.[0-9]+|[0-9a-f]{40})$ ]] ||
-            { echo "::error::.github/erp-ref must name an erp tag or a full commit, got '$ref'"; exit 1; }
+          [[ "$ref" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
+            { echo "::error::.github/erp-ref must name an erp release tag (vX.Y.Z), got '$ref'"; exit 1; }
           echo "erp=$ref" >> "$GITHUB_OUTPUT"
 
       # A one-hour, read-only token of the vet-apps-reader GitHub App (contents of erp only).

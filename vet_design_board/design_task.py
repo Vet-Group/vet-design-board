@@ -29,10 +29,9 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import cint, get_datetime, now_datetime
 from frappe.utils.html_utils import sanitize_html
-from vet_erp.vet_design import binding
-from vet_erp.vet_governance import feature_access, partner_access
-from vet_erp.vet_governance.sensitive import log_sensitive_action
-from vet_erp.vet_stock.make_requests import one_at_a_time
+from vet_erp.contract import access, design
+from vet_erp.contract.access import log_sensitive_action
+from vet_erp.contract.ops import one_at_a_time
 
 from vet_design_board import design_requester, design_sku, design_task_notice
 from vet_design_board.core import design_points
@@ -55,7 +54,7 @@ MAX_FILES = 10
 REQUEST_KEY = re.compile(r"[A-Za-z0-9-]{16,64}")
 BAD_KEY = "Mã yêu cầu không hợp lệ, tải lại trang rồi gửi lại."
 PDF = "application/pdf"
-IMAGE_TYPES = partner_access.UPLOAD_TYPES - {PDF}  # what a picture shows inline
+IMAGE_TYPES = access.UPLOAD_TYPES - {PDF}  # what a picture shows inline
 # Lark's largest brief asked for 112 designs; the theme is a Data field.
 MAX_QUANTITY, THEME_LENGTH = 1000, 140
 PRIVATE_FILES = "/private/files/"
@@ -208,7 +207,7 @@ def _move(
 
 def _task(name, feature: str) -> Document:
 	"""The task, for a person with `feature` who may see its store (and asked for it, see `not_theirs`)."""
-	feature_access.require(feature)
+	access.require(feature)
 	if not isinstance(name, str) or not frappe.db.exists(TASK, name):
 		raise frappe.PermissionError
 	doc = frappe.get_doc(TASK, name)
@@ -293,7 +292,7 @@ def _product(work_type: str, category: frappe._dict, product) -> str:
 
 def workers() -> set[str]:
 	"""The people who hold a role that works design tasks."""
-	roles = sorted(feature_access.roles_of("design.task.work"))
+	roles = sorted(access.roles_of("design.task.work"))
 	return set(
 		frappe.get_all("Has Role", filters={"parenttype": "User", "role": ["in", roles]}, pluck="parent")
 	)
@@ -301,20 +300,20 @@ def workers() -> set[str]:
 
 def _designer(user, store: str) -> str:
 	"""A person who works design tasks and sees `store`, so the task given to them is one they can open. A partner
-	names them by the key they read (`partner_access.person_key`), never by an e-mail."""
-	if partner_access.is_partner(frappe.session.user):
-		user = partner_access.person_of(user, workers())
+	names them by the key they read (`access.person_key`), never by an e-mail."""
+	if access.is_partner(frappe.session.user):
+		user = access.person_of(user, workers())
 	if (
 		not isinstance(user, str)
 		or not frappe.db.get_value("User", user, "enabled")
-		or not feature_access.allows("design.task.work", user)
+		or not access.allows("design.task.work", user)
 		or not frappe.has_permission(STORE, "read", store, user=user)
 	):
 		frappe.throw(_("Người này không nhận task thiết kế."))
 	return user
 
 
-def _own_files(value, types: frozenset[str] = partner_access.UPLOAD_TYPES) -> list[tuple[str, str]]:
+def _own_files(value, types: frozenset[str] = access.UPLOAD_TYPES) -> list[tuple[str, str]]:
 	"""The person's own private uploads that nothing holds yet, as (File name, URL); `value` lists File names, each
 	of one of the media `types`."""
 	if value in (None, "", []):
@@ -446,7 +445,7 @@ def create(
 	"""A new task of a live store with a SKU minted from the store's counter, or, with `reuse_sku` (a registry row of
 	the same store), the design code of that SKU on another product. `replaces` names a voided task it takes over, once.
 	`request_key` is the caller's key of this request (`_sent_before`): sent again, the request gets the task it made."""
-	feature_access.require("design.task.create")
+	access.require("design.task.create")
 	if work_type not in WORK_TYPES:
 		frappe.throw(_("Loại việc không hợp lệ."))
 	if (
@@ -707,7 +706,7 @@ def approve(task: str, seen_round: int) -> str:
 	_decide(doc.name, seen_round, "approved")
 	if doc.work_type == "design":
 		# The print design of the SKU, which uploads and orders look up; a video has none.
-		binding.ensure_design(doc.sku)
+		design.ensure_design(doc.sku)
 	design_task_notice.after_move(doc.name, "approve")
 	return flow.DONE
 

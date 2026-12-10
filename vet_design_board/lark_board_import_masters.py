@@ -3,7 +3,7 @@ the board settings. Each is matched by its key (product code, category name, Lar
 made only when missing: once made, a master is the ERP's and is edited in Desk, so a later import never changes it."""
 
 import frappe
-from vet_erp.install import require_disposable_site
+from vet_erp.contract.ops import require_disposable_site
 
 from vet_design_board.core import design_sku as core_sku
 from vet_design_board.core import lark_board_import as core

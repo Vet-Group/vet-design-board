@@ -40,7 +40,7 @@ from zoneinfo import ZoneInfo
 
 import frappe
 from frappe.utils import cint, flt, get_datetime, get_system_timezone, getdate, now_datetime
-from vet_erp.install import require_disposable_site
+from vet_erp.contract.ops import require_disposable_site
 
 from vet_design_board import design_sku, design_task
 from vet_design_board import lark_board_import_masters as masters

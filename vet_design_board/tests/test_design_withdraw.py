@@ -2,7 +2,7 @@
 withdrawal writes nothing."""
 
 import frappe
-from vet_erp.vet_governance.tests import governance_testing as gt
+from vet_erp.contract import testing
 
 from vet_design_board import design_task, design_withdraw
 from vet_design_board.core import design_task_flow as flow
@@ -10,7 +10,7 @@ from vet_design_board.design_board_setup import EVENT, SKU, TASK
 from vet_design_board.tests.design_board_testing import DRAWER, LEAD, SELLER_A, SELLER_B
 from vet_design_board.tests.test_design_task_flow import SELLER_DRAWER, TaskCase
 
-OPS_LEAD, ADMIN_USER = (gt.email(f"desboard-{n}") for n in ("ops-lead", "admin"))
+OPS_LEAD, ADMIN_USER = (testing.email(f"desboard-{n}") for n in ("ops-lead", "admin"))
 REFUSED = (frappe.ValidationError, frappe.exceptions.FrappeTypeError)
 TOLD = "Yêu cầu đã được rút"
 REASON = "Khách đổi ý"
@@ -20,8 +20,8 @@ class WithdrawCase(TaskCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()
-		gt.make_user(OPS_LEAD, ("VET Operations Lead",))
-		gt.make_user(ADMIN_USER, ("System Manager",))
+		testing.make_user(OPS_LEAD, ("VET Operations Lead",))
+		testing.make_user(ADMIN_USER, ("System Manager",))
 
 	def withdraw(self, user, task, seen="todo", reason=REASON):
 		return self.as_user(user, design_withdraw.withdraw, task, seen, reason)

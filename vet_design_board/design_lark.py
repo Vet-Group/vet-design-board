@@ -30,12 +30,9 @@ from frappe import _
 from frappe.utils import cint, get_url, getdate, now_datetime
 from redis.exceptions import RedisError
 from rq.timeouts import JobTimeoutException
-from vet_erp.core import egress
-from vet_erp.error_log import log_error_without_locals, traceback_without_message
-from vet_erp.integrations import http
-from vet_erp.secrets import SecretBackendUnavailable, get_secret
-from vet_erp.vet_connect import shadow
-from vet_erp.vet_workspace import notifications
+from vet_erp.contract import egress
+from vet_erp.contract.egress import SecretBackendUnavailable, get_secret
+from vet_erp.contract.ops import log_error_without_locals, traceback_without_message
 
 from vet_design_board import design_board_hooks
 from vet_design_board.core import design_lark_card
@@ -109,7 +106,7 @@ def _claim_comment(task: str) -> bool:
 def send_comment(task: str, commenter: str) -> None:
 	"""The job of `queue_comment`: one card to the designers group of the task's store, at most one in a window."""
 	title = f"design lark comment card {task}"
-	if shadow.kill_switch_on():
+	if egress.kill_switch_on():
 		frappe.logger("vet_design").warning(f"{title} not sent: kill switch")
 		return
 	row = frappe.db.get_value(TASK, task, ["design_store", "sku"], as_dict=True)
@@ -149,7 +146,7 @@ def _missing_bot() -> list[str]:
 	found = []
 	if not frappe.conf.get(SECRET_REF_KEY):
 		found.append(_("Chưa cài bot Lark gửi thẻ ({0}).").format(SECRET_REF_KEY))
-	if http.environment() != egress.PRODUCTION and not frappe.conf.get(TEST_CHATS_KEY):
+	if egress.environment() != egress.PRODUCTION and not frappe.conf.get(TEST_CHATS_KEY):
 		found.append(_("Ngoài production chưa có nhóm Lark thử ({0}).").format(TEST_CHATS_KEY))
 	return found
 
@@ -165,7 +162,7 @@ def _missing_chats(store: str) -> list[str]:
 
 def send(task: str, kind: str, round_no: int = 0) -> None:
 	title = f"design lark card {task} {kind}"
-	if shadow.kill_switch_on():
+	if egress.kill_switch_on():
 		frappe.logger("vet_design").warning(f"{title} not sent: kill switch")
 		return
 	row = frappe.db.get_value(
@@ -216,7 +213,7 @@ def send_digests() -> None:
 
 def _send_digest(store: str, names: dict, tokens: dict) -> None:
 	title = f"design lark digest {store}"
-	if shadow.kill_switch_on():
+	if egress.kill_switch_on():
 		frappe.logger("vet_design").warning(f"{title} not sent: kill switch")
 		return
 	if missing_for(store):
@@ -333,13 +330,13 @@ def _tenant_token(title: str, gates: dict) -> str | None:
 	secret_bot = get_secret(frappe.conf.get(SECRET_REF_KEY) or "")
 	if not isinstance(secret_bot, dict) or not secret_bot.get("app_id") or not secret_bot.get("secret_app"):
 		raise SecretBackendUnavailable("not an app id and secret")
-	response = http.request(
+	response = egress.request(
 		"POST",
 		API + TOKEN_PATH,
 		target_kind=egress.LARK_IM,
 		gates=gates,
 		headers={"Content-Type": "application/json; charset=utf-8"},
-		data=http.HiddenBytes(
+		data=egress.HiddenBytes(
 			json.dumps({"app_id": secret_bot["app_id"], "app_secret": secret_bot["secret_app"]}).encode()
 		),
 		timeout=TIMEOUT,
@@ -355,7 +352,7 @@ def send_to_chat(title: str, chat_id: str, content: dict, tokens: dict) -> None:
 	"""A card to a group that is not the one of a task, with the guards of every card: nothing while the kill switch is
 	on or the bot is not set, and outside production only to a chat of `TEST_CHATS_KEY`. `tokens` is the dict of the run
 	(`_post`); `title` names no chat, as it goes to the Error Log."""
-	if shadow.kill_switch_on():
+	if egress.kill_switch_on():
 		frappe.logger("vet_design").warning(f"{title} not sent: kill switch")
 		return
 	if _missing_bot():
@@ -377,7 +374,7 @@ def _post(title: str, chat_id: str, content: dict, tokens: dict | None = None) -
 			"Authorization": f"Bearer {secret_tenant_token}",
 			"Content-Type": "application/json; charset=utf-8",
 		}
-		response = http.request(
+		response = egress.request(
 			"POST",
 			API + MESSAGE_PATH,
 			target_kind=egress.LARK_IM,
@@ -393,7 +390,7 @@ def _post(title: str, chat_id: str, content: dict, tokens: dict | None = None) -
 			_log(title, response)
 	except (frappe.ValidationError, SecretBackendUnavailable, ValueError) as e:
 		_error(f"{title} not sent: {type(e).__name__}")
-	except (http.EgressDenied, requests.RequestException) as e:
+	except (egress.EgressDenied, requests.RequestException) as e:
 		_error(f"{title} not sent: {type(e).__name__}")
 
 

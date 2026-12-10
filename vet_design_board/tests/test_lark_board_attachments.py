@@ -16,8 +16,10 @@ import frappe
 from frappe.core.api.file import get_max_file_size
 from frappe.utils import now_datetime
 from PIL import Image
-from vet_erp import files, storage
-from vet_erp.tests.test_files_r2 import NAMESPACE, marked, use_stub_r2
+from vet_erp.contract import files, storage, testing
+from vet_erp.contract.testing import R2_NAMESPACE as NAMESPACE
+from vet_erp.contract.testing import marked_for_removal as marked
+from vet_erp.contract.testing import use_stub_r2
 
 from vet_design_board import design_task, lark_compress, task_cover
 from vet_design_board import lark_board_attachments as copy
@@ -282,7 +284,7 @@ class TestR2(AttachCase):
 	def setUp(self):
 		super().setUp()
 		self.r2 = use_stub_r2(self)
-		self.addCleanup(frappe.db.delete, files.REMOVAL, {"object_key": ("like", f"{NAMESPACE}/%")})
+		self.addCleanup(frappe.db.delete, testing.FILE_REMOVAL, {"object_key": ("like", f"{NAMESPACE}/%")})
 
 	def key(self, line: dict) -> str:
 		return storage.object_key(f"/private/files/lark-{line['sha256']}{Path(line['name']).suffix}")
@@ -321,7 +323,7 @@ class TestR2(AttachCase):
 		new = self.file("recFake0032", "Ảnh kết quả", "new.png")
 		old = self.file("recFake0032", "Ảnh tham khảo", "old.png")
 		self.put_before(old)
-		with patch.object(files.VetFile, "validate", side_effect=frappe.ValidationError):
+		with patch.object(testing.VetFile, "validate", side_effect=frappe.ValidationError):
 			out = self.attach(dry_run=0)
 		self.assertEqual((out["attached"], out["errors"]), (0, {"ValidationError": 2}))
 		self.assertEqual(out["failed_keys"], [f"{TABLE}:recFake0032"] * 2)
@@ -387,7 +389,7 @@ class R2Case(AttachCase):
 	def setUp(self):
 		super().setUp()
 		self.r2 = use_stub_r2(self)
-		self.addCleanup(frappe.db.delete, files.REMOVAL, {"object_key": ("like", f"{NAMESPACE}/%")})
+		self.addCleanup(frappe.db.delete, testing.FILE_REMOVAL, {"object_key": ("like", f"{NAMESPACE}/%")})
 		self.map_folder = Path(tempfile.mkdtemp())
 		self.addCleanup(shutil.rmtree, self.map_folder, True)
 

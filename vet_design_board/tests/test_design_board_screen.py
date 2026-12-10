@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 import frappe
 from frappe.utils import getdate, now_datetime
-from vet_erp.vet_design import thumb_store
+from vet_erp.contract import thumbs
 
 from vet_design_board import design_points, design_task, task_cover
 from vet_design_board.design_board_setup import SETTINGS, SKU, STORE, TASK
@@ -301,10 +301,10 @@ class TestMoreFilters(BoardCase):
 		self.assertRaises(frappe.PermissionError, self.as_user, OUTSIDER, design_board.require_read)
 
 	def test_the_creative_lead_may_set_the_company_default_of_the_board_and_a_seller_may_not(self):
-		from vet_erp.vet_workspace import saved_views
+		from vet_erp.contract.testing import saved_views
 
-		self.assertTrue(self.as_user(LEAD, saved_views.views, "design_board")["can_share"])
-		self.assertFalse(self.as_user(SELLER_A, saved_views.views, "design_board")["can_share"])
+		self.assertTrue(self.as_user(LEAD, saved_views, "design_board")["can_share"])
+		self.assertFalse(self.as_user(SELLER_A, saved_views, "design_board")["can_share"])
 
 
 class TestFreeFilter(BoardCase):
@@ -730,7 +730,7 @@ class TestSales(BoardCase):
 class TestCover(BoardCase):
 	def test_a_card_carries_the_public_preview_and_the_private_image_never_the_object_key(self):
 		design_task.set_cover(self.todo, "/private/files/result.png", "site/abc/cover/1.webp")
-		with patch.object(thumb_store, "public_base", return_value="https://thumb.example.test"):
+		with patch.object(thumbs, "public_base", return_value="https://thumb.example.test"):
 			board = self.as_user(SELLER_A, design_board.board)["columns"]
 			rows = self.as_user(SELLER_A, design_board.rows, None, 0, 100)["rows"]
 		cards = {card.name: card for column in board.values() for card in column["cards"]}
@@ -745,7 +745,7 @@ class TestCover(BoardCase):
 			& set(self.as_user(SELLER_A, design_board.task, self.todo)["task"])
 		)
 		# A site without the public bucket shows no cover, and so offers no quick look either.
-		with patch.object(thumb_store, "public_base", return_value=None):
+		with patch.object(thumbs, "public_base", return_value=None):
 			cards = self.as_user(SELLER_A, design_board.column, "todo")["cards"]
 		card = next(card for card in cards if card.name == self.todo)
 		self.assertEqual((card["cover"], card["cover_full"]), (None, None))
@@ -756,8 +756,8 @@ class TestCover(BoardCase):
 		self.as_user(DRAWER, design_task.claim, task, "todo")
 		self.as_user(DRAWER, design_task.submit, task, "in_progress", result_files=[result.name])
 		url, digest = frappe.db.get_value("File", result.name, ["file_url", "content_hash"])
-		with patch.object(thumb_store, "public_base", return_value="https://thumb.example.test"):
+		with patch.object(thumbs, "public_base", return_value="https://thumb.example.test"):
 			(found,) = self.as_user(SELLER_A, design_board.task, task)["rounds"]
 		self.assertEqual(found["thumbs"], {url: f"https://thumb.example.test/{task_cover.thumb_key(digest)}"})
-		with patch.object(thumb_store, "public_base", return_value=None):
+		with patch.object(thumbs, "public_base", return_value=None):
 			self.assertEqual(self.as_user(SELLER_A, design_board.task, task)["rounds"][0]["thumbs"], {})

@@ -7,10 +7,8 @@ from unittest.mock import patch
 
 import frappe
 import redis
-from vet_erp.vet_connect import shadow
-from vet_erp.vet_governance import partner_access
-from vet_erp.vet_governance.partner_access import PARTNER_ROLE
-from vet_erp.vet_governance.tests import governance_testing as gt
+from vet_erp.contract import access, egress, testing
+from vet_erp.contract.testing import PARTNER_ROLE
 
 from vet_design_board import design_comment, design_lark, design_task
 from vet_design_board.design_board_setup import COMMENT, TASK
@@ -34,7 +32,7 @@ from vet_design_board.tests.test_design_lark import (
 from vet_design_board.tests.test_design_task_flow import LINK
 
 CS_A, CS_B, PARTNER_A, PARTNER_B = (
-	gt.email(f"descomment-{n}") for n in ("cs-a", "cs-b", "partner-a", "partner-b")
+	testing.email(f"descomment-{n}") for n in ("cs-a", "cs-b", "partner-a", "partner-b")
 )
 CHANNEL_PA, CHANNEL_PB = "DESCOMMENT-PA", "DESCOMMENT-PB"
 BELL = "Bình luận mới"
@@ -56,7 +54,7 @@ class CommentCase(LarkCase):
 			(PARTNER_A, PARTNER_ROLE, CHANNEL_PA),
 			(PARTNER_B, PARTNER_ROLE, CHANNEL_PB),
 		):
-			gt.make_user(user, (role,))
+			testing.make_user(user, (role,))
 			frappe.get_doc(
 				{
 					"doctype": "User Permission",
@@ -204,7 +202,7 @@ class TestWho(CommentCase):
 		self.store("PCB", CHANNEL_PB, partner=1)
 		mine = self.new(user=PARTNER_A, design_store="PCA")["task"]
 		theirs = self.new(user=PARTNER_B, design_store="PCB")["task"]
-		self.assertTrue(partner_access.is_partner(PARTNER_A))
+		self.assertTrue(access.is_partner(PARTNER_A))
 		self.comment(PARTNER_A, mine, f"Hỏi {SELLER_B} nhé")
 		self.comment(LEAD, mine, "Đã rõ")
 		with self.assertRaises(frappe.PermissionError):
@@ -433,7 +431,7 @@ class TestCard(CommentCase):
 	def test_the_kill_switch_sends_no_card_and_keeps_the_window_but_the_bell_still_rings(self):
 		task = self.new(designer=DRAWER)["task"]
 		self.replies_for(1)
-		with patch.object(shadow, "kill_switch_on", return_value=True), self.run_jobs():
+		with patch.object(egress, "kill_switch_on", return_value=True), self.run_jobs():
 			self.comment(SELLER_A, task)
 		self.assertEqual(self.calls, [])
 		self.assertEqual(len(self.bells(DRAWER, task)), 1)

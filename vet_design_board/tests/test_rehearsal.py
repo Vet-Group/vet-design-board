@@ -63,7 +63,9 @@ class TestRehearsal(IntegrationTestCase):
 
 	def test_the_seed_refuses_a_site_that_is_not_disposable(self):
 		before = rehearsal.counts()
-		with patch("vet_erp.install.require_disposable_site", side_effect=RuntimeError("not disposable")):
+		with patch(
+			"vet_erp.contract.ops.require_disposable_site", side_effect=RuntimeError("not disposable")
+		):
 			with self.assertRaises(RuntimeError):
 				rehearsal.seed()
 		self.assertEqual(rehearsal.counts(), before)

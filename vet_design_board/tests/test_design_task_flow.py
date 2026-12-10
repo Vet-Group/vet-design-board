@@ -13,8 +13,8 @@ from frappe.tests import IntegrationTestCase
 from frappe.utils import getdate, now_datetime
 from PIL import Image
 from pypdf import PdfWriter
-from vet_erp.vet_governance.tests import governance_testing as gt
-from vet_erp.vet_governance.tests.test_store_limit_races import on_another_connection
+from vet_erp.contract import testing
+from vet_erp.contract.testing import on_another_connection
 
 from vet_design_board import design_sku, design_task
 from vet_design_board.design_board_setup import (
@@ -42,7 +42,7 @@ from vet_design_board.tests.design_board_testing import (
 	DesignBoardCase,
 )
 
-SELLER_DRAWER, DRAWER_2 = (gt.email(f"desboard-{n}") for n in ("seller-drawer", "drawer-2"))
+SELLER_DRAWER, DRAWER_2 = (testing.email(f"desboard-{n}") for n in ("seller-drawer", "drawer-2"))
 TEE_CATEGORY = "Áo thun"
 LINK = "https://example.test/result"
 
@@ -69,8 +69,8 @@ class TaskCase(DesignBoardCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()
-		gt.make_user(SELLER_DRAWER, ("VET Seller", "VET Designer"))
-		gt.make_user(DRAWER_2, ("VET Designer",))
+		testing.make_user(SELLER_DRAWER, ("VET Seller", "VET Designer"))
+		testing.make_user(DRAWER_2, ("VET Designer",))
 		frappe.get_doc(
 			{
 				"doctype": "User Permission",

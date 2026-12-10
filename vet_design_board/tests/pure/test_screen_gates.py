@@ -32,11 +32,11 @@ OWN_GATE_ENDPOINTS = {
 		)
 	),
 	# The design overview: the board's readers, then the store scope of every count; the performance of the designers is
-	# for `design.points.read` (`feature_access.require`), as it judges people.
+	# for `design.points.read` (`access.require`), as it judges people.
 	("design_overview.py", "overview"),
 	("design_overview.py", "designer_stats"),
 }
-OWN_GATE_MARKERS = ("require_reader(", "feature_access.require(", "_require_reader(")
+OWN_GATE_MARKERS = ("require_reader(", "access.require(", "_require_reader(")
 
 
 def whitelisted_endpoints():
