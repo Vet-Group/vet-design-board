@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { cn, Input } from '@vet/ui'
 
 /**
@@ -54,11 +54,31 @@ export function SuggestSearch<T>({
     setShut(false)
     setActive(-1)
     if (timer.current) clearTimeout(timer.current)
-    timer.current = setTimeout(() => onSearch(next), 350)
+    timer.current = setTimeout(() => {
+      timer.current = null
+      onSearch(next)
+    }, 350)
+  }
+  const stop = () => {
+    if (timer.current) clearTimeout(timer.current)
+    timer.current = null
+  }
+  // A search still waiting when the page goes would otherwise write its text into the address of the next page.
+  useEffect(
+    () => () => {
+      if (timer.current) clearTimeout(timer.current)
+    },
+    [],
+  )
+  // Leaving the box sends what was typed at once, so a tap elsewhere right after typing does not lose it.
+  const flush = () => {
+    if (!timer.current) return
+    stop()
+    onSearch(text)
   }
   const pick = (row: T) => {
     // A search still waiting to reach the address would replace the pick.
-    if (timer.current) clearTimeout(timer.current)
+    stop()
     setShut(true)
     onPick(row)
   }
@@ -98,6 +118,7 @@ export function SuggestSearch<T>({
           onFocusChange?.(true)
         }}
         onBlur={() => {
+          flush()
           setFocused(false)
           onFocusChange?.(false)
         }}

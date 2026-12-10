@@ -1,5 +1,5 @@
 import { ImageIcon, Maximize2 } from 'lucide-react'
-import { lazy, Suspense, useState, type KeyboardEvent } from 'react'
+import { lazy, memo, Suspense, useState, type KeyboardEvent } from 'react'
 import { lateDays, PriorityChip, SalesChip } from '../../components/design-task-sheet'
 import {
   Badge,
@@ -216,7 +216,8 @@ function Cover({ card, compact, onFail }: { card: DesignTaskCard; compact: boole
  * A card of the board: a button that opens the task's sheet (`data-task` lets the sheet give focus back to it). With
  * a cover, the button on it and the space bar on the focused card open the image large instead ("Xem nhanh").
  */
-export function BoardCard({
+// Memoised: a drag over a column, a toast or a focus change renders the board again, not each of its cards.
+export const BoardCard = memo(function BoardCard({
   card,
   options,
   density,
@@ -298,4 +299,4 @@ export function BoardCard({
       ) : null}
     </div>
   )
-}
+})

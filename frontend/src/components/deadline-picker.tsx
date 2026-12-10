@@ -150,7 +150,7 @@ export function DeadlinePicker({ value, onChange, disabled = false, ...aria }: D
               // The button goes with the value: the focus must not fall to the page.
               trigger.current?.focus()
             }}
-            className="absolute right-2 top-1/2 grid size-6 -translate-y-1/2 place-items-center rounded-control text-muted hover:bg-selected hover:text-fg mobile:size-8"
+            className="absolute right-2 top-1/2 grid size-6 -translate-y-1/2 place-items-center rounded-control text-muted hover:bg-selected hover:text-fg mobile:right-0 mobile:size-11"
           >
             <X aria-hidden className="size-3.5" />
           </button>
@@ -241,10 +241,10 @@ export function DeadlinePicker({ value, onChange, disabled = false, ...aria }: D
               setTime(event.target.value)
               if (day && event.target.value) onChange(`${day}T${event.target.value}`)
             }}
-            className={cn(controlClass, 'h-8 w-[104px] tabular-nums mobile:h-10')}
+            className={cn(controlClass, 'h-8 w-[104px] tabular-nums mobile:h-11')}
           />
           <span className="text-[12.5px] text-muted">giờ Việt Nam</span>
-          <Button size="sm" variant="primary" className="ml-auto mobile:h-10" onClick={() => setOpen(false)}>
+          <Button size="sm" variant="primary" className="ml-auto mobile:h-11" onClick={() => setOpen(false)}>
             Xong
           </Button>
         </div>

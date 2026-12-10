@@ -1,7 +1,7 @@
 import type { ColumnDef } from '@tanstack/react-table'
 import { ChevronDown, ChevronsLeft, Plus } from 'lucide-react'
 import { parseAsInteger, parseAsString, parseAsStringLiteral, useQueryStates } from 'nuqs'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ActionToast,
   type Toast,
@@ -176,6 +176,7 @@ function Board({
   phone,
   collapsed,
   loadingMore,
+  moreError,
   drag,
   onToggle,
   onMore,
@@ -187,6 +188,8 @@ function Board({
   phone: boolean
   collapsed: ReadonlySet<DesignColumnStatus>
   loadingMore: DesignColumnStatus | null
+  /** The column whose "Xem thêm" failed, and why: told under its button, where the person looks. */
+  moreError: { status: DesignColumnStatus; error: UiError } | null
   drag: BoardDrag
   onToggle: (status: DesignColumnStatus) => void
   onMore: (status: DesignColumnStatus, start: number) => void
@@ -211,7 +214,18 @@ function Board({
             id={`design-tab-${column.status}`}
             aria-selected={tab === column.status}
             aria-controls={`design-column-${column.status}`}
+            // One stop in the Tab order; the arrow keys, Home and End walk the tabs (the ARIA tabs pattern).
+            tabIndex={tab === column.status ? 0 : -1}
             onClick={() => setTab(column.status)}
+            onKeyDown={(event) => {
+              const at = columns.findIndex((entry) => entry.status === column.status)
+              const to = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: columns.length - 1 }[event.key]
+              if (to === undefined) return
+              event.preventDefault()
+              const next = columns[(to + columns.length) % columns.length]!.status
+              setTab(next)
+              document.getElementById(`design-tab-${next}`)?.focus()
+            }}
             className={tabClass(tab === column.status)}
           >
             {DESIGN_STATUS_LABEL[column.status]}
@@ -259,6 +273,7 @@ function Board({
               drag={drag}
               id={`design-column-${column.status}`}
               aria-label={`${DESIGN_STATUS_LABEL[column.status]}, ${column.count}`}
+              role={phone ? 'tabpanel' : undefined}
               className={cn('flex min-w-0 flex-col gap-2 rounded-card border border-divider p-2 mobile:border-0 mobile:p-0', tab === column.status ? null : 'mobile:hidden')}
             >
               <h2 className="sticky top-0 z-[2] m-0 flex flex-wrap items-baseline justify-between gap-x-2 bg-inherit px-0.5 text-[13px] font-semibold mobile:hidden">
@@ -310,6 +325,7 @@ function Board({
                   {loadingMore === column.status ? 'Đang tải…' : 'Xem thêm'}
                 </Button>
               ) : null}
+              {moreError?.status === column.status ? <ErrorNotice error={moreError.error} /> : null}
             </DropColumn>
           ),
         )}
@@ -437,7 +453,7 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
   const [creating, setCreating] = useState<{ prefill: TaskPrefill | null } | null>(null)
   const [more, setMore] = useState<MoreCards | null>(null)
   const [loadingMore, setLoadingMore] = useState<DesignColumnStatus | null>(null)
-  const [moreError, setMoreError] = useState<UiError | null>(null)
+  const [moreError, setMoreError] = useState<{ status: DesignColumnStatus; error: UiError } | null>(null)
   const phone = useMediaQuery(MOBILE_QUERY)
   const list = url.view === 'list'
   const presetId = presetFor(session.roles)
@@ -497,15 +513,14 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
   }, [toast])
 
   const say = (text: string) => setToast({ id: Date.now(), text })
-  const open = (name: string | null) => void setUrl({ task: name, decide: null, step: null })
+  // Stable, so the memoised cards (`BoardCard`) keep their render while the board changes around them.
+  const open = useCallback((name: string | null) => void setUrl({ task: name, decide: null, step: null }), [setUrl])
   const drag = useBoardDrag({
     move,
     onSay: say,
     onStep: (task, step) => void setUrl(step === 'decide' ? { task, decide: 1, step: null } : { task, decide: null, step }),
-    onDone: (message) => {
-      say(message)
-      reload()
-    },
+    // The move itself reads the board again (`useOptimisticMove`): no second read here.
+    onDone: say,
   })
   // A change of view or of filters cross-fades where the browser can (`withViewTransition`); the rest is applied at once.
   const go = (patch: Parameters<typeof setUrl>[0]) => withViewTransition(() => setUrl(patch))
@@ -541,7 +556,7 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
         return { base, cards: { ...kept, [status]: [...(kept[status] ?? []), ...page.cards] } }
       })
     } catch (error) {
-      setMoreError(error as UiError)
+      setMoreError({ status, error: error as UiError })
     } finally {
       setLoadingMore(null)
     }
@@ -578,16 +593,15 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
   // The order the lead sees: the loaded "Chờ duyệt" cards of the board, or the submitted rows of the list page.
   const submitted = list ? rows.data?.rows.filter((entry) => entry.status === 'submitted') : columns?.find((entry) => entry.status === 'submitted')?.cards
   const nextReview = submitted?.find((entry) => entry.name !== url.task)?.name ?? null
+  const withSales = rows.data?.rows.some((row) => row.sales !== undefined) ?? false
+  const tableColumns = useMemo(() => listColumns(options.data, open, withSales), [options.data, open, withSales])
   const keys = useBoardKeys({
     cards: columns?.flatMap((column) => column.cards) ?? [],
     enabled: !list && columns !== null,
     mayDecide,
     move,
     onSay: say,
-    onDone: (message) => {
-      say(message)
-      reload()
-    },
+    onDone: say,
     onDecide: (task) => void setUrl({ task, decide: 1, step: null }),
   })
 
@@ -836,6 +850,11 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
                 </div>
               </DialogBody>
               <DialogFooter>
+                {ownFilters > 0 ? (
+                  <Button size="lg" variant="ghost" onClick={clearOwn}>
+                    Xoá lọc
+                  </Button>
+                ) : null}
                 <DialogClose asChild>
                   <Button size="lg" variant="primary">
                     Xong
@@ -869,14 +888,13 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
       )}
       <FreeFilterChips cond={free} options={options.data} onChange={(next) => setFilter({ cond: condToUrl(next) })} />
       {options.error ? <ErrorNotice error={options.error} /> : null}
-      {moreError ? <ErrorNotice error={moreError} /> : null}
       {list ? (
         rows.error ? (
           <Retry error={rows.error} onRetry={rows.reload} onClear={noFilter ? undefined : clear} />
         ) : (
           <DataTable<DesignTaskRow>
             label="Task thiết kế"
-            columns={listColumns(options.data, open, rows.data?.rows.some((row) => row.sales !== undefined) ?? false)}
+            columns={tableColumns}
             rows={rows.data?.rows ?? []}
             total={rows.data?.total ?? 0}
             page={url.page}
@@ -913,6 +931,7 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
             phone={phone}
             collapsed={collapsed}
             loadingMore={loadingMore}
+            moreError={moreError}
             drag={drag}
             onToggle={toggleColumn}
             onMore={(status, start) => void loadMore(status, start)}

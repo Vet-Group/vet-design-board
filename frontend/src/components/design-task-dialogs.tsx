@@ -423,6 +423,13 @@ function CreateForm({ options, prefill, onClose, onCreated, onOpenTask }: { opti
   const fixed = prefill?.reuse ?? null
   const chosen = options.categories.find((entry) => entry.name === category)
   const ready = Boolean(store && category && quantityOk(quantity) && (workType === 'design' || product) && !isPast(deadline))
+  // The choices still missing, named next to the closed button; a wrong quantity or deadline says so under its field.
+  const missing = [!store && 'Store', !category && 'Loại thiết kế', workType === 'video' && !product && 'Sản phẩm'].filter(Boolean)
+  // A refusal shows at the top of a body that may be scrolled down to the button: bring it into view.
+  const errorAt = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (error) errorAt.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [error])
   // A video takes the categories that are no product's own (or a video product's); a catalog without any keeps them all.
   const videoProducts = new Set(options.video_products.map((entry) => entry.name))
   const categoriesFor = (type: 'design' | 'video') => {
@@ -470,7 +477,11 @@ function CreateForm({ options, prefill, onClose, onCreated, onOpenTask }: { opti
   return (
     <>
       <DialogBody className="gap-5">
-        {error ? <ErrorNotice error={error} /> : null}
+        {error ? (
+          <div ref={errorAt}>
+            <ErrorNotice error={error} />
+          </div>
+        ) : null}
         <Section title="Việc cần làm" wide>
           <fieldset className={cn('m-0 flex min-w-0 flex-col gap-1.5 border-0 p-0', FULL)} disabled={Boolean(fixed)}>
             <legend className="mb-1.5 p-0 text-[13px] font-medium">Loại việc</legend>
@@ -567,6 +578,7 @@ function CreateForm({ options, prefill, onClose, onCreated, onOpenTask }: { opti
         <p className="m-0 text-[13px] text-muted">SKU: cấp khi lưu</p>
       </DialogBody>
       <DialogFooter>
+        {missing.length ? <p className="m-0 mr-auto self-center text-[13px] text-muted">Còn thiếu: {missing.join(', ')}</p> : null}
         <Button onClick={onClose} disabled={busy}>
           Huỷ
         </Button>

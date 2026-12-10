@@ -100,7 +100,8 @@ function renderBoard(url: string, features: string[] = SELLER, roles: string[] =
 }
 
 const lastBoardFilters = () => state.boardAsked.at(-1)
-const column = (name: RegExp) => screen.getByRole('region', { name })
+// A phone shows each column as the panel of its tab.
+const column = (name: RegExp) => screen.queryByRole('region', { name }) ?? screen.getByRole('tabpanel', { name })
 
 beforeEach(() => {
   mockViewport(1440)
@@ -313,6 +314,15 @@ describe('DesignBoard columns and cards', () => {
     expect(await within(column(/^Chờ làm/)).findByRole('button', { name: /MUG-ABC91/ })).toBeTruthy()
   })
 
+  it('tells a failed "Xem thêm" under the button of its column', async () => {
+    state.board = query(board([cards[0]!], { todo: 31 }))
+    columnRun.mockRejectedValue({ kind: 'server', status: 500, title: 'Máy chủ báo lỗi', detail: 'Lỗi đọc cột.' })
+    renderBoard('/design/board')
+    await userEvent.click(within(column(/^Chờ làm/)).getByRole('button', { name: 'Xem thêm' }))
+    expect(await within(column(/^Chờ làm/)).findByText('Lỗi đọc cột.')).toBeTruthy()
+    expect(screen.getAllByText('Lỗi đọc cột.')).toHaveLength(1)
+  })
+
   it('shows tasks from Lark with their chip by default, and narrows to one source under "Nguồn"', async () => {
     state.board = query(board([card({ is_legacy: 1, status: 'done' })]))
     renderBoard('/design/board')
@@ -438,6 +448,16 @@ describe('DesignBoard columns and cards', () => {
     expect(tabs[4]?.getAttribute('aria-selected')).toBe('true')
     expect(column(/^Xong/).className).not.toContain('mobile:hidden')
     expect(column(/^Chờ làm/).className).toContain('mobile:hidden')
+    // The tabs are one stop in the Tab order, walked with the arrow keys; the shown column is their panel.
+    expect(tabs.map((tab) => tab.tabIndex)).toEqual([-1, -1, -1, -1, 0, -1])
+    await userEvent.keyboard('{ArrowRight}')
+    expect(document.activeElement).toBe(tabs[5])
+    expect(tabs[5]?.getAttribute('aria-selected')).toBe('true')
+    await userEvent.keyboard('{ArrowRight}')
+    expect(document.activeElement).toBe(tabs[0])
+    await userEvent.keyboard('{End}')
+    expect(document.activeElement).toBe(tabs[5])
+    expect(column(/^Tạm ngưng/).getAttribute('role')).toBe('tabpanel')
   })
 })
 
@@ -893,6 +913,8 @@ describe('DesignBoard drag and drop', () => {
     await waitFor(() => expect(claimRun).toHaveBeenCalledWith({ task: 'DT-0001', seen_status: 'todo' }))
     expect(await within(toast()).findByText('Đã nhận việc MUG-ABC61')).toBeTruthy()
     expect(within(column(/^Chờ duyệt/)).queryByText('Chỉ designer của task mới nộp bài được.')).toBeNull()
+    // The move reads the board again itself; the board is not read a second time on top of it.
+    expect(state.board.reload).not.toHaveBeenCalled()
   })
 
   describe('landing flash', () => {
