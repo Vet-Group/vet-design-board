@@ -10,7 +10,7 @@ CATEGORY = "VET Design Category"
 
 # Records whose store scope also limits Customer Support and HR (`permissions.design_scope`). Read by vet_erp through
 # the hook `vet_design_scope_doctypes` of `hooks.py`.
-DESIGN_SCOPE = frozenset({STORE, SKU, COUNTER, TASK, ROUND, EVENT, COMMENT})
+DESIGN_SCOPE = frozenset({STORE, SKU, COUNTER, TASK, ROUND, EVENT, PIN, COMMENT})
 # The DocType of the design stores: the `store-*` groups of Customer Support and HR grant its stores (`sso`), and its
 # `partner` and `channel_store` fields mark the stores of a design partner (`permissions.design_scope`). Read by vet_erp
 # through the hook `vet_design_store_doctype` of `hooks.py`.
