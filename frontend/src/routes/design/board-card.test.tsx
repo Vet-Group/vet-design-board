@@ -149,7 +149,12 @@ describe('BoardCard', () => {
     expect(opener.textContent).toContain('Giáng sinh mèo đen cho shop Etsy')
     expect(screen.getByTitle('Giáng sinh mèo đen cho shop Etsy').className).toContain('line-clamp-2')
     unmount()
-    expect(renderCard({ theme: null }).opener.querySelector('[title=""]')).toBeNull()
+    expect(renderCard({ theme: null }).opener.textContent).not.toContain('Giáng sinh')
+  })
+
+  it('puts the design type and the theme on one line of a compact card', () => {
+    renderCard({ theme: 'Giáng sinh mèo' }, 'compact')
+    expect(screen.getByTitle(`${card().category_name} · Giáng sinh mèo`).className).toContain('truncate')
   })
 
   it('names the designer beside an avatar of their initials, and says when nobody has the task', () => {

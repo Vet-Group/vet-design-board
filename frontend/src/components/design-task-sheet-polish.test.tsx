@@ -263,6 +263,15 @@ describe('DesignTaskSheet on a phone', () => {
     expect(screen.queryByRole('group', { name: 'Thao tác' })).toBeNull()
   })
 
+  it('gives the focus back to the "Thêm" button after a step opened from its menu', async () => {
+    mockViewport(375)
+    renderSheet(sheet({ actions: actions(['claim', 'assign', 'update', 'pause', 'void']) }))
+    await userEvent.click(screen.getByRole('button', { name: 'Thêm' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Tạm ngưng' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Quay lại' }))
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Thêm' })))
+  })
+
   it('folds nothing for a single move left over, nor on a wide screen', () => {
     mockViewport(375)
     renderSheet(sheet({ actions: actions(['assign', 'update', 'void']) }))

@@ -168,19 +168,26 @@ export function CardBody({
   const tone = card.designer ? personColours(card.designer) : null
   // A Lark row may have no store: the line then starts at the kind of work, not at a stray separator.
   const where = [storeLabel(options, card.design_store), DESIGN_WORK_TYPE_LABEL[card.work_type]].filter(Boolean).join(' · ')
+  const kind = [card.category_name, card.theme].filter(Boolean).join(' · ')
   return (
     <span className={cn('flex min-w-0 flex-col text-left text-[12.5px]', compact ? 'gap-0.5' : 'gap-1')}>
       {sku ? <SkuLine card={card} /> : null}
       <span className={cn('text-muted', compact ? 'truncate' : 'line-clamp-2 [overflow-wrap:anywhere]')} title={where}>
         {where}
       </span>
-      {card.category_name ? (
-        <span className={compact ? 'truncate' : 'line-clamp-2 [overflow-wrap:anywhere]'} title={card.category_name}>
+      {compact && kind ? (
+        // A compact card keeps its height: the design type and the theme share one line.
+        <span className="truncate" title={kind}>
+          {kind}
+        </span>
+      ) : null}
+      {!compact && card.category_name ? (
+        <span className="line-clamp-2 [overflow-wrap:anywhere]" title={card.category_name}>
           {card.category_name}
         </span>
       ) : null}
-      {card.theme ? (
-        <span className={cn('font-medium text-fg', compact ? 'truncate' : 'line-clamp-2 [overflow-wrap:anywhere]')} title={card.theme}>
+      {!compact && card.theme ? (
+        <span className="line-clamp-2 font-medium text-fg [overflow-wrap:anywhere]" title={card.theme}>
           {card.theme}
         </span>
       ) : null}

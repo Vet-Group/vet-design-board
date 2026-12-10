@@ -314,9 +314,9 @@ function SheetBody({
   useEffect(() => {
     if (step || !opener.current) return
     const target = `[data-action="${opener.current}"]`
-    // A move picked from the phone's "Thêm" menu gives the focus back to that menu's button.
-    const back = (root: HTMLElement | null) => root?.querySelector<HTMLElement>(target) ?? root?.querySelector<HTMLElement>(`[data-action="${MORE}"]`)
-    ;(back(bar.current) ?? back(pinnedBar.current))?.focus()
+    const find = (selector: string) => bar.current?.querySelector<HTMLElement>(selector) ?? pinnedBar.current?.querySelector<HTMLElement>(selector)
+    // A move picked from the phone's "Thêm" menu has no button of its own: the focus goes back to that menu's button.
+    ;(find(target) ?? find(`[data-action="${MORE}"]`))?.focus()
     opener.current = null
   }, [step])
 
