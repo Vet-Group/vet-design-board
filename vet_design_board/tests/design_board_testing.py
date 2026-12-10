@@ -19,9 +19,25 @@ from vet_design_board.design_board_setup import (
 )
 
 CHANNEL_A, CHANNEL_B = "DESBOARD-A", "DESBOARD-B"
-SELLER_A, SELLER_B, DRAWER, LEAD, HR_USER, OUTSIDER = (
-	testing.email(f"desboard-{n}") for n in ("seller-a", "seller-b", "drawer", "lead", "hr", "outsider")
-)
+# The people of the board, made on first read (`__getattr__` below) and never at import: `testing.email` loads vet_erp's
+# test helpers, which refuse a site that runs no tests, and vet_erp's migrate check imports this module on every site
+# to resolve `vet_contract.E2E_SEEDS`.
+PEOPLE = {
+	"SELLER_A": "seller-a",
+	"SELLER_B": "seller-b",
+	"DRAWER": "drawer",
+	"LEAD": "lead",
+	"HR_USER": "hr",
+	"OUTSIDER": "outsider",
+}
+
+
+def __getattr__(name: str) -> str:
+	if name in PEOPLE:
+		return testing.email(f"desboard-{PEOPLE[name]}")
+	raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
 CATEGORY_NAME = "Mug thường"
 
 
@@ -63,16 +79,16 @@ class DesignBoardCase(IntegrationTestCase):
 				frappe.get_doc({"doctype": "Role", "role_name": role}).insert(ignore_permissions=True)
 		for code in (CHANNEL_A, CHANNEL_B):
 			channel_store(code)
-		for user, roles in (
-			(SELLER_A, ("VET Seller",)),
-			(SELLER_B, ("VET Seller",)),
-			(DRAWER, ("VET Designer",)),
-			(LEAD, (CREATIVE_LEAD,)),
-			(HR_USER, (HR,)),
-			(OUTSIDER, ("VET Finance",)),
+		for person, roles in (
+			("SELLER_A", ("VET Seller",)),
+			("SELLER_B", ("VET Seller",)),
+			("DRAWER", ("VET Designer",)),
+			("LEAD", (CREATIVE_LEAD,)),
+			("HR_USER", (HR,)),
+			("OUTSIDER", ("VET Finance",)),
 		):
-			testing.make_user(user, roles)
-		for user, store in ((SELLER_A, CHANNEL_A), (SELLER_B, CHANNEL_B)):
+			testing.make_user(__getattr__(person), roles)
+		for user, store in ((__getattr__("SELLER_A"), CHANNEL_A), (__getattr__("SELLER_B"), CHANNEL_B)):
 			frappe.get_doc(
 				{"doctype": "User Permission", "user": user, "allow": "VET Channel Store", "for_value": store}
 			).insert(ignore_permissions=True)
