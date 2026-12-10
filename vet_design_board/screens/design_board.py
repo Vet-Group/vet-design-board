@@ -38,10 +38,7 @@ import frappe
 from frappe import _
 from frappe.query_builder.functions import Count
 from frappe.utils import cint, get_datetime, now_datetime
-from vet_erp.core import line_state
-from vet_erp.vet_design import thumb_store
-from vet_erp.vet_governance import feature_access, partner_access
-from vet_erp.vet_workspace.screens import base
+from vet_erp.contract import access, orders, screens, thumbs
 
 from vet_design_board import design_points, design_requester, design_task, task_cover
 from vet_design_board.core import board_free_filter as free_filter
@@ -185,8 +182,8 @@ def _like_start(text: str) -> str:
 
 
 def require_read():
-	"""The gate of the board's saved views (`hooks.vet_saved_view_lists`): whoever reads the board."""
-	feature_access.require(READ)
+	"""The gate of the board's saved views (`vet_contract.SAVED_VIEW_LISTS`): whoever reads the board."""
+	access.require(READ)
 
 
 def overdue_filters(now) -> list:
@@ -203,7 +200,7 @@ def _where(given: dict) -> tuple[list, list]:
 		if legacy not in (0, 1, "0", "1"):
 			frappe.throw(_("Bộ lọc không hợp lệ."))
 		where.append(["is_legacy", "=", cint(legacy)])
-	partner = partner_access.is_partner(frappe.session.user)
+	partner = access.is_partner(frappe.session.user)
 	for field in ("design_store", "designer", "work_type", "status", "category", "product", "requested_by"):
 		value = given.get(field)
 		if value in (None, ""):
@@ -212,7 +209,7 @@ def _where(given: dict) -> tuple[list, list]:
 			frappe.throw(_("Bộ lọc không hợp lệ."))
 		if field == "designer" and partner:
 			# A partner filters by the key they read; a key that names no designer matches no task.
-			value = partner_access.person_of(value, design_task.workers()) or "-"
+			value = access.person_of(value, design_task.workers()) or "-"
 		elif field == "requested_by" and partner:
 			# A partner reads no requester, so a link that names one (shared by staff) shows no task rather than an error.
 			value = "-"
@@ -262,7 +259,7 @@ def _where(given: dict) -> tuple[list, list]:
 			match,
 			rows,
 			partner=partner,
-			person_of=lambda key: partner_access.person_of(key, design_task.workers()),
+			person_of=lambda key: access.person_of(key, design_task.workers()),
 		)
 	user = frappe.session.user
 	either = [["designer", "=", user], ["requested_by", "=", user]] if cint(given.get("mine")) else []
@@ -318,10 +315,10 @@ def _late(where: list, either: list) -> dict[tuple[str, int], int]:
 
 def _people(rows: list) -> list:
 	"""Beside each person field of `rows`, `<field>_name`. A partner never reads a user id, which is the person's
-	e-mail: to them the field is a key that names nobody (`partner_access.person_key`, what `design_task` takes back
+	e-mail: to them the field is a key that names nobody (`access.person_key`, what `design_task` takes back
 	from them), a name made from the e-mail is no name (`design_lark.name_of`), and a user id in a note names nobody,
 	rather than being looked up, which would tell them whether that user exists and their name."""
-	partner = partner_access.is_partner(frappe.session.user)
+	partner = access.is_partner(frappe.session.user)
 	ids = {row[field] for row in rows for field in PEOPLE & set(row) if row[field]}
 	names = (
 		{
@@ -338,7 +335,7 @@ def _people(rows: list) -> list:
 			user = row[field]
 			row[f"{field}_name"] = (names.get(user) or (None if partner else user)) if user else None
 			if partner and user:
-				row[field] = partner_access.person_key(user)
+				row[field] = access.person_key(user)
 		if partner and row.get("note"):
 			row["note"] = USER_ID.sub("?", row["note"])
 	return rows
@@ -364,7 +361,7 @@ def _sales(skus) -> dict[str, int]:
 	found = (
 		frappe.qb.from_(line)
 		.select(line.sku, Count(line.order).distinct())
-		.where(line.sku.isin(skus) & (line.state != line_state.CANCELLED))
+		.where(line.sku.isin(skus) & (line.state != orders.LINE_CANCELLED))
 		.groupby(line.sku)
 		.run()
 	)
@@ -373,7 +370,7 @@ def _sales(skus) -> dict[str, int]:
 
 def _with_sales(rows: list) -> list:
 	"""`sales` on each of `rows`, for a person who is no partner."""
-	if not partner_access.is_partner(frappe.session.user):
+	if not access.is_partner(frappe.session.user):
 		sold = _sales(row["sku"] for row in rows)
 		for row in rows:
 			row["sales"] = sold.get(row["sku"], 0)
@@ -393,10 +390,10 @@ def _cards(rows: list) -> list[dict]:
 		)
 	}
 	now = now_datetime()
-	base = thumb_store.public_base() if any(row.get("cover_thumb") for row in rows) else None
+	base = thumbs.public_base() if any(row.get("cover_thumb") for row in rows) else None
 	for row in rows:
 		key, source = row.pop("cover_thumb", None), row.pop("cover_source", None)
-		row["cover"] = thumb_store.url_for(base, key) if base and key else None
+		row["cover"] = thumbs.url_for(base, key) if base and key else None
 		row["cover_full"] = source if row["cover"] else None
 		row["category_name"] = categories.get(row.category)
 		row["overdue"] = flow.is_overdue(
@@ -438,7 +435,7 @@ def _page(
 
 @frappe.whitelist()
 def options() -> dict:
-	feature_access.require(READ)
+	access.require(READ)
 	designers = frappe.get_all(
 		"User",
 		filters={"name": ["in", sorted(design_task.workers()) or [""]], "enabled": 1},
@@ -452,13 +449,13 @@ def options() -> dict:
 		order_by="name asc",
 		limit_page_length=0,
 	)
-	if partner_access.is_partner(frappe.session.user):
+	if access.is_partner(frappe.session.user):
 		# Every designer, by name only (`NO_NAME` for one made from the e-mail); the value a partner sends back is the
 		# key `design_task` reads.
-		designers = [{"name": partner_access.person_key(d.name), "full_name": name_of(d)} for d in designers]
+		designers = [{"name": access.person_key(d.name), "full_name": name_of(d)} for d in designers]
 		for store in stores:
 			store.default_designer = (
-				partner_access.person_key(store.default_designer) if store.default_designer else None
+				access.person_key(store.default_designer) if store.default_designer else None
 			)
 	else:
 		designers = [{"name": d.name, "full_name": d.full_name} for d in designers]
@@ -476,12 +473,10 @@ def options() -> dict:
 		),
 		"products": _products(),
 		"designers": designers,
-		"requesters": [] if partner_access.is_partner(frappe.session.user) else _requesters(),
+		"requesters": [] if access.is_partner(frappe.session.user) else _requesters(),
 		# Whether the person sees any task at all: an empty board then invites a first task rather than a filter change.
 		"has_tasks": bool(frappe.get_list(TASK, pluck="name", limit_page_length=1)),
-		"features": [
-			key for key in feature_access.features_of(frappe.session.user) if key.startswith("design.")
-		],
+		"features": [key for key in access.features_of(frappe.session.user) if key.startswith("design.")],
 	}
 
 
@@ -518,7 +513,7 @@ def _requesters() -> list[dict]:
 
 @frappe.whitelist(methods=["GET"])
 def board(filters: dict | str | None = None, shown: dict | str | None = None) -> dict:
-	feature_access.require(READ)
+	access.require(READ)
 	given = _parse(filters)
 	sized = _shown(shown)
 	where, either = _where(given)
@@ -552,7 +547,7 @@ def _shown(raw) -> dict[str, int]:
 # A read, but "Xem thêm" sends it as a POST (`useDesignColumnPage` is a mutation).
 @frappe.whitelist(methods=["GET", "POST"])
 def column(status: str, filters: dict | str | None = None, start: int = 0) -> dict:
-	feature_access.require(READ)
+	access.require(READ)
 	if status not in COLUMNS:
 		frappe.throw(_("Bộ lọc không hợp lệ."))
 	given = _parse(filters)
@@ -569,13 +564,13 @@ def column(status: str, filters: dict | str | None = None, start: int = 0) -> di
 def rows(
 	filters: dict | str | None = None,
 	start: int = 0,
-	page_length: int = base.DEFAULT_PAGE_SIZE,
+	page_length: int = screens.DEFAULT_PAGE_SIZE,
 	order_by: str = "deadline",
 ) -> dict:
-	feature_access.require(READ)
+	access.require(READ)
 	where, either = _where(_parse(filters))
-	sort = base.parse_sort(order_by, SORTS, "deadline asc")
-	page_length = min(max(cint(page_length), 1), base.MAX_PAGE_SIZE)
+	sort = screens.parse_sort(order_by, SORTS, "deadline asc")
+	page_length = min(max(cint(page_length), 1), screens.MAX_PAGE_SIZE)
 	found = frappe.get_list(
 		TASK,
 		filters=_flat(where),
@@ -595,7 +590,7 @@ def palette(q: str | None = None) -> list[dict]:
 	`{id, label, group, target, badge, detail}` that opens the task on the board. Every task is read as `rows` reads
 	it (`_where` and `frappe.get_list`), so a person is offered only the tasks of their stores, and the id of a task
 	of another store answers as one that does not exist."""
-	feature_access.require(READ)
+	access.require(READ)
 	# A text of any other type is refused by the type hint, before this body runs.
 	text = (q or "").strip()
 	# No SKU is longer than the cap, so a longer text finds nothing: it is not read as a pattern.
@@ -630,7 +625,7 @@ def suggest(field: str, filters: dict | str | None = None) -> list[dict]:
 	"""What a search box of the board offers while a person types, under every other filter of the board: for `theme`,
 	the themes that hold the typed text with how many tasks carry each, the most used first; for `q`, the newest tasks
 	whose SKU starts with it. At most `SUGGEST` rows, none for an empty text."""
-	feature_access.require(READ)
+	access.require(READ)
 	if field not in ("theme", "q"):
 		frappe.throw(_("Bộ lọc không hợp lệ."))
 	given = _parse(filters)
@@ -793,7 +788,7 @@ def _actions(doc) -> dict:
 	found = {}
 	for action, feature in FEATURE_OF.items():
 		reason = None
-		if not feature_access.allows(feature, user):
+		if not access.allows(feature, user):
 			reason = NO_RIGHT
 		elif design_requester.not_theirs(feature, doc, user):
 			reason = "Chỉ người yêu cầu task này làm được."
@@ -823,7 +818,7 @@ def _actions(doc) -> dict:
 
 @frappe.whitelist()
 def task(name: str) -> dict:
-	feature_access.require(READ)
+	access.require(READ)
 	if not isinstance(name, str) or not frappe.db.exists(TASK, name):
 		raise frappe.PermissionError
 	doc = frappe.get_doc(TASK, name)
@@ -883,7 +878,7 @@ def _rounds(doc) -> list[dict]:
 		fields=["name", "round_no", "file_url", "x", "y", "note", "author", "creation"],
 		order_by="creation asc, name asc",
 	)
-	partner = partner_access.is_partner(frappe.session.user)
+	partner = access.is_partner(frappe.session.user)
 	for pin in pins:
 		pin["mine"] = int(pin.author == frappe.session.user)
 		# A note is free text: to a partner a user id in it names nobody, rather than being looked up by `_people`,
@@ -918,7 +913,7 @@ def _comments(doc) -> list[dict]:
 			fields=["name", "full_name", "email"],
 		)
 	}
-	partner = partner_access.is_partner(frappe.session.user)
+	partner = access.is_partner(frappe.session.user)
 	return [
 		{
 			"name": row.name,
@@ -934,7 +929,7 @@ def _comments(doc) -> list[dict]:
 def _thumbs(doc) -> dict[str, str]:
 	"""Result image URL -> the public URL of its thumbnail (`task_cover.make_thumbs`), named from the File's digest. One
 	not made yet answers 404 and the sheet shows the original; none on a site without the preview bucket."""
-	base = thumb_store.public_base()
+	base = thumbs.public_base()
 	urls = [
 		url for r in doc.rounds for url in (r.result_files or "").split("\n") if task_cover._is_image(url)
 	]
@@ -946,7 +941,7 @@ def _thumbs(doc) -> dict[str, str]:
 		fields=["file_url", "content_hash"],
 	)
 	return {
-		f.file_url: thumb_store.url_for(base, task_cover.thumb_key(f.content_hash))
+		f.file_url: thumbs.url_for(base, task_cover.thumb_key(f.content_hash))
 		for f in files
 		if f.content_hash
 	}
@@ -983,7 +978,7 @@ def duplicates(design_store: str, category: str, theme: str | None = None) -> li
 	voided, newest first, that may be the same work as a brief about to be created. With a theme, only tasks whose theme
 	is alike (`_alike`), ignoring case and Vietnamese marks. Tasks taken over from Lark are left out: their
 	creation day is the day of the import. A store the person may not see answers as one that does not exist."""
-	feature_access.require("design.task.create")
+	access.require("design.task.create")
 	if not frappe.db.exists(STORE, design_store) or not frappe.has_permission(STORE, "read", design_store):
 		raise frappe.PermissionError
 	key = _fold((theme or "")[: design_task.THEME_LENGTH])

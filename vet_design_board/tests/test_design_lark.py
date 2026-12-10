@@ -11,9 +11,8 @@ import redis
 import requests
 from frappe.utils import add_to_date, now_datetime
 from rq.timeouts import JobTimeoutException
-from vet_erp import secrets
-from vet_erp.vet_connect import shadow
-from vet_erp.vet_supplier.tests.helpers import set_conf
+from vet_erp.contract import egress, testing
+from vet_erp.contract.testing import set_conf
 
 from vet_design_board import design_board_setup, design_lark, design_task
 from vet_design_board.core import design_lark_card
@@ -67,8 +66,8 @@ class LarkCase(TaskCase):
 		set_conf(self, design_lark.SECRET_REF_KEY, REF)
 		set_conf(self, design_lark.TEST_CHATS_KEY, list(test_chats))
 		set_conf(self, "vet_env", "staging")
-		secrets.clear_cache()
-		self.addCleanup(secrets.clear_cache)
+		testing.clear_secret_cache()
+		self.addCleanup(testing.clear_secret_cache)
 
 	def record(self, method, url, **kwargs):
 		self.calls.append((method, url, kwargs))
@@ -176,7 +175,7 @@ class TestSend(LarkCase):
 	def test_the_kill_switch_sends_nothing(self):
 		self.configure()
 		task = self.new()["task"]
-		with patch.object(shadow, "kill_switch_on", return_value=True):
+		with patch.object(egress, "kill_switch_on", return_value=True):
 			design_lark.send(task, "created")
 		self.assertEqual(self.calls, [])
 
@@ -243,7 +242,7 @@ class TestSend(LarkCase):
 	def test_an_unreadable_secret_sends_nothing(self):
 		self.configure()
 		set_conf(self, "vet_secrets", {**frappe.conf.vet_secrets, REF: "only-one-value"})
-		secrets.clear_cache()
+		testing.clear_secret_cache()
 		task = self.new()["task"]
 		design_lark.send(task, "created")
 		self.assertEqual(self.calls, [])
@@ -438,7 +437,7 @@ class TestDigest(LarkCase):
 	def test_the_kill_switch_sends_nothing(self):
 		self.configure()
 		self.late()
-		with patch.object(shadow, "kill_switch_on", return_value=True):
+		with patch.object(egress, "kill_switch_on", return_value=True):
 			design_lark.send_digests()
 		self.assertEqual(self.calls, [])
 

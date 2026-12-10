@@ -33,9 +33,9 @@ import warnings
 import frappe
 from PIL import Image, ImageOps, UnidentifiedImageError
 from redis.exceptions import RedisError
-from vet_erp.core.print_preflight import MAX_PIXELS
-from vet_erp.storage import StorageUnavailable
-from vet_erp.vet_design import thumb_store
+from vet_erp.contract import thumbs
+from vet_erp.contract.files import MAX_IMAGE_PIXELS as MAX_PIXELS
+from vet_erp.contract.storage import StorageUnavailable
 
 from vet_design_board import design_task
 from vet_design_board.design_board_setup import ROUND, TASK
@@ -171,7 +171,7 @@ def refresh(task: str) -> str | None:
 	"""Make the cover of `task` from the image `pick` names, unless it is the one the cover was made from (or failed
 	to be). Returns `made`, `cleared` (no image any more), `failed` (the image could not be read: no preview) or
 	`unchanged`; None when the site has no preview bucket or no such task. Raises `StorageUnavailable`."""
-	if not thumb_store.enabled():
+	if not thumbs.enabled():
 		return None
 	stored = frappe.db.get_value(TASK, task, ["name", "cover_source"], as_dict=True)
 	if not stored:
@@ -187,8 +187,8 @@ def refresh(task: str) -> str | None:
 		data = frappe.get_doc("File", source.name).get_content(encodings=[])
 		if len(data) > MAX_BYTES:
 			raise ValueError("larger than a cover is made from")
-		key = thumb_store.object_key(hashlib.sha256(data).hexdigest(), SIZE, VERSION, CONTENT_TYPE)
-		thumb_store.put(key, _webp(data), CONTENT_TYPE)
+		key = thumbs.object_key(hashlib.sha256(data).hexdigest(), SIZE, VERSION, CONTENT_TYPE)
+		thumbs.put(key, _webp(data), CONTENT_TYPE)
 	except UNREADABLE as error:
 		# The task's name only: the URL of an upload keeps its file name.
 		frappe.log_error(title="Design card cover not made", message=f"{task}: {type(error).__name__}")
@@ -201,7 +201,7 @@ def refresh(task: str) -> str | None:
 def queue(task: str) -> None:
 	"""Refresh the cover of `task` after the commit: a job each time, since a job already running may have picked its
 	image before this commit (`refresh` is cheap when nothing changed). Nothing when the site has no preview bucket."""
-	if not thumb_store.enabled():
+	if not thumbs.enabled():
 		return
 	try:
 		frappe.enqueue(
@@ -216,12 +216,12 @@ def queue(task: str) -> None:
 
 def thumb_key(content_hash: str) -> str:
 	"""The object key of the thumbnail of a File by its `content_hash`."""
-	return thumb_store.object_key(content_hash, THUMB, VERSION, CONTENT_TYPE)
+	return thumbs.object_key(content_hash, THUMB, VERSION, CONTENT_TYPE)
 
 
 def make_thumbs(task: str, urls: list[str]) -> None:
 	"""Make the thumbnail of each image of `urls` attached to `task` (`thumb_key`). Raises `StorageUnavailable`."""
-	if not thumb_store.enabled():
+	if not thumbs.enabled():
 		return
 	attached = frappe.get_all(
 		"File",
@@ -240,7 +240,7 @@ def make_thumbs(task: str, urls: list[str]) -> None:
 			continue
 		try:
 			data = frappe.get_doc("File", f.name).get_content(encodings=[])
-			thumb_store.put(thumb_key(f.content_hash), _webp(data, THUMB_SIDE), CONTENT_TYPE)
+			thumbs.put(thumb_key(f.content_hash), _webp(data, THUMB_SIDE), CONTENT_TYPE)
 		except UNREADABLE as error:
 			# The task's name only: the URL of an upload keeps its file name.
 			frappe.log_error(title="Design thumbnail not made", message=f"{task}: {type(error).__name__}")
@@ -248,7 +248,7 @@ def make_thumbs(task: str, urls: list[str]) -> None:
 
 def queue_thumbs(task: str, urls: list[str]) -> None:
 	"""`make_thumbs` after the commit; nothing without a preview bucket, and a queue that is down is no error."""
-	if not thumb_store.enabled() or not urls:
+	if not thumbs.enabled() or not urls:
 		return
 	try:
 		frappe.enqueue(
@@ -271,7 +271,7 @@ def backfill(limit: int | None = None) -> dict:
 	wrote. A task that fails for any other reason is logged, counted as failed and passed; a bucket that is down stops
 	the run. Run again, it makes only what changed since. Counts only; all zero on a site without the bucket."""
 	counts = dict.fromkeys(("checked", "made", "cleared", "failed", "unchanged"), 0)
-	if not thumb_store.enabled():
+	if not thumbs.enabled():
 		return counts
 	tasks = sorted(
 		set(

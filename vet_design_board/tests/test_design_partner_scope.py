@@ -5,11 +5,8 @@ import json
 from unittest.mock import patch
 
 import frappe
-from vet_erp.api import files
-from vet_erp.vet_governance import my_work, partner_access
-from vet_erp.vet_governance.partner_access import PARTNER_ROLE
-from vet_erp.vet_governance.tests import governance_testing as gt
-from vet_erp.vet_workspace import notifications
+from vet_erp.contract import access, testing
+from vet_erp.contract.testing import PARTNER_ROLE
 
 from vet_design_board import design_pins, design_sku, design_task, design_withdraw
 from vet_design_board.design_board_setup import PIN, SKU, STORE, TASK
@@ -25,7 +22,7 @@ from vet_design_board.tests.design_board_testing import (
 from vet_design_board.tests.test_design_task_flow import DRAWER_2, LINK, TaskCase
 
 PARTNER_A, PARTNER_B, PARTNER_NONE, PARTNER_TWO = (
-	gt.email(f"desboard-{n}") for n in ("partner-a", "partner-b", "partner-none", "partner-two")
+	testing.email(f"desboard-{n}") for n in ("partner-a", "partner-b", "partner-none", "partner-two")
 )
 CHANNEL_PA, CHANNEL_PB = "DESBOARD-PA", "DESBOARD-PB"
 STORES = {"ABC", "PTA", "PTB", "NOCH"}
@@ -43,7 +40,7 @@ class TestPartnerScope(TaskCase):
 			(PARTNER_NONE, ()),
 			(PARTNER_TWO, (CHANNEL_PA, CHANNEL_PB)),
 		):
-			gt.make_user(user, (PARTNER_ROLE,))
+			testing.make_user(user, (PARTNER_ROLE,))
 			for channel in channels:
 				frappe.get_doc(
 					{
@@ -200,11 +197,11 @@ class TestPartnerScope(TaskCase):
 
 	def test_a_partner_hears_nothing_of_another_store(self):
 		theirs = self.submitted(user=PARTNER_B, design_store="PTB")
-		bell = self.as_user(PARTNER_B, notifications.unread)["items"]
+		bell = self.as_user(PARTNER_B, testing.unread)["items"]
 		self.assertIn(theirs, json.dumps(bell, default=str))
 		# The designer who took the task is named, never by e-mail.
 		self.assertNotIn("@", json.dumps(bell, default=str))
-		for read in (notifications.unread, my_work.get_my_work):
+		for read in (testing.unread, testing.get_my_work):
 			self.assertNotIn(theirs, json.dumps(self.as_user(PARTNER_A, read), default=str), read.__name__)
 
 	def test_a_partner_of_two_stores_works_on_both(self):
@@ -219,7 +216,7 @@ class TestPartnerScope(TaskCase):
 			(design_task.pause, ("todo", "x")),
 			(design_task.void, ("todo", "x")),
 			(design_task.update, ("todo", {"theme": "x"})),
-			(design_task.assign, (partner_access.person_key(DRAWER), "todo")),
+			(design_task.assign, (access.person_key(DRAWER), "todo")),
 			(design_task.resume, ()),
 			(design_task.return_, (1, "x")),
 			(design_task.revise, ("x",)),
@@ -239,7 +236,7 @@ class TestPartnerScope(TaskCase):
 
 	def test_a_partner_reads_designers_by_name_and_never_an_email(self):
 		offered = self.as_user(PARTNER_A, design_board.options)["designers"]
-		key, key_2 = (partner_access.person_key(user) for user in (DRAWER, DRAWER_2))
+		key, key_2 = (access.person_key(user) for user in (DRAWER, DRAWER_2))
 		self.assertIn(key, {d["name"] for d in offered})
 		self.assertNotIn("@", json.dumps(offered))
 		# An e-mail from a partner names nobody; the key they read does.
@@ -271,7 +268,7 @@ class TestPartnerScope(TaskCase):
 
 	def test_a_partner_pins_rounds_of_its_stores_and_reads_pins_by_name(self):
 		def handed_in(user, store) -> tuple[str, str]:
-			task = self.new(user=user, design_store=store, designer=partner_access.person_key(DRAWER))["task"]
+			task = self.new(user=user, design_store=store, designer=access.person_key(DRAWER))["task"]
 			image = self.as_user(DRAWER, self.private_file, frappe.generate_hash().encode())
 			self.as_user(DRAWER, design_task.claim, task, "todo")
 			self.as_user(DRAWER, design_task.submit, task, "in_progress", result_files=[image.name])
@@ -301,7 +298,7 @@ class TestPartnerScope(TaskCase):
 		self.assertNotIn("@", json.dumps(sheet, default=str))
 		self.assertEqual(
 			[(p["author"], p["mine"]) for p in pins],
-			[(partner_access.person_key(PARTNER_A), 1), (partner_access.person_key(PARTNER_TWO), 0)],
+			[(access.person_key(PARTNER_A), 1), (access.person_key(PARTNER_TWO), 0)],
 		)
 		self.assertEqual(pins[1]["author_name"], "Mai")
 		# A user id the partner typed in a note is not looked up: it does not tell them who that user is.
@@ -328,7 +325,7 @@ class TestPartnerScope(TaskCase):
 
 		self.assertIsNone(default())
 		frappe.db.set_value(STORE, "PTA", "default_designer", DRAWER)
-		self.assertEqual(default(), partner_access.person_key(DRAWER))
+		self.assertEqual(default(), access.person_key(DRAWER))
 
 	def test_a_partner_opens_its_own_files_and_those_of_its_tasks_only(self):
 		mine = self.as_user(PARTNER_A, self.private_file)
@@ -340,7 +337,7 @@ class TestPartnerScope(TaskCase):
 		self.new(user=PARTNER_B, design_store="PTB", reference_files=[theirs.name])
 		staff = self.private_file()
 		for name, may in ((mine.name, True), (result.name, True), (theirs.name, False), (staff.name, False)):
-			self.assertEqual(self.as_user(PARTNER_A, files._partner_may_open, name), may, name)
+			self.assertEqual(self.as_user(PARTNER_A, testing.partner_may_open, name), may, name)
 
 	def test_a_reference_link_is_a_web_link(self):
 		for links in ("javascript:alert(1)", "https://ok.test\ndata:text/html,x"):
@@ -349,7 +346,7 @@ class TestPartnerScope(TaskCase):
 		self.new(user=PARTNER_A, design_store="PTA", reference_links="https://ok.test\n\nHTTP://b.test")
 
 	def test_a_partner_may_change_the_priority_of_and_withdraw_what_it_asked_for(self):
-		allowed = partner_access.allowed_methods()
+		allowed = testing.allowed_methods()
 		for method in (
 			"vet_design_board.design_task.set_priority",
 			"vet_design_board.design_withdraw.withdraw",
@@ -381,11 +378,9 @@ class TestPartnerScope(TaskCase):
 		offered = {
 			d["name"]: d["full_name"] for d in self.as_user(PARTNER_A, design_board.options)["designers"]
 		}
-		self.assertEqual(offered[partner_access.person_key(DRAWER_2)], "Lan")
-		self.assertEqual(offered[partner_access.person_key(DRAWER)], NO_NAME)
-		task = self.new(user=PARTNER_A, design_store="PTA", designer=partner_access.person_key(DRAWER))[
-			"task"
-		]
+		self.assertEqual(offered[access.person_key(DRAWER_2)], "Lan")
+		self.assertEqual(offered[access.person_key(DRAWER)], NO_NAME)
+		task = self.new(user=PARTNER_A, design_store="PTA", designer=access.person_key(DRAWER))["task"]
 		sheet = self.as_user(PARTNER_A, design_board.task, task)["task"]
 		self.assertIsNone(sheet["designer_name"])
 		self.assertIsNone(sheet["requested_by_name"])

@@ -9,7 +9,7 @@ off it is turned off, whatever path moved it."""
 import frappe
 from frappe import _
 from frappe.model.document import Document
-from vet_erp.vet_governance.sensitive import log_sensitive_action
+from vet_erp.contract.access import log_sensitive_action
 
 from vet_design_board.design_board_setup import PRODUCT, refuse_delete
 

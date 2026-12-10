@@ -70,7 +70,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint
 from redis.exceptions import LockError, RedisError
-from vet_erp import files, storage
+from vet_erp.contract import files, storage
 
 from vet_design_board import design_task, lark_compress, task_cover
 from vet_design_board.design_board_setup import TASK

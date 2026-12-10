@@ -26,9 +26,8 @@ import frappe
 from frappe import _
 from frappe.model.document import Document
 from frappe.utils import cint, flt, getdate, now_datetime
-from vet_erp.vet_governance import feature_access
-from vet_erp.vet_governance.permissions import UNSCOPED, store_scope
-from vet_erp.vet_governance.sensitive import log_sensitive_action
+from vet_erp.contract import access
+from vet_erp.contract.access import UNSCOPED, log_sensitive_action, store_scope
 
 from vet_design_board import design_task
 from vet_design_board.core import design_points as core
@@ -273,7 +272,7 @@ def set_inputs(
 ) -> None:
 	"""A designer's hand inputs of an open month: leave days, and the workdays or required points set by hand, each
 	counting only while its box is ticked."""
-	feature_access.require(MANAGE)
+	access.require(MANAGE)
 	require_every_store()
 	if not isinstance(designer, str) or not frappe.db.exists("User", designer):
 		frappe.throw(_("Không tìm thấy designer này."))
@@ -321,7 +320,7 @@ def set_inputs(
 def close_month(year_month: str) -> dict:
 	"""Close a past month: lock its tasks' points, compute it with locking reads, and keep the rows, the leader's
 	bonus and the parameters used. A closed month never changes until a System Manager reopens it."""
-	feature_access.require(MANAGE)
+	access.require(MANAGE)
 	require_every_store()
 	first, last = bounds(year_month)
 	if last >= getdate():
@@ -358,7 +357,7 @@ def close_month(year_month: str) -> dict:
 @frappe.whitelist(methods=["POST"])
 def reopen_month(year_month: str, reason: str) -> None:
 	"""Open a closed month again, with a reason; its tasks' points unlock. A System Manager's only: HR paid from it."""
-	feature_access.require(MANAGE)
+	access.require(MANAGE)
 	require_every_store()
 	frappe.only_for("System Manager")
 	text = reason.strip() if isinstance(reason, str) else ""
@@ -411,7 +410,7 @@ def change_category(task: str, category: str, reason: str) -> str:
 def lock_points(tasks: list | str) -> dict:
 	"""Lock the points of done tasks before their month closes, so that their category no longer changes. A task not
 	done, already locked or changed meanwhile is skipped."""
-	feature_access.require(MANAGE)
+	access.require(MANAGE)
 	if isinstance(tasks, str):
 		try:
 			tasks = json.loads(tasks)

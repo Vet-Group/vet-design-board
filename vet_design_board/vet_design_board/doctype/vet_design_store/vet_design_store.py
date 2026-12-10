@@ -13,7 +13,7 @@ import frappe
 from frappe import _
 from frappe.model.document import Document
 from frappe.utils import cint, get_datetime, now_datetime
-from vet_erp.vet_governance import store_bound
+from vet_erp.contract import access
 
 from vet_design_board.core import design_sku as core_sku
 from vet_design_board.design_board_setup import COUNTER, COUNTER_WRITE, SKU, STORE, refuse_delete, writing
@@ -92,7 +92,7 @@ class VETDesignStore(Document):
 		for row in frappe.get_all(
 			STORE, filters={"name": ["!=", self.name]}, fields=["name", "store_code", "legacy_code"]
 		):
-			(seen if store_bound.readable(STORE, row.name) else hidden).extend(
+			(seen if access.store_readable(STORE, row.name) else hidden).extend(
 				(row.store_code, row.legacy_code)
 			)
 		if problem := core_sku.overlap_problem(self.store_code, seen):

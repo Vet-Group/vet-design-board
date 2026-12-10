@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 import frappe
 from frappe.tests import IntegrationTestCase
 from frappe.utils import cint, get_datetime, get_system_timezone
-from vet_erp.vet_governance.tests.test_store_limit_races import on_another_connection
+from vet_erp.contract.testing import on_another_connection
 
 from vet_design_board import design_points, design_sku, design_task, lark_board_import
 from vet_design_board.design_board_setup import (

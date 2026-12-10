@@ -3,8 +3,11 @@
 scripts/check_guards.py knows every DocType of the board, which vet_erp's own code never names."""
 
 import importlib.util
+from pathlib import Path
 
-from vet_design_board.tests.pure.test_boundary import APP, VET_ERP
+from vet_design_board.tests.pure.test_boundary import APP
+
+VET_ERP = Path(importlib.util.find_spec("vet_erp").submodule_search_locations[0]).parent
 
 
 def _script(name: str):

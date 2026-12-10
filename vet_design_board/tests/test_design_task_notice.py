@@ -5,8 +5,7 @@ import json
 from unittest.mock import patch
 
 import frappe
-from vet_erp.vet_governance import my_work
-from vet_erp.vet_workspace import notifications
+from vet_erp.contract import notices, testing
 
 from vet_design_board import design_task
 from vet_design_board.design_board_setup import TASK
@@ -80,7 +79,7 @@ class TestTodos(NoticeCase):
 
 	def test_my_work_lists_the_todo_as_design_work(self):
 		task = self.new(designer=DRAWER, deadline="2030-01-02 10:00:00")["task"]
-		rows = [r for r in self.as_user(DRAWER, my_work.get_my_work)["tasks"] if r["reference_name"] == task]
+		rows = [r for r in self.as_user(DRAWER, testing.get_my_work)["tasks"] if r["reference_name"] == task]
 		self.assertEqual(
 			[(r["kind"], r["title"], str(r["due"])) for r in rows], [("design_task", NEW, "2030-01-02")]
 		)
@@ -103,7 +102,7 @@ class TestBellAndPush(NoticeCase):
 			self.as_user(SELLER_A, design_task.approve, task, 1)
 			push.assert_called_once_with(DRAWER, "Đã duyệt", SKU_1, link)
 		self.assertEqual(self.bells(DRAWER, task), [f"Được giao việc: {SKU_1}", f"Đã duyệt: {SKU_1}"])
-		items = [i for i in self.as_user(DRAWER, notifications.unread)["items"] if i["document_type"] == TASK]
+		items = [i for i in self.as_user(DRAWER, testing.unread)["items"] if i["document_type"] == TASK]
 		self.assertEqual(
 			{(i["subject"], i["link"]) for i in items},
 			{(f"{words}: {SKU_1}", f"/design/board?task={task}") for words in ("Được giao việc", "Đã duyệt")},
@@ -140,7 +139,7 @@ class TestBellAndPush(NoticeCase):
 		# The log's title masks the address.
 		logged = {"method": ["like", "Web Push not queued for%"]}
 		before = frappe.db.count("Error Log", logged)
-		with patch("vet_erp.vet_workspace.push.notify", side_effect=OSError("queue down")) as notify:
+		with patch(testing.PUSH_NOTIFY_TARGET, side_effect=OSError("queue down")) as notify:
 			task = self.new(designer=DRAWER)["task"]
 		notify.assert_called_once()
 		self.assertEqual(self.field(task, "status"), "todo")
@@ -158,7 +157,7 @@ class TestOtherStore(NoticeCase):
 	def test_nothing_of_a_task_of_another_store_reaches_a_seller(self):
 		self.store("XYZ", CHANNEL_B)
 		task = self.new(user=LEAD, design_store="XYZ")["task"]
-		self.assertIsNone(notifications.notify_record(TASK, SELLER_A, task, "Đã nhận việc: MUG-XYZ1"))
+		self.assertIsNone(notices.notify_record(TASK, SELLER_A, task, "Đã nhận việc: MUG-XYZ1"))
 		# Written past the service, as Frappe's own assignment could: the read rules still keep them away.
 		frappe.get_doc(
 			{
@@ -179,11 +178,11 @@ class TestOtherStore(NoticeCase):
 				"subject": "x",
 			}
 		).insert(ignore_permissions=True)
-		work = self.as_user(SELLER_A, my_work.get_my_work)["tasks"]
+		work = self.as_user(SELLER_A, testing.get_my_work)["tasks"]
 		self.assertNotIn(task, [r["reference_name"] for r in work])
-		bell = self.as_user(SELLER_A, notifications.unread)
+		bell = self.as_user(SELLER_A, testing.unread)
 		self.assertFalse([i for i in bell["items"] if i["document_type"] == TASK])
-		self.assertEqual(self.as_user(SELLER_A, notifications.boot_count, SELLER_A), 0)
+		self.assertEqual(self.as_user(SELLER_A, testing.boot_count, SELLER_A), 0)
 
 	def test_a_creative_lead_who_may_not_read_the_task_hears_nothing_of_its_submission(self):
 		self.store("XYZ", CHANNEL_B)

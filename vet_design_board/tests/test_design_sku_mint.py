@@ -9,12 +9,14 @@ from typing import ClassVar
 import frappe
 from frappe.tests import IntegrationTestCase
 from frappe.utils import now_datetime
-from vet_erp.vet_design import custom_design, design_request
-from vet_erp.vet_design.tests.design_testing import APPROVER
-from vet_erp.vet_design.tests.design_testing import LEAD as DESIGN_LEAD
-from vet_erp.vet_design.tests.test_custom_design import DESIGN, LINE, LOG, CustomCase
-from vet_erp.vet_fulfillment.transition import transition
-from vet_erp.vet_governance.tests.test_store_limit_races import on_another_connection
+from vet_erp.contract import testing
+from vet_erp.contract.testing import APPROVER, on_another_connection
+from vet_erp.contract.testing import DESIGN_DOCTYPE as DESIGN
+from vet_erp.contract.testing import LEAD as DESIGN_LEAD
+from vet_erp.contract.testing import LINE_DOCTYPE as LINE
+from vet_erp.contract.testing import SENSITIVE_LOG as LOG
+from vet_erp.contract.testing import CustomDesignCase as CustomCase
+from vet_erp.contract.testing import transition_line as transition
 
 from vet_design_board import design_sku
 from vet_design_board.design_board_setup import COUNTER, SKU, SKU_WRITE, STORE, writing
@@ -363,7 +365,7 @@ class TestAPersonalizedSkuOfTheDesignBoard(CustomCase):
 			).insert(ignore_permissions=True)
 
 	def ask(self, line: str) -> dict:
-		return self.as_user(APPROVER, design_request.request, line, "front", "Missing file")
+		return self.as_user(APPROVER, testing.make_request, line, "front", "Missing file")
 
 	def custom(self, sku: str) -> int:
 		return frappe.db.get_value(DESIGN, sku, "is_custom")
@@ -390,12 +392,12 @@ class TestAPersonalizedSkuOfTheDesignBoard(CustomCase):
 		with self.assertRaisesRegex(frappe.ValidationError, "resolve lại"):
 			self.ask(line)
 		self.assertFalse(frappe.db.exists(DESIGN, self.PERSONAL))
-		self.assertFalse(frappe.db.exists(design_request.REQUEST, {"line": line}))
+		self.assertFalse(frappe.db.exists(testing.REQUEST_DOCTYPE, {"line": line}))
 		self.design(self.PERSONAL)  # the design board approves the task: the item gets a design of its own
 		self.work()
 		name = self.ask(line)["name"]
 		self.assertEqual(
-			frappe.db.get_value(design_request.REQUEST, name, "design"), f"{self.PERSONAL}@{order}"
+			frappe.db.get_value(testing.REQUEST_DOCTYPE, name, "design"), f"{self.PERSONAL}@{order}"
 		)
 
 	def test_an_item_held_for_a_person_without_a_design_takes_no_upload_or_request_either(self):
@@ -410,12 +412,12 @@ class TestAPersonalizedSkuOfTheDesignBoard(CustomCase):
 		with self.assertRaisesRegex(frappe.ValidationError, "resolve lại"):
 			self.ask(line)
 		self.assertFalse(frappe.db.exists(DESIGN, self.PERSONAL))
-		self.assertFalse(frappe.db.exists(design_request.REQUEST, {"line": line}))
+		self.assertFalse(frappe.db.exists(testing.REQUEST_DOCTYPE, {"line": line}))
 
 	def test_a_person_who_flags_it_before_its_design_exists_is_logged_once_as_the_person(self):
 		self.registry(self.PERSONAL, 1)
 		self.ingest(sku=self.PERSONAL, serial=2)
-		self.as_user(DESIGN_LEAD, custom_design.set_sku_custom, self.PERSONAL, 1)
+		self.as_user(DESIGN_LEAD, testing.set_sku_custom, self.PERSONAL, 1)
 		self.assertEqual(self.custom(self.PERSONAL), 1)
 		self.assertEqual(self.logged("sku_custom_set", f"{DESIGN}/{self.PERSONAL}"), 1)
 		reason = frappe.db.get_value(LOG, {"target": f"{DESIGN}/{self.PERSONAL}"}, "reason")
@@ -433,7 +435,7 @@ class TestAPersonalizedSkuOfTheDesignBoard(CustomCase):
 	def test_a_flag_a_person_removed_stays_removed(self):
 		self.registry(self.PERSONAL, 1)
 		self.design(self.PERSONAL)
-		self.as_user(DESIGN_LEAD, custom_design.set_sku_custom, self.PERSONAL, 0)
+		self.as_user(DESIGN_LEAD, testing.set_sku_custom, self.PERSONAL, 0)
 		frappe.get_doc(DESIGN, self.PERSONAL).save(ignore_permissions=True)
 		line = self.lines_of(self.ingest(sku=self.PERSONAL, serial=2))[0]
 		self.work()
@@ -445,16 +447,16 @@ class TestAPersonalizedSkuOfTheDesignBoard(CustomCase):
 		self.design("CUS-SKU-F1")
 		frappe.db.set_value(DESIGN, "CUS-SKU-F1", "is_custom", 1)
 		skus = (self.PERSONAL, "CUS-SKU-F1", "CUS-SKU-PLAIN1")
-		self.assertEqual([custom_design._sku_turns(s) for s in skus], [True, True, False])
+		self.assertEqual([testing.sku_turns(s) for s in skus], [True, True, False])
 		frappe.flags.resolve_cache = {}
 		try:
-			custom_design.preload_turns(skus)
+			testing.preload_turns(skus)
 			# The page answers from what it read in advance, not from the tables again.
 			frappe.db.set_value(DESIGN, "CUS-SKU-F1", "is_custom", 0)
-			self.assertEqual([custom_design._sku_turns(s) for s in skus], [True, True, False])
+			self.assertEqual([testing.sku_turns(s) for s in skus], [True, True, False])
 		finally:
 			frappe.flags.resolve_cache = None
-		self.assertFalse(custom_design._sku_turns("CUS-SKU-F1"))
+		self.assertFalse(testing.sku_turns("CUS-SKU-F1"))
 
 	def test_the_report_counts_personalized_skus_whose_design_is_not_customize(self):
 		before, flagged, no_design, plain, void = (
@@ -479,7 +481,7 @@ class TestAPersonalizedSkuOfTheDesignBoard(CustomCase):
 		self.registry(plain, 0)
 		self.design(plain)
 		self.assertEqual(self.custom(before), 0)
-		report = custom_design.personalized_not_custom()
+		report = testing.personalized_not_custom()
 		rows = {r.sku: r.open_items for r in report["rows"]}
 		self.assertEqual(rows.get(before), 3)
 		for sku in (flagged, no_design, plain, void):

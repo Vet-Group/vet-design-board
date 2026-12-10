@@ -1,0 +1,125 @@
+"""What the design board registers with vet_erp (`vet_erp.contract.registration`). Plain data: it imports nothing but
+that module and constants of this app, and loads without Frappe. vet_erp reads it while the site serves; no migrate
+reads it."""
+
+from vet_erp.contract.registration import STORE as CHANNEL_STORE
+
+from vet_design_board.design_board_hooks import (
+	CATEGORY,
+	COMMENT,
+	COUNTER,
+	EVENT,
+	PIN,
+	ROUND,
+	SKU,
+	STORE,
+	TASK,
+)
+from vet_design_board.old_paths import OLD_PATHS
+
+# The lowest version of the vet_erp contract this app needs.
+CONTRACT = "1.1"
+
+_BOARD = "vet_design_board.screens.design_board."
+_TASK = "vet_design_board.design_task."
+# What a design partner may call of the board (`partner_access.allowed_methods`); every one checks the feature matrix
+# and the partner's stores itself.
+_PARTNER = frozenset(
+	{
+		*(
+			_BOARD + name
+			for name in ("options", "board", "column", "rows", "palette", "suggest", "task", "duplicates")
+		),
+		# The counts of the board by designer and store, under the same gate and store scope.
+		"vet_design_board.screens.design_overview.overview",
+		# The SKUs of the partner's stores that a new task may reuse (a list under the store scope).
+		"vet_design_board.design_sku.lookup",
+		# Reference images of a brief are uploaded unattached, then attached by `design_task.create`.
+		*(
+			_TASK + name
+			for name in (
+				"create",
+				"update",
+				"assign",
+				"approve",
+				"return_",
+				"pause",
+				"resume",
+				"void",
+				"revise",
+				"annotate",
+				# The priority of a task the partner asked for, as for the people of VET who ask.
+				"set_priority",
+			)
+		),
+		# Taking back a brief the partner asked for, before any round (`design_withdraw`).
+		"vet_design_board.design_withdraw.withdraw",
+		# Pins on the images of a round the partner may decide (`design_pins`).
+		"vet_design_board.design_pins.add_pin",
+		"vet_design_board.design_pins.remove_pin",
+		# A comment on a task the partner may read (`design_comment`).
+		"vet_design_board.design_comment.add_comment",
+	}
+)
+# The methods a design partner may call, and for one release the same methods by their paths in vet_erp (`old_paths`).
+PARTNER_METHODS = _PARTNER | {old for old, new in OLD_PATHS.items() if new in _PARTNER}
+
+# The board's rows in the persona E2E suite (`vet_workspace.tests.e2e_fixture`).
+E2E_SEEDS = ("vet_design_board.tests.design_board_testing.seed_e2e",)
+
+# The board's DocTypes in the store register (`store_bound`): (field, DocType the field links to, shared). A board store
+# without a channel store, and its SKUs, are seen only by people with every store.
+STORE_BOUND = {
+	STORE: ("channel_store", CHANNEL_STORE, False),
+	SKU: ("design_store", STORE, False),
+	COUNTER: ("design_store", STORE, False),
+	TASK: ("design_store", STORE, False),
+	ROUND: ("parent", TASK, False),
+	EVENT: ("parent", TASK, False),
+	PIN: ("task", TASK, False),
+	COMMENT: ("task", TASK, False),
+}
+
+# A design partner opens a File attached to a record of these that they read (`api.files`).
+PARTNER_FILES = frozenset({TASK})
+# A File attached to a record of these is deleted by no one but an admin (`kept_files`): a round's results, its pins
+# and the cover of a task hold the File by its URL, and so does the picture of a category.
+KEPT_FILES = frozenset({TASK, CATEGORY})
+# A ToDo on a record of these is work of this kind in My Work (`my_work`).
+MY_WORK_KINDS = {TASK: "design_task"}
+# Notices in the bell (`notifications`): the feature that hears of them, and the route of the record in the SPA.
+NOTICE_SUBJECTS = {TASK: ("design.board.read", "vet_design_board.design_board_hooks.task_link")}
+# The SKUs the board made personalized, which turn an item Customize (`custom_design`).
+PERSONALIZED_SKUS = ("vet_design_board.design_sku.personalized",)
+
+# The saved filter views of the board (`saved_views`): the parameters of its address that a view keeps. Left out: the
+# search `q`, the page and the task open in the sheet.
+SAVED_VIEW_LISTS = (
+	{
+		"key": "design_board",
+		"params": [
+			"view",
+			"store",
+			"designer",
+			"unassigned",
+			"type",
+			"due",
+			"priority",
+			"mine",
+			"legacy",
+			"done",
+			"status",
+			"sort",
+			"theme",
+			"from",
+			"to",
+			"category",
+			"product",
+			"by",
+			"cond",
+		],
+		"gate": "vet_design_board.screens.design_board.require_read",
+		# The Creative Lead runs the board, so may set its company default besides the Operations Lead.
+		"default_roles": ["VET Creative Lead"],
+	},
+)

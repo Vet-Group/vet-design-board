@@ -4,14 +4,14 @@ one bell notice a lead a slot, never one a task, never on a Sunday, never twice 
 from datetime import timedelta
 
 import frappe
-from vet_erp.vet_governance.tests import governance_testing as gt
+from vet_erp.contract import testing
 
 from vet_design_board import design_reminder, design_task
 from vet_design_board.design_board_setup import CREATIVE_LEAD, TASK
 from vet_design_board.tests.design_board_testing import DRAWER, LEAD, SELLER_A
 from vet_design_board.tests.test_design_reminder import TUESDAY_14, ReminderCase, at
 
-LEAD_2, OFF_LEAD = (gt.email(f"desboard-{n}") for n in ("lead-2", "lead-off"))
+LEAD_2, OFF_LEAD = (testing.email(f"desboard-{n}") for n in ("lead-2", "lead-off"))
 NUDGE = "Task thiết kế chờ duyệt quá 24 giờ"
 
 
@@ -19,8 +19,8 @@ class NudgeCase(ReminderCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()
-		gt.make_user(LEAD_2, (CREATIVE_LEAD,))
-		gt.make_user(OFF_LEAD, (CREATIVE_LEAD,), enabled=0)
+		testing.make_user(LEAD_2, (CREATIVE_LEAD,))
+		testing.make_user(OFF_LEAD, (CREATIVE_LEAD,), enabled=0)
 
 	def setUp(self):
 		super().setUp()

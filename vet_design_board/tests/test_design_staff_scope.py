@@ -3,10 +3,8 @@ board sees those alone and never a store of a seller, a Seller keeps their store
 design partner or an open role is not changed by it."""
 
 import frappe
-from vet_erp.vet_governance import feature_access
-from vet_erp.vet_governance.permissions import design_scope
-from vet_erp.vet_governance.sso import sync_store_permissions
-from vet_erp.vet_governance.tests import governance_testing as gt
+from vet_erp.contract import access, testing
+from vet_erp.contract.testing import design_scope, sync_store_permissions
 
 from vet_design_board import design_task
 from vet_design_board.design_board_setup import TASK
@@ -15,7 +13,7 @@ from vet_design_board.tests.design_board_testing import CHANNEL_A, CHANNEL_B, LE
 from vet_design_board.tests.test_design_task_flow import TaskCase
 
 STAFF, STAFF_OTHER, STAFF_SELLER, STAFF_PARTNER, STAFF_DESIGNER, STAFF_OPS = (
-	gt.email(f"desboard-{n}")
+	testing.email(f"desboard-{n}")
 	for n in ("staff", "staff-other", "staff-seller", "staff-partner", "staff-designer", "staff-ops")
 )
 CHANNEL_IN = "DESBOARD-IN"
@@ -36,7 +34,7 @@ class TestStaffScope(TaskCase):
 			# A store-scoped role outside the board: its stores never show on the board through the staff role.
 			(STAFF_OPS, ("VET Staff", "VET Operations"), (CHANNEL_A,)),
 		):
-			gt.make_user(user, roles)
+			testing.make_user(user, roles)
 			sync_store_permissions(user, set(stores))
 
 	def setUp(self):
@@ -53,9 +51,9 @@ class TestStaffScope(TaskCase):
 
 	def test_a_staff_member_asks_only_for_company_designs(self):
 		for key in GATES:
-			self.assertTrue(feature_access.allows(key, STAFF), key)
+			self.assertTrue(access.allows(key, STAFF), key)
 		for key in ("design.task.work", "design.points.read", "design.catalog.manage"):
-			self.assertFalse(feature_access.allows(key, STAFF), key)
+			self.assertFalse(access.allows(key, STAFF), key)
 		self.assertEqual(design_scope(STAFF), {CHANNEL_IN})
 		self.assertEqual(self.seen(STAFF), {self.at_in})
 		made = self.new(user=STAFF, design_store="INT")["task"]

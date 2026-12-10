@@ -11,10 +11,10 @@ from unittest.mock import patch
 import frappe
 from frappe.tests import IntegrationTestCase
 from frappe.utils import getdate, now_datetime
-from vet_erp.vet_design.doctype.vet_design_request.vet_design_request import WRITE_FLAG
-from vet_erp.vet_governance.sensitive import LOG_DOCTYPE
-from vet_erp.vet_governance.tests import governance_testing as gt
-from vet_erp.vet_governance.tests.test_store_limit_races import on_another_connection
+from vet_erp.contract import testing
+from vet_erp.contract.testing import REQUEST_WRITE_FLAG as WRITE_FLAG
+from vet_erp.contract.testing import SENSITIVE_LOG as LOG_DOCTYPE
+from vet_erp.contract.testing import on_another_connection
 
 from vet_design_board import design_points, design_task, request_points
 from vet_design_board.design_board_setup import (
@@ -37,7 +37,7 @@ from vet_design_board.tests.design_board_testing import DRAWER, LEAD, SELLER_A
 from vet_design_board.tests.test_design_task_flow import TaskCase
 
 DESIGNER_A, DESIGNER_B, OUTSOURCED = (
-	gt.email(f"desboard-{n}") for n in ("designer-a", "designer-b", "outsourced")
+	testing.email(f"desboard-{n}") for n in ("designer-a", "designer-b", "outsourced")
 )
 PREMIUM = "Mug cao cấp"
 FEB, FENCE = "2026-02", "2026-05"
@@ -109,7 +109,7 @@ class PointsCase(TaskCase):
 	def setUpClass(cls):
 		super().setUpClass()
 		for user in (DESIGNER_A, DESIGNER_B, OUTSOURCED):
-			gt.make_user(user, ("VET Designer",))
+			testing.make_user(user, ("VET Designer",))
 		if not frappe.db.exists(CATEGORY, {"category_name": PREMIUM}):
 			frappe.get_doc(
 				{"doctype": CATEGORY, "category_name": PREMIUM, "product": "MUG", "points": 5}

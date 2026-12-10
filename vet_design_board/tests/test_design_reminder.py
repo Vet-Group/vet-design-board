@@ -7,9 +7,8 @@ from datetime import datetime
 from unittest.mock import patch
 
 import frappe
-from vet_erp.vet_connect import shadow
-from vet_erp.vet_supplier.tests.helpers import set_conf
-from vet_erp.vet_workspace import notifications
+from vet_erp.contract import egress, notices
+from vet_erp.contract.testing import set_conf
 
 from vet_design_board import design_lark, design_reminder, design_task, hooks
 from vet_design_board.core import design_lark_card
@@ -388,7 +387,7 @@ class TestOnce(ReminderCase):
 class TestGuards(ReminderCase):
 	def test_the_kill_switch_stops_the_card_and_the_bell_stays(self):
 		self.late()
-		with patch.object(shadow, "kill_switch_on", return_value=True):
+		with patch.object(egress, "kill_switch_on", return_value=True):
 			self.run_job(TUESDAY_14)
 		self.assertEqual(self.calls, [])
 		self.assertEqual(len(self.bells()), 1)
@@ -424,7 +423,7 @@ class TestGuards(ReminderCase):
 		self.late(designer=DRAWER_2)
 		self.replies_for(1)
 		with (
-			patch.object(notifications, "notify_record", side_effect=[RuntimeError("boom"), None]) as bell,
+			patch.object(notices, "notify_record", side_effect=[RuntimeError("boom"), None]) as bell,
 			patch.object(design_reminder, "log_error_without_locals") as log,
 		):
 			self.run_job(TUESDAY_14)

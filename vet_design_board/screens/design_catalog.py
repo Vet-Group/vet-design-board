@@ -34,8 +34,7 @@ import math
 import frappe
 from frappe import _
 from frappe.utils import get_fullname
-from vet_erp.vet_governance import feature_access, partner_access
-from vet_erp.vet_workspace.screens import base
+from vet_erp.contract import access, screens
 
 from vet_design_board import design_task
 from vet_design_board.core import design_task_flow as flow
@@ -149,10 +148,8 @@ def _refs(value) -> list[dict]:
 
 def _require_reader() -> None:
 	"""The board's readers read the catalog, and so do the people who own the product codes, board or not. A design
-	partner never does (the catalog is not in `partner_access.allowed_methods()` either)."""
-	if partner_access.is_partner(frappe.session.user) or not (
-		feature_access.allows(READ) or feature_access.allows(PRODUCTS)
-	):
+	partner never does (the catalog is not in `access.allowed_methods()` either)."""
+	if access.is_partner(frappe.session.user) or not (access.allows(READ) or access.allows(PRODUCTS)):
 		raise frappe.PermissionError
 
 
@@ -174,7 +171,7 @@ def _doc(doctype: str, name):
 @frappe.whitelist()
 def options() -> dict:
 	_require_reader()
-	products = feature_access.allows(PRODUCTS)
+	products = access.allows(PRODUCTS)
 	return {
 		"products": frappe.get_list(
 			PRODUCT,
@@ -186,7 +183,7 @@ def options() -> dict:
 		"lines": frappe.get_all(LINE, fields=["name", "title"], order_by="name asc", limit_page_length=0)
 		if products
 		else [],
-		"can": {"categories": feature_access.allows(MANAGE), "products": products},
+		"can": {"categories": access.allows(MANAGE), "products": products},
 		"groups": sorted(
 			frappe.get_list(
 				CATEGORY,
@@ -204,20 +201,20 @@ def categories(
 	filters: dict | str | None = None,
 	q: str | None = None,
 	page: int = 1,
-	page_size: int = base.DEFAULT_PAGE_SIZE,
+	page_size: int = screens.DEFAULT_PAGE_SIZE,
 	order_by: str | None = None,
 ) -> dict:
 	_require_reader()
-	where = base.parse_filters(filters, FILTERS)
+	where = screens.parse_filters(filters, FILTERS)
 	if q not in (None, ""):
 		if not isinstance(q, str):
 			frappe.throw(_(INVALID))
 		where.append(["category_name", "like", "%" + design_board._like_start(q.strip())])
-	out = base.paged(
+	out = screens.paged(
 		CATEGORY,
 		fields=ROW_FIELDS,
 		filters=where,
-		sort=base.parse_sort(order_by, SORTS, "category_name asc"),
+		sort=screens.parse_sort(order_by, SORTS, "category_name asc"),
 		page=page,
 		page_size=page_size,
 	)
@@ -241,7 +238,7 @@ def points_impact(category: str) -> dict:
 	"""What a change of `category` reaches before it is saved: the tasks still to be approved, which copy the points at
 	approval (a void or a Lark row never does); the approved ones, which a revision needs the category in use and with
 	the same product for (`design_task.revise`); and the latest changes of the points, from the Versions of the saves."""
-	feature_access.require(MANAGE)
+	access.require(MANAGE)
 	doc = _doc(CATEGORY, category)
 	mine = {"category": doc.name, "is_legacy": 0}
 	waiting = frappe.db.count(TASK, {**mine, "status": ["not in", [flow.DONE, flow.VOID]]})
@@ -271,7 +268,7 @@ def points_impact(category: str) -> dict:
 def save_category(values: dict | str, name: str | None = None, image_file: str | None = None) -> dict:
 	"""Create a category, or change the one named `name`; `image_file` is the person's own upload that becomes its
 	picture. Only the fields given change."""
-	feature_access.require(MANAGE)
+	access.require(MANAGE)
 	given = _values(values, CATEGORY_VALUES)
 	doc = _doc(CATEGORY, name) if name else frappe.new_doc(CATEGORY)
 	if not name and "points" not in given:
@@ -328,7 +325,7 @@ def save_category(values: dict | str, name: str | None = None, image_file: str |
 def save_product(values: dict | str, name: str | None = None) -> dict:
 	"""Create a product, or change the label and flags of the one named `name`; its code never changes (SKUs carry
 	it)."""
-	feature_access.require(PRODUCTS)
+	access.require(PRODUCTS)
 	given = _values(values, PRODUCT_VALUES)
 	if name:
 		doc = _doc(PRODUCT, name)
@@ -367,7 +364,7 @@ def set_product_code(
 	exist yet is made first, with `label` and `product_line`, as `save_product` makes it; one turned off is refused.
 	Only the product owners call it; the categories are the Creative Lead's, so the save skips their DocPerm and changes
 	nothing else. Returns the code, whether it was made, how many categories changed and the codes turned off."""
-	feature_access.require(PRODUCTS)
+	access.require(PRODUCTS)
 	names = categories
 	if isinstance(names, str):
 		try:

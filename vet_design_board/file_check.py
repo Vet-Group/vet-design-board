@@ -21,8 +21,8 @@ import os
 
 import frappe
 from PIL import Image
-from vet_erp.core.print_preflight import MAX_PIXELS
-from vet_erp.storage import StorageUnavailable
+from vet_erp.contract.files import MAX_IMAGE_PIXELS as MAX_PIXELS
+from vet_erp.contract.storage import StorageUnavailable
 
 from vet_design_board.design_board_setup import ROUND, TASK
 from vet_design_board.task_cover import IMAGE_EXTENSIONS, QUEUE_ERRORS, UNREADABLE

@@ -7,11 +7,10 @@ from contextlib import contextmanager
 
 import frappe
 from frappe import _
-from vet_erp.vet_governance import feature_access
-from vet_erp.vet_governance.permissions import UNSCOPED, store_scope
+from vet_erp.contract import access
+from vet_erp.contract.access import UNSCOPED, store_scope
 
 from vet_design_board.core import design_sku as core_sku
-from vet_design_board.old_paths import OLD_PATHS
 
 STORE, COUNTER, PRODUCT, CATEGORY, SKU = (
 	"VET Design Store",
@@ -37,50 +36,6 @@ MONTH_WRITE = "in_design_month_write"
 YEAR_MONTH = re.compile(r"\d{4}-(0[1-9]|1[0-2])")
 # A task taken over from Lark is written by the import alone, which also holds the task flag.
 IMPORT_FLAG = "in_design_import"
-
-_BOARD = "vet_design_board.screens.design_board."
-_TASK = "vet_design_board.design_task."
-# What a design partner may call of the board (hook `vet_partner_methods`, read by `partner_access.allowed_methods`);
-# every one checks the feature matrix and the partner's stores itself.
-PARTNER_METHODS = frozenset(
-	{
-		*(
-			_BOARD + name
-			for name in ("options", "board", "column", "rows", "palette", "suggest", "task", "duplicates")
-		),
-		# The counts of the board by designer and store, under the same gate and store scope.
-		"vet_design_board.screens.design_overview.overview",
-		# The SKUs of the partner's stores that a new task may reuse (a list under the store scope).
-		"vet_design_board.design_sku.lookup",
-		# Reference images of a brief are uploaded unattached, then attached by `design_task.create`.
-		*(
-			_TASK + name
-			for name in (
-				"create",
-				"update",
-				"assign",
-				"approve",
-				"return_",
-				"pause",
-				"resume",
-				"void",
-				"revise",
-				"annotate",
-				# The priority of a task the partner asked for, as for the people of VET who ask.
-				"set_priority",
-			)
-		),
-		# Taking back a brief the partner asked for, before any round (`design_withdraw`).
-		"vet_design_board.design_withdraw.withdraw",
-		# Pins on the images of a round the partner may decide (`design_pins`).
-		"vet_design_board.design_pins.add_pin",
-		"vet_design_board.design_pins.remove_pin",
-		# A comment on a task the partner may read (`design_comment`).
-		"vet_design_board.design_comment.add_comment",
-	}
-)
-# ... and, for one release, the same methods by their paths in vet_erp (`old_paths`).
-PARTNER_METHODS |= {old for old, new in OLD_PATHS.items() if new in PARTNER_METHODS}
 
 
 @contextmanager
@@ -150,7 +105,7 @@ def missing() -> list[str]:
 @frappe.whitelist()
 def readiness() -> list[str]:
 	"""`missing()` names stores of every channel store, so only a person who sees every store may ask."""
-	feature_access.require("design.points.manage")
+	access.require("design.points.manage")
 	if store_scope() is not UNSCOPED:
 		raise frappe.PermissionError
 	return missing()

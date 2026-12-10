@@ -9,9 +9,9 @@ from unittest.mock import patch
 import frappe
 from PIL import Image
 from redis.exceptions import RedisError
-from vet_erp import storage
-from vet_erp.tests.test_files_r2 import NAMESPACE, use_stub_r2
-from vet_erp.vet_design import thumb_store
+from vet_erp.contract import storage, thumbs
+from vet_erp.contract.testing import R2_NAMESPACE as NAMESPACE
+from vet_erp.contract.testing import use_stub_r2
 
 from vet_design_board import design_task, task_cover
 from vet_design_board.design_board_setup import TASK
@@ -117,12 +117,12 @@ class TestRefresh(CoverCase):
 	def setUp(self):
 		super().setUp()
 		for patcher in (
-			patch.object(thumb_store, "enabled", return_value=True),
+			patch.object(thumbs, "enabled", return_value=True),
 			patch.object(task_cover, "_commit"),
 		):
 			patcher.start()
 			self.addCleanup(patcher.stop)
-		putting = patch.object(thumb_store, "put")
+		putting = patch.object(thumbs, "put")
 		self.put = putting.start()
 		self.addCleanup(putting.stop)
 
@@ -132,7 +132,7 @@ class TestRefresh(CoverCase):
 		key, content, content_type = self.put.call_args.args
 		stored = frappe.get_doc("File", result.name).get_content(encodings=[])
 		digest = hashlib.sha256(stored).hexdigest()
-		self.assertEqual(key, thumb_store.object_key(digest, "cover", "1", "image/webp"))
+		self.assertEqual(key, thumbs.object_key(digest, "cover", "1", "image/webp"))
 		self.assertTrue(key.endswith(f"/{digest}/cover/1.webp"))
 		self.assertEqual(content_type, "image/webp")
 		with Image.open(io.BytesIO(content)) as made:
@@ -302,10 +302,10 @@ class TestRefresh(CoverCase):
 class TestThumbs(CoverCase):
 	def setUp(self):
 		super().setUp()
-		enabled = patch.object(thumb_store, "enabled", return_value=True)
+		enabled = patch.object(thumbs, "enabled", return_value=True)
 		enabled.start()
 		self.addCleanup(enabled.stop)
-		putting = patch.object(thumb_store, "put")
+		putting = patch.object(thumbs, "put")
 		self.put = putting.start()
 		self.addCleanup(putting.stop)
 
@@ -336,8 +336,8 @@ class TestNoBucket(CoverCase):
 	def test_a_site_without_the_preview_bucket_makes_and_queues_nothing(self):
 		self.attach("lark_result", "result.png")
 		with (
-			patch.object(thumb_store, "enabled", return_value=False),
-			patch.object(thumb_store, "put") as put,
+			patch.object(thumbs, "enabled", return_value=False),
+			patch.object(thumbs, "put") as put,
 			patch.object(frappe, "enqueue") as enqueue,
 		):
 			self.assertIsNone(task_cover.refresh(self.task))
@@ -351,7 +351,7 @@ class TestNoBucket(CoverCase):
 class TestQueue(CoverCase):
 	def test_a_job_after_the_commit_and_a_queue_down_is_no_error(self):
 		with (
-			patch.object(thumb_store, "enabled", return_value=True),
+			patch.object(thumbs, "enabled", return_value=True),
 			patch.object(frappe, "enqueue") as enqueue,
 		):
 			task_cover.queue(self.task)
