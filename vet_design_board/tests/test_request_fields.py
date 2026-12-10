@@ -10,8 +10,9 @@ from vet_design_board.core.request_fields import FIELDNAMES, FIELDS, REQUEST
 
 
 class TestRequestFields(IntegrationTestCase):
-	def test_every_migrate_runs_it(self):
-		self.assertIn("vet_design_board.request_fields.ensure", frappe.get_hooks("after_migrate"))
+	def test_every_install_and_migrate_runs_it(self):
+		for hook in ("after_install", "after_migrate"):
+			self.assertIn("vet_design_board.request_fields.ensure", frappe.get_hooks(hook), hook)
 
 	def test_while_vet_erp_ships_the_fields_it_adds_no_custom_field(self):
 		if not frappe.db.exists("DocField", {"parent": REQUEST, "fieldname": ["in", FIELDNAMES]}):
