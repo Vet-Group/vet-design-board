@@ -38,7 +38,7 @@ import {
 } from '@vet/ui'
 import { CreateTaskDialog, type TaskPrefill } from '../../components/design-task-dialogs'
 import { DesignTaskSheet, PriorityChip, STATUS_TONE, SalesChip, lateDays } from '../../components/design-task-sheet'
-import { boardKey, DESIGN_COLUMNS, DESIGN_FEATURE, DESIGN_PRIORITY_LABEL, DESIGN_ROWS_PAGE, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, skuLabel, useDesignBoard, useDesignBoardOptions, useDesignColumnPage, useDesignRows, useDesignSuggest, useOptimisticMove, type ShownCards } from '../../lib/design-board-api'
+import { boardKey, DESIGN_COLUMNS, DESIGN_FEATURE, DESIGN_PRIORITY_LABEL, DESIGN_ROWS_PAGE, DESIGN_SHOWN_MAX, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, skuLabel, useDesignBoard, useDesignBoardOptions, useDesignColumnPage, useDesignRows, useDesignSuggest, useOptimisticMove, type ShownCards } from '../../lib/design-board-api'
 import { useDesignTaskChanged } from '../../lib/design-board-realtime'
 import { presetFor, readPresetChoice, REVIEW_ROLE, writePresetChoice, type BoardPresetId } from '../../lib/remembered-design-board'
 import { useCollapsedColumns } from './board-collapse'
@@ -323,8 +323,12 @@ function Board({
                   <span className="hidden mobile:inline">Không có task nào.</span>
                 </p>
               )}
-              {column.cards.length < column.count ? (
-                <Button size="sm" variant="ghost" className="mobile:h-11" disabled={loadingMore === column.status} onClick={() => onMore(column.status, column.cards.length)}>
+              {column.cards.length >= DESIGN_SHOWN_MAX && column.cards.length < column.count ? (
+                // A read again keeps at most this many cards a column: more would vanish at the next read.
+                <p className="m-0 px-0.5 text-[12.5px] text-muted">Đang hiện {formatNumber(column.cards.length)} task đầu. Lọc thêm để thấy các task còn lại.</p>
+              ) : column.cards.length < column.count ? (
+                // One column loads at a time: each page is merged into the board the last one left.
+                <Button size="sm" variant="ghost" className="mobile:h-11" disabled={loadingMore !== null} onClick={() => onMore(column.status, column.cards.length)}>
                   {loadingMore === column.status ? 'Đang tải…' : 'Xem thêm'}
                 </Button>
               ) : null}
@@ -544,16 +548,16 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
 
   const loadMore = async (status: DesignColumnStatus, start: number) => {
     const base = board.data
-    if (!base) return
+    if (!base || loadingMore) return
     setLoadingMore(status)
     setMoreError(null)
     try {
       const page = await columnPage.run({ status, filters: JSON.stringify(boardFilters), start })
       const column = base.columns[status]
       const seen = new Set(column.cards.map((card) => card.name))
-      const cards = [...column.cards, ...page.cards.filter((card) => !seen.has(card.name))]
+      const cards = [...column.cards, ...page.cards.filter((card) => !seen.has(card.name))].slice(0, DESIGN_SHOWN_MAX)
       const next = { ...counts, [status]: cards.length }
-      // The board read with the new counts is the one on screen now: no second read and no flash before it.
+      // The board read with the new counts starts from this answer, so it shows at once while the server confirms it.
       await mutate(boardKey(boardFilters, next), { message: { columns: { ...base.columns, [status]: { ...column, count: page.count, cards } } } }, { revalidate: false })
       setShown({ key: filterKey, counts: next })
     } catch (error) {

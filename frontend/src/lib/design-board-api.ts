@@ -146,6 +146,8 @@ export const VIDEO_REVIEW_LABEL: Record<VideoReview, string> = {
 
 /** Rows a page of the list view holds (the server's default page). */
 export const DESIGN_ROWS_PAGE = 50
+/** The most cards a board read keeps in one column (the server's `SHOWN_MAX`): "Xem thêm" stops there. */
+export const DESIGN_SHOWN_MAX = 300
 
 /** The parameters of a read that filters, as the screen and the cache key both write them. */
 const filterParams = (filters: DesignBoardFilters) => ({ filters: JSON.stringify(filters) })

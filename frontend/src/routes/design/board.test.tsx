@@ -41,6 +41,8 @@ vi.mock('@vet/ui-src/components/saved-views-menu', () => ({ SavedViewsMenu: () =
 vi.mock('@vet/ui-src/lib/frappe-core', async (original) => (await import('@vet/ui/test-support')).withBoot(await original<object>()))
 vi.mock('../../lib/design-board-api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../lib/design-board-api')>()),
+  // A low cap, so a column reaches it with a few cards.
+  DESIGN_SHOWN_MAX: 3,
   useDesignSuggest: (field: 'theme' | 'q', filters: DesignBoardFilters, enabled: boolean) => {
     if (!enabled || !filters[field]) return query(null)
     state.suggestAsked.push({ field, filters })
@@ -325,6 +327,22 @@ describe('DesignBoard columns and cards', () => {
     // Other filters start again from the first page of each column.
     await userEvent.click(screen.getByRole('button', { name: 'Xoá lọc' }))
     await waitFor(() => expect(state.shownAsked.at(-1)).toEqual({}))
+  })
+
+  it('loads one column at a time, so two pages never overwrite each other', async () => {
+    state.board = query(board([cards[0]!, card({ name: 'DT-9', sku: 'MUG-ABC69', status: 'done' })], { todo: 31, done: 9 }))
+    columnRun.mockReturnValue(new Promise(() => {}))
+    renderBoard('/design/board')
+    await userEvent.click(within(column(/^Chờ làm/)).getByRole('button', { name: 'Xem thêm' }))
+    expect(within(column(/^Chờ làm/)).getByRole('button', { name: 'Đang tải…' })).toBeTruthy()
+    expect((within(column(/^Xong/)).getByRole('button', { name: 'Xem thêm' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('stops "Xem thêm" at the most cards a read keeps, and says to filter for the rest', () => {
+    state.board = query(board([1, 2, 3].map((at) => card({ name: `DT-${at}`, sku: `MUG-ABC7${at}` })), { todo: 40 }))
+    renderBoard('/design/board')
+    expect(within(column(/^Chờ làm/)).queryByRole('button', { name: 'Xem thêm' })).toBeNull()
+    expect(within(column(/^Chờ làm/)).getByText('Đang hiện 3 task đầu. Lọc thêm để thấy các task còn lại.')).toBeTruthy()
   })
 
   it('tells a failed "Xem thêm" under the button of its column', async () => {
