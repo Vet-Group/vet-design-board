@@ -44,7 +44,10 @@ _TASK = "vet_design_board.design_task."
 # every one checks the feature matrix and the partner's stores itself.
 PARTNER_METHODS = frozenset(
 	{
-		*(_BOARD + name for name in ("options", "board", "column", "rows", "palette", "task", "duplicates")),
+		*(
+			_BOARD + name
+			for name in ("options", "board", "column", "rows", "palette", "suggest", "task", "duplicates")
+		),
 		# The counts of the board by designer and store, under the same gate and store scope.
 		"vet_design_board.screens.design_overview.overview",
 		# The SKUs of the partner's stores that a new task may reuse (a list under the store scope).

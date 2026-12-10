@@ -104,6 +104,17 @@ class TestPartnerScope(TaskCase):
 		every = self.as_user(PARTNER_A, design_board.board)
 		self.assertIn(mine, [card.name for column in every["columns"].values() for card in column["cards"]])
 
+	def test_a_partner_is_offered_the_tasks_and_themes_of_its_stores_only_under_the_search_boxes(self):
+		mine = self.new(user=PARTNER_A, design_store="PTA")["task"]
+		for task in (mine, self.theirs, self.vets):
+			frappe.db.set_value(TASK, task, "theme", f"Chủ đề {task}")
+		themes = self.as_user(PARTNER_A, design_board.suggest, "theme", {"theme": "Chủ đề"})
+		self.assertEqual([row["theme"] for row in themes], [f"Chủ đề {mine}"])
+		for task in (mine, self.theirs, self.vets):
+			sku = frappe.db.get_value(TASK, task, "sku")
+			found = [row["name"] for row in self.as_user(PARTNER_A, design_board.suggest, "q", {"q": sku})]
+			self.assertEqual(found, [mine] if task == mine else [], sku)
+
 	def test_a_partner_is_offered_the_tasks_of_its_stores_only_in_the_palette(self):
 		mine = self.new(user=PARTNER_A, design_store="PTA")["task"]
 		sku = lambda task: frappe.db.get_value(TASK, task, "sku")  # noqa: E731

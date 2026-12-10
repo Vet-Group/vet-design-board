@@ -130,7 +130,7 @@ describe('DesignOverview', () => {
     expect(screen.getByRole('button', { name: 'Xong 11/2026 3' })).toBeTruthy()
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Loại việc' }), 'video')
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Store' }), 'E2EDS')
-    await userEvent.click(screen.getByRole('button', { name: 'Lịch sử Lark' }))
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Nguồn' }), 'Lịch sử Lark')
     fireEvent.change(screen.getByLabelText('Tháng tính task xong'), { target: { value: '2026-10' } })
     await userEvent.click(screen.getByRole('button', { name: 'Quá hạn 1' }))
     await waitFor(() => expect(Object.fromEntries(search())).toEqual({ month: '2026-10', type: 'video', store: 'E2EDS', legacy: '1', count: 'overdue' }))
@@ -140,6 +140,15 @@ describe('DesignOverview', () => {
       `/design/board?view=list&due=overdue&store=E2EDS&designer=${encodeURIComponent(DESIGNER)}&type=video&legacy=1`,
     )
     expect(within(table).getAllByRole('link').at(-1)?.getAttribute('href')).toBe('/design/board?view=list&due=overdue&store=E2EDS&type=video&legacy=1')
+  })
+
+  it('counts both sources on "Mọi nguồn", and its links open the board on both', async () => {
+    renderOverview('/design/overview')
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Nguồn' }), 'Mọi nguồn')
+    await waitFor(() => expect(state.asked.at(-1)).toEqual({ month: expect.any(String), legacy: 'all' }))
+    expect(within(rowNamed('Designer One')).getAllByRole('link')[0]?.getAttribute('href')).toBe(
+      `/design/board?view=list&status=todo&store=E2EDS&designer=${encodeURIComponent(DESIGNER)}`,
+    )
   })
 
   it('shows the done counts of the month without a link, since the board lists the done tasks of every month', () => {

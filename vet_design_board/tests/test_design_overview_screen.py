@@ -74,6 +74,10 @@ class TestOverview(BoardCase):
 		self.legacy_task()
 		self.assertEqual(self.counts(SELLER_A, legacy=1), {(None, "ABC"): ZERO | {"todo": 1}})
 		self.assertEqual(self.counts(SELLER_A)[(None, "ABC")], ZERO | {"paused": 1})
+		self.assertEqual(self.counts(SELLER_A, legacy="all")[(None, "ABC")], ZERO | {"paused": 1, "todo": 1})
+		for wrong in (2, "x", ""):
+			with self.subTest(legacy=wrong):
+				self.assertRaises(frappe.ValidationError, self.counts, SELLER_A, legacy=wrong)
 		self.assertRaises(frappe.ValidationError, self.as_user, SELLER_A, design_overview.overview, None, "x")
 
 
@@ -223,6 +227,10 @@ class TestDesignerStats(BoardCase):
 			(1, 1.0),
 		)
 		self.assertEqual((legacy[DRAWER]["avg_revisions"], legacy[DRAWER]["avg_lead_days"]), (None, None))
+		# Both sources: the Lark row adds its done task and drops out of the metrics it has nothing for.
+		both = self.stats(legacy="all")[DRAWER]
+		self.assertEqual(both["done"], 4)
+		self.assertEqual(both["avg_lead_days"], self.stats()[DRAWER]["avg_lead_days"])
 
 	def test_only_a_person_with_the_points_right_reads_it(self):
 		self.seed()

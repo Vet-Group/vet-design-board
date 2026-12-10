@@ -2,14 +2,16 @@
 
 - `options()`: the stores the person sees (live and Lark history), active categories, video products, the people who
   work design tasks, and the person's design feature keys;
-- `board(filters)`: per column (status), its count, how many of them are late (`flow.is_overdue`) and its first `PAGE`
-  cards; a done card only for `DONE_DAYS` unless the filter `all_done` is on; a void task is in no column;
+- `board(filters)`: per column (status), its count, how many of the board's own tasks are late (`flow.is_overdue`) and
+  how many Lark rows are (`late_lark`: they finish on Lark), and its first `PAGE` cards; a done card only for `DONE_DAYS` unless the filter `all_done` is on; a void task is in no column;
 - `column(status, filters, start)`: the next `PAGE` cards of one column;
 - `rows(filters, start, page_length, order_by)`: one page of the list view and its total;
 - `task(name)`: the sheet of one task: its fields (with `sales`), rounds with the pins on their images (`design_pins`),
   the comments on it (`design_comment`), history, related tasks, the files copied from Lark by column (`lark_board_attachments`), and each move with whether
   the person may take it now and why not;
 - `palette(q)`: the Ctrl+K rows of the Workspace for a SKU start or a task id, in the board's tasks and the Lark history;
+- `suggest(field, filters)`: under the search box of the theme or of the SKU, what the typed text finds with the other
+  filters of the board;
 - `duplicates(design_store, category, theme)`: for a person who may create a task in that store, the few recent tasks
   of the same store and category (and theme, when one is typed) that may be the same work.
 
@@ -47,6 +49,10 @@ from vet_design_board.lark_board_attachments import LABELS as LARK_LABELS
 READ = "design.board.read"
 LINE = "VET Order Line"
 PAGE = 30
+# `suggest`: rows offered under a search box, and how many distinct themes are read to rank them. shortcut: with more
+# themes than that holding the text, the most used may be missed; a narrower text finds it.
+SUGGEST = 8
+SUGGEST_THEMES_READ = 200
 DONE_DAYS = 30
 COLUMNS = (flow.TODO, flow.IN_PROGRESS, flow.SUBMITTED, flow.RETURNED, flow.DONE, flow.PAUSED)
 FILTERS = frozenset(
@@ -284,18 +290,18 @@ def _count(where: list, either: list) -> int:
 	return int(rows[0].total) if rows else 0
 
 
-def _late(where: list, either: list) -> dict[str, int]:
-	"""Per status, the tasks `flow.is_overdue` flags late under the filters of the board: one grouped read for every
-	column, not a count each. A status with none late is not in the answer."""
+def _late(where: list, either: list) -> dict[tuple[str, int], int]:
+	"""Per status and source (`is_legacy`), the tasks `flow.is_overdue` flags late under the filters of the board: one
+	grouped read for every column, not a count each. A pair with none late is not in the answer."""
 	rows = frappe.get_list(
 		TASK,
 		filters=where + overdue_filters(now_datetime()),
 		or_filters=either,
-		fields=["status", {"COUNT": "*", "as": "total"}],
-		group_by="status",
+		fields=["status", "is_legacy", {"COUNT": "*", "as": "total"}],
+		group_by="status, is_legacy",
 		limit_page_length=0,
 	)
-	return {row.status: int(row.total) for row in rows}
+	return {(row.status, cint(row.is_legacy)): int(row.total) for row in rows}
 
 
 def _people(rows: list) -> list:
@@ -504,7 +510,8 @@ def board(filters: dict | str | None = None) -> dict:
 		here = where + _in_column(status, given)
 		columns[status] = {
 			"count": _count(here, either),
-			"late": late.get(status, 0),
+			"late": late.get((status, 0), 0),
+			"late_lark": late.get((status, 1), 0),
 			"cards": _page(here, either, status, 0, ranked, _mixed(given)),
 		}
 	return {"columns": columns}
@@ -584,6 +591,48 @@ def palette(q: str | None = None) -> list[dict]:
 			)
 		]
 	return _palette_rows(found)
+
+
+@frappe.whitelist(methods=["GET"])
+def suggest(field: str, filters: dict | str | None = None) -> list[dict]:
+	"""What a search box of the board offers while a person types, under every other filter of the board: for `theme`,
+	the themes that hold the typed text with how many tasks carry each, the most used first; for `q`, the newest tasks
+	whose SKU starts with it. At most `SUGGEST` rows, none for an empty text."""
+	feature_access.require(READ)
+	if field not in ("theme", "q"):
+		frappe.throw(_("Bộ lọc không hợp lệ."))
+	given = _parse(filters)
+	text = given.get(field)
+	if not isinstance(text, str) or not text.strip():
+		return []
+	where, either = _where(given)
+	# A void task is on no column; the rest as the board (or, with `all_done`, the list) shows them.
+	where.append(["status", "!=", flow.VOID])
+	if field == "q":
+		found = frappe.get_list(
+			TASK,
+			filters=where,
+			or_filters=either,
+			fields=["name", "sku", "theme", "status", "is_legacy"],
+			order_by="creation desc, name desc",
+			limit_page_length=SUGGEST,
+		)
+		return [dict(row) for row in found]
+	# The count is what a pick shows: the open columns, and done ones as the done column holds them.
+	totals: dict[str, int] = {}
+	for part in ([["status", "!=", flow.DONE]], _in_column(flow.DONE, given)):
+		for row in frappe.get_list(
+			TASK,
+			filters=where + part,
+			or_filters=either,
+			fields=["theme", {"COUNT": "*", "as": "total"}],
+			group_by="theme",
+			limit_page_length=SUGGEST_THEMES_READ,
+		):
+			if row.theme:
+				totals[row.theme] = totals.get(row.theme, 0) + int(row.total)
+	ranked = sorted(totals.items(), key=lambda item: (-item[1], item[0]))
+	return [{"theme": theme, "count": count} for theme, count in ranked[:SUGGEST]]
 
 
 def _palette_rows(found: list[tuple[str, dict]]) -> list[dict]:

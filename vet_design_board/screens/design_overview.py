@@ -4,8 +4,8 @@ has in each store, by status. It replaces the Lark dashboards of design and of v
 `overview(month, work_type, design_store, legacy)` counts, per designer and store, the tasks in each column of the board
 now (to do, in progress, waiting for approval, to revise, paused), the tasks done in `month` (by their approval day) and
 the tasks overdue as the board's `due = overdue` filter finds them. Each count is a grouped `frappe.get_list`, so the
-DocPerms and the store register decide what is counted, as on the board; a void task counts nowhere. `legacy` means
-what it means on the board: off counts the board's own tasks, on only the rows taken over from Lark. People come as on
+DocPerms and the store register decide what is counted, as on the board; a void task counts nowhere. `legacy` is the
+source: 0 (the default) counts the board's own tasks, 1 only the rows taken over from Lark, `all` both. People come as on
 the board (`design_board._people`): a partner reads their names, never a user id.
 
 `designer_stats(month, work_type, design_store, legacy)` is the performance of each designer in `month`, for a person
@@ -28,6 +28,7 @@ COUNTS = (*OPEN, flow.DONE, "overdue")
 WORK_TYPES = ("design", "video")
 INVALID = "Bộ lọc không hợp lệ."
 STATS = "design.points.read"
+ALL = "all"
 
 
 def _grouped(where: list, by_status: bool = False) -> list:
@@ -39,6 +40,15 @@ def _grouped(where: list, by_status: bool = False) -> list:
 		group_by=", ".join(keys),
 		limit_page_length=0,
 	)
+
+
+def _source(legacy) -> int | None:
+	"""The `is_legacy` to count under `legacy`, None for both sources; any other value is refused."""
+	if legacy == ALL:
+		return None
+	if legacy not in (0, 1, "0", "1"):
+		frappe.throw(_(INVALID))
+	return cint(legacy)
 
 
 def _narrow(work_type, design_store) -> list:
@@ -55,17 +65,18 @@ def _narrow(work_type, design_store) -> list:
 	return where
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["GET"])
 def overview(
 	month: str | None = None,
 	work_type: str | None = None,
 	design_store: str | None = None,
-	legacy: int = 0,
+	legacy: int | str = 0,
 ) -> dict:
 	feature_access.require(design_board.READ)
 	month = month or now_datetime().strftime("%Y-%m")
 	first, last = design_points.bounds(month)
-	where = [["is_legacy", "=", 1 if cint(legacy) else 0], *_narrow(work_type, design_store)]
+	source = _source(legacy)
+	where = [*([] if source is None else [["is_legacy", "=", source]]), *_narrow(work_type, design_store)]
 	cells: dict[tuple, dict] = {}
 
 	def add(rows: list, count: str | None = None) -> None:
@@ -89,12 +100,12 @@ def _rate(part, whole) -> float | None:
 	return round(part / whole, 4) if whole else None
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["GET"])
 def designer_stats(
 	month: str | None = None,
 	work_type: str | None = None,
 	design_store: str | None = None,
-	legacy: int = 0,
+	legacy: int | str = 0,
 ) -> dict:
 	"""One row per designer for the tasks done in `month` (by their approval day, as `overview` counts them): `done`,
 	`on_time_rate` (done at or before the deadline, of the done tasks that had one), `avg_revisions` (returns before
@@ -112,9 +123,12 @@ def designer_stats(
 	month = month or now_datetime().strftime("%Y-%m")
 	first, last = design_points.bounds(month)
 	narrow = _narrow(work_type, design_store)
-	values = {"first": first, "last": last, "legacy": 1 if cint(legacy) else 0}
+	source = _source(legacy)
+	values = {"first": first, "last": last, "legacy": source}
 	values.update({field: value for field, _op, value in narrow})
 	conditions = [f"t.`{field}` = %({field})s" for field, _op, _value in narrow]
+	if source is not None:
+		conditions.append("t.is_legacy = %(legacy)s")
 	if scope := store_bound.condition(TASK, alias="t", every_board_store=True):
 		conditions.append(scope)
 	extra = "".join(f" and {condition}" for condition in conditions)
@@ -126,7 +140,7 @@ def designer_stats(
 			avg(case when t.started_at is not null and t.done_at >= t.started_at
 				then timestampdiff(second, t.started_at, t.done_at) end) / 86400 as avg_lead_days
 		from `tab{TASK}` t
-		where t.status = 'done' and t.is_legacy = %(legacy)s and t.done_day between %(first)s and %(last)s
+		where t.status = 'done' and t.done_day between %(first)s and %(last)s
 			and ifnull(t.designer, '') != ''{extra}
 		group by t.designer"""
 	rows = [

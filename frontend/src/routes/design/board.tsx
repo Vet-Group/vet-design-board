@@ -9,7 +9,6 @@ import {
   ErrorNotice,
   PageHeader,
   OfflineNotice,
-  SearchBox,
   Badge,
   Button,
   Dialog,
@@ -38,12 +37,13 @@ import {
 } from '@vet/ui'
 import { CreateTaskDialog, type TaskPrefill } from '../../components/design-task-dialogs'
 import { DesignTaskSheet, PriorityChip, STATUS_TONE, SalesChip, lateDays } from '../../components/design-task-sheet'
-import { boardKey, DESIGN_COLUMNS, DESIGN_FEATURE, DESIGN_PRIORITY_LABEL, DESIGN_ROWS_PAGE, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, skuLabel, useDesignBoard, useDesignBoardOptions, useDesignColumnPage, useDesignRows, useOptimisticMove } from '../../lib/design-board-api'
+import { boardKey, DESIGN_COLUMNS, DESIGN_FEATURE, DESIGN_PRIORITY_LABEL, DESIGN_ROWS_PAGE, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, skuLabel, useDesignBoard, useDesignBoardOptions, useDesignColumnPage, useDesignRows, useDesignSuggest, useOptimisticMove } from '../../lib/design-board-api'
 import { useDesignTaskChanged } from '../../lib/design-board-realtime'
 import { presetFor, readPresetChoice, REVIEW_ROLE, writePresetChoice, type BoardPresetId } from '../../lib/remembered-design-board'
 import { useCollapsedColumns } from './board-collapse'
 import { BoardCard, CardBody, storeLabel, useCardDensity, type CardDensity } from './board-card'
 import { CreatedDaysFilter } from './board-created-filter'
+import { SuggestSearch } from './board-suggest'
 import { DragCard, DropColumn, useBoardDrag, type BoardDrag } from './board-drag'
 import { ShortcutHint, useBoardKeys } from './board-keys'
 import type {
@@ -157,6 +157,7 @@ interface ColumnView {
   status: DesignColumnStatus
   count: number
   late: number
+  late_lark: number
   cards: DesignTaskCard[]
 }
 
@@ -278,7 +279,14 @@ function Board({
                   )}
                 </span>
                 {/* On its own row under the label, so a narrow column keeps its label on one line. */}
-                {column.late ? <span className="basis-full text-[12px] font-medium text-danger-strong">{formatNumber(column.late)} quá hạn</span> : null}
+                {column.late || column.late_lark ? (
+                  <span className="basis-full text-[12px]">
+                    {column.late ? <span className="font-medium text-danger-strong">{formatNumber(column.late)} quá hạn</span> : null}
+                    {column.late && column.late_lark ? <span className="text-muted"> · </span> : null}
+                    {/* Muted: a Lark row is finished on Lark, so it is not the board's work to chase. */}
+                    {column.late_lark ? <span className="text-muted">{formatNumber(column.late_lark)} task Lark quá hạn</span> : null}
+                  </span>
+                ) : null}
               </h2>
               {column.cards.length ? (
                 <ul className="m-0 flex list-none flex-col gap-2 p-0">
@@ -398,7 +406,7 @@ function withMore(board: DesignBoardColumns, more: MoreCards | null): ColumnView
     const column = board.columns[status]
     const extra = more?.base === board ? (more.cards[status] ?? []) : []
     const seen = new Set(column.cards.map((card) => card.name))
-    return { status, count: column.count, late: column.late, cards: [...column.cards, ...extra.filter((card) => !seen.has(card.name))] }
+    return { status, count: column.count, late: column.late, late_lark: column.late_lark, cards: [...column.cards, ...extra.filter((card) => !seen.has(card.name))] }
   })
 }
 
@@ -464,6 +472,13 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
   const board = useDesignBoard(boardFilters, !list)
   const rows = useDesignRows(listFilters, url.page, url.sort ?? '', list)
   const columnPage = useDesignColumnPage()
+  // What the search boxes offer under them, read only for the box in use and with the filters of the view, so a theme's
+  // count is the cards a pick shows (the list holds every done task). Rows of an older text are never offered.
+  const [suggesting, setSuggesting] = useState<'theme' | 'q' | null>(null)
+  const suggestFilters: DesignBoardFilters = list ? { ...listFilters, all_done: 1 } : boardFilters
+  const themeSuggest = useDesignSuggest('theme', suggestFilters, suggesting === 'theme')
+  const skuSuggest = useDesignSuggest('q', suggestFilters, suggesting === 'q')
+  const suggestFocus = (field: 'theme' | 'q') => (focused: boolean) => setSuggesting((now) => (focused ? field : now === field ? null : now))
   const move = useOptimisticMove(list ? null : boardKey(boardFilters))
 
   const reload = () => (list ? rows.reload() : board.reload())
@@ -574,7 +589,7 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
   // The role preset's own filter ("Chờ duyệt" is a status, "Của tôi" is mine) is the person's default view, not a filter
   // to count or clear.
   const reviewPreset = presetOn && presetId === 'review'
-  const moreActive = [url.unassigned, url.type, url.due, url.priority, list && !reviewPreset ? url.status : null, list ? null : url.done, url.from || url.to, url.category, url.product, url.by, url.theme].filter(Boolean).length
+  const moreActive = [url.legacy != null, url.unassigned, url.type, url.due, url.priority, list && !reviewPreset ? url.status : null, list ? null : url.done, url.from || url.to, url.category, url.product, url.by, url.theme].filter(Boolean).length
   const ownFilters = activeFilters - (presetOn ? (reviewPreset ? 1 : 0) + (preset?.on.mine ? 1 : 0) : 0)
   const [moreOpen, setMoreOpen] = useState(() => moreActive > 0)
   // A filter of the row set from outside it (a saved view, the company default, Back) opens the row: with the row shut
@@ -589,7 +604,26 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
     go({ ...CLEARED, ...(presetOn && preset ? preset.on : {}), page: 1 })
     document.getElementById('board-more-button')?.focus()
   }
-  const search = <SearchBox value={url.q ?? ''} onSearch={(text) => void setUrl({ q: text.trim() || null, page: 1 }, { history: 'replace' })} label="Tìm SKU" placeholder="Tìm SKU" />
+  const search = (
+    <SuggestSearch
+      value={url.q ?? ''}
+      onSearch={(text) => void setUrl({ q: text.trim() || null, page: 1 }, { history: 'replace' })}
+      label="Tìm SKU"
+      placeholder="Tìm SKU"
+      rows={skuSuggest.loading ? [] : (skuSuggest.data ?? [])}
+      onFocusChange={suggestFocus('q')}
+      rowKey={(row) => row.name}
+      onPick={(row) => open(row.name)}
+      renderRow={(row) => (
+        <>
+          <span className="shrink-0 font-mono text-[12.5px] font-medium">{row.sku}</span>
+          <span className="min-w-0 flex-1 truncate text-muted">{row.theme ?? ''}</span>
+          {row.is_legacy ? <Badge tone="neutral">Lark</Badge> : null}
+          <Badge tone={STATUS_TONE[row.status]}>{DESIGN_STATUS_LABEL[row.status]}</Badge>
+        </>
+      )}
+    />
+  )
   // The filters a person reaches for every day stay in one row; the rest wait behind "Bộ lọc khác", which opens by
   // itself when the address sets one of them. A phone shows them all in its sheet "Bộ lọc".
   const primary = (
@@ -620,12 +654,6 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
           </option>
         ))}
       </Select>
-      {/* Lark rows show by default, after the board's own tasks in each column (`_page`); a source narrows to one. */}
-      <Select aria-label="Nguồn" className={FILTER_SELECT} value={url.legacy == null ? '' : String(url.legacy ? 1 : 0)} onChange={(event) => setFilter({ legacy: event.target.value === '' ? null : Number(event.target.value) })}>
-        <option value="">Mọi nguồn</option>
-        <option value="0">Task ERP</option>
-        <option value="1">Lịch sử Lark</option>
-      </Select>
       {preset?.on.mine ? null : (
         <Toggle pressed={Boolean(url.mine)} onChange={(next) => setFilter({ mine: next ? 1 : null })}>
           Của tôi
@@ -635,6 +663,13 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
   )
   const secondary = (
     <>
+      {/* Lark rows show by default, after the board's own tasks in each column (`_page`); a source narrows to one. It
+          waits here rather than in the first row: once every store is on ERP it is old history few people ask for. */}
+      <Select aria-label="Nguồn" className={FILTER_SELECT} value={url.legacy == null ? '' : String(url.legacy ? 1 : 0)} onChange={(event) => setFilter({ legacy: event.target.value === '' ? null : Number(event.target.value) })}>
+        <option value="">Mọi nguồn</option>
+        <option value="0">Task ERP</option>
+        <option value="1">Lịch sử Lark</option>
+      </Select>
       <Toggle pressed={Boolean(url.unassigned)} onChange={(next) => setFilter({ unassigned: next ? 1 : null, designer: null })}>
         Chưa giao
       </Toggle>
@@ -701,9 +736,23 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
           </option>
         ))}
       </Select>
-      <div className="w-[220px] mobile:w-full">
-        <SearchBox value={url.theme ?? ''} onSearch={(text) => void setUrl({ theme: text.trim() || null, page: 1 }, { history: 'replace' })} label="Tìm chủ đề" placeholder="Tìm chủ đề" />
-      </div>
+      <SuggestSearch
+        className="w-[240px] flex-none mobile:w-full"
+        value={url.theme ?? ''}
+        onSearch={(text) => void setUrl({ theme: text.trim() || null, page: 1 }, { history: 'replace' })}
+        label="Tìm chủ đề"
+        placeholder="Tìm chủ đề"
+        rows={themeSuggest.loading ? [] : (themeSuggest.data ?? [])}
+        onFocusChange={suggestFocus('theme')}
+        rowKey={(row) => row.theme}
+        onPick={(row) => void setUrl({ theme: row.theme, page: 1 }, { history: 'replace' })}
+        renderRow={(row) => (
+          <>
+            <span className="min-w-0 flex-1 truncate">{row.theme}</span>
+            <span className="shrink-0 font-mono text-[11.5px] text-muted tabular-nums">{formatNumber(row.count)} task</span>
+          </>
+        )}
+      />
       {list ? null : (
         <Toggle pressed={url.sort === PRIORITY_FIRST} onChange={(next) => go({ sort: next ? PRIORITY_FIRST : null })}>
           Ưu tiên trước

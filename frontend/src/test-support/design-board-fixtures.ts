@@ -59,7 +59,7 @@ export function board(cards: DesignTaskCard[] = [], counts: Partial<Record<Desig
   const columns = Object.fromEntries(
     DESIGN_COLUMNS.map((status) => {
       const here = cards.filter((entry) => entry.status === status)
-      return [status, { count: counts[status] ?? here.length, late: late[status] ?? here.filter((entry) => entry.overdue).length, cards: here }]
+      return [status, { count: counts[status] ?? here.length, late: late[status] ?? here.filter((entry) => entry.overdue && !entry.is_legacy).length, late_lark: here.filter((entry) => entry.overdue && entry.is_legacy).length, cards: here }]
     }),
   ) as DesignBoardColumns['columns']
   return { columns }

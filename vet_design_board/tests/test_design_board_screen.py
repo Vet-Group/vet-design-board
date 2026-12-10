@@ -150,6 +150,20 @@ class TestColumns(BoardCase):
 		self.assertEqual([a for a, v in actions.items() if v["allowed"]], [])
 		self.assertEqual(actions["void"]["reason"], design_board.READ_ONLY)
 
+	def test_a_late_lark_row_is_counted_apart_from_the_boards_own_late_tasks(self):
+		legacy = self.legacy_task()
+		yesterday = now_datetime() - timedelta(days=1)
+		for name in (self.todo, legacy):
+			frappe.db.set_value(TASK, name, "deadline", yesterday)
+
+		def late(filters=None) -> tuple[int, int]:
+			todo = self.as_user(SELLER_A, design_board.board, filters)["columns"]["todo"]
+			return todo["late"], todo["late_lark"]
+
+		self.assertEqual(late(), (1, 1))
+		self.assertEqual(late({"legacy": 0}), (1, 0))
+		self.assertEqual(late({"legacy": 1}), (0, 1))
+
 
 class TestMoreFilters(BoardCase):
 	def test_the_day_the_task_was_asked_for_bounds_the_columns_both_days_included(self):
@@ -191,6 +205,40 @@ class TestMoreFilters(BoardCase):
 		self.assertEqual(self.cards(SELLER_A, {"theme": "%"})["todo"], [self.todo])
 		self.assertEqual(self.cards(SELLER_A, {"theme": "_"})["todo"], [])
 		self.assertEqual(self.cards(SELLER_A, {"theme": "tết"})["todo"], [])
+
+	def test_the_search_boxes_suggest_what_the_text_finds_under_the_other_filters(self):
+		frappe.db.set_value(TASK, self.todo, "theme", "Giáng sinh mèo")
+		frappe.db.set_value(TASK, self.paused, "theme", "Giáng sinh mèo")
+		frappe.db.set_value(TASK, self.working, "theme", "Giáng sinh chó")
+		frappe.db.set_value(TASK, self.other, "theme", "Giáng sinh XYZ")
+
+		def suggest(field, filters):
+			return self.as_user(SELLER_A, design_board.suggest, field, filters)
+
+		self.assertEqual(
+			suggest("theme", {"theme": "sinh"}),
+			[{"theme": "Giáng sinh mèo", "count": 2}, {"theme": "Giáng sinh chó", "count": 1}],
+		)
+		# The other filters narrow it, and a task of a store the person does not see is never offered.
+		self.assertEqual(
+			suggest("theme", {"theme": "sinh", "status": "paused"}), [{"theme": "Giáng sinh mèo", "count": 1}]
+		)
+		self.assertEqual(suggest("theme", {"theme": "  "}), [])
+		# A count is the cards a pick shows: a task done before the done column's days only with `all_done`.
+		frappe.db.set_value(TASK, self.done, "theme", "Giáng sinh mèo")
+		frappe.db.set_value(
+			TASK, self.done, "done_day", getdate() - timedelta(days=design_board.DONE_DAYS + 1)
+		)
+		self.assertEqual(suggest("theme", {"theme": "mèo"}), [{"theme": "Giáng sinh mèo", "count": 2}])
+		self.assertEqual(
+			suggest("theme", {"theme": "mèo", "all_done": 1}), [{"theme": "Giáng sinh mèo", "count": 3}]
+		)
+		sku = frappe.db.get_value(TASK, self.todo, "sku")
+		found = suggest("q", {"q": sku})
+		self.assertEqual([row["name"] for row in found], [self.todo])
+		self.assertEqual(found[0]["theme"], "Giáng sinh mèo")
+		self.assertRaises(frappe.ValidationError, suggest, "designer", {"designer": DRAWER})
+		self.assertRaises(frappe.ValidationError, suggest, "theme", {"nope": 1})
 
 	def test_the_options_offer_the_products_and_the_requesters_of_the_tasks_seen(self):
 		options = self.as_user(LEAD, design_board.options)

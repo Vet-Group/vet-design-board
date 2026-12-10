@@ -40,6 +40,7 @@ MATRIX = {
 	"screens.design_board.column": (LIST, {"status": "todo"}),
 	"screens.design_board.rows": (LIST, {}),
 	"screens.design_board.palette": (LIST, {"q": "MUG"}),
+	"screens.design_board.suggest": (LIST, {"field": "q", "filters": {"q": "MUG"}}),
 	"screens.design_board.task": (RECORD, {"name": "@dtask"}),
 	"screens.design_board.duplicates": (LIST, {"design_store": "@dstore", "category": "TEST"}),
 	"screens.design_overview.overview": (LIST, {}),
