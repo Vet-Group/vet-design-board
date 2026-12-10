@@ -146,6 +146,8 @@ export const VIDEO_REVIEW_LABEL: Record<VideoReview, string> = {
 
 /** Rows a page of the list view holds (the server's default page). */
 export const DESIGN_ROWS_PAGE = 50
+/** The most cards a board read keeps in one column (the server's `SHOWN_MAX`): "Xem thêm" stops there. */
+export const DESIGN_SHOWN_MAX = 300
 
 /** The parameters of a read that filters, as the screen and the cache key both write them. */
 const filterParams = (filters: DesignBoardFilters) => ({ filters: JSON.stringify(filters) })
@@ -153,13 +155,21 @@ const filterParams = (filters: DesignBoardFilters) => ({ filters: JSON.stringify
 /** The cache key `useQuery` gives a read: an optimistic move writes the same entry. */
 export const queryKey = (method: string, params: Record<string, unknown>): string => JSON.stringify([method, params])
 
-export const boardKey = (filters: DesignBoardFilters): string => queryKey(DESIGN_BOARD_METHOD.board, filterParams(filters))
+/** How many cards each column shows once "Xem thêm" loaded more: a board read again keeps them (`shown`). */
+export type ShownCards = Partial<Record<DesignColumnStatus, number>>
+
+const boardParams = (filters: DesignBoardFilters, shown: ShownCards = {}) => ({
+  ...filterParams(filters),
+  ...(Object.keys(shown).length ? { shown: JSON.stringify(shown) } : {}),
+})
+
+export const boardKey = (filters: DesignBoardFilters, shown?: ShownCards): string => queryKey(DESIGN_BOARD_METHOD.board, boardParams(filters, shown))
 
 export const useDesignBoardOptions = (enabled = true): Query<DesignBoardOptions> =>
   useQuery(DESIGN_BOARD_METHOD.options, undefined, enabled)
 
-export const useDesignBoard = (filters: DesignBoardFilters, enabled = true): Query<DesignBoardColumns> =>
-  useQuery(DESIGN_BOARD_METHOD.board, filterParams(filters), enabled, { keepPrevious: true })
+export const useDesignBoard = (filters: DesignBoardFilters, enabled = true, shown?: ShownCards): Query<DesignBoardColumns> =>
+  useQuery(DESIGN_BOARD_METHOD.board, boardParams(filters, shown), enabled, { keepPrevious: true })
 
 export const designRowsParams = (filters: DesignBoardFilters, page: number, sort: string) => ({
   ...filterParams(filters),

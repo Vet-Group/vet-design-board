@@ -76,6 +76,36 @@ class TestColumns(BoardCase):
 				self.assertEqual(sorted(seen["todo"]), sorted([self.todo, self.other]))
 				self.assertNotIn(self.voided, [name for names in seen.values() for name in names])
 
+	def test_a_board_read_again_keeps_the_cards_already_loaded_with_load_more(self):
+		for _ in range(4):
+			self.new()
+		paged = self.cards(SELLER_A)["todo"]
+		self.assertEqual(len(paged), 5)
+		with patch.object(design_board, "PAGE", 2), patch.object(design_board, "SHOWN_MAX", 4):
+
+			def todo(shown):
+				return self.as_user(SELLER_A, design_board.board, None, shown)["columns"]["todo"]
+
+			# The cards shown so far come back, in the order the pages gave them, with the column's full count.
+			column = todo({"todo": 3})
+			self.assertEqual([card.name for card in column["cards"]], paged[:3])
+			self.assertEqual(column["count"], 5)
+			# Never fewer than the first page, never more than the most a column keeps; as JSON too, as the page sends it.
+			self.assertEqual(len(todo({"todo": 1})["cards"]), 2)
+			self.assertEqual(len(todo(json.dumps({"todo": 99}))["cards"]), 4)
+			# Another column keeps its first page.
+			self.assertEqual(
+				len(
+					self.as_user(SELLER_A, design_board.board, None, {"todo": 3})["columns"]["done"]["cards"]
+				),
+				1,
+			)
+			for wrong in ({"nope": 3}, "[3]", "{"):
+				with self.subTest(shown=wrong):
+					self.assertRaises(
+						frappe.ValidationError, self.as_user, SELLER_A, design_board.board, None, wrong
+					)
+
 	def test_each_column_counts_its_late_tasks_as_the_overdue_filter_finds_them(self):
 		yesterday = now_datetime() - timedelta(days=1)
 		# A task past its deadline is late only while someone still has to work on it.

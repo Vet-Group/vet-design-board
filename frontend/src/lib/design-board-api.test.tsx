@@ -47,6 +47,15 @@ describe('designTaskPath', () => {
   })
 })
 
+describe('boardKey', () => {
+  it('names the cards "Xem thêm" loaded only once there are some, so the first read keeps its key', () => {
+    const filters = { design_store: 'E2EDS' }
+    expect(boardKey(filters, {})).toBe(boardKey(filters))
+    expect(boardKey(filters)).not.toContain('shown')
+    expect(JSON.parse(boardKey(filters, { todo: 60 }))).toEqual(['vet_design_board.screens.design_board.board', { filters: '{"design_store":"E2EDS"}', shown: '{"todo":60}' }])
+  })
+})
+
 describe('useOptimisticMove', () => {
   const key = boardKey({ design_store: 'E2EDS' })
   const wrapper = ({ children }: { children: ReactNode }) => <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>{children}</SWRConfig>

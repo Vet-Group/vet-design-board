@@ -2,8 +2,9 @@
 
 - `options()`: the stores the person sees (live and Lark history), active categories, video products, the people who
   work design tasks, and the person's design feature keys;
-- `board(filters)`: per column (status), its count, how many of the board's own tasks are late (`flow.is_overdue`) and
-  how many Lark rows are (`late_lark`: they finish on Lark), and its first `PAGE` cards; a done card only for `DONE_DAYS` unless the filter `all_done` is on; a void task is in no column;
+- `board(filters, shown)`: per column (status), its count, how many of the board's own tasks are late (`flow.is_overdue`) and
+  how many Lark rows are (`late_lark`: they finish on Lark), and its first `PAGE` cards, or as many as `shown` names for
+  it (a board read again keeps what "Xem thêm" loaded); a done card only for `DONE_DAYS` unless the filter `all_done` is on; a void task is in no column;
 - `column(status, filters, start)`: the next `PAGE` cards of one column;
 - `rows(filters, start, page_length, order_by)`: one page of the list view and its total;
 - `task(name)`: the sheet of one task: its fields (with `sales`), rounds with the pins on their images (`design_pins`),
@@ -52,6 +53,8 @@ from vet_design_board.lark_board_attachments import LABELS as LARK_LABELS
 READ = "design.board.read"
 LINE = "VET Order Line"
 PAGE = 30
+# A board read again keeps the cards a person already loaded with "Xem thêm" (`shown`), up to this many a column.
+SHOWN_MAX = 300
 # `suggest`: rows offered under a search box, and how many distinct themes are read to rank them. shortcut: with more
 # themes than that holding the text, the most used may be missed; a narrower text finds it.
 SUGGEST = 8
@@ -403,7 +406,13 @@ def _cards(rows: list) -> list[dict]:
 
 
 def _page(
-	where: list, either: list, status: str, start: int, ranked: bool = False, mixed: bool = False
+	where: list,
+	either: list,
+	status: str,
+	start: int,
+	ranked: bool = False,
+	mixed: bool = False,
+	length: int | None = None,
 ) -> list[dict]:
 	"""One page of a column. `mixed` (no `legacy` filter): an open column puts the board's own tasks, the ones a person
 	can move, before the read-only rows taken over from Lark; "Xong" stays newest first, whatever the source."""
@@ -422,7 +431,7 @@ def _page(
 			fields=CARD_FIELDS,
 			order_by=order,
 			limit_start=start,
-			limit_page_length=PAGE,
+			limit_page_length=length or PAGE,
 		)
 	)
 
@@ -508,9 +517,10 @@ def _requesters() -> list[dict]:
 
 
 @frappe.whitelist(methods=["GET"])
-def board(filters: dict | str | None = None) -> dict:
+def board(filters: dict | str | None = None, shown: dict | str | None = None) -> dict:
 	feature_access.require(READ)
 	given = _parse(filters)
+	sized = _shown(shown)
 	where, either = _where(given)
 	ranked = _ranked(given)
 	late = _late(where, either)
@@ -521,9 +531,22 @@ def board(filters: dict | str | None = None) -> dict:
 			"count": _count(here, either),
 			"late": late.get((status, 0), 0),
 			"late_lark": late.get((status, 1), 0),
-			"cards": _page(here, either, status, 0, ranked, _mixed(given)),
+			"cards": _page(here, either, status, 0, ranked, _mixed(given), sized.get(status, PAGE)),
 		}
 	return {"columns": columns}
+
+
+def _shown(raw) -> dict[str, int]:
+	"""How many cards of each column the board shows: the first page at least, `SHOWN_MAX` at most."""
+	if raw in (None, "", {}):
+		return {}
+	try:
+		given = json.loads(raw) if isinstance(raw, str) else raw
+	except ValueError:
+		given = None
+	if not isinstance(given, dict) or set(given) - set(COLUMNS):
+		frappe.throw(_("Bộ lọc không hợp lệ."))
+	return {status: min(max(cint(count), PAGE), SHOWN_MAX) for status, count in given.items()}
 
 
 # A read, but "Xem thêm" sends it as a POST (`useDesignColumnPage` is a mutation).
