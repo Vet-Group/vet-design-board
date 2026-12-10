@@ -19,6 +19,11 @@ scheduler_events = {
 	}
 }
 
+# The board's fields on vet_erp's VET Design Request, as Custom Fields once vet_erp drops them (`request_fields`):
+# after a migrate, and after `install-app`, which runs no migrate hook.
+after_install = ["vet_design_board.request_fields.ensure"]
+after_migrate = ["vet_design_board.request_fields.ensure"]
+
 # The paths of the board's methods while it lived in vet_erp, for one release (`old_paths.py`).
 override_whitelisted_methods = dict(_OLD_PATHS)
 
