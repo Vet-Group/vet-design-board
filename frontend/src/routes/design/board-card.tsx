@@ -34,7 +34,7 @@ function warmQuickLook(full: string) {
   picture.src = full
 }
 
-/** How the board draws its cards: wide puts the cover on top; compact ("Gọn") a small square beside one line of words each. */
+/** How the board draws its cards: wide puts the cover on top; compact ("Gọn") the whole SKU across the top, then a small square beside one line of words each. */
 export type CardDensity = 'wide' | 'compact'
 
 const CARD_DENSITY_KEY = 'vet.design-card:'
@@ -95,8 +95,8 @@ export function waiting(since: string, now: Date = new Date()): { text: string; 
 const AGE_LATE_DAYS = 7
 
 /**
- * How long a task of the board has sat in "Chờ làm" (since it was asked for) or "Đang thiết kế" (since it was taken),
- * in whole days; null under a day, for a Lark row (its dates are history, not work waiting) and in the other columns,
+ * How long a task of the board has sat in "Chờ làm" (since it was asked for) or "Đang thiết kế" (since it was first
+ * taken, a pause included), in whole days; null under a day, for a Lark row (its dates are history, not work waiting) and in the other columns,
  * which have their own clock ("chờ duyệt") or none.
  */
 export function columnAge(card: DesignTaskCard, now: Date = new Date()): { text: string; late: boolean } | null {

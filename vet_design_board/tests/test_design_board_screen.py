@@ -164,7 +164,10 @@ class TestColumns(BoardCase):
 		columns = self.as_user(SELLER_A, design_board.board)["columns"]
 		todo = next(card for card in columns["todo"]["cards"] if card.name == self.todo)
 		self.assertEqual(str(todo.requested_at), "2026-12-01 09:00:00")
-		self.assertIn("started_at", todo)
+		self.assertIsNone(todo.started_at)
+		handed_in = next(card for card in columns["submitted"]["cards"] if card.name == self.handed_in)
+		self.assertTrue(handed_in.started_at)
+		self.assertEqual(handed_in.started_at, frappe.db.get_value(TASK, self.handed_in, "started_at"))
 
 	def test_the_lark_rows_show_after_the_boards_own_tasks_and_take_no_move(self):
 		legacy = self.legacy_task()

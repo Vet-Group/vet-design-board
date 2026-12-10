@@ -186,6 +186,9 @@ export function renderDragPreview(container: HTMLElement, card: DesignTaskCard, 
   const picture = source.querySelector('img')
   if (picture?.complete && picture.naturalWidth) {
     const copy = picture.cloneNode() as HTMLImageElement
+    // Drawn now, not lazily: the browser takes its picture of the tag as the drag starts.
+    copy.removeAttribute('loading')
+    copy.decoding = 'sync'
     copy.className = 'size-9 flex-none rounded-[6px] object-cover'
     tag.append(copy)
   }
