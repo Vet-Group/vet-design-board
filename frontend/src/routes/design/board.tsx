@@ -472,9 +472,13 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
   const board = useDesignBoard(boardFilters, !list)
   const rows = useDesignRows(listFilters, url.page, url.sort ?? '', list)
   const columnPage = useDesignColumnPage()
-  // What the search boxes offer under them, read with the filters of the board so a pick never empties it.
-  const themeSuggest = useDesignSuggest('theme', shared)
-  const skuSuggest = useDesignSuggest('q', shared)
+  // What the search boxes offer under them, read only for the box in use and with the filters of the view, so a theme's
+  // count is the cards a pick shows (the list holds every done task). Rows of an older text are never offered.
+  const [suggesting, setSuggesting] = useState<'theme' | 'q' | null>(null)
+  const suggestFilters: DesignBoardFilters = list ? { ...listFilters, all_done: 1 } : boardFilters
+  const themeSuggest = useDesignSuggest('theme', suggestFilters, suggesting === 'theme')
+  const skuSuggest = useDesignSuggest('q', suggestFilters, suggesting === 'q')
+  const suggestFocus = (field: 'theme' | 'q') => (focused: boolean) => setSuggesting((now) => (focused ? field : now === field ? null : now))
   const move = useOptimisticMove(list ? null : boardKey(boardFilters))
 
   const reload = () => (list ? rows.reload() : board.reload())
@@ -606,7 +610,8 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
       onSearch={(text) => void setUrl({ q: text.trim() || null, page: 1 }, { history: 'replace' })}
       label="Tìm SKU"
       placeholder="Tìm SKU"
-      rows={skuSuggest.data ?? []}
+      rows={skuSuggest.loading ? [] : (skuSuggest.data ?? [])}
+      onFocusChange={suggestFocus('q')}
       rowKey={(row) => row.name}
       onPick={(row) => open(row.name)}
       renderRow={(row) => (
@@ -737,7 +742,8 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
         onSearch={(text) => void setUrl({ theme: text.trim() || null, page: 1 }, { history: 'replace' })}
         label="Tìm chủ đề"
         placeholder="Tìm chủ đề"
-        rows={themeSuggest.data ?? []}
+        rows={themeSuggest.loading ? [] : (themeSuggest.data ?? [])}
+        onFocusChange={suggestFocus('theme')}
         rowKey={(row) => row.theme}
         onPick={(row) => void setUrl({ theme: row.theme, page: 1 }, { history: 'replace' })}
         renderRow={(row) => (

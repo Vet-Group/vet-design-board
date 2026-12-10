@@ -224,6 +224,15 @@ class TestMoreFilters(BoardCase):
 			suggest("theme", {"theme": "sinh", "status": "paused"}), [{"theme": "Giáng sinh mèo", "count": 1}]
 		)
 		self.assertEqual(suggest("theme", {"theme": "  "}), [])
+		# A count is the cards a pick shows: a task done before the done column's days only with `all_done`.
+		frappe.db.set_value(TASK, self.done, "theme", "Giáng sinh mèo")
+		frappe.db.set_value(
+			TASK, self.done, "done_day", getdate() - timedelta(days=design_board.DONE_DAYS + 1)
+		)
+		self.assertEqual(suggest("theme", {"theme": "mèo"}), [{"theme": "Giáng sinh mèo", "count": 2}])
+		self.assertEqual(
+			suggest("theme", {"theme": "mèo", "all_done": 1}), [{"theme": "Giáng sinh mèo", "count": 3}]
+		)
 		sku = frappe.db.get_value(TASK, self.todo, "sku")
 		found = suggest("q", {"q": sku})
 		self.assertEqual([row["name"] for row in found], [self.todo])

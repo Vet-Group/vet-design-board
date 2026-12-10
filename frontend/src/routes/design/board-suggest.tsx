@@ -15,6 +15,7 @@ export function SuggestSearch<T>({
   rowKey,
   renderRow,
   onPick,
+  onFocusChange,
   className,
 }: {
   value: string
@@ -27,30 +28,37 @@ export function SuggestSearch<T>({
   rowKey: (row: T) => string
   renderRow: (row: T) => ReactNode
   onPick: (row: T) => void
+  /** Told when the box gains or loses the focus: the rows are asked for only while it has it. */
+  onFocusChange?: (focused: boolean) => void
   className?: string
 }) {
   const [text, setText] = useState(value)
   const [seen, setSeen] = useState(value)
   const [focused, setFocused] = useState(false)
   const [shut, setShut] = useState(false)
-  const [active, setActive] = useState(0)
+  // No row is chosen until an arrow key chooses one: Enter alone keeps the search as typed.
+  const [active, setActive] = useState(-1)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const listId = useId()
   // The address changed from outside (back button, a shared link, a pick): follow it. Typing does not trigger this.
   if (value !== seen) {
     setSeen(value)
     setText(value)
-    setActive(0)
+    setActive(-1)
   }
-  const open = focused && !shut && text.trim() !== '' && text === value && rows.length > 0
+  // The address holds the trimmed text, so a trailing space still shows the rows of the text before it.
+  const open = focused && !shut && text.trim() !== '' && text.trim() === value && rows.length > 0
   const current = Math.min(active, rows.length - 1)
   const change = (next: string) => {
     setText(next)
     setShut(false)
+    setActive(-1)
     if (timer.current) clearTimeout(timer.current)
     timer.current = setTimeout(() => onSearch(next), 350)
   }
   const pick = (row: T) => {
+    // A search still waiting to reach the address would replace the pick.
+    if (timer.current) clearTimeout(timer.current)
     setShut(true)
     onPick(row)
   }
@@ -61,8 +69,8 @@ export function SuggestSearch<T>({
     } else if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && rows.length > 0) {
       event.preventDefault()
       setShut(false)
-      if (open) setActive((now) => (now + (event.key === 'ArrowDown' ? 1 : rows.length - 1)) % rows.length)
-    } else if (event.key === 'Enter' && open) {
+      if (open) setActive((now) => (now < 0 ? (event.key === 'ArrowDown' ? 0 : rows.length - 1) : (now + (event.key === 'ArrowDown' ? 1 : rows.length - 1)) % rows.length))
+    } else if (event.key === 'Enter' && open && current >= 0) {
       event.preventDefault()
       const row = rows[current]
       if (row !== undefined) pick(row)
@@ -78,15 +86,21 @@ export function SuggestSearch<T>({
         aria-autocomplete="list"
         aria-expanded={open}
         aria-controls={open ? listId : undefined}
-        aria-activedescendant={open ? optionId(current) : undefined}
+        aria-activedescendant={open && current >= 0 ? optionId(current) : undefined}
         value={text}
         maxLength={80}
         placeholder={placeholder}
         className="px-3"
         onChange={(event) => change(event.target.value)}
         onKeyDown={onKeyDown}
-        onFocus={() => setFocused(true)}
-        onBlur={() => setFocused(false)}
+        onFocus={() => {
+          setFocused(true)
+          onFocusChange?.(true)
+        }}
+        onBlur={() => {
+          setFocused(false)
+          onFocusChange?.(false)
+        }}
       />
       {/* Rendered only while open: the keys of the board keep quiet while any list box is on the page. */}
       {open ? (

@@ -185,11 +185,12 @@ export const useDesignTaskRead = (): Mutation<{ name: string }, DesignTaskSheet>
 export const useSkuLookup = (query: string): Query<DesignSkuMatch[]> =>
   useQuery(DESIGN_BOARD_METHOD.lookup, { query }, query.trim() !== '')
 
-/** What a search box of the board offers for its typed text under the other filters; nothing is asked without text. */
-export function useDesignSuggest(field: 'theme', filters: DesignBoardFilters): Query<DesignThemeSuggestion[]>
-export function useDesignSuggest(field: 'q', filters: DesignBoardFilters): Query<DesignSkuSuggestion[]>
-export function useDesignSuggest(field: 'theme' | 'q', filters: DesignBoardFilters): Query<DesignThemeSuggestion[] | DesignSkuSuggestion[]> {
-  return useQuery(DESIGN_BOARD_METHOD.suggest, { field, ...filterParams(filters) }, Boolean(filters[field]?.trim()), { keepPrevious: true })
+/** What a search box of the board offers for its typed text under the other filters; asked only while `enabled` (the
+ * box has the focus) and there is text. */
+export function useDesignSuggest(field: 'theme', filters: DesignBoardFilters, enabled: boolean): Query<DesignThemeSuggestion[]>
+export function useDesignSuggest(field: 'q', filters: DesignBoardFilters, enabled: boolean): Query<DesignSkuSuggestion[]>
+export function useDesignSuggest(field: 'theme' | 'q', filters: DesignBoardFilters, enabled: boolean): Query<DesignThemeSuggestion[] | DesignSkuSuggestion[]> {
+  return useQuery(DESIGN_BOARD_METHOD.suggest, { field, ...filterParams(filters) }, enabled && Boolean(filters[field]?.trim()))
 }
 
 export const DESIGN_OVERVIEW_PATH = '/design/overview'

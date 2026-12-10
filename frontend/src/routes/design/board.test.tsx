@@ -39,9 +39,10 @@ vi.mock('@vet/ui-src/components/saved-views-menu', () => ({ SavedViewsMenu: () =
 vi.mock('@vet/ui-src/lib/frappe-core', async (original) => (await import('@vet/ui/test-support')).withBoot(await original<object>()))
 vi.mock('../../lib/design-board-api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../lib/design-board-api')>()),
-  useDesignSuggest: (field: 'theme' | 'q', filters: DesignBoardFilters) => {
+  useDesignSuggest: (field: 'theme' | 'q', filters: DesignBoardFilters, enabled: boolean) => {
+    if (!enabled || !filters[field]) return query(null)
     state.suggestAsked.push({ field, filters })
-    return query(filters[field] ? state.suggest[field] : [])
+    return query(state.suggest[field])
   },
   useDesignBoardOptions: () => query({ ...options(), has_tasks: state.hasTasks }),
   useDesignBoard: (filters: DesignBoardFilters, enabled: boolean) => {
@@ -348,9 +349,23 @@ describe('DesignBoard columns and cards', () => {
     expect(state.suggestAsked.filter((asked) => asked.field === 'theme').at(-1)?.filters).toEqual({ design_store: 'E2EDS', theme: 'sinh' })
     const list = await screen.findByRole('listbox', { name: 'Tìm chủ đề' })
     expect(within(list).getByText('12 task')).toBeTruthy()
-    await userEvent.keyboard('{ArrowDown}{Enter}')
+    // No row is chosen until an arrow key: the first goes to the top row, the second to the next.
+    await userEvent.keyboard('{ArrowDown}{ArrowDown}{Enter}')
     await waitFor(() => expect(lastBoardFilters()).toEqual({ design_store: 'E2EDS', theme: 'Giáng sinh chó' }))
     expect(screen.queryByRole('listbox')).toBeNull()
+  })
+
+  it('keeps the typed theme on a plain Enter, and asks for suggestions only while the box has the focus', async () => {
+    state.suggest.theme = [{ theme: 'Giáng sinh mèo', count: 12 }]
+    renderBoard('/design/board?store=E2EDS&theme=sinh')
+    await openMoreFilters()
+    expect(state.suggestAsked).toEqual([])
+    const box = screen.getByRole('combobox', { name: 'Tìm chủ đề' })
+    await userEvent.click(box)
+    await screen.findByRole('listbox', { name: 'Tìm chủ đề' })
+    expect(box.getAttribute('aria-activedescendant')).toBeNull()
+    await userEvent.keyboard('{Enter}')
+    expect(lastBoardFilters()).toEqual({ design_store: 'E2EDS', theme: 'sinh' })
   })
 
   it('offers the tasks whose SKU starts with the text, and a pick opens the task', async () => {

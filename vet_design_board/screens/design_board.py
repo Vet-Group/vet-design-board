@@ -606,6 +606,8 @@ def suggest(field: str, filters: dict | str | None = None) -> list[dict]:
 	if not isinstance(text, str) or not text.strip():
 		return []
 	where, either = _where(given)
+	# A void task is on no column; the rest as the board (or, with `all_done`, the list) shows them.
+	where.append(["status", "!=", flow.VOID])
 	if field == "q":
 		found = frappe.get_list(
 			TASK,
@@ -616,16 +618,21 @@ def suggest(field: str, filters: dict | str | None = None) -> list[dict]:
 			limit_page_length=SUGGEST,
 		)
 		return [dict(row) for row in found]
-	grouped = frappe.get_list(
-		TASK,
-		filters=where,
-		or_filters=either,
-		fields=["theme", {"COUNT": "*", "as": "total"}],
-		group_by="theme",
-		limit_page_length=SUGGEST_THEMES_READ,
-	)
-	ranked = sorted((row for row in grouped if row.theme), key=lambda row: (-int(row.total), row.theme))
-	return [{"theme": row.theme, "count": int(row.total)} for row in ranked[:SUGGEST]]
+	# The count is what a pick shows: the open columns, and done ones as the done column holds them.
+	totals: dict[str, int] = {}
+	for part in ([["status", "!=", flow.DONE]], _in_column(flow.DONE, given)):
+		for row in frappe.get_list(
+			TASK,
+			filters=where + part,
+			or_filters=either,
+			fields=["theme", {"COUNT": "*", "as": "total"}],
+			group_by="theme",
+			limit_page_length=SUGGEST_THEMES_READ,
+		):
+			if row.theme:
+				totals[row.theme] = totals.get(row.theme, 0) + int(row.total)
+	ranked = sorted(totals.items(), key=lambda item: (-item[1], item[0]))
+	return [{"theme": theme, "count": count} for theme, count in ranked[:SUGGEST]]
 
 
 def _palette_rows(found: list[tuple[str, dict]]) -> list[dict]:
