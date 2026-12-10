@@ -682,7 +682,8 @@ describe('DesignBoard address', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Xoá lọc' }))
     await waitFor(() => expect(lastBoardFilters()).toEqual({}))
     expect(screen.queryByRole('group', { name: 'Điều kiện lọc nâng cao' })).toBeNull()
-    expect(new URLSearchParams(window.location.search).get('cond')).toBeNull()
+    // The address is written after the state, on the router's own schedule.
+    await waitFor(() => expect(new URLSearchParams(window.location.search).get('cond')).toBeNull())
   })
   it('keeps the conditions built in "Lọc nâng cao" in the address, so a link and a saved view carry them', async () => {
     renderBoard('/design/board')
