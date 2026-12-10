@@ -43,6 +43,8 @@ export interface DesignTaskCard {
   design_store: string
   work_type: DesignWorkType
   category: string | null
+  /** What the task is about, as the requester typed it (Lark rows: their short theme); null without one. */
+  theme?: string | null
   designer: string | null
   /** Server datetime. */
   deadline: string | null

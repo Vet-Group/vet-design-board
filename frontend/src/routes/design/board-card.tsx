@@ -179,6 +179,11 @@ export function CardBody({
           {card.category_name}
         </span>
       ) : null}
+      {card.theme ? (
+        <span className={cn('font-medium text-fg', compact ? 'truncate' : 'line-clamp-2 [overflow-wrap:anywhere]')} title={card.theme}>
+          {card.theme}
+        </span>
+      ) : null}
       {tone && designer ? (
         <span className="flex min-w-0 items-center gap-1.5">
           <span

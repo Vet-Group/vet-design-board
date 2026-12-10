@@ -87,6 +87,7 @@ CARD_FIELDS = [
 	"design_store",
 	"work_type",
 	"category",
+	"theme",
 	"designer",
 	"deadline",
 	"priority",
