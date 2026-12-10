@@ -148,7 +148,7 @@ def _refs(value) -> list[dict]:
 
 def _require_reader() -> None:
 	"""The board's readers read the catalog, and so do the people who own the product codes, board or not. A design
-	partner never does (the catalog is not in `access.allowed_methods()` either)."""
+	partner never does (the catalog is not in `vet_contract.PARTNER_METHODS` either)."""
 	if access.is_partner(frappe.session.user) or not (access.allows(READ) or access.allows(PRODUCTS)):
 		raise frappe.PermissionError
 

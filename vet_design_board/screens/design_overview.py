@@ -113,7 +113,7 @@ def designer_stats(
 
 	One grouped read. It is raw SQL, not `get_list`, because the conditional averages need it and the board's DocPerms
 	would narrow HR to the stores it asks designs for; the store scope is the one outside the board
-	(`store_bound.condition(every_board_store=True)`), as for the points, so HR judges every designer.
+	(`access.store_condition(outside_audience=True)`), as for the points, so HR judges every designer.
 
 	The fields used: `done_day` (the month), `deadline`, `done_at` (the approval moment), `started_at` (the claim
 	moment) and `rounds_count` (submissions; revisions = submissions - 1). A task taken over from Lark has no

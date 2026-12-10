@@ -70,7 +70,7 @@ python3 ../erp/scripts/child_app_hooks.py .
 
 What the board registers with `vet_erp` (the methods a design partner may call, its DocTypes in the store register,
 its kept and partner files, My Work kinds, bell notices, personalized SKUs, saved views and the E2E seed) is plain data
-in `vet_design_board/vet_contract.py`, which no migrate reads. `hooks.py` keeps only Frappe hooks, written out as
+in `vet_design_board/vet_contract.py`, outside the migrate fingerprint. `hooks.py` keeps only Frappe hooks, written out as
 literals, and the two hooks of `vet_erp`'s store rule (`vet_design_scope_doctypes`, `vet_design_store_doctype`).
 
 ## Moving the board out of `vet_erp`

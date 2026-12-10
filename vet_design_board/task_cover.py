@@ -1,5 +1,5 @@
 """The cover of a design task's card on the board: a small WebP of one of the task's images in the public preview
-bucket (`thumb_store`, secret `r2_thumbs`), so the board shows a picture without loading files of several megabytes.
+bucket (`thumbs`, secret `r2_thumbs`), so the board shows a picture without loading files of several megabytes.
 
 - `pick(task)`: the image, images only (`IMAGE_EXTENSIONS`, any case), from the first source that has one: the newest
   round handed in on the ERP with an image result, then the Lark columns "Ảnh kết quả", "Mẫu gốc", "Ảnh tham khảo".

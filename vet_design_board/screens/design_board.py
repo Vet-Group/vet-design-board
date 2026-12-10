@@ -886,10 +886,12 @@ def _rounds(doc) -> list[dict]:
 		if partner:
 			pin["note"] = USER_ID.sub("?", pin.note)
 	_people([*rounds, *pins])
-	thumbs = _thumbs(doc)
+	thumb_urls = _thumbs(doc)
 	for row in rounds:
 		row["pins"] = [pin for pin in pins if pin.round_no == row["round_no"]]
-		row["thumbs"] = {url: thumbs[url] for url in (row["result_files"] or "").split("\n") if url in thumbs}
+		row["thumbs"] = {
+			url: thumb_urls[url] for url in (row["result_files"] or "").split("\n") if url in thumb_urls
+		}
 	return rounds
 
 

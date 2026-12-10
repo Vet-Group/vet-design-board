@@ -1,6 +1,6 @@
 """What the design board registers with vet_erp (`vet_erp.contract.registration`). Plain data: it imports nothing but
-that module and constants of this app, and loads without Frappe. vet_erp reads it while the site serves; no migrate
-reads it."""
+that module and constants of this app, and loads without Frappe. vet_erp reads it while the site serves; it is outside
+the migrate fingerprint, so a release that changes only this file deploys without a migrate."""
 
 from vet_erp.contract.registration import STORE as CHANNEL_STORE
 

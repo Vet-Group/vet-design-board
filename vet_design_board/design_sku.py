@@ -197,8 +197,8 @@ def raise_floor(design_store: str, floor: int, dumped_at) -> bool:
 
 
 def personalized(skus: list[str] | None = None) -> set[str]:
-	"""The SKUs of `skus` (every one when None) whose active registry row says personalized: hook
-	`vet_personalized_skus`, read by `custom_design` (a `#` in the name alone does not count)."""
+	"""The SKUs of `skus` (every one when None) whose active registry row says personalized:
+	`vet_contract.PERSONALIZED_SKUS`, read by `custom_design` (a `#` in the name alone does not count)."""
 	filters = {"personalized": 1, "status": "active"}
 	if skus is not None:
 		if not skus:
