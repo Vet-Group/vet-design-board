@@ -274,6 +274,8 @@ function Board({
               id={`design-column-${column.status}`}
               aria-label={`${DESIGN_STATUS_LABEL[column.status]}, ${column.count}`}
               role={phone ? 'tabpanel' : undefined}
+              // A panel of the tabs pattern is a stop of its own: an empty column holds nothing else to focus.
+              tabIndex={phone ? 0 : undefined}
               className={cn('flex min-w-0 flex-col gap-2 rounded-card border border-divider p-2 mobile:border-0 mobile:p-0', tab === column.status ? null : 'mobile:hidden')}
             >
               <h2 className="sticky top-0 z-[2] m-0 flex flex-wrap items-baseline justify-between gap-x-2 bg-inherit px-0.5 text-[13px] font-semibold mobile:hidden">
@@ -325,7 +327,8 @@ function Board({
                   {loadingMore === column.status ? 'Đang tải…' : 'Xem thêm'}
                 </Button>
               ) : null}
-              {moreError?.status === column.status ? <ErrorNotice error={moreError.error} /> : null}
+              {/* Only while the column still has more: a failure outlives neither its button nor a new board. */}
+              {moreError?.status === column.status && column.cards.length < column.count ? <ErrorNotice error={moreError.error} /> : null}
             </DropColumn>
           ),
         )}
@@ -622,7 +625,8 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
   // Keeps the role preset, and gives the focus back to the row: the button pressed leaves with the filters.
   const clearOwn = () => {
     go({ ...CLEARED, ...(presetOn && preset ? preset.on : {}), page: 1 })
-    document.getElementById('board-more-button')?.focus()
+    // On a phone the row is in the filter sheet: its "Xong" button takes the focus.
+    ;(document.getElementById('board-more-button') ?? document.getElementById('board-filter-done'))?.focus()
   }
   const search = (
     <SuggestSearch
@@ -856,7 +860,7 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
                   </Button>
                 ) : null}
                 <DialogClose asChild>
-                  <Button size="lg" variant="primary">
+                  <Button id="board-filter-done" size="lg" variant="primary">
                     Xong
                   </Button>
                 </DialogClose>

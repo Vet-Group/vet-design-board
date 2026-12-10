@@ -47,11 +47,24 @@ describe('SuggestSearch', () => {
   })
 
   it('drops a waiting search when the box goes with its page', () => {
+    window.history.pushState({}, '', '/design/board')
     const onSearch = vi.fn()
     const { unmount } = render(box(onSearch))
     fireEvent.change(screen.getByRole('combobox', { name: 'Tìm SKU' }), { target: { value: 'MUG' } })
+    window.history.pushState({}, '', '/design/overview')
     unmount()
     act(() => vi.advanceTimersByTime(1000))
     expect(onSearch).not.toHaveBeenCalled()
+  })
+
+  it('sends a waiting search at once when the box goes but the page stays (the phone filter sheet closed)', () => {
+    window.history.pushState({}, '', '/design/board')
+    const onSearch = vi.fn()
+    const { unmount } = render(box(onSearch))
+    fireEvent.change(screen.getByRole('combobox', { name: 'Tìm SKU' }), { target: { value: 'cat' } })
+    unmount()
+    expect(onSearch).toHaveBeenCalledExactlyOnceWith('cat')
+    act(() => vi.advanceTimersByTime(1000))
+    expect(onSearch).toHaveBeenCalledTimes(1)
   })
 })

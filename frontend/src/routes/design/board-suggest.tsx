@@ -63,13 +63,20 @@ export function SuggestSearch<T>({
     if (timer.current) clearTimeout(timer.current)
     timer.current = null
   }
-  // A search still waiting when the page goes would otherwise write its text into the address of the next page.
-  useEffect(
-    () => () => {
-      if (timer.current) clearTimeout(timer.current)
-    },
-    [],
-  )
+  // The box can go while a search waits: with its page (the address already names the next page: drop the search, or
+  // it lands there), or with the phone's filter sheet closed by Escape or a tap outside (same page: send it).
+  const latest = useRef({ onSearch, text })
+  useEffect(() => {
+    latest.current = { onSearch, text }
+  })
+  useEffect(() => {
+    const page = window.location.pathname
+    return () => {
+      if (!timer.current) return
+      clearTimeout(timer.current)
+      if (window.location.pathname === page) latest.current.onSearch(latest.current.text)
+    }
+  }, [])
   // Leaving the box sends what was typed at once, so a tap elsewhere right after typing does not lose it.
   const flush = () => {
     if (!timer.current) return
