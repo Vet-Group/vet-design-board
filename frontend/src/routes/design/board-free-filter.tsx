@@ -297,12 +297,18 @@ export function FreeFilter({
   const builder = <Panel cond={cond} options={options} partner={partner} onApply={apply} />
   const panel = quick ? (
     <div className="flex min-w-0 flex-col gap-2">
-      <p className="m-0 text-[12.5px] font-medium text-muted">Lọc thêm</p>
-      <div role="group" aria-label="Lọc thêm" className="flex min-w-0 flex-wrap items-center gap-2 border-b border-divider pb-3">
+      <p id="free-filter-quick" className="m-0 text-[12.5px] font-medium text-muted">
+        Lọc thêm
+      </p>
+      <div role="group" aria-labelledby="free-filter-quick" className="flex min-w-0 flex-wrap items-center gap-2 border-b border-divider pb-3">
         {quick}
       </div>
-      <p className="m-0 pt-1 text-[12.5px] font-medium text-muted">Điều kiện</p>
-      {builder}
+      <p id="free-filter-conditions" className="m-0 pt-1 text-[12.5px] font-medium text-muted">
+        Điều kiện
+      </p>
+      <div role="group" aria-labelledby="free-filter-conditions" className="min-w-0">
+        {builder}
+      </div>
     </div>
   ) : (
     builder

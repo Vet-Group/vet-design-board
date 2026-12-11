@@ -165,14 +165,14 @@ interface ColumnView {
   cards: DesignTaskCard[]
 }
 
+/** The column each card of the board sits in. */
+const placesOf = (columns: ColumnView[]) => new Map(columns.flatMap((column) => column.cards.map((card) => [card.name, column.status] as const)))
+
 /**
  * The six columns, or on a phone one at a time behind a tab of its label and count. Each column says how many tasks it
  * holds under the filters and offers "Xem thêm" while it shows fewer. A card can be dragged to another column. On a
  * computer a column folds to a narrow strip of its label and count, which still takes a drop.
  */
-/** The column each card of the board sits in. */
-const placesOf = (columns: ColumnView[]) => new Map(columns.flatMap((column) => column.cards.map((card) => [card.name, column.status] as const)))
-
 function Board({
   columns,
   options,
@@ -742,7 +742,7 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
     </>
   )
   const rareChips = [
-    url.product ? { key: 'product', text: `Sản phẩm: ${url.product}`, clear: { product: null } } : null,
+    url.product ? { key: 'product', text: `Sản phẩm: ${products.find((product) => product.name === url.product)?.label || url.product}`, clear: { product: null } } : null,
     url.by ? { key: 'by', text: `Người yêu cầu: ${requesters.find((person) => person.name === url.by)?.full_name || url.by}`, clear: { by: null } } : null,
     url.from || url.to ? { key: 'created', text: createdText(url.from ?? '', url.to ?? ''), clear: { from: null, to: null } } : null,
     url.due ? { key: 'due', text: `Hạn: ${DUE.find((entry) => entry.key === url.due)?.label ?? url.due}`, clear: { due: null } } : null,
@@ -927,7 +927,18 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
       {rareChips.length ? (
         <div role="group" aria-label="Lọc thêm đang bật" className="flex min-w-0 flex-wrap items-center gap-2">
           {rareChips.map((chip) => (
-            <FilterChip key={chip.key} text={chip.text} drop="Bỏ lọc" onDrop={() => setFilter(chip.clear)} />
+            <FilterChip
+              key={chip.key}
+              text={chip.text}
+              drop="Bỏ lọc"
+              onDrop={() => {
+                setFilter(chip.clear)
+                // The chip's own button leaves the page: the keyboard moves to the next chip, else to the filters.
+                requestAnimationFrame(() =>
+                  (document.querySelector<HTMLElement>('[aria-label="Lọc thêm đang bật"] button') ?? document.getElementById('board-more-button') ?? document.getElementById('board-filter-done'))?.focus(),
+                )
+              }}
+            />
           ))}
         </div>
       ) : null}

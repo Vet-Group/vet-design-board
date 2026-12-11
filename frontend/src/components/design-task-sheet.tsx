@@ -165,6 +165,9 @@ export function DesignTaskSheet(props: {
   return props.task ? <OpenSheet key={props.task} {...props} task={props.task} /> : null
 }
 
+/** The name Frappe gives a task (`autoname: hash`): ten lowercase letters and digits. */
+const TASK_HASH = /^[0-9a-z]{10}$/
+
 /** Back on the board, focus goes to the card the sheet was opened from, when it is still there. */
 function focusCard(event: Event, task: string) {
   const card = Array.from(document.querySelectorAll<HTMLElement>('[data-task]')).find((element) => element.dataset.task === task)
@@ -222,18 +225,23 @@ function OpenSheet({
               </Button>
             ) : null}
           </div>
-          {sheet.error?.kind === 'permission' ? (
+          {sheet.error?.kind === 'permission' && !sheet.data ? (
             // The server answers a name it does not know as it answers a task out of the person's stores, so neither
             // tells the other apart; the words cover both, and a link that carried a SKU is one click from its search.
             <Notice
               tone="warn"
               title="Không tìm thấy task này"
               action={
-                onSearch ? (
-                  <Button size="sm" className="mobile:h-11" onClick={() => onSearch(task)}>
-                    Tìm SKU “{task}”
+                // A task's own name is a random hash (`autoname: hash`): searched as a SKU it finds nothing.
+                onSearch && !TASK_HASH.test(task) ? (
+                  <Button size="sm" className="mobile:h-11 max-w-full" onClick={() => onSearch(task)}>
+                    <span className="truncate">Tìm SKU “{task}”</span>
                   </Button>
-                ) : undefined
+                ) : (
+                  <Button size="sm" className="mobile:h-11" onClick={onClose}>
+                    Về bảng
+                  </Button>
+                )
               }
             >
               Mã trong đường link có thể sai, hoặc task thuộc store bạn không được xem.

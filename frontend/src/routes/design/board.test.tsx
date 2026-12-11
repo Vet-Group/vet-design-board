@@ -188,6 +188,10 @@ describe('DesignBoard access and states', () => {
     expect(moved).toHaveLength(1)
     expect(moved[0]!.className).toContain('animate-fade-in')
     expect(column(/Đang thiết kế/).contains(moved[0]!)).toBe(true)
+    // A card the board did not hold before (a new page of a column) is not a move: nothing fades.
+    state.board = query(board([card({ name: 'a', status: 'in_progress' }), card({ name: 'b', status: 'todo' }), card({ name: 'c', status: 'todo' })]))
+    view.again()
+    expect(document.querySelector('[data-moved]')).toBeNull()
   })
 
   it('says an empty column has no task yet, on a computer and on a phone', () => {
@@ -726,6 +730,28 @@ describe('DesignBoard address', () => {
     const chips = screen.getByRole('group', { name: 'Lọc thêm đang bật' })
     expect(within(chips).getByText('Ngày tạo: 01/12 – 05/12')).toBeTruthy()
     expect(within(chips).getByText('Sản phẩm: MUG')).toBeTruthy()
+  })
+
+  it('drops both days of the created range from its chip', async () => {
+    renderBoard('/design/board?from=2026-12-01&to=2026-12-05')
+    const chips = screen.getByRole('group', { name: 'Lọc thêm đang bật' })
+    await userEvent.click(within(chips).getByRole('button', { name: 'Bỏ lọc: Ngày tạo: 01/12 – 05/12' }))
+    await waitFor(() => expect(lastBoardFilters()).toEqual({}))
+    await waitFor(() => {
+      const params = new URLSearchParams(window.location.search)
+      expect([params.get('from'), params.get('to')]).toEqual([null, null])
+    })
+  })
+
+  it('keeps the filters few people reach for in the filter sheet of a phone, not in "Lọc nâng cao"', async () => {
+    mockViewport(390)
+    renderBoard('/design/board')
+    await userEvent.click(screen.getByRole('button', { name: 'Bộ lọc' }))
+    const sheet = await screen.findByRole('dialog', { name: 'Bộ lọc' })
+    expect(within(sheet).getByRole('combobox', { name: 'Hạn' })).toBeTruthy()
+    expect(within(sheet).getByRole('combobox', { name: 'Mức ưu tiên' })).toBeTruthy()
+    expect(within(sheet).getByRole('button', { name: 'Ngày tạo' })).toBeTruthy()
+    expect(within(sheet).getByRole('button', { name: 'Lọc nâng cao' })).toBeTruthy()
   })
 
   it('keeps the filters few people reach for in "Lọc nâng cao" and drops one from its chip', async () => {

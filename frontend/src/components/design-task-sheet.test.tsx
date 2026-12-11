@@ -427,6 +427,16 @@ describe('DesignTaskSheet states', () => {
     expect(onSearch).toHaveBeenCalledWith('HOD2DT-DEMO1')
   })
 
+  it('offers the way back to the board, not a SKU search, for a refused link of a task name', async () => {
+    state.error = { kind: 'permission', status: 403, title: 'Bạn không có quyền thực hiện việc này', detail: null }
+    const { onSearch, onClose } = renderSheet(sheet({ task: fields({ name: 'duejbonb5v' }) }))
+    expect(screen.getByText('Không tìm thấy task này')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /^Tìm SKU/ })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Về bảng' }))
+    expect(onClose).toHaveBeenCalled()
+    expect(onSearch).not.toHaveBeenCalled()
+  })
+
   it('shows "Chưa giao", no deadline and late words on a task in hand', () => {
     renderSheet(sheet({ task: fields({ deadline: '2026-11-01 10:00:00', status: 'in_progress' }) }))
     const brief = screen.getByRole('region', { name: 'Yêu cầu' })
