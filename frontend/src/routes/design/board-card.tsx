@@ -1,6 +1,6 @@
 import { ImageIcon, Maximize2 } from 'lucide-react'
-import { lazy, memo, Suspense, useState, type KeyboardEvent } from 'react'
-import { lateDays, PriorityChip, SalesChip } from '../../components/design-task-sheet'
+import { Fragment, lazy, memo, Suspense, useState, type KeyboardEvent } from 'react'
+import { lateDays, PriorityChip, SalesChip, STATUS_TONE } from '../../components/design-task-sheet'
 import {
   Badge,
   cn,
@@ -10,7 +10,7 @@ import {
   todayInVietnam,
   personColours,
 } from '@vet/ui'
-import { DESIGN_WORK_TYPE_LABEL, skuLabel } from '../../lib/design-board-api'
+import { DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, skuLabel } from '../../lib/design-board-api'
 import type { DesignBoardOptions, DesignTaskCard } from '../../types/design-board'
 
 const loadLightbox = () => import('../../components/design-lightbox')
@@ -109,18 +109,19 @@ export function columnAge(card: DesignTaskCard, now: Date = new Date()): { text:
 }
 
 /**
- * The chips of a card: the priority (only high and urgent), the deadline (none once done), the days in its column, the
- * wait for review, the round, sales and the Lark origin.
+ * The chips of a card: its status where no column says it (`status`, the gallery), the priority (only high and urgent),
+ * the deadline (none once done), the days in its column, the wait for review, the round, sales and the Lark origin.
  */
-function CardChips({ card }: { card: DesignTaskCard }) {
+function CardChips({ card, status = false }: { card: DesignTaskCard; status?: boolean }) {
   const due = Boolean(card.deadline) && card.status !== 'done'
   // A done task is no longer wanted by a date or a level.
   const priority = card.status === 'done' ? 0 : card.priority
   const wait = card.status === 'submitted' && card.last_submitted_at ? waiting(card.last_submitted_at) : null
   const age = columnAge(card)
-  if (!due && !wait && !age && priority < 1 && card.rounds_count <= 1 && !card.has_sales && !card.sales && !card.is_legacy) return null
+  if (!status && !due && !wait && !age && priority < 1 && card.rounds_count <= 1 && !card.has_sales && !card.sales && !card.is_legacy) return null
   return (
     <span className="mt-0.5 flex flex-wrap gap-1 text-left text-[12.5px] tabular-nums">
+      {status ? <Badge tone={STATUS_TONE[card.status]}>{DESIGN_STATUS_LABEL[card.status]}</Badge> : null}
       <PriorityChip priority={priority} />
       <DueChip card={card} />
       {age ? <Badge tone={age.late ? 'warn' : 'neutral'}>{age.text}</Badge> : null}
@@ -136,11 +137,26 @@ function CardChips({ card }: { card: DesignTaskCard }) {
   )
 }
 
+/**
+ * A SKU that may wrap only after its separators ("HANDBAG-AMZ-" / "VETA-057-"), never inside a part, because a part is
+ * what a designer reads and types back. The browser would not break before a digit on its own ("VETA-057"), so each
+ * separator gets a break point; `[overflow-wrap:anywhere]` on the caller still breaks a single part wider than its box.
+ */
+export function SkuText({ sku }: { sku: string }) {
+  const parts = sku.split(/(?<=[-/_.])/u)
+  return parts.map((part, index) => (
+    <Fragment key={index}>
+      {part}
+      {index < parts.length - 1 ? <wbr /> : null}
+    </Fragment>
+  ))
+}
+
 /** The SKU, whole: the code a designer reads and searches by wraps at its hyphens rather than end in an ellipsis. */
 function SkuLine({ card, className }: { card: DesignTaskCard; className?: string }) {
   return (
     <span className={cn('text-[13px] font-semibold [overflow-wrap:anywhere]', card.sku ? 'font-mono text-fg' : 'text-muted', className)}>
-      {skuLabel(card.sku)}
+      {card.sku ? <SkuText sku={card.sku} /> : skuLabel(card.sku)}
     </span>
   )
 }
@@ -156,6 +172,7 @@ export function CardBody({
   chips = true,
   compact = false,
   sku = true,
+  status = false,
 }: {
   card: DesignTaskCard
   options: DesignBoardOptions | null
@@ -163,6 +180,8 @@ export function CardBody({
   compact?: boolean
   /** False where the SKU has a line of its own above (the compact card). */
   sku?: boolean
+  /** The status among the chips, where no column says it (the gallery). */
+  status?: boolean
 }) {
   const designer = card.designer_name || card.designer
   const tone = card.designer ? personColours(card.designer) : null
@@ -207,7 +226,7 @@ export function CardBody({
       ) : (
         <span className="text-muted">Chưa giao</span>
       )}
-      {chips ? <CardChips card={card} /> : null}
+      {chips ? <CardChips card={card} status={status} /> : null}
     </span>
   )
 }
@@ -219,21 +238,31 @@ export function CardBody({
  * strip, so the cards with real pictures stand out, or nothing when there is no SKU either; in "Gọn" an image sign, the
  * whole SKU being on the line above. Never a broken image.
  */
-function Cover({ card, compact, onFail }: { card: DesignTaskCard; compact: boolean; onFail: () => void }) {
+function Cover({ card, compact, frame, onFail }: { card: DesignTaskCard; compact: boolean; frame: boolean; onFail: () => void }) {
   const [shown, setShown] = useState<'loading' | 'loaded' | 'failed'>('loading')
   const picture = shown === 'failed' ? null : card.cover
   const prefix = card.sku?.split('-')[0]
   // Nothing to show on a wide card (no picture, no SKU yet): no empty strip above the text.
-  if (!compact && !picture && !prefix) return null
+  if (!compact && !frame && !picture && !prefix) return null
   return (
     <span
       aria-hidden
       className={cn(
         'relative grid flex-none place-items-center overflow-hidden bg-app text-muted',
-        compact ? 'size-12 rounded-[8px]' : picture ? 'aspect-[4/3] w-full' : 'h-7 w-full border-b border-divider',
+        compact ? 'size-12 rounded-[8px]' : picture || frame ? 'aspect-[4/3] w-full' : 'h-7 w-full border-b border-divider',
       )}
     >
-      {prefix && !compact ? <span className="max-w-full truncate px-1 font-mono text-[12px] font-semibold">{prefix}</span> : <ImageIcon className="size-4" />}
+      {frame && !picture ? (
+        // A tile of the gallery keeps the frame of a picture, so the grid stays even: the sign and the SKU's start in it.
+        <span className="grid place-items-center gap-1">
+          <ImageIcon className="size-6" />
+          {prefix ? <span className="max-w-full truncate px-1 font-mono text-[12px] font-semibold">{prefix}</span> : null}
+        </span>
+      ) : prefix && !compact ? (
+        <span className="max-w-full truncate px-1 font-mono text-[12px] font-semibold">{prefix}</span>
+      ) : (
+        <ImageIcon className="size-4" />
+      )}
       {picture ? (
         <img
           src={picture}
@@ -270,18 +299,21 @@ export const BoardCard = memo(function BoardCard({
   options,
   density,
   onOpen,
+  gallery = false,
 }: {
   card: DesignTaskCard
   options: DesignBoardOptions | null
   density: CardDensity
   onOpen: (name: string) => void
+  /** A tile of the gallery: no column says its status, so a chip does, and a card with no picture keeps the frame of one. */
+  gallery?: boolean
 }) {
   const [looking, setLooking] = useState(false)
   // The cover that failed to load: no quick look on an image that is not there.
   const [failed, setFailed] = useState<string | null>(null)
   const compact = density === 'compact'
   const full = card.cover && card.cover !== failed ? card.cover_full : null
-  const cover = <Cover key={card.cover ?? ''} card={card} compact={compact} onFail={() => setFailed(card.cover)} />
+  const cover = <Cover key={card.cover ?? ''} card={card} compact={compact} frame={gallery} onFail={() => setFailed(card.cover)} />
   // The space bar of a focused button clicks it on release; with a quick look it opens the image, not the sheet.
   const onSpace = (event: KeyboardEvent<HTMLButtonElement>) => {
     if (event.key !== ' ' || !full) return
@@ -289,7 +321,7 @@ export const BoardCard = memo(function BoardCard({
     if (event.type === 'keydown' && !event.repeat) setLooking(true)
   }
   return (
-    <div className="group relative transition-[translate] duration-150 ease-out hover:-translate-y-px motion-reduce:transition-none motion-reduce:hover:translate-y-0">
+    <div className={cn('group relative transition-[translate] duration-150 ease-out hover:-translate-y-px motion-reduce:transition-none motion-reduce:hover:translate-y-0', gallery && 'h-full')}>
       <button
         type="button"
         data-task={card.name}
@@ -301,6 +333,7 @@ export const BoardCard = memo(function BoardCard({
         className={cn(
           'flex w-full flex-col overflow-hidden rounded-card border border-line bg-surface text-left transition-[box-shadow,border-color] duration-150 ease-out hover:border-line-strong group-hover:shadow-raised motion-reduce:transition-none',
           compact && 'gap-1 p-2',
+          gallery && 'h-full',
         )}
       >
         {compact ? (
@@ -313,13 +346,13 @@ export const BoardCard = memo(function BoardCard({
                 <CardBody card={card} options={options} chips={false} compact sku={false} />
               </span>
             </span>
-            <CardChips card={card} />
+            <CardChips card={card} status={gallery} />
           </>
         ) : (
           <>
             {cover}
             <span className="min-w-0 p-2.5">
-              <CardBody card={card} options={options} />
+              <CardBody card={card} options={options} status={gallery} />
             </span>
           </>
         )}

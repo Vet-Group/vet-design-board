@@ -941,6 +941,44 @@ describe('DesignBoard list sales', () => {
   })
 })
 
+describe('DesignBoard SKU wrapping and list pictures', () => {
+  it('breaks a long SKU only after its separators and shows the cover beside it in the list', () => {
+    state.rows = query({ rows: [row({ sku: 'HANDBAG-AMZ-VETA-057-NG-#4264316307-LNN', cover: 'https://cdn.example.test/a.webp' })], total: 1 })
+    renderBoard('/design/board?view=list')
+    const sku = screen.getByRole('table').querySelector<HTMLElement>('button[data-task]')!
+    expect(sku.textContent).toBe('HANDBAG-AMZ-VETA-057-NG-#4264316307-LNN')
+    // One break point after each of the six hyphens, none inside a part.
+    expect(sku.querySelectorAll('wbr')).toHaveLength(6)
+    expect(sku.className).not.toContain('break-all')
+    expect(sku.parentElement?.querySelector('img')?.getAttribute('src')).toBe('https://cdn.example.test/a.webp')
+  })
+})
+
+describe('DesignBoard gallery', () => {
+  it('shows the rows of the list as cards with their status, pages them and orders them', async () => {
+    state.rows = query({ rows: [row({ status: 'submitted' }), row({ name: 'DT-2', sku: 'MUG-ABC62', status: 'done' })], total: 120 })
+    renderBoard('/design/board?view=gallery')
+    expect(screen.getByRole('button', { name: 'Ảnh' }).getAttribute('aria-pressed')).toBe('true')
+    const gallery = screen.getByRole('region', { name: 'Ảnh task thiết kế' })
+    expect(within(gallery).getByText('Chờ duyệt')).toBeTruthy()
+    expect(within(gallery).getByText('Xong')).toBeTruthy()
+    expect(screen.queryByRole('table')).toBeNull()
+    expect(within(gallery).getAllByText('Trang 1/3 · 120 task')).toHaveLength(2)
+    await userEvent.click(within(screen.getByRole('navigation', { name: 'Lật trang ảnh' })).getByRole('button', { name: 'Trang sau' }))
+    await waitFor(() => expect(state.rowsAsked.at(-1)?.page).toBe(2))
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Sắp xếp ảnh' }), 'requested_at desc')
+    await waitFor(() => expect(state.rowsAsked.at(-1)).toMatchObject({ page: 1, sort: 'requested_at desc' }))
+    await userEvent.click(within(gallery).getByText('MUG-ABC62'))
+    await waitFor(() => expect(window.location.search).toContain('task=DT-2'))
+  })
+
+  it('says the filters match nothing instead of an empty grid', () => {
+    state.rows = query({ rows: [], total: 0 })
+    renderBoard('/design/board?view=gallery&store=S1')
+    expect(screen.getByText('Không có task khớp bộ lọc.')).toBeTruthy()
+  })
+})
+
 describe('DesignBoard create', () => {
   it('creates a task and says its SKU', async () => {
     createRun.mockResolvedValue({ task: 'DT-0009', sku: 'MUG-ABC70' })
