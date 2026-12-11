@@ -213,8 +213,9 @@ export function CardBody({
 }
 
 /**
- * The picture of a card, filling its frame (4:3 on a wide card, so a square mockup keeps most of itself; a square in
- * "Gọn"), fading in once loaded. Without one, or when it fails to load: on a wide card the start of the SKU on a quiet
+ * The picture of a card, whole inside its frame (4:3 on a wide card, a square in "Gọn") and never cropped: a design
+ * is checked to its edges, so a square mockup or two shirts side by side keep every part, the frame's colour filling the
+ * rest. It fades in once loaded. Without one, or when it fails to load: on a wide card the start of the SKU on a quiet
  * strip, so the cards with real pictures stand out, or nothing when there is no SKU either; in "Gọn" an image sign, the
  * whole SKU being on the line above. Never a broken image.
  */
@@ -250,7 +251,7 @@ function Cover({ card, compact, onFail }: { card: DesignTaskCard; compact: boole
             onFail()
           }}
           className={cn(
-            'absolute inset-0 size-full object-cover transition-opacity duration-200 ease-out motion-reduce:transition-none',
+            'absolute inset-0 size-full object-contain transition-opacity duration-200 ease-out motion-reduce:transition-none',
             shown === 'loaded' ? 'opacity-100' : 'opacity-0',
           )}
         />

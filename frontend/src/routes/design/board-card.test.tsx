@@ -61,6 +61,10 @@ describe('BoardCard', () => {
     expect(img.getAttribute('src')).toBe(COVER)
     expect([img.getAttribute('alt'), img.getAttribute('loading'), img.getAttribute('decoding')]).toEqual(['', 'lazy', 'async'])
     expect([img.getAttribute('width'), img.getAttribute('height')]).toEqual(['640', '480'])
+    // Whole inside the 4:3 frame: a square mockup is not cut at its top and bottom.
+    expect(img.className).toContain('object-contain')
+    expect(img.className).not.toContain('object-cover')
+    expect(img.parentElement?.className).toContain('aspect-[4/3]')
     expect(img.className).toContain('opacity-0')
     fireEvent.load(img)
     expect(img.className).toContain('opacity-100')
@@ -112,7 +116,7 @@ describe('BoardCard', () => {
     expect((opener.firstElementChild as HTMLElement).className).toContain('min-h-7 pr-8')
     const square = opener.querySelector('[aria-hidden]') as HTMLElement
     expect(square.className).toContain('size-12')
-    expect(square.querySelector('img')?.className).toContain('object-cover')
+    expect(square.querySelector('img')?.className).toContain('object-contain')
     expect(opener.className).toContain('p-2')
     expect(screen.getByText('Hạn 24/12').parentElement?.parentElement).toBe(opener)
     expect(screen.getByText('Có Sales')).toBeTruthy()
