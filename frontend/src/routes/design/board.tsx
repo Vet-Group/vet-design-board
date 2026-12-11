@@ -43,9 +43,9 @@ import { useDesignTaskChanged } from '../../lib/design-board-realtime'
 import { presetFor, readPresetChoice, REVIEW_ROLE, writePresetChoice, type BoardPresetId } from '../../lib/remembered-design-board'
 import { useCollapsedColumns } from './board-collapse'
 import { BoardCard, CardBody, storeLabel, useCardDensity, type CardDensity } from './board-card'
-import { CreatedDaysFilter } from './board-created-filter'
+import { CreatedDaysFilter, createdText } from './board-created-filter'
 import { SuggestSearch } from './board-suggest'
-import { condFilter, condToUrl, FreeFilter, FreeFilterChips, parseCond } from './board-free-filter'
+import { condFilter, condToUrl, FilterChip, FreeFilter, FreeFilterChips, parseCond } from './board-free-filter'
 import { DragCard, DropColumn, useBoardDrag, type BoardDrag } from './board-drag'
 import { ShortcutHint, useBoardKeys } from './board-keys'
 import type {
@@ -165,6 +165,9 @@ interface ColumnView {
   cards: DesignTaskCard[]
 }
 
+/** The column each card of the board sits in. */
+const placesOf = (columns: ColumnView[]) => new Map(columns.flatMap((column) => column.cards.map((card) => [card.name, column.status] as const)))
+
 /**
  * The six columns, or on a phone one at a time behind a tab of its label and count. Each column says how many tasks it
  * holds under the filters and offers "Xem thêm" while it shows fewer. A card can be dragged to another column. On a
@@ -197,6 +200,14 @@ function Board({
   onOpen: (name: string) => void
 }) {
   const [tab, setTab] = useState<DesignColumnStatus>('todo')
+  // A card that turns up in another column (a drag, a decision, another person's move) fades in there; the first
+  // render and a new page of a column do not, so a whole board never flashes. Reduced motion stops it (`animate-fade-in`).
+  const key = columns.map((column) => `${column.status}:${column.cards.map((card) => card.name).join(',')}`).join(';')
+  const [placed, setPlaced] = useState(() => ({ key, at: placesOf(columns), moved: new Set<string>() as ReadonlySet<string> }))
+  if (placed.key !== key) {
+    const at = placesOf(columns)
+    setPlaced({ key, at, moved: new Set([...at].filter(([name, status]) => (placed.at.get(name) ?? status) !== status).map(([name]) => name)) })
+  }
   // A phone shows one column behind its tab: nothing folds there.
   const folded = (status: DesignColumnStatus) => !phone && collapsed.has(status)
   // Folding swaps the strip and the header button: keep the keyboard on the button that took its place.
@@ -312,15 +323,15 @@ function Board({
               {column.cards.length ? (
                 <ul className="m-0 flex list-none flex-col gap-2 p-0">
                   {column.cards.map((card) => (
-                    <DragCard key={card.name} card={card} drag={drag}>
+                    <DragCard key={card.name} card={card} drag={drag} moved={placed.moved.has(card.name)}>
                       <BoardCard card={card} options={options} density={density} onOpen={onOpen} />
                     </DragCard>
                   ))}
                 </ul>
               ) : (
-                <p className="m-0 px-0.5 text-[12.5px] text-muted">
-                  <span className="mobile:hidden">—</span>
-                  <span className="hidden mobile:inline">Không có task nào.</span>
+                // A dashed frame says the column is empty, not still loading, and shows where a dragged card lands.
+                <p className="m-0 rounded-control border border-dashed border-line px-2 py-3 text-center text-[12.5px] text-muted mobile:border-0 mobile:px-0.5 mobile:text-left">
+                  Chưa có task
                 </p>
               )}
               {column.cards.length >= DESIGN_SHOWN_MAX && column.cards.length < column.count ? (
@@ -687,34 +698,10 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
       )}
     </>
   )
-  const secondary = (
+  // Filters few people reach for: in the panel "Lọc nâng cao" on a computer, so the open row stays short; each one
+  // that is on also shows as a chip under the bar. A phone keeps them in its sheet "Bộ lọc".
+  const rare = (
     <>
-      {/* Lark rows show by default, after the board's own tasks in each column (`_page`); a source narrows to one. It
-          waits here rather than in the first row: once every store is on ERP it is old history few people ask for. */}
-      <Select aria-label="Nguồn" className={FILTER_SELECT} value={url.legacy == null ? '' : String(url.legacy ? 1 : 0)} onChange={(event) => setFilter({ legacy: event.target.value === '' ? null : Number(event.target.value) })}>
-        <option value="">Mọi nguồn</option>
-        <option value="0">Task ERP</option>
-        <option value="1">Lịch sử Lark</option>
-      </Select>
-      <Toggle pressed={Boolean(url.unassigned)} onChange={(next) => setFilter({ unassigned: next ? 1 : null, designer: null })}>
-        Chưa giao
-      </Toggle>
-      <Select aria-label="Loại việc" className={FILTER_SELECT} value={url.type ?? ''} onChange={(event) => setFilter({ type: (event.target.value || null) as DesignWorkType | null })}>
-        <option value="">Mọi loại việc</option>
-        {WORK_TYPES.map((type) => (
-          <option key={type} value={type}>
-            {DESIGN_WORK_TYPE_LABEL[type]}
-          </option>
-        ))}
-      </Select>
-      <Select aria-label="Loại thiết kế" className={FILTER_SELECT} value={url.category ?? ''} onChange={(event) => setFilter({ category: event.target.value || null })}>
-        <option value="">Mọi loại thiết kế</option>
-        {categories.map((category) => (
-          <option key={category.name} value={category.name}>
-            {category.category_name}
-          </option>
-        ))}
-      </Select>
       {products.length ? (
         <Select aria-label="Sản phẩm" className={FILTER_SELECT} value={url.product ?? ''} onChange={(event) => setFilter({ product: event.target.value || null })}>
           <option value="">Mọi sản phẩm</option>
@@ -744,6 +731,52 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
           </option>
         ))}
       </Select>
+      <Select aria-label="Mức ưu tiên" className={FILTER_SELECT} value={url.priority ?? ''} onChange={(event) => setFilter({ priority: (event.target.value || null) as '1' | '2' | null })}>
+        <option value="">Mọi mức ưu tiên</option>
+        {PRIORITY_FILTER.map((entry) => (
+          <option key={entry.key} value={entry.key}>
+            {entry.label}
+          </option>
+        ))}
+      </Select>
+    </>
+  )
+  const rareChips = [
+    url.product ? { key: 'product', text: `Sản phẩm: ${products.find((product) => product.name === url.product)?.label || url.product}`, clear: { product: null } } : null,
+    url.by ? { key: 'by', text: `Người yêu cầu: ${requesters.find((person) => person.name === url.by)?.full_name || url.by}`, clear: { by: null } } : null,
+    url.from || url.to ? { key: 'created', text: createdText(url.from ?? '', url.to ?? ''), clear: { from: null, to: null } } : null,
+    url.due ? { key: 'due', text: `Hạn: ${DUE.find((entry) => entry.key === url.due)?.label ?? url.due}`, clear: { due: null } } : null,
+    url.priority ? { key: 'priority', text: `Mức ưu tiên: ${PRIORITY_FILTER.find((entry) => entry.key === url.priority)?.label ?? url.priority}`, clear: { priority: null } } : null,
+  ].filter((chip) => chip !== null)
+  const secondary = (
+    <>
+      {/* Lark rows show by default, after the board's own tasks in each column (`_page`); a source narrows to one. It
+          waits here rather than in the first row: once every store is on ERP it is old history few people ask for. */}
+      <Select aria-label="Nguồn" className={FILTER_SELECT} value={url.legacy == null ? '' : String(url.legacy ? 1 : 0)} onChange={(event) => setFilter({ legacy: event.target.value === '' ? null : Number(event.target.value) })}>
+        <option value="">Mọi nguồn</option>
+        <option value="0">Task ERP</option>
+        <option value="1">Lịch sử Lark</option>
+      </Select>
+      <Toggle pressed={Boolean(url.unassigned)} onChange={(next) => setFilter({ unassigned: next ? 1 : null, designer: null })}>
+        Chưa giao
+      </Toggle>
+      <Select aria-label="Loại việc" className={FILTER_SELECT} value={url.type ?? ''} onChange={(event) => setFilter({ type: (event.target.value || null) as DesignWorkType | null })}>
+        <option value="">Mọi loại việc</option>
+        {WORK_TYPES.map((type) => (
+          <option key={type} value={type}>
+            {DESIGN_WORK_TYPE_LABEL[type]}
+          </option>
+        ))}
+      </Select>
+      <Select aria-label="Loại thiết kế" className={FILTER_SELECT} value={url.category ?? ''} onChange={(event) => setFilter({ category: event.target.value || null })}>
+        <option value="">Mọi loại thiết kế</option>
+        {categories.map((category) => (
+          <option key={category.name} value={category.name}>
+            {category.category_name}
+          </option>
+        ))}
+      </Select>
+      {phone ? rare : null}
       {list ? (
         <Select aria-label="Trạng thái" className={FILTER_SELECT} value={url.status ?? ''} onChange={(event) => setFilter({ status: (event.target.value || null) as DesignTaskStatus | null })}>
           <option value="">Mọi trạng thái</option>
@@ -754,14 +787,6 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
           ))}
         </Select>
       ) : null}
-      <Select aria-label="Mức ưu tiên" className={FILTER_SELECT} value={url.priority ?? ''} onChange={(event) => setFilter({ priority: (event.target.value || null) as '1' | '2' | null })}>
-        <option value="">Mọi mức ưu tiên</option>
-        {PRIORITY_FILTER.map((entry) => (
-          <option key={entry.key} value={entry.key}>
-            {entry.label}
-          </option>
-        ))}
-      </Select>
       <SuggestSearch
         className="w-[240px] flex-none mobile:w-full"
         value={url.theme ?? ''}
@@ -779,7 +804,14 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
           </>
         )}
       />
-      <FreeFilter cond={free} options={options.data} partner={partner} onChange={(next) => setFilter({ cond: condToUrl(next) })} />
+      <FreeFilter
+        cond={free}
+        options={options.data}
+        partner={partner}
+        onChange={(next) => setFilter({ cond: condToUrl(next) })}
+        quick={phone ? undefined : rare}
+        quickCount={phone ? 0 : rareChips.length}
+      />
       {list ? null : (
         <Toggle pressed={url.sort === PRIORITY_FIRST} onChange={(next) => go({ sort: next ? PRIORITY_FIRST : null })}>
           Ưu tiên trước
@@ -892,6 +924,24 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
           ) : null}
         </>
       )}
+      {rareChips.length ? (
+        <div role="group" aria-label="Lọc thêm đang bật" className="flex min-w-0 flex-wrap items-center gap-2">
+          {rareChips.map((chip) => (
+            <FilterChip
+              key={chip.key}
+              text={chip.text}
+              drop="Bỏ lọc"
+              onDrop={() => {
+                setFilter(chip.clear)
+                // The chip's own button leaves the page: the keyboard moves to the next chip, else to the filters.
+                requestAnimationFrame(() =>
+                  (document.querySelector<HTMLElement>('[aria-label="Lọc thêm đang bật"] button') ?? document.getElementById('board-more-button') ?? document.getElementById('board-filter-done'))?.focus(),
+                )
+              }}
+            />
+          ))}
+        </div>
+      ) : null}
       <FreeFilterChips cond={free} options={options.data} onChange={(next) => setFilter({ cond: condToUrl(next) })} />
       {options.error ? <ErrorNotice error={options.error} /> : null}
       {list ? (
@@ -953,6 +1003,7 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
         move={move}
         onClose={() => open(null)}
         onOpenTask={open}
+        onSearch={(text) => void setUrl({ task: null, decide: null, step: null, q: text.trim() || null, page: 1 })}
         onCreateFrom={(prefill) => {
           open(null)
           setCreating({ prefill })

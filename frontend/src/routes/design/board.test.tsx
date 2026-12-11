@@ -86,11 +86,19 @@ async function openMoreFilters() {
   await userEvent.click(await screen.findByRole('button', { name: /^Bộ lọc khác/ }))
 }
 
+/** Opens "Lọc nâng cao", whose top holds the filters few people reach for on a computer. */
+async function openRareFilters() {
+  await openMoreFilters()
+  await userEvent.click(screen.getByRole('button', { name: /^Lọc nâng cao/ }))
+  return screen.findByRole('group', { name: 'Lọc thêm' })
+}
+
 function renderBoard(url: string, features: string[] = SELLER, roles: string[] = ['VET Seller']) {
   bootState.boot = bootOf(roles, { features })
   bootState.pending = false
   window.history.pushState({}, '', url)
-  return render(
+  // A new tree each time: React re-renders nothing for the element it already has.
+  const tree = () => (
     <BrowserRouter>
       <NuqsAdapter>
         <SessionProvider value={{ user: 'seller@example.test', full_name: 'Seller', roles }}>
@@ -99,8 +107,10 @@ function renderBoard(url: string, features: string[] = SELLER, roles: string[] =
           </Routes>
         </SessionProvider>
       </NuqsAdapter>
-    </BrowserRouter>,
+    </BrowserRouter>
   )
+  const view = render(tree())
+  return Object.assign(view, { again: () => view.rerender(tree()) })
 }
 
 const lastBoardFilters = () => state.boardAsked.at(-1)
@@ -168,11 +178,30 @@ describe('DesignBoard access and states', () => {
     expect(busy?.className).toContain('opacity-60')
   })
 
-  it('says an empty column has no task instead of a bare dash on a phone', () => {
-    mockViewport(390)
+  it('fades in a card that moved to another column, and no card of the first board', () => {
+    state.board = query(board([card({ name: 'a', status: 'todo' }), card({ name: 'b', status: 'todo' })]))
+    const view = renderBoard('/design/board')
+    expect(document.querySelector('[data-moved]')).toBeNull()
+    state.board = query(board([card({ name: 'a', status: 'in_progress' }), card({ name: 'b', status: 'todo' })]))
+    view.again()
+    const moved = Array.from(document.querySelectorAll<HTMLElement>('[data-moved]'))
+    expect(moved).toHaveLength(1)
+    expect(moved[0]!.className).toContain('animate-fade-in')
+    expect(column(/Đang thiết kế/).contains(moved[0]!)).toBe(true)
+    // A card the board did not hold before (a new page of a column) is not a move: nothing fades.
+    state.board = query(board([card({ name: 'a', status: 'in_progress' }), card({ name: 'b', status: 'todo' }), card({ name: 'c', status: 'todo' })]))
+    view.again()
+    expect(document.querySelector('[data-moved]')).toBeNull()
+  })
+
+  it('says an empty column has no task yet, on a computer and on a phone', () => {
     state.board = query(board([card({ status: 'todo' })]))
+    const wide = renderBoard('/design/board')
+    expect(within(column(/Chờ duyệt/)).getByText('Chưa có task')).toBeTruthy()
+    wide.unmount()
+    mockViewport(390)
     renderBoard('/design/board')
-    expect(within(column(/Chờ duyệt/)).getByText('Không có task nào.')).toBeTruthy()
+    expect(within(column(/Chờ duyệt/)).getByText('Chưa có task')).toBeTruthy()
   })
 
   it('is not busy once the board has loaded', () => {
@@ -651,9 +680,9 @@ describe('DesignBoard views and filters in a view transition', () => {
 describe('DesignBoard address', () => {
   it('keeps the filters in the address', async () => {
     renderBoard('/design/board', SELLER, ['VET Operations Lead'])
-    await openMoreFilters()
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Store' }), 'E2EDS')
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Hạn' }), 'overdue')
+    await userEvent.selectOptions(within(await openRareFilters()).getByRole('combobox', { name: 'Hạn' }), 'overdue')
+    await userEvent.keyboard('{Escape}')
     await userEvent.click(screen.getByRole('button', { name: 'Của tôi' }))
     await userEvent.click(screen.getByRole('button', { name: 'Xong 30 ngày' }))
     await waitFor(() => expect(lastBoardFilters()).toEqual({ design_store: 'E2EDS', due: 'overdue', mine: 1, all_done: 1 }))
@@ -683,8 +712,8 @@ describe('DesignBoard address', () => {
 
   it('keeps the priority filter and the priority-first sort in the address and asks the server for them', async () => {
     renderBoard('/design/board')
-    await openMoreFilters()
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Mức ưu tiên' }), '2')
+    await userEvent.selectOptions(within(await openRareFilters()).getByRole('combobox', { name: 'Mức ưu tiên' }), '2')
+    await userEvent.keyboard('{Escape}')
     await userEvent.click(screen.getByRole('button', { name: 'Ưu tiên trước' }))
     await waitFor(() => expect(lastBoardFilters()).toEqual({ priority: 2, sort: 'priority' }))
     await waitFor(() => {
@@ -696,7 +725,45 @@ describe('DesignBoard address', () => {
   it('asks the server for the days, category, product, requester and theme the address names', () => {
     renderBoard('/design/board?from=2026-12-01&to=2026-12-05&category=CAT-WRAP&product=MUG&by=seller@example.test&theme=Cats')
     expect(lastBoardFilters()).toEqual({ from: '2026-12-01', to: '2026-12-05', category: 'CAT-WRAP', product: 'MUG', requested_by: 'seller@example.test', theme: 'Cats' })
-    expect(screen.getByRole('button', { name: 'Ngày tạo: 01/12 – 05/12' })).toBeTruthy()
+    // Filters few people reach for wait in "Lọc nâng cao", which counts them; each one on is a chip that drops it.
+    expect(screen.getByRole('button', { name: 'Lọc nâng cao (3)' })).toBeTruthy()
+    const chips = screen.getByRole('group', { name: 'Lọc thêm đang bật' })
+    expect(within(chips).getByText('Ngày tạo: 01/12 – 05/12')).toBeTruthy()
+    expect(within(chips).getByText('Sản phẩm: MUG')).toBeTruthy()
+  })
+
+  it('drops both days of the created range from its chip', async () => {
+    renderBoard('/design/board?from=2026-12-01&to=2026-12-05')
+    const chips = screen.getByRole('group', { name: 'Lọc thêm đang bật' })
+    await userEvent.click(within(chips).getByRole('button', { name: 'Bỏ lọc: Ngày tạo: 01/12 – 05/12' }))
+    await waitFor(() => expect(lastBoardFilters()).toEqual({}))
+    await waitFor(() => {
+      const params = new URLSearchParams(window.location.search)
+      expect([params.get('from'), params.get('to')]).toEqual([null, null])
+    })
+  })
+
+  it('keeps the filters few people reach for in the filter sheet of a phone, not in "Lọc nâng cao"', async () => {
+    mockViewport(390)
+    renderBoard('/design/board')
+    await userEvent.click(screen.getByRole('button', { name: 'Bộ lọc' }))
+    const sheet = await screen.findByRole('dialog', { name: 'Bộ lọc' })
+    expect(within(sheet).getByRole('combobox', { name: 'Hạn' })).toBeTruthy()
+    expect(within(sheet).getByRole('combobox', { name: 'Mức ưu tiên' })).toBeTruthy()
+    expect(within(sheet).getByRole('button', { name: 'Ngày tạo' })).toBeTruthy()
+    expect(within(sheet).getByRole('button', { name: 'Lọc nâng cao' })).toBeTruthy()
+  })
+
+  it('keeps the filters few people reach for in "Lọc nâng cao" and drops one from its chip', async () => {
+    renderBoard('/design/board?due=overdue&store=E2EDS')
+    expect(screen.queryByRole('combobox', { name: 'Hạn' })).toBeNull()
+    const quick = await openRareFilters()
+    expect((within(quick).getByRole('combobox', { name: 'Hạn' }) as HTMLSelectElement).value).toBe('overdue')
+    await userEvent.keyboard('{Escape}')
+    const chips = screen.getByRole('group', { name: 'Lọc thêm đang bật' })
+    await userEvent.click(within(chips).getByRole('button', { name: 'Bỏ lọc: Hạn: Quá hạn' }))
+    await waitFor(() => expect(lastBoardFilters()).toEqual({ design_store: 'E2EDS' }))
+    expect(screen.queryByRole('group', { name: 'Lọc thêm đang bật' })).toBeNull()
   })
 
   it('keeps the design category in the address and finds a theme by any part of it', async () => {

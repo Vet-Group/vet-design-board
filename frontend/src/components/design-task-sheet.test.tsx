@@ -52,6 +52,7 @@ function renderSheet(data: SheetData, decide = false, reviewer = false) {
   const props = {
     onClose: vi.fn(),
     onOpenTask: vi.fn(),
+    onSearch: vi.fn(),
     onCreateFrom: vi.fn(),
     onDone: vi.fn(),
     move: vi.fn((_task: string, _to: unknown, run: () => Promise<unknown>) => run()),
@@ -411,10 +412,29 @@ describe('DesignTaskSheet states', () => {
   })
 
   it('shows the error of the read with "Thử lại"', () => {
-    state.error = { kind: 'permission', status: 403, title: 'Không có quyền', detail: 'Bạn không xem được task này.' }
+    state.error = { kind: 'server', status: 500, title: 'Máy chủ báo lỗi', detail: 'Lỗi tạm thời.' }
     renderSheet(sheet())
-    expect(screen.getByText('Không có quyền')).toBeTruthy()
+    expect(screen.getByText('Máy chủ báo lỗi')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Thử lại' })).toBeTruthy()
+  })
+
+  it('says a refused link names no task it can show, and offers its name as a SKU search', async () => {
+    state.error = { kind: 'permission', status: 403, title: 'Bạn không có quyền thực hiện việc này', detail: null }
+    const { onSearch } = renderSheet(sheet({ task: fields({ name: 'HOD2DT-DEMO1' }) }))
+    expect(screen.getByText('Không tìm thấy task này')).toBeTruthy()
+    expect(screen.queryByText('Bạn không có quyền thực hiện việc này')).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Tìm SKU “HOD2DT-DEMO1”' }))
+    expect(onSearch).toHaveBeenCalledWith('HOD2DT-DEMO1')
+  })
+
+  it('offers the way back to the board, not a SKU search, for a refused link of a task name', async () => {
+    state.error = { kind: 'permission', status: 403, title: 'Bạn không có quyền thực hiện việc này', detail: null }
+    const { onSearch, onClose } = renderSheet(sheet({ task: fields({ name: 'duejbonb5v' }) }))
+    expect(screen.getByText('Không tìm thấy task này')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /^Tìm SKU/ })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Về bảng' }))
+    expect(onClose).toHaveBeenCalled()
+    expect(onSearch).not.toHaveBeenCalled()
   })
 
   it('shows "Chưa giao", no deadline and late words on a task in hand', () => {

@@ -200,7 +200,7 @@ export function renderDragPreview(container: HTMLElement, card: DesignTaskCard, 
 }
 
 /** A card of the board that can be dragged to another column; a task taken over from Lark only shows. */
-export function DragCard({ card, drag, children }: { card: DesignTaskCard; drag: BoardDrag; children: ReactNode }) {
+export function DragCard({ card, drag, moved = false, children }: { card: DesignTaskCard; drag: BoardDrag; moved?: boolean; children: ReactNode }) {
   const ref = useRef<HTMLLIElement>(null)
   useEffect(() => {
     const element = ref.current
@@ -217,7 +217,7 @@ export function DragCard({ card, drag, children }: { card: DesignTaskCard; drag:
     })
   }, [card])
   return (
-    <li ref={ref} className={drag.dragging === card.name ? 'opacity-50' : undefined}>
+    <li ref={ref} data-moved={moved || undefined} className={cn(drag.dragging === card.name && 'opacity-50', moved && 'animate-fade-in')}>
       {children}
     </li>
   )
@@ -225,7 +225,7 @@ export function DragCard({ card, drag, children }: { card: DesignTaskCard; drag:
 
 /**
  * A column of the board as a drop target. While a card is dragged, a column its move is open to is outlined (filled
- * under the pointer), and any other one shows the server's reason over its top. Nothing animates.
+ * under the pointer), and any other one shows the server's reason over its top. The outline itself does not animate.
  */
 export function DropColumn({
   status,
