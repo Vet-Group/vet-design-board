@@ -1,5 +1,5 @@
 import type { ColumnDef } from '@tanstack/react-table'
-import { ChevronDown, ChevronsLeft, Plus } from 'lucide-react'
+import { ChevronDown, ChevronsLeft, Columns3, Images, List, Plus } from 'lucide-react'
 import { parseAsInteger, parseAsString, parseAsStringLiteral, useQueryStates } from 'nuqs'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSWRConfig } from 'swr'
@@ -42,7 +42,8 @@ import { boardKey, DESIGN_COLUMNS, DESIGN_FEATURE, DESIGN_PRIORITY_LABEL, DESIGN
 import { useDesignTaskChanged } from '../../lib/design-board-realtime'
 import { presetFor, readPresetChoice, REVIEW_ROLE, writePresetChoice, type BoardPresetId } from '../../lib/remembered-design-board'
 import { useCollapsedColumns } from './board-collapse'
-import { BoardCard, CardBody, storeLabel, useCardDensity, type CardDensity } from './board-card'
+import { BoardCard, CardBody, SkuText, storeLabel, useCardDensity, type CardDensity } from './board-card'
+import { BoardGallery } from './board-gallery'
 import { CreatedDaysFilter, createdText } from './board-created-filter'
 import { SuggestSearch } from './board-suggest'
 import { condFilter, condToUrl, FilterChip, FreeFilter, FreeFilterChips, parseCond } from './board-free-filter'
@@ -91,7 +92,7 @@ const PARTNER_ROLE = 'VET Design Partner'
  * dropped on a column asks for.
  */
 const urlParsers = {
-  view: parseAsStringLiteral(['list', 'board'] as const),
+  view: parseAsStringLiteral(['list', 'board', 'gallery'] as const),
   store: parseAsString,
   designer: parseAsString,
   unassigned: parseAsInteger,
@@ -142,8 +143,8 @@ interface FilterValues {
  * The first view by role (`presetFor`): what it sets in the address, what takes it off, and its label. "Của tôi" is
  * the filter of the tasks given to the person or asked by them, which is both a Designer's queue and a Seller's requests.
  */
-const PRESETS: Record<BoardPresetId, { label: string; on: Partial<FilterValues> & { view?: 'list' }; off: Partial<FilterValues>; active: (url: Pick<FilterValues, 'status' | 'mine'> & { view: 'list' | 'board' | null }) => boolean }> = {
-  review: { label: 'Chờ duyệt', on: { status: 'submitted', view: 'list' }, off: { status: null }, active: (url) => url.status === 'submitted' && url.view === 'list' },
+const PRESETS: Record<BoardPresetId, { label: string; on: Partial<FilterValues> & { view?: 'list' }; off: Partial<FilterValues>; active: (url: Pick<FilterValues, 'status' | 'mine'> & { view: 'list' | 'board' | 'gallery' | null }) => boolean }> = {
+  review: { label: 'Chờ duyệt', on: { status: 'submitted', view: 'list' }, off: { status: null }, active: (url) => url.status === 'submitted' && (url.view === 'list' || url.view === 'gallery') },
   mine: { label: 'Việc của tôi', on: { mine: 1 }, off: { mine: null }, active: (url) => Boolean(url.mine) },
   requested: { label: 'Tôi yêu cầu', on: { mine: 1 }, off: { mine: null }, active: (url) => Boolean(url.mine) },
 }
@@ -385,9 +386,28 @@ function listColumns(options: DesignBoardOptions | null, onOpen: (name: string) 
       id: 'sku',
       header: 'SKU',
       cell: ({ row }) => (
-        <button type="button" data-task={row.original.name} onClick={() => onOpen(row.original.name)} className={cn('text-left text-[13px] font-semibold', row.original.sku ? 'font-mono [word-break:break-all]' : 'text-muted')}>
-          {skuLabel(row.original.sku)}
-        </button>
+        <span className="flex min-w-0 items-center gap-2">
+          {/* The design at a glance: a designer knows a task by its picture sooner than by its code. */}
+          {row.original.cover ? (
+            <img
+              src={row.original.cover}
+              alt=""
+              width={40}
+              height={40}
+              loading="lazy"
+              decoding="async"
+              referrerPolicy="no-referrer"
+              // A picture that fails to load leaves the SKU alone, never a broken image.
+              onError={(event) => {
+                event.currentTarget.hidden = true
+              }}
+              className="size-10 flex-none rounded-[6px] border border-divider bg-app object-contain"
+            />
+          ) : null}
+          <button type="button" data-task={row.original.name} onClick={() => onOpen(row.original.name)} className={cn('min-w-0 text-left text-[13px] font-semibold', row.original.sku ? 'font-mono [overflow-wrap:anywhere]' : 'text-muted')}>
+            {row.original.sku ? <SkuText sku={row.original.sku} /> : skuLabel(row.original.sku)}
+          </button>
+        </span>
       ),
     },
     { id: 'design_store', header: 'Store', enableSorting: false, cell: ({ row }) => storeLabel(options, row.original.design_store) },
@@ -466,7 +486,9 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
   const [loadingMore, setLoadingMore] = useState<DesignColumnStatus | null>(null)
   const [moreError, setMoreError] = useState<{ status: DesignColumnStatus; error: UiError } | null>(null)
   const phone = useMediaQuery(MOBILE_QUERY)
-  const list = url.view === 'list'
+  // The gallery shows the list's rows as pictures: it reads, filters and pages them as the list does.
+  const gallery = url.view === 'gallery'
+  const list = url.view === 'list' || gallery
   const presetId = presetFor(session.roles)
   const preset = presetId ? PRESETS[presetId] : null
   const presetOn = preset?.active(url) ?? false
@@ -554,7 +576,9 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
   const choosePreset = (on: boolean) => {
     if (!preset) return
     writePresetChoice(session.user, on ? 'preset' : 'all')
-    go({ ...(on ? preset.on : preset.off), page: 1 })
+    // The review preset is a list of rows: the gallery shows the same rows, so a person in the gallery stays there.
+    const patch = on && gallery && preset.on.view ? { ...preset.on, view: 'gallery' as const } : on ? preset.on : preset.off
+    go({ ...patch, page: 1 })
   }
   const clear = () => go({ ...CLEARED, page: 1 })
 
@@ -847,19 +871,22 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
             <div role="group" aria-label="Cách xem" className="flex gap-1">
               {(
                 [
-                  { view: 'board', label: 'Bảng' },
-                  { view: 'list', label: 'Danh sách' },
+                  { view: 'board', label: 'Bảng', Icon: Columns3 },
+                  { view: 'list', label: 'Danh sách', Icon: List },
+                  { view: 'gallery', label: 'Ảnh', Icon: Images },
                 ] as const
               ).map((entry) => (
+                // On a phone each view is its sign alone, 44px square, so the three fit the bar beside the other actions.
                 <Button
                   key={entry.label}
                   size="sm"
-                  className="mobile:h-11"
+                  className="mobile:size-11 mobile:px-0"
                   variant={(url.view ?? 'board') === entry.view ? 'ink' : 'secondary'}
                   aria-pressed={(url.view ?? 'board') === entry.view}
                   onClick={() => go({ view: entry.view, page: 1 })}
                 >
-                  {entry.label}
+                  <entry.Icon className="hidden size-4 mobile:block" aria-hidden />
+                  <span className="mobile:sr-only">{entry.label}</span>
                 </Button>
               ))}
             </div>
@@ -948,6 +975,20 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
       {list ? (
         rows.error ? (
           <Retry error={rows.error} onRetry={rows.reload} onClear={noFilter ? undefined : clear} />
+        ) : gallery ? (
+          <BoardGallery
+            rows={rows.data?.rows ?? null}
+            total={rows.data?.total ?? 0}
+            page={url.page}
+            pageSize={DESIGN_ROWS_PAGE}
+            sort={url.sort ?? ''}
+            loading={rows.loading}
+            options={options.data}
+            empty={empty}
+            onOpen={open}
+            onPage={(next) => withViewTransition(() => void setUrl({ page: next }))}
+            onSort={(sort) => go({ sort: sort || null, page: 1 })}
+          />
         ) : (
           <DataTable<DesignTaskRow>
             label="Task thiết kế"
