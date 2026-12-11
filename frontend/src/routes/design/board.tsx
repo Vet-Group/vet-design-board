@@ -290,9 +290,10 @@ function Board({
               tabIndex={phone ? 0 : undefined}
               className={cn('flex min-w-0 flex-col gap-2 rounded-card border border-divider p-2 mobile:border-0 mobile:p-0', tab === column.status ? null : 'mobile:hidden')}
             >
-              <h2 className="sticky top-0 z-[2] m-0 flex flex-wrap items-baseline justify-between gap-x-2 bg-inherit px-0.5 text-[13px] font-semibold mobile:hidden">
-                <span>{DESIGN_STATUS_LABEL[column.status]}</span>
-                <span className="flex items-center gap-1">
+              <h2 className="sticky top-0 z-[2] m-0 flex flex-wrap items-baseline justify-between gap-x-1 bg-inherit px-0.5 text-[13px] font-semibold mobile:hidden">
+                {/* Zero basis: a long label wraps inside its own box, never pushing the count and fold button to a row of their own. */}
+                <span className="flex-1">{DESIGN_STATUS_LABEL[column.status]}</span>
+                <span className="flex flex-none items-center gap-1">
                   <Badge tone={STATUS_TONE[column.status]} className="font-mono tabular-nums">
                     {formatNumber(column.count)}
                   </Badge>
