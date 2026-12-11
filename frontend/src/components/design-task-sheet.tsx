@@ -155,6 +155,8 @@ export function DesignTaskSheet(props: {
   reviewer?: boolean
   onClose: () => void
   onOpenTask: (name: string) => void
+  /** Looks the link's name up as a SKU on the board, offered when no task answers to it. */
+  onSearch?: (text: string) => void
   onCreateFrom: (prefill: TaskPrefill) => void
   onDone: (message: string) => void
   /** The next task waiting for a decision, other than the open one: "Task tiếp" in the sheet offers it after a decision. */
@@ -180,6 +182,7 @@ function OpenSheet({
   reviewer = false,
   onClose,
   onOpenTask,
+  onSearch,
   onCreateFrom,
   onDone,
   nextReview = null,
@@ -219,6 +222,23 @@ function OpenSheet({
               </Button>
             ) : null}
           </div>
+          {sheet.error?.kind === 'permission' ? (
+            // The server answers a name it does not know as it answers a task out of the person's stores, so neither
+            // tells the other apart; the words cover both, and a link that carried a SKU is one click from its search.
+            <Notice
+              tone="warn"
+              title="Không tìm thấy task này"
+              action={
+                onSearch ? (
+                  <Button size="sm" className="mobile:h-11" onClick={() => onSearch(task)}>
+                    Tìm SKU “{task}”
+                  </Button>
+                ) : undefined
+              }
+            >
+              Mã trong đường link có thể sai, hoặc task thuộc store bạn không được xem.
+            </Notice>
+          ) : (
           <QueryState query={sheet} rows={6}>
             {(loaded) => (
               <SheetBody
@@ -246,6 +266,7 @@ function OpenSheet({
               />
             )}
           </QueryState>
+          )}
         </DialogBody>
       </DialogContent>
     </Dialog>
@@ -429,6 +450,8 @@ function SheetBody({
       ) : null}
       {failure ? <ErrorNotice error={failure} /> : null}
       {step && options ? (
+        // A step takes the place of the buttons: it fades in, so the swap reads as one thing turning into another.
+        <div key={step} className="animate-fade-in min-w-0">
         <StepView
           step={step}
           data={data}
@@ -439,6 +462,7 @@ function SheetBody({
           onDone={done}
           onCreateFrom={onCreateFrom}
         />
+        </div>
       ) : (
         <ActionBar barRef={bar} entries={entries.filter((entry) => !pinned.includes(entry))} states={states} busy={busy || !options} onPress={press} folded={phone} />
       )}

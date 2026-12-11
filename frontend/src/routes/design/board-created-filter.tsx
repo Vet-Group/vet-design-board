@@ -44,6 +44,9 @@ export function createdLabel(from: string, to: string, presets: DayRangePreset[]
   return from ? `Từ ${shortDay(from)}` : `Đến ${shortDay(to)}`
 }
 
+/** The range in words, as its chip says it: "Ngày tạo: 7 ngày qua". */
+export const createdText = (from: string, to: string): string => `${NAME}: ${createdLabel(from, to, createdPresets(todayInVietnam()))}`
+
 /**
  * "Ngày tạo" of the board: the days a task was asked for (Vietnam time), both ends included, in a popover on a computer
  * and a sheet on a phone, with a button that drops the range.
