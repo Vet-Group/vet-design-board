@@ -1,5 +1,5 @@
 import type { ColumnDef } from '@tanstack/react-table'
-import { ChevronDown, ChevronsLeft, Plus } from 'lucide-react'
+import { ChevronDown, ChevronsLeft, Columns3, Images, List, Plus } from 'lucide-react'
 import { parseAsInteger, parseAsString, parseAsStringLiteral, useQueryStates } from 'nuqs'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSWRConfig } from 'swr'
@@ -144,7 +144,7 @@ interface FilterValues {
  * the filter of the tasks given to the person or asked by them, which is both a Designer's queue and a Seller's requests.
  */
 const PRESETS: Record<BoardPresetId, { label: string; on: Partial<FilterValues> & { view?: 'list' }; off: Partial<FilterValues>; active: (url: Pick<FilterValues, 'status' | 'mine'> & { view: 'list' | 'board' | 'gallery' | null }) => boolean }> = {
-  review: { label: 'Chờ duyệt', on: { status: 'submitted', view: 'list' }, off: { status: null }, active: (url) => url.status === 'submitted' && url.view === 'list' },
+  review: { label: 'Chờ duyệt', on: { status: 'submitted', view: 'list' }, off: { status: null }, active: (url) => url.status === 'submitted' && (url.view === 'list' || url.view === 'gallery') },
   mine: { label: 'Việc của tôi', on: { mine: 1 }, off: { mine: null }, active: (url) => Boolean(url.mine) },
   requested: { label: 'Tôi yêu cầu', on: { mine: 1 }, off: { mine: null }, active: (url) => Boolean(url.mine) },
 }
@@ -397,6 +397,10 @@ function listColumns(options: DesignBoardOptions | null, onOpen: (name: string) 
               loading="lazy"
               decoding="async"
               referrerPolicy="no-referrer"
+              // A picture that fails to load leaves the SKU alone, never a broken image.
+              onError={(event) => {
+                event.currentTarget.hidden = true
+              }}
               className="size-10 flex-none rounded-[6px] border border-divider bg-app object-contain"
             />
           ) : null}
@@ -572,7 +576,9 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
   const choosePreset = (on: boolean) => {
     if (!preset) return
     writePresetChoice(session.user, on ? 'preset' : 'all')
-    go({ ...(on ? preset.on : preset.off), page: 1 })
+    // The review preset is a list of rows: the gallery shows the same rows, so a person in the gallery stays there.
+    const patch = on && gallery && preset.on.view ? { ...preset.on, view: 'gallery' as const } : on ? preset.on : preset.off
+    go({ ...patch, page: 1 })
   }
   const clear = () => go({ ...CLEARED, page: 1 })
 
@@ -865,20 +871,22 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
             <div role="group" aria-label="Cách xem" className="flex gap-1">
               {(
                 [
-                  { view: 'board', label: 'Bảng' },
-                  { view: 'list', label: 'Danh sách' },
-                  { view: 'gallery', label: 'Ảnh' },
+                  { view: 'board', label: 'Bảng', Icon: Columns3 },
+                  { view: 'list', label: 'Danh sách', Icon: List },
+                  { view: 'gallery', label: 'Ảnh', Icon: Images },
                 ] as const
               ).map((entry) => (
+                // On a phone each view is its sign alone, 44px square, so the three fit the bar beside the other actions.
                 <Button
                   key={entry.label}
                   size="sm"
-                  className="mobile:h-11"
+                  className="mobile:size-11 mobile:px-0"
                   variant={(url.view ?? 'board') === entry.view ? 'ink' : 'secondary'}
                   aria-pressed={(url.view ?? 'board') === entry.view}
                   onClick={() => go({ view: entry.view, page: 1 })}
                 >
-                  {entry.label}
+                  <entry.Icon className="hidden size-4 mobile:block" aria-hidden />
+                  <span className="mobile:sr-only">{entry.label}</span>
                 </Button>
               ))}
             </div>

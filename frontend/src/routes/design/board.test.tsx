@@ -584,7 +584,7 @@ describe('DesignBoard on a phone', () => {
     expect(screen.queryByRole('group', { name: 'Bộ lọc' })).toBeNull()
     expect(screen.queryByRole('combobox', { name: 'Store' })).toBeNull()
     expect(screen.getByRole('combobox', { name: 'Tìm SKU' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Bảng' }).className).toContain('mobile:h-11')
+    expect(screen.getByRole('button', { name: 'Bảng' }).className).toContain('mobile:size-11')
     await userEvent.click(screen.getByRole('button', { name: 'Bộ lọc (1)' }))
     const sheet = await screen.findByRole('dialog', { name: 'Bộ lọc' })
     expect((within(sheet).getByRole('combobox', { name: 'Store' }) as HTMLSelectElement).value).toBe('E2EDS')
@@ -970,6 +970,16 @@ describe('DesignBoard gallery', () => {
     await waitFor(() => expect(state.rowsAsked.at(-1)).toMatchObject({ page: 1, sort: 'requested_at desc' }))
     await userEvent.click(within(gallery).getByText('MUG-ABC62'))
     await waitFor(() => expect(window.location.search).toContain('task=DT-2'))
+  })
+
+  it('keeps the gallery when the review preset is on, and counts that preset as on there', async () => {
+    renderBoard('/design/board?view=gallery', SELLER, ['VET Creative Lead'])
+    const preset = await screen.findByRole('button', { name: 'Chờ duyệt' })
+    expect(preset.getAttribute('aria-pressed')).toBe('false')
+    await userEvent.click(preset)
+    await waitFor(() => expect(window.location.search).toContain('status=submitted'))
+    expect(window.location.search).toContain('view=gallery')
+    expect(screen.getByRole('button', { name: 'Chờ duyệt' }).getAttribute('aria-pressed')).toBe('true')
   })
 
   it('says the filters match nothing instead of an empty grid', () => {
