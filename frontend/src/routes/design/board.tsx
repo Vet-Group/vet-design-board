@@ -29,6 +29,7 @@ import {
   hasFeature,
   formatNumber,
   formatServerDatetime,
+  todayInVietnam,
   useBoot,
   MOBILE_QUERY,
   useMediaQuery,
@@ -45,6 +46,7 @@ import { useCollapsedColumns } from './board-collapse'
 import { BoardCard, CardBody, SkuText, storeLabel, useCardDensity, type CardDensity } from './board-card'
 import { BoardGallery, GALLERY_DEFAULT_SORT } from './board-gallery'
 import { ListCoverPreview } from './board-list-preview'
+import { hiddenByFilters } from './board-created-hidden'
 import { CreatedDaysFilter, createdText } from './board-created-filter'
 import { SuggestSearch } from './board-suggest'
 import { condFilter, condToUrl, FilterChip, FreeFilter, FreeFilterChips, parseCond } from './board-free-filter'
@@ -526,6 +528,8 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
   const [collapsed, toggleColumn] = useCollapsedColumns(session.user)
   const [url, setUrl] = useQueryStates(urlParsers, { history: 'push' })
   const [toast, setToast] = useState<Toast | null>(null)
+  // The task the toast's "Mở" opens (a task the filters hide).
+  const [toastTask, setToastTask] = useState<string | null>(null)
   const [creating, setCreating] = useState<{ prefill: TaskPrefill | null } | null>(null)
   // The cards "Xem thêm" loaded, per column, for the filters in force: the board is read with them (`shown`), so a read
   // again (a move, a change elsewhere, the window's focus) keeps them and a move of one of them shows at once.
@@ -1144,9 +1148,12 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
         options={options.data}
         prefill={creating?.prefill ?? null}
         onClose={() => setCreating(null)}
-        onCreated={(created) => {
+        onCreated={(created, _prefill, brief) => {
           setCreating(null)
-          say(`Đã tạo task ${created.sku}`)
+          if (hiddenByFilters(list ? listFilters : shared, brief, created.sku, todayInVietnam(), list)) {
+            setToastTask(created.task)
+            setToast({ id: Date.now(), text: `Đã tạo task ${created.sku}, nhưng bộ lọc hiện tại đang ẩn task này`, next: 'Mở' })
+          } else say(`Đã tạo task ${created.sku}`)
           reload()
         }}
         onOpenTask={(task) => {
@@ -1155,7 +1162,14 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
         }}
       />
       {keys.quickLook}
-      <ActionToast toast={toast} onNext={() => setToast(null)} onClose={() => setToast(null)} />
+      <ActionToast
+        toast={toast}
+        onNext={() => {
+          if (toastTask) open(toastTask)
+          setToast(null)
+        }}
+        onClose={() => setToast(null)}
+      />
     </div>
   )
 }

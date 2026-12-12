@@ -1129,6 +1129,30 @@ describe('DesignBoard create', () => {
     expect(screen.queryByRole('dialog', { name: 'Tạo task' })).toBeNull()
   })
 
+  it('says a created task the filters hide is hidden, and opens its sheet from the toast', async () => {
+    createRun.mockResolvedValue({ task: 'DT-0009', sku: 'MUG-ABC70' })
+    renderBoard('/design/board?type=video')
+    await userEvent.click(screen.getByRole('button', { name: 'Tạo task' }))
+    const dialog = screen.getByRole('dialog', { name: 'Tạo task' })
+    await choose(dialog, 'Loại thiết kế', 'Mug wrap')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Tạo task' }))
+    expect(await screen.findByText('Đã tạo task MUG-ABC70, nhưng bộ lọc hiện tại đang ẩn task này')).toBeTruthy()
+    await userEvent.click(screen.getByRole('button', { name: 'Mở' }))
+    await waitFor(() => expect(new URLSearchParams(window.location.search).get('task')).toBe('DT-0009'))
+    expect(screen.queryByText(/đang ẩn task này/)).toBeNull()
+  })
+
+  it('does not say the filters hide a created task they keep', async () => {
+    createRun.mockResolvedValue({ task: 'DT-0009', sku: 'MUG-ABC70' })
+    renderBoard('/design/board?type=design')
+    await userEvent.click(screen.getByRole('button', { name: 'Tạo task' }))
+    const dialog = screen.getByRole('dialog', { name: 'Tạo task' })
+    await choose(dialog, 'Loại thiết kế', 'Mug wrap')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Tạo task' }))
+    expect(await screen.findByText('Đã tạo task MUG-ABC70')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Mở' })).toBeNull()
+  })
+
   it('closes the dialog and opens the sheet of a likely duplicate the notice links to', async () => {
     state.duplicates = [{ name: 'DT-0007', sku: 'MUG-ABC55', theme: 'Cats', status: 'todo', designer_name: null, creation: '2026-11-20 09:15:00' }]
     renderBoard('/design/board')

@@ -1,0 +1,59 @@
+import { describe, expect, it } from 'vitest'
+import type { CreateArgs } from '../../lib/design-board-api'
+import { hiddenByFilters } from './board-created-hidden'
+
+const TODAY = '2026-12-13'
+const args: CreateArgs = { work_type: 'design', design_store: 'S1', category: 'CAT-MUG', personalized: 0, quantity: 1, theme: 'Cats and dogs', priority: 0 }
+const hidden = (filters: Parameters<typeof hiddenByFilters>[0], given: Partial<CreateArgs> = {}, list = false, sku = 'MUG-ABC70') =>
+  hiddenByFilters(filters, { ...args, ...given }, sku, TODAY, list)
+
+describe('hiddenByFilters', () => {
+  it('hides nothing without filters or with filters the task meets', () => {
+    expect(hidden({})).toBe(false)
+    expect(hidden({ design_store: 'S1', work_type: 'design', category: 'CAT-MUG', mine: 1, priority: 1 }, { priority: 2 })).toBe(false)
+    expect(hidden({ q: 'mug-', theme: 'DOGS', from: '2026-12-01', to: TODAY, legacy: 0 })).toBe(false)
+    expect(hidden({ status: 'todo' }, {}, true)).toBe(false)
+  })
+
+  it('hides a task another store, kind of work or design type holds', () => {
+    expect(hidden({ design_store: 'S2' })).toBe(true)
+    expect(hidden({ work_type: 'video' })).toBe(true)
+    expect(hidden({ category: 'CAT-TEE' })).toBe(true)
+  })
+
+  it('hides a task of another designer, or with none when a designer is asked for, and one with a designer when none is', () => {
+    expect(hidden({ designer: 'a@example.test' })).toBe(true)
+    expect(hidden({ designer: 'a@example.test' }, { designer: 'b@example.test' })).toBe(true)
+    expect(hidden({ designer: 'a@example.test' }, { designer: 'a@example.test' })).toBe(false)
+    expect(hidden({ unassigned: 1 })).toBe(false)
+    expect(hidden({ unassigned: 1 }, { designer: 'a@example.test' })).toBe(true)
+  })
+
+  it('hides a task a status other than the new one asks for, in the list only', () => {
+    expect(hidden({ status: 'submitted' }, {}, true)).toBe(true)
+    expect(hidden({ status: 'submitted' }, {}, false)).toBe(false)
+  })
+
+  it('hides a task below the priority asked for, one without the deadline of a day filter and a Lark-only view', () => {
+    expect(hidden({ priority: 1 })).toBe(true)
+    expect(hidden({ priority: 2 }, { priority: 1 })).toBe(true)
+    expect(hidden({ due: 'week' })).toBe(true)
+    expect(hidden({ due: 'week' }, { deadline: '2026-12-14 17:00:00' })).toBe(false)
+    expect(hidden({ legacy: 1 })).toBe(true)
+  })
+
+  it('hides a task whose SKU or theme the search does not contain, and a day out of the range it was asked for', () => {
+    expect(hidden({ q: 'TEE' })).toBe(true)
+    expect(hidden({ theme: 'bird' })).toBe(true)
+    expect(hidden({ theme: 'bird' }, { theme: undefined })).toBe(true)
+    expect(hidden({ from: '2026-12-14' })).toBe(true)
+    expect(hidden({ to: '2026-12-12' })).toBe(true)
+  })
+
+  it('leaves what it cannot tell to the screen: the product of a design task and the free filter', () => {
+    expect(hidden({ product: 'TEE' })).toBe(false)
+    expect(hidden({ product: 'TEE' }, { work_type: 'video', product: 'TEE' })).toBe(false)
+    expect(hidden({ product: 'TEE' }, { work_type: 'video', product: 'MUG' })).toBe(true)
+    expect(hidden({ cond: { match: 'all', rows: [] } })).toBe(false)
+  })
+})
