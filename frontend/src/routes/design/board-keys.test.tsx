@@ -329,6 +329,22 @@ describe('the keys of the board', () => {
     expect(await screen.findByRole('dialog', { name: 'Tạo task' })).toBeTruthy()
   })
 
+  it('starts "Tạo task" on the store the board is narrowed to', async () => {
+    const stores = [
+      { name: 'E2EDS', label: 'Demo design store', status: 'live' as const, default_designer: null },
+      { name: 'E2EB', label: 'Second design store', status: 'live' as const, default_designer: null },
+    ]
+    state.options = query(options({ stores }))
+    const { unmount } = renderBoard(LEAD, ['design.task.create'], '?store=E2EB')
+    await userEvent.click(screen.getAllByRole('button', { name: 'Tạo task' }).at(-1)!)
+    const dialog = await screen.findByRole('dialog', { name: 'Tạo task' })
+    expect(within(dialog).getByText('Second design store')).toBeTruthy()
+    unmount()
+    renderBoard(LEAD, ['design.task.create'])
+    await userEvent.click(screen.getAllByRole('button', { name: 'Tạo task' }).at(-1)!)
+    expect(within(await screen.findByRole('dialog', { name: 'Tạo task' })).getByText('Chọn store')).toBeTruthy()
+  })
+
   it('clears the filters on Shift+X, and not on X alone', async () => {
     renderBoard(LEAD, [], '?mine=1&designer=drawer%40example.test')
     press('x')

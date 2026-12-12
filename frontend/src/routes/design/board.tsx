@@ -646,6 +646,8 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
   }
 
   const stores = options.data?.stores ?? []
+  // "Tạo task" starts on the store the board is narrowed to, when the form offers it (a live store).
+  const create = () => setCreating({ prefill: stores.some((store) => store.name === url.store && store.status === 'live') ? { design_store: url.store! } : null })
   const designers = options.data?.designers ?? []
   const categories = options.data?.categories ?? []
   const products = options.data?.products ?? []
@@ -655,7 +657,7 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
     <span className="flex flex-col items-start gap-2">
       {EMPTY}
       {mayCreate ? (
-        <Button size="sm" variant="primary" className="mobile:h-11" onClick={() => setCreating({ prefill: null })}>
+        <Button size="sm" variant="primary" className="mobile:h-11" onClick={() => create()}>
           Tạo task
         </Button>
       ) : null}
@@ -710,7 +712,7 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
     onAction: (action) => {
       if (action === 'mine') setFilter({ mine: url.mine ? null : 1 })
       else if (action === 'search') document.querySelector<HTMLElement>('input[aria-label="Tìm SKU"]')?.focus()
-      else if (action === 'create') setCreating({ prefill: null })
+      else if (action === 'create') create()
       else if (ownFilters > 0) clearOwn()
     },
   })
@@ -941,7 +943,7 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
             {partner ? null : <SavedViewsMenu list="design_board" skipDefault={Boolean(url.task || presetId)} />}
             {list ? null : <ShortcutHint open={keys.help} onOpenChange={keys.setHelp} mayDecide={mayDecide} mayCreate={mayCreate} />}
             {mayCreate ? (
-              <Button variant="primary" size="touch" disabled={!options.data} onClick={() => setCreating({ prefill: null })} className="mobile:w-11 mobile:px-0">
+              <Button variant="primary" size="touch" disabled={!options.data} onClick={() => create()} className="mobile:w-11 mobile:px-0">
                 <Plus className="size-4" aria-hidden />
                 <span className="mobile:sr-only">Tạo task</span>
               </Button>
