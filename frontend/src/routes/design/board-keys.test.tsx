@@ -122,6 +122,7 @@ describe('boardKey', () => {
     expect(boardKey(on('/', altGr), null, false)).toBe('search')
     expect(boardKey(on('/', { ctrlKey: true, altKey: true, getModifierState: () => false }), null, false)).toBeNull()
     expect(boardKey(on('/', { altKey: true }), null, false)).toBeNull()
+    expect(boardKey(on('q', altGr), null, false)).toBeNull()
   })
 
   it('leaves a key typed into a field, a key with a modifier (Ctrl+K) and a handled key alone', () => {

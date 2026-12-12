@@ -30,8 +30,9 @@ type KeyPress = Pick<KeyboardEvent, 'key' | 'altKey' | 'ctrlKey' | 'metaKey' | '
  * waiting to be taken, and N unless the person may create. Enter needs no shortcut: it presses the focused card.
  */
 export function boardKey(event: KeyPress, focused: DesignTaskCard | null, mayDecide: boolean, root: ParentNode = document, mayCreate = false): BoardKey | null {
-  // AltGr reports Ctrl and Alt together: on a layout that types / or ? with it, it is no modifier.
-  const altGr = event.getModifierState?.('AltGraph') === true
+  // AltGr reports Ctrl and Alt together: on a layout that types / or ? with it, it is no modifier. A letter under
+  // AltGr is a Ctrl+Alt shortcut of something else, so it stays one.
+  const altGr = event.getModifierState?.('AltGraph') === true && !/^[a-z]$/i.test(event.key)
   if (event.defaultPrevented || ((event.altKey || event.ctrlKey) && !altGr) || event.metaKey || typedIn(event.target)) return null
   if (root.querySelector(OVERLAY)) return null
   const decides = Boolean(focused && mayDecide && focused.status === 'submitted' && !focused.is_legacy)
