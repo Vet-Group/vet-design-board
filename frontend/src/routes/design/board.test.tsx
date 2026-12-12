@@ -1118,8 +1118,9 @@ describe('DesignBoard gallery', () => {
 })
 
 describe('DesignBoard create', () => {
-  it('creates a task and says its SKU', async () => {
+  it('creates a task and says its SKU, for a few seconds', async () => {
     createRun.mockResolvedValue({ task: 'DT-0009', sku: 'MUG-ABC70' })
+    const timeouts = vi.spyOn(window, 'setTimeout')
     renderBoard('/design/board')
     await userEvent.click(screen.getByRole('button', { name: 'Tạo task' }))
     const dialog = screen.getByRole('dialog', { name: 'Tạo task' })
@@ -1127,19 +1128,25 @@ describe('DesignBoard create', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Tạo task' }))
     expect(await screen.findByText('Đã tạo task MUG-ABC70')).toBeTruthy()
     expect(screen.queryByRole('dialog', { name: 'Tạo task' })).toBeNull()
+    expect(timeouts).toHaveBeenCalledWith(expect.any(Function), 6000)
+    timeouts.mockRestore()
   })
 
   it('says a created task the filters hide is hidden, and opens its sheet from the toast', async () => {
     createRun.mockResolvedValue({ task: 'DT-0009', sku: 'MUG-ABC70' })
+    const timeouts = vi.spyOn(window, 'setTimeout')
     renderBoard('/design/board?type=video')
     await userEvent.click(screen.getByRole('button', { name: 'Tạo task' }))
     const dialog = screen.getByRole('dialog', { name: 'Tạo task' })
     await choose(dialog, 'Loại thiết kế', 'Mug wrap')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Tạo task' }))
     expect(await screen.findByText('Đã tạo task MUG-ABC70, nhưng bộ lọc hiện tại đang ẩn task này')).toBeTruthy()
-    await userEvent.click(screen.getByRole('button', { name: 'Mở' }))
+    // A toast with a button is not taken away by the clock, as a plain one is (the next test).
+    expect(timeouts).not.toHaveBeenCalledWith(expect.any(Function), 6000)
+    await userEvent.click(screen.getByRole('button', { name: 'Mở task' }))
     await waitFor(() => expect(new URLSearchParams(window.location.search).get('task')).toBe('DT-0009'))
     expect(screen.queryByText(/đang ẩn task này/)).toBeNull()
+    timeouts.mockRestore()
   })
 
   it('does not say the filters hide a created task they keep', async () => {
@@ -1150,7 +1157,7 @@ describe('DesignBoard create', () => {
     await choose(dialog, 'Loại thiết kế', 'Mug wrap')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Tạo task' }))
     expect(await screen.findByText('Đã tạo task MUG-ABC70')).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Mở' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Mở task' })).toBeNull()
   })
 
   it('closes the dialog and opens the sheet of a likely duplicate the notice links to', async () => {

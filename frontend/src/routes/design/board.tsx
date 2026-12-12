@@ -527,9 +527,7 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
   const [cardDensity, setCardDensity] = useCardDensity(session.user)
   const [collapsed, toggleColumn] = useCollapsedColumns(session.user)
   const [url, setUrl] = useQueryStates(urlParsers, { history: 'push' })
-  const [toast, setToast] = useState<Toast | null>(null)
-  // The task the toast's "Mở" opens (a task the filters hide).
-  const [toastTask, setToastTask] = useState<string | null>(null)
+  const [toast, setToast] = useState<(Toast & { task?: string }) | null>(null)
   const [creating, setCreating] = useState<{ prefill: TaskPrefill | null } | null>(null)
   // The cards "Xem thêm" loaded, per column, for the filters in force: the board is read with them (`shown`), so a read
   // again (a move, a change elsewhere, the window's focus) keeps them and a move of one of them shows at once.
@@ -599,7 +597,8 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
   useDesignTaskChanged(reload)
 
   useEffect(() => {
-    if (!toast) return
+    // A toast with a button stays until it is used or closed: a person needs time to read it and reach the button.
+    if (!toast || toast.next) return
     const timer = setTimeout(() => setToast((current) => (current?.id === toast.id ? null : current)), TOAST_MS)
     return () => clearTimeout(timer)
   }, [toast])
@@ -1151,8 +1150,7 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
         onCreated={(created, _prefill, brief) => {
           setCreating(null)
           if (hiddenByFilters(list ? listFilters : shared, brief, created.sku, todayInVietnam(), list)) {
-            setToastTask(created.task)
-            setToast({ id: Date.now(), text: `Đã tạo task ${created.sku}, nhưng bộ lọc hiện tại đang ẩn task này`, next: 'Mở' })
+            setToast({ id: Date.now(), text: `Đã tạo task ${created.sku}, nhưng bộ lọc hiện tại đang ẩn task này`, next: 'Mở task', task: created.task })
           } else say(`Đã tạo task ${created.sku}`)
           reload()
         }}
@@ -1165,7 +1163,7 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
       <ActionToast
         toast={toast}
         onNext={() => {
-          if (toastTask) open(toastTask)
+          if (toast?.task) open(toast.task)
           setToast(null)
         }}
         onClose={() => setToast(null)}
