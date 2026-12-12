@@ -1,8 +1,12 @@
 import type { CreateArgs } from '../../lib/design-board-api'
 import type { DesignBoardFilters } from '../../types/design-board'
 
-/** A text as the server's collation reads it, as `_fold` of `design_board.py` does: no marks, `đ` as `d`, lower case, single spaces. */
-const fold = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase().split(/\s+/u).filter(Boolean).join(' ')
+/**
+ * The server matches the theme and the SKU with SQL LIKE through the database collation, which ignores case and marks.
+ * This fold is at least as loose (compatibility forms such as full-width letters, no marks or soft hyphens, `đ` as `d`,
+ * one space between words), so a text it finds in another is never one the server would miss: "hidden" is always sure.
+ */
+const fold = (text: string) => text.normalize('NFKD').replace(/[\p{M}\u00ad]/gu, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase().split(/\s+/u).filter(Boolean).join(' ')
 const has = (text: string | undefined, part: string) => fold(text ?? '').includes(fold(part))
 
 /**

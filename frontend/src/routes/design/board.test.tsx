@@ -1149,6 +1149,26 @@ describe('DesignBoard create', () => {
     timeouts.mockRestore()
   })
 
+  it('takes away the hidden-task toast with its close button, and when the filters change', async () => {
+    createRun.mockResolvedValue({ task: 'DT-0009', sku: 'MUG-ABC70' })
+    renderBoard('/design/board?type=video')
+    const create = async () => {
+      await userEvent.click(screen.getByRole('button', { name: 'Tạo task' }))
+      const dialog = screen.getByRole('dialog', { name: 'Tạo task' })
+      await choose(dialog, 'Loại thiết kế', 'Mug wrap')
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Tạo task' }))
+      expect(await screen.findByText(/đang ẩn task này/)).toBeTruthy()
+    }
+    await create()
+    await userEvent.click(screen.getByRole('button', { name: 'Đóng thông báo' }))
+    expect(screen.queryByText(/đang ẩn task này/)).toBeNull()
+
+    await create()
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Store' }), 'E2EDS')
+    await waitFor(() => expect(window.location.search).toContain('store=E2EDS'))
+    expect(screen.queryByText(/đang ẩn task này/)).toBeNull()
+  })
+
   it('does not say the filters hide a created task they keep', async () => {
     createRun.mockResolvedValue({ task: 'DT-0009', sku: 'MUG-ABC70' })
     renderBoard('/design/board?type=design')

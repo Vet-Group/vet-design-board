@@ -59,6 +59,8 @@ describe('hiddenByFilters', () => {
     expect(hidden({ theme: 'me\u0300o' }, cat)).toBe(false) // typed with a combining mark (NFD)
     expect(hidden({ theme: 'm\u00e8o' }, { theme: 'Me\u0300o con' })).toBe(false) // saved as NFD, typed as NFC
     expect(hidden({ theme: '  meo   con ' }, { theme: 'M\u00e8o  con' })).toBe(false)
+    expect(hidden({ theme: '\uff2d\u00e8o' }, cat)).toBe(false) // full-width M
+    expect(hidden({ theme: 'me\u00ado' }, { theme: 'meo' })).toBe(false) // a soft hyphen
     expect(hidden({ theme: 'ch\u00f3' }, cat)).toBe(true)
     expect(hidden({ q: '\u00e8o' }, {}, false, 'EO-123')).toBe(false)
     expect(hidden({ q: 'mug' }, {}, false, 'MUG-ABC70')).toBe(false)
