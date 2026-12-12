@@ -59,7 +59,7 @@ SUGGEST_THEMES_READ = 200
 DONE_DAYS = 30
 COLUMNS = (flow.TODO, flow.IN_PROGRESS, flow.SUBMITTED, flow.RETURNED, flow.DONE, flow.PAUSED)
 # The events a task enters its status with: the newest one says since when it stands where it is.
-STATUS_EVENTS = ("created", "claimed", "submitted", "approved", "returned", "paused", "resumed")
+STATUS_EVENTS = ("created", "revised", "claimed", "submitted", "approved", "returned", "paused", "resumed")
 FILTERS = frozenset(
 	{
 		"design_store",
@@ -411,7 +411,7 @@ def _cards(rows: list) -> list[dict]:
 
 
 def _status_since(names: list[str]) -> dict:
-	"""When each task of `names` entered its status, by its newest status event; a Lark row has no events."""
+	"""When each task of `names` (the board's own, not Lark rows) entered its status, by its newest status event."""
 	if not names:
 		return {}
 	return {

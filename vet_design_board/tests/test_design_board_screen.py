@@ -192,7 +192,7 @@ class TestColumns(BoardCase):
 		# A change that keeps the status (priority) keeps the time the task entered it.
 		self.as_user(SELLER_A, design_task.set_priority, self.todo, 2)
 		self.assertEqual(card(self.todo).status_since, entered(self.todo, "created"))
-		# A Lark row has no events, so no time.
+		# A Lark row is history, not work waiting: no time.
 		self.assertIsNone(card(self.legacy_task()).status_since)
 
 	def test_the_lark_rows_show_after_the_boards_own_tasks_and_take_no_move(self):
