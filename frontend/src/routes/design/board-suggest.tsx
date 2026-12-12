@@ -16,6 +16,7 @@ export function SuggestSearch<T>({
   renderRow,
   onPick,
   onFocusChange,
+  keys,
   className,
 }: {
   value: string
@@ -30,6 +31,8 @@ export function SuggestSearch<T>({
   onPick: (row: T) => void
   /** Told when the box gains or loses the focus: the rows are asked for only while it has it. */
   onFocusChange?: (focused: boolean) => void
+  /** The key of the board that focuses the box, for `aria-keyshortcuts`. */
+  keys?: string
   className?: string
 }) {
   const [text, setText] = useState(value)
@@ -110,6 +113,7 @@ export function SuggestSearch<T>({
         type="search"
         role="combobox"
         aria-label={label}
+        aria-keyshortcuts={keys}
         aria-autocomplete="list"
         aria-expanded={open}
         aria-controls={open ? listId : undefined}

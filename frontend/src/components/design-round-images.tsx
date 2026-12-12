@@ -119,18 +119,20 @@ export function RoundFileCheck({ round }: { round: DesignTaskRound }) {
   )
 }
 
-type CompareMode = 'side' | 'slider' | 'overlay'
+type CompareMode = 'side' | 'slider' | 'overlay' | 'diff'
 
 const COMPARE_MODES: { key: CompareMode; label: string }[] = [
   { key: 'side', label: 'Cạnh nhau' },
   { key: 'slider', label: 'Thanh trượt' },
   { key: 'overlay', label: 'Chồng ảnh' },
+  { key: 'diff', label: 'Khác biệt' },
 ]
 
 /**
  * Two rounds, each chosen from the rounds of the task (the two last ones to start): side by side, or one picture of
  * each in the same frame, the left round left of a divider the person drags ("Thanh trượt") or the right round laid
- * over the left one at the opacity they choose ("Chồng ảnh"). The pins of the right round stay on its picture.
+ * over the left one at the opacity they choose ("Chồng ảnh"), or the two subtracted, so what did not change goes black
+ * ("Khác biệt"). The pins of the right round stay on its picture, except in the subtraction.
  */
 export function RoundCompare({ rounds }: { rounds: DesignTaskRound[] }) {
   const [chosen, setChosen] = useState(() => rounds.slice(-2).map((round) => round.round_no))
@@ -182,23 +184,25 @@ export function RoundCompare({ rounds }: { rounds: DesignTaskRound[] }) {
             </Select>
           ) : null}
           <Stacked before={images[0]![shownAt]} after={images[1]![shownAt]} mode={mode} at={at} onAt={setAt} />
-          <input
-            type="range"
-            min={0}
-            max={100}
-            value={at}
-            aria-label={mode === 'slider' ? 'Vị trí thanh chia' : 'Độ hiện của lần bên phải'}
-            aria-valuetext={`${at}%`}
-            onChange={(event) => setAt(Number(event.target.value))}
-            className="w-full accent-accent"
-          />
+          {mode === 'diff' ? null : (
+            <input
+              type="range"
+              min={0}
+              max={100}
+              value={at}
+              aria-label={mode === 'slider' ? 'Vị trí thanh chia' : 'Độ hiện của lần bên phải'}
+              aria-valuetext={`${at}%`}
+              onChange={(event) => setAt(Number(event.target.value))}
+              className="w-full accent-accent"
+            />
+          )}
         </>
       )}
     </section>
   )
 }
 
-/** One picture of each round in the same frame, sized by the right one: the left one clipped at `at` %, or the right one at `at` % opacity. */
+/** One picture of each round in the same frame, sized by the right one: the left one clipped at `at` %, the right one at `at` % opacity, or the right one subtracted from the left (`difference`: what did not change goes black). */
 function Stacked({ before, after, mode, at, onAt }: { before?: Picture; after?: Picture; mode: Exclude<CompareMode, 'side'>; at: number; onAt: (at: number) => void }) {
   if (!before || !after) return <p className="m-0 text-[12.5px] text-muted">Một trong hai lần không có ảnh này.</p>
   const follow = (event: PointerEvent<HTMLDivElement>) => {
@@ -219,7 +223,7 @@ function Stacked({ before, after, mode, at, onAt }: { before?: Picture; after?: 
       referrerPolicy="no-referrer"
       draggable={false}
       className="relative block h-auto w-full"
-      style={mode === 'overlay' ? { opacity: at / 100 } : undefined}
+      style={mode === 'overlay' ? { opacity: at / 100 } : mode === 'diff' ? { mixBlendMode: 'difference' } : undefined}
     />
   )
   const left = (
@@ -237,7 +241,7 @@ function Stacked({ before, after, mode, at, onAt }: { before?: Picture; after?: 
     <div
       onPointerDown={grab}
       onPointerMove={follow}
-      className={cn('relative w-full touch-pan-y select-none overflow-hidden rounded-[8px] border border-line', CHECKER, mode === 'slider' && 'cursor-ew-resize')}
+      className={cn('relative w-full touch-pan-y select-none overflow-hidden rounded-[8px] border border-line', mode === 'diff' ? 'isolate bg-app' : CHECKER, mode === 'slider' && 'cursor-ew-resize')}
     >
       {mode === 'slider' ? (
         <>
@@ -247,13 +251,15 @@ function Stacked({ before, after, mode, at, onAt }: { before?: Picture; after?: 
         </>
       ) : (
         <>
+          {/* The colour rule allows no black, so the backdrop is the frame minus itself: transparent parts of both pictures show black, as unchanged ones do. */}
+          {mode === 'diff' ? <span aria-hidden className="pointer-events-none absolute inset-0 bg-app mix-blend-difference" /> : null}
           {left}
           {right}
         </>
       )}
       {(after.pins ?? [])
         // Under the left round's picture a pin of the right one would point at the wrong thing.
-        .filter((pin) => mode === 'overlay' || pin.x * 100 >= at)
+        .filter((pin) => mode === 'overlay' || (mode === 'slider' && pin.x * 100 >= at))
         .map((pin) => (
           <span
             key={pin.n}

@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
+import { render } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { card } from '../../test-support/design-board-fixtures'
-import { renderDragPreview } from './board-drag'
+import { DragCard, renderDragPreview, type BoardDrag } from './board-drag'
 
 function source(loaded: boolean) {
   const element = document.createElement('li')
@@ -34,5 +35,29 @@ describe('renderDragPreview', () => {
     const label = container.querySelector('span') as HTMLElement
     expect(label.textContent).toBe('Chưa có SKU')
     expect(label.className).toContain('text-muted')
+  })
+})
+
+describe('DragCard', () => {
+  const idle = { dragging: null, over: null, stateOf: () => null, allows: () => false } as BoardDrag
+  const li = (density: 'wide' | 'compact', drag = idle, cover: string | null = null) => {
+    const { container } = render(
+      <ul>
+        <DragCard card={card({ cover })} drag={drag} density={density}>
+          <span />
+        </DragCard>
+      </ul>,
+    )
+    return container.querySelector('li')!
+  }
+
+  it('lets the browser skip the layout of a card out of sight, with the height of its density', () => {
+    expect(li('wide', idle, 'https://thumb.example.test/cover.webp').className).toContain('[contain-intrinsic-block-size:auto_330px]')
+    expect(li('wide').className).toContain('[contain-intrinsic-block-size:auto_190px]')
+    expect(li('compact').className).toContain('[contain-intrinsic-block-size:auto_150px]')
+  })
+
+  it('keeps the card being dragged laid out', () => {
+    expect(li('wide', { ...idle, dragging: 'DT-0001' }).className).not.toContain('content-visibility')
   })
 })

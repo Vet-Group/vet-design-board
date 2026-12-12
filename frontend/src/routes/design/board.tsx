@@ -170,6 +170,42 @@ interface ColumnView {
 const placesOf = (columns: ColumnView[]) => new Map(columns.flatMap((column) => column.cards.map((card) => [card.name, column.status] as const)))
 
 /**
+ * "Xem thêm" at the end of a column's cards. Scrolled into view it loads the next page by itself, once per page: not
+ * while a page is on its way, nor after one failed or brought nothing new (`halted`: the button, which stays for a
+ * keyboard, retries). Where the browser has no IntersectionObserver only the button remains.
+ */
+function MoreButton({ loads, loading, busy, halted, onMore }: { loads: number; loading: boolean; busy: boolean; halted: boolean; onMore: () => void }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const latest = useRef(onMore)
+  useEffect(() => {
+    latest.current = onMore
+  })
+  // Runs again whenever a load ended (`loads` counts them, whichever column it was), so a column still short of the
+  // screen's end, or one that came in while another was loading, asks for its page.
+  useEffect(() => {
+    const element = ref.current
+    if (!element || busy || halted || typeof IntersectionObserver === 'undefined') return undefined
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((entry) => entry.isIntersecting)) return
+        observer.disconnect()
+        latest.current()
+      },
+      { rootMargin: '200px 0px' },
+    )
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [loads, busy, halted])
+  return (
+    <div ref={ref} className="flex flex-col">
+      <Button size="sm" variant="ghost" className="mobile:h-11" disabled={busy} onClick={onMore}>
+        {loading ? 'Đang tải…' : 'Xem thêm'}
+      </Button>
+    </div>
+  )
+}
+
+/**
  * The six columns, or on a phone one at a time behind a tab of its label and count. Each column says how many tasks it
  * holds under the filters and offers "Xem thêm" while it shows fewer. A card can be dragged to another column. On a
  * computer a column folds to a narrow strip of its label and count, which still takes a drop.
@@ -181,7 +217,8 @@ function Board({
   phone,
   collapsed,
   loadingMore,
-  moreError,
+  loads,
+  halted,
   drag,
   onToggle,
   onMore,
@@ -193,8 +230,10 @@ function Board({
   phone: boolean
   collapsed: ReadonlySet<DesignColumnStatus>
   loadingMore: DesignColumnStatus | null
-  /** The column whose "Xem thêm" failed, and why: told under its button, where the person looks. */
-  moreError: { status: DesignColumnStatus; error: UiError } | null
+  /** How many loads of "Xem thêm" have ended, to wake the columns that waited for them. */
+  loads: number
+  /** The columns whose "Xem thêm" failed (and why: told under its button, where the person looks) or brought nothing new (`true`): none loads by itself again. */
+  halted: Partial<Record<DesignColumnStatus, UiError | true>>
   drag: BoardDrag
   onToggle: (status: DesignColumnStatus) => void
   onMore: (status: DesignColumnStatus, start: number) => void
@@ -325,7 +364,7 @@ function Board({
               {column.cards.length ? (
                 <ul className="m-0 flex list-none flex-col gap-2 p-0">
                   {column.cards.map((card) => (
-                    <DragCard key={card.name} card={card} drag={drag} moved={placed.moved.has(card.name)}>
+                    <DragCard key={card.name} card={card} drag={drag} density={density} moved={placed.moved.has(card.name)}>
                       <BoardCard card={card} options={options} density={density} onOpen={onOpen} />
                     </DragCard>
                   ))}
@@ -341,12 +380,16 @@ function Board({
                 <p className="m-0 px-0.5 text-[12.5px] text-muted">Đang hiện {formatNumber(column.cards.length)} task đầu. Lọc thêm để thấy các task còn lại.</p>
               ) : column.cards.length < column.count ? (
                 // One column loads at a time: each page is merged into the board the last one left.
-                <Button size="sm" variant="ghost" className="mobile:h-11" disabled={loadingMore !== null} onClick={() => onMore(column.status, column.cards.length)}>
-                  {loadingMore === column.status ? 'Đang tải…' : 'Xem thêm'}
-                </Button>
+                <MoreButton
+                  loads={loads}
+                  loading={loadingMore === column.status}
+                  busy={loadingMore !== null}
+                  halted={halted[column.status] !== undefined}
+                  onMore={() => onMore(column.status, column.cards.length)}
+                />
               ) : null}
               {/* Only while the column still has more: a failure outlives neither its button nor a new board. */}
-              {moreError?.status === column.status && column.cards.length < column.count ? <ErrorNotice error={moreError.error} /> : null}
+              {typeof halted[column.status] === 'object' && column.cards.length < column.count ? <ErrorNotice error={halted[column.status] as UiError} /> : null}
             </DropColumn>
           ),
         )}
@@ -385,7 +428,9 @@ function listColumns(options: DesignBoardOptions | null, onOpen: (name: string) 
     {
       id: 'sku',
       header: 'SKU',
-      cell: ({ row }) => (
+      // The cell draws its own button: the table must not wrap it in a second one.
+      meta: { selfOpens: true },
+      cell: ({ row, table }) => (
         <span className="flex min-w-0 items-center gap-2">
           {/* The design at a glance: a designer knows a task by its picture sooner than by its code. */}
           {row.original.cover ? (
@@ -404,7 +449,7 @@ function listColumns(options: DesignBoardOptions | null, onOpen: (name: string) 
               className="size-10 flex-none rounded-[6px] border border-divider bg-app object-contain"
             />
           ) : null}
-          <button type="button" data-task={row.original.name} onClick={() => onOpen(row.original.name)} className={cn('min-w-0 text-left text-[13px] font-semibold', row.original.sku ? 'font-mono [overflow-wrap:anywhere]' : 'text-muted')}>
+          <button type="button" data-task={row.original.name} aria-current={table.options.meta?.openRow === row.original.name ? 'true' : undefined} onClick={() => onOpen(row.original.name)} className={cn('min-w-0 text-left text-[13px] font-semibold', row.original.sku ? 'font-mono [overflow-wrap:anywhere]' : 'text-muted')}>
             {row.original.sku ? <SkuText sku={row.original.sku} /> : skuLabel(row.original.sku)}
           </button>
         </span>
@@ -438,11 +483,12 @@ function listColumns(options: DesignBoardOptions | null, onOpen: (name: string) 
   ]
 }
 
-export function Toggle({ pressed, onChange, children }: { pressed: boolean; onChange: (next: boolean) => void; children: string }) {
+export function Toggle({ pressed, onChange, keys, children }: { pressed: boolean; onChange: (next: boolean) => void; keys?: string; children: string }) {
   return (
     <button
       type="button"
       aria-pressed={pressed}
+      aria-keyshortcuts={keys}
       onClick={() => onChange(!pressed)}
       className={cn(
         'inline-flex min-h-9 shrink-0 items-center rounded-pill border px-3 text-[13px] transition-colors motion-reduce:transition-none mobile:min-h-11',
@@ -484,7 +530,10 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
   // again (a move, a change elsewhere, the window's focus) keeps them and a move of one of them shows at once.
   const [shown, setShown] = useState<{ key: string; counts: ShownCards } | null>(null)
   const [loadingMore, setLoadingMore] = useState<DesignColumnStatus | null>(null)
-  const [moreError, setMoreError] = useState<{ status: DesignColumnStatus; error: UiError } | null>(null)
+  const [loads, setLoads] = useState(0)
+  const [stopped, setStopped] = useState<{ key: string; by: Partial<Record<DesignColumnStatus, UiError | true>> } | null>(null)
+  // One load at a time, decided at once: columns whose ends show together all ask in the same moment, before a render.
+  const loadingNow = useRef(false)
   const phone = useMediaQuery(MOBILE_QUERY)
   // The gallery shows the list's rows as pictures: it reads, filters and pages them as the list does.
   const gallery = url.view === 'gallery'
@@ -527,6 +576,7 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
   const options = useDesignBoardOptions()
   const filterKey = boardKey(boardFilters)
   const counts = shown?.key === filterKey ? shown.counts : {}
+  const halted = stopped?.key === filterKey ? stopped.by : {}
   const board = useDesignBoard(boardFilters, !list, counts)
   const { mutate } = useSWRConfig()
   const rows = useDesignRows(listFilters, url.page, sort, list)
@@ -583,28 +633,48 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
   }
   const clear = () => go({ ...CLEARED, page: 1 })
 
+  // What a load reads is the board as the last render left it, with the pages the loads before it merged in.
+  const latest = useRef({ data: board.data, counts })
+  useEffect(() => {
+    latest.current = { data: board.data, counts }
+  })
+  const halt = (status: DesignColumnStatus, why: UiError | true | null) =>
+    setStopped((now) => {
+      const by = { ...(now?.key === filterKey ? now.by : {}) }
+      if (why === null) delete by[status]
+      else by[status] = why
+      return { key: filterKey, by }
+    })
   const loadMore = async (status: DesignColumnStatus, start: number) => {
-    const base = board.data
-    if (!base || loadingMore) return
+    const { data: base, counts: loaded } = latest.current
+    if (!base || loadingNow.current) return
+    loadingNow.current = true
     setLoadingMore(status)
-    setMoreError(null)
+    halt(status, null)
     try {
       const page = await columnPage.run({ status, filters: JSON.stringify(boardFilters), start })
       const column = base.columns[status]
       const seen = new Set(column.cards.map((card) => card.name))
-      const cards = [...column.cards, ...page.cards.filter((card) => !seen.has(card.name))].slice(0, DESIGN_SHOWN_MAX)
-      const next = { ...counts, [status]: cards.length }
+      const added = page.cards.filter((card) => !seen.has(card.name))
+      const cards = [...column.cards, ...added].slice(0, DESIGN_SHOWN_MAX)
+      const next = { ...loaded, [status]: cards.length }
       // The board read with the new counts starts from this answer, so it shows at once while the server confirms it.
       await mutate(boardKey(boardFilters, next), { message: { columns: { ...base.columns, [status]: { ...column, count: page.count, cards } } } }, { revalidate: false })
-      setShown({ key: filterKey, counts: next })
+      setShown((now) => ({ key: filterKey, counts: { ...(now?.key === filterKey ? now.counts : {}), [status]: cards.length } }))
+      // A page of cards already shown would be asked for again from the same place: leave the next one to the button.
+      if (!added.length) halt(status, true)
     } catch (error) {
-      setMoreError({ status, error: error as UiError })
+      halt(status, error as UiError)
     } finally {
+      loadingNow.current = false
       setLoadingMore(null)
+      setLoads((now) => now + 1)
     }
   }
 
   const stores = options.data?.stores ?? []
+  // "Tạo task" starts on the store the board is narrowed to, when the form offers it (a live store).
+  const create = () => setCreating({ prefill: stores.some((store) => store.name === url.store && store.status === 'live') ? { design_store: url.store! } : null })
   const designers = options.data?.designers ?? []
   const categories = options.data?.categories ?? []
   const products = options.data?.products ?? []
@@ -614,7 +684,7 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
     <span className="flex flex-col items-start gap-2">
       {EMPTY}
       {mayCreate ? (
-        <Button size="sm" variant="primary" className="mobile:h-11" onClick={() => setCreating({ prefill: null })}>
+        <Button size="sm" variant="primary" className="mobile:h-11" onClick={() => create()}>
           Tạo task
         </Button>
       ) : null}
@@ -637,16 +707,6 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
   const nextReview = submitted?.find((entry) => entry.name !== url.task)?.name ?? null
   const withSales = rows.data?.rows.some((row) => row.sales !== undefined) ?? false
   const tableColumns = useMemo(() => listColumns(options.data, open, withSales), [options.data, open, withSales])
-  const keys = useBoardKeys({
-    cards: columns?.flatMap((column) => column.cards) ?? [],
-    enabled: !list && columns !== null,
-    mayDecide,
-    move,
-    onSay: say,
-    onDone: say,
-    onDecide: (task) => void setUrl({ task, decide: 1, step: null }),
-  })
-
   const activeFilters = [url.store, url.designer, url.unassigned, url.type, url.due, url.priority, url.mine, url.legacy != null, list ? url.status : null, list ? null : url.done, url.from || url.to, url.category, url.product, url.by, url.theme, free].filter(Boolean).length
   // The role preset's own filter ("Chờ duyệt" is a status, "Của tôi" is mine) is the person's default view, not a filter
   // to count or clear.
@@ -662,17 +722,38 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
     if (moreActive > 0) setMoreOpen(true)
   }
   // Keeps the role preset, and gives the focus back to the row: the button pressed leaves with the filters.
-  const clearOwn = () => {
-    go({ ...CLEARED, ...(presetOn && preset ? preset.on : {}), page: 1 })
+  const clearOwn = () => go({ ...CLEARED, ...(presetOn && preset ? preset.on : {}), page: 1 })
+  const clearOwnButton = () => {
+    clearOwn()
     // On a phone the row is in the filter sheet: its "Xong" button takes the focus.
     ;(document.getElementById('board-more-button') ?? document.getElementById('board-filter-done'))?.focus()
   }
+  const keys = useBoardKeys({
+    cards: columns?.flatMap((column) => column.cards) ?? [],
+    enabled: !list && columns !== null,
+    mayDecide,
+    mayCreate: mayCreate && Boolean(options.data),
+    move,
+    onSay: say,
+    onDone: say,
+    onDecide: (task) => void setUrl({ task, decide: 1, step: null }),
+    onAction: (action) => {
+      // Where the role's first view is "Của tôi" the toggle is that view's button: the key turns it as the button does, and remembers it.
+      if (action === 'mine') {
+        if (preset?.on.mine) choosePreset(!presetOn)
+        else setFilter({ mine: url.mine ? null : 1 })
+      } else if (action === 'search') document.querySelector<HTMLElement>('input[aria-label="Tìm SKU"]')?.focus()
+      else if (action === 'create') create()
+      else if (ownFilters > 0) clearOwn()
+    },
+  })
   const search = (
     <SuggestSearch
       value={url.q ?? ''}
       onSearch={(text) => void setUrl({ q: text.trim() || null, page: 1 }, { history: 'replace' })}
       label="Tìm SKU"
       placeholder="Tìm SKU"
+      keys="/"
       rows={skuSuggest.loading ? [] : (skuSuggest.data ?? [])}
       onFocusChange={suggestFocus('q')}
       rowKey={(row) => row.name}
@@ -696,7 +777,7 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
           <Button size="sm" className="mobile:h-11" variant={presetOn ? 'secondary' : 'ink'} aria-pressed={!presetOn} onClick={() => choosePreset(false)}>
             Tất cả
           </Button>
-          <Button size="sm" className="mobile:h-11" variant={presetOn ? 'ink' : 'secondary'} aria-pressed={presetOn} onClick={() => choosePreset(true)}>
+          <Button size="sm" className="mobile:h-11" variant={presetOn ? 'ink' : 'secondary'} aria-pressed={presetOn} aria-keyshortcuts={preset.on.mine ? 'Q' : undefined} onClick={() => choosePreset(true)}>
             {preset.label}
           </Button>
         </div>
@@ -718,7 +799,7 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
         ))}
       </Select>
       {preset?.on.mine ? null : (
-        <Toggle pressed={Boolean(url.mine)} onChange={(next) => setFilter({ mine: next ? 1 : null })}>
+        <Toggle pressed={Boolean(url.mine)} keys="Q" onChange={(next) => setFilter({ mine: next ? 1 : null })}>
           Của tôi
         </Toggle>
       )}
@@ -892,9 +973,9 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
               ))}
             </div>
             {partner ? null : <SavedViewsMenu list="design_board" skipDefault={Boolean(url.task || presetId)} />}
-            {list ? null : <ShortcutHint open={keys.help} onOpenChange={keys.setHelp} mayDecide={mayDecide} />}
+            {list ? null : <ShortcutHint open={keys.help} onOpenChange={keys.setHelp} mayDecide={mayDecide} mayCreate={mayCreate} mineLabel={preset?.on.mine ? preset.label : 'Của tôi'} />}
             {mayCreate ? (
-              <Button variant="primary" size="touch" disabled={!options.data} onClick={() => setCreating({ prefill: null })} className="mobile:w-11 mobile:px-0">
+              <Button variant="primary" size="touch" aria-keyshortcuts="N" disabled={!options.data} onClick={() => create()} className="mobile:w-11 mobile:px-0">
                 <Plus className="size-4" aria-hidden />
                 <span className="mobile:sr-only">Tạo task</span>
               </Button>
@@ -918,7 +999,7 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
               </DialogBody>
               <DialogFooter>
                 {ownFilters > 0 ? (
-                  <Button size="lg" variant="ghost" onClick={clearOwn}>
+                  <Button size="lg" variant="ghost" onClick={clearOwnButton}>
                     Xoá lọc
                   </Button>
                 ) : null}
@@ -941,7 +1022,7 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
             </Button>
             <div className="flex min-w-[200px] flex-1">{search}</div>
             {ownFilters > 0 ? (
-              <Button size="sm" variant="ghost" onClick={clearOwn}>
+              <Button size="sm" variant="ghost" onClick={clearOwnButton}>
                 Xoá lọc
               </Button>
             ) : null}
@@ -1030,7 +1111,8 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
             phone={phone}
             collapsed={collapsed}
             loadingMore={loadingMore}
-            moreError={moreError}
+            loads={loads}
+            halted={halted}
             drag={drag}
             onToggle={toggleColumn}
             onMore={(status, start) => void loadMore(status, start)}
