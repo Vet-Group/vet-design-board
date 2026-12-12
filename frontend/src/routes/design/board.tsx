@@ -170,6 +170,41 @@ interface ColumnView {
 const placesOf = (columns: ColumnView[]) => new Map(columns.flatMap((column) => column.cards.map((card) => [card.name, column.status] as const)))
 
 /**
+ * "Xem thêm" at the end of a column's cards. Scrolled into view it loads the next page by itself, once per page: not
+ * while a page is on its way, nor after one failed (the button, which stays for a keyboard, retries). Where the browser
+ * has no IntersectionObserver only the button remains.
+ */
+function MoreButton({ shown, loading, busy, failed, onMore }: { shown: number; loading: boolean; busy: boolean; failed: boolean; onMore: () => void }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const latest = useRef(onMore)
+  useEffect(() => {
+    latest.current = onMore
+  })
+  // Runs again when a page has arrived (`shown` grows), so a column still short of the screen's end asks for the next one.
+  useEffect(() => {
+    const element = ref.current
+    if (!element || busy || failed || typeof IntersectionObserver === 'undefined') return undefined
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((entry) => entry.isIntersecting)) return
+        observer.disconnect()
+        latest.current()
+      },
+      { rootMargin: '200px 0px' },
+    )
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [shown, busy, failed])
+  return (
+    <div ref={ref} className="flex flex-col">
+      <Button size="sm" variant="ghost" className="mobile:h-11" disabled={busy} onClick={onMore}>
+        {loading ? 'Đang tải…' : 'Xem thêm'}
+      </Button>
+    </div>
+  )
+}
+
+/**
  * The six columns, or on a phone one at a time behind a tab of its label and count. Each column says how many tasks it
  * holds under the filters and offers "Xem thêm" while it shows fewer. A card can be dragged to another column. On a
  * computer a column folds to a narrow strip of its label and count, which still takes a drop.
@@ -341,9 +376,13 @@ function Board({
                 <p className="m-0 px-0.5 text-[12.5px] text-muted">Đang hiện {formatNumber(column.cards.length)} task đầu. Lọc thêm để thấy các task còn lại.</p>
               ) : column.cards.length < column.count ? (
                 // One column loads at a time: each page is merged into the board the last one left.
-                <Button size="sm" variant="ghost" className="mobile:h-11" disabled={loadingMore !== null} onClick={() => onMore(column.status, column.cards.length)}>
-                  {loadingMore === column.status ? 'Đang tải…' : 'Xem thêm'}
-                </Button>
+                <MoreButton
+                  shown={column.cards.length}
+                  loading={loadingMore === column.status}
+                  busy={loadingMore !== null}
+                  failed={moreError?.status === column.status}
+                  onMore={() => onMore(column.status, column.cards.length)}
+                />
               ) : null}
               {/* Only while the column still has more: a failure outlives neither its button nor a new board. */}
               {moreError?.status === column.status && column.cards.length < column.count ? <ErrorNotice error={moreError.error} /> : null}

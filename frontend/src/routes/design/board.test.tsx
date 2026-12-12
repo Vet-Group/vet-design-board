@@ -367,6 +367,65 @@ describe('DesignBoard columns and cards', () => {
     expect((within(column(/^Xong/)).getByRole('button', { name: 'Xem thêm' }) as HTMLButtonElement).disabled).toBe(true)
   })
 
+  describe('when the end of a column scrolls into view', () => {
+    class Watcher {
+      static all: Watcher[] = []
+      live = true
+      constructor(private callback: IntersectionObserverCallback) {
+        Watcher.all.push(this)
+      }
+      observe() {}
+      unobserve() {}
+      takeRecords() {
+        return []
+      }
+      disconnect() {
+        this.live = false
+      }
+      show() {
+        this.callback([{ isIntersecting: true } as IntersectionObserverEntry], this as unknown as IntersectionObserver)
+      }
+    }
+    const watching = () => Watcher.all.filter((watcher) => watcher.live)
+    const original = globalThis.IntersectionObserver
+    beforeEach(() => {
+      Watcher.all = []
+      globalThis.IntersectionObserver = Watcher as unknown as typeof IntersectionObserver
+    })
+    afterEach(() => {
+      globalThis.IntersectionObserver = original
+    })
+
+    it('loads the next page once, and watches the new end of the column when it has arrived', async () => {
+      state.board = query(board([cards[0]!], { todo: 31 }))
+      const more = card({ name: 'DT-31', sku: 'MUG-ABC91' })
+      columnRun.mockImplementation(async () => {
+        state.board = query(board([cards[0]!, more], { todo: 31 }))
+        return { count: 31, cards: [more] }
+      })
+      renderBoard('/design/board')
+      expect(watching()).toHaveLength(1)
+      const [watcher] = watching()
+      watcher!.show()
+      expect(watching()).toHaveLength(0)
+      expect(columnRun).toHaveBeenCalledTimes(1)
+      expect(columnRun).toHaveBeenCalledWith({ status: 'todo', filters: JSON.stringify({}), start: 1 })
+      await waitFor(() => expect(watching()).toHaveLength(1))
+      expect(columnRun).toHaveBeenCalledTimes(1)
+    })
+
+    it('does not try a page again by itself after it failed, and keeps the button for it', async () => {
+      state.board = query(board([cards[0]!], { todo: 31 }))
+      columnRun.mockRejectedValue({ title: 'Không tải được.' })
+      renderBoard('/design/board')
+      watching()[0]!.show()
+      expect(await screen.findByText('Không tải được.')).toBeTruthy()
+      expect(watching()).toHaveLength(0)
+      expect(columnRun).toHaveBeenCalledTimes(1)
+      expect((within(column(/^Chờ làm/)).getByRole('button', { name: 'Xem thêm' }) as HTMLButtonElement).disabled).toBe(false)
+    })
+  })
+
   it('stops "Xem thêm" at the most cards a read keeps, and says to filter for the rest', () => {
     state.board = query(board([1, 2, 3].map((at) => card({ name: `DT-${at}`, sku: `MUG-ABC7${at}` })), { todo: 40 }))
     renderBoard('/design/board')
