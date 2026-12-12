@@ -29,6 +29,7 @@ import {
   hasFeature,
   formatNumber,
   formatServerDatetime,
+  todayInVietnam,
   useBoot,
   MOBILE_QUERY,
   useMediaQuery,
@@ -44,6 +45,8 @@ import { presetFor, readPresetChoice, REVIEW_ROLE, writePresetChoice, type Board
 import { useCollapsedColumns } from './board-collapse'
 import { BoardCard, CardBody, SkuText, storeLabel, useCardDensity, type CardDensity } from './board-card'
 import { BoardGallery, GALLERY_DEFAULT_SORT } from './board-gallery'
+import { ListCoverPreview } from './board-list-preview'
+import { hiddenByFilters } from './board-created-hidden'
 import { CreatedDaysFilter, createdText } from './board-created-filter'
 import { SuggestSearch } from './board-suggest'
 import { condFilter, condToUrl, FilterChip, FreeFilter, FreeFilterChips, parseCond } from './board-free-filter'
@@ -431,7 +434,7 @@ function listColumns(options: DesignBoardOptions | null, onOpen: (name: string) 
       // The cell draws its own button: the table must not wrap it in a second one.
       meta: { selfOpens: true },
       cell: ({ row, table }) => (
-        <span className="flex min-w-0 items-center gap-2">
+        <ListCoverPreview cover={row.original.cover}>
           {/* The design at a glance: a designer knows a task by its picture sooner than by its code. */}
           {row.original.cover ? (
             <img
@@ -452,7 +455,7 @@ function listColumns(options: DesignBoardOptions | null, onOpen: (name: string) 
           <button type="button" data-task={row.original.name} aria-current={table.options.meta?.openRow === row.original.name ? 'true' : undefined} onClick={() => onOpen(row.original.name)} className={cn('min-w-0 text-left text-[13px] font-semibold', row.original.sku ? 'font-mono [overflow-wrap:anywhere]' : 'text-muted')}>
             {row.original.sku ? <SkuText sku={row.original.sku} /> : skuLabel(row.original.sku)}
           </button>
-        </span>
+        </ListCoverPreview>
       ),
     },
     { id: 'design_store', header: 'Store', enableSorting: false, cell: ({ row }) => storeLabel(options, row.original.design_store) },
@@ -524,7 +527,7 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
   const [cardDensity, setCardDensity] = useCardDensity(session.user)
   const [collapsed, toggleColumn] = useCollapsedColumns(session.user)
   const [url, setUrl] = useQueryStates(urlParsers, { history: 'push' })
-  const [toast, setToast] = useState<Toast | null>(null)
+  const [toast, setToast] = useState<(Toast & { task?: string; filters?: string }) | null>(null)
   const [creating, setCreating] = useState<{ prefill: TaskPrefill | null } | null>(null)
   // The cards "Xem thêm" loaded, per column, for the filters in force: the board is read with them (`shown`), so a read
   // again (a move, a change elsewhere, the window's focus) keeps them and a move of one of them shows at once.
@@ -590,11 +593,16 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
   const suggestFocus = (field: 'theme' | 'q') => (focused: boolean) => setSuggesting((now) => (focused ? field : now === field ? null : now))
   const move = useOptimisticMove(list ? null : boardKey(boardFilters, counts))
 
+  // A toast that offers a task the filters hid says nothing true once they change: it shows only under the filters it was made for.
+  const filtersNow = JSON.stringify(list ? listFilters : shared)
+  const shownToast = toast?.filters === undefined || toast.filters === filtersNow ? toast : null
+
   const reload = () => (list ? rows.reload() : board.reload())
   useDesignTaskChanged(reload)
 
   useEffect(() => {
-    if (!toast) return
+    // A toast with a button stays until it is used or closed: a person needs time to read it and reach the button.
+    if (!toast || toast.next) return
     const timer = setTimeout(() => setToast((current) => (current?.id === toast.id ? null : current)), TOAST_MS)
     return () => clearTimeout(timer)
   }, [toast])
@@ -1143,9 +1151,11 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
         options={options.data}
         prefill={creating?.prefill ?? null}
         onClose={() => setCreating(null)}
-        onCreated={(created) => {
+        onCreated={(created, _prefill, brief) => {
           setCreating(null)
-          say(`Đã tạo task ${created.sku}`)
+          if (hiddenByFilters(list ? listFilters : shared, brief, created.sku, todayInVietnam(), list)) {
+            setToast({ id: Date.now(), text: `Đã tạo task ${created.sku}, nhưng bộ lọc hiện tại đang ẩn task này`, next: 'Mở task', task: created.task, filters: filtersNow })
+          } else say(`Đã tạo task ${created.sku}`)
           reload()
         }}
         onOpenTask={(task) => {
@@ -1154,7 +1164,14 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
         }}
       />
       {keys.quickLook}
-      <ActionToast toast={toast} onNext={() => setToast(null)} onClose={() => setToast(null)} />
+      <ActionToast
+        toast={shownToast}
+        onNext={() => {
+          if (shownToast?.task) open(shownToast.task)
+          setToast(null)
+        }}
+        onClose={() => setToast(null)}
+      />
     </div>
   )
 }

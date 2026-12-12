@@ -388,7 +388,7 @@ export function CreateTaskDialog({
   options: DesignBoardOptions | null
   prefill: TaskPrefill | null
   onClose: () => void
-  onCreated: (created: DesignTaskCreated, prefill: TaskPrefill | null) => void
+  onCreated: (created: DesignTaskCreated, prefill: TaskPrefill | null, args: CreateArgs) => void
   /** A task the duplicate notice links to: the screen closes this dialog and opens the task's sheet. */
   onOpenTask: (task: string) => void
 }) {
@@ -396,14 +396,14 @@ export function CreateTaskDialog({
     <Dialog open={open && options !== null} onOpenChange={(next) => (!next ? onClose() : undefined)}>
       {open && options ? (
         <DialogContent title="Tạo task" size="wide">
-          <CreateForm options={options} prefill={prefill} onClose={onClose} onCreated={(created) => onCreated(created, prefill)} onOpenTask={onOpenTask} />
+          <CreateForm options={options} prefill={prefill} onClose={onClose} onCreated={(created, args) => onCreated(created, prefill, args)} onOpenTask={onOpenTask} />
         </DialogContent>
       ) : null}
     </Dialog>
   )
 }
 
-function CreateForm({ options, prefill, onClose, onCreated, onOpenTask }: { options: DesignBoardOptions; prefill: TaskPrefill | null; onClose: () => void; onCreated: (created: DesignTaskCreated) => void; onOpenTask: (task: string) => void }) {
+function CreateForm({ options, prefill, onClose, onCreated, onOpenTask }: { options: DesignBoardOptions; prefill: TaskPrefill | null; onClose: () => void; onCreated: (created: DesignTaskCreated, args: CreateArgs) => void; onOpenTask: (task: string) => void }) {
   const live = options.stores.filter((store) => store.status === 'live')
   const [workType, setWorkType] = useState<'design' | 'video'>(prefill?.work_type ?? 'design')
   const [store, setStore] = useState(prefill?.design_store ?? (live.length === 1 ? (live[0]?.name ?? '') : ''))
@@ -467,7 +467,7 @@ function CreateForm({ options, prefill, onClose, onCreated, onOpenTask }: { opti
         reference_files: await images.upload(),
         request_key: requestKey,
       }
-      onCreated(await create.run(args))
+      onCreated(await create.run(args), args)
     } catch (failure) {
       setError(failure as UiError)
     } finally {

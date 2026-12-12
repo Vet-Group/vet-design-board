@@ -91,7 +91,7 @@ describe('CreateTaskDialog', () => {
     expect(within(dialog).queryByText(/^Còn thiếu/)).toBeNull()
     await userEvent.type(within(dialog).getByRole('textbox', { name: 'Chủ đề' }), 'Cats')
     await userEvent.click(createButton())
-    await waitFor(() => expect(onCreated).toHaveBeenCalledWith({ task: 'DT-0009', sku: 'MUG-ABC70' }, null))
+    await waitFor(() => expect(onCreated).toHaveBeenCalledWith({ task: 'DT-0009', sku: 'MUG-ABC70' }, null, expect.objectContaining({ design_store: 'E2EDS' })))
     expect(runs.create).toHaveBeenCalledWith(
       expect.objectContaining({ work_type: 'design', design_store: 'E2EDS', category: 'CAT-WRAP', personalized: 0, quantity: 1, theme: 'Cats', product: undefined }),
     )
@@ -105,7 +105,7 @@ describe('CreateTaskDialog', () => {
     await waitFor(() => expect(runs.create).toHaveBeenCalledTimes(1))
     await waitFor(() => expect(createButton().disabled).toBe(false))
     await userEvent.click(createButton())
-    await waitFor(() => expect(onCreated).toHaveBeenCalledWith({ task: 'DT-0009', sku: 'MUG-ABC70' }, null))
+    await waitFor(() => expect(onCreated).toHaveBeenCalledWith({ task: 'DT-0009', sku: 'MUG-ABC70' }, null, expect.objectContaining({ design_store: 'E2EDS' })))
     const [first, second] = runs.create.mock.calls.map(([args]) => args.request_key)
     expect(first).toMatch(/^[A-Za-z0-9-]{16,64}$/)
     expect(second).toBe(first)
@@ -336,7 +336,7 @@ describe('CreateTaskDialog', () => {
     expect((within(dialog).getByRole('textbox', { name: 'Yêu cầu thiết kế' }) as HTMLTextAreaElement).value).toBe('Cat on a mug')
     expect(within(dialog).getByRole('combobox', { name: 'Designer' }).textContent).toContain('Designer One')
     await userEvent.click(createButton())
-    await waitFor(() => expect(onCreated).toHaveBeenCalledWith({ task: 'DT-0009', sku: 'MUG-ABC70' }, prefill))
+    await waitFor(() => expect(onCreated).toHaveBeenCalledWith({ task: 'DT-0009', sku: 'MUG-ABC70' }, prefill, expect.objectContaining({ design_store: 'E2EDS' })))
     expect(runs.create).toHaveBeenCalledWith(expect.objectContaining({ replaces: 'DT-0001', quantity: 3, designer: DESIGNER, deadline: '2999-12-10 17:00:00' }))
   })
 
