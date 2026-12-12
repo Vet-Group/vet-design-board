@@ -483,11 +483,12 @@ function listColumns(options: DesignBoardOptions | null, onOpen: (name: string) 
   ]
 }
 
-export function Toggle({ pressed, onChange, children }: { pressed: boolean; onChange: (next: boolean) => void; children: string }) {
+export function Toggle({ pressed, onChange, keys, children }: { pressed: boolean; onChange: (next: boolean) => void; keys?: string; children: string }) {
   return (
     <button
       type="button"
       aria-pressed={pressed}
+      aria-keyshortcuts={keys}
       onClick={() => onChange(!pressed)}
       className={cn(
         'inline-flex min-h-9 shrink-0 items-center rounded-pill border px-3 text-[13px] transition-colors motion-reduce:transition-none mobile:min-h-11',
@@ -721,8 +722,9 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
     if (moreActive > 0) setMoreOpen(true)
   }
   // Keeps the role preset, and gives the focus back to the row: the button pressed leaves with the filters.
-  const clearOwn = () => {
-    go({ ...CLEARED, ...(presetOn && preset ? preset.on : {}), page: 1 })
+  const clearOwn = () => go({ ...CLEARED, ...(presetOn && preset ? preset.on : {}), page: 1 })
+  const clearOwnButton = () => {
+    clearOwn()
     // On a phone the row is in the filter sheet: its "Xong" button takes the focus.
     ;(document.getElementById('board-more-button') ?? document.getElementById('board-filter-done'))?.focus()
   }
@@ -736,8 +738,11 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
     onDone: say,
     onDecide: (task) => void setUrl({ task, decide: 1, step: null }),
     onAction: (action) => {
-      if (action === 'mine') setFilter({ mine: url.mine ? null : 1 })
-      else if (action === 'search') document.querySelector<HTMLElement>('input[aria-label="Tìm SKU"]')?.focus()
+      // Where the role's first view is "Của tôi" the toggle is that view's button: the key turns it as the button does, and remembers it.
+      if (action === 'mine') {
+        if (preset?.on.mine) choosePreset(!presetOn)
+        else setFilter({ mine: url.mine ? null : 1 })
+      } else if (action === 'search') document.querySelector<HTMLElement>('input[aria-label="Tìm SKU"]')?.focus()
       else if (action === 'create') create()
       else if (ownFilters > 0) clearOwn()
     },
@@ -748,6 +753,7 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
       onSearch={(text) => void setUrl({ q: text.trim() || null, page: 1 }, { history: 'replace' })}
       label="Tìm SKU"
       placeholder="Tìm SKU"
+      keys="/"
       rows={skuSuggest.loading ? [] : (skuSuggest.data ?? [])}
       onFocusChange={suggestFocus('q')}
       rowKey={(row) => row.name}
@@ -771,7 +777,7 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
           <Button size="sm" className="mobile:h-11" variant={presetOn ? 'secondary' : 'ink'} aria-pressed={!presetOn} onClick={() => choosePreset(false)}>
             Tất cả
           </Button>
-          <Button size="sm" className="mobile:h-11" variant={presetOn ? 'ink' : 'secondary'} aria-pressed={presetOn} onClick={() => choosePreset(true)}>
+          <Button size="sm" className="mobile:h-11" variant={presetOn ? 'ink' : 'secondary'} aria-pressed={presetOn} aria-keyshortcuts={preset.on.mine ? 'Q' : undefined} onClick={() => choosePreset(true)}>
             {preset.label}
           </Button>
         </div>
@@ -793,7 +799,7 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
         ))}
       </Select>
       {preset?.on.mine ? null : (
-        <Toggle pressed={Boolean(url.mine)} onChange={(next) => setFilter({ mine: next ? 1 : null })}>
+        <Toggle pressed={Boolean(url.mine)} keys="Q" onChange={(next) => setFilter({ mine: next ? 1 : null })}>
           Của tôi
         </Toggle>
       )}
@@ -967,9 +973,9 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
               ))}
             </div>
             {partner ? null : <SavedViewsMenu list="design_board" skipDefault={Boolean(url.task || presetId)} />}
-            {list ? null : <ShortcutHint open={keys.help} onOpenChange={keys.setHelp} mayDecide={mayDecide} mayCreate={mayCreate} />}
+            {list ? null : <ShortcutHint open={keys.help} onOpenChange={keys.setHelp} mayDecide={mayDecide} mayCreate={mayCreate} mineLabel={preset?.on.mine ? preset.label : 'Của tôi'} />}
             {mayCreate ? (
-              <Button variant="primary" size="touch" disabled={!options.data} onClick={() => create()} className="mobile:w-11 mobile:px-0">
+              <Button variant="primary" size="touch" aria-keyshortcuts="N" disabled={!options.data} onClick={() => create()} className="mobile:w-11 mobile:px-0">
                 <Plus className="size-4" aria-hidden />
                 <span className="mobile:sr-only">Tạo task</span>
               </Button>
@@ -993,7 +999,7 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
               </DialogBody>
               <DialogFooter>
                 {ownFilters > 0 ? (
-                  <Button size="lg" variant="ghost" onClick={clearOwn}>
+                  <Button size="lg" variant="ghost" onClick={clearOwnButton}>
                     Xoá lọc
                   </Button>
                 ) : null}
@@ -1016,7 +1022,7 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
             </Button>
             <div className="flex min-w-[200px] flex-1">{search}</div>
             {ownFilters > 0 ? (
-              <Button size="sm" variant="ghost" onClick={clearOwn}>
+              <Button size="sm" variant="ghost" onClick={clearOwnButton}>
                 Xoá lọc
               </Button>
             ) : null}

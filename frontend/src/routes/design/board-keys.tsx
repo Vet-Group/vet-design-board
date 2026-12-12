@@ -21,7 +21,7 @@ const typedIn = (target: EventTarget | null): boolean =>
 export const NO_PICTURE = 'Task chưa có ảnh để xem nhanh.'
 export const NEWER_ROUND = 'Task có lần nộp mới hơn trên bảng. Mở task để xem trước khi duyệt.'
 
-type KeyPress = Pick<KeyboardEvent, 'key' | 'altKey' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'target' | 'defaultPrevented'>
+type KeyPress = Pick<KeyboardEvent, 'key' | 'altKey' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'target' | 'defaultPrevented'> & Partial<Pick<KeyboardEvent, 'getModifierState'>>
 
 /**
  * The shortcut a key press on the board stands for (J, K, Space, A, R, T, Q, /, N, Shift+X, ?), or null: a key with Ctrl,
@@ -30,7 +30,9 @@ type KeyPress = Pick<KeyboardEvent, 'key' | 'altKey' | 'ctrlKey' | 'metaKey' | '
  * waiting to be taken, and N unless the person may create. Enter needs no shortcut: it presses the focused card.
  */
 export function boardKey(event: KeyPress, focused: DesignTaskCard | null, mayDecide: boolean, root: ParentNode = document, mayCreate = false): BoardKey | null {
-  if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || typedIn(event.target)) return null
+  // AltGr reports Ctrl and Alt together: on a layout that types / or ? with it, it is no modifier.
+  const altGr = event.getModifierState?.('AltGraph') === true
+  if (event.defaultPrevented || ((event.altKey || event.ctrlKey) && !altGr) || event.metaKey || typedIn(event.target)) return null
   if (root.querySelector(OVERLAY)) return null
   const decides = Boolean(focused && mayDecide && focused.status === 'submitted' && !focused.is_legacy)
   switch (event.key.toLowerCase()) {
@@ -257,22 +259,22 @@ export function useBoardKeys({
   return { quickLook, help, setHelp }
 }
 
-const SHORTCUTS: { keys: string[]; text: string; lead?: true; create?: true }[] = [
+const SHORTCUTS: { keys: string[]; text: string; lead?: true; create?: true; mine?: true }[] = [
   { keys: ['J', 'K'], text: 'Thẻ sau, thẻ trước' },
   { keys: ['Space'], text: 'Xem nhanh ảnh' },
   { keys: ['Enter'], text: 'Mở task' },
   { keys: ['A'], text: 'Duyệt bài đang chờ', lead: true },
   { keys: ['R'], text: 'Trả sửa (cần lý do)', lead: true },
   { keys: ['T'], text: 'Nhận việc (thẻ Chờ làm)' },
-  { keys: ['Q'], text: 'Bật hoặc tắt "Của tôi"' },
+  { keys: ['Q'], text: 'Bật hoặc tắt', mine: true },
   { keys: ['/'], text: 'Tìm SKU' },
   { keys: ['N'], text: 'Tạo task', create: true },
-  { keys: ['Shift', 'X'], text: 'Xoá bộ lọc' },
+  { keys: ['Shift', 'X'], text: 'Xoá lọc' },
   { keys: ['Ctrl', 'K'], text: 'Tìm nhanh' },
 ]
 
 /** The "?" of the board's head: the keys of the board, A and R only for a Creative Lead, N only for who may create. The ? key opens it too. */
-export function ShortcutHint({ open, onOpenChange, mayDecide, mayCreate }: { open: boolean; onOpenChange: (open: boolean) => void; mayDecide: boolean; mayCreate: boolean }) {
+export function ShortcutHint({ open, onOpenChange, mayDecide, mayCreate, mineLabel }: { open: boolean; onOpenChange: (open: boolean) => void; mayDecide: boolean; mayCreate: boolean; mineLabel: string }) {
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger asChild>
@@ -289,7 +291,7 @@ export function ShortcutHint({ open, onOpenChange, mayDecide, mayCreate }: { ope
                   <Kbd key={key}>{key}</Kbd>
                 ))}
               </dt>
-              <dd className="m-0">{entry.text}</dd>
+              <dd className="m-0">{entry.mine ? `${entry.text} "${mineLabel}"` : entry.text}</dd>
             </div>
           ))}
         </dl>

@@ -117,6 +117,13 @@ describe('boardKey', () => {
     expect(boardKey(on('q', { ctrlKey: true }), null, false)).toBeNull()
   })
 
+  it('takes AltGr, which a layout types / or ? with, for no modifier, and Ctrl or Alt alone for one', () => {
+    const altGr = { ctrlKey: true, altKey: true, getModifierState: (key: string) => key === 'AltGraph' }
+    expect(boardKey(on('/', altGr), null, false)).toBe('search')
+    expect(boardKey(on('/', { ctrlKey: true, altKey: true, getModifierState: () => false }), null, false)).toBeNull()
+    expect(boardKey(on('/', { altKey: true }), null, false)).toBeNull()
+  })
+
   it('leaves a key typed into a field, a key with a modifier (Ctrl+K) and a handled key alone', () => {
     const input = document.body.appendChild(document.createElement('input'))
     const area = document.body.appendChild(document.createElement('textarea'))
@@ -314,6 +321,27 @@ describe('the keys of the board', () => {
     expect(new URLSearchParams(window.location.search).get('mine')).toBeNull()
   })
 
+  it('turns the view of the role\'s own "Việc của tôi" with Q, as its button does, and says so in the hint', async () => {
+    renderBoard(['VET Designer'])
+    expect(screen.getByRole('button', { name: 'Việc của tôi' }).getAttribute('aria-keyshortcuts')).toBe('Q')
+    press('q')
+    await waitFor(() => expect(new URLSearchParams(window.location.search).get('mine')).toBe('1'))
+    // The choice kept: the role's view is on (the key of "all" is gone).
+    expect(window.localStorage.getItem(`vet.design.board.preset:${USER}`)).toBeNull()
+    press('q')
+    await waitFor(() => expect(new URLSearchParams(window.location.search).get('mine')).toBeNull())
+    expect(window.localStorage.getItem(`vet.design.board.preset:${USER}`)).toBe('all')
+    press('?')
+    expect(await within(await screen.findByRole('dialog', { name: 'Phím tắt của bảng' })).findByText('Bật hoặc tắt "Việc của tôi"')).toBeTruthy()
+  })
+
+  it('names the keys of the SKU search, the "Của tôi" toggle and "Tạo task" for assistive technology', () => {
+    renderBoard(LEAD, ['design.task.create'])
+    expect(screen.getByRole('combobox', { name: 'Tìm SKU' }).getAttribute('aria-keyshortcuts')).toBe('/')
+    expect(screen.getByRole('button', { name: 'Của tôi' }).getAttribute('aria-keyshortcuts')).toBe('Q')
+    expect(screen.getAllByRole('button', { name: 'Tạo task' })[0]!.getAttribute('aria-keyshortcuts')).toBe('N')
+  })
+
   it('opens "Tạo task" on N only for who may create, once the options are in', async () => {
     const { unmount } = renderBoard(LEAD, ['design.task.create'])
     press('n')
@@ -349,8 +377,12 @@ describe('the keys of the board', () => {
     renderBoard(LEAD, [], '?mine=1&designer=drawer%40example.test')
     press('x')
     expect(new URLSearchParams(window.location.search).get('mine')).toBe('1')
+    const search = screen.getByRole('button', { name: 'Của tôi' })
+    search.focus()
     press('X', document.body, { shiftKey: true })
     await waitFor(() => expect(new URLSearchParams(window.location.search).get('mine')).toBeNull())
+    // The key leaves the focus where it was; only the button "Xoá lọc" moves it.
+    expect(document.activeElement).toBe(search)
     expect(new URLSearchParams(window.location.search).get('designer')).toBeNull()
   })
 
@@ -359,7 +391,7 @@ describe('the keys of the board', () => {
     press('?')
     const hint = await screen.findByRole('dialog', { name: 'Phím tắt của bảng' })
     expect(within(hint).getByText('Duyệt bài đang chờ')).toBeTruthy()
-    for (const text of ['Nhận việc (thẻ Chờ làm)', 'Bật hoặc tắt "Của tôi"', 'Tìm SKU', 'Xoá bộ lọc']) expect(within(hint).getByText(text)).toBeTruthy()
+    for (const text of ['Nhận việc (thẻ Chờ làm)', 'Bật hoặc tắt "Của tôi"', 'Tìm SKU', 'Xoá lọc']) expect(within(hint).getByText(text)).toBeTruthy()
     expect(within(hint).queryByText('Tạo task')).toBeNull()
     // Open over the board, the hint keeps the keys: J moves nothing.
     press('j')
