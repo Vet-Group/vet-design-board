@@ -414,6 +414,52 @@ describe('DesignBoard columns and cards', () => {
       expect(columnRun).toHaveBeenCalledTimes(1)
     })
 
+    it('loads two columns that reach their ends together one after the other, and keeps the cards of both', async () => {
+      const first = [cards[0]!, card({ name: 'DT-9', sku: 'MUG-ABC69', status: 'done' })]
+      let held = first
+      state.board = query(board(held, { todo: 2, done: 2 }))
+      columnRun.mockImplementation(async ({ status }: { status: string }) => {
+        const extra = card({ name: `DT-${status}`, sku: `MUG-${status}`, status: status as 'todo' | 'done' })
+        held = [...held, extra]
+        state.board = query(board(held, { todo: 2, done: 2 }))
+        return { count: 2, cards: [extra] }
+      })
+      renderBoard('/design/board')
+      expect(watching()).toHaveLength(2)
+      for (const watcher of watching()) watcher.show()
+      // Both asked in the same moment: one goes, the other waits for it.
+      expect(columnRun).toHaveBeenCalledTimes(1)
+      await waitFor(() => expect(watching()).toHaveLength(1))
+      watching()[0]!.show()
+      await waitFor(() => expect(columnRun).toHaveBeenCalledTimes(2))
+      expect(columnRun.mock.calls.map(([call]) => call.status).sort()).toEqual(['done', 'todo'])
+      await waitFor(() => expect(state.shownAsked.at(-1)).toEqual({ todo: 2, done: 2 }))
+    })
+
+    it('leaves two columns that failed to their buttons, each keeping its own error', async () => {
+      state.board = query(board([cards[0]!, card({ name: 'DT-9', sku: 'MUG-ABC69', status: 'done' })], { todo: 31, done: 9 }))
+      columnRun.mockRejectedValue({ title: 'Không tải được.' })
+      renderBoard('/design/board')
+      for (const watcher of watching()) watcher.show()
+      await waitFor(() => expect(watching()).toHaveLength(1))
+      watching()[0]!.show()
+      await waitFor(() => expect(screen.getAllByText('Không tải được.')).toHaveLength(2))
+      await new Promise((resolve) => setTimeout(resolve, 100))
+      expect(columnRun).toHaveBeenCalledTimes(2)
+      expect(watching()).toHaveLength(0)
+    })
+
+    it('does not ask again by itself for a page that brought no card the column did not show', async () => {
+      state.board = query(board([cards[0]!], { todo: 31 }))
+      columnRun.mockResolvedValue({ count: 31, cards: [cards[0]!] })
+      renderBoard('/design/board')
+      watching()[0]!.show()
+      await waitFor(() => expect(columnRun).toHaveBeenCalledTimes(1))
+      await new Promise((resolve) => setTimeout(resolve, 100))
+      expect(watching()).toHaveLength(0)
+      expect((within(column(/^Chờ làm/)).getByRole('button', { name: 'Xem thêm' }) as HTMLButtonElement).disabled).toBe(false)
+    })
+
     it('does not try a page again by itself after it failed, and keeps the button for it', async () => {
       state.board = query(board([cards[0]!], { todo: 31 }))
       columnRun.mockRejectedValue({ title: 'Không tải được.' })

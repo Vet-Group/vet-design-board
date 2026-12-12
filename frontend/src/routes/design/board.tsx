@@ -171,19 +171,20 @@ const placesOf = (columns: ColumnView[]) => new Map(columns.flatMap((column) => 
 
 /**
  * "Xem thêm" at the end of a column's cards. Scrolled into view it loads the next page by itself, once per page: not
- * while a page is on its way, nor after one failed (the button, which stays for a keyboard, retries). Where the browser
- * has no IntersectionObserver only the button remains.
+ * while a page is on its way, nor after one failed or brought nothing new (`halted`: the button, which stays for a
+ * keyboard, retries). Where the browser has no IntersectionObserver only the button remains.
  */
-function MoreButton({ shown, loading, busy, failed, onMore }: { shown: number; loading: boolean; busy: boolean; failed: boolean; onMore: () => void }) {
+function MoreButton({ loads, loading, busy, halted, onMore }: { loads: number; loading: boolean; busy: boolean; halted: boolean; onMore: () => void }) {
   const ref = useRef<HTMLDivElement>(null)
   const latest = useRef(onMore)
   useEffect(() => {
     latest.current = onMore
   })
-  // Runs again when a page has arrived (`shown` grows), so a column still short of the screen's end asks for the next one.
+  // Runs again whenever a load ended (`loads` counts them, whichever column it was), so a column still short of the
+  // screen's end, or one that came in while another was loading, asks for its page.
   useEffect(() => {
     const element = ref.current
-    if (!element || busy || failed || typeof IntersectionObserver === 'undefined') return undefined
+    if (!element || busy || halted || typeof IntersectionObserver === 'undefined') return undefined
     const observer = new IntersectionObserver(
       (entries) => {
         if (!entries.some((entry) => entry.isIntersecting)) return
@@ -194,7 +195,7 @@ function MoreButton({ shown, loading, busy, failed, onMore }: { shown: number; l
     )
     observer.observe(element)
     return () => observer.disconnect()
-  }, [shown, busy, failed])
+  }, [loads, busy, halted])
   return (
     <div ref={ref} className="flex flex-col">
       <Button size="sm" variant="ghost" className="mobile:h-11" disabled={busy} onClick={onMore}>
@@ -216,7 +217,8 @@ function Board({
   phone,
   collapsed,
   loadingMore,
-  moreError,
+  loads,
+  halted,
   drag,
   onToggle,
   onMore,
@@ -228,8 +230,10 @@ function Board({
   phone: boolean
   collapsed: ReadonlySet<DesignColumnStatus>
   loadingMore: DesignColumnStatus | null
-  /** The column whose "Xem thêm" failed, and why: told under its button, where the person looks. */
-  moreError: { status: DesignColumnStatus; error: UiError } | null
+  /** How many loads of "Xem thêm" have ended, to wake the columns that waited for them. */
+  loads: number
+  /** The columns whose "Xem thêm" failed (and why: told under its button, where the person looks) or brought nothing new (`true`): none loads by itself again. */
+  halted: Partial<Record<DesignColumnStatus, UiError | true>>
   drag: BoardDrag
   onToggle: (status: DesignColumnStatus) => void
   onMore: (status: DesignColumnStatus, start: number) => void
@@ -377,15 +381,15 @@ function Board({
               ) : column.cards.length < column.count ? (
                 // One column loads at a time: each page is merged into the board the last one left.
                 <MoreButton
-                  shown={column.cards.length}
+                  loads={loads}
                   loading={loadingMore === column.status}
                   busy={loadingMore !== null}
-                  failed={moreError?.status === column.status}
+                  halted={halted[column.status] !== undefined}
                   onMore={() => onMore(column.status, column.cards.length)}
                 />
               ) : null}
               {/* Only while the column still has more: a failure outlives neither its button nor a new board. */}
-              {moreError?.status === column.status && column.cards.length < column.count ? <ErrorNotice error={moreError.error} /> : null}
+              {typeof halted[column.status] === 'object' && column.cards.length < column.count ? <ErrorNotice error={halted[column.status] as UiError} /> : null}
             </DropColumn>
           ),
         )}
@@ -525,7 +529,10 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
   // again (a move, a change elsewhere, the window's focus) keeps them and a move of one of them shows at once.
   const [shown, setShown] = useState<{ key: string; counts: ShownCards } | null>(null)
   const [loadingMore, setLoadingMore] = useState<DesignColumnStatus | null>(null)
-  const [moreError, setMoreError] = useState<{ status: DesignColumnStatus; error: UiError } | null>(null)
+  const [loads, setLoads] = useState(0)
+  const [stopped, setStopped] = useState<{ key: string; by: Partial<Record<DesignColumnStatus, UiError | true>> } | null>(null)
+  // One load at a time, decided at once: columns whose ends show together all ask in the same moment, before a render.
+  const loadingNow = useRef(false)
   const phone = useMediaQuery(MOBILE_QUERY)
   // The gallery shows the list's rows as pictures: it reads, filters and pages them as the list does.
   const gallery = url.view === 'gallery'
@@ -568,6 +575,7 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
   const options = useDesignBoardOptions()
   const filterKey = boardKey(boardFilters)
   const counts = shown?.key === filterKey ? shown.counts : {}
+  const halted = stopped?.key === filterKey ? stopped.by : {}
   const board = useDesignBoard(boardFilters, !list, counts)
   const { mutate } = useSWRConfig()
   const rows = useDesignRows(listFilters, url.page, sort, list)
@@ -624,24 +632,42 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
   }
   const clear = () => go({ ...CLEARED, page: 1 })
 
+  // What a load reads is the board as the last render left it, with the pages the loads before it merged in.
+  const latest = useRef({ data: board.data, counts })
+  useEffect(() => {
+    latest.current = { data: board.data, counts }
+  })
+  const halt = (status: DesignColumnStatus, why: UiError | true | null) =>
+    setStopped((now) => {
+      const by = { ...(now?.key === filterKey ? now.by : {}) }
+      if (why === null) delete by[status]
+      else by[status] = why
+      return { key: filterKey, by }
+    })
   const loadMore = async (status: DesignColumnStatus, start: number) => {
-    const base = board.data
-    if (!base || loadingMore) return
+    const { data: base, counts: loaded } = latest.current
+    if (!base || loadingNow.current) return
+    loadingNow.current = true
     setLoadingMore(status)
-    setMoreError(null)
+    halt(status, null)
     try {
       const page = await columnPage.run({ status, filters: JSON.stringify(boardFilters), start })
       const column = base.columns[status]
       const seen = new Set(column.cards.map((card) => card.name))
-      const cards = [...column.cards, ...page.cards.filter((card) => !seen.has(card.name))].slice(0, DESIGN_SHOWN_MAX)
-      const next = { ...counts, [status]: cards.length }
+      const added = page.cards.filter((card) => !seen.has(card.name))
+      const cards = [...column.cards, ...added].slice(0, DESIGN_SHOWN_MAX)
+      const next = { ...loaded, [status]: cards.length }
       // The board read with the new counts starts from this answer, so it shows at once while the server confirms it.
       await mutate(boardKey(boardFilters, next), { message: { columns: { ...base.columns, [status]: { ...column, count: page.count, cards } } } }, { revalidate: false })
-      setShown({ key: filterKey, counts: next })
+      setShown((now) => ({ key: filterKey, counts: { ...(now?.key === filterKey ? now.counts : {}), [status]: cards.length } }))
+      // A page of cards already shown would be asked for again from the same place: leave the next one to the button.
+      if (!added.length) halt(status, true)
     } catch (error) {
-      setMoreError({ status, error: error as UiError })
+      halt(status, error as UiError)
     } finally {
+      loadingNow.current = false
       setLoadingMore(null)
+      setLoads((now) => now + 1)
     }
   }
 
@@ -1079,7 +1105,8 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
             phone={phone}
             collapsed={collapsed}
             loadingMore={loadingMore}
-            moreError={moreError}
+            loads={loads}
+            halted={halted}
             drag={drag}
             onToggle={toggleColumn}
             onMore={(status, start) => void loadMore(status, start)}
