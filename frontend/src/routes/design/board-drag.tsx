@@ -230,7 +230,7 @@ export function DragCard({ card, drag, density, moved = false, children }: { car
     })
   }, [card])
   return (
-    <li ref={ref} data-moved={moved || undefined} className={cn('-m-1 p-1 mobile:m-0 mobile:p-0', drag.dragging === card.name ? 'opacity-50' : SKIPPED[density === 'wide' && !card.cover ? 'plain' : density], moved && 'animate-fade-in')}>
+    <li ref={ref} data-moved={moved || undefined} className={cn('-m-1 p-1 mobile:mx-0', drag.dragging === card.name ? 'opacity-50' : SKIPPED[density === 'wide' && !card.cover ? 'plain' : density], moved && 'animate-fade-in')}>
       {children}
     </li>
   )
