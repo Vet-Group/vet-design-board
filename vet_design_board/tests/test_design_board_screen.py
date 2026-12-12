@@ -11,7 +11,7 @@ from frappe.utils import getdate, now_datetime
 from vet_erp.contract import thumbs
 
 from vet_design_board import design_points, design_task, task_cover
-from vet_design_board.design_board_setup import SETTINGS, SKU, STORE, TASK
+from vet_design_board.design_board_setup import EVENT, SETTINGS, SKU, STORE, TASK
 from vet_design_board.screens import design_board
 from vet_design_board.tests.design_board_testing import (
 	CATEGORY_NAME,
@@ -174,6 +174,26 @@ class TestColumns(BoardCase):
 		handed_in = next(card for card in columns["submitted"]["cards"] if card.name == self.handed_in)
 		self.assertTrue(handed_in.started_at)
 		self.assertEqual(handed_in.started_at, frappe.db.get_value(TASK, self.handed_in, "started_at"))
+
+	def test_a_card_says_since_when_its_task_stands_in_its_status(self):
+		def entered(task: str, event: str):
+			return frappe.get_all(
+				EVENT, filters={"parent": task, "event": event}, pluck="at", order_by="at desc"
+			)[0]
+
+		def card(task: str):
+			columns = self.as_user(SELLER_A, design_board.board)["columns"]
+			return next(c for column in columns.values() for c in column["cards"] if c.name == task)
+
+		self.assertEqual(card(self.todo).status_since, entered(self.todo, "created"))
+		self.assertEqual(card(self.working).status_since, entered(self.working, "claimed"))
+		self.assertEqual(card(self.returned).status_since, entered(self.returned, "returned"))
+		self.assertEqual(card(self.paused).status_since, entered(self.paused, "paused"))
+		# A change that keeps the status (priority) keeps the time the task entered it.
+		self.as_user(SELLER_A, design_task.set_priority, self.todo, 2)
+		self.assertEqual(card(self.todo).status_since, entered(self.todo, "created"))
+		# A Lark row has no events, so no time.
+		self.assertIsNone(card(self.legacy_task()).status_since)
 
 	def test_the_lark_rows_show_after_the_boards_own_tasks_and_take_no_move(self):
 		legacy = self.legacy_task()
