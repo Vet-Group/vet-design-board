@@ -251,6 +251,8 @@ function Stacked({ before, after, mode, at, onAt }: { before?: Picture; after?: 
         </>
       ) : (
         <>
+          {/* The colour rule allows no black, so the backdrop is the frame minus itself: transparent parts of both pictures show black, as unchanged ones do. */}
+          {mode === 'diff' ? <span aria-hidden className="pointer-events-none absolute inset-0 bg-app mix-blend-difference" /> : null}
           {left}
           {right}
         </>

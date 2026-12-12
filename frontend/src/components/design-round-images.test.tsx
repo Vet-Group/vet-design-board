@@ -152,6 +152,8 @@ describe('RoundCompare', () => {
     expect(screen.getByRole('img', { name: 'Lần 1 · ảnh 1' })).toBeTruthy()
     expect(right.style.mixBlendMode).toBe('difference')
     expect(right.parentElement?.className).toContain('isolate')
+    // The black backdrop: the frame's colour taken from itself.
+    expect(right.parentElement?.querySelector('span.mix-blend-difference')).toBeTruthy()
     expect(screen.queryByRole('slider')).toBeNull()
     expect(screen.queryByText('Ghim 2: Phải')).toBeNull()
   })
