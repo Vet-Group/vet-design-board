@@ -5,6 +5,7 @@ import { setCustomNativeDragPreview } from '@atlaskit/pragmatic-drag-and-drop/el
 import { autoScrollWindowForElements } from '@atlaskit/pragmatic-drag-and-drop-auto-scroll/element'
 import { useCallback, useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { cn, type UiError } from '@vet/ui'
+import type { CardDensity } from './board-card'
 import { type MoveRunner, skuLabel, useClaimDesignTask, useDesignTaskRead, useResumeDesignTask } from '../../lib/design-board-api'
 import type { DesignActionState, DesignColumnStatus, DesignTaskAction, DesignTaskCard, DesignTaskSheet } from '../../types/design-board'
 
@@ -199,8 +200,15 @@ export function renderDragPreview(container: HTMLElement, card: DesignTaskCard, 
   container.append(tag)
 }
 
+/**
+ * Cards below the fold of a long column are not laid out until they near the screen: `content-visibility` keeps the
+ * height of the last render (the guess of its density until then), and it clips what a card paints outside its box, so
+ * the 4px of padding (taken back by the margin) leave room for the drop ring and the shadow of a hovered card.
+ */
+const SKIPPED = { wide: '[content-visibility:auto] [contain-intrinsic-size:auto_330px]', compact: '[content-visibility:auto] [contain-intrinsic-size:auto_150px]' } as const
+
 /** A card of the board that can be dragged to another column; a task taken over from Lark only shows. */
-export function DragCard({ card, drag, moved = false, children }: { card: DesignTaskCard; drag: BoardDrag; moved?: boolean; children: ReactNode }) {
+export function DragCard({ card, drag, density, moved = false, children }: { card: DesignTaskCard; drag: BoardDrag; density: CardDensity; moved?: boolean; children: ReactNode }) {
   const ref = useRef<HTMLLIElement>(null)
   useEffect(() => {
     const element = ref.current
@@ -217,7 +225,7 @@ export function DragCard({ card, drag, moved = false, children }: { card: Design
     })
   }, [card])
   return (
-    <li ref={ref} data-moved={moved || undefined} className={cn(drag.dragging === card.name && 'opacity-50', moved && 'animate-fade-in')}>
+    <li ref={ref} data-moved={moved || undefined} className={cn('-m-1 p-1', drag.dragging === card.name ? 'opacity-50' : SKIPPED[density], moved && 'animate-fade-in')}>
       {children}
     </li>
   )

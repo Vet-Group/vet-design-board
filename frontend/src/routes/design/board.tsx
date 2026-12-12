@@ -325,7 +325,7 @@ function Board({
               {column.cards.length ? (
                 <ul className="m-0 flex list-none flex-col gap-2 p-0">
                   {column.cards.map((card) => (
-                    <DragCard key={card.name} card={card} drag={drag} moved={placed.moved.has(card.name)}>
+                    <DragCard key={card.name} card={card} drag={drag} density={density} moved={placed.moved.has(card.name)}>
                       <BoardCard card={card} options={options} density={density} onOpen={onOpen} />
                     </DragCard>
                   ))}
