@@ -4,10 +4,13 @@ import { Button, Select, Skeleton, cn, formatNumber } from '@vet/ui'
 import type { DesignBoardOptions, DesignTaskRow } from '../../types/design-board'
 import { BoardCard } from './board-card'
 
-/** The orders the gallery offers, by the server's sort keys (`design_board.SORTS`); the first is the server's default. */
+/** The gallery's order when the address names none: the newest requests, which have pictures, not the oldest deadlines. */
+export const GALLERY_DEFAULT_SORT = 'requested_at desc'
+
+/** The orders the gallery offers, by the server's sort keys (`design_board.SORTS`); the first is the gallery's default. */
 const GALLERY_SORTS = [
-  { value: '', label: 'Hạn gần nhất' },
-  { value: 'requested_at desc', label: 'Mới yêu cầu' },
+  { value: GALLERY_DEFAULT_SORT, label: 'Mới yêu cầu' },
+  { value: 'deadline asc', label: 'Hạn gần nhất' },
   { value: 'done_day desc', label: 'Mới xong' },
   { value: 'priority desc', label: 'Ưu tiên cao trước' },
   { value: 'sku asc', label: 'SKU A → Z' },
