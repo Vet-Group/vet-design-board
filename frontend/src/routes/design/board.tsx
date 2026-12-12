@@ -489,7 +489,7 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
   // The gallery shows the list's rows as pictures: it reads, filters and pages them as the list does.
   const gallery = url.view === 'gallery'
   const list = url.view === 'list' || gallery
-  const sort = url.sort ?? (gallery ? GALLERY_DEFAULT_SORT : '')
+  const sort = url.sort || (gallery ? GALLERY_DEFAULT_SORT : '')
   const presetId = presetFor(session.roles)
   const preset = presetId ? PRESETS[presetId] : null
   const presetOn = preset?.active(url) ?? false
