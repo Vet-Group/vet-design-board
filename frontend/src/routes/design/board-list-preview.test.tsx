@@ -122,6 +122,40 @@ describe('ListCoverPreview', () => {
     expect(preview()).toBeNull()
   })
 
+  it('hides on a resize of the window, and where neither side of the cell has room', () => {
+    const cell = renderCell()
+    fireEvent.pointerEnter(cell, { pointerType: 'mouse' })
+    rest()
+    expect(preview()).not.toBeNull()
+    fireEvent(window, new Event('resize'))
+    expect(preview()).toBeNull()
+
+    vi.stubGlobal('innerHeight', 100)
+    fireEvent.pointerEnter(cell, { pointerType: 'mouse' })
+    rest()
+    expect(preview()).toBeNull()
+  })
+
+  it('shows a new cover of the row again after one failed', () => {
+    const { rerender } = render(
+      <ListCoverPreview cover={COVER}>
+        <button type="button">VETA-057</button>
+      </ListCoverPreview>,
+    )
+    const cell = screen.getByRole('button', { name: 'VETA-057' })
+    fireEvent.pointerEnter(cell, { pointerType: 'mouse' })
+    rest()
+    fireEvent.error(preview()!)
+    rerender(
+      <ListCoverPreview cover="https://thumb.example.test/site/abc/cover/2.webp">
+        <button type="button">VETA-057</button>
+      </ListCoverPreview>,
+    )
+    fireEvent.pointerEnter(cell, { pointerType: 'mouse' })
+    rest()
+    expect(preview()?.getAttribute('src')).toBe('https://thumb.example.test/site/abc/cover/2.webp')
+  })
+
   it('leaves no broken picture when the cover fails to load', () => {
     const cell = renderCell()
     fireEvent.pointerEnter(cell, { pointerType: 'mouse' })

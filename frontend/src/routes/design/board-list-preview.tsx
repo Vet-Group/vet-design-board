@@ -5,15 +5,17 @@ import { useMediaQuery } from '@vet/ui'
 /** How long a pointer or the focus rests on the cell before the picture shows, so moving over the list shows nothing. */
 export const PREVIEW_DELAY_MS = 300
 const WIDTH = 288
-const HEIGHT = 216 // the 4:3 frame of the cover
+const FRAME = 10 // the border and padding of the preview, both sides
+const HEIGHT = ((WIDTH - FRAME) * 3) / 4 + FRAME // the 4:3 frame of the cover
 const GAP = 8
 
-/** Where the preview sits, in the window: under the cell, or over it when there is no room under, never on it. */
-function place(cell: DOMRect): { left: number; top: number } {
+/** Where the preview sits, in the window: under the cell, or over it when there is no room under; none where neither side has room, so it never covers the cell. */
+function place(cell: DOMRect): { left: number; top: number } | null {
   const left = Math.min(Math.max(GAP, cell.left), Math.max(GAP, window.innerWidth - WIDTH - GAP))
   const below = cell.bottom + GAP
-  const top = below + HEIGHT + GAP <= window.innerHeight ? below : Math.max(GAP, cell.top - HEIGHT - GAP)
-  return { left, top }
+  if (below + HEIGHT + GAP <= window.innerHeight) return { left, top: below }
+  const above = cell.top - HEIGHT - GAP
+  return above >= GAP ? { left, top: above } : null
 }
 
 /**
@@ -27,8 +29,9 @@ export function ListCoverPreview({ cover, children }: { cover: string | null; ch
   const cell = useRef<HTMLSpanElement>(null)
   const timer = useRef<number>(0)
   const [at, setAt] = useState<{ left: number; top: number } | null>(null)
-  const [failed, setFailed] = useState(false)
-  const active = Boolean(cover) && !touch && !failed
+  // The cover that failed to load: another cover of the same row may preview again.
+  const [failed, setFailed] = useState<string | null>(null)
+  const active = Boolean(cover) && !touch && failed !== cover
 
   const hide = () => {
     window.clearTimeout(timer.current)
@@ -43,12 +46,14 @@ export function ListCoverPreview({ cover, children }: { cover: string | null; ch
   useEffect(() => {
     if (!at) return
     const onKey = (event: KeyboardEvent) => event.key === 'Escape' && hide()
-    // The picture is fixed in the window: a scroll would leave it behind its row.
+    // The picture is fixed in the window: a scroll or a resize would leave it behind its row.
     window.addEventListener('keydown', onKey)
     window.addEventListener('scroll', hide, true)
+    window.addEventListener('resize', hide)
     return () => {
       window.removeEventListener('keydown', onKey)
       window.removeEventListener('scroll', hide, true)
+      window.removeEventListener('resize', hide)
     }
   }, [at])
 
@@ -79,7 +84,7 @@ export function ListCoverPreview({ cover, children }: { cover: string | null; ch
                 referrerPolicy="no-referrer"
                 // A cover that fails to load leaves nothing, never a broken image.
                 onError={() => {
-                  setFailed(true)
+                  setFailed(cover)
                   hide()
                 }}
                 className="block aspect-[4/3] w-full rounded-[6px] bg-app object-contain"
