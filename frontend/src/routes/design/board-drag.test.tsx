@@ -40,10 +40,10 @@ describe('renderDragPreview', () => {
 
 describe('DragCard', () => {
   const idle = { dragging: null, over: null, stateOf: () => null, allows: () => false } as BoardDrag
-  const li = (density: 'wide' | 'compact', drag = idle) => {
+  const li = (density: 'wide' | 'compact', drag = idle, cover: string | null = null) => {
     const { container } = render(
       <ul>
-        <DragCard card={card()} drag={drag} density={density}>
+        <DragCard card={card({ cover })} drag={drag} density={density}>
           <span />
         </DragCard>
       </ul>,
@@ -52,8 +52,9 @@ describe('DragCard', () => {
   }
 
   it('lets the browser skip the layout of a card out of sight, with the height of its density', () => {
-    expect(li('wide').className).toContain('[contain-intrinsic-size:auto_330px]')
-    expect(li('compact').className).toContain('[contain-intrinsic-size:auto_150px]')
+    expect(li('wide', idle, 'https://thumb.example.test/cover.webp').className).toContain('[contain-intrinsic-block-size:auto_330px]')
+    expect(li('wide').className).toContain('[contain-intrinsic-block-size:auto_190px]')
+    expect(li('compact').className).toContain('[contain-intrinsic-block-size:auto_150px]')
   })
 
   it('keeps the card being dragged laid out', () => {

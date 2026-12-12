@@ -205,7 +205,12 @@ export function renderDragPreview(container: HTMLElement, card: DesignTaskCard, 
  * height of the last render (the guess of its density until then), and it clips what a card paints outside its box, so
  * the 4px of padding (taken back by the margin) leave room for the drop ring and the shadow of a hovered card.
  */
-const SKIPPED = { wide: '[content-visibility:auto] [contain-intrinsic-size:auto_330px]', compact: '[content-visibility:auto] [contain-intrinsic-size:auto_150px]' } as const
+const SKIPPED = {
+  wide: '[content-visibility:auto] [contain-intrinsic-block-size:auto_330px]',
+  // A wide card with no picture is about as tall as a compact one with its chips.
+  plain: '[content-visibility:auto] [contain-intrinsic-block-size:auto_190px]',
+  compact: '[content-visibility:auto] [contain-intrinsic-block-size:auto_150px]',
+} as const
 
 /** A card of the board that can be dragged to another column; a task taken over from Lark only shows. */
 export function DragCard({ card, drag, density, moved = false, children }: { card: DesignTaskCard; drag: BoardDrag; density: CardDensity; moved?: boolean; children: ReactNode }) {
@@ -225,7 +230,7 @@ export function DragCard({ card, drag, density, moved = false, children }: { car
     })
   }, [card])
   return (
-    <li ref={ref} data-moved={moved || undefined} className={cn('-m-1 p-1', drag.dragging === card.name ? 'opacity-50' : SKIPPED[density], moved && 'animate-fade-in')}>
+    <li ref={ref} data-moved={moved || undefined} className={cn('-m-1 p-1 mobile:m-0 mobile:p-0', drag.dragging === card.name ? 'opacity-50' : SKIPPED[density === 'wide' && !card.cover ? 'plain' : density], moved && 'animate-fade-in')}>
       {children}
     </li>
   )
