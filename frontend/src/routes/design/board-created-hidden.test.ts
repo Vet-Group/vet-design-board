@@ -50,6 +50,21 @@ describe('hiddenByFilters', () => {
     expect(hidden({ to: '2026-12-12' })).toBe(true)
   })
 
+  it('reads the theme and the SKU as the server does: without case, marks or the spacing of words', () => {
+    const cat = { theme: 'M\u00e8o con \u0110en' } // "Mèo con Đen"
+    expect(hidden({ theme: 'meo' }, cat)).toBe(false)
+    expect(hidden({ theme: 'M\u00c8O' }, cat)).toBe(false)
+    expect(hidden({ theme: 'den' }, cat)).toBe(false)
+    expect(hidden({ theme: 'm\u00e8o con' }, { theme: 'meo con' })).toBe(false)
+    expect(hidden({ theme: 'me\u0300o' }, cat)).toBe(false) // typed with a combining mark (NFD)
+    expect(hidden({ theme: 'm\u00e8o' }, { theme: 'Me\u0300o con' })).toBe(false) // saved as NFD, typed as NFC
+    expect(hidden({ theme: '  meo   con ' }, { theme: 'M\u00e8o  con' })).toBe(false)
+    expect(hidden({ theme: 'ch\u00f3' }, cat)).toBe(true)
+    expect(hidden({ q: '\u00e8o' }, {}, false, 'EO-123')).toBe(false)
+    expect(hidden({ q: 'mug' }, {}, false, 'MUG-ABC70')).toBe(false)
+    expect(hidden({ q: 'tee' }, {}, false, 'MUG-ABC70')).toBe(true)
+  })
+
   it('leaves what it cannot tell to the screen: the product of a design task and the free filter', () => {
     expect(hidden({ product: 'TEE' })).toBe(false)
     expect(hidden({ product: 'TEE' }, { work_type: 'video', product: 'TEE' })).toBe(false)

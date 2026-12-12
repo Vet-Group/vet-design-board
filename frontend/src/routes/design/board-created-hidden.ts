@@ -1,7 +1,9 @@
 import type { CreateArgs } from '../../lib/design-board-api'
 import type { DesignBoardFilters } from '../../types/design-board'
 
-const has = (text: string | undefined, part: string) => (text ?? '').toLowerCase().includes(part.trim().toLowerCase())
+/** A text as the server's collation reads it, as `_fold` of `design_board.py` does: no marks, `đ` as `d`, lower case, single spaces. */
+const fold = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase().split(/\s+/u).filter(Boolean).join(' ')
+const has = (text: string | undefined, part: string) => fold(text ?? '').includes(fold(part))
 
 /**
  * Whether the filters in force surely hide the task just created from `args` (it is new: "Chờ làm", not from Lark,
