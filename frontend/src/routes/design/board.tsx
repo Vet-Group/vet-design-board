@@ -43,7 +43,7 @@ import { useDesignTaskChanged } from '../../lib/design-board-realtime'
 import { presetFor, readPresetChoice, REVIEW_ROLE, writePresetChoice, type BoardPresetId } from '../../lib/remembered-design-board'
 import { useCollapsedColumns } from './board-collapse'
 import { BoardCard, CardBody, SkuText, storeLabel, useCardDensity, type CardDensity } from './board-card'
-import { BoardGallery } from './board-gallery'
+import { BoardGallery, GALLERY_DEFAULT_SORT } from './board-gallery'
 import { CreatedDaysFilter, createdText } from './board-created-filter'
 import { SuggestSearch } from './board-suggest'
 import { condFilter, condToUrl, FilterChip, FreeFilter, FreeFilterChips, parseCond } from './board-free-filter'
@@ -489,6 +489,7 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
   // The gallery shows the list's rows as pictures: it reads, filters and pages them as the list does.
   const gallery = url.view === 'gallery'
   const list = url.view === 'list' || gallery
+  const sort = url.sort ?? (gallery ? GALLERY_DEFAULT_SORT : '')
   const presetId = presetFor(session.roles)
   const preset = presetId ? PRESETS[presetId] : null
   const presetOn = preset?.active(url) ?? false
@@ -528,7 +529,7 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
   const counts = shown?.key === filterKey ? shown.counts : {}
   const board = useDesignBoard(boardFilters, !list, counts)
   const { mutate } = useSWRConfig()
-  const rows = useDesignRows(listFilters, url.page, url.sort ?? '', list)
+  const rows = useDesignRows(listFilters, url.page, sort, list)
   const columnPage = useDesignColumnPage()
   // What the search boxes offer under them, read only for the box in use and with the filters of the view, so a theme's
   // count is the cards a pick shows (the list holds every done task). Rows of an older text are never offered.
@@ -981,13 +982,13 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
             total={rows.data?.total ?? 0}
             page={url.page}
             pageSize={DESIGN_ROWS_PAGE}
-            sort={url.sort ?? ''}
+            sort={sort}
             loading={rows.loading}
             options={options.data}
             empty={empty}
             onOpen={open}
             onPage={(next) => withViewTransition(() => void setUrl({ page: next }))}
-            onSort={(sort) => go({ sort: sort || null, page: 1 })}
+            onSort={(next) => go({ sort: next === GALLERY_DEFAULT_SORT ? null : next, page: 1 })}
           />
         ) : (
           <DataTable<DesignTaskRow>

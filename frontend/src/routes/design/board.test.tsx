@@ -966,10 +966,27 @@ describe('DesignBoard gallery', () => {
     expect(within(gallery).getAllByText('Trang 1/3 · 120 task')).toHaveLength(2)
     await userEvent.click(within(screen.getByRole('navigation', { name: 'Lật trang ảnh' })).getByRole('button', { name: 'Trang sau' }))
     await waitFor(() => expect(state.rowsAsked.at(-1)?.page).toBe(2))
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Sắp xếp ảnh' }), 'requested_at desc')
-    await waitFor(() => expect(state.rowsAsked.at(-1)).toMatchObject({ page: 1, sort: 'requested_at desc' }))
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Sắp xếp ảnh' }), 'deadline asc')
+    await waitFor(() => expect(state.rowsAsked.at(-1)).toMatchObject({ page: 1, sort: 'deadline asc' }))
+    expect(new URLSearchParams(window.location.search).get('sort')).toBe('deadline asc')
     await userEvent.click(within(gallery).getByText('MUG-ABC62'))
     await waitFor(() => expect(window.location.search).toContain('task=DT-2'))
+  })
+
+  it('orders the gallery by the newest requests unless the address names an order, and the list by deadline', async () => {
+    state.rows = query({ rows: [row()], total: 1 })
+    renderBoard('/design/board?view=gallery')
+    const order = screen.getByRole('combobox', { name: 'Sắp xếp ảnh' }) as HTMLSelectElement
+    expect(order.value).toBe('requested_at desc')
+    expect(state.rowsAsked.at(-1)?.sort).toBe('requested_at desc')
+    await userEvent.selectOptions(order, 'done_day desc')
+    await waitFor(() => expect(new URLSearchParams(window.location.search).get('sort')).toBe('done_day desc'))
+    // Picking the default again leaves the address without an order, as it started.
+    await userEvent.selectOptions(order, 'requested_at desc')
+    await waitFor(() => expect(new URLSearchParams(window.location.search).has('sort')).toBe(false))
+    expect(state.rowsAsked.at(-1)?.sort).toBe('requested_at desc')
+    await userEvent.click(screen.getByRole('button', { name: 'Danh sách' }))
+    await waitFor(() => expect(state.rowsAsked.at(-1)?.sort).toBe(''))
   })
 
   it('keeps the gallery when the review preset is on, and counts that preset as on there', async () => {
