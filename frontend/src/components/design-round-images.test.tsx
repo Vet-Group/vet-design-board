@@ -144,6 +144,18 @@ describe('RoundCompare', () => {
     expect(screen.getByText('Ghim 2: Phải')).toBeTruthy()
   })
 
+  it('subtracts the right round from the left one in "Khác biệt", with no pins or opacity to set', () => {
+    render(<RoundCompare rounds={rounds} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Khác biệt' }))
+    expect(screen.getByRole('button', { name: 'Khác biệt' }).getAttribute('aria-pressed')).toBe('true')
+    const right = screen.getByRole('img', { name: 'Lần 2 · ảnh 1' })
+    expect(screen.getByRole('img', { name: 'Lần 1 · ảnh 1' })).toBeTruthy()
+    expect(right.style.mixBlendMode).toBe('difference')
+    expect(right.parentElement?.className).toContain('isolate')
+    expect(screen.queryByRole('slider')).toBeNull()
+    expect(screen.queryByText('Ghim 2: Phải')).toBeNull()
+  })
+
   it('says so when one round has no picture at that place', () => {
     render(<RoundCompare rounds={[round({ round_no: 1, result_files: null }), round({ round_no: 2, result_files: '/private/files/r2.png' })]} />)
     fireEvent.click(screen.getByRole('button', { name: 'Thanh trượt' }))
