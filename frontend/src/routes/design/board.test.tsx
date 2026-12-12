@@ -952,6 +952,12 @@ describe('DesignBoard SKU wrapping and list pictures', () => {
     expect(sku.className).not.toContain('break-all')
     expect(sku.parentElement?.querySelector('img')?.getAttribute('src')).toBe('https://cdn.example.test/a.webp')
   })
+
+  it('draws one button for the SKU of a row, never a button inside a button', () => {
+    state.rows = query({ rows: [row()], total: 1 })
+    renderBoard('/design/board?view=list')
+    expect(screen.getByRole('table').querySelectorAll('button button')).toHaveLength(0)
+  })
 })
 
 describe('DesignBoard gallery', () => {

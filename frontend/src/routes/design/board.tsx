@@ -385,7 +385,9 @@ function listColumns(options: DesignBoardOptions | null, onOpen: (name: string) 
     {
       id: 'sku',
       header: 'SKU',
-      cell: ({ row }) => (
+      // The cell draws its own button: the table must not wrap it in a second one.
+      meta: { selfOpens: true },
+      cell: ({ row, table }) => (
         <span className="flex min-w-0 items-center gap-2">
           {/* The design at a glance: a designer knows a task by its picture sooner than by its code. */}
           {row.original.cover ? (
@@ -404,7 +406,7 @@ function listColumns(options: DesignBoardOptions | null, onOpen: (name: string) 
               className="size-10 flex-none rounded-[6px] border border-divider bg-app object-contain"
             />
           ) : null}
-          <button type="button" data-task={row.original.name} onClick={() => onOpen(row.original.name)} className={cn('min-w-0 text-left text-[13px] font-semibold', row.original.sku ? 'font-mono [overflow-wrap:anywhere]' : 'text-muted')}>
+          <button type="button" data-task={row.original.name} aria-current={table.options.meta?.openRow === row.original.name ? 'true' : undefined} onClick={() => onOpen(row.original.name)} className={cn('min-w-0 text-left text-[13px] font-semibold', row.original.sku ? 'font-mono [overflow-wrap:anywhere]' : 'text-muted')}>
             {row.original.sku ? <SkuText sku={row.original.sku} /> : skuLabel(row.original.sku)}
           </button>
         </span>
