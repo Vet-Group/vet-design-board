@@ -639,16 +639,6 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
   const nextReview = submitted?.find((entry) => entry.name !== url.task)?.name ?? null
   const withSales = rows.data?.rows.some((row) => row.sales !== undefined) ?? false
   const tableColumns = useMemo(() => listColumns(options.data, open, withSales), [options.data, open, withSales])
-  const keys = useBoardKeys({
-    cards: columns?.flatMap((column) => column.cards) ?? [],
-    enabled: !list && columns !== null,
-    mayDecide,
-    move,
-    onSay: say,
-    onDone: say,
-    onDecide: (task) => void setUrl({ task, decide: 1, step: null }),
-  })
-
   const activeFilters = [url.store, url.designer, url.unassigned, url.type, url.due, url.priority, url.mine, url.legacy != null, list ? url.status : null, list ? null : url.done, url.from || url.to, url.category, url.product, url.by, url.theme, free].filter(Boolean).length
   // The role preset's own filter ("Chờ duyệt" is a status, "Của tôi" is mine) is the person's default view, not a filter
   // to count or clear.
@@ -669,6 +659,22 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
     // On a phone the row is in the filter sheet: its "Xong" button takes the focus.
     ;(document.getElementById('board-more-button') ?? document.getElementById('board-filter-done'))?.focus()
   }
+  const keys = useBoardKeys({
+    cards: columns?.flatMap((column) => column.cards) ?? [],
+    enabled: !list && columns !== null,
+    mayDecide,
+    mayCreate: mayCreate && Boolean(options.data),
+    move,
+    onSay: say,
+    onDone: say,
+    onDecide: (task) => void setUrl({ task, decide: 1, step: null }),
+    onAction: (action) => {
+      if (action === 'mine') setFilter({ mine: url.mine ? null : 1 })
+      else if (action === 'search') document.querySelector<HTMLElement>('input[aria-label="Tìm SKU"]')?.focus()
+      else if (action === 'create') setCreating({ prefill: null })
+      else if (ownFilters > 0) clearOwn()
+    },
+  })
   const search = (
     <SuggestSearch
       value={url.q ?? ''}
@@ -894,7 +900,7 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
               ))}
             </div>
             {partner ? null : <SavedViewsMenu list="design_board" skipDefault={Boolean(url.task || presetId)} />}
-            {list ? null : <ShortcutHint open={keys.help} onOpenChange={keys.setHelp} mayDecide={mayDecide} />}
+            {list ? null : <ShortcutHint open={keys.help} onOpenChange={keys.setHelp} mayDecide={mayDecide} mayCreate={mayCreate} />}
             {mayCreate ? (
               <Button variant="primary" size="touch" disabled={!options.data} onClick={() => setCreating({ prefill: null })} className="mobile:w-11 mobile:px-0">
                 <Plus className="size-4" aria-hidden />

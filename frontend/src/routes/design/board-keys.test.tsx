@@ -6,14 +6,15 @@ import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SessionProvider, type Query } from '@vet/ui'
 import { bootOf, bootState, settleThenCleanup, mockViewport, query } from '@vet/ui/test-support'
-import { actions, board, card, fields, round, sheet } from '../../test-support/design-board-fixtures'
-import type { DesignBoardColumns, DesignTaskCard } from '../../types/design-board'
+import { actions, board, card, fields, options, round, sheet } from '../../test-support/design-board-fixtures'
+import type { DesignBoardColumns, DesignBoardOptions, DesignTaskCard } from '../../types/design-board'
 import { DesignBoard } from './board'
 import { boardKey, NEWER_ROUND, NO_PICTURE } from './board-keys'
 
-const state: { board: Query<DesignBoardColumns> } = { board: query<DesignBoardColumns>(null) }
+const state: { board: Query<DesignBoardColumns>; options: Query<DesignBoardOptions> } = { board: query<DesignBoardColumns>(null), options: query<DesignBoardOptions>(null) }
 const readRun = vi.fn()
 const approveRun = vi.fn()
+const claimRun = vi.fn()
 
 vi.mock('frappe-react-sdk', () => ({ useFrappeEventListener: () => undefined }))
 // The saved views of the board are the Workspace's menu, checked in erp; here it reads nothing.
@@ -22,7 +23,7 @@ vi.mock('@vet/ui-src/lib/frappe-core', async (original) => (await import('@vet/u
 vi.mock('../../lib/design-board-api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../lib/design-board-api')>()),
   useDesignSuggest: () => query([]),
-  useDesignBoardOptions: () => query(null),
+  useDesignBoardOptions: () => state.options,
   useDesignBoard: () => state.board,
   useDesignRows: () => query({ rows: [], total: 0 }),
   useDesignTaskRead: () => ({ run: readRun, busy: false }),
@@ -30,17 +31,19 @@ vi.mock('../../lib/design-board-api', async (importOriginal) => ({
   useDesignTask: () => query(null),
   useOptimisticMove: () => (_task: string, _to: unknown, run: () => Promise<unknown>) => run(),
   useApproveDesignTask: () => ({ run: approveRun, busy: false }),
-  useClaimDesignTask: () => ({ run: vi.fn(), busy: false }),
+  useClaimDesignTask: () => ({ run: claimRun, busy: false }),
   useResumeDesignTask: () => ({ run: vi.fn(), busy: false }),
+  useCreateDesignTask: () => ({ run: vi.fn(), busy: false }),
+  useSkuLookup: () => query([]),
 }))
 
 const LEAD = ['VET Creative Lead']
 const USER = 'lead@example.test'
 
-function renderBoard(roles: string[] = LEAD) {
-  bootState.boot = bootOf(roles, { features: ['design.board.read', 'design.task.decide'] })
+function renderBoard(roles: string[] = LEAD, features: string[] = [], search = '') {
+  bootState.boot = bootOf(roles, { features: ['design.board.read', 'design.task.decide', ...features] })
   bootState.pending = false
-  window.history.pushState({}, '', '/design/board')
+  window.history.pushState({}, '', `/design/board${search}`)
   return render(
     <BrowserRouter>
       <NuqsAdapter>
@@ -57,7 +60,7 @@ function renderBoard(roles: string[] = LEAD) {
 const waiting = card({ name: 'DT-0002', sku: 'MUG-ABC62', status: 'submitted', rounds_count: 2 })
 const cards = [card({ name: 'DT-0001', sku: 'MUG-ABC61' }), waiting, card({ name: 'DT-0003', sku: 'MUG-ABC63', status: 'done' })]
 const cardButton = (sku: string) => screen.getByText(sku).closest<HTMLElement>('[data-task]')!
-const press = (key: string, target: Element = document.activeElement ?? document.body) => fireEvent.keyDown(target, { key })
+const press = (key: string, target: Element = document.activeElement ?? document.body, extra: KeyboardEventInit = {}) => fireEvent.keyDown(target, { key, ...extra })
 const reviewSheet = (extra = {}) =>
   sheet({
     task: fields({ name: 'DT-0002', sku: 'MUG-ABC62', status: 'submitted' }),
@@ -71,8 +74,10 @@ beforeEach(() => {
   window.localStorage.clear()
   window.localStorage.setItem(`vet.design.board.preset:${USER}`, 'all')
   state.board = query(board(cards))
+  state.options = query<DesignBoardOptions>(null)
   readRun.mockReset()
   approveRun.mockReset()
+  claimRun.mockReset()
 })
 afterEach(settleThenCleanup)
 
@@ -95,6 +100,21 @@ describe('boardKey', () => {
     expect(boardKey(on('a'), { ...focused, status: 'in_progress' }, true)).toBeNull()
     expect(boardKey(on('a'), { ...focused, is_legacy: 1 }, true)).toBeNull()
     expect(boardKey(on('a'), null, true)).toBeNull()
+  })
+
+  it('gives T only to a task of the board waiting in "Chờ làm"', () => {
+    const todo = card()
+    expect(boardKey(on('t'), todo, false)).toBe('claim')
+    expect(boardKey(on('t'), { ...todo, status: 'in_progress' }, false)).toBeNull()
+    expect(boardKey(on('t'), { ...todo, is_legacy: 1 }, false)).toBeNull()
+    expect(boardKey(on('t'), null, false)).toBeNull()
+  })
+
+  it('reads Q and / as the keys of the head, N only for who may create, and X only with Shift', () => {
+    expect([boardKey(on('q'), null, false), boardKey(on('/'), null, false)]).toEqual(['mine', 'search'])
+    expect([boardKey(on('n'), null, false), boardKey(on('n'), null, false, document, true)]).toEqual([null, 'create'])
+    expect([boardKey(on('x'), null, false), boardKey(on('X', { shiftKey: true }), null, false)]).toEqual([null, 'clear'])
+    expect(boardKey(on('q', { ctrlKey: true }), null, false)).toBeNull()
   })
 
   it('leaves a key typed into a field, a key with a modifier (Ctrl+K) and a handled key alone', () => {
@@ -258,11 +278,73 @@ describe('the keys of the board', () => {
     expect(new URLSearchParams(window.location.search).get('task')).toBeNull()
   })
 
+  it('takes the focused "Chờ làm" card on T, through the call of "Nhận việc"', async () => {
+    readRun.mockResolvedValue(sheet({ task: fields({ name: 'DT-0001', status: 'todo' }), actions: actions(['claim']) }))
+    claimRun.mockResolvedValue('in_progress')
+    renderBoard(['VET Designer'])
+    cardButton('MUG-ABC61').focus()
+    press('t')
+    await waitFor(() => expect(claimRun).toHaveBeenCalledWith({ task: 'DT-0001', seen_status: 'todo' }))
+    expect(await screen.findByText('Đã nhận việc MUG-ABC61')).toBeTruthy()
+  })
+
+  it('takes nothing on T when the server refuses it, or the card is not waiting in "Chờ làm"', async () => {
+    readRun.mockResolvedValue(sheet({ actions: actions([], { claim: { allowed: false, reason: 'Task này đã có người nhận.' } }) }))
+    renderBoard(['VET Designer'])
+    cardButton('MUG-ABC61').focus()
+    press('t')
+    expect(await screen.findByText('Task này đã có người nhận.')).toBeTruthy()
+    readRun.mockClear()
+    cardButton('MUG-ABC62').focus()
+    press('t')
+    expect(readRun).not.toHaveBeenCalled()
+    expect(claimRun).not.toHaveBeenCalled()
+  })
+
+  it('switches "Của tôi" with Q and focuses the SKU search with /', async () => {
+    renderBoard()
+    press('q')
+    await waitFor(() => expect(new URLSearchParams(window.location.search).get('mine')).toBe('1'))
+    press('q')
+    await waitFor(() => expect(new URLSearchParams(window.location.search).get('mine')).toBeNull())
+    press('/')
+    expect(document.activeElement).toBe(screen.getByRole('combobox', { name: 'Tìm SKU' }))
+    // Typed into the search box, a key is text: Q switches nothing.
+    press('q')
+    expect(new URLSearchParams(window.location.search).get('mine')).toBeNull()
+  })
+
+  it('opens "Tạo task" on N only for who may create, once the options are in', async () => {
+    const { unmount } = renderBoard(LEAD, ['design.task.create'])
+    press('n')
+    expect(screen.queryByRole('dialog', { name: 'Tạo task' })).toBeNull()
+    unmount()
+    state.options = query(options())
+    const { unmount: again } = renderBoard()
+    press('n')
+    expect(screen.queryByRole('dialog', { name: 'Tạo task' })).toBeNull()
+    again()
+    renderBoard(LEAD, ['design.task.create'])
+    press('n')
+    expect(await screen.findByRole('dialog', { name: 'Tạo task' })).toBeTruthy()
+  })
+
+  it('clears the filters on Shift+X, and not on X alone', async () => {
+    renderBoard(LEAD, [], '?mine=1&designer=drawer%40example.test')
+    press('x')
+    expect(new URLSearchParams(window.location.search).get('mine')).toBe('1')
+    press('X', document.body, { shiftKey: true })
+    await waitFor(() => expect(new URLSearchParams(window.location.search).get('mine')).toBeNull())
+    expect(new URLSearchParams(window.location.search).get('designer')).toBeNull()
+  })
+
   it('lists the keys under "?", A and R only for a Creative Lead', async () => {
     renderBoard()
     press('?')
     const hint = await screen.findByRole('dialog', { name: 'Phím tắt của bảng' })
     expect(within(hint).getByText('Duyệt bài đang chờ')).toBeTruthy()
+    for (const text of ['Nhận việc (thẻ Chờ làm)', 'Bật hoặc tắt "Của tôi"', 'Tìm SKU', 'Xoá bộ lọc']) expect(within(hint).getByText(text)).toBeTruthy()
+    expect(within(hint).queryByText('Tạo task')).toBeNull()
     // Open over the board, the hint keeps the keys: J moves nothing.
     press('j')
     expect(document.activeElement?.closest('[data-task]')).toBeNull()
