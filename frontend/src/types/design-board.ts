@@ -56,6 +56,8 @@ export interface DesignTaskCard {
   requested_at?: string | null
   /** Server datetime the designer took the task; null before. */
   started_at?: string | null
+  /** Server datetime the task entered its status (its newest status event: a resume or a return counts); null for Lark rows. */
+  status_since?: string | null
   rounds_count: number
   has_sales: 0 | 1
   /** Orders with an item of this SKU, cancelled items not counted; the server leaves it out for a design partner. */

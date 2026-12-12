@@ -297,6 +297,15 @@ describe('columnAge', () => {
     expect(columnAge(card({ status: 'submitted', requested_at: '2026-11-01 09:00:00' }), now)).toBeNull()
     expect(columnAge(card({ status: 'done', started_at: '2026-11-01 09:00:00' }), now)).toBeNull()
   })
+  it('counts from the time the task entered its status, in every open column but review', () => {
+    // Taken on the 1st, paused, resumed on the 8th: two days of work since it came back, not nine.
+    expect(columnAge(card({ status: 'in_progress', started_at: '2026-12-01 08:00:00', status_since: '2026-12-08 08:00:00' }), now)).toEqual({ text: 'đang làm 2 ngày', late: false })
+    expect(columnAge(card({ status: 'returned', status_since: '2026-12-02 08:00:00' }), now)).toEqual({ text: 'cần sửa 8 ngày', late: true })
+    // A pause is meant to wait: its days show, never amber.
+    expect(columnAge(card({ status: 'paused', status_since: '2026-11-01 08:00:00' }), now)).toEqual({ text: 'tạm ngưng 39 ngày', late: false })
+    expect(columnAge(card({ status: 'submitted', status_since: '2026-11-01 08:00:00' }), now)).toBeNull()
+    expect(columnAge(card({ status: 'paused', status_since: '2026-11-01 08:00:00', is_legacy: 1 }), now)).toBeNull()
+  })
   it('shows on the card among its chips, amber from a week', () => {
     renderCard({ status: 'todo', requested_at: '2020-01-01 09:00:00' })
     expect(screen.getByText(/^chờ nhận [\d.]+ ngày$/).className).toContain('text-warn')

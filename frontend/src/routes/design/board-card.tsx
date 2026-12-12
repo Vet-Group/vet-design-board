@@ -11,7 +11,7 @@ import {
   personColours,
 } from '@vet/ui'
 import { DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, skuLabel } from '../../lib/design-board-api'
-import type { DesignBoardOptions, DesignTaskCard } from '../../types/design-board'
+import type { DesignBoardOptions, DesignTaskCard, DesignTaskStatus } from '../../types/design-board'
 
 const loadLightbox = () => import('../../components/design-lightbox')
 const DesignLightbox = lazy(loadLightbox)
@@ -94,18 +94,23 @@ export function waiting(since: string, now: Date = new Date()): { text: string; 
 /** From this many days in one column a card's age turns amber. */
 const AGE_LATE_DAYS = 7
 
+/** What the days in a column are called on the card; "Chờ duyệt" has its own clock (`waiting`), "Xong" none. */
+const AGE_WORD: Partial<Record<DesignTaskStatus, string>> = { todo: 'chờ nhận', in_progress: 'đang làm', returned: 'cần sửa', paused: 'tạm ngưng' }
+
 /**
- * How long a task of the board has sat in "Chờ làm" (since it was asked for) or "Đang thiết kế" (since it was first
- * taken, a pause included), in whole days; null under a day, for a Lark row (its dates are history, not work waiting) and in the other columns,
- * which have their own clock ("chờ duyệt") or none.
+ * How long a task of the board has stood in its column, in whole days: since it entered its status (`status_since`, a
+ * resume or a return counts as entering), else since it was asked for ("Chờ làm") or first taken ("Đang thiết kế").
+ * Null under a day, for a Lark row (its dates are history, not work waiting) and in the columns without a word. Amber
+ * from a week, except in "Tạm ngưng", where waiting is what a pause is for.
  */
 export function columnAge(card: DesignTaskCard, now: Date = new Date()): { text: string; late: boolean } | null {
-  if (card.is_legacy) return null
-  const since = card.status === 'todo' ? card.requested_at : card.status === 'in_progress' ? card.started_at : null
+  const word = AGE_WORD[card.status]
+  if (card.is_legacy || !word) return null
+  const since = card.status_since ?? (card.status === 'todo' ? card.requested_at : card.status === 'in_progress' ? card.started_at : null)
   if (!since) return null
   const days = Math.floor(Math.max(0, now.getTime() - parseServerDatetime(since).getTime()) / DAY_MS)
   if (days < 1) return null
-  return { text: `${card.status === 'todo' ? 'chờ nhận' : 'đang làm'} ${formatNumber(days)} ngày`, late: days >= AGE_LATE_DAYS }
+  return { text: `${word} ${formatNumber(days)} ngày`, late: card.status !== 'paused' && days >= AGE_LATE_DAYS }
 }
 
 /**

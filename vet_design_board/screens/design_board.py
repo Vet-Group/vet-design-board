@@ -43,7 +43,7 @@ from vet_erp.contract import access, orders, screens, thumbs
 from vet_design_board import design_points, design_requester, design_task, task_cover
 from vet_design_board.core import board_free_filter as free_filter
 from vet_design_board.core import design_task_flow as flow
-from vet_design_board.design_board_setup import CATEGORY, COMMENT, PIN, PRODUCT, SKU, STORE, TASK
+from vet_design_board.design_board_setup import CATEGORY, COMMENT, EVENT, PIN, PRODUCT, SKU, STORE, TASK
 from vet_design_board.design_lark import NO_NAME, name_of
 from vet_design_board.lark_board_attachments import LABELS as LARK_LABELS
 
@@ -58,6 +58,8 @@ SUGGEST = 8
 SUGGEST_THEMES_READ = 200
 DONE_DAYS = 30
 COLUMNS = (flow.TODO, flow.IN_PROGRESS, flow.SUBMITTED, flow.RETURNED, flow.DONE, flow.PAUSED)
+# The events a task enters its status with: the newest one says since when it stands where it is.
+STATUS_EVENTS = ("created", "revised", "claimed", "submitted", "approved", "returned", "paused", "resumed")
 FILTERS = frozenset(
 	{
 		"design_store",
@@ -402,7 +404,25 @@ def _cards(rows: list) -> list[dict]:
 		row["overdue"] = flow.is_overdue(
 			get_datetime(row.deadline) if row.deadline else None, row.status, now
 		)
+	since = _status_since([row.name for row in rows if not row.get("is_legacy")])
+	for row in rows:
+		row["status_since"] = since.get(row.name)
 	return _people(_with_sales(rows))
+
+
+def _status_since(names: list[str]) -> dict:
+	"""When each task of `names` (the board's own, not Lark rows) entered its status, by its newest status event."""
+	if not names:
+		return {}
+	return {
+		row.parent: row.since
+		for row in frappe.get_all(
+			EVENT,
+			filters={"parenttype": TASK, "parent": ["in", names], "event": ["in", STATUS_EVENTS]},
+			fields=["parent", {"MAX": "at", "as": "since"}],
+			group_by="parent",
+		)
+	}
 
 
 def _page(

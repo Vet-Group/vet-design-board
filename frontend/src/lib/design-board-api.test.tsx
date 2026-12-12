@@ -22,6 +22,11 @@ describe('moveCard', () => {
     ])
   })
 
+  it('forgets the time the card entered its old status, so its days do not count on in the new one', () => {
+    const old = board([card({ name: 'DT-1', status_since: '2026-11-01 09:00:00' })])
+    expect(moveCard(old, 'DT-1', 'paused').columns.paused.cards[0]?.status_since).toBeNull()
+  })
+
   it('moves the late count with a late card, and adds none to "Xong" or "Tạm ngưng"', () => {
     const late = board([card({ name: 'DT-1', overdue: true }), card({ name: 'DT-2', sku: 'MUG-ABC62' })], { todo: 40 }, { todo: 5 })
     const working = moveCard(late, 'DT-1', 'in_progress')
