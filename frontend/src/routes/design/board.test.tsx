@@ -968,7 +968,7 @@ describe('DesignBoard gallery', () => {
     await waitFor(() => expect(state.rowsAsked.at(-1)?.page).toBe(2))
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Sắp xếp ảnh' }), 'deadline asc')
     await waitFor(() => expect(state.rowsAsked.at(-1)).toMatchObject({ page: 1, sort: 'deadline asc' }))
-    expect(new URLSearchParams(window.location.search).get('sort')).toBe('deadline asc')
+    await waitFor(() => expect(new URLSearchParams(window.location.search).get('sort')).toBe('deadline asc'))
     await userEvent.click(within(gallery).getByText('MUG-ABC62'))
     await waitFor(() => expect(window.location.search).toContain('task=DT-2'))
   })
