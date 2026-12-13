@@ -180,11 +180,11 @@ class TestColumns(BoardCase):
 			columns = self.as_user(SELLER_A, design_board.board)["columns"]
 		self.assertEqual(made.call_count, 1)
 		cards = [card for column in columns.values() for card in column["cards"]]
-		self.assertGreater(len({card.status for card in cards}), 1)
+		self.assertEqual({card.status for card in cards}, set(design_board.COLUMNS))
 		for card in cards:
-			self.assertIn("category_name", card)
-			self.assertIn("overdue", card)
-			self.assertIn("status_since", card)
+			for made in ("category_name", "overdue", "status_since", "sales", "cover"):
+				self.assertIn(made, card)
+			self.assertNotIn("cover_thumb", card)
 
 	def test_a_card_says_since_when_its_task_stands_in_its_status(self):
 		def entered(task: str, event: str):

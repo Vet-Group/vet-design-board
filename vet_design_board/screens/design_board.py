@@ -396,7 +396,7 @@ def _with_sales(rows: list) -> list:
 def _cards(rows: list) -> list[dict]:
 	"""Rows with the category's name, the names of the people, whether the task is late, how many orders hold its SKU
 	(`sales`) and the cover: the public URL of its preview (`cover`) and the private URL of the image it was made from
-	(`cover_full`), never the object key."""
+	(`cover_full`), never the object key. Fills `rows` in place and returns the same list (`board` relies on it)."""
 	categories = {
 		c.name: c.category_name
 		for c in frappe.get_all(
