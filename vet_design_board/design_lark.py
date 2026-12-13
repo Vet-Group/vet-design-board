@@ -296,8 +296,9 @@ def _send_digest(store: str, names: dict, tokens: dict) -> None:
 
 
 # What counts as work on a task is an event of it, never `modified`, which any save bumps. `design_task.write` adds one
-# event to every move, so the newest of these is the last claim, submission, return, approval or resume; the creation
-# (or the revision a task starts with) starts the clock of a task nobody has taken. Assigning and editing the brief are
+# event to every move, so the newest of these is the last claim, give-back, submission, return, approval or resume (a
+# task given back waits for a taker again from then); the creation (or the revision a task starts with) starts the
+# clock of a task nobody has taken. Assigning and editing the brief are
 # the seller's, not work on the task, and a comment is no event of the task. The same rows count the returns.
 WORK_EVENTS = ("created", "revised", "claimed", "unclaimed", "submitted", "returned", "approved", "resumed")
 

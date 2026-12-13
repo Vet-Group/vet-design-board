@@ -17,6 +17,7 @@ describe('historyNote', () => {
   it('names the designers of an assignment, and says "Chưa giao" for none', () => {
     expect(historyNote('assigned', 'designer:  → a@vet.test', nameOf)).toBe('Designer: Chưa giao → Designer A')
     expect(historyNote('assigned', 'designer: a@vet.test → b@vet.test', nameOf)).toBe('Designer: Designer A → Designer B')
+    expect(historyNote('claimed', 'designer:  → a@vet.test', nameOf)).toBe('Designer: Chưa giao → Designer A')
   })
 
   it('leaves out the category ids a category change writes', () => {

@@ -321,6 +321,21 @@ class TestPath(TaskCase):
 		self.as_user(DRAWER, design_task.unclaim, task, "in_progress")
 		self.assertEqual(self.field(task, "designer"), DRAWER)
 
+	def test_a_task_a_lead_gave_back_to_its_claimer_keeps_them_when_given_back(self):
+		task = self.new()["task"]
+		self.as_user(DRAWER, design_task.claim, task, "todo")
+		self.as_user(LEAD, design_task.assign, task, DRAWER_2, "in_progress")
+		self.as_user(LEAD, design_task.assign, task, DRAWER, "in_progress")
+		self.as_user(DRAWER, design_task.unclaim, task, "in_progress")
+		self.assertEqual((self.field(task, "status"), self.field(task, "designer")), ("todo", DRAWER))
+
+	def test_a_designer_a_lead_handed_a_claimed_task_to_keeps_it_when_giving_it_back(self):
+		task = self.new()["task"]
+		self.as_user(DRAWER, design_task.claim, task, "todo")
+		self.as_user(LEAD, design_task.assign, task, DRAWER_2, "in_progress")
+		self.as_user(DRAWER_2, design_task.unclaim, task, "in_progress")
+		self.assertEqual((self.field(task, "status"), self.field(task, "designer")), ("todo", DRAWER_2))
+
 	def test_only_the_designer_who_holds_a_task_in_progress_gives_it_back(self):
 		task = self.new()["task"]
 		with self.assertRaises(frappe.PermissionError):
@@ -330,7 +345,7 @@ class TestPath(TaskCase):
 			with self.subTest(user=user), self.assertRaises(frappe.PermissionError):
 				self.as_user(user, design_task.unclaim, task, "in_progress")
 		self.assertEqual((self.field(task, "status"), self.field(task, "designer")), ("in_progress", DRAWER))
-		# A hand-over between the read and the write is not undone.
+		# Any move between the read and the write (here a hand-over) refuses a give-back made from the stale read.
 		read = frappe.get_doc(TASK, task)
 		self.as_user(LEAD, design_task.assign, task, DRAWER_2, "in_progress")
 		with self.assertRaisesRegex(frappe.ValidationError, "đã đổi trạng thái"):

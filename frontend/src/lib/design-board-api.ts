@@ -148,7 +148,7 @@ const NOTE_FIELD_LABEL: Record<string, string> = {
 }
 
 /** The moves whose note the server writes from field keys and raw values ("priority: 0 → 1", "quantity: 1 → 2, reference_links"). */
-const KEYED_NOTES = new Set<DesignTaskEventKind>(['updated', 'prioritized', 'assigned', 'annotated'])
+const KEYED_NOTES = new Set<DesignTaskEventKind>(['updated', 'prioritized', 'assigned', 'claimed', 'annotated'])
 
 /**
  * The note of a history line in words: a keyed note names each field by its label and each value by its words, a

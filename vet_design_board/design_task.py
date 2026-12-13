@@ -624,10 +624,16 @@ def claim(task: str, seen_status: str) -> str:
 
 
 def _was_unassigned(doc: Document, user: str) -> bool:
-	"""Whether `user` took the task by its newest claim while it had no designer. A task claimed before `claim` wrote
-	its note keeps its designer: a lead may have given it to them."""
-	claims = [event for event in doc.events if event.event == "claimed"]
-	return bool(claims) and claims[-1].by_user == user and (claims[-1].note or "").startswith(NOBODY_BEFORE)
+	"""Whether the task came to `user` by their own claim while it had no designer, with no assignment since: a lead who
+	gave it (back) to them after the claim decided who holds it. A task claimed before `claim` wrote its note keeps its
+	designer: a lead may have given it to them."""
+	last = next((event for event in reversed(doc.events) if event.event in ("claimed", "assigned")), None)
+	return (
+		bool(last)
+		and last.event == "claimed"
+		and last.by_user == user
+		and (last.note or "").startswith(NOBODY_BEFORE)
+	)
 
 
 @frappe.whitelist(methods=["POST"])
