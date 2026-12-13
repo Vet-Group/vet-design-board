@@ -452,15 +452,14 @@ export type UndoMove = (move: MoveRunner) => Promise<unknown>
  *
  * The board is read through the SWR that `frappe-react-sdk` carries inside it (`useQuery`), not the `swr` package: only
  * a mutate bound to that same read reaches the cache the board shows, so the move takes it from a second hook on the
- * read's key, which asks the server nothing itself.
+ * read's key. That hook never reads on mounting; it keeps SWR's reads on focus and reconnect, because SWR asks only the
+ * first hook of a key and this one can be first (the board's own read leaves while offline).
  */
 export function useOptimisticMove(filters: DesignBoardFilters | null, shown?: ShownCards): MoveRunner {
   const params = filters ? boardParams(filters, shown) : undefined
   const key = params ? queryKey(DESIGN_BOARD_METHOD.board, params) : null
   const { data, mutate } = useFrappeGetCall<{ message: DesignBoardColumns }>(DESIGN_BOARD_METHOD.board, params, key, {
     revalidateOnMount: false,
-    revalidateOnFocus: false,
-    revalidateOnReconnect: false,
     revalidateIfStale: false,
   })
   // The board on screen, read when a move starts: the runner keeps one identity while the board reads again.
@@ -470,9 +469,15 @@ export function useOptimisticMove(filters: DesignBoardFilters | null, shown?: Sh
   })
   return useCallback(
     async <R,>(task: string, to: DesignTaskStatus | null, run: () => Promise<R>): Promise<R> => {
-      // No board on screen yet: nothing to show moved, and nothing read to read again.
+      if (!key || !to) return run()
+      // The board of these filters not read yet (it still shows the previous ones): nothing to show moved, but the
+      // read that answers may predate the move, so the board is read again after it.
       const shownBoard = onScreen.current
-      if (!key || !to || !shownBoard) return run()
+      if (!shownBoard) {
+        const answer = await run()
+        void mutate()
+        return answer
+      }
       let answer: R | undefined
       await mutate(
         async () => {

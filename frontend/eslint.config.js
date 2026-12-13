@@ -10,7 +10,7 @@ const RELATIVE = "Import by a relative path: the Workspace shell maps `@` to its
 const UI_FILES = "(^|/)node_modules/@vet/ui(/|$)|^@vet/ui/(?!test-support$|theme\\.css$)";
 const UI_MESSAGE = "Import from `@vet/ui` (or `@vet/ui/test-support` in a test), never from a file of it.";
 const SWR_MESSAGE =
-	"The Workspace reads through the SWR inside `frappe-react-sdk`; the `swr` package is another cache the screens never show. Import `useSWRConfig` from `frappe-react-sdk`, or bind a mutate to the read (`useFrappeGetCall`).";
+	"The Workspace reads through the SWR inside `frappe-react-sdk`; the `swr` package is another cache the screens never show. Bind a mutate to the read with `useFrappeGetCall` (the hooks the shell shares to apps).";
 
 export default tseslint.config(
 	{ ignores: ["node_modules", "dist"] },

@@ -72,27 +72,32 @@ describe('useOptimisticMove', () => {
     const columns: Partial<DesignBoardColumns['columns']> = (data as { message: DesignBoardColumns } | undefined)?.message.columns ?? {}
     return Object.entries(columns).find(([, column]) => column?.cards.some((entry) => entry.name === name))?.[0]
   }
-  /** The board as the screen reads it, a move on it, and the cache seeded with one card in "Chờ làm". */
-  async function openBoard(store: string) {
+  /**
+   * The board as the screen reads it (left out while `boardOn` is false, as `useQuery` is offline), a move on it, and
+   * unless `seed` is false the cache seeded with one card in "Chờ làm".
+   */
+  async function openBoard(store: string, seed = true) {
     const filters = { design_store: store }
     const key = boardKey(filters)
     const view = renderHook(
-      () => ({
-        board: useFrappeGetCall<{ message: DesignBoardColumns }>('vet_design_board.screens.design_board.board', { filters: JSON.stringify(filters) }, key),
+      ({ boardOn }: { boardOn: boolean }) => ({
+        board: useFrappeGetCall<{ message: DesignBoardColumns }>('vet_design_board.screens.design_board.board', { filters: JSON.stringify(filters) }, boardOn ? key : null),
         move: useOptimisticMove(filters),
         closed: useOptimisticMove(null),
         swr: useSWRConfig(),
       }),
-      { wrapper },
+      { wrapper, initialProps: { boardOn: seed } },
     )
-    await act(() => view.result.current.swr.mutate(key, { message: board([card({ name: 'DT-1' })]) }, { revalidate: false }))
+    if (seed) await act(() => view.result.current.swr.mutate(key, { message: board([card({ name: 'DT-1' })]) }, { revalidate: false }))
     return view
   }
   afterEach(() => reads.mockReset())
 
   it('shows the claimed card in "Đang thiết kế" on the board while asking, and puts it back with the server words verbatim when refused', async () => {
-    reads.mockResolvedValue({ message: board([card({ name: 'DT-1' })]) })
+    reads.mockResolvedValueOnce({ message: board([card({ name: 'DT-1' })]) })
     const { result } = await openBoard('E2E-REFUSED')
+    // The read after the move never answers: only the rollback can put the card back.
+    reads.mockReturnValue(new Promise(() => undefined))
     const refused: UiError = { kind: 'server', status: 417, title: 'Máy chủ báo lỗi', detail: 'Task đã giao cho người khác.' }
     let during: string | undefined
     let caught: unknown
@@ -110,7 +115,7 @@ describe('useOptimisticMove', () => {
     expect(during).toBe('in_progress')
     expect(caught).toBe(refused)
     expect((caught as UiError).detail).toBe('Task đã giao cho người khác.')
-    await waitFor(() => expect(columnOf(result.current.board.data, 'DT-1')).toBe('todo'))
+    expect(columnOf(result.current.board.data, 'DT-1')).toBe('todo')
   })
 
   it('reads the board again after the move, so the board shows where the server put the card', async () => {
@@ -126,11 +131,39 @@ describe('useOptimisticMove', () => {
   })
 
   it('only runs the move without a board open, and asks nothing of the server itself', async () => {
+    reads.mockResolvedValue({ message: board([card({ name: 'DT-1' })]) })
     const { result } = await openBoard('E2E-CLOSED')
-    // The board's own read on opening is not the move's.
+    // One read on opening, the board's: the move's hook reads nothing on mounting.
+    await waitFor(() => expect(reads).toHaveBeenCalledTimes(1))
     reads.mockClear()
     await expect(result.current.closed('DT-1', 'done', () => Promise.resolve('done'))).resolves.toBe('done')
     expect(reads).not.toHaveBeenCalled()
+  })
+
+  it('reads the board of filters not read yet again after the move, since a read already asking may predate it', async () => {
+    reads.mockResolvedValue({ message: board([card({ name: 'DT-1', status: 'in_progress' })]) })
+    const { result } = await openBoard('E2E-UNREAD', false)
+    await act(async () => {
+      await result.current.move('DT-1', 'in_progress', () => Promise.resolve('in_progress'))
+    })
+    await waitFor(() => expect(reads).toHaveBeenCalledTimes(1))
+  })
+
+  it('still reads the board again on focus after the read of the board left while offline and came back', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    reads.mockResolvedValue({ message: board([card({ name: 'DT-1' })]) })
+    const view = await openBoard('E2E-FOCUS')
+    view.rerender({ boardOn: false })
+    view.rerender({ boardOn: true })
+    await waitFor(() => expect(view.result.current.board.data).toBeTruthy())
+    reads.mockClear()
+    // Past SWR's window that folds a read into the one just made.
+    await act(async () => {
+      vi.advanceTimersByTime(10_000)
+      window.dispatchEvent(new Event('focus'))
+    })
+    await waitFor(() => expect(reads).toHaveBeenCalledTimes(1))
+    vi.useRealTimers()
   })
 })
 

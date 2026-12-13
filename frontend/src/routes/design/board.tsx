@@ -769,10 +769,10 @@ function BoardScreen({ mayCreate, mayManage }: { mayCreate: boolean; mayManage: 
   }
   const clear = () => go({ ...CLEARED, page: 1 })
 
-  // What a load reads is the board as the last render left it, with the pages the loads before it merged in.
-  const latest = useRef({ data: board.data, counts })
+  // What a load reads is the board as the last render left it.
+  const latest = useRef({ data: board.data })
   useEffect(() => {
-    latest.current = { data: board.data, counts }
+    latest.current = { data: board.data }
   })
   const halt = (status: DesignColumnStatus, why: UiError | true | null) =>
     setStopped((now) => {
