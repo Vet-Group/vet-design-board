@@ -690,7 +690,7 @@ def submit(
 	if files:
 		from vet_design_board import file_check, task_cover
 
-		task_cover.queue(doc.name)  # the UPDATE of `_attach` runs no File event
+		task_cover.queue(doc.name, tell=True)  # the UPDATE of `_attach` runs no File event
 		task_cover.queue_thumbs(doc.name, [url for _name, url in files])
 		file_check.queue(doc.name)
 	return to

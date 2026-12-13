@@ -16,7 +16,7 @@ bucket (`thumbs`, secret `r2_thumbs`), so the board shows a picture without load
   that is down raises `StorageUnavailable` and keeps the cover the task had. A site without the bucket does nothing.
 - Queued (`queue`) when the Lark copy attaches a file to a task (`lark_board_attachments`; a customer photo too, so a
   cover made from a copy of it before it arrived is replaced) and when `design_task.submit` attaches the results of a
-  round.
+  round; only the latter tells the open boards the card changed.
 - `make_thumbs(task, urls)`: the small preview (`THUMB_SIDE`) of each result image of a round, so the sheet's thumbnails
   do not load the original. Its key is `thumb_key` of the File's `content_hash` (the MD5 of its bytes, so the sheet
   names it without reading the bytes); a customer's photo, an image too large or one that cannot be read gets none,
@@ -37,7 +37,7 @@ from vet_erp.contract import thumbs
 from vet_erp.contract.files import MAX_IMAGE_PIXELS as MAX_PIXELS
 from vet_erp.contract.storage import StorageUnavailable
 
-from vet_design_board import design_task
+from vet_design_board import design_task, design_task_notice
 from vet_design_board.design_board_setup import ROUND, TASK
 
 IMAGE_EXTENSIONS = frozenset({".png", ".jpg", ".jpeg", ".webp", ".gif"})
@@ -167,7 +167,19 @@ def _webp(data: bytes, side: int = SIDE) -> bytes:
 	return out.getvalue()
 
 
-def refresh(task: str) -> str | None:
+def refresh(task: str, tell: bool = False) -> str | None:
+	"""`_refresh`, and with `tell` the open boards hear of a cover that changed (`design_task_notice.tell_board`). Only a
+	person's hand-in tells: the Lark copy and the backfill change covers in bulk, and the board reads them all later."""
+	outcome = _refresh(task)
+	if tell and outcome in ("made", "cleared", "failed"):
+		try:
+			design_task_notice.tell_board(task)
+		except Exception as error:  # the event is a courtesy: a failure must not roll the new cover back
+			frappe.log_error(title="Design card cover not told", message=f"{task}: {type(error).__name__}")
+	return outcome
+
+
+def _refresh(task: str) -> str | None:
 	"""Make the cover of `task` from the image `pick` names, unless it is the one the cover was made from (or failed
 	to be). Returns `made`, `cleared` (no image any more), `failed` (the image could not be read: no preview) or
 	`unchanged`; None when the site has no preview bucket or no such task. Raises `StorageUnavailable`."""
@@ -198,9 +210,10 @@ def refresh(task: str) -> str | None:
 	return "made"
 
 
-def queue(task: str) -> None:
+def queue(task: str, tell: bool = False) -> None:
 	"""Refresh the cover of `task` after the commit: a job each time, since a job already running may have picked its
-	image before this commit (`refresh` is cheap when nothing changed). Nothing when the site has no preview bucket."""
+	image before this commit (`refresh` is cheap when nothing changed), telling the board with `tell`. Nothing when the
+	site has no preview bucket."""
 	if not thumbs.enabled():
 		return
 	try:
@@ -209,6 +222,8 @@ def queue(task: str) -> None:
 			queue="short",
 			enqueue_after_commit=True,
 			task=task,
+			# Only when set: a worker still on the code before `tell` (a rolling deploy) runs the Lark jobs as before.
+			**({"tell": True} if tell else {}),
 		)
 	except QUEUE_ERRORS:
 		pass

@@ -13,7 +13,7 @@ from vet_erp.contract import storage, thumbs
 from vet_erp.contract.testing import R2_NAMESPACE as NAMESPACE
 from vet_erp.contract.testing import use_stub_r2
 
-from vet_design_board import design_task, task_cover
+from vet_design_board import design_task, design_task_notice, task_cover
 from vet_design_board.design_board_setup import TASK
 from vet_design_board.tests.design_board_testing import DRAWER, SELLER_A
 from vet_design_board.tests.test_design_task_flow import TaskCase
@@ -55,7 +55,7 @@ class CoverCase(TaskCase):
 			status = "in_progress"
 		with patch.object(task_cover, "queue") as queued:
 			self.as_user(DRAWER, design_task.submit, self.task, status, result_files=[upload.name])
-		queued.assert_called_once_with(self.task)
+		queued.assert_called_once_with(self.task, tell=True)  # a hand-in tells the open boards of its cover
 		return frappe.db.get_value("File", upload.name, "file_url")
 
 	def cover(self, task: str | None = None) -> tuple:
@@ -152,6 +152,31 @@ class TestRefresh(CoverCase):
 			frappe.delete_doc("File", file.name, ignore_permissions=True)
 		self.assertEqual(task_cover.refresh(self.task), "cleared")
 		self.assertEqual(self.cover(), (None, None))
+
+	def test_only_a_cover_that_changed_for_a_hand_in_tells_the_board(self):
+		reference = self.attach("lark_reference", "reference.png", image(color=(30, 31, 32)))
+		with patch.object(design_task_notice, "tell_board") as told, patch.object(frappe, "log_error"):
+			self.assertEqual(task_cover.refresh(self.task), "made")
+			self.assertEqual(task_cover.refresh(self.task, tell=True), "unchanged")
+			told.assert_not_called()
+			result = self.attach("lark_result", "result.png", image(color=(33, 34, 35)))
+			self.assertEqual(task_cover.refresh(self.task, tell=True), "made")
+			for file in (result, reference):
+				frappe.delete_doc("File", file.name, ignore_permissions=True)
+			self.assertEqual(task_cover.refresh(self.task, tell=True), "cleared")
+			self.attach("lark_result", "bad.png", b"not an image at all")
+			self.assertEqual(task_cover.refresh(self.task, tell=True), "failed")
+		self.assertEqual([call.args for call in told.call_args_list], [(self.task,)] * 3)
+
+	def test_a_board_that_cannot_be_told_keeps_the_new_cover(self):
+		result = self.attach("lark_result", "result.png", image())
+		with (
+			patch.object(design_task_notice, "tell_board", side_effect=frappe.DoesNotExistError),
+			patch.object(frappe, "log_error") as logged,
+		):
+			self.assertEqual(task_cover.refresh(self.task, tell=True), "made")
+		self.assertEqual(self.cover()[0], result.file_url)
+		self.assertEqual(logged.call_args.kwargs["message"], f"{self.task}: DoesNotExistError")
 
 	def test_an_unreadable_image_leaves_no_preview_logs_the_task_only_and_is_not_read_again(self):
 		bad = self.attach("lark_result", "result.png", b"not an image at all")
@@ -355,6 +380,7 @@ class TestQueue(CoverCase):
 			patch.object(frappe, "enqueue") as enqueue,
 		):
 			task_cover.queue(self.task)
+			task_cover.queue(self.task, tell=True)
 			enqueue.side_effect = RedisError("down")
 			task_cover.queue(self.task)
 		self.assertEqual(enqueue.call_args_list[0].args, ("vet_design_board.task_cover.refresh",))
@@ -362,3 +388,4 @@ class TestQueue(CoverCase):
 			enqueue.call_args_list[0].kwargs,
 			{"queue": "short", "enqueue_after_commit": True, "task": self.task},
 		)
+		self.assertIs(enqueue.call_args_list[1].kwargs["tell"], True)

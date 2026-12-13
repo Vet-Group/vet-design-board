@@ -590,7 +590,7 @@ def _head(status: str, here: list, either: list, late: dict) -> dict:
 def changed(
 	names: list | str | None = None, filters: dict | str | None = None, shown: dict | str | None = None
 ) -> dict:
-	"""After the board heard tasks `names` move (`design_task_notice.after_move`): what `board` would answer under the same
+	"""After the board heard tasks `names` change (`design_task_notice.tell_board`): what `board` would answer under the same
 	filters and `shown`, cheaper. Each column gives its counts and the names of its shown cards in order; the cards come
 	only for the moved tasks and for the last ones of each column, where a task enters when one above it leaves. The
 	board keeps its other cards as they are.
