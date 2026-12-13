@@ -514,6 +514,10 @@ describe('DesignBoard columns and cards', () => {
       expect(await within(column(/^Chờ làm/)).findByRole('button', { name: 'Xem thêm' })).toBeTruthy()
       await waitFor(() => expect(watching()).toHaveLength(1))
       expect(columnRun).toHaveBeenCalledTimes(1)
+      // One line for a screen reader, said when the load ends; the counts under the columns are not live.
+      const said = screen.getByText('Chờ làm: đang hiện 2/31')
+      expect(said.getAttribute('aria-live')).toBe('polite')
+      expect(within(column(/^Chờ làm/)).getByText('Đang hiện 2/31').closest('[aria-live]')).toBeNull()
     })
 
     it('does not ask again by itself for a page that brought no card the column did not show', async () => {

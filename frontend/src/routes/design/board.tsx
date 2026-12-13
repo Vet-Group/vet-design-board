@@ -203,12 +203,11 @@ function MoreButton({ loads, loading, busy, halted, shown, total, onMore }: { lo
   }, [loads, busy, halted])
   return (
     <div ref={ref} data-more className="flex flex-col gap-1">
-      {/* Said again after each page, so a screen reader hears what the load brought. */}
-      <p aria-live="polite" className="m-0 px-0.5 text-center text-[12.5px] text-muted tabular-nums">
+      <p className="m-0 px-0.5 text-center text-[12.5px] text-muted tabular-nums">
         Đang hiện {formatNumber(shown)}/{formatNumber(total)}
       </p>
       {/* Not `disabled` while busy: a disabled button drops the keyboard's focus. */}
-      <Button size="sm" variant="ghost" className="mobile:h-11" aria-disabled={busy || undefined} onClick={() => !busy && onMore()}>
+      <Button size="sm" variant="ghost" className="mobile:h-11 aria-disabled:cursor-not-allowed aria-disabled:opacity-50" aria-disabled={busy || undefined} onClick={() => !busy && onMore()}>
         {loading ? 'Đang tải…' : 'Xem thêm'}
       </Button>
     </div>
@@ -648,6 +647,8 @@ function BoardScreen({ mayCreate, mayManage }: { mayCreate: boolean; mayManage: 
   const [loads, setLoads] = useState(0)
   // A page that brought cards ends when the board read with the new counts answers (see `loadMore`).
   const [awaiting, setAwaiting] = useState(false)
+  // What the last page brought, for a screen reader: one line for the board, said only when a load ends.
+  const [loadSaid, setLoadSaid] = useState('')
   // The first card a page brought, for the keyboard's focus when "Xem thêm" went with that page.
   const focusAfter = useRef<string | null>(null)
   const [stopped, setStopped] = useState<{ key: string; by: Partial<Record<DesignColumnStatus, UiError | true>> } | null>(null)
@@ -805,7 +806,11 @@ function BoardScreen({ mayCreate, mayManage }: { mayCreate: boolean; mayManage: 
   }
   // Until the board read with the new counts answers, the button stays busy (seen again, it would ask for the same
   // page) and the cards already shown stay as they are, not dimmed.
-  if (awaiting && !board.loading) finishLoad()
+  if (awaiting && !board.loading) {
+    const loaded = loadingMore ? board.data?.columns[loadingMore] : undefined
+    if (loadingMore && loaded) setLoadSaid(`${DESIGN_STATUS_LABEL[loadingMore]}: đang hiện ${formatNumber(loaded.cards.length)}/${formatNumber(loaded.count)}`)
+    finishLoad()
+  }
   useEffect(() => {
     const name = focusAfter.current
     if (!name || loadingMore !== null) return
@@ -1269,7 +1274,7 @@ function BoardScreen({ mayCreate, mayManage }: { mayCreate: boolean; mayManage: 
             onPageChange={(next) => {
               void setUrl({ page: next })
               // The pager sits under the rows: the new page starts at their top.
-              listTop.current?.scrollIntoView({ block: 'start' })
+              listTop.current?.scrollIntoView?.({ block: 'start' })
             }}
             sort={url.sort ?? ''}
             onSortChange={(sort) => void setUrl({ sort: sort || null, page: 1 })}
@@ -1297,7 +1302,10 @@ function BoardScreen({ mayCreate, mayManage }: { mayCreate: boolean; mayManage: 
         // Another filter is being read: the cards of the last one stay, dimmed, until the new ones arrive (not for a page of
         // "Xem thêm": its button says it is loading).
         // While the bulk bar shows, room under the last card and "Xem thêm" keeps them out from under it.
-        <div aria-busy={board.loading || undefined} data-selecting={selecting || undefined} className={cn('grid min-w-0 gap-4 transition-opacity duration-150 ease-out motion-reduce:transition-none', board.loading && loadingMore === null && 'opacity-60', selecting && 'pb-24 mobile:pb-40')}>
+        <div aria-busy={board.loading || undefined} data-selecting={selecting || undefined} className={cn('grid min-w-0 gap-4 transition-opacity duration-150 ease-out motion-reduce:transition-none', board.loading && !(awaiting && shown?.key === filterKey) && 'opacity-60', selecting && 'pb-24 mobile:pb-40')}>
+          <p aria-live="polite" className="sr-only">
+            {loadSaid}
+          </p>
           <Board
             columns={columns}
             options={options.data}
