@@ -52,6 +52,7 @@ import { SuggestSearch } from './board-suggest'
 import { condFilter, condToUrl, FilterChip, FreeFilter, FreeFilterChips, parseCond } from './board-free-filter'
 import { DragCard, DropColumn, useBoardDrag, type BoardDrag } from './board-drag'
 import { ShortcutHint, useBoardKeys } from './board-keys'
+import { BulkBar, useBoardSelection } from './board-select'
 import type {
   DesignBoardColumns,
   DesignBoardFilters,
@@ -226,6 +227,8 @@ function Board({
   onToggle,
   onMore,
   onOpen,
+  selected,
+  onSelect,
 }: {
   columns: ColumnView[]
   options: DesignBoardOptions | null
@@ -241,6 +244,9 @@ function Board({
   onToggle: (status: DesignColumnStatus) => void
   onMore: (status: DesignColumnStatus, start: number) => void
   onOpen: (name: string) => void
+  /** The cards picked for a bulk action (`useBoardSelection`); no `onSelect` for a person who may not select: Ctrl+click then opens the card. */
+  selected: ReadonlySet<string>
+  onSelect?: (name: string) => void
 }) {
   const [tab, setTab] = useState<DesignColumnStatus>('todo')
   // A card that turns up in another column (a drag, a decision, another person's move) fades in there; the first
@@ -368,7 +374,7 @@ function Board({
                 <ul className="m-0 flex list-none flex-col gap-2 p-0">
                   {column.cards.map((card) => (
                     <DragCard key={card.name} card={card} drag={drag} density={density} moved={placed.moved.has(card.name)}>
-                      <BoardCard card={card} options={options} density={density} onOpen={onOpen} />
+                      <BoardCard card={card} options={options} density={density} onOpen={onOpen} selected={selected.has(card.name)} onSelect={onSelect} />
                     </DragCard>
                   ))}
                 </ul>
@@ -518,10 +524,10 @@ export function DesignBoard() {
   const allowed = hasFeature(boot.data, DESIGN_FEATURE.read)
   if (!boot.data) return boot.error ? <ErrorNotice error={boot.error} /> : boot.offline ? <OfflineNotice onRetry={boot.reload} /> : <BoardSkeleton />
   if (!allowed) return <NotFound />
-  return <BoardScreen mayCreate={hasFeature(boot.data, DESIGN_FEATURE.create)} />
+  return <BoardScreen mayCreate={hasFeature(boot.data, DESIGN_FEATURE.create)} mayManage={hasFeature(boot.data, DESIGN_FEATURE.manage)} />
 }
 
-function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
+function BoardScreen({ mayCreate, mayManage }: { mayCreate: boolean; mayManage: boolean }) {
   const session = useSession()
   const [density] = useDensity(session.user, session.roles)
   const [cardDensity, setCardDensity] = useCardDensity(session.user)
@@ -736,15 +742,22 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
     // On a phone the row is in the filter sheet: its "Xong" button takes the focus.
     ;(document.getElementById('board-more-button') ?? document.getElementById('board-filter-done'))?.focus()
   }
+  const boardCards = columns?.flatMap((column) => column.cards) ?? []
+  // The cards of a folded column are out of sight: they leave the selection.
+  const shownCards = columns?.filter((column) => phone || !collapsed.has(column.status)).flatMap((column) => column.cards) ?? null
+  const selection = useBoardSelection(shownCards, `${list}|${filterKey}`)
+  const selecting = selection.picked.length > 0 || selection.busy
   const keys = useBoardKeys({
-    cards: columns?.flatMap((column) => column.cards) ?? [],
+    cards: boardCards,
     enabled: !list && columns !== null,
     mayDecide,
     mayCreate: mayCreate && Boolean(options.data),
+    selecting: selection.picked.length > 0 && !selection.busy,
     move,
     onSay: say,
     onDone: say,
     onDecide: (task) => void setUrl({ task, decide: 1, step: null }),
+    onSelect: mayManage && !selection.busy ? selection.toggle : null,
     onAction: (action) => {
       // Where the role's first view is "Của tôi" the toggle is that view's button: the key turns it as the button does, and remembers it.
       if (action === 'mine') {
@@ -752,6 +765,7 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
         else setFilter({ mine: url.mine ? null : 1 })
       } else if (action === 'search') document.querySelector<HTMLElement>('input[aria-label="Tìm SKU"]')?.focus()
       else if (action === 'create') create()
+      else if (action === 'deselect') selection.clear()
       else if (ownFilters > 0) clearOwn()
     },
   })
@@ -981,7 +995,7 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
               ))}
             </div>
             {partner ? null : <SavedViewsMenu list="design_board" skipDefault={Boolean(url.task || presetId)} />}
-            {list ? null : <ShortcutHint open={keys.help} onOpenChange={keys.setHelp} mayDecide={mayDecide} mayCreate={mayCreate} mineLabel={preset?.on.mine ? preset.label : 'Của tôi'} />}
+            {list ? null : <ShortcutHint open={keys.help} onOpenChange={keys.setHelp} mayDecide={mayDecide} mayCreate={mayCreate} maySelect={mayManage} mineLabel={preset?.on.mine ? preset.label : 'Của tôi'} />}
             {mayCreate ? (
               <Button variant="primary" size="touch" aria-keyshortcuts="N" disabled={!options.data} onClick={() => create()} className="mobile:w-11 mobile:px-0">
                 <Plus className="size-4" aria-hidden />
@@ -1111,7 +1125,8 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
         <div className="rounded-card border border-line p-4 text-[13.5px] text-fg-2">{empty}</div>
       ) : (
         // Another filter is being read: the cards of the last one stay, dimmed, until the new ones arrive.
-        <div aria-busy={board.loading || undefined} className={cn('grid min-w-0 gap-4 transition-opacity duration-150 ease-out motion-reduce:transition-none', board.loading && 'opacity-60')}>
+        // While the bulk bar shows, room under the last card and "Xem thêm" keeps them out from under it.
+        <div aria-busy={board.loading || undefined} data-selecting={selecting || undefined} className={cn('grid min-w-0 gap-4 transition-opacity duration-150 ease-out motion-reduce:transition-none', board.loading && 'opacity-60', selecting && 'pb-24 mobile:pb-40')}>
           <Board
             columns={columns}
             options={options.data}
@@ -1125,6 +1140,8 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
             onToggle={toggleColumn}
             onMore={(status, start) => void loadMore(status, start)}
             onOpen={open}
+            selected={selection.names}
+            onSelect={mayManage && !selection.busy ? selection.toggle : undefined}
           />
         </div>
       )}
@@ -1164,6 +1181,7 @@ function BoardScreen({ mayCreate }: { mayCreate: boolean }) {
         }}
       />
       {keys.quickLook}
+      {mayManage ? <BulkBar selection={selection} designers={designers} onSay={say} onDone={reload} /> : null}
       <ActionToast
         toast={shownToast}
         onNext={() => {

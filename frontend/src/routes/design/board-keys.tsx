@@ -6,9 +6,9 @@ import type { DesignTaskCard, DesignTaskSheet } from '../../types/design-board'
 
 const DesignLightbox = lazy(() => import('../../components/design-lightbox'))
 
-export type BoardKey = 'next' | 'prev' | 'look' | 'approve' | 'return' | 'help' | 'claim' | 'mine' | 'search' | 'create' | 'clear'
-/** The keys that act on the board's head (its filters and its "Tạo task") rather than on a card: the screen answers them. */
-export type BoardAction = 'mine' | 'search' | 'create' | 'clear'
+export type BoardKey = 'next' | 'prev' | 'look' | 'approve' | 'return' | 'help' | 'claim' | 'mine' | 'search' | 'create' | 'clear' | 'select' | 'deselect'
+/** The keys that act on the board's head (its filters, its "Tạo task", its selection) rather than on a card: the screen answers them. */
+export type BoardAction = 'mine' | 'search' | 'create' | 'clear' | 'deselect'
 
 /** What lies over the board and keeps the keys: a dialog (the sheet, the Ctrl+K palette, a form, this hint), an open menu or list, the lightbox, a pin being placed. */
 const OVERLAY = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], .yarl__portal, [data-pin-composer]'
@@ -24,10 +24,11 @@ export const NEWER_ROUND = 'Task có lần nộp mới hơn trên bảng. Mở t
 type KeyPress = Pick<KeyboardEvent, 'key' | 'altKey' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'target' | 'defaultPrevented'> & Partial<Pick<KeyboardEvent, 'getModifierState'>>
 
 /**
- * The shortcut a key press on the board stands for (J, K, Space, A, R, T, Q, /, N, Shift+X, ?), or null: a key with Ctrl,
+ * The shortcut a key press on the board stands for (J, K, Space, A, R, T, Q, /, N, X, Shift+X, Escape, ?), or null: a key with Ctrl,
  * Alt or Meta (Ctrl+K is the palette's), a key typed into a field, anything while a dialog, the lightbox or a pin is open,
  * A or R unless the person is a Creative Lead on a card waiting for a decision, T unless the card is a task of the board
- * waiting to be taken, and N unless the person may create. Enter needs no shortcut: it presses the focused card.
+ * waiting to be taken, N unless the person may create, X (it selects the focused card) unless none is focused, and Escape
+ * only for the selection. The hook lets Escape through when nothing is selected. Enter needs no shortcut: it presses the focused card.
  */
 export function boardKey(event: KeyPress, focused: DesignTaskCard | null, mayDecide: boolean, root: ParentNode = document, mayCreate = false): BoardKey | null {
   // AltGr reports Ctrl and Alt together: on a layout that types / or ? with it, it is no modifier. A letter under
@@ -58,13 +59,15 @@ export function boardKey(event: KeyPress, focused: DesignTaskCard | null, mayDec
     case 'n':
       return mayCreate ? 'create' : null
     case 'x':
-      return event.shiftKey ? 'clear' : null
+      return event.shiftKey ? 'clear' : focused ? 'select' : null
+    case 'escape':
+      return 'deselect'
     default:
       return null
   }
 }
 
-const errorText = (error: UiError): string => error.detail || error.title
+export const errorText = (error: UiError): string => error.detail || error.title
 
 /** What the quick look of a card shows: the pictures of its last round, else its cover, else the pictures of its brief. */
 function lookPictures(card: DesignTaskCard, sheet: DesignTaskSheet): Picture[] {
@@ -101,27 +104,33 @@ const cardElements = (): HTMLElement[] =>
  * columns), Space opens the quick look of the focused card, Enter its sheet. For a Creative Lead on a card waiting for
  * a decision, A approves the round the board shows, through the same call and checks as "Duyệt" in the sheet, and R
  * opens the sheet's "Duyệt bài nộp", where sending the work back asks for its reason. T takes a "Chờ làm" card through
- * the call of "Nhận việc"; the keys of the head (Q, /, N, Shift+X) are the screen's to answer (`onAction`).
+ * the call of "Nhận việc"; X selects the focused card (`onSelect`); the keys of the head (Q, /, N, Shift+X, Escape) are the screen's to answer (`onAction`).
  */
 export function useBoardKeys({
   cards,
   enabled,
   mayDecide,
   mayCreate,
+  selecting,
   move,
   onSay,
   onDone,
   onDecide,
+  onSelect,
   onAction,
 }: {
   cards: DesignTaskCard[]
   enabled: boolean
   mayDecide: boolean
   mayCreate: boolean
+  /** Whether Escape is the board's (a selection to drop, no bulk action running); else it goes on to whoever else listens. */
+  selecting: boolean
   move: MoveRunner
   onSay: (text: string) => void
   onDone: (message: string) => void
   onDecide: (task: string) => void
+  /** Selects the focused card on X; null where the person may not select (or a bulk action runs): X is then no key of the board. */
+  onSelect: ((task: string) => void) | null
   onAction: (action: BoardAction) => void
 }) {
   const read = useDesignTaskRead().run
@@ -195,9 +204,9 @@ export function useBoardKeys({
   }
 
   // What the listeners, bound once, read when a key is pressed.
-  const latest = useRef({ cards, enabled, mayDecide, mayCreate, approveCard, claimCard, lookAt, onDecide, onAction })
+  const latest = useRef({ cards, enabled, mayDecide, mayCreate, selecting, approveCard, claimCard, lookAt, onDecide, onSelect, onAction })
   useEffect(() => {
-    latest.current = { cards, enabled, mayDecide, mayCreate, approveCard, claimCard, lookAt, onDecide, onAction }
+    latest.current = { cards, enabled, mayDecide, mayCreate, selecting, approveCard, claimCard, lookAt, onDecide, onSelect, onAction }
   })
 
   useEffect(() => {
@@ -208,7 +217,7 @@ export function useBoardKeys({
       const element = document.activeElement instanceof HTMLElement ? document.activeElement.closest<HTMLElement>(CARD) : null
       const focused = (element && current.cards.find((card) => card.name === element.dataset.task)) ?? null
       const key = boardKey(event, focused, current.mayDecide, document, current.mayCreate)
-      if (!key) return
+      if (!key || (key === 'deselect' && !current.selecting) || (key === 'select' && !current.onSelect)) return
       event.preventDefault()
       if (key === 'next' || key === 'prev') {
         const list = cardElements()
@@ -220,9 +229,10 @@ export function useBoardKeys({
       }
       if (key === 'help') return setHelp(true)
       if (event.repeat) return
-      if (key === 'mine' || key === 'search' || key === 'create' || key === 'clear') return current.onAction(key)
+      if (key === 'mine' || key === 'search' || key === 'create' || key === 'clear' || key === 'deselect') return current.onAction(key)
       if (!focused) return
-      if (key === 'look') {
+      if (key === 'select') current.onSelect?.(focused.name)
+      else if (key === 'look') {
         // The card's own space bar (and the click a button gets when it is let go) gives way to this quick look.
         event.stopPropagation()
         spaceTaken = true
@@ -260,7 +270,7 @@ export function useBoardKeys({
   return { quickLook, help, setHelp }
 }
 
-const SHORTCUTS: { keys: string[]; text: string; lead?: true; create?: true; mine?: true }[] = [
+const SHORTCUTS: { keys: string[]; text: string; lead?: true; create?: true; mine?: true; select?: true }[] = [
   { keys: ['J', 'K'], text: 'Thẻ sau, thẻ trước' },
   { keys: ['Space'], text: 'Xem nhanh ảnh' },
   { keys: ['Enter'], text: 'Mở task' },
@@ -270,12 +280,14 @@ const SHORTCUTS: { keys: string[]; text: string; lead?: true; create?: true; min
   { keys: ['Q'], text: 'Bật hoặc tắt', mine: true },
   { keys: ['/'], text: 'Tìm SKU' },
   { keys: ['N'], text: 'Tạo task', create: true },
+  { keys: ['X'], text: 'Chọn hoặc bỏ chọn thẻ (Ctrl hoặc Cmd + nhấp cũng được)', select: true },
+  { keys: ['Esc'], text: 'Bỏ chọn các thẻ', select: true },
   { keys: ['Shift', 'X'], text: 'Xoá lọc' },
   { keys: ['Ctrl', 'K'], text: 'Tìm nhanh' },
 ]
 
-/** The "?" of the board's head: the keys of the board, A and R only for a Creative Lead, N only for who may create. The ? key opens it too. */
-export function ShortcutHint({ open, onOpenChange, mayDecide, mayCreate, mineLabel }: { open: boolean; onOpenChange: (open: boolean) => void; mayDecide: boolean; mayCreate: boolean; mineLabel: string }) {
+/** The "?" of the board's head: the keys of the board, A and R only for a Creative Lead, N only for who may create, X and Esc only for who may select. The ? key opens it too. */
+export function ShortcutHint({ open, onOpenChange, mayDecide, mayCreate, maySelect, mineLabel }: { open: boolean; onOpenChange: (open: boolean) => void; mayDecide: boolean; mayCreate: boolean; maySelect: boolean; mineLabel: string }) {
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger asChild>
@@ -285,7 +297,7 @@ export function ShortcutHint({ open, onOpenChange, mayDecide, mayCreate, mineLab
       </PopoverTrigger>
       <PopoverContent align="end" aria-label="Phím tắt của bảng" className="p-3">
         <dl className="m-0 grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-1.5 text-[13px]">
-          {SHORTCUTS.filter((entry) => (mayDecide || !entry.lead) && (mayCreate || !entry.create)).map((entry) => (
+          {SHORTCUTS.filter((entry) => (mayDecide || !entry.lead) && (mayCreate || !entry.create) && (maySelect || !entry.select)).map((entry) => (
             <div key={entry.text} className="contents">
               <dt className="flex gap-1">
                 {entry.keys.map((key) => (

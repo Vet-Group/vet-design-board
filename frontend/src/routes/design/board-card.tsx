@@ -304,12 +304,17 @@ export const BoardCard = memo(function BoardCard({
   options,
   density,
   onOpen,
+  selected = false,
+  onSelect,
   gallery = false,
 }: {
   card: DesignTaskCard
   options: DesignBoardOptions | null
   density: CardDensity
   onOpen: (name: string) => void
+  /** The board's multi-select: Ctrl+click or Cmd+click toggles the card instead of opening it. Not offered where it is left out (the gallery). */
+  selected?: boolean
+  onSelect?: (name: string) => void
   /** A tile of the gallery: no column says its status, so a chip does, and a card with no picture keeps the frame of one. */
   gallery?: boolean
 }) {
@@ -331,16 +336,19 @@ export const BoardCard = memo(function BoardCard({
         type="button"
         data-task={card.name}
         data-density={density}
-        onClick={() => onOpen(card.name)}
+        onClick={(event) => (onSelect && (event.ctrlKey || event.metaKey) ? onSelect(card.name) : onOpen(card.name))}
+        data-selected={selected || undefined}
         onKeyDown={onSpace}
         onKeyUp={onSpace}
-        aria-keyshortcuts={full ? 'Space' : undefined}
+        aria-keyshortcuts={[full && 'Space', onSelect && 'X'].filter(Boolean).join(' ') || undefined}
         className={cn(
-          'flex w-full flex-col overflow-hidden rounded-card border border-line bg-surface text-left transition-[box-shadow,border-color] duration-150 ease-out hover:border-line-strong group-hover:shadow-raised motion-reduce:transition-none',
+          'flex w-full flex-col overflow-hidden rounded-card border border-line bg-surface text-left transition-[box-shadow,border-color] duration-150 ease-out hover:border-line-strong group-hover:shadow-raised motion-reduce:transition-none data-selected:border-ink data-selected:bg-selected data-selected:ring-2 data-selected:ring-ink data-selected:hover:border-ink',
           compact && 'gap-1 p-2',
           gallery && 'h-full',
         )}
       >
+        {/* A selected card says so in its name: a screen reader hears the state the ring shows. */}
+        {selected ? <span className="sr-only">Đã chọn: </span> : null}
         {compact ? (
           <>
             {/* The SKU across the card, beside the quick look button and as tall as it; the rest beside the picture, under both. */}

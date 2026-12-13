@@ -33,12 +33,16 @@ vi.mock('../../lib/design-board-api', async (importOriginal) => ({
   useApproveDesignTask: () => ({ run: approveRun, busy: false }),
   useClaimDesignTask: () => ({ run: claimRun, busy: false }),
   useResumeDesignTask: () => ({ run: vi.fn(), busy: false }),
+  useAssignDesignTask: () => ({ run: vi.fn(), busy: false }),
+  useSetDesignPriority: () => ({ run: vi.fn(), busy: false }),
   useCreateDesignTask: () => ({ run: vi.fn(), busy: false }),
   useSkuLookup: () => query([]),
 }))
 
 const LEAD = ['VET Creative Lead']
 const USER = 'lead@example.test'
+/** Who may select cards for a bulk action. */
+const MANAGE = ['design.task.manage']
 
 function renderBoard(roles: string[] = LEAD, features: string[] = [], search = '') {
   bootState.boot = bootOf(roles, { features: ['design.board.read', 'design.task.decide', ...features] })
@@ -91,7 +95,15 @@ describe('boardKey', () => {
   it('reads J, K, Space and ? as the moves of the board', () => {
     expect(['j', 'K', ' ', '?'].map((key) => boardKey(on(key), focused, false))).toEqual(['next', 'prev', 'look', 'help'])
     expect(boardKey(on(' '), null, false)).toBeNull()
-    expect(boardKey(on('x'), focused, false)).toBeNull()
+  })
+
+  it('reads X as the selection of the focused card, Shift+X as the filters to clear, and Escape as the selection to drop', () => {
+    expect(boardKey(on('x'), focused, false)).toBe('select')
+    expect(boardKey(on('x'), null, false)).toBeNull()
+    expect(boardKey(on('X', { shiftKey: true }), focused, false)).toBe('clear')
+    expect(boardKey(on('x', { ctrlKey: true }), focused, false)).toBeNull()
+    expect(boardKey(on('Escape'), null, false)).toBe('deselect')
+    expect(boardKey(on('Escape', {}, document.body.appendChild(document.createElement('input'))), null, false)).toBeNull()
   })
 
   it('gives A and R only to a Creative Lead, on a card waiting for a decision', () => {
@@ -110,7 +122,7 @@ describe('boardKey', () => {
     expect(boardKey(on('t'), null, false)).toBeNull()
   })
 
-  it('reads Q and / as the keys of the head, N only for who may create, and X only with Shift', () => {
+  it('reads Q and / as the keys of the head, N only for who may create, and Shift+X for the filters', () => {
     expect([boardKey(on('q'), null, false), boardKey(on('/'), null, false)]).toEqual(['mine', 'search'])
     expect([boardKey(on('n'), null, false), boardKey(on('n'), null, false, document, true)]).toEqual([null, 'create'])
     expect([boardKey(on('x'), null, false), boardKey(on('X', { shiftKey: true }), null, false)]).toEqual([null, 'clear'])
@@ -387,6 +399,58 @@ describe('the keys of the board', () => {
     expect(new URLSearchParams(window.location.search).get('designer')).toBeNull()
   })
 
+  it('selects the focused card on X and drops it on a second X, with no sheet opened', () => {
+    renderBoard(LEAD, MANAGE)
+    cardButton('MUG-ABC61').focus()
+    press('x')
+    expect(cardButton('MUG-ABC61').hasAttribute('data-selected')).toBe(true)
+    expect(screen.getByText('1 task đã chọn')).toBeTruthy()
+    press('x')
+    expect(cardButton('MUG-ABC61').hasAttribute('data-selected')).toBe(false)
+    expect(screen.queryByText('1 task đã chọn')).toBeNull()
+    // No card has the focus: X selects nothing.
+    ;(document.activeElement as HTMLElement).blur()
+    press('x')
+    expect(screen.queryByRole('region', { name: /đã chọn/ })).toBeNull()
+    expect(new URLSearchParams(window.location.search).get('task')).toBeNull()
+  })
+
+  it('gives X and Escape to no one without the right to manage, and tells them nowhere', () => {
+    renderBoard()
+    cardButton('MUG-ABC61').focus()
+    expect(press('x')).toBe(true)
+    expect(cardButton('MUG-ABC61').hasAttribute('data-selected')).toBe(false)
+    expect(screen.queryByRole('region', { name: /đã chọn/ })).toBeNull()
+    expect(cardButton('MUG-ABC61').getAttribute('aria-keyshortcuts')).toBeNull()
+  })
+
+  it('names X as a key of the selectable cards for assistive technology', () => {
+    renderBoard(LEAD, MANAGE)
+    expect(cardButton('MUG-ABC61').getAttribute('aria-keyshortcuts')).toBe('X')
+  })
+
+  it('drops the selection on Escape, and leaves Escape alone when nothing is selected', () => {
+    renderBoard(LEAD, MANAGE)
+    cardButton('MUG-ABC61').focus()
+    // fireEvent returns false when a listener called preventDefault.
+    expect(press('Escape')).toBe(true)
+    press('x')
+    expect(press('Escape')).toBe(false)
+    expect(cardButton('MUG-ABC61').hasAttribute('data-selected')).toBe(false)
+    expect(screen.queryByRole('region', { name: /đã chọn/ })).toBeNull()
+  })
+
+  it('drops the selection when the filters change, and Shift+X on a selected card still clears the filters', async () => {
+    renderBoard(LEAD, MANAGE, '?mine=1')
+    cardButton('MUG-ABC61').focus()
+    press('x')
+    expect(screen.getByText('1 task đã chọn')).toBeTruthy()
+    press('X', document.activeElement!, { shiftKey: true })
+    await waitFor(() => expect(new URLSearchParams(window.location.search).get('mine')).toBeNull())
+    expect(cardButton('MUG-ABC61').hasAttribute('data-selected')).toBe(false)
+    expect(screen.queryByText('1 task đã chọn')).toBeNull()
+  })
+
   it('lists the keys under "?", A and R only for a Creative Lead', async () => {
     renderBoard()
     press('?')
@@ -394,9 +458,19 @@ describe('the keys of the board', () => {
     expect(within(hint).getByText('Duyệt bài đang chờ')).toBeTruthy()
     for (const text of ['Nhận việc (thẻ Chờ làm)', 'Bật hoặc tắt "Của tôi"', 'Tìm SKU', 'Xoá lọc']) expect(within(hint).getByText(text)).toBeTruthy()
     expect(within(hint).queryByText('Tạo task')).toBeNull()
+    expect(within(hint).queryByText(/^Chọn hoặc bỏ chọn thẻ/)).toBeNull()
+    expect(within(hint).queryByText('Bỏ chọn các thẻ')).toBeNull()
     // Open over the board, the hint keeps the keys: J moves nothing.
     press('j')
     expect(document.activeElement?.closest('[data-task]')).toBeNull()
+  })
+
+  it('lists X and Escape under "?" for who may select', async () => {
+    renderBoard(LEAD, MANAGE)
+    press('?')
+    const hint = await screen.findByRole('dialog', { name: 'Phím tắt của bảng' })
+    expect(within(hint).getByText(/^Chọn hoặc bỏ chọn thẻ/)).toBeTruthy()
+    expect(within(hint).getByText('Bỏ chọn các thẻ')).toBeTruthy()
   })
 
   // Last: the sheet it opens stays in the address of the tests after it.

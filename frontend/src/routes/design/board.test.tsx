@@ -34,6 +34,8 @@ const createRun = vi.fn()
 const readRun = vi.fn()
 const claimRun = vi.fn()
 const resumeRun = vi.fn()
+const assignRun = vi.fn()
+const priorityRun = vi.fn()
 
 vi.mock('frappe-react-sdk', () => ({ useFrappeEventListener: () => undefined }))
 // The saved views of the board are the Workspace's menu, checked in erp; here it reads nothing.
@@ -73,6 +75,8 @@ vi.mock('../../lib/design-board-api', async (importOriginal) => ({
   ),
   useClaimDesignTask: () => ({ run: claimRun, busy: false }),
   useResumeDesignTask: () => ({ run: resumeRun, busy: false }),
+  useAssignDesignTask: () => ({ run: assignRun, busy: false }),
+  useSetDesignPriority: () => ({ run: priorityRun, busy: false }),
 }))
 
 const READ = 'design.board.read'
@@ -139,6 +143,8 @@ beforeEach(() => {
   readRun.mockReset()
   claimRun.mockReset()
   resumeRun.mockReset()
+  assignRun.mockReset()
+  priorityRun.mockReset()
 })
 afterEach(settleThenCleanup)
 
@@ -1458,5 +1464,244 @@ describe('DesignBoard first view by role', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Tôi yêu cầu' }))
     await waitFor(() => expect(lastBoardFilters()).toEqual({ mine: 1 }))
     expect(window.localStorage.getItem(PRESET_KEY)).toBeNull()
+  })
+})
+
+describe('DesignBoard bulk actions', () => {
+  const todo = card({ name: 'DT-0001', sku: 'MUG-ABC61', status: 'todo' })
+  const working = card({ name: 'DT-0002', sku: 'MUG-ABC62', status: 'in_progress' })
+  const waiting = card({ name: 'DT-0003', sku: 'MUG-ABC63', status: 'submitted' })
+  const finished = card({ name: 'DT-0004', sku: 'MUG-ABC64', status: 'done' })
+  const paused = card({ name: 'DT-0005', sku: 'MUG-ABC65', status: 'paused' })
+  const MANAGER = [...SELLER, 'design.task.manage']
+  const cardButton = (sku: string) => screen.getByText(sku).closest<HTMLElement>('[data-task]')!
+  const isPicked = (sku: string) => cardButton(sku).hasAttribute('data-selected')
+  /** Ctrl+click on each card, in order. */
+  const pick = (...skus: string[]) => skus.forEach((sku) => fireEvent.click(cardButton(sku), { ctrlKey: true }))
+  const bar = () => screen.getByRole('region', { name: /đã chọn/ })
+  const noBar = () => expect(screen.queryByRole('region', { name: /đã chọn/ })).toBeNull()
+  const toastText = (text: string) => screen.findByText(text)
+  const openedTask = () => new URLSearchParams(window.location.search).get('task')
+
+  beforeEach(() => {
+    state.board = query(board([todo, working, waiting, finished, paused]))
+    assignRun.mockResolvedValue('todo')
+    priorityRun.mockResolvedValue('todo')
+  })
+
+  it('selects a card on Ctrl+click or Cmd+click without opening its sheet, and a plain click still opens it', async () => {
+    renderBoard('/design/board', MANAGER)
+    noBar()
+    fireEvent.click(cardButton('MUG-ABC61'), { ctrlKey: true })
+    fireEvent.click(cardButton('MUG-ABC62'), { metaKey: true })
+    expect([isPicked('MUG-ABC61'), isPicked('MUG-ABC62'), isPicked('MUG-ABC63')]).toEqual([true, true, false])
+    // The state is in the card's name too, for a screen reader, and the count is told by a live region.
+    expect(cardButton('MUG-ABC61').textContent).toContain('Đã chọn')
+    expect(cardButton('MUG-ABC63').textContent).not.toContain('Đã chọn')
+    expect(screen.getAllByRole('status').map((entry) => entry.textContent)).toContain('Đã chọn 2 task')
+    expect(within(bar()).getByText('2 task đã chọn')).toBeTruthy()
+    expect(openedTask()).toBeNull()
+    fireEvent.click(cardButton('MUG-ABC62'), { ctrlKey: true })
+    expect(within(bar()).getByText('1 task đã chọn')).toBeTruthy()
+    fireEvent.click(cardButton('MUG-ABC63'))
+    await waitFor(() => expect(openedTask()).toBe('DT-0003'))
+  })
+
+  it('opens the card on Ctrl+click and shows no bar for a person without the right to manage', async () => {
+    renderBoard('/design/board')
+    fireEvent.click(cardButton('MUG-ABC61'), { ctrlKey: true })
+    await waitFor(() => expect(openedTask()).toBe('DT-0001'))
+    noBar()
+    expect(isPicked('MUG-ABC61')).toBe(false)
+    expect(cardButton('MUG-ABC61').getAttribute('aria-keyshortcuts')).toBeNull()
+  })
+
+  it('assigns each task that can take it, skips the others and the Lark ones, and clears the selection', async () => {
+    state.board = query(board([todo, working, waiting, finished, paused, card({ name: 'DT-0006', sku: 'MUG-ABC66', status: 'todo', is_legacy: 1 })]))
+    renderBoard('/design/board', MANAGER)
+    pick('MUG-ABC61', 'MUG-ABC62', 'MUG-ABC63', 'MUG-ABC64', 'MUG-ABC65', 'MUG-ABC66')
+    await choose(bar(), 'Giao cho…', 'Designer One')
+    await toastText('Đã giao 3 task cho Designer One; bỏ qua 3 task không giao được ở trạng thái này')
+    expect(assignRun.mock.calls).toEqual([
+      [{ task: 'DT-0001', designer: DESIGNER, seen_status: 'todo' }],
+      [{ task: 'DT-0002', designer: DESIGNER, seen_status: 'in_progress' }],
+      [{ task: 'DT-0005', designer: DESIGNER, seen_status: 'paused' }],
+    ])
+    noBar()
+    expect(state.board.reload).toHaveBeenCalled()
+    // The first card that was picked has the focus back, as the bar's own button left with the selection.
+    await waitFor(() => expect(document.activeElement).toBe(cardButton('MUG-ABC61')))
+  })
+
+  it('keeps only the failed tasks selected, tells the first failure, and focuses the first of them', async () => {
+    renderBoard('/design/board', MANAGER)
+    pick('MUG-ABC61', 'MUG-ABC62', 'MUG-ABC65')
+    assignRun.mockResolvedValueOnce('todo').mockRejectedValueOnce({ kind: 'server', status: 417, title: 'Không làm được', detail: NOT_NOW }).mockRejectedValueOnce({ kind: 'server', status: 403, title: NO_RIGHT, detail: null })
+    await choose(bar(), 'Giao cho…', 'Designer Two')
+    await toastText(`Đã giao 1/3 task; MUG-ABC62: ${NOT_NOW}`)
+    expect(assignRun).toHaveBeenCalledTimes(3)
+    expect(within(bar()).getByText('2 task đã chọn')).toBeTruthy()
+    expect([isPicked('MUG-ABC61'), isPicked('MUG-ABC62'), isPicked('MUG-ABC65')]).toEqual([false, true, true])
+    await waitFor(() => expect(document.activeElement).toBe(cardButton('MUG-ABC62')))
+  })
+
+  it('sets the priority of every task but the done ones, only once a choice is confirmed', async () => {
+    renderBoard('/design/board', MANAGER)
+    pick('MUG-ABC61', 'MUG-ABC63', 'MUG-ABC64')
+    // A key on the picker (as ArrowDown or a letter on a select would be) opens its list and picks nothing.
+    within(bar()).getByRole('combobox', { name: 'Ưu tiên' }).focus()
+    await userEvent.keyboard('{ArrowDown}{ArrowDown}{ArrowUp}k')
+    expect(priorityRun).not.toHaveBeenCalled()
+    await userEvent.keyboard('{Escape}')
+    expect(priorityRun).not.toHaveBeenCalled()
+    expect(within(bar()).getByText('3 task đã chọn')).toBeTruthy()
+    await choose(bar(), 'Ưu tiên', 'Khẩn')
+    await toastText('Đã đổi ưu tiên của 2 task thành Khẩn; bỏ qua 1 task không đổi được ưu tiên ở trạng thái này')
+    expect(priorityRun.mock.calls).toEqual([[{ task: 'DT-0001', priority: 2 }], [{ task: 'DT-0003', priority: 2 }]])
+    expect(assignRun).not.toHaveBeenCalled()
+    noBar()
+  })
+
+  it('skips the Lark tasks of a priority change too', async () => {
+    state.board = query(board([todo, card({ name: 'DT-0006', sku: 'MUG-ABC66', status: 'in_progress', is_legacy: 1 })]))
+    renderBoard('/design/board', MANAGER)
+    pick('MUG-ABC61', 'MUG-ABC66')
+    await choose(bar(), 'Ưu tiên', 'Cao')
+    await toastText('Đã đổi ưu tiên của 1 task thành Cao; bỏ qua 1 task không đổi được ưu tiên ở trạng thái này')
+    expect(priorityRun.mock.calls).toEqual([[{ task: 'DT-0001', priority: 1 }]])
+  })
+
+  it('holds the controls and the keys while a run is on its way, and "Bỏ chọn" drops the selection', async () => {
+    let finish: (value: string) => void = () => undefined
+    assignRun.mockReturnValue(new Promise((resolve) => (finish = resolve)))
+    renderBoard('/design/board', MANAGER)
+    pick('MUG-ABC61')
+    await choose(bar(), 'Giao cho…', 'Designer One')
+    await waitFor(() => expect(within(bar()).getByText('Đang giao 1/1…')).toBeTruthy())
+    expect((within(bar()).getByRole('button', { name: 'Bỏ chọn' }) as HTMLButtonElement).disabled).toBe(true)
+    expect((within(bar()).getByRole('combobox', { name: 'Giao cho…' }) as HTMLButtonElement).disabled).toBe(true)
+    expect((within(bar()).getByRole('combobox', { name: 'Ưu tiên' }) as HTMLButtonElement).disabled).toBe(true)
+    // Escape and X are not taken from the page meanwhile.
+    cardButton('MUG-ABC62').focus()
+    expect(fireEvent.keyDown(document.activeElement!, { key: 'Escape' })).toBe(true)
+    expect(fireEvent.keyDown(document.activeElement!, { key: 'x' })).toBe(true)
+    // A Ctrl+click opens the card, as a plain click does, and the selection the run reads stays as it was.
+    state.sheet = sheet({ task: fields({ name: 'DT-0002', sku: 'MUG-ABC62', status: 'in_progress' }), actions: actions([]) })
+    fireEvent.click(cardButton('MUG-ABC62'), { ctrlKey: true })
+    await waitFor(() => expect(openedTask()).toBe('DT-0002'))
+    await screen.findByRole('dialog')
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(openedTask()).toBeNull())
+    expect(isPicked('MUG-ABC62')).toBe(false)
+    expect(within(bar()).getByText('Đang giao 1/1…')).toBeTruthy()
+    await act(async () => finish('todo'))
+    await waitFor(() => noBar())
+    pick('MUG-ABC62', 'MUG-ABC63')
+    await userEvent.click(within(bar()).getByRole('button', { name: 'Bỏ chọn' }))
+    noBar()
+    expect(isPicked('MUG-ABC62')).toBe(false)
+  })
+
+  it('leaves the focus where the person moved it during a run', async () => {
+    let finish: (value: string) => void = () => undefined
+    assignRun.mockReturnValue(new Promise((resolve) => (finish = resolve)))
+    renderBoard('/design/board', MANAGER)
+    pick('MUG-ABC61')
+    await choose(bar(), 'Giao cho…', 'Designer One')
+    const search = screen.getByRole('combobox', { name: 'Tìm SKU' })
+    search.focus()
+    await act(async () => finish('todo'))
+    await toastText('Đã giao 1 task cho Designer One')
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 20)))
+    expect(document.activeElement).toBe(search)
+  })
+
+  it('keeps the selection through a board that fails to read for a moment', () => {
+    const view = renderBoard('/design/board', MANAGER)
+    pick('MUG-ABC61')
+    state.board = query<DesignBoardColumns>(null, { error: { kind: 'server', status: 500, title: 'Máy chủ báo lỗi', detail: 'Lỗi đọc bảng.' } satisfies UiError })
+    view.again()
+    expect(screen.getByText('Lỗi đọc bảng.')).toBeTruthy()
+    state.board = query(board([todo, working, waiting, finished, paused]))
+    view.again()
+    expect(isPicked('MUG-ABC61')).toBe(true)
+    expect(within(bar()).getByText('1 task đã chọn')).toBeTruthy()
+  })
+
+  it('keeps the bar, with its progress, when the filters change during a run', async () => {
+    let finish: (value: string) => void = () => undefined
+    assignRun.mockReturnValue(new Promise((resolve) => (finish = resolve)))
+    renderBoard('/design/board', MANAGER)
+    pick('MUG-ABC61')
+    await choose(bar(), 'Giao cho…', 'Designer One')
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Designer' }), 'Designer One')
+    await waitFor(() => expect(lastBoardFilters()).toEqual({ designer: DESIGNER }))
+    // The selection started again with the filters, yet the run is told of, and its controls stay held.
+    expect(within(bar()).getByText('Đang giao 1/1…')).toBeTruthy()
+    expect((within(bar()).getByRole('button', { name: 'Bỏ chọn' }) as HTMLButtonElement).disabled).toBe(true)
+    await act(async () => finish('todo'))
+    await toastText('Đã giao 1 task cho Designer One')
+    noBar()
+    // Nothing is held any longer: a card can be picked again.
+    pick('MUG-ABC62')
+    expect(isPicked('MUG-ABC62')).toBe(true)
+  })
+
+  it('drops the selection when a filter changes, and the cards that left the board', async () => {
+    const view = renderBoard('/design/board', MANAGER)
+    pick('MUG-ABC61', 'MUG-ABC62')
+    state.board = query(board([working, waiting]))
+    view.again()
+    expect(within(bar()).getByText('1 task đã chọn')).toBeTruthy()
+    // A card that left and came back is not selected again.
+    state.board = query(board([todo, working, waiting]))
+    view.again()
+    expect(isPicked('MUG-ABC61')).toBe(false)
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Designer' }), 'Designer One')
+    await waitFor(() => expect(lastBoardFilters()).toEqual({ designer: DESIGNER }))
+    noBar()
+    expect(isPicked('MUG-ABC62')).toBe(false)
+  })
+
+  it('drops the selected cards of a column that is folded', async () => {
+    renderBoard('/design/board', MANAGER)
+    pick('MUG-ABC61', 'MUG-ABC62')
+    await userEvent.click(screen.getByRole('button', { name: 'Thu gọn cột Chờ làm' }))
+    expect(within(bar()).getByText('1 task đã chọn')).toBeTruthy()
+    await userEvent.click(screen.getByRole('button', { name: /^Mở cột Chờ làm/ }))
+    expect(isPicked('MUG-ABC61')).toBe(false)
+    expect(isPicked('MUG-ABC62')).toBe(true)
+  })
+
+  it('leaves room under the board while the bar shows', () => {
+    renderBoard('/design/board', MANAGER)
+    expect(document.querySelector('[data-selecting]')).toBeNull()
+    pick('MUG-ABC61')
+    expect(document.querySelector('[data-selecting]')?.className).toContain('pb-24')
+  })
+
+  it('keeps the selection when Escape closes the sheet that was open over the board', async () => {
+    state.sheet = sheet({ task: fields({ name: 'DT-0003', sku: 'MUG-ABC63', status: 'submitted' }), actions: actions([]) })
+    renderBoard('/design/board', MANAGER)
+    pick('MUG-ABC61')
+    fireEvent.click(cardButton('MUG-ABC63'))
+    await screen.findByRole('dialog')
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(openedTask()).toBeNull())
+    expect(isPicked('MUG-ABC61')).toBe(true)
+  })
+
+  it('has no selection in the list, nor in the gallery, where Ctrl+click opens the task', async () => {
+    state.rows = query({ rows: [row({ name: 'DT-0001', sku: 'MUG-ABC61' })], total: 1 })
+    const list = renderBoard('/design/board?view=list', MANAGER)
+    fireEvent.click(screen.getByRole('table').querySelector<HTMLElement>('button[data-task]')!, { ctrlKey: true })
+    await waitFor(() => expect(openedTask()).toBe('DT-0001'))
+    noBar()
+    list.unmount()
+    renderBoard('/design/board?view=gallery', MANAGER)
+    fireEvent.click(document.querySelector<HTMLElement>('button[data-task="DT-0001"]')!, { ctrlKey: true })
+    await waitFor(() => expect(openedTask()).toBe('DT-0001'))
+    noBar()
+    expect(document.querySelector('[data-selected]')).toBeNull()
   })
 })
