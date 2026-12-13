@@ -134,6 +134,36 @@ describe('DesignTaskSheet per person', () => {
     expect(screen.queryByRole('button', { name: 'Hoàn tác' })).toBeNull()
   })
 
+  it('sends one resume for a double click on the undo of a pause, through the runner of the board', async () => {
+    runs.pause.mockResolvedValue('paused')
+    let answer!: (status: string) => void
+    runs.resume.mockReturnValue(new Promise((resolve) => (answer = resolve)))
+    const props = renderSheet(sheet({ task: fields({ status: 'in_progress', designer: DESIGNER }), actions: actions(['pause'], {}, NOT_NOW) }))
+    await userEvent.click(screen.getByRole('button', { name: 'Tạm ngưng' }))
+    await userEvent.type(screen.getByRole('textbox', { name: 'Lý do' }), 'Chờ khách')
+    await userEvent.click(screen.getByRole('button', { name: 'Tạm ngưng' }))
+    await screen.findByRole('button', { name: 'Hoàn tác' })
+    props.move.mockClear()
+    await userEvent.dblClick(screen.getByRole('button', { name: 'Hoàn tác' }))
+    expect(runs.resume).toHaveBeenCalledTimes(1)
+    expect(props.move.mock.calls[0]?.slice(0, 2)).toEqual(['DT-0001', 'in_progress'])
+    answer('in_progress')
+    await waitFor(() => expect(screen.getByRole('status', { name: 'Kết quả thao tác' }).textContent).toBe('Đã hoàn tác'))
+    expect(runs.resume).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows no undo while the sheet cannot be read', async () => {
+    runs.pause.mockResolvedValue('paused')
+    const props = renderSheet(sheet({ task: fields({ status: 'in_progress', designer: DESIGNER }), actions: actions(['pause'], {}, NOT_NOW) }))
+    await userEvent.click(screen.getByRole('button', { name: 'Tạm ngưng' }))
+    await userEvent.type(screen.getByRole('textbox', { name: 'Lý do' }), 'Chờ khách')
+    await userEvent.click(screen.getByRole('button', { name: 'Tạm ngưng' }))
+    await screen.findByRole('button', { name: 'Hoàn tác' })
+    state.error = { kind: 'server', status: 500, title: 'Máy chủ báo lỗi', detail: 'Lỗi.' }
+    props.rerender()
+    expect(screen.queryByRole('button', { name: 'Hoàn tác' })).toBeNull()
+  })
+
   it('offers no undo after a move that has none', async () => {
     runs.claim.mockResolvedValue('in_progress')
     renderSheet(sheet({ actions: actions(['claim'], {}, NOT_NOW) }))

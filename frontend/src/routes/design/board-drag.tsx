@@ -44,6 +44,8 @@ export const CHECKING = 'Đang kiểm tra task…'
 export const NO_MOVE = 'Không có bước nào chuyển task sang cột này.'
 /** The reason a resume taken back gives for pausing the task again. */
 const UNDO_RESUME = 'Hoàn tác thao tác tiếp tục'
+/** The longest reason the server takes (`design_task_flow.MAX_REASON`). */
+const MAX_REASON = 1000
 export const CROSS_LANE = 'Thả thẻ trong làn của nó: nhận hay trả việc thì thẻ tự sang làn mới; muốn giao cho người khác thì dùng "Giao cho…".'
 
 type DropState = DesignActionState & { lead: Lead | null }
@@ -144,9 +146,13 @@ export function useBoardDrag(handlers: {
           on.onDone(`Đã trả lại việc ${skuLabel(card.sku)}`, (again) => again(card.name, 'in_progress', () => claimRun({ task: card.name, seen_status: 'todo' })))
           flashLanded(card.name, 'todo')
         } else {
-          await on.move(card.name, column, () => resumeRun({ task: card.name }))
-          on.onDone(`Đã tiếp tục ${skuLabel(card.sku)}`, (again) => again(card.name, 'paused', () => pauseRun({ task: card.name, seen_status: column, reason: UNDO_RESUME })))
-          flashLanded(card.name, column)
+          // The column the server resumed it to, which is where the pause starts from again.
+          const to = (await on.move(card.name, column, () => resumeRun({ task: card.name }))) as DesignColumnStatus
+          // The pause is taken up again with the reason it had.
+          const earlier = sheet.events.filter((event) => event.event === 'paused').at(-1)?.note
+          const reason = (earlier ? `${UNDO_RESUME}: ${earlier}` : UNDO_RESUME).slice(0, MAX_REASON)
+          on.onDone(`Đã tiếp tục ${skuLabel(card.sku)}`, (again) => again(card.name, 'paused', () => pauseRun({ task: card.name, seen_status: to, reason })))
+          flashLanded(card.name, to)
         }
       } catch (error) {
         on.onSay(errorText(error as UiError))

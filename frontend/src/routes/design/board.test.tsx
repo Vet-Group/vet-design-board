@@ -1292,6 +1292,8 @@ describe('DesignBoard drag and drop', () => {
       expect(moved).toEqual([['DT-0001', 'todo']])
       expect(await within(toast()).findByText('Đã hoàn tác')).toBeTruthy()
       expect(screen.queryByRole('button', { name: 'Hoàn tác' })).toBeNull()
+      // The toast with the button is gone: the focus is on the card the undo moved, not lost.
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: /MUG-ABC61/ }).closest('[data-task]'))
     })
 
     it('takes back a give-back by claiming again', async () => {
@@ -1309,10 +1311,12 @@ describe('DesignBoard drag and drop', () => {
       expect(moved).toEqual([['DT-0001', 'in_progress']])
     })
 
-    it('takes back a resume by pausing again, with a fixed reason', async () => {
+    it('takes back a resume by pausing again from the status the server resumed to, with the reason it had', async () => {
       state.board = query(board([card({ status: 'paused' })]))
-      readRun.mockResolvedValue(sheet({ task: fields({ status: 'paused', paused_from: 'returned' }), actions: actions(['resume'], {}, NOT_NOW) }))
-      resumeRun.mockResolvedValue('returned')
+      const events = [{ idx: 1, event: 'paused' as const, by_user: DESIGNER, at: '2026-12-02 09:00:00', note: 'Chờ khách' }]
+      readRun.mockResolvedValue(sheet({ task: fields({ status: 'paused', paused_from: 'returned' }), events, actions: actions(['resume'], {}, NOT_NOW) }))
+      // Not the column it was dropped on: the undo goes by what the server answered.
+      resumeRun.mockResolvedValue('in_progress')
       pauseRun.mockResolvedValue('paused')
       renderBoard('/design/board')
       await pick(/MUG-ABC61/)
@@ -1320,7 +1324,7 @@ describe('DesignBoard drag and drop', () => {
       await within(toast()).findByText('Đã tiếp tục MUG-ABC61')
       moved.length = 0
       await userEvent.click(back())
-      await waitFor(() => expect(pauseRun).toHaveBeenCalledWith({ task: 'DT-0001', seen_status: 'returned', reason: 'Hoàn tác thao tác tiếp tục' }))
+      await waitFor(() => expect(pauseRun).toHaveBeenCalledWith({ task: 'DT-0001', seen_status: 'in_progress', reason: 'Hoàn tác thao tác tiếp tục: Chờ khách' }))
       expect(moved).toEqual([['DT-0001', 'paused']])
     })
 
@@ -1333,21 +1337,37 @@ describe('DesignBoard drag and drop', () => {
     })
 
     it('keeps the undo until it is used or closed, and drops it for a newer toast', async () => {
-      await claimed()
-      await new Promise((resolve) => setTimeout(resolve, 50))
-      expect(back()).toBeTruthy()
-      await pick(/MUG-ABC61/)
-      expect(await within(column(/^Chờ duyệt/)).findByText('Chỉ designer của task mới nộp bài được.')).toBeTruthy()
-      dropOn(column(/^Chờ duyệt/))
-      expect(await within(toast()).findByText('Chỉ designer của task mới nộp bài được.')).toBeTruthy()
-      expect(screen.queryByRole('button', { name: 'Hoàn tác' })).toBeNull()
-      expect(unclaimRun).not.toHaveBeenCalled()
+      vi.useFakeTimers({ shouldAdvanceTime: true })
+      try {
+        await claimed()
+        // Past the time a plain toast stays.
+        await act(() => vi.advanceTimersByTimeAsync(10_000))
+        expect(back()).toBeTruthy()
+        await pick(/MUG-ABC61/)
+        expect(await within(column(/^Chờ duyệt/)).findByText('Chỉ designer của task mới nộp bài được.')).toBeTruthy()
+        dropOn(column(/^Chờ duyệt/))
+        expect(await within(toast()).findByText('Chỉ designer của task mới nộp bài được.')).toBeTruthy()
+        expect(screen.queryByRole('button', { name: 'Hoàn tác' })).toBeNull()
+        expect(unclaimRun).not.toHaveBeenCalled()
+      } finally {
+        vi.useRealTimers()
+      }
     })
 
-    it('drops the undo when the filters change', async () => {
+    it('drops the undo for good when the filters change, so it is not back when they are restored', async () => {
       await claimed()
       await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Store' }), 'E2EDS')
       await waitFor(() => expect(window.location.search).toContain('store=E2EDS'))
+      expect(screen.queryByRole('button', { name: 'Hoàn tác' })).toBeNull()
+      await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Store' }), '')
+      await waitFor(() => expect(window.location.search).not.toContain('store='))
+      expect(screen.queryByRole('button', { name: 'Hoàn tác' })).toBeNull()
+    })
+
+    it('drops the undo when the view changes', async () => {
+      await claimed()
+      await userEvent.click(screen.getByRole('button', { name: 'Danh sách' }))
+      await waitFor(() => expect(window.location.search).toContain('view=list'))
       expect(screen.queryByRole('button', { name: 'Hoàn tác' })).toBeNull()
     })
   })

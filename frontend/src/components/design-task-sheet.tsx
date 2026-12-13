@@ -225,7 +225,7 @@ function OpenSheet({
             <p role="status" aria-label="Kết quả thao tác" className="m-0 min-w-0 flex-1 basis-[240px] break-words font-medium text-success">
               {said}
             </p>
-            {undo ? (
+            {undo && data && !sheet.error ? (
               <Button size="sm" variant="secondary" className="mobile:h-11" onClick={undo}>
                 Hoàn tác
               </Button>
@@ -328,6 +328,8 @@ function SheetBody({
   const [asking, setAsking] = useState<Step | null>(null)
   const [dismissed, setDismissed] = useState(false)
   const [busy, setBusy] = useState(false)
+  // One undo at a time: a second click while the first is on its way sends nothing.
+  const undoing = useRef(false)
   const [failure, setFailure] = useState<UiError | null>(null)
   const claim = useClaimDesignTask()
   const unclaim = useUnclaimDesignTask()
@@ -389,11 +391,15 @@ function SheetBody({
     // A pause is taken back by resuming: the task goes to the column it was paused from.
     onDone(message, step === 'decide', step === 'pause' ? takeBackPause : undefined)
   }
-  const takeBackPause = () =>
+  const takeBackPause = () => {
+    if (undoing.current) return
+    undoing.current = true
+    // The board shows the card back where it was at once, as it showed it paused.
     void direct(async () => {
-      await resume.run({ task: task.name })
+      await move(task.name, task.status, () => resume.run({ task: task.name }))
       return 'Đã hoàn tác'
-    })
+    }).finally(() => (undoing.current = false))
+  }
   const direct = async (work: () => Promise<string>, decided = false) => {
     setBusy(true)
     setFailure(null)

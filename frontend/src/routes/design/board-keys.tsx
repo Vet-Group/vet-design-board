@@ -84,7 +84,7 @@ function lookedRound(sheet: DesignTaskSheet): number | null {
   return sheet.task.status === 'submitted' && last && roundPictures(last).length ? last.round_no : null
 }
 
-const cardElement = (name: string): HTMLElement | undefined => Array.from(document.querySelectorAll<HTMLElement>(CARD)).find((element) => element.dataset.task === name)
+export const cardElement = (name: string): HTMLElement | undefined => Array.from(document.querySelectorAll<HTMLElement>(CARD)).find((element) => element.dataset.task === name)
 
 /** The card the focus goes to once `name` leaves its column: the one under it, else the one above. */
 function nextInColumn(name: string): string | null {
