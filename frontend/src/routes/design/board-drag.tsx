@@ -1,45 +1,21 @@
-import { combine } from "@atlaskit/pragmatic-drag-and-drop/combine";
-import {
-  draggable,
-  dropTargetForElements,
-  monitorForElements,
-} from "@atlaskit/pragmatic-drag-and-drop/element/adapter";
-import { pointerOutsideOfPreview } from "@atlaskit/pragmatic-drag-and-drop/element/pointer-outside-of-preview";
-import { setCustomNativeDragPreview } from "@atlaskit/pragmatic-drag-and-drop/element/set-custom-native-drag-preview";
-import { autoScrollWindowForElements } from "@atlaskit/pragmatic-drag-and-drop-auto-scroll/element";
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type ComponentProps,
-  type ReactNode,
-} from "react";
-import { cn, type UiError } from "@vet/ui";
-import type { CardDensity } from "./board-card";
-import {
-  type MoveRunner,
-  skuLabel,
-  useClaimDesignTask,
-  useDesignTaskRead,
-  useResumeDesignTask,
-  useUnclaimDesignTask,
-} from "../../lib/design-board-api";
-import type {
-  DesignActionState,
-  DesignColumnStatus,
-  DesignTaskAction,
-  DesignTaskCard,
-  DesignTaskSheet,
-} from "../../types/design-board";
+import { combine } from '@atlaskit/pragmatic-drag-and-drop/combine'
+import { draggable, dropTargetForElements, monitorForElements } from '@atlaskit/pragmatic-drag-and-drop/element/adapter'
+import { pointerOutsideOfPreview } from '@atlaskit/pragmatic-drag-and-drop/element/pointer-outside-of-preview'
+import { setCustomNativeDragPreview } from '@atlaskit/pragmatic-drag-and-drop/element/set-custom-native-drag-preview'
+import { autoScrollWindowForElements } from '@atlaskit/pragmatic-drag-and-drop-auto-scroll/element'
+import { useCallback, useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
+import { cn, type UiError } from '@vet/ui'
+import type { CardDensity } from './board-card'
+import { type MoveRunner, skuLabel, useClaimDesignTask, useDesignTaskRead, useResumeDesignTask, useUnclaimDesignTask } from '../../lib/design-board-api'
+import type { DesignActionState, DesignColumnStatus, DesignTaskAction, DesignTaskCard, DesignTaskSheet } from '../../types/design-board'
 
 /** The step of the sheet a dropped card opens, for a move that asks for files, a decision or a reason. */
-export type DropStep = "submit" | "decide" | "pause";
+export type DropStep = 'submit' | 'decide' | 'pause'
 
 interface Lead {
-  action: DesignTaskAction;
+  action: DesignTaskAction
   /** Null: the move asks for nothing and runs as the card drops. */
-  step: DropStep | null;
+  step: DropStep | null
 }
 
 /**
@@ -48,103 +24,68 @@ interface Lead {
  */
 const LEADS_TO: Record<DesignColumnStatus, readonly Lead[]> = {
   todo: [
-    { action: "resume", step: null },
-    { action: "unclaim", step: null },
+    { action: 'resume', step: null },
+    { action: 'unclaim', step: null },
   ],
   in_progress: [
-    { action: "claim", step: null },
-    { action: "resume", step: null },
+    { action: 'claim', step: null },
+    { action: 'resume', step: null },
   ],
-  submitted: [{ action: "submit", step: "submit" }],
+  submitted: [{ action: 'submit', step: 'submit' }],
   returned: [
-    { action: "return", step: "decide" },
-    { action: "resume", step: null },
+    { action: 'return', step: 'decide' },
+    { action: 'resume', step: null },
   ],
-  done: [{ action: "approve", step: "decide" }],
-  paused: [{ action: "pause", step: "pause" }],
-};
+  done: [{ action: 'approve', step: 'decide' }],
+  paused: [{ action: 'pause', step: 'pause' }],
+}
 
-export const CHECKING = "Đang kiểm tra task…";
-export const NO_MOVE = "Không có bước nào chuyển task sang cột này.";
+export const CHECKING = 'Đang kiểm tra task…'
+export const NO_MOVE = 'Không có bước nào chuyển task sang cột này.'
 
-type DropState = DesignActionState & { lead: Lead | null };
+type DropState = DesignActionState & { lead: Lead | null }
 
 /** What dropping the task on `column` does, by the server's answer for each move: the first move it allows, or why not. */
-export function dropState(
-  column: DesignColumnStatus,
-  sheet: DesignTaskSheet,
-): DropState {
-  // Resume leads back only to where the task was paused from; giving back only takes a task that is in design.
+export function dropState(column: DesignColumnStatus, sheet: DesignTaskSheet): DropState {
   const leads = LEADS_TO[column].filter(
-    (lead) =>
-      (lead.action !== "resume" || sheet.task.paused_from === column) &&
-      (lead.action !== "unclaim" || sheet.task.status === "in_progress"),
-  );
-  const lead = leads.find((entry) => sheet.actions[entry.action].allowed);
-  if (lead) return { allowed: true, reason: null, lead };
-  return {
-    allowed: false,
-    reason: (leads[0] && sheet.actions[leads[0].action].reason) || NO_MOVE,
-    lead: null,
-  };
+    (lead) => (lead.action !== 'resume' || sheet.task.paused_from === column) && (lead.action !== 'unclaim' || sheet.task.status === 'in_progress'),
+  )
+  const lead = leads.find((entry) => sheet.actions[entry.action].allowed)
+  if (lead) return { allowed: true, reason: null, lead }
+  return { allowed: false, reason: (leads[0] && sheet.actions[leads[0].action].reason) || NO_MOVE, lead: null }
 }
 
 interface Drag {
-  card: DesignTaskCard;
-  sheet: DesignTaskSheet | null;
-  error: UiError | null;
+  card: DesignTaskCard
+  sheet: DesignTaskSheet | null
+  error: UiError | null
 }
 
-const CARD = "designTaskCard";
-const cardOf = (
-  data: Record<string | symbol, unknown>,
-): DesignTaskCard | null => (data[CARD] as DesignTaskCard | undefined) ?? null;
-const errorText = (error: UiError): string => error.detail || error.title;
+const CARD = 'designTaskCard'
+const cardOf = (data: Record<string | symbol, unknown>): DesignTaskCard | null => (data[CARD] as DesignTaskCard | undefined) ?? null
+const errorText = (error: UiError): string => error.detail || error.title
 
 /** A ring that fades round the card a drop moved, once it is in its new column; WAAPI ignores the CSS reduced-motion rules, so it asks itself. */
 function flashLanded(task: string, to: DesignColumnStatus) {
-  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
   requestAnimationFrame(() => {
-    const cards = document.querySelectorAll<HTMLElement>(
-      `[data-column="${to}"] [data-task]`,
-    );
-    const card = [...cards].find((element) => element.dataset.task === task);
-    card?.animate(
-      [
-        { boxShadow: "0 0 0 3px var(--vet-success-dot)" },
-        { boxShadow: "0 0 0 3px transparent" },
-      ],
-      { duration: 600, easing: "ease-out" },
-    );
-  });
+    const cards = document.querySelectorAll<HTMLElement>(`[data-column="${to}"] [data-task]`)
+    const card = [...cards].find((element) => element.dataset.task === task)
+    card?.animate([{ boxShadow: '0 0 0 3px var(--vet-success-dot)' }, { boxShadow: '0 0 0 3px transparent' }], { duration: 600, easing: 'ease-out' })
+  })
 }
 
 /** Null on the card's own column: no move, nothing to say. */
-function stateOf(
-  column: DesignColumnStatus,
-  drag: Drag | null,
-): DropState | null {
-  if (!drag || column === (drag.sheet?.task.status ?? drag.card.status))
-    return null;
-  if (drag.error)
-    return { allowed: false, reason: errorText(drag.error), lead: null };
-  return drag.sheet
-    ? dropState(column, drag.sheet)
-    : { allowed: false, reason: CHECKING, lead: null };
+function stateOf(column: DesignColumnStatus, drag: Drag | null): DropState | null {
+  if (!drag || column === (drag.sheet?.task.status ?? drag.card.status)) return null
+  if (drag.error) return { allowed: false, reason: errorText(drag.error), lead: null }
+  return drag.sheet ? dropState(column, drag.sheet) : { allowed: false, reason: CHECKING, lead: null }
 }
 
 /** The column of the board an element of the page is in, if any. */
 function columnAt(target: EventTarget | null): DesignColumnStatus | null {
-  const element =
-    target instanceof Element
-      ? target
-      : target instanceof Node
-        ? target.parentElement
-        : null;
-  return (
-    (element?.closest<HTMLElement>("[data-column]")?.dataset.column as
-      DesignColumnStatus | undefined) ?? null
-  );
+  const element = target instanceof Element ? target : target instanceof Node ? target.parentElement : null
+  return (element?.closest<HTMLElement>('[data-column]')?.dataset.column as DesignColumnStatus | undefined) ?? null
 }
 
 /**
@@ -155,172 +96,118 @@ function columnAt(target: EventTarget | null): DesignColumnStatus | null {
  * sheet stay the way for a keyboard and a screen reader.
  */
 export function useBoardDrag(handlers: {
-  move: MoveRunner;
-  onSay: (text: string) => void;
-  onStep: (task: string, step: DropStep) => void;
-  onDone: (message: string) => void;
+  move: MoveRunner
+  onSay: (text: string) => void
+  onStep: (task: string, step: DropStep) => void
+  onDone: (message: string) => void
 }) {
-  const [drag, setDrag] = useState<Drag | null>(null);
-  const [over, setOver] = useState<DesignColumnStatus | null>(null);
-  const read = useDesignTaskRead().run;
-  const claim = useClaimDesignTask().run;
-  const resume = useResumeDesignTask().run;
-  const unclaim = useUnclaimDesignTask().run;
+  const [drag, setDrag] = useState<Drag | null>(null)
+  const [over, setOver] = useState<DesignColumnStatus | null>(null)
+  const read = useDesignTaskRead().run
+  const claim = useClaimDesignTask().run
+  const resume = useResumeDesignTask().run
+  const unclaim = useUnclaimDesignTask().run
   // What the listeners of the drag, bound once, read when they fire.
-  const latest = useRef({ drag, over, handlers, read, claim, resume, unclaim });
+  const latest = useRef({ drag, over, handlers, read, claim, resume, unclaim })
   useEffect(() => {
-    latest.current = {
-      ...latest.current,
-      drag,
-      handlers,
-      read,
-      claim,
-      resume,
-      unclaim,
-    };
-  });
+    latest.current = { ...latest.current, drag, handlers, read, claim, resume, unclaim }
+  })
 
   useEffect(() => {
     const start = (card: DesignTaskCard) => {
-      setDrag({ card, sheet: null, error: null });
+      setDrag({ card, sheet: null, error: null })
       latest.current.read({ name: card.name }).then(
-        (sheet) =>
-          setDrag((current) =>
-            current?.card.name === card.name ? { ...current, sheet } : current,
-          ),
-        (error: UiError) =>
-          setDrag((current) =>
-            current?.card.name === card.name ? { ...current, error } : current,
-          ),
-      );
-    };
-    const land = async (
-      card: DesignTaskCard,
-      sheet: DesignTaskSheet,
-      column: DesignColumnStatus,
-      lead: Lead,
-    ) => {
-      const {
-        handlers: on,
-        claim: claimRun,
-        resume: resumeRun,
-        unclaim: unclaimRun,
-      } = latest.current;
-      if (lead.step) return on.onStep(card.name, lead.step);
+        (sheet) => setDrag((current) => (current?.card.name === card.name ? { ...current, sheet } : current)),
+        (error: UiError) => setDrag((current) => (current?.card.name === card.name ? { ...current, error } : current)),
+      )
+    }
+    const land = async (card: DesignTaskCard, sheet: DesignTaskSheet, column: DesignColumnStatus, lead: Lead) => {
+      const { handlers: on, claim: claimRun, resume: resumeRun, unclaim: unclaimRun } = latest.current
+      if (lead.step) return on.onStep(card.name, lead.step)
       try {
-        if (lead.action === "claim") {
-          await on.move(card.name, "in_progress", () =>
-            claimRun({ task: card.name, seen_status: sheet.task.status }),
-          );
-          on.onDone(`Đã nhận việc ${skuLabel(card.sku)}`);
-          flashLanded(card.name, "in_progress");
-        } else if (lead.action === "unclaim") {
-          await on.move(card.name, "todo", () =>
-            unclaimRun({ task: card.name, seen_status: sheet.task.status }),
-          );
-          on.onDone(`Đã trả lại việc ${skuLabel(card.sku)}`);
-          flashLanded(card.name, "todo");
+        if (lead.action === 'claim') {
+          await on.move(card.name, 'in_progress', () => claimRun({ task: card.name, seen_status: sheet.task.status }))
+          on.onDone(`Đã nhận việc ${skuLabel(card.sku)}`)
+          flashLanded(card.name, 'in_progress')
+        } else if (lead.action === 'unclaim') {
+          await on.move(card.name, 'todo', () => unclaimRun({ task: card.name, seen_status: sheet.task.status }))
+          on.onDone(`Đã trả lại việc ${skuLabel(card.sku)}`)
+          flashLanded(card.name, 'todo')
         } else {
-          await on.move(card.name, column, () =>
-            resumeRun({ task: card.name }),
-          );
-          on.onDone(`Đã tiếp tục ${skuLabel(card.sku)}`);
-          flashLanded(card.name, column);
+          await on.move(card.name, column, () => resumeRun({ task: card.name }))
+          on.onDone(`Đã tiếp tục ${skuLabel(card.sku)}`)
+          flashLanded(card.name, column)
         }
       } catch (error) {
-        on.onSay(errorText(error as UiError));
+        on.onSay(errorText(error as UiError))
       }
-    };
+    }
     const finish = (dropped: DesignColumnStatus | null) => {
-      const { drag: current, over: under } = latest.current;
-      latest.current.over = null;
-      setDrag(null);
-      setOver(null);
+      const { drag: current, over: under } = latest.current
+      latest.current.over = null
+      setDrag(null)
+      setOver(null)
       // A drop lands only on a column whose move is open; let go over another column, the card says why it stayed.
-      const column = dropped ?? under;
-      const state = column ? stateOf(column, current) : null;
-      if (!current || !column || !state) return;
-      if (dropped && state.lead && current.sheet)
-        void land(current.card, current.sheet, column, state.lead);
-      else if (!state.allowed && state.reason)
-        latest.current.handlers.onSay(state.reason);
-    };
+      const column = dropped ?? under
+      const state = column ? stateOf(column, current) : null
+      if (!current || !column || !state) return
+      if (dropped && state.lead && current.sheet) void land(current.card, current.sheet, column, state.lead)
+      else if (!state.allowed && state.reason) latest.current.handlers.onSay(state.reason)
+    }
     const track = (event: DragEvent) => {
-      const column = columnAt(event.target);
-      latest.current.over = column;
-      setOver(column);
-    };
+      const column = columnAt(event.target)
+      latest.current.over = column
+      setOver(column)
+    }
     const stop = combine(
       monitorForElements({
         canMonitor: ({ source }) => cardOf(source.data) !== null,
         onDragStart: ({ source }) => {
-          const card = cardOf(source.data);
-          if (card) start(card);
+          const card = cardOf(source.data)
+          if (card) start(card)
         },
-        onDrop: ({ location }) =>
-          finish(
-            (location.current.dropTargets[0]?.data.column as
-              DesignColumnStatus | undefined) ?? null,
-          ),
+        onDrop: ({ location }) => finish((location.current.dropTargets[0]?.data.column as DesignColumnStatus | undefined) ?? null),
       }),
       // A card held near the edge of the window scrolls the page, so a column below the fold can be reached.
-      autoScrollWindowForElements({
-        canScroll: ({ source }) => cardOf(source.data) !== null,
-      }),
-    );
-    window.addEventListener("dragenter", track, true);
+      autoScrollWindowForElements({ canScroll: ({ source }) => cardOf(source.data) !== null }),
+    )
+    window.addEventListener('dragenter', track, true)
     return () => {
-      stop();
-      window.removeEventListener("dragenter", track, true);
-    };
-  }, []);
+      stop()
+      window.removeEventListener('dragenter', track, true)
+    }
+  }, [])
 
   /** Whether the card being dragged may drop on `column` now; the drop targets ask it again as the card moves. */
-  const allows = useCallback(
-    (column: DesignColumnStatus) =>
-      stateOf(column, latest.current.drag)?.allowed ?? false,
-    [],
-  );
-  return {
-    dragging: drag?.card.name ?? null,
-    over,
-    stateOf: (column: DesignColumnStatus) => stateOf(column, drag),
-    allows,
-  };
+  const allows = useCallback((column: DesignColumnStatus) => stateOf(column, latest.current.drag)?.allowed ?? false, [])
+  return { dragging: drag?.card.name ?? null, over, stateOf: (column: DesignColumnStatus) => stateOf(column, drag), allows }
 }
 
-export type BoardDrag = ReturnType<typeof useBoardDrag>;
+export type BoardDrag = ReturnType<typeof useBoardDrag>
 
 /**
  * What follows the pointer while a card is dragged: its picture and SKU on a small raised tag beside the pointer, not a
  * see-through copy of the whole card that hides the columns it passes over. The picture is the card's own, already
  * loaded, so it is there in the first frame.
  */
-export function renderDragPreview(
-  container: HTMLElement,
-  card: DesignTaskCard,
-  source: HTMLElement,
-) {
-  const tag = document.createElement("div");
+export function renderDragPreview(container: HTMLElement, card: DesignTaskCard, source: HTMLElement) {
+  const tag = document.createElement('div')
   tag.className =
-    "flex max-w-[260px] items-center gap-2 rounded-card border border-line-strong bg-surface p-1.5 pr-3 text-[13px] font-semibold text-fg shadow-raised";
-  const picture = source.querySelector("img");
+    'flex max-w-[260px] items-center gap-2 rounded-card border border-line-strong bg-surface p-1.5 pr-3 text-[13px] font-semibold text-fg shadow-raised'
+  const picture = source.querySelector('img')
   if (picture?.complete && picture.naturalWidth) {
-    const copy = picture.cloneNode() as HTMLImageElement;
+    const copy = picture.cloneNode() as HTMLImageElement
     // Drawn now, not lazily: the browser takes its picture of the tag as the drag starts.
-    copy.removeAttribute("loading");
-    copy.decoding = "sync";
-    copy.className = "size-9 flex-none rounded-[6px] object-cover";
-    tag.append(copy);
+    copy.removeAttribute('loading')
+    copy.decoding = 'sync'
+    copy.className = 'size-9 flex-none rounded-[6px] object-cover'
+    tag.append(copy)
   }
-  const label = document.createElement("span");
-  label.className = cn(
-    "min-w-0 truncate",
-    card.sku ? "font-mono" : "text-muted",
-  );
-  label.textContent = skuLabel(card.sku);
-  tag.append(label);
-  container.append(tag);
+  const label = document.createElement('span')
+  label.className = cn('min-w-0 truncate', card.sku ? 'font-mono' : 'text-muted')
+  label.textContent = skuLabel(card.sku)
+  tag.append(label)
+  container.append(tag)
 }
 
 /**
@@ -329,58 +216,34 @@ export function renderDragPreview(
  * the 4px of padding (taken back by the margin) leave room for the drop ring and the shadow of a hovered card.
  */
 const SKIPPED = {
-  wide: "[content-visibility:auto] [contain-intrinsic-block-size:auto_330px]",
+  wide: '[content-visibility:auto] [contain-intrinsic-block-size:auto_330px]',
   // A wide card with no picture is about as tall as a compact one with its chips.
-  plain: "[content-visibility:auto] [contain-intrinsic-block-size:auto_190px]",
-  compact:
-    "[content-visibility:auto] [contain-intrinsic-block-size:auto_150px]",
-} as const;
+  plain: '[content-visibility:auto] [contain-intrinsic-block-size:auto_190px]',
+  compact: '[content-visibility:auto] [contain-intrinsic-block-size:auto_150px]',
+} as const
 
 /** A card of the board that can be dragged to another column; a task taken over from Lark only shows. */
-export function DragCard({
-  card,
-  drag,
-  density,
-  moved = false,
-  children,
-}: {
-  card: DesignTaskCard;
-  drag: BoardDrag;
-  density: CardDensity;
-  moved?: boolean;
-  children: ReactNode;
-}) {
-  const ref = useRef<HTMLLIElement>(null);
+export function DragCard({ card, drag, density, moved = false, children }: { card: DesignTaskCard; drag: BoardDrag; density: CardDensity; moved?: boolean; children: ReactNode }) {
+  const ref = useRef<HTMLLIElement>(null)
   useEffect(() => {
-    const element = ref.current;
-    if (!element || card.is_legacy) return undefined;
+    const element = ref.current
+    if (!element || card.is_legacy) return undefined
     return draggable({
       element,
       getInitialData: () => ({ [CARD]: card }),
       onGenerateDragPreview: ({ nativeSetDragImage }) =>
         setCustomNativeDragPreview({
           nativeSetDragImage,
-          getOffset: pointerOutsideOfPreview({ x: "12px", y: "8px" }),
-          render: ({ container }) =>
-            renderDragPreview(container, card, element),
+          getOffset: pointerOutsideOfPreview({ x: '12px', y: '8px' }),
+          render: ({ container }) => renderDragPreview(container, card, element),
         }),
-    });
-  }, [card]);
+    })
+  }, [card])
   return (
-    <li
-      ref={ref}
-      data-moved={moved || undefined}
-      className={cn(
-        "-m-1 p-1 mobile:mx-0",
-        drag.dragging === card.name
-          ? "opacity-50"
-          : SKIPPED[density === "wide" && !card.cover ? "plain" : density],
-        moved && "animate-fade-in",
-      )}
-    >
+    <li ref={ref} data-moved={moved || undefined} className={cn('-m-1 p-1 mobile:mx-0', drag.dragging === card.name ? 'opacity-50' : SKIPPED[density === 'wide' && !card.cover ? 'plain' : density], moved && 'animate-fade-in')}>
       {children}
     </li>
-  );
+  )
 }
 
 /**
@@ -393,49 +256,40 @@ export function DropColumn({
   className,
   children,
   ...props
-}: {
-  status: DesignColumnStatus;
-  drag: BoardDrag;
-} & ComponentProps<"section">) {
-  const ref = useRef<HTMLElement>(null);
-  const { allows } = drag;
+}: { status: DesignColumnStatus; drag: BoardDrag } & ComponentProps<'section'>) {
+  const ref = useRef<HTMLElement>(null)
+  const { allows } = drag
   useEffect(() => {
-    const element = ref.current;
-    if (!element) return undefined;
+    const element = ref.current
+    if (!element) return undefined
     return dropTargetForElements({
       element,
       canDrop: ({ source }) => cardOf(source.data) !== null && allows(status),
       getData: () => ({ column: status }),
-    });
-  }, [allows, status]);
-  const state = drag.stateOf(status);
+    })
+  }, [allows, status])
+  const state = drag.stateOf(status)
   return (
     <section
       ref={ref}
       data-column={status}
-      className={cn(
-        "relative bg-app",
-        className,
-        state?.allowed && "border-dashed border-line-strong",
-        state?.allowed && drag.over === status && "bg-selected",
-      )}
+      className={cn('relative bg-app', className, state?.allowed && 'border-dashed border-line-strong', state?.allowed && drag.over === status && 'bg-selected')}
       {...props}
     >
       {children}
       {state && !state.allowed ? (
         <p
           className={cn(
-            "absolute inset-x-1.5 top-9 z-10 m-0 rounded-control border border-line bg-surface px-2 py-1.5 text-[12px] text-muted shadow-pop",
+            'absolute inset-x-1.5 top-9 z-10 m-0 rounded-control border border-line bg-surface px-2 py-1.5 text-[12px] text-muted shadow-pop',
             // A folded column is too narrow to read it; the reason is still said when the card is let go.
-            "[[data-collapsed]_&]:hidden",
+            '[[data-collapsed]_&]:hidden',
             // The check usually answers within a blink: "checking" fades in only if it takes longer, so a quick drag does not flicker.
-            state.reason === CHECKING &&
-              "transition-opacity delay-200 duration-150 starting:opacity-0 motion-reduce:transition-none",
+            state.reason === CHECKING && 'transition-opacity delay-200 duration-150 starting:opacity-0 motion-reduce:transition-none',
           )}
         >
           {state.reason}
         </p>
       ) : null}
     </section>
-  );
+  )
 }
