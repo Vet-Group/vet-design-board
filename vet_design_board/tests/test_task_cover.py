@@ -55,7 +55,7 @@ class CoverCase(TaskCase):
 			status = "in_progress"
 		with patch.object(task_cover, "queue") as queued:
 			self.as_user(DRAWER, design_task.submit, self.task, status, result_files=[upload.name])
-		queued.assert_called_once_with(self.task)
+		queued.assert_called_once_with(self.task, tell=True)  # a hand-in tells the open boards of its cover
 		return frappe.db.get_value("File", upload.name, "file_url")
 
 	def cover(self, task: str | None = None) -> tuple:
@@ -338,11 +338,6 @@ class TestThumbs(CoverCase):
 		with patch.object(task_cover, "queue_thumbs") as queued:
 			url = self.hand_in(image())
 		queued.assert_called_once_with(self.task, [url])
-
-	def test_a_submission_queues_a_cover_that_tells_the_board(self):
-		with patch.object(task_cover, "queue") as queued:
-			self.hand_in(image())
-		queued.assert_called_once_with(self.task, tell=True)
 
 	def test_each_result_image_becomes_a_small_webp_under_the_digest_of_its_file(self):
 		url = self.hand_in(image(size=(2000, 1000)))
