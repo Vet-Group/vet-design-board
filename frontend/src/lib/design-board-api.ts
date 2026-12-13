@@ -452,8 +452,9 @@ export type UndoMove = (move: MoveRunner) => Promise<unknown>
  *
  * The board is read through the SWR that `frappe-react-sdk` carries inside it (`useQuery`), not the `swr` package: only
  * a mutate bound to that same read reaches the cache the board shows, so the move takes it from a second hook on the
- * read's key. That hook never reads on mounting; it keeps SWR's reads on focus and reconnect, because SWR asks only the
- * first hook of a key and this one can be first (the board's own read leaves while offline).
+ * read's key. That hook never reads on its first mount (a later key folds into the board's own read); it keeps SWR's
+ * reads on focus and reconnect, because SWR asks only the first hook of a key and this one can be first (the board's
+ * own read leaves while offline).
  */
 export function useOptimisticMove(filters: DesignBoardFilters | null, shown?: ShownCards): MoveRunner {
   const params = filters ? boardParams(filters, shown) : undefined

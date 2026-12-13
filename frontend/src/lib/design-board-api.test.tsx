@@ -91,7 +91,10 @@ describe('useOptimisticMove', () => {
     if (seed) await act(() => view.result.current.swr.mutate(key, { message: board([card({ name: 'DT-1' })]) }, { revalidate: false }))
     return view
   }
-  afterEach(() => reads.mockReset())
+  afterEach(() => {
+    reads.mockReset()
+    vi.useRealTimers()
+  })
 
   it('shows the claimed card in "Đang thiết kế" on the board while asking, and puts it back with the server words verbatim when refused', async () => {
     reads.mockResolvedValueOnce({ message: board([card({ name: 'DT-1' })]) })
@@ -163,7 +166,6 @@ describe('useOptimisticMove', () => {
       window.dispatchEvent(new Event('focus'))
     })
     await waitFor(() => expect(reads).toHaveBeenCalledTimes(1))
-    vi.useRealTimers()
   })
 })
 
