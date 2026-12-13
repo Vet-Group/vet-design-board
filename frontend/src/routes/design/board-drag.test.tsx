@@ -14,6 +14,7 @@ vi.mock('../../lib/design-board-api', async (original) => ({
   useClaimDesignTask: () => ({ run: vi.fn(), busy: false }),
   useUnclaimDesignTask: () => ({ run: vi.fn(), busy: false }),
   useResumeDesignTask: () => ({ run: vi.fn(), busy: false }),
+  usePauseDesignTask: () => ({ run: vi.fn(), busy: false }),
 }))
 // The real adapter, with a note of each drop target a column registers.
 vi.mock('@atlaskit/pragmatic-drag-and-drop/element/adapter', async (original) => {

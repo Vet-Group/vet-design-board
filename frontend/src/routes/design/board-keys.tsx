@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { roundPictures, type Picture, type Review } from '../../components/design-round-images'
 import { Button, Kbd, Popover, PopoverContent, PopoverTrigger, type UiError } from '@vet/ui'
-import { type MoveRunner, skuLabel, useApproveDesignTask, useClaimDesignTask, useDesignTaskRead } from '../../lib/design-board-api'
+import { type MoveRunner, type UndoMove, skuLabel, useApproveDesignTask, useClaimDesignTask, useDesignTaskRead, useUnclaimDesignTask } from '../../lib/design-board-api'
 import type { DesignTaskCard, DesignTaskSheet } from '../../types/design-board'
 
 const DesignLightbox = lazy(() => import('../../components/design-lightbox'))
@@ -128,7 +128,7 @@ export function useBoardKeys({
   selecting: boolean
   move: MoveRunner
   onSay: (text: string) => void
-  onDone: (message: string) => void
+  onDone: (message: string, undo?: UndoMove) => void
   onDecide: (task: string) => void
   /** Selects the focused card on X; null where the person may not select (or a bulk action runs): X is then no key of the board. */
   onSelect: ((task: string) => void) | null
@@ -137,6 +137,7 @@ export function useBoardKeys({
   const read = useDesignTaskRead().run
   const approve = useApproveDesignTask().run
   const claim = useClaimDesignTask().run
+  const unclaim = useUnclaimDesignTask().run
   const [look, setLook] = useState<{ card: DesignTaskCard; pictures: Picture[]; review?: Review } | null>(null)
   const [help, setHelp] = useState(false)
   // One decision at a time: a second A while the first is on its way sends nothing.
@@ -177,7 +178,7 @@ export function useBoardKeys({
       if (!sheet.actions.claim.allowed) return onSay(sheet.actions.claim.reason || 'Bạn không nhận được task này.')
       const next = nextInColumn(card.name)
       await move(card.name, 'in_progress', () => claim({ task: card.name, seen_status: sheet.task.status }))
-      onDone(`Đã nhận việc ${skuLabel(card.sku)}`)
+      onDone(`Đã nhận việc ${skuLabel(card.sku)}`, (again) => again(card.name, 'todo', () => unclaim({ task: card.name, seen_status: 'in_progress' })))
       // The claimed card has left "Chờ làm": the focus stays in it, on the card that took its place.
       if (next) cardElement(next)?.focus()
     })

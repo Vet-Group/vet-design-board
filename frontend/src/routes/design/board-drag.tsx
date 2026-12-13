@@ -6,7 +6,7 @@ import { autoScrollWindowForElements } from '@atlaskit/pragmatic-drag-and-drop-a
 import { useCallback, useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { cn, type UiError } from '@vet/ui'
 import type { CardDensity } from './board-card'
-import { type MoveRunner, skuLabel, useClaimDesignTask, useDesignTaskRead, useResumeDesignTask, useUnclaimDesignTask } from '../../lib/design-board-api'
+import { type MoveRunner, type UndoMove, skuLabel, useClaimDesignTask, useDesignTaskRead, usePauseDesignTask, useResumeDesignTask, useUnclaimDesignTask } from '../../lib/design-board-api'
 import type { DesignActionState, DesignColumnStatus, DesignTaskAction, DesignTaskCard, DesignTaskSheet } from '../../types/design-board'
 
 /** The step of the sheet a dropped card opens, for a move that asks for files, a decision or a reason. */
@@ -42,6 +42,8 @@ const LEADS_TO: Record<DesignColumnStatus, readonly Lead[]> = {
 
 export const CHECKING = 'Đang kiểm tra task…'
 export const NO_MOVE = 'Không có bước nào chuyển task sang cột này.'
+/** The reason a resume taken back gives for pausing the task again. */
+const UNDO_RESUME = 'Hoàn tác thao tác tiếp tục'
 export const CROSS_LANE = 'Thả thẻ trong làn của nó: nhận hay trả việc thì thẻ tự sang làn mới; muốn giao cho người khác thì dùng "Giao cho…".'
 
 type DropState = DesignActionState & { lead: Lead | null }
@@ -105,7 +107,8 @@ export function useBoardDrag(handlers: {
   move: MoveRunner
   onSay: (text: string) => void
   onStep: (task: string, step: DropStep) => void
-  onDone: (message: string) => void
+  /** Says what was done; `undo` takes it back, offered for as long as the message stays. */
+  onDone: (message: string, undo: UndoMove) => void
 }) {
   const [drag, setDrag] = useState<Drag | null>(null)
   const [over, setOver] = useState<DesignColumnStatus | null>(null)
@@ -113,10 +116,11 @@ export function useBoardDrag(handlers: {
   const claim = useClaimDesignTask().run
   const resume = useResumeDesignTask().run
   const unclaim = useUnclaimDesignTask().run
+  const pause = usePauseDesignTask().run
   // What the listeners of the drag, bound once, read when they fire.
-  const latest = useRef({ drag, over, foreign: false, handlers, read, claim, resume, unclaim })
+  const latest = useRef({ drag, over, foreign: false, handlers, read, claim, resume, unclaim, pause })
   useEffect(() => {
-    latest.current = { ...latest.current, drag, handlers, read, claim, resume, unclaim }
+    latest.current = { ...latest.current, drag, handlers, read, claim, resume, unclaim, pause }
   })
 
   useEffect(() => {
@@ -128,20 +132,20 @@ export function useBoardDrag(handlers: {
       )
     }
     const land = async (card: DesignTaskCard, sheet: DesignTaskSheet, column: DesignColumnStatus, lead: Lead) => {
-      const { handlers: on, claim: claimRun, resume: resumeRun, unclaim: unclaimRun } = latest.current
+      const { handlers: on, claim: claimRun, resume: resumeRun, unclaim: unclaimRun, pause: pauseRun } = latest.current
       if (lead.step) return on.onStep(card.name, lead.step)
       try {
         if (lead.action === 'claim') {
           await on.move(card.name, 'in_progress', () => claimRun({ task: card.name, seen_status: sheet.task.status }))
-          on.onDone(`Đã nhận việc ${skuLabel(card.sku)}`)
+          on.onDone(`Đã nhận việc ${skuLabel(card.sku)}`, (again) => again(card.name, 'todo', () => unclaimRun({ task: card.name, seen_status: 'in_progress' })))
           flashLanded(card.name, 'in_progress')
         } else if (lead.action === 'unclaim') {
           await on.move(card.name, 'todo', () => unclaimRun({ task: card.name, seen_status: sheet.task.status }))
-          on.onDone(`Đã trả lại việc ${skuLabel(card.sku)}`)
+          on.onDone(`Đã trả lại việc ${skuLabel(card.sku)}`, (again) => again(card.name, 'in_progress', () => claimRun({ task: card.name, seen_status: 'todo' })))
           flashLanded(card.name, 'todo')
         } else {
           await on.move(card.name, column, () => resumeRun({ task: card.name }))
-          on.onDone(`Đã tiếp tục ${skuLabel(card.sku)}`)
+          on.onDone(`Đã tiếp tục ${skuLabel(card.sku)}`, (again) => again(card.name, 'paused', () => pauseRun({ task: card.name, seen_status: column, reason: UNDO_RESUME })))
           flashLanded(card.name, column)
         }
       } catch (error) {
