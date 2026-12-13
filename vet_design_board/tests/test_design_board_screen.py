@@ -175,6 +175,32 @@ class TestColumns(BoardCase):
 		self.assertTrue(handed_in.started_at)
 		self.assertEqual(handed_in.started_at, frappe.db.get_value(TASK, self.handed_in, "started_at"))
 
+	def test_changed_gives_what_the_board_would_show_with_only_the_moved_cards(self):
+		board = self.as_user(SELLER_A, design_board.board)["columns"]
+		answer = self.as_user(SELLER_A, design_board.changed, [self.todo, "no-such-task"])
+		for status, column in board.items():
+			got = answer["columns"][status]
+			self.assertEqual(got["names"], [card.name for card in column["cards"]])
+			self.assertEqual(
+				{key: got[key] for key in ("count", "late", "late_lark")},
+				{key: column[key] for key in ("count", "late", "late_lark")},
+			)
+		todo = next(card for card in board["todo"]["cards"] if card.name == self.todo)
+		self.assertEqual(answer["cards"][self.todo].category_name, todo.category_name)
+		self.assertNotIn("no-such-task", answer["cards"])
+		# Only the moved task and the last card of each column (one moved: one may have come in from below) are sent.
+		last = {column["cards"][-1].name for column in board.values() if column["cards"]}
+		self.assertEqual(set(answer["cards"]), {self.todo} | last)
+		# A filter that leaves the task out shows it in no column and sends no card for it.
+		narrowed = self.as_user(SELLER_A, design_board.changed, [self.todo], {"status": "in_progress"})
+		self.assertNotIn(self.todo, [n for column in narrowed["columns"].values() for n in column["names"]])
+		self.assertNotIn(self.todo, narrowed["cards"])
+
+	def test_changed_refuses_a_list_that_is_no_list_of_names_or_too_long(self):
+		for names in ("not json", ["ok", 3], ["x"] * (design_board.CHANGED_MAX + 1)):
+			with self.subTest(names=names), self.assertRaises(frappe.ValidationError):
+				self.as_user(SELLER_A, design_board.changed, names)
+
 	def test_the_board_makes_the_cards_of_all_columns_in_one_go(self):
 		with patch.object(design_board, "_cards", wraps=design_board._cards) as made:
 			columns = self.as_user(SELLER_A, design_board.board)["columns"]

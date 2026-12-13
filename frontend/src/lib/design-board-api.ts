@@ -5,6 +5,7 @@ import type {
   AmazonListing,
   CreativeRatio,
   DesignBoardColumn,
+  DesignBoardChanges,
   DesignBoardColumns,
   DesignBoardFilters,
   DesignBoardOptions,
@@ -34,6 +35,7 @@ export const DESIGN_BOARD_METHOD = {
   options: `${SCREEN}.options`,
   board: `${SCREEN}.board`,
   column: `${SCREEN}.column`,
+  changed: `${SCREEN}.changed`,
   rows: `${SCREEN}.rows`,
   task: `${SCREEN}.task`,
   duplicates: `${SCREEN}.duplicates`,
@@ -440,6 +442,62 @@ export function moveCard(board: DesignBoardColumns, task: string, to: DesignTask
   return { columns }
 }
 
+/** The most moved tasks one `changed` read takes (`design_board.CHANGED_MAX`); more, and the board reads all again. */
+export const CHANGED_MAX = 50
+
+/**
+ * The board once `changed` answered about the tasks `moved`: each column holds the cards it names, in its order, the
+ * answer's card where it sent one and else the one the board holds (a moved task's old card is never kept). Null when
+ * a name is in neither: the board must read everything again.
+ */
+export function patchBoard(board: DesignBoardColumns, answer: DesignBoardChanges, moved: string[]): DesignBoardColumns | null {
+  const held = new Map(DESIGN_COLUMNS.flatMap((status) => board.columns[status].cards.map((card) => [card.name, card] as const)))
+  for (const name of moved) held.delete(name)
+  const columns = { ...board.columns }
+  for (const status of DESIGN_COLUMNS) {
+    const { names, ...counts } = answer.columns[status]
+    const cards = names.map((name) => answer.cards[name] ?? held.get(name))
+    if (!cards.every((card) => card !== undefined)) return null
+    columns[status] = { ...counts, cards }
+  }
+  return { columns }
+}
+
+/** The board's read under `filters` and `shown` as SWR caches it, for a hook that writes it; no read on mount. */
+function useBoardCache(filters: DesignBoardFilters | null, shown?: ShownCards) {
+  const params = filters ? boardParams(filters, shown) : undefined
+  const key = params ? queryKey(DESIGN_BOARD_METHOD.board, params) : null
+  const { data, mutate } = useFrappeGetCall<{ message: DesignBoardColumns }>(DESIGN_BOARD_METHOD.board, params, key, {
+    revalidateOnMount: false,
+    revalidateIfStale: false,
+  })
+  return { params, key, data, mutate }
+}
+
+/**
+ * Brings the open board up to date after tasks `moved` elsewhere, reading only their cards (`changed`) instead of the
+ * whole board. Resolves false when it could not (no board open or read yet, too many tasks, a card missing): the
+ * caller reads the board again.
+ */
+export function useBoardPatch(filters: DesignBoardFilters | null, shown?: ShownCards): (moved: string[]) => Promise<boolean> {
+  const { params, data, mutate } = useBoardCache(filters, shown)
+  const { run } = useMutation<Record<string, unknown>, DesignBoardChanges>(DESIGN_BOARD_METHOD.changed)
+  return async (moved: string[]): Promise<boolean> => {
+    if (!params || !data || moved.length > CHANGED_MAX) return false
+    const answer = await run({ ...params, names: JSON.stringify(moved) })
+    let patched = false
+    await mutate(
+      (current) => {
+        const next = current ? patchBoard(current.message, answer, moved) : null
+        patched = next !== null
+        return next ? { message: next } : current
+      },
+      { revalidate: false },
+    )
+    return patched
+  }
+}
+
 export type MoveRunner = <R>(task: string, to: DesignTaskStatus | null, run: () => Promise<R>) => Promise<R>
 
 /** Takes back a move that just ran, through the runner of the board the person is on when they ask. */
@@ -457,12 +515,7 @@ export type UndoMove = (move: MoveRunner) => Promise<unknown>
  * own read leaves while offline).
  */
 export function useOptimisticMove(filters: DesignBoardFilters | null, shown?: ShownCards): MoveRunner {
-  const params = filters ? boardParams(filters, shown) : undefined
-  const key = params ? queryKey(DESIGN_BOARD_METHOD.board, params) : null
-  const { data, mutate } = useFrappeGetCall<{ message: DesignBoardColumns }>(DESIGN_BOARD_METHOD.board, params, key, {
-    revalidateOnMount: false,
-    revalidateIfStale: false,
-  })
+  const { key, data, mutate } = useBoardCache(filters, shown)
   // The board on screen, read when a move starts: the runner keeps one identity while the board reads again.
   const onScreen = useRef(data)
   useEffect(() => {

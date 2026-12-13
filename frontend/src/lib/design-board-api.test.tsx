@@ -5,8 +5,8 @@ import { FrappeContext, useFrappeGetCall, useSWRConfig } from 'frappe-react-sdk'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { UiError } from '@vet/ui'
 import { board, card } from '../test-support/design-board-fixtures'
-import type { DesignBoardColumns } from '../types/design-board'
-import { boardKey, designTaskPath, moveCard, UPLOADS_AT_ONCE, uploadImages, useOptimisticMove } from './design-board-api'
+import type { DesignBoardChanges, DesignBoardColumns, DesignColumnStatus } from '../types/design-board'
+import { boardKey, DESIGN_COLUMNS, designTaskPath, moveCard, patchBoard, UPLOADS_AT_ONCE, uploadImages, useOptimisticMove } from './design-board-api'
 
 describe('moveCard', () => {
   const before = board([card({ name: 'DT-1' }), card({ name: 'DT-2', sku: 'MUG-ABC62' }), card({ name: 'DT-3', status: 'in_progress' })], { todo: 40 })
@@ -241,5 +241,35 @@ describe('uploadImages', () => {
 
   it('answers nothing when no image was picked', async () => {
     expect(await uploadImages([])).toBeUndefined()
+  })
+})
+
+describe('patchBoard', () => {
+  const before = board([card({ name: 'DT-1' }), card({ name: 'DT-2', sku: 'MUG-ABC62' }), card({ name: 'DT-3', status: 'in_progress' })], { todo: 40 })
+  const changes = (names: Partial<Record<DesignColumnStatus, string[]>>, cards: DesignBoardChanges['cards'], counts: Partial<Record<DesignColumnStatus, number>> = {}): DesignBoardChanges => ({
+    columns: Object.fromEntries(DESIGN_COLUMNS.map((status) => [status, { count: counts[status] ?? (names[status] ?? []).length, late: 0, late_lark: 0, names: names[status] ?? [] }])) as DesignBoardChanges['columns'],
+    cards,
+  })
+  const namesOf = (after: DesignBoardColumns | null, status: DesignColumnStatus) => after?.columns[status].cards.map((entry) => entry.name)
+
+  it('puts the moved card where the server says, keeps the cards it holds, and takes the counts given', () => {
+    const moved = card({ name: 'DT-2', sku: 'MUG-ABC62', status: 'in_progress' })
+    const after = patchBoard(before, changes({ todo: ['DT-1', 'DT-9'], in_progress: ['DT-3', 'DT-2'] }, { 'DT-2': moved, 'DT-9': card({ name: 'DT-9' }) }, { todo: 39 }), ['DT-2'])
+    expect(namesOf(after, 'todo')).toEqual(['DT-1', 'DT-9'])
+    expect(namesOf(after, 'in_progress')).toEqual(['DT-3', 'DT-2'])
+    expect(after?.columns.todo.count).toBe(39)
+    expect(after?.columns.in_progress.cards[1]).toBe(moved)
+    // A card the board held and nothing moved is the same object: its row does not render again.
+    expect(after?.columns.todo.cards[0]).toBe(before.columns.todo.cards[0])
+  })
+
+  it('takes a moved task off the board when no column names it (filtered out, or not of the person\u2019s stores)', () => {
+    const after = patchBoard(before, changes({ todo: ['DT-1'], in_progress: ['DT-3'] }, {}), ['DT-2'])
+    expect(DESIGN_COLUMNS.flatMap((status) => namesOf(after, status) ?? [])).toEqual(['DT-1', 'DT-3'])
+  })
+
+  it('never keeps the old card of a moved task, and gives up when a named card is in neither', () => {
+    expect(patchBoard(before, changes({ todo: ['DT-1', 'DT-2'], in_progress: ['DT-3'] }, {}), ['DT-2'])).toBeNull()
+    expect(patchBoard(before, changes({ todo: ['DT-1', 'DT-7'], in_progress: ['DT-3'] }, {}), [])).toBeNull()
   })
 })

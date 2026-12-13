@@ -35,12 +35,11 @@ import {
   withViewTransition,
   NotFound,
   SavedViewsMenu,
-  SCREEN_GAP_MS,
 } from '@vet/ui'
 import { CreateTaskDialog, type TaskPrefill } from '../../components/design-task-dialogs'
 import { DesignTaskSheet, PriorityChip, STATUS_TONE, SalesChip, lateDays } from '../../components/design-task-sheet'
-import { boardKey, DESIGN_COLUMNS, DESIGN_FEATURE, DESIGN_PRIORITY_LABEL, DESIGN_ROWS_PAGE, DESIGN_SHOWN_MAX, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, skuLabel, useDesignBoard, useDesignBoardOptions, useDesignColumnPage, useDesignRows, useDesignSuggest, useOptimisticMove, type ShownCards, type UndoMove } from '../../lib/design-board-api'
-import { useDesignTaskChanged } from '../../lib/design-board-realtime'
+import { boardKey, DESIGN_COLUMNS, DESIGN_FEATURE, DESIGN_PRIORITY_LABEL, DESIGN_ROWS_PAGE, DESIGN_SHOWN_MAX, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, skuLabel, useBoardPatch, useDesignBoard, useDesignBoardOptions, useDesignColumnPage, useDesignRows, useDesignSuggest, useOptimisticMove, type ShownCards, type UndoMove } from '../../lib/design-board-api'
+import { useDesignTaskMoves } from '../../lib/design-board-realtime'
 import { presetFor, readPresetChoice, REVIEW_ROLE, writePresetChoice, type BoardPresetId } from '../../lib/remembered-design-board'
 import { useCollapsedColumns } from './board-collapse'
 import { BoardCard, CardBody, SkuText, storeLabel, useCardDensity, type CardDensity } from './board-card'
@@ -727,7 +726,12 @@ function BoardScreen({ mayCreate, mayManage }: { mayCreate: boolean; mayManage: 
   if (toast?.undo && toast.undoKey !== undoKey) setToast(null)
 
   const reload = () => (list ? rows.reload() : board.reload())
-  useDesignTaskChanged(reload, SCREEN_GAP_MS)
+  const patch = useBoardPatch(list ? null : boardFilters, counts)
+  // Tasks moved elsewhere: the board reads only their cards; the list, or a move it cannot place, reads everything.
+  useDesignTaskMoves((moved) => {
+    if (list || !moved) return reload()
+    patch(moved).then((patched) => patched || reload(), reload)
+  })
 
   useEffect(() => {
     // A toast with a button stays until it is used or closed: a person needs time to read it and reach the button.

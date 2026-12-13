@@ -30,6 +30,8 @@ const state: {
   shownAsked: object[]
 } = { board: query<DesignBoardColumns>(null), rows: query<DesignTaskRows>(null), larkRows: null, sheet: null, duplicates: [], hasTasks: true, boardAsked: [], suggest: { theme: [], q: [] }, suggestAsked: [], rowsAsked: [], shownAsked: [] }
 const columnRun = vi.fn()
+const patchRun = vi.fn()
+const live = vi.hoisted(() => ({ moves: undefined as ((names: string[] | null) => void) | undefined }))
 const createRun = vi.fn()
 const readRun = vi.fn()
 const claimRun = vi.fn()
@@ -42,6 +44,12 @@ const assignRun = vi.fn()
 const priorityRun = vi.fn()
 
 vi.mock('frappe-react-sdk', () => ({ useFrappeEventListener: () => undefined }))
+vi.mock('../../lib/design-board-realtime', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../lib/design-board-realtime')>()),
+  useDesignTaskMoves: (onMoves: (names: string[] | null) => void) => {
+    live.moves = onMoves
+  },
+}))
 // The saved views of the board are the Workspace's menu, checked in erp; here it reads nothing.
 vi.mock('@vet/ui-src/components/saved-views-menu', () => ({ SavedViewsMenu: () => null }))
 vi.mock('@vet/ui-src/lib/frappe-core', async (original) => (await import('@vet/ui/test-support')).withBoot(await original<object>()))
@@ -67,6 +75,7 @@ vi.mock('../../lib/design-board-api', async (importOriginal) => ({
   useDesignTaskRead: () => ({ run: readRun, busy: false }),
   useDesignColumnPage: () => ({ run: columnRun, busy: false }),
   useDesignTask: (name: string | null) => query(name && state.sheet?.task.name === name ? state.sheet : null),
+  useBoardPatch: () => patchRun,
   useOptimisticMove: () => (task: string, to: unknown, run: () => Promise<unknown>) => {
     moved.push([task, to])
     return run()
@@ -148,6 +157,7 @@ beforeEach(() => {
   state.rowsAsked = []
   state.shownAsked = []
   columnRun.mockReset()
+  patchRun.mockReset().mockResolvedValue(true)
   createRun.mockReset()
   readRun.mockReset()
   claimRun.mockReset()
@@ -305,6 +315,35 @@ describe('DesignBoard access and states', () => {
   it('offers "Tạo task" only to people who ask for design', () => {
     renderBoard('/design/board', [READ, 'design.task.work'])
     expect(screen.queryByRole('button', { name: 'Tạo task' })).toBeNull()
+  })
+})
+
+describe('DesignBoard realtime', () => {
+  it('reads only the cards of the tasks moved elsewhere, not the whole board', async () => {
+    renderBoard('/design/board')
+    await act(async () => live.moves?.(['DT-1', 'DT-2']))
+    expect(patchRun).toHaveBeenCalledWith(['DT-1', 'DT-2'])
+    expect(state.board.reload).not.toHaveBeenCalled()
+  })
+
+  it('reads the whole board when it cannot place a move, or heard of one without a name', async () => {
+    patchRun.mockResolvedValue(false)
+    renderBoard('/design/board')
+    await act(async () => live.moves?.(['DT-1']))
+    expect(state.board.reload).toHaveBeenCalledTimes(1)
+    patchRun.mockRejectedValue(new Error('offline'))
+    await act(async () => live.moves?.(['DT-1']))
+    expect(state.board.reload).toHaveBeenCalledTimes(2)
+    await act(async () => live.moves?.(null))
+    expect(state.board.reload).toHaveBeenCalledTimes(3)
+    expect(patchRun).toHaveBeenCalledTimes(2)
+  })
+
+  it('reads the list again in the list view', async () => {
+    renderBoard('/design/board?view=list')
+    await act(async () => live.moves?.(['DT-1']))
+    expect(state.rows.reload).toHaveBeenCalledTimes(1)
+    expect(patchRun).not.toHaveBeenCalled()
   })
 })
 
