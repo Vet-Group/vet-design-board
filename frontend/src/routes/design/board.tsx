@@ -39,8 +39,8 @@ import {
 } from '@vet/ui'
 import { CreateTaskDialog, type TaskPrefill } from '../../components/design-task-dialogs'
 import { DesignTaskSheet, PriorityChip, STATUS_TONE, SalesChip, lateDays } from '../../components/design-task-sheet'
-import { boardKey, DESIGN_COLUMNS, DESIGN_FEATURE, DESIGN_PRIORITY_LABEL, DESIGN_ROWS_PAGE, DESIGN_SHOWN_MAX, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, skuLabel, useDesignBoard, useDesignBoardOptions, useDesignColumnPage, useDesignRows, useDesignSuggest, useOptimisticMove, type ShownCards, type UndoMove } from '../../lib/design-board-api'
-import { useDesignTaskChanged } from '../../lib/design-board-realtime'
+import { boardKey, DESIGN_COLUMNS, DESIGN_FEATURE, DESIGN_PRIORITY_LABEL, DESIGN_ROWS_PAGE, DESIGN_SHOWN_MAX, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, skuLabel, useBoardPatch, useDesignBoard, useDesignBoardOptions, useDesignColumnPage, useDesignRows, useDesignSuggest, useOptimisticMove, type ShownCards, type UndoMove } from '../../lib/design-board-api'
+import { useDesignTaskMoves } from '../../lib/design-board-realtime'
 import { presetFor, readPresetChoice, REVIEW_ROLE, writePresetChoice, type BoardPresetId } from '../../lib/remembered-design-board'
 import { useCollapsedColumns } from './board-collapse'
 import { BoardCard, CardBody, SkuText, storeLabel, useCardDensity, type CardDensity } from './board-card'
@@ -65,6 +65,8 @@ import type {
   DesignWorkType,
 } from '../../types/design-board'
 
+/** The longest a board patches moved cards before it reads everything again. */
+const FULL_READ_MS = 5 * 60_000
 const TOAST_MS = 6000
 const WORK_TYPES: DesignWorkType[] = ['design', 'video', 'order']
 const STATUSES: DesignTaskStatus[] = [...DESIGN_COLUMNS, 'void']
@@ -727,7 +729,23 @@ function BoardScreen({ mayCreate, mayManage }: { mayCreate: boolean; mayManage: 
   if (toast?.undo && toast.undoKey !== undoKey) setToast(null)
 
   const reload = () => (list ? rows.reload() : board.reload())
-  useDesignTaskChanged(reload, SCREEN_GAP_MS)
+  const patch = useBoardPatch(list ? null : boardFilters, counts)
+  // When the board last read everything: a patch reads only moved cards, so a cover, a sale or a late badge that
+  // changed without a move waits for the next full read.
+  const readAll = useRef(0)
+  useEffect(() => {
+    readAll.current = Date.now()
+  }, [])
+  const reloadAll = () => {
+    readAll.current = Date.now()
+    reload()
+  }
+  // Tasks moved elsewhere: the board reads only their cards; the list, a move it cannot place, or a board whose last
+  // full read is old, reads everything. As often as a full read (`SCREEN_GAP_MS`): `changed` asks the same counts.
+  useDesignTaskMoves((moved) => {
+    if (list || !moved || Date.now() - readAll.current > FULL_READ_MS) return reloadAll()
+    patch(moved).then((result) => result === 'fallback' && reloadAll(), reloadAll)
+  }, SCREEN_GAP_MS)
 
   useEffect(() => {
     // A toast with a button stays until it is used or closed: a person needs time to read it and reach the button.

@@ -111,6 +111,15 @@ export interface DesignBoardColumns {
   columns: Record<DesignColumnStatus, DesignBoardColumn>
 }
 
+/**
+ * What `changed` answers after tasks moved: each column's counts and the names of its shown cards in order, and the cards
+ * the board may not hold (the moved tasks, the last of each column) by name.
+ */
+export interface DesignBoardChanges {
+  columns: Record<DesignColumnStatus, Omit<DesignBoardColumn, 'cards'> & { names: string[] }>
+  cards: Record<string, DesignTaskCard>
+}
+
 export interface DesignTaskRows {
   rows: DesignTaskRow[]
   total: number

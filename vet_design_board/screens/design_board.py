@@ -57,6 +57,10 @@ SHOWN_MAX = 300
 SUGGEST = 8
 SUGGEST_THEMES_READ = 200
 DONE_DAYS = 30
+# The most tasks one `changed` call reads: the moves the board heard in a couple of seconds, not a page.
+CHANGED_MAX = 50
+# The longest name a task can have (a Frappe name column).
+NAME_MAX = 140
 COLUMNS = (flow.TODO, flow.IN_PROGRESS, flow.SUBMITTED, flow.RETURNED, flow.DONE, flow.PAUSED)
 # The events a task enters its status with: the newest one says since when it stands where it is.
 STATUS_EVENTS = (
@@ -445,10 +449,12 @@ def _page(
 	mixed: bool = False,
 	length: int | None = None,
 	cards: bool = True,
+	fields: list | None = None,
 ) -> list[dict]:
 	"""One page of a column. `mixed` (no `legacy` filter): an open column puts the board's own tasks, the ones a person
 	can move, before the read-only rows taken over from Lark; "Xong" stays newest first, whatever the source. Without
-	`cards` the rows come as read, for a caller that makes cards of several pages at once."""
+	`cards` the rows come as read, for a caller that makes cards of several pages at once; `fields` reads fewer than a
+	card needs (then without `cards`)."""
 	order = "deadline asc, name asc"
 	if status == flow.DONE:
 		order = "done_day desc, name desc"
@@ -456,11 +462,12 @@ def _page(
 		order = "priority desc, deadline asc, name asc"
 	if mixed and status != flow.DONE:
 		order = f"is_legacy asc, {order}"
+	assert not (fields and cards), "a card needs every card field"
 	found = frappe.get_list(
 		TASK,
 		filters=_flat(where),
 		or_filters=either,
-		fields=CARD_FIELDS,
+		fields=fields or CARD_FIELDS,
 		order_by=order,
 		limit_start=start,
 		limit_page_length=length or PAGE,
@@ -558,9 +565,7 @@ def board(filters: dict | str | None = None, shown: dict | str | None = None) ->
 	for status in COLUMNS:
 		here = where + _in_column(status, given)
 		columns[status] = {
-			"count": _count(here, either),
-			"late": late.get((status, 0), 0),
-			"late_lark": late.get((status, 1), 0),
+			**_head(status, here, either, late),
 			"cards": _page(
 				here, either, status, 0, ranked, _mixed(given), sized.get(status, PAGE), cards=False
 			),
@@ -569,6 +574,80 @@ def board(filters: dict | str | None = None, shown: dict | str | None = None) ->
 	# `_cards` fills the rows in place, so each column's list holds its cards.
 	_cards([row for entry in columns.values() for row in entry["cards"]])
 	return {"columns": columns}
+
+
+def _head(status: str, here: list, either: list, late: dict) -> dict:
+	"""What a column says above its cards: how many tasks it holds and how many of them are late."""
+	return {
+		"count": _count(here, either),
+		"late": late.get((status, 0), 0),
+		"late_lark": late.get((status, 1), 0),
+	}
+
+
+# A read, but sent as a POST like `column` (`useMutation`).
+@frappe.whitelist(methods=["GET", "POST"])
+def changed(
+	names: list | str | None = None, filters: dict | str | None = None, shown: dict | str | None = None
+) -> dict:
+	"""After the board heard tasks `names` move (`design_task_notice.after_move`): what `board` would answer under the same
+	filters and `shown`, cheaper. Each column gives its counts and the names of its shown cards in order; the cards come
+	only for the moved tasks and for the last ones of each column, where a task enters when one above it leaves. The
+	board keeps its other cards as they are.
+	"""
+	access.require(READ)
+	wanted = _names(names)
+	given = _parse(filters)
+	sized = _shown(shown)
+	where, either = _where(given)
+	ranked = _ranked(given)
+	late = _late(where, either)
+	columns, fetch = {}, set(wanted)
+	for status in COLUMNS:
+		here = where + _in_column(status, given)
+		order = [
+			row.name
+			for row in _page(
+				here,
+				either,
+				status,
+				0,
+				ranked,
+				_mixed(given),
+				sized.get(status, PAGE),
+				cards=False,
+				fields=["name"],
+			)
+		]
+		columns[status] = {**_head(status, here, either, late), "names": order}
+		if wanted:
+			fetch.update(order[-len(wanted) :])
+	fetch &= {name for column in columns.values() for name in column["names"]}
+	rows = (
+		frappe.get_list(
+			TASK, filters={"name": ["in", sorted(fetch)]}, fields=CARD_FIELDS, limit_page_length=0
+		)
+		if fetch
+		else []
+	)
+	return {"columns": columns, "cards": {row.name: row for row in _cards(rows)}}
+
+
+def _names(raw) -> list[str]:
+	"""The task names `changed` is asked about: a list of strings, at most `CHANGED_MAX`, each once."""
+	if raw in (None, "", []):
+		return []
+	try:
+		given = json.loads(raw) if isinstance(raw, str) else raw
+	except ValueError:
+		given = None
+	if (
+		not isinstance(given, list)
+		or len(given) > CHANGED_MAX
+		or not all(isinstance(n, str) and 0 < len(n) <= NAME_MAX for n in given)
+	):
+		frappe.throw(_("Bộ lọc không hợp lệ."))
+	return sorted(set(given))
 
 
 def _shown(raw) -> dict[str, int]:

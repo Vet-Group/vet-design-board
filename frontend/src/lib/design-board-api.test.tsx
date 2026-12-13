@@ -5,8 +5,8 @@ import { FrappeContext, useFrappeGetCall, useSWRConfig } from 'frappe-react-sdk'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { UiError } from '@vet/ui'
 import { board, card } from '../test-support/design-board-fixtures'
-import type { DesignBoardColumns } from '../types/design-board'
-import { boardKey, designTaskPath, moveCard, UPLOADS_AT_ONCE, uploadImages, useOptimisticMove } from './design-board-api'
+import type { DesignBoardChanges, DesignBoardColumns, DesignColumnStatus } from '../types/design-board'
+import { boardKey, DESIGN_COLUMNS, designTaskPath, moveCard, patchBoard, useBoardPatch, UPLOADS_AT_ONCE, uploadImages, useOptimisticMove } from './design-board-api'
 
 describe('moveCard', () => {
   const before = board([card({ name: 'DT-1' }), card({ name: 'DT-2', sku: 'MUG-ABC62' }), card({ name: 'DT-3', status: 'in_progress' })], { todo: 40 })
@@ -241,5 +241,132 @@ describe('uploadImages', () => {
 
   it('answers nothing when no image was picked', async () => {
     expect(await uploadImages([])).toBeUndefined()
+  })
+})
+
+describe('patchBoard', () => {
+  const before = board([card({ name: 'DT-1' }), card({ name: 'DT-2', sku: 'MUG-ABC62' }), card({ name: 'DT-3', status: 'in_progress' })], { todo: 40 })
+  const changes = (names: Partial<Record<DesignColumnStatus, string[]>>, cards: DesignBoardChanges['cards'], counts: Partial<Record<DesignColumnStatus, number>> = {}): DesignBoardChanges => ({
+    columns: Object.fromEntries(DESIGN_COLUMNS.map((status) => [status, { count: counts[status] ?? (names[status] ?? []).length, late: 0, late_lark: 0, names: names[status] ?? [] }])) as DesignBoardChanges['columns'],
+    cards,
+  })
+  const namesOf = (after: DesignBoardColumns | null, status: DesignColumnStatus) => after?.columns[status].cards.map((entry) => entry.name)
+
+  it('puts the moved card where the server says, keeps the cards it holds, and takes the counts given', () => {
+    const moved = card({ name: 'DT-2', sku: 'MUG-ABC62', status: 'in_progress' })
+    const after = patchBoard(before, changes({ todo: ['DT-1', 'DT-9'], in_progress: ['DT-3', 'DT-2'] }, { 'DT-2': moved, 'DT-9': card({ name: 'DT-9' }) }, { todo: 39 }), ['DT-2'])
+    expect(namesOf(after, 'todo')).toEqual(['DT-1', 'DT-9'])
+    expect(namesOf(after, 'in_progress')).toEqual(['DT-3', 'DT-2'])
+    expect(after?.columns.todo.count).toBe(39)
+    expect(after?.columns.in_progress.cards[1]).toBe(moved)
+    // A card the board held and nothing moved is the same object: its row does not render again.
+    expect(after?.columns.todo.cards[0]).toBe(before.columns.todo.cards[0])
+  })
+
+  it('takes a moved task off the board when no column names it (filtered out, or not of the person\u2019s stores)', () => {
+    const after = patchBoard(before, changes({ todo: ['DT-1'], in_progress: ['DT-3'] }, {}), ['DT-2'])
+    expect(DESIGN_COLUMNS.flatMap((status) => namesOf(after, status) ?? [])).toEqual(['DT-1', 'DT-3'])
+  })
+
+  it('gives up when a task is named in two columns (it moved between the reads of the two)', () => {
+    expect(patchBoard(before, changes({ todo: ['DT-1', 'DT-2'], in_progress: ['DT-3', 'DT-2'] }, { 'DT-2': card({ name: 'DT-2' }) }), ['DT-2'])).toBeNull()
+  })
+
+  it('never keeps the old card of a moved task, and gives up when a named card is in neither', () => {
+    expect(patchBoard(before, changes({ todo: ['DT-1', 'DT-2'], in_progress: ['DT-3'] }, {}), ['DT-2'])).toBeNull()
+    expect(patchBoard(before, changes({ todo: ['DT-1', 'DT-7'], in_progress: ['DT-3'] }, {}), [])).toBeNull()
+  })
+})
+
+describe('useBoardPatch', () => {
+  const filters = { design_store: 'E2E-PATCH' }
+  const key = boardKey(filters)
+  const before = board([card({ name: 'DT-1' }), card({ name: 'DT-2', sku: 'MUG-ABC62' })])
+  const answer: DesignBoardChanges = {
+    columns: Object.fromEntries(DESIGN_COLUMNS.map((status) => [status, { count: status === 'todo' ? 1 : status === 'in_progress' ? 1 : 0, late: 0, late_lark: 0, names: status === 'todo' ? ['DT-1'] : status === 'in_progress' ? ['DT-2'] : [] }])) as DesignBoardChanges['columns'],
+    cards: { 'DT-2': card({ name: 'DT-2', sku: 'MUG-ABC62', status: 'in_progress' }) },
+  }
+  const posts = vi.fn()
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <FrappeContext.Provider value={{ call: { get: vi.fn(() => new Promise(() => undefined)), post: posts } } as never}>{children}</FrappeContext.Provider>
+  )
+  async function open() {
+    const view = renderHook(
+      () => ({
+        board: useFrappeGetCall<{ message: DesignBoardColumns }>('vet_design_board.screens.design_board.board', { filters: JSON.stringify(filters) }, key),
+        patch: useBoardPatch(filters),
+        move: useOptimisticMove(filters),
+        swr: useSWRConfig(),
+      }),
+      { wrapper },
+    )
+    await act(() => view.result.current.swr.mutate(key, { message: before }, { revalidate: false }))
+    return view
+  }
+  const namesIn = (data: unknown, status: DesignColumnStatus) => (data as { message: DesignBoardColumns } | undefined)?.message.columns[status].cards.map((entry) => entry.name)
+  afterEach(() => posts.mockReset())
+
+  it('asks `changed` for the moved tasks only and writes the answer into the board on screen', async () => {
+    posts.mockResolvedValue({ message: answer })
+    const { result } = await open()
+    let patched: string | undefined
+    await act(async () => {
+      patched = await result.current.patch(['DT-2'])
+    })
+    expect(patched).toBe('patched')
+    expect(posts).toHaveBeenCalledWith('vet_design_board.screens.design_board.changed', { filters: JSON.stringify(filters), names: '["DT-2"]' })
+    expect(namesIn(result.current.board.data, 'in_progress')).toEqual(['DT-2'])
+    expect(namesIn(result.current.board.data, 'todo')).toEqual(['DT-1'])
+  })
+
+  it('patches nothing while a move of the person is on its way, which reads the board itself', async () => {
+    posts.mockResolvedValue({ message: answer })
+    const { result } = await open()
+    let finish: () => void = () => undefined
+    let moving: Promise<unknown> = Promise.resolve()
+    act(() => {
+      moving = result.current.move('DT-1', 'in_progress', () => new Promise<void>((resolve) => (finish = resolve)))
+    })
+    let patched: string | undefined
+    await act(async () => {
+      patched = await result.current.patch(['DT-2'])
+    })
+    expect(patched).toBe('skip')
+    expect(posts).not.toHaveBeenCalled()
+    await act(async () => {
+      finish()
+      await moving
+    })
+  })
+
+  it('drops an older answer that comes back after a newer patch was asked', async () => {
+    let first: (value: unknown) => void = () => undefined
+    posts.mockReturnValueOnce(new Promise((resolve) => (first = resolve))).mockResolvedValueOnce({ message: answer })
+    const { result } = await open()
+    let older: Promise<string> = Promise.resolve('patched')
+    act(() => {
+      older = result.current.patch(['DT-1'])
+    })
+    await act(async () => {
+      await result.current.patch(['DT-2'])
+      first({ message: answer })
+    })
+    expect(await older).toBe('fallback')
+  })
+
+  it('drops an answer asked before a move that came and went meanwhile: the move read the whole board after it', async () => {
+    let first: (value: unknown) => void = () => undefined
+    posts.mockReturnValueOnce(new Promise((resolve) => (first = resolve)))
+    const { result } = await open()
+    let patching: Promise<string> = Promise.resolve('patched')
+    act(() => {
+      patching = result.current.patch(['DT-2'])
+    })
+    await act(async () => {
+      await result.current.move('DT-1', 'in_progress', () => Promise.resolve())
+      first({ message: answer })
+    })
+    expect(await patching).toBe('skip')
+    expect(namesIn(result.current.board.data, 'in_progress')).not.toContain('DT-2')
   })
 })

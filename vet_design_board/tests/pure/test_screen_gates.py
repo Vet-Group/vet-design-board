@@ -10,7 +10,7 @@ OWN_GATE_ENDPOINTS = {
 	# query; its moves are `vet_design_board.design_task`, each with its own gate.
 	*(
 		("design_board.py", name)
-		for name in ("options", "board", "column", "rows", "palette", "suggest", "task")
+		for name in ("options", "board", "changed", "column", "rows", "palette", "suggest", "task")
 	),
 	# The duplicate brief warning: the people who may create a task (`design.task.create`), then the store scope.
 	("design_board.py", "duplicates"),
