@@ -188,8 +188,8 @@ class TestColumns(BoardCase):
 		todo = next(card for card in board["todo"]["cards"] if card.name == self.todo)
 		self.assertEqual(answer["cards"][self.todo].category_name, todo.category_name)
 		self.assertNotIn("no-such-task", answer["cards"])
-		# Only the moved task and the last card of each column (one moved: one may have come in from below) are sent.
-		last = {column["cards"][-1].name for column in board.values() if column["cards"]}
+		# Only the moved tasks and the last cards of each column (two asked: two may have come in from below) are sent.
+		last = {card.name for column in board.values() for card in column["cards"][-2:]}
 		self.assertEqual(set(answer["cards"]), {self.todo} | last)
 		# A filter that leaves the task out shows it in no column and sends no card for it.
 		narrowed = self.as_user(SELLER_A, design_board.changed, [self.todo], {"status": "in_progress"})
@@ -197,7 +197,7 @@ class TestColumns(BoardCase):
 		self.assertNotIn(self.todo, narrowed["cards"])
 
 	def test_changed_refuses_a_list_that_is_no_list_of_names_or_too_long(self):
-		for names in ("not json", ["ok", 3], ["x"] * (design_board.CHANGED_MAX + 1)):
+		for names in ("not json", ["ok", 3], ["ok", ""], ["x" * 141], ["x"] * (design_board.CHANGED_MAX + 1)):
 			with self.subTest(names=names), self.assertRaises(frappe.ValidationError):
 				self.as_user(SELLER_A, design_board.changed, names)
 

@@ -59,6 +59,8 @@ SUGGEST_THEMES_READ = 200
 DONE_DAYS = 30
 # The most tasks one `changed` call reads: the moves the board heard in a couple of seconds, not a page.
 CHANGED_MAX = 50
+# The longest name a task can have (a Frappe name column).
+NAME_MAX = 140
 COLUMNS = (flow.TODO, flow.IN_PROGRESS, flow.SUBMITTED, flow.RETURNED, flow.DONE, flow.PAUSED)
 # The events a task enters its status with: the newest one says since when it stands where it is.
 STATUS_EVENTS = (
@@ -460,6 +462,7 @@ def _page(
 		order = "priority desc, deadline asc, name asc"
 	if mixed and status != flow.DONE:
 		order = f"is_legacy asc, {order}"
+	assert not (fields and cards), "a card needs every card field"
 	found = frappe.get_list(
 		TASK,
 		filters=_flat(where),
@@ -620,7 +623,13 @@ def changed(
 		if wanted:
 			fetch.update(order[-len(wanted) :])
 	fetch &= {name for column in columns.values() for name in column["names"]}
-	rows = frappe.get_list(TASK, filters={"name": ["in", sorted(fetch)]}, fields=CARD_FIELDS) if fetch else []
+	rows = (
+		frappe.get_list(
+			TASK, filters={"name": ["in", sorted(fetch)]}, fields=CARD_FIELDS, limit_page_length=0
+		)
+		if fetch
+		else []
+	)
 	return {"columns": columns, "cards": {row.name: row for row in _cards(rows)}}
 
 
@@ -635,7 +644,7 @@ def _names(raw) -> list[str]:
 	if (
 		not isinstance(given, list)
 		or len(given) > CHANGED_MAX
-		or not all(isinstance(n, str) and n for n in given)
+		or not all(isinstance(n, str) and 0 < len(n) <= NAME_MAX for n in given)
 	):
 		frappe.throw(_("Bộ lọc không hợp lệ."))
 	return sorted(set(given))

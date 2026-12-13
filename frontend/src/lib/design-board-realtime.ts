@@ -19,16 +19,22 @@ export function DesignTaskBridge(): null {
       const task = data?.task
       if (typeof task === 'string') unread.forEach((names) => names.add(task))
     }
+    // A socket that dropped and came back missed what was announced meanwhile: each board reads everything.
+    const missed = () => unread.forEach((names) => names.add(MISSED))
     socket?.on(DESIGN_TASK, note)
+    socket?.io.on('reconnect', missed)
     return () => {
       socket?.off(DESIGN_TASK, note)
+      socket?.io.off('reconnect', missed)
     }
   }, [socket])
   return null
 }
 
-/** For each board listening, the tasks it heard move and has not read yet. */
+/** For each board listening, the tasks it heard move and has not read yet; `MISSED` once some went unheard. */
 const unread = new Set<Set<string>>()
+// No task is named with an empty string.
+const MISSED = ''
 
 /**
  * Calls `onChange` shortly after a design task moved anywhere, a burst once and at most once per `gapMs`: the sheet of
@@ -41,7 +47,7 @@ export function useDesignTaskChanged(onChange: () => void, gapMs: number = OPEN_
 
 /**
  * Like `useDesignTaskChanged`, with the names of the tasks that moved since the last call: the board reads only their
- * cards. Null when it heard of a change without a name (the socket came back after missing some): read everything.
+ * cards. Null when it heard of a change without a name, or the socket came back after missing some: read everything.
  */
 export function useDesignTaskMoves(onMoves: (names: string[] | null) => void, gapMs: number = OPEN_RECORD_GAP_MS): void {
   const names = useRef(new Set<string>())
@@ -55,7 +61,7 @@ export function useDesignTaskMoves(onMoves: (names: string[] | null) => void, ga
   const read = () => {
     const heard = [...names.current]
     names.current.clear()
-    onMoves(heard.length ? heard : null)
+    onMoves(heard.length && !heard.includes(MISSED) ? heard : null)
   }
   useAnnouncement(DESIGN_TASK, useLimitedRead(read, DEBOUNCE_MS, gapMs))
 }

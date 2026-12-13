@@ -35,6 +35,7 @@ import {
   withViewTransition,
   NotFound,
   SavedViewsMenu,
+  SCREEN_GAP_MS,
 } from '@vet/ui'
 import { CreateTaskDialog, type TaskPrefill } from '../../components/design-task-dialogs'
 import { DesignTaskSheet, PriorityChip, STATUS_TONE, SalesChip, lateDays } from '../../components/design-task-sheet'
@@ -64,6 +65,8 @@ import type {
   DesignWorkType,
 } from '../../types/design-board'
 
+/** The longest a board patches moved cards before it reads everything again. */
+const FULL_READ_MS = 5 * 60_000
 const TOAST_MS = 6000
 const WORK_TYPES: DesignWorkType[] = ['design', 'video', 'order']
 const STATUSES: DesignTaskStatus[] = [...DESIGN_COLUMNS, 'void']
@@ -727,11 +730,22 @@ function BoardScreen({ mayCreate, mayManage }: { mayCreate: boolean; mayManage: 
 
   const reload = () => (list ? rows.reload() : board.reload())
   const patch = useBoardPatch(list ? null : boardFilters, counts)
-  // Tasks moved elsewhere: the board reads only their cards; the list, or a move it cannot place, reads everything.
+  // When the board last read everything: a patch reads only moved cards, so a cover, a sale or a late badge that
+  // changed without a move waits for the next full read.
+  const readAll = useRef(0)
+  useEffect(() => {
+    readAll.current = Date.now()
+  }, [])
+  const reloadAll = () => {
+    readAll.current = Date.now()
+    reload()
+  }
+  // Tasks moved elsewhere: the board reads only their cards; the list, a move it cannot place, or a board whose last
+  // full read is old, reads everything. As often as a full read (`SCREEN_GAP_MS`): `changed` asks the same counts.
   useDesignTaskMoves((moved) => {
-    if (list || !moved) return reload()
-    patch(moved).then((patched) => patched || reload(), reload)
-  })
+    if (list || !moved || Date.now() - readAll.current > FULL_READ_MS) return reloadAll()
+    patch(moved).then((patched) => patched || reloadAll(), reloadAll)
+  }, SCREEN_GAP_MS)
 
   useEffect(() => {
     // A toast with a button stays until it is used or closed: a person needs time to read it and reach the button.

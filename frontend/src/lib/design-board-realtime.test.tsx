@@ -40,7 +40,12 @@ describe('useDesignTaskChanged', () => {
 describe('useDesignTaskMoves', () => {
   it('hands the board the names the socket announced since its last read, each once, and null for a change without one', () => {
     const listeners: ((data?: unknown) => void)[] = []
-    const socket = { on: (_event: string, listener: (data?: unknown) => void) => listeners.push(listener), off: vi.fn() }
+    const reconnects: (() => void)[] = []
+    const socket = {
+      on: (_event: string, listener: (data?: unknown) => void) => listeners.push(listener),
+      off: vi.fn(),
+      io: { on: (_event: string, listener: () => void) => reconnects.push(listener), off: vi.fn() },
+    }
     render(
       <FrappeContext.Provider value={{ socket } as never}>
         <DesignTaskBridge />
@@ -53,6 +58,11 @@ describe('useDesignTaskMoves', () => {
     for (const data of [{ task: 'DT-1' }, { task: 'DT-2' }, { task: 'DT-1' }, { nothing: 1 }]) listeners.forEach((listener) => listener(data))
     read()
     read()
-    expect(moves).toEqual([['DT-1', 'DT-2'], null])
+    // A socket that came back missed some moves: the next read is of everything, even with names heard since.
+    listeners.forEach((listener) => listener({ task: 'DT-3' }))
+    reconnects.forEach((listener) => listener())
+    read()
+    read()
+    expect(moves).toEqual([['DT-1', 'DT-2'], null, null, null])
   })
 })

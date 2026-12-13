@@ -31,7 +31,7 @@ const state: {
 } = { board: query<DesignBoardColumns>(null), rows: query<DesignTaskRows>(null), larkRows: null, sheet: null, duplicates: [], hasTasks: true, boardAsked: [], suggest: { theme: [], q: [] }, suggestAsked: [], rowsAsked: [], shownAsked: [] }
 const columnRun = vi.fn()
 const patchRun = vi.fn()
-const live = vi.hoisted(() => ({ moves: undefined as ((names: string[] | null) => void) | undefined }))
+const live = vi.hoisted(() => ({ moves: undefined as ((names: string[] | null) => void) | undefined, gap: 0 }))
 const createRun = vi.fn()
 const readRun = vi.fn()
 const claimRun = vi.fn()
@@ -46,8 +46,9 @@ const priorityRun = vi.fn()
 vi.mock('frappe-react-sdk', () => ({ useFrappeEventListener: () => undefined }))
 vi.mock('../../lib/design-board-realtime', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../lib/design-board-realtime')>()),
-  useDesignTaskMoves: (onMoves: (names: string[] | null) => void) => {
+  useDesignTaskMoves: (onMoves: (names: string[] | null) => void, gap: number) => {
     live.moves = onMoves
+    live.gap = gap
   },
 }))
 // The saved views of the board are the Workspace's menu, checked in erp; here it reads nothing.
@@ -324,6 +325,23 @@ describe('DesignBoard realtime', () => {
     await act(async () => live.moves?.(['DT-1', 'DT-2']))
     expect(patchRun).toHaveBeenCalledWith(['DT-1', 'DT-2'])
     expect(state.board.reload).not.toHaveBeenCalled()
+    // As seldom as a full read: `changed` asks the same counts.
+    expect(live.gap).toBe(30_000)
+  })
+
+  it('reads everything again once its last full read is five minutes old, for what changed without a move', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      renderBoard('/design/board')
+      vi.advanceTimersByTime(5 * 60_000 + 1)
+      await act(async () => live.moves?.(['DT-1']))
+      expect(state.board.reload).toHaveBeenCalledTimes(1)
+      expect(patchRun).not.toHaveBeenCalled()
+      await act(async () => live.moves?.(['DT-1']))
+      expect(patchRun).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('reads the whole board when it cannot place a move, or heard of one without a name', async () => {

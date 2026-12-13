@@ -453,15 +453,24 @@ export const CHANGED_MAX = 50
 export function patchBoard(board: DesignBoardColumns, answer: DesignBoardChanges, moved: string[]): DesignBoardColumns | null {
   const held = new Map(DESIGN_COLUMNS.flatMap((status) => board.columns[status].cards.map((card) => [card.name, card] as const)))
   for (const name of moved) held.delete(name)
+  const seen = new Set<string>()
   const columns = { ...board.columns }
   for (const status of DESIGN_COLUMNS) {
     const { names, ...counts } = answer.columns[status]
     const cards = names.map((name) => answer.cards[name] ?? held.get(name))
     if (!cards.every((card) => card !== undefined)) return null
+    // Each column is read at its own instant: a task that moved in between is named twice.
+    for (const name of names) {
+      if (seen.has(name)) return null
+      seen.add(name)
+    }
     columns[status] = { ...counts, cards }
   }
   return { columns }
 }
+
+/** Per board read (its cache key), the moves on their way: a patch then would show the board from before the move. */
+const movesUnderway = new Map<string, number>()
 
 /** The board's read under `filters` and `shown` as SWR caches it, for a hook that writes it; no read on mount. */
 function useBoardCache(filters: DesignBoardFilters | null, shown?: ShownCards) {
@@ -476,15 +485,20 @@ function useBoardCache(filters: DesignBoardFilters | null, shown?: ShownCards) {
 
 /**
  * Brings the open board up to date after tasks `moved` elsewhere, reading only their cards (`changed`) instead of the
- * whole board. Resolves false when it could not (no board open or read yet, too many tasks, a card missing): the
- * caller reads the board again.
+ * whole board. Resolves false when it could not (no board open or read yet, too many tasks, a card missing, a move of
+ * the person's own on its way, a later patch already asked): the caller reads the board again.
  */
 export function useBoardPatch(filters: DesignBoardFilters | null, shown?: ShownCards): (moved: string[]) => Promise<boolean> {
-  const { params, data, mutate } = useBoardCache(filters, shown)
+  const { params, key, data, mutate } = useBoardCache(filters, shown)
   const { run } = useMutation<Record<string, unknown>, DesignBoardChanges>(DESIGN_BOARD_METHOD.changed)
+  const asked = useRef(0)
   return async (moved: string[]): Promise<boolean> => {
-    if (!params || !data || moved.length > CHANGED_MAX) return false
+    const moving = () => Boolean(key && movesUnderway.get(key))
+    if (!params || !data || moved.length > CHANGED_MAX || moving()) return false
+    const mine = ++asked.current
     const answer = await run({ ...params, names: JSON.stringify(moved) })
+    // An older answer must not land over a newer one, nor over a move the person started meanwhile.
+    if (mine !== asked.current || moving()) return false
     let patched = false
     await mutate(
       (current) => {
@@ -533,18 +547,25 @@ export function useOptimisticMove(filters: DesignBoardFilters | null, shown?: Sh
         return answer
       }
       let answer: R | undefined
-      await mutate(
-        async () => {
-          answer = await run()
-          return undefined
-        },
-        {
-          optimisticData: (current) => ({ message: moveCard((current ?? shownBoard).message, task, to) }),
-          rollbackOnError: true,
-          populateCache: false,
-          revalidate: true,
-        },
-      )
+      movesUnderway.set(key, (movesUnderway.get(key) ?? 0) + 1)
+      try {
+        await mutate(
+          async () => {
+            answer = await run()
+            return undefined
+          },
+          {
+            optimisticData: (current) => ({ message: moveCard((current ?? shownBoard).message, task, to) }),
+            rollbackOnError: true,
+            populateCache: false,
+            revalidate: true,
+          },
+        )
+      } finally {
+        const left = (movesUnderway.get(key) ?? 1) - 1
+        if (left) movesUnderway.set(key, left)
+        else movesUnderway.delete(key)
+      }
       return answer as R
     },
     [key, mutate],
