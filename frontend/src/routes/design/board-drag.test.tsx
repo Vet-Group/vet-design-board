@@ -1,16 +1,29 @@
 // @vitest-environment jsdom
-import { render } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, cleanup, fireEvent, render } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { card } from '../../test-support/design-board-fixtures'
-import { DragCard, DropColumn, renderDragPreview, type BoardDrag } from './board-drag'
+import { CROSS_LANE, DragCard, DropColumn, renderDragPreview, useBoardDrag, type BoardDrag } from './board-drag'
 
 type Source = { source: { data: Record<string, unknown> } }
 const targets = vi.hoisted(() => [] as { canDrop: (args: Source) => boolean }[])
+const monitors = vi.hoisted(() => [] as { onDragStart: (args: Source) => void; onDrop: (args: { location: { current: { dropTargets: unknown[] } } }) => void }[])
+// What a drag reads of the task it holds: never answered here.
+vi.mock('../../lib/design-board-api', async (original) => ({
+  ...(await original<typeof import('../../lib/design-board-api')>()),
+  useDesignTaskRead: () => ({ run: () => new Promise(() => {}), busy: false }),
+  useClaimDesignTask: () => ({ run: vi.fn(), busy: false }),
+  useUnclaimDesignTask: () => ({ run: vi.fn(), busy: false }),
+  useResumeDesignTask: () => ({ run: vi.fn(), busy: false }),
+}))
 // The real adapter, with a note of each drop target a column registers.
 vi.mock('@atlaskit/pragmatic-drag-and-drop/element/adapter', async (original) => {
   const real = await original<typeof import('@atlaskit/pragmatic-drag-and-drop/element/adapter')>()
   return {
     ...real,
+    monitorForElements: (args: Parameters<typeof real.monitorForElements>[0]) => {
+      monitors.push(args as unknown as (typeof monitors)[number])
+      return real.monitorForElements(args)
+    },
     dropTargetForElements: (args: Parameters<typeof real.dropTargetForElements>[0]) => {
       targets.push(args as unknown as (typeof targets)[number])
       return real.dropTargetForElements(args)
@@ -113,3 +126,38 @@ describe('DropColumn in a lane', () => {
     expect(canDrop(2, 'b@example.test')).toBe(true)
   })
 })
+
+describe('letting go of a card over a cell of another lane', () => {
+  afterEach(cleanup)
+  function Lanes({ onSay }: { onSay: (text: string) => void }) {
+    const drag = useBoardDrag({ move: vi.fn(), onSay, onStep: vi.fn(), onDone: vi.fn() })
+    return (
+      <>
+        <DropColumn status="in_progress" lane="a@example.test" drag={drag} data-testid="own" />
+        <DropColumn status="in_progress" lane="b@example.test" drag={drag} data-testid="other" />
+      </>
+    )
+  }
+  const letGo = (testid: string, onSay: (text: string) => void) => {
+    const view = render(<Lanes onSay={onSay} />)
+    const monitor = monitors.at(-1)!
+    act(() => monitor.onDragStart({ source: { data: { designTaskCard: card({ designer: 'a@example.test' }) } } }))
+    fireEvent.dragEnter(view.getByTestId(testid))
+    // Nothing takes the card: no drop target of the cell it is over.
+    act(() => monitor.onDrop({ location: { current: { dropTargets: [] } } }))
+  }
+
+  it('says it drops only in its own lane, and where to change the person', () => {
+    const onSay = vi.fn()
+    letGo('other', onSay)
+    expect(onSay).toHaveBeenCalledWith(CROSS_LANE)
+    expect(CROSS_LANE).toBe('Chỉ kéo được trong làn của thẻ; muốn đổi người thì dùng "Giao cho…".')
+  })
+
+  it('does not say it over a cell of its own lane', () => {
+    const onSay = vi.fn()
+    letGo('own', onSay)
+    expect(onSay).not.toHaveBeenCalledWith(CROSS_LANE)
+  })
+})
+

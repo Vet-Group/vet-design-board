@@ -1,5 +1,5 @@
 import type { ColumnDef } from '@tanstack/react-table'
-import { ChevronDown, ChevronsLeft, Columns3, Images, List, Plus } from 'lucide-react'
+import { ChevronDown, ChevronsLeft, ChevronsRight, Columns3, Images, List, Plus } from 'lucide-react'
 import { parseAsInteger, parseAsString, parseAsStringLiteral, useQueryStates } from 'nuqs'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSWRConfig } from 'swr'
@@ -276,6 +276,15 @@ function Board({
   // A lane layout (computer only) groups the loaded cards by designer; no read of its own.
   const laneList = useMemo(() => (lanes ? groupLanes(columns, options?.designers ?? []) : null), [lanes, columns, options?.designers])
   const template = columns.map((column) => (folded(column.status) ? COLLAPSED_TRACK : 'minmax(0, 1fr)')).join(' ')
+  // The row of each lane's bar; its cells take the next one, and a shut lane has none, so it leaves no empty row (and no double gap).
+  const laneRow = (laneList ?? []).map((_lane, at, all) => 2 + all.slice(0, at).reduce((rows, before) => rows + (shut.has(before.key) ? 1 : 2), 0))
+  const footRow = 2 + (laneList ?? []).reduce((rows, lane) => rows + (shut.has(lane.key) ? 1 : 2), 0)
+  const emptyColumn = (
+    // A dashed frame says the column is empty, not still loading, and shows where a dragged card lands.
+    <p className="m-0 rounded-control border border-dashed border-line px-2 py-3 text-center text-[12.5px] text-muted mobile:border-0 mobile:px-0.5 mobile:text-left">
+      Chưa có task
+    </p>
+  )
   // The pieces of a column, shared by the plain layout and the lanes.
   const strip = (column: ColumnView) => (
     <h2 className="m-0 w-full text-[13px] font-semibold">
@@ -292,6 +301,25 @@ function Board({
         </Badge>
         <span className="[writing-mode:vertical-rl]">{DESIGN_STATUS_LABEL[column.status]}</span>
         {column.late ? <span className="text-[11.5px] font-medium text-danger-strong [writing-mode:vertical-rl]">{formatNumber(column.late)} quá hạn</span> : null}
+      </button>
+    </h2>
+  )
+  // A folded column's head over the lanes: its count and the button that opens it, short enough to keep the head row as high as the others.
+  const stripHead = (column: ColumnView) => (
+    <h2 className="m-0 flex flex-col items-center gap-1 text-[13px] font-semibold">
+      <Badge tone={STATUS_TONE[column.status]} className="font-mono tabular-nums">
+        {formatNumber(column.count)}
+      </Badge>
+      <button
+        type="button"
+        id={`design-fold-${column.status}`}
+        aria-expanded={false}
+        aria-label={`Mở cột ${DESIGN_STATUS_LABEL[column.status]}${column.late ? `, ${formatNumber(column.late)} quá hạn` : ''}`}
+        title={`Mở cột ${DESIGN_STATUS_LABEL[column.status]}`}
+        onClick={() => fold(column.status)}
+        className="inline-flex size-6 items-center justify-center rounded-control text-muted hover:bg-selected hover:text-fg"
+      >
+        <ChevronsRight className="size-4" aria-hidden />
       </button>
     </h2>
   )
@@ -396,32 +424,43 @@ function Board({
               <div
                 key={column.status}
                 style={{ gridColumn: at + 1, gridRow: 1 }}
-                className={cn('sticky top-0 z-[2] min-w-0 rounded-card border border-divider bg-app', folded(column.status) ? 'p-1' : 'p-2')}
+                className={cn('sticky top-0 z-[2] min-w-0 self-start rounded-card border border-divider bg-app', folded(column.status) ? 'p-1' : 'flex flex-col gap-2 p-2')}
               >
-                {folded(column.status) ? strip(column) : heading(column)}
+                {folded(column.status) ? stripHead(column) : heading(column)}
+                {/* Once, at the top, not in each lane. */}
+                {!folded(column.status) && column.cards.length === 0 ? emptyColumn : null}
               </div>
             ))}
             {laneList.map((lane, row) => (
-              <LaneHeader key={lane.key} lane={lane} open={!shut.has(lane.key)} onToggle={() => onShutLane(lane.key)} style={{ gridColumn: '1 / -1', gridRow: 2 + 2 * row }} />
+              <LaneHeader
+                key={lane.key}
+                lane={lane}
+                open={!shut.has(lane.key)}
+                controls={shut.has(lane.key) ? undefined : columns.map((column) => `design-lane-${row}-${column.status}`).join(' ')}
+                onToggle={() => onShutLane(lane.key)}
+                style={{ gridColumn: '1 / -1', gridRow: laneRow[row] }}
+              />
             ))}
             {columns.map((column, at) => (
               <Fragment key={column.status}>
                 {laneList.map((lane, row) => {
                   if (shut.has(lane.key)) return null
                   const cards = lane.cards[column.status] ?? []
-                  const cell = { gridColumn: at + 1, gridRow: 3 + 2 * row }
-                  const label = `${DESIGN_STATUS_LABEL[column.status]}, ${lane.label}, ${cards.length}`
-                  // A folded column keeps its strip in every lane, and its cell still takes a drop.
+                  const cell = { gridColumn: at + 1, gridRow: laneRow[row]! + 1 }
+                  // A group, not a section: dozens of cells would be dozens of landmarks. They stay in the page column by column, which is the order of J and K.
+                  const cellProps = { id: `design-lane-${row}-${column.status}`, role: 'group', 'aria-label': `${lane.label} · ${DESIGN_STATUS_LABEL[column.status]}`, status: column.status, lane: lane.key, drag, style: cell } as const
+                  // A folded column keeps a narrow cell in every lane, which still takes a drop; its head above holds only the count and the button that opens it.
                   return folded(column.status) ? (
-                    <DropColumn key={lane.key} status={column.status} lane={lane.key} drag={drag} aria-label={label} data-collapsed style={cell} className="min-w-0 rounded-card border border-divider p-1" />
+                    <DropColumn key={lane.key} {...cellProps} data-collapsed className="min-w-0 rounded-card border border-divider p-1" />
                   ) : (
-                    <DropColumn key={lane.key} status={column.status} lane={lane.key} drag={drag} aria-label={label} style={cell} className="flex min-h-10 min-w-0 flex-col gap-2 rounded-card border border-divider p-2">
+                    // An empty cell is quiet (no border, no fill) until a card is dragged and it takes a drop.
+                    <DropColumn key={lane.key} {...cellProps} className={cn('flex min-h-10 min-w-0 flex-col gap-2 rounded-card border p-2', cards.length ? 'border-divider' : 'border-transparent bg-transparent')}>
                       {cards.length ? cardList(cards) : null}
                     </DropColumn>
                   )
                 })}
                 {!folded(column.status) && column.cards.length < column.count ? (
-                  <div style={{ gridColumn: at + 1, gridRow: 3 + 2 * laneList.length }} className="flex min-w-0 flex-col gap-2">
+                  <div style={{ gridColumn: at + 1, gridRow: footRow }} className="flex min-w-0 flex-col gap-2">
                     {foot(column)}
                   </div>
                 ) : null}
@@ -457,14 +496,7 @@ function Board({
                 className={cn('flex min-w-0 flex-col gap-2 rounded-card border border-divider p-2 mobile:border-0 mobile:p-0', tab === column.status ? null : 'mobile:hidden')}
               >
                 {heading(column)}
-                {column.cards.length ? (
-                  cardList(column.cards)
-                ) : (
-                  // A dashed frame says the column is empty, not still loading, and shows where a dragged card lands.
-                  <p className="m-0 rounded-control border border-dashed border-line px-2 py-3 text-center text-[12.5px] text-muted mobile:border-0 mobile:px-0.5 mobile:text-left">
-                    Chưa có task
-                  </p>
-                )}
+                {column.cards.length ? cardList(column.cards) : emptyColumn}
                 {foot(column)}
               </DropColumn>
             ),
@@ -625,7 +657,7 @@ function BoardScreen({ mayCreate, mayManage }: { mayCreate: boolean; mayManage: 
   const free = parseCond(url.cond)
   const partner = session.roles.includes(PARTNER_ROLE)
   // An address that names a view (`?view=`) is as explicit as one that names a filter.
-  const noFilter = !(url.view || url.store || url.designer || url.unassigned || url.type || url.due || url.priority || url.mine || url.legacy != null || url.q?.trim() || url.status || url.done || url.from || url.to || url.category || url.product || url.by || url.theme?.trim() || url.cond)
+  const noFilter = !(url.view || url.lanes || url.store || url.designer || url.unassigned || url.type || url.due || url.priority || url.mine || url.legacy != null || url.q?.trim() || url.status || url.done || url.from || url.to || url.category || url.product || url.by || url.theme?.trim() || url.cond)
 
   const shared: DesignBoardFilters = {
     ...(url.store ? { design_store: url.store } : {}),

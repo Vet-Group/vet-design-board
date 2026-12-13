@@ -44,14 +44,14 @@ export function groupLanes(columns: { status: DesignColumnStatus; cards: DesignT
 }
 
 /** The bar over a lane's cells: its designer, the cards loaded in it and how many of them are being designed; the button shuts the lane. */
-export function LaneHeader({ lane, open, onToggle, style }: { lane: Lane; open: boolean; onToggle: () => void; style?: CSSProperties }) {
+export function LaneHeader({ lane, open, controls, onToggle, style }: { lane: Lane; open: boolean; controls?: string; onToggle: () => void; style?: CSSProperties }) {
   return (
     <h3 style={style} className="m-0 flex min-w-0 items-center gap-3 text-[13px] font-semibold">
-      <button type="button" aria-expanded={open} onClick={onToggle} className="inline-flex min-h-8 min-w-0 items-center gap-1.5 rounded-control px-1 hover:bg-selected">
+      <button type="button" aria-expanded={open} aria-controls={controls} onClick={onToggle} className="inline-flex min-h-8 min-w-0 items-center gap-1.5 rounded-control px-1 hover:bg-selected">
         <ChevronDown aria-hidden className={cn('size-4 flex-none transition-transform duration-150 ease-out motion-reduce:transition-none', !open && '-rotate-90')} />
         <span className="truncate">{lane.label}</span>
       </button>
-      <span className="flex-none font-normal tabular-nums text-muted">{formatNumber(lane.total)} thẻ</span>
+      <span className="flex-none font-normal tabular-nums text-muted">{formatNumber(lane.total)} task</span>
       <span className="flex-none font-normal tabular-nums text-muted">
         {DESIGN_STATUS_LABEL.in_progress}: {formatNumber(lane.inProgress)}
       </span>

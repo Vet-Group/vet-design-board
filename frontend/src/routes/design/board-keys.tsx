@@ -89,9 +89,10 @@ const cardElement = (name: string): HTMLElement | undefined => Array.from(docume
 /** The card the focus goes to once `name` leaves its column: the one under it, else the one above. */
 function nextInColumn(name: string): string | null {
   const element = cardElement(name)
-  const column = element?.closest('[data-column]')
-  if (!element || !column) return null
-  const list = Array.from(column.querySelectorAll<HTMLElement>(CARD))
+  const status = element?.closest<HTMLElement>('[data-column]')?.dataset.column
+  if (!element || !status) return null
+  // The whole column, in J and K order: on a board of lanes the column is several cells.
+  const list = cardElements().filter((entry) => entry.closest<HTMLElement>('[data-column]')?.dataset.column === status)
   const at = list.indexOf(element)
   return (list[at + 1] ?? list[at - 1])?.dataset.task ?? null
 }

@@ -42,6 +42,7 @@ const LEADS_TO: Record<DesignColumnStatus, readonly Lead[]> = {
 
 export const CHECKING = 'Đang kiểm tra task…'
 export const NO_MOVE = 'Không có bước nào chuyển task sang cột này.'
+export const CROSS_LANE = 'Chỉ kéo được trong làn của thẻ; muốn đổi người thì dùng "Giao cho…".'
 
 type DropState = DesignActionState & { lead: Lead | null }
 
@@ -84,12 +85,13 @@ function stateOf(column: DesignColumnStatus, drag: Drag | null): DropState | nul
   return drag.sheet ? dropState(column, drag.sheet) : { allowed: false, reason: CHECKING, lead: null }
 }
 
-/** The column of the board an element of the page is in, if any; a cell of another lane than `lane` is no place for the card. */
-function columnAt(target: EventTarget | null, lane: string | null): DesignColumnStatus | null {
+/** The column of the board an element of the page is in, if any; a cell of another lane than `lane` is no place for the card (`foreign`). */
+function columnAt(target: EventTarget | null, lane: string | null): { column: DesignColumnStatus | null; foreign: boolean } {
   const element = target instanceof Element ? target : target instanceof Node ? target.parentElement : null
   const cell = element?.closest<HTMLElement>('[data-column]')
-  if (!cell || (cell.dataset.lane !== undefined && cell.dataset.lane !== lane)) return null
-  return (cell.dataset.column as DesignColumnStatus | undefined) ?? null
+  if (!cell) return { column: null, foreign: false }
+  if (cell.dataset.lane !== undefined && cell.dataset.lane !== lane) return { column: null, foreign: true }
+  return { column: (cell.dataset.column as DesignColumnStatus | undefined) ?? null, foreign: false }
 }
 
 /**
@@ -112,7 +114,7 @@ export function useBoardDrag(handlers: {
   const resume = useResumeDesignTask().run
   const unclaim = useUnclaimDesignTask().run
   // What the listeners of the drag, bound once, read when they fire.
-  const latest = useRef({ drag, over, handlers, read, claim, resume, unclaim })
+  const latest = useRef({ drag, over, foreign: false, handlers, read, claim, resume, unclaim })
   useEffect(() => {
     latest.current = { ...latest.current, drag, handlers, read, claim, resume, unclaim }
   })
@@ -147,10 +149,13 @@ export function useBoardDrag(handlers: {
       }
     }
     const finish = (dropped: DesignColumnStatus | null) => {
-      const { drag: current, over: under } = latest.current
+      const { drag: current, over: under, foreign } = latest.current
       latest.current.over = null
+      latest.current.foreign = false
       setDrag(null)
       setOver(null)
+      // Let go over the cell of another lane: nothing takes the card, and the card says why.
+      if (!dropped && foreign && current) return latest.current.handlers.onSay(CROSS_LANE)
       // A drop lands only on a column whose move is open; let go over another column, the card says why it stayed.
       const column = dropped ?? under
       const state = column ? stateOf(column, current) : null
@@ -160,8 +165,9 @@ export function useBoardDrag(handlers: {
     }
     const track = (event: DragEvent) => {
       const held = latest.current.drag
-      const column = columnAt(event.target, held && laneKey(held.card))
+      const { column, foreign } = columnAt(event.target, held && laneKey(held.card))
       latest.current.over = column
+      latest.current.foreign = foreign
       setOver(column)
     }
     const stop = combine(
@@ -285,15 +291,17 @@ export function DropColumn({
       ref={ref}
       data-column={status}
       data-lane={lane}
-      className={cn('relative bg-app', className, state?.allowed && 'border-dashed border-line-strong', state?.allowed && drag.over === status && 'bg-selected')}
+      // A cell of a lane has no head over it, and room for the reason while a card is dragged, so it never spills onto the next lane.
+      className={cn('relative bg-app', className, lane !== undefined && state && 'min-h-24', state?.allowed && 'border-dashed border-line-strong', state?.allowed && drag.over === status && 'bg-selected')}
       {...props}
     >
       {children}
       {state && !state.allowed ? (
         <p
           className={cn(
-            'absolute inset-x-1.5 top-9 z-10 m-0 rounded-control border border-line bg-surface px-2 py-1.5 text-[12px] text-muted shadow-pop',
+            'absolute inset-x-1.5 z-10 m-0 rounded-control border border-line bg-surface px-2 py-1.5 text-[12px] text-muted shadow-pop',
             // A folded column is too narrow to read it; the reason is still said when the card is let go.
+            lane === undefined ? 'top-9' : 'top-1.5',
             '[[data-collapsed]_&]:hidden',
             // The check usually answers within a blink: "checking" fades in only if it takes longer, so a quick drag does not flicker.
             state.reason === CHECKING && 'transition-opacity delay-200 duration-150 starting:opacity-0 motion-reduce:transition-none',

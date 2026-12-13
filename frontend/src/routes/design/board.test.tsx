@@ -1768,14 +1768,14 @@ describe('DesignBoard lanes by designer', () => {
 
   it('tells in each lane header how many cards it holds and how many are being designed', () => {
     renderBoard('/design/board?lanes=designer')
-    expect(bars().map((bar) => bar.textContent)).toEqual(['Anna1 thẻĐang thiết kế: 0', 'Designer One2 thẻĐang thiết kế: 1', 'Designer Two2 thẻĐang thiết kế: 1', 'Chưa giao1 thẻĐang thiết kế: 0'])
+    expect(bars().map((bar) => bar.textContent)).toEqual(['Anna1 taskĐang thiết kế: 0', 'Designer One2 taskĐang thiết kế: 1', 'Designer Two2 taskĐang thiết kế: 1', 'Chưa giao1 taskĐang thiết kế: 0'])
   })
 
   it('puts each card in the cell of its column and its designer, and names the cell', () => {
     renderBoard('/design/board?lanes=designer')
-    expect(within(screen.getByRole('region', { name: 'Chờ làm, Designer One, 1' })).getByText('MUG-ABC65')).toBeTruthy()
-    expect(within(screen.getByRole('region', { name: 'Đang thiết kế, Designer Two, 1' })).getByText('MUG-ABC64')).toBeTruthy()
-    expect(within(screen.getByRole('region', { name: 'Chờ làm, Chưa giao, 1' })).getByText('MUG-ABC63')).toBeTruthy()
+    expect(within(screen.getByRole('group', { name: 'Designer One · Chờ làm' })).getByText('MUG-ABC65')).toBeTruthy()
+    expect(within(screen.getByRole('group', { name: 'Designer Two · Đang thiết kế' })).getByText('MUG-ABC64')).toBeTruthy()
+    expect(within(screen.getByRole('group', { name: 'Chưa giao · Chờ làm' })).getByText('MUG-ABC63')).toBeTruthy()
     // Each column head stays once, on top, with the count of the whole column.
     expect(screen.getAllByRole('heading', { level: 2 }).map((head) => head.textContent)).toHaveLength(6)
     expect(screen.getByRole('button', { name: 'Thu gọn cột Chờ làm' })).toBeTruthy()
@@ -1790,7 +1790,7 @@ describe('DesignBoard lanes by designer', () => {
     expect(screen.queryByText('MUG-ABC65')).toBeNull()
     expect(screen.getByText('MUG-ABC61')).toBeTruthy()
     // The lane's own counts stay, and the address is not touched.
-    expect(button.closest('h3')!.textContent).toContain('2 thẻ')
+    expect(button.closest('h3')!.textContent).toContain('2 task')
     expect(params().get('lanes')).toBe('designer')
     await userEvent.click(button)
     expect(button.getAttribute('aria-expanded')).toBe('true')
@@ -1840,7 +1840,7 @@ describe('DesignBoard lanes by designer', () => {
     expect(lastCard.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     await userEvent.click(button)
     expect(columnRun).toHaveBeenCalledWith({ status: 'todo', filters: JSON.stringify({}), start: 2 })
-    expect(await within(screen.getByRole('region', { name: /^Chờ làm, Designer One/ })).findByText('MUG-ABC91')).toBeTruthy()
+    expect(await within(screen.getByRole('group', { name: /^Designer One · Chờ làm/ })).findByText('MUG-ABC91')).toBeTruthy()
     await waitFor(() => expect(state.shownAsked.at(-1)).toEqual({ todo: 3 }))
   })
 
@@ -1864,5 +1864,54 @@ describe('DesignBoard lanes by designer', () => {
     expect(within(bar()).getByText('2 task đã chọn')).toBeTruthy()
     await userEvent.click(screen.getByRole('button', { name: 'Designer One', expanded: true }))
     expect(within(bar()).getByText('1 task đã chọn')).toBeTruthy()
+  })
+
+  it('names a cell as a group, not a landmark, and points each lane bar at its cells', async () => {
+    renderBoard('/design/board?lanes=designer')
+    // Only the cells of a lane are groups; the board has no region per cell.
+    expect(screen.queryByRole('region', { name: /Designer One/ })).toBeNull()
+    const button = screen.getByRole('button', { name: 'Designer One', expanded: true })
+    const ids = button.getAttribute('aria-controls')!.split(' ')
+    expect(ids).toHaveLength(6)
+    expect(ids.every((id) => document.getElementById(id)?.getAttribute('role') === 'group')).toBe(true)
+    await userEvent.click(button)
+    expect(button.getAttribute('aria-controls')).toBeNull()
+  })
+
+  it('puts "Xem thêm" on the row after the last lane, and a collapsed lane leaves no empty row', async () => {
+    state.board = query(board(some.slice(0, 4), { todo: 31 }))
+    renderBoard('/design/board?lanes=designer')
+    const footRow = () => screen.getByRole('button', { name: 'Xem thêm' }).closest<HTMLElement>('[style*="grid-row"]')!.style.gridRow
+    // Heads on row 1, then a bar and a row of cells for each of the three lanes: the foot is the row after them.
+    expect(footRow()).toBe('8')
+    await userEvent.click(screen.getByRole('button', { name: 'Designer One', expanded: true }))
+    expect(footRow()).toBe('7')
+  })
+
+  it('says an empty column has no task once, over the lanes, and keeps an empty cell quiet', () => {
+    renderBoard('/design/board?lanes=designer')
+    expect(screen.getAllByText('Chưa có task')).toHaveLength(4)
+    const empty = screen.getByRole('group', { name: 'Anna · Đang thiết kế' })
+    expect(empty.className).toContain('border-transparent')
+    expect(empty.className).toContain('bg-transparent')
+    expect(screen.getByRole('group', { name: 'Anna · Chờ làm' }).className).toContain('border-divider')
+  })
+
+  it('keeps the head of a folded column short: its count and the button that opens it, no vertical label', () => {
+    window.localStorage.setItem('vet.design-collapsed:seller@example.test', JSON.stringify(['done']))
+    renderBoard('/design/board?lanes=designer')
+    const head = screen.getByRole('button', { name: 'Mở cột Xong' }).closest('h2')!
+    expect(head.querySelector('[class*="writing-mode"]')).toBeNull()
+    expect(head.textContent).toBe('0')
+    expect(head.parentElement!.className).toContain('self-start')
+  })
+
+  it('keeps ?lanes=designer instead of the first view of the role', async () => {
+    window.localStorage.removeItem(PRESET_KEY)
+    renderBoard('/design/board?lanes=designer', SELLER, ['VET Designer'])
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(params().get('lanes')).toBe('designer')
+    expect(params().get('mine')).toBeNull()
+    expect(bars()).toHaveLength(4)
   })
 })
