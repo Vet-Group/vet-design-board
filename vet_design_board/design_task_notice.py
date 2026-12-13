@@ -87,6 +87,11 @@ def after_move(name: str, action: str) -> None:
 		design_lark.queue(name, "submitted", task.rounds_count)
 	elif action == "comment":
 		design_lark.queue_comment(name, frappe.session.user)
+	tell_board(name)
+
+
+def tell_board(name: str) -> None:
+	"""Tell each open board that may read task `name` that its card changed: the board reads that card again."""
 	for user in sorted(_readers(name)):
 		frappe.publish_realtime(REALTIME, {"task": name}, user=user, after_commit=True)
 

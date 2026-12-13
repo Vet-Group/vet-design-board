@@ -13,7 +13,7 @@ from vet_erp.contract import storage, thumbs
 from vet_erp.contract.testing import R2_NAMESPACE as NAMESPACE
 from vet_erp.contract.testing import use_stub_r2
 
-from vet_design_board import design_task, task_cover
+from vet_design_board import design_task, design_task_notice, task_cover
 from vet_design_board.design_board_setup import TASK
 from vet_design_board.tests.design_board_testing import DRAWER, SELLER_A
 from vet_design_board.tests.test_design_task_flow import TaskCase
@@ -152,6 +152,16 @@ class TestRefresh(CoverCase):
 			frappe.delete_doc("File", file.name, ignore_permissions=True)
 		self.assertEqual(task_cover.refresh(self.task), "cleared")
 		self.assertEqual(self.cover(), (None, None))
+
+	def test_only_a_cover_that_changed_for_a_hand_in_tells_the_board(self):
+		self.attach("lark_reference", "reference.png", image(color=(30, 31, 32)))
+		with patch.object(design_task_notice, "tell_board") as told:
+			self.assertEqual(task_cover.refresh(self.task), "made")
+			self.assertEqual(task_cover.refresh(self.task, tell=True), "unchanged")
+			told.assert_not_called()
+			self.attach("lark_result", "result.png", image(color=(33, 34, 35)))
+			self.assertEqual(task_cover.refresh(self.task, tell=True), "made")
+		told.assert_called_once_with(self.task)
 
 	def test_an_unreadable_image_leaves_no_preview_logs_the_task_only_and_is_not_read_again(self):
 		bad = self.attach("lark_result", "result.png", b"not an image at all")
@@ -314,6 +324,11 @@ class TestThumbs(CoverCase):
 			url = self.hand_in(image())
 		queued.assert_called_once_with(self.task, [url])
 
+	def test_a_submission_queues_a_cover_that_tells_the_board(self):
+		with patch.object(task_cover, "queue") as queued:
+			self.hand_in(image())
+		queued.assert_called_once_with(self.task, tell=True)
+
 	def test_each_result_image_becomes_a_small_webp_under_the_digest_of_its_file(self):
 		url = self.hand_in(image(size=(2000, 1000)))
 		task_cover.make_thumbs(self.task, [url])
@@ -360,5 +375,5 @@ class TestQueue(CoverCase):
 		self.assertEqual(enqueue.call_args_list[0].args, ("vet_design_board.task_cover.refresh",))
 		self.assertEqual(
 			enqueue.call_args_list[0].kwargs,
-			{"queue": "short", "enqueue_after_commit": True, "task": self.task},
+			{"queue": "short", "enqueue_after_commit": True, "task": self.task, "tell": False},
 		)
