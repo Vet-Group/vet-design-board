@@ -744,7 +744,7 @@ function BoardScreen({ mayCreate, mayManage }: { mayCreate: boolean; mayManage: 
   }
   const boardCards = columns?.flatMap((column) => column.cards) ?? []
   // The cards of a folded column are out of sight: they leave the selection.
-  const shownCards = columns?.filter((column) => phone || !collapsed.has(column.status)).flatMap((column) => column.cards) ?? []
+  const shownCards = columns?.filter((column) => phone || !collapsed.has(column.status)).flatMap((column) => column.cards) ?? null
   const selection = useBoardSelection(shownCards, `${list}|${filterKey}`)
   const selecting = selection.picked.length > 0 || selection.busy
   const keys = useBoardKeys({
@@ -1141,7 +1141,7 @@ function BoardScreen({ mayCreate, mayManage }: { mayCreate: boolean; mayManage: 
             onMore={(status, start) => void loadMore(status, start)}
             onOpen={open}
             selected={selection.names}
-            onSelect={mayManage ? selection.toggle : undefined}
+            onSelect={mayManage && !selection.busy ? selection.toggle : undefined}
           />
         </div>
       )}

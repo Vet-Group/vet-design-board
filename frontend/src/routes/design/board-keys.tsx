@@ -67,7 +67,7 @@ export function boardKey(event: KeyPress, focused: DesignTaskCard | null, mayDec
   }
 }
 
-const errorText = (error: UiError): string => error.detail || error.title
+export const errorText = (error: UiError): string => error.detail || error.title
 
 /** What the quick look of a card shows: the pictures of its last round, else its cover, else the pictures of its brief. */
 function lookPictures(card: DesignTaskCard, sheet: DesignTaskSheet): Picture[] {

@@ -1,35 +1,36 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { Button, type UiError } from '@vet/ui'
 import { Combobox, type ComboOption } from '../../components/combobox'
 import { DESIGN_PRIORITIES, DESIGN_PRIORITY_LABEL, skuLabel, useAssignDesignTask, useSetDesignPriority } from '../../lib/design-board-api'
 import type { DesignBoardOptions, DesignPriority, DesignTaskCard, DesignTaskStatus } from '../../types/design-board'
+import { errorText } from './board-keys'
 
 /** The statuses "Giao cho" runs from (`design_task_flow`); the server checks the rest of the rules for each task. */
 const ASSIGNABLE: ReadonlySet<DesignTaskStatus> = new Set(['todo', 'in_progress', 'returned', 'paused'])
-
-const errorText = (error: UiError): string => error.detail || error.title
 
 const PRIORITY_OPTIONS: ComboOption[] = DESIGN_PRIORITIES.map((level) => ({ value: String(level), label: DESIGN_PRIORITY_LABEL[level] }))
 
 /**
  * The board's multi-select: the cards picked by Ctrl+click, Cmd+click or X. It belongs to the filters it was made under
  * (`scope`) and starts again when they change; a card that leaves the board (or whose column folds) is dropped from it
- * for good. While a bulk action runs (`running` says how far) the selection holds still, as the action reads it when it ends.
+ * for good, except while the board is not read (`cards` is null: an error, offline), which leaves it as it is. While a bulk
+ * action runs (`running` says how far) the selection holds still: the run works on the cards picked when it started, and
+ * what it leaves selected is set when it ends.
  */
-export function useBoardSelection(cards: DesignTaskCard[], scope: string) {
+export function useBoardSelection(cards: DesignTaskCard[] | null, scope: string) {
   const [state, setState] = useState<{ scope: string; names: ReadonlySet<string> }>({ scope, names: new Set() })
   const [running, setRunning] = useState<string | null>(null)
-  const onBoard = new Set(cards.map((card) => card.name))
+  const onBoard = new Set((cards ?? []).map((card) => card.name))
   let names = state.names
   if (state.scope !== scope) {
     names = new Set()
     setState({ scope, names })
-  } else if ([...names].some((name) => !onBoard.has(name))) {
+  } else if (cards && [...names].some((name) => !onBoard.has(name))) {
     names = new Set([...names].filter((name) => onBoard.has(name)))
     setState({ scope, names })
   }
   const busy = running !== null
-  const picked = cards.filter((card) => names.has(card.name))
+  const picked = (cards ?? []).filter((card) => names.has(card.name))
   const toggle = useCallback(
     (name: string) => {
       if (busy) return
@@ -76,6 +77,7 @@ export function BulkBar({ selection, designers, onSay, onDone }: { selection: Bo
   const assign = useAssignDesignTask().run
   const setPriority = useSetDesignPriority().run
   const { picked, busy, running } = selection
+  const bar = useRef<HTMLDivElement>(null)
   const live = <div role="status" className="sr-only">{picked.length ? `Đã chọn ${picked.length} task` : ''}</div>
   if (!picked.length && !busy) return live
 
@@ -106,8 +108,13 @@ export function BulkBar({ selection, designers, onSay, onDone }: { selection: Bo
     onDone()
     // The bar's own button may be gone with the selection: the focus goes to the first card still selected, else to the first one that was.
     const back = failed[0]?.card.name ?? picked[0]?.name
-    // Later than the list that just closed, which gives the focus back to its own button.
-    setTimeout(() => Array.from(document.querySelectorAll<HTMLElement>('[data-column] [data-task]')).find((element) => element.dataset.task === back)?.focus(), 0)
+    // Later than the list that just closed, which gives the focus back to its own button; and only if the person did not
+    // move it elsewhere meanwhile (the SKU search, a filter): typed letters would become keys of the board.
+    setTimeout(() => {
+      const at = document.activeElement
+      if (at && at !== document.body && !bar.current?.contains(at)) return
+      Array.from(document.querySelectorAll<HTMLElement>('[data-column] [data-task]')).find((element) => element.dataset.task === back)?.focus()
+    }, 0)
   }
 
   const options: ComboOption[] = designers.map((designer) => ({ value: designer.name, label: designer.full_name || designer.name }))
@@ -138,6 +145,7 @@ export function BulkBar({ selection, designers, onSay, onDone }: { selection: Bo
     <>
       {live}
       <div
+        ref={bar}
         role="region"
         aria-label="Thao tác với các task đã chọn"
         className="pointer-events-none fixed inset-x-0 bottom-6 z-30 flex justify-center px-4 mobile:bottom-[calc(var(--vet-tabbar-h)+env(safe-area-inset-bottom))] mobile:px-0"

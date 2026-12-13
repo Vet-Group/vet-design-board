@@ -1581,18 +1581,51 @@ describe('DesignBoard bulk actions', () => {
     expect((within(bar()).getByRole('button', { name: 'Bỏ chọn' }) as HTMLButtonElement).disabled).toBe(true)
     expect((within(bar()).getByRole('combobox', { name: 'Giao cho…' }) as HTMLButtonElement).disabled).toBe(true)
     expect((within(bar()).getByRole('combobox', { name: 'Ưu tiên' }) as HTMLButtonElement).disabled).toBe(true)
-    // A card pressed meanwhile does not change what the run reads; Escape and X are not taken from the page.
-    fireEvent.click(cardButton('MUG-ABC62'), { ctrlKey: true })
-    expect(isPicked('MUG-ABC62')).toBe(false)
+    // Escape and X are not taken from the page meanwhile.
     cardButton('MUG-ABC62').focus()
     expect(fireEvent.keyDown(document.activeElement!, { key: 'Escape' })).toBe(true)
     expect(fireEvent.keyDown(document.activeElement!, { key: 'x' })).toBe(true)
+    // A Ctrl+click opens the card, as a plain click does, and the selection the run reads stays as it was.
+    state.sheet = sheet({ task: fields({ name: 'DT-0002', sku: 'MUG-ABC62', status: 'in_progress' }), actions: actions([]) })
+    fireEvent.click(cardButton('MUG-ABC62'), { ctrlKey: true })
+    await waitFor(() => expect(openedTask()).toBe('DT-0002'))
+    await screen.findByRole('dialog')
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(openedTask()).toBeNull())
+    expect(isPicked('MUG-ABC62')).toBe(false)
+    expect(within(bar()).getByText('Đang giao 1/1…')).toBeTruthy()
     await act(async () => finish('todo'))
     await waitFor(() => noBar())
     pick('MUG-ABC62', 'MUG-ABC63')
     await userEvent.click(within(bar()).getByRole('button', { name: 'Bỏ chọn' }))
     noBar()
     expect(isPicked('MUG-ABC62')).toBe(false)
+  })
+
+  it('leaves the focus where the person moved it during a run', async () => {
+    let finish: (value: string) => void = () => undefined
+    assignRun.mockReturnValue(new Promise((resolve) => (finish = resolve)))
+    renderBoard('/design/board', MANAGER)
+    pick('MUG-ABC61')
+    await choose(bar(), 'Giao cho…', 'Designer One')
+    const search = screen.getByRole('combobox', { name: 'Tìm SKU' })
+    search.focus()
+    await act(async () => finish('todo'))
+    await toastText('Đã giao 1 task cho Designer One')
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 20)))
+    expect(document.activeElement).toBe(search)
+  })
+
+  it('keeps the selection through a board that fails to read for a moment', () => {
+    const view = renderBoard('/design/board', MANAGER)
+    pick('MUG-ABC61')
+    state.board = query<DesignBoardColumns>(null, { error: { kind: 'server', status: 500, title: 'Máy chủ báo lỗi', detail: 'Lỗi đọc bảng.' } satisfies UiError })
+    view.again()
+    expect(screen.getByText('Lỗi đọc bảng.')).toBeTruthy()
+    state.board = query(board([todo, working, waiting, finished, paused]))
+    view.again()
+    expect(isPicked('MUG-ABC61')).toBe(true)
+    expect(within(bar()).getByText('1 task đã chọn')).toBeTruthy()
   })
 
   it('keeps the bar, with its progress, when the filters change during a run', async () => {
