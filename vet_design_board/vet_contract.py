@@ -99,6 +99,7 @@ SAVED_VIEW_LISTS = (
 		"key": "design_board",
 		"params": [
 			"view",
+			"lanes",
 			"store",
 			"designer",
 			"unassigned",

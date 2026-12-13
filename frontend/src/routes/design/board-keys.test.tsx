@@ -268,6 +268,25 @@ describe('the keys of the board', () => {
     expect(document.activeElement).toBe(cardButton('MUG-ABC64'))
   })
 
+  it('moves the focus to the next card of the column, across the lanes, after A and after T', async () => {
+    const lane = (name: string, sku: string, status: 'todo' | 'submitted', designer: string) => card({ name, sku, status, designer, designer_name: designer, rounds_count: 2 })
+    // Each card is alone in its cell: the next one of the column is in another cell.
+    state.board = query(board([lane('DT-0001', 'MUG-ABC61', 'todo', 'Anna'), lane('DT-0005', 'MUG-ABC65', 'todo', 'Binh'), lane('DT-0002', 'MUG-ABC62', 'submitted', 'Anna'), lane('DT-0004', 'MUG-ABC64', 'submitted', 'Binh')]))
+    readRun.mockResolvedValue(reviewSheet())
+    approveRun.mockResolvedValue('done')
+    renderBoard(LEAD, [], '?lanes=designer')
+    cardButton('MUG-ABC62').focus()
+    press('a')
+    await waitFor(() => expect(approveRun).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(document.activeElement).toBe(cardButton('MUG-ABC64')))
+    readRun.mockResolvedValue(sheet({ task: fields({ name: 'DT-0001', status: 'todo' }), actions: actions(['claim']) }))
+    claimRun.mockResolvedValue('in_progress')
+    cardButton('MUG-ABC61').focus()
+    press('t')
+    await waitFor(() => expect(claimRun).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(document.activeElement).toBe(cardButton('MUG-ABC65')))
+  })
+
   it('drops a quick look that comes back after the person moved to another card', async () => {
     let answer!: (value: unknown) => void
     readRun.mockReturnValue(new Promise((resolve) => (answer = resolve)))
