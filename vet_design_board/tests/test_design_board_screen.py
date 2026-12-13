@@ -175,6 +175,17 @@ class TestColumns(BoardCase):
 		self.assertTrue(handed_in.started_at)
 		self.assertEqual(handed_in.started_at, frappe.db.get_value(TASK, self.handed_in, "started_at"))
 
+	def test_the_board_makes_the_cards_of_all_columns_in_one_go(self):
+		with patch.object(design_board, "_cards", wraps=design_board._cards) as made:
+			columns = self.as_user(SELLER_A, design_board.board)["columns"]
+		self.assertEqual(made.call_count, 1)
+		cards = [card for column in columns.values() for card in column["cards"]]
+		self.assertGreater(len({card.status for card in cards}), 1)
+		for card in cards:
+			self.assertIn("category_name", card)
+			self.assertIn("overdue", card)
+			self.assertIn("status_since", card)
+
 	def test_a_card_says_since_when_its_task_stands_in_its_status(self):
 		def entered(task: str, event: str):
 			return frappe.get_all(

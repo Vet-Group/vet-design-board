@@ -444,9 +444,11 @@ def _page(
 	ranked: bool = False,
 	mixed: bool = False,
 	length: int | None = None,
+	cards: bool = True,
 ) -> list[dict]:
 	"""One page of a column. `mixed` (no `legacy` filter): an open column puts the board's own tasks, the ones a person
-	can move, before the read-only rows taken over from Lark; "Xong" stays newest first, whatever the source."""
+	can move, before the read-only rows taken over from Lark; "Xong" stays newest first, whatever the source. Without
+	`cards` the rows come as read, for a caller that makes cards of several pages at once."""
 	order = "deadline asc, name asc"
 	if status == flow.DONE:
 		order = "done_day desc, name desc"
@@ -454,17 +456,16 @@ def _page(
 		order = "priority desc, deadline asc, name asc"
 	if mixed and status != flow.DONE:
 		order = f"is_legacy asc, {order}"
-	return _cards(
-		frappe.get_list(
-			TASK,
-			filters=_flat(where),
-			or_filters=either,
-			fields=CARD_FIELDS,
-			order_by=order,
-			limit_start=start,
-			limit_page_length=length or PAGE,
-		)
+	found = frappe.get_list(
+		TASK,
+		filters=_flat(where),
+		or_filters=either,
+		fields=CARD_FIELDS,
+		order_by=order,
+		limit_start=start,
+		limit_page_length=length or PAGE,
 	)
+	return _cards(found) if cards else found
 
 
 @frappe.whitelist()
@@ -560,8 +561,13 @@ def board(filters: dict | str | None = None, shown: dict | str | None = None) ->
 			"count": _count(here, either),
 			"late": late.get((status, 0), 0),
 			"late_lark": late.get((status, 1), 0),
-			"cards": _page(here, either, status, 0, ranked, _mixed(given), sized.get(status, PAGE)),
+			"cards": _page(
+				here, either, status, 0, ranked, _mixed(given), sized.get(status, PAGE), cards=False
+			),
 		}
+	# The cards of the six columns are made in one go (categories, people, sales, status times: one read each, not six);
+	# `_cards` fills the rows in place, so each column's list holds its cards.
+	_cards([row for entry in columns.values() for row in entry["cards"]])
 	return {"columns": columns}
 
 
