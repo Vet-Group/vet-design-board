@@ -151,7 +151,17 @@ describe('letting go of a card over a cell of another lane', () => {
     const onSay = vi.fn()
     letGo('other', onSay)
     expect(onSay).toHaveBeenCalledWith(CROSS_LANE)
-    expect(CROSS_LANE).toBe('Chỉ kéo được trong làn của thẻ; muốn đổi người thì dùng "Giao cho…".')
+    expect(CROSS_LANE).toBe('Thả thẻ trong làn của nó: nhận hay trả việc thì thẻ tự sang làn mới; muốn giao cho người khác thì dùng "Giao cho…".')
+  })
+
+  it('does not say it for a dragenter that came before the card was known', () => {
+    const onSay = vi.fn()
+    const view = render(<Lanes onSay={onSay} />)
+    const monitor = monitors.at(-1)!
+    fireEvent.dragEnter(view.getByTestId('own'))
+    act(() => monitor.onDragStart({ source: { data: { designTaskCard: card({ designer: 'a@example.test' }) } } }))
+    act(() => monitor.onDrop({ location: { current: { dropTargets: [] } } }))
+    expect(onSay).not.toHaveBeenCalledWith(CROSS_LANE)
   })
 
   it('does not say it over a cell of its own lane', () => {

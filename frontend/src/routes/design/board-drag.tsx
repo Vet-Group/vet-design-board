@@ -42,7 +42,7 @@ const LEADS_TO: Record<DesignColumnStatus, readonly Lead[]> = {
 
 export const CHECKING = 'Đang kiểm tra task…'
 export const NO_MOVE = 'Không có bước nào chuyển task sang cột này.'
-export const CROSS_LANE = 'Chỉ kéo được trong làn của thẻ; muốn đổi người thì dùng "Giao cho…".'
+export const CROSS_LANE = 'Thả thẻ trong làn của nó: nhận hay trả việc thì thẻ tự sang làn mới; muốn giao cho người khác thì dùng "Giao cho…".'
 
 type DropState = DesignActionState & { lead: Lead | null }
 
@@ -167,7 +167,8 @@ export function useBoardDrag(handlers: {
       const held = latest.current.drag
       const { column, foreign } = columnAt(event.target, held && laneKey(held.card))
       latest.current.over = column
-      latest.current.foreign = foreign
+      // Before the held card is known (the first dragenter can come first) no cell is another lane's.
+      latest.current.foreign = held !== null && foreign
       setOver(column)
     }
     const stop = combine(
@@ -292,7 +293,7 @@ export function DropColumn({
       data-column={status}
       data-lane={lane}
       // A cell of a lane has no head over it, and room for the reason while a card is dragged, so it never spills onto the next lane.
-      className={cn('relative bg-app', className, lane !== undefined && state && 'min-h-24', state?.allowed && 'border-dashed border-line-strong', state?.allowed && drag.over === status && 'bg-selected')}
+      className={cn('relative bg-app', className, lane !== undefined && 'min-h-24', state?.allowed && 'border-dashed border-line-strong', state?.allowed && drag.over === status && 'bg-selected')}
       {...props}
     >
       {children}
