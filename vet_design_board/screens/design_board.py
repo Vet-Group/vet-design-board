@@ -59,7 +59,17 @@ SUGGEST_THEMES_READ = 200
 DONE_DAYS = 30
 COLUMNS = (flow.TODO, flow.IN_PROGRESS, flow.SUBMITTED, flow.RETURNED, flow.DONE, flow.PAUSED)
 # The events a task enters its status with: the newest one says since when it stands where it is.
-STATUS_EVENTS = ("created", "revised", "claimed", "submitted", "approved", "returned", "paused", "resumed")
+STATUS_EVENTS = (
+	"created",
+	"revised",
+	"claimed",
+	"unclaimed",
+	"submitted",
+	"approved",
+	"returned",
+	"paused",
+	"resumed",
+)
 FILTERS = frozenset(
 	{
 		"design_store",
@@ -119,6 +129,7 @@ SORTS = ("deadline", "requested_at", "done_day", "sku", "priority")
 # The key each move of `design_task` checks first, as its method does.
 FEATURE_OF = {
 	"claim": "design.task.work",
+	"unclaim": "design.task.work",
 	"submit": "design.task.work",
 	"approve": "design.task.decide",
 	"return": "design.task.decide",
@@ -823,6 +834,10 @@ def _actions(doc) -> dict:
 			reason = NOT_NOW
 		elif action == "claim" and doc.designer and doc.designer != user:
 			reason = "Task đã giao cho người khác."
+		elif action == "unclaim" and doc.designer != user:
+			reason = "Chỉ designer đang giữ task mới trả lại được."
+		elif action == "unclaim" and cint(doc.rounds_count):
+			reason = "Đã nộp bài, không trả lại việc được."
 		elif action == "submit" and doc.designer != user:
 			reason = "Chỉ designer của task mới nộp bài được."
 		elif action in ("approve", "return") and last == user:

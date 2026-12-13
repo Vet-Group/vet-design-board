@@ -294,6 +294,78 @@ class TestPath(TaskCase):
 		with self.assertRaisesRegex(frappe.ValidationError, "không nhận task"):
 			self.new(user=LEAD, design_store="XYZ", designer=SELLER_DRAWER)
 
+	def test_a_designer_who_took_an_unassigned_task_gives_it_back_unassigned(self):
+		task = self.new()["task"]
+		self.as_user(DRAWER, design_task.claim, task, "todo")
+		self.assertEqual(frappe.get_doc(TASK, task).events[-1].note, f"designer:  → {DRAWER}")
+		self.assertEqual(self.as_user(DRAWER, design_task.unclaim, task, "in_progress"), "todo")
+		doc = frappe.get_doc(TASK, task)
+		self.assertEqual((doc.status, doc.designer, doc.started_at), ("todo", None, None))
+		self.assertEqual([e.event for e in doc.events], ["created", "claimed", "unclaimed"])
+		self.assertEqual(self.as_user(DRAWER_2, design_task.claim, task, "todo"), "in_progress")
+
+	def test_a_designer_who_was_given_a_task_keeps_it_when_giving_it_back(self):
+		task = self.new(designer=DRAWER)["task"]
+		self.as_user(DRAWER, design_task.claim, task, "todo")
+		self.assertIsNone(frappe.get_doc(TASK, task).events[-1].note)
+		self.assertEqual(self.as_user(DRAWER, design_task.unclaim, task, "in_progress"), "todo")
+		doc = frappe.get_doc(TASK, task)
+		self.assertEqual((doc.status, doc.designer, doc.started_at), ("todo", DRAWER, None))
+		with self.assertRaisesRegex(frappe.ValidationError, "giao cho người khác"):
+			self.as_user(DRAWER_2, design_task.claim, task, "todo")
+
+	def test_a_claim_without_a_note_gives_the_task_back_with_its_designer(self):
+		task = self.new()["task"]
+		self.as_user(DRAWER, design_task.claim, task, "todo")
+		frappe.db.set_value(EVENT, {"parent": task, "event": "claimed"}, "note", None)
+		self.as_user(DRAWER, design_task.unclaim, task, "in_progress")
+		self.assertEqual(self.field(task, "designer"), DRAWER)
+
+	def test_a_task_a_lead_gave_back_to_its_claimer_keeps_them_when_given_back(self):
+		task = self.new()["task"]
+		self.as_user(DRAWER, design_task.claim, task, "todo")
+		self.as_user(LEAD, design_task.assign, task, DRAWER_2, "in_progress")
+		self.as_user(LEAD, design_task.assign, task, DRAWER, "in_progress")
+		self.as_user(DRAWER, design_task.unclaim, task, "in_progress")
+		self.assertEqual((self.field(task, "status"), self.field(task, "designer")), ("todo", DRAWER))
+
+	def test_a_designer_a_lead_handed_a_claimed_task_to_keeps_it_when_giving_it_back(self):
+		task = self.new()["task"]
+		self.as_user(DRAWER, design_task.claim, task, "todo")
+		self.as_user(LEAD, design_task.assign, task, DRAWER_2, "in_progress")
+		self.as_user(DRAWER_2, design_task.unclaim, task, "in_progress")
+		self.assertEqual((self.field(task, "status"), self.field(task, "designer")), ("todo", DRAWER_2))
+
+	def test_only_the_designer_who_holds_a_task_in_progress_gives_it_back(self):
+		task = self.new()["task"]
+		with self.assertRaises(frappe.PermissionError):
+			self.as_user(DRAWER, design_task.unclaim, task, "todo")
+		self.as_user(DRAWER, design_task.claim, task, "todo")
+		for user in (DRAWER_2, SELLER_A):
+			with self.subTest(user=user), self.assertRaises(frappe.PermissionError):
+				self.as_user(user, design_task.unclaim, task, "in_progress")
+		self.assertEqual((self.field(task, "status"), self.field(task, "designer")), ("in_progress", DRAWER))
+		# Any move between the read and the write (here a hand-over) refuses a give-back made from the stale read.
+		read = frappe.get_doc(TASK, task)
+		self.as_user(LEAD, design_task.assign, task, DRAWER_2, "in_progress")
+		with self.assertRaisesRegex(frappe.ValidationError, "đã đổi trạng thái"):
+			self.as_user(
+				DRAWER, design_task._move, read, "unclaim", "in_progress", where={"designer": (DRAWER,)}
+			)
+		self.assertEqual(self.field(task, "designer"), DRAWER_2)
+
+	def test_a_task_with_a_handed_in_round_is_not_given_back(self):
+		task = self.submitted()
+		with self.assertRaisesRegex(frappe.ValidationError, "Đã nộp bài"):
+			self.as_user(DRAWER, design_task.unclaim, task, "submitted")
+		self.assertEqual(self.field(task, "status"), "submitted")
+		running = self.new()["task"]
+		self.as_user(DRAWER, design_task.claim, running, "todo")
+		frappe.db.set_value(TASK, running, "rounds_count", 1)
+		with self.assertRaisesRegex(frappe.ValidationError, "Đã nộp bài"):
+			self.as_user(DRAWER, design_task.unclaim, running, "in_progress")
+		self.assertEqual(self.field(running, "status"), "in_progress")
+
 	def test_a_submission_needs_a_link_or_an_image(self):
 		task = self.new()["task"]
 		self.as_user(DRAWER, design_task.claim, task, "todo")

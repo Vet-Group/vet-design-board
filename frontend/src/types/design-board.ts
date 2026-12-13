@@ -15,6 +15,7 @@ export type DesignPriority = 0 | 1 | 2
 /** The moves `design_board.task` says the person may take now, each with the reason when not. */
 export type DesignTaskAction =
   | 'claim'
+  | 'unclaim'
   | 'submit'
   | 'approve'
   | 'return'
@@ -257,6 +258,7 @@ export type DesignTaskEventKind =
   | 'updated'
   | 'assigned'
   | 'claimed'
+  | 'unclaimed'
   | 'submitted'
   | 'approved'
   | 'returned'

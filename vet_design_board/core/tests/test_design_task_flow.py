@@ -10,6 +10,7 @@ ALLOWED = {
 	"assign": {"todo", "in_progress", "returned", "paused"},
 	"update": {"todo", "paused"},
 	"claim": {"todo"},
+	"unclaim": {"in_progress"},
 	"submit": {"in_progress", "returned"},
 	"approve": {"submitted"},
 	"return": {"submitted"},
@@ -25,6 +26,7 @@ ALLOWED = {
 }
 TARGET = {
 	"claim": "in_progress",
+	"unclaim": "todo",
 	"submit": "submitted",
 	"approve": "done",
 	"return": "returned",

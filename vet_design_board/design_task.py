@@ -67,6 +67,7 @@ EVENT_OF = {
 	"update": "updated",
 	"assign": "assigned",
 	"claim": "claimed",
+	"unclaim": "unclaimed",
 	"submit": "submitted",
 	"pause": "paused",
 	"resume": "resumed",
@@ -75,6 +76,8 @@ EVENT_OF = {
 	"void_sku": "sku_voided",
 	"priority": "prioritized",
 }
+# How the note of a claim starts when the task had no designer (`assign` writes "designer: <old> → <new>").
+NOBODY_BEFORE = "designer:  →"
 # child DocType -> (table field of the task, the task's counter that numbers its rows)
 CHILD = {ROUND: ("rounds", "rounds_count"), EVENT: ("events", "events_count")}
 
@@ -607,8 +610,48 @@ def claim(task: str, seen_status: str) -> str:
 	user = frappe.session.user
 	if doc.designer and doc.designer != user:
 		frappe.throw(_("Task đã giao cho người khác."))
+	# The note, in the style of `assign`, is how `unclaim` knows the task had no designer before the claim.
+	note = None if doc.designer else f"{NOBODY_BEFORE} {user}"
 	return _move(
-		doc, "claim", seen_status, where={"designer": ("", user)}, designer=user, started_at=now_datetime()
+		doc,
+		"claim",
+		seen_status,
+		note=note,
+		where={"designer": ("", user)},
+		designer=user,
+		started_at=now_datetime(),
+	)
+
+
+def _was_unassigned(doc: Document, user: str) -> bool:
+	"""Whether the task came to `user` by their own claim while it had no designer, with no assignment since: a lead who
+	gave it (back) to them after the claim decided who holds it. A task claimed before `claim` wrote its note keeps its
+	designer: a lead may have given it to them."""
+	last = next((event for event in reversed(doc.events) if event.event in ("claimed", "assigned")), None)
+	return (
+		bool(last)
+		and last.event == "claimed"
+		and last.by_user == user
+		and (last.note or "").startswith(NOBODY_BEFORE)
+	)
+
+
+@frappe.whitelist(methods=["POST"])
+def unclaim(task: str, seen_status: str) -> str:
+	"""The designer who holds a task in progress gives it back, until the first round is handed in."""
+	doc = _task(task, "design.task.work")
+	user = frappe.session.user
+	if doc.designer != user:
+		frappe.throw(_("Chỉ designer đang giữ task mới trả lại được."), frappe.PermissionError)
+	if cint(doc.rounds_count):
+		frappe.throw(_("Đã nộp bài, không trả lại việc được."))
+	return _move(
+		doc,
+		"unclaim",
+		seen_status,
+		where={"designer": (user,)},
+		designer=None if _was_unassigned(doc, user) else user,
+		started_at=None,
 	)
 
 

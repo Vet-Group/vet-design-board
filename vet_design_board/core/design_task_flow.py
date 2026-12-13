@@ -27,6 +27,8 @@ MOVES: dict[str, tuple[frozenset[str], str | None]] = {
 	"assign": (frozenset({TODO, IN_PROGRESS, RETURNED, PAUSED}), None),
 	"update": (frozenset({TODO, PAUSED}), None),
 	"claim": (frozenset({TODO}), IN_PROGRESS),
+	# The designer gives a task back before any round is handed in.
+	"unclaim": (frozenset({IN_PROGRESS}), TODO),
 	"submit": (frozenset({IN_PROGRESS, RETURNED}), SUBMITTED),
 	"approve": (frozenset({SUBMITTED}), DONE),
 	"return": (frozenset({SUBMITTED}), RETURNED),

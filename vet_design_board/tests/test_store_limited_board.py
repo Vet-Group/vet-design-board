@@ -64,6 +64,7 @@ CLOSED = {
 	"design_points.change_category": "doc = design_task._task(task, 'design.points.manage')",
 	"design_points.lock_points": "access.require(MANAGE)",
 	"design_task.claim": "doc = _task(task, 'design.task.work')",
+	"design_task.unclaim": "doc = _task(task, 'design.task.work')",
 	"design_task.submit": "doc = _task(task, 'design.task.work')",
 	"design_task.void_sku": "doc = _task(task, 'design.points.manage')",
 	"screens.design_points.month": "everyone = _require_reader()",

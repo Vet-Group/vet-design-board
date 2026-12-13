@@ -32,7 +32,7 @@ import {
   MOBILE_QUERY,
   useMediaQuery,
 } from '@vet/ui'
-import { AMAZON_LISTING_LABEL, CREATIVE_RATIO_LABEL, DESIGN_EVENT_LABEL, DESIGN_PRIORITIES, DESIGN_PRIORITY_LABEL, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, historyNote, type MoveRunner, skuLabel, useApproveDesignTask, useClaimDesignTask, useDesignTask, useLockDesignPoints, useResumeDesignTask, useSetDesignPriority, VIDEO_REVIEW_LABEL } from '../lib/design-board-api'
+import { AMAZON_LISTING_LABEL, CREATIVE_RATIO_LABEL, DESIGN_EVENT_LABEL, DESIGN_PRIORITIES, DESIGN_PRIORITY_LABEL, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, historyNote, type MoveRunner, skuLabel, useApproveDesignTask, useClaimDesignTask, useDesignTask, useLockDesignPoints, useResumeDesignTask, useSetDesignPriority, useUnclaimDesignTask, VIDEO_REVIEW_LABEL } from '../lib/design-board-api'
 import { useDesignTaskChanged } from '../lib/design-board-realtime'
 import type { DesignActionState, DesignBoardOptions, DesignPriority, DesignTaskLink, DesignTaskSheet as SheetData, DesignTaskStatus } from '../types/design-board'
 
@@ -83,13 +83,14 @@ const MOVED = 'Task đã đổi trạng thái, tải lại để xem.'
 const QUIET_REASONS = new Set(['Bạn không có quyền này.', 'Không làm được ở trạng thái này.', 'Task nhập từ Lark chỉ để xem.', 'Điểm đã chốt.'])
 
 type Step = 'decide' | 'submit' | 'assign' | 'update' | 'annotate' | 'revise' | 'category' | 'withdraw' | ReasonAction
-type ButtonKey = Step | 'claim' | 'resume' | 'sibling' | 'lock'
+type ButtonKey = Step | 'claim' | 'unclaim' | 'resume' | 'sibling' | 'lock'
 /** The steps a link may open the sheet at besides the decision (`?step=`): a card dropped on "Chờ duyệt" or "Tạm ngưng". */
 export type OpenStep = 'submit' | 'pause'
 
 /** The buttons of the sheet in the order they stand, with their words. */
 const BUTTONS: readonly { key: ButtonKey; label: string; variant?: 'primary' | 'danger' }[] = [
   { key: 'claim', label: 'Nhận việc', variant: 'primary' },
+  { key: 'unclaim', label: 'Trả lại việc' },
   { key: 'submit', label: 'Nộp bài', variant: 'primary' },
   { key: 'decide', label: 'Duyệt bài nộp', variant: 'primary' },
   { key: 'assign', label: 'Giao cho' },
@@ -121,6 +122,8 @@ export function buttonStates(data: SheetData): Record<ButtonKey, DesignActionSta
   const withdraw = actions.priority.allowed && WITHDRAWABLE.has(data.task.status) && !data.rounds.length ? ALLOWED : null
   return {
     claim: shown(actions.claim),
+    // Only the designer who holds the task is offered it: no disabled button beside a reason for anyone else.
+    unclaim: actions.unclaim.allowed ? ALLOWED : null,
     submit: shown(actions.submit),
     decide: data.rounds.length ? decide : null,
     assign: shown(actions.assign),
@@ -319,6 +322,7 @@ function SheetBody({
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<UiError | null>(null)
   const claim = useClaimDesignTask()
+  const unclaim = useUnclaimDesignTask()
   const resume = useResumeDesignTask()
   const lock = useLockDesignPoints()
   const setPriority = useSetDesignPriority()
@@ -403,6 +407,11 @@ function SheetBody({
       void direct(async () => {
         await move(task.name, 'in_progress', () => claim.run({ task: task.name, seen_status: task.status }))
         return `Đã nhận việc ${skuLabel(task.sku)}`
+      })
+    } else if (key === 'unclaim') {
+      void direct(async () => {
+        await move(task.name, 'todo', () => unclaim.run({ task: task.name, seen_status: task.status }))
+        return `Đã trả lại việc ${skuLabel(task.sku)}`
       })
     } else if (key === 'resume') {
       void direct(async () => {

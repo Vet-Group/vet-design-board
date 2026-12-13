@@ -32,6 +32,7 @@ vi.mock('../../lib/design-board-api', async (importOriginal) => ({
   useOptimisticMove: () => (_task: string, _to: unknown, run: () => Promise<unknown>) => run(),
   useApproveDesignTask: () => ({ run: approveRun, busy: false }),
   useClaimDesignTask: () => ({ run: claimRun, busy: false }),
+  useUnclaimDesignTask: () => ({ run: vi.fn(), busy: false }),
   useResumeDesignTask: () => ({ run: vi.fn(), busy: false }),
   useAssignDesignTask: () => ({ run: vi.fn(), busy: false }),
   useSetDesignPriority: () => ({ run: vi.fn(), busy: false }),

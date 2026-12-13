@@ -17,6 +17,7 @@ vi.mock('../lib/design-board-api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../lib/design-board-api')>()),
   useDesignTask: () => query(state.sheet),
   useClaimDesignTask: () => idle(runs.claim),
+  useUnclaimDesignTask: () => idle(),
   useWithdrawDesignTask: () => idle(runs.withdraw),
   useResumeDesignTask: () => idle(),
   useLockDesignPoints: () => idle(),

@@ -10,6 +10,7 @@ import { DesignTaskSheet } from './design-task-sheet'
 
 const runs = {
   claim: vi.fn(),
+  unclaim: vi.fn(),
   resume: vi.fn(),
   lock: vi.fn(),
   approve: vi.fn(),
@@ -25,6 +26,7 @@ vi.mock('../lib/design-board-api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../lib/design-board-api')>()),
   useDesignTask: () => query(state.error ? null : state.sheet, { error: state.error }),
   useClaimDesignTask: () => idle(runs.claim),
+  useUnclaimDesignTask: () => idle(runs.unclaim),
   useResumeDesignTask: () => idle(runs.resume),
   useLockDesignPoints: () => idle(runs.lock),
   useApproveDesignTask: () => idle(runs.approve),
@@ -96,6 +98,20 @@ describe('DesignTaskSheet per person', () => {
     expect(screen.getByRole('status', { name: 'Kết quả thao tác' }).textContent).toBe('Đã nhận việc MUG-ABC61')
     expect(props.move.mock.calls[0]?.slice(0, 2)).toEqual(['DT-0001', 'in_progress'])
     expect(runs.claim).toHaveBeenCalledWith({ task: 'DT-0001', seen_status: 'todo' })
+  })
+
+  it('lets the designer who holds a task give it back, and offers it to nobody else', async () => {
+    runs.unclaim.mockResolvedValue('todo')
+    const mine = sheet({ task: fields({ status: 'in_progress', designer: DESIGNER }), actions: actions(['unclaim', 'submit'], {}, NOT_NOW) })
+    const props = renderSheet(mine)
+    await userEvent.click(screen.getByRole('button', { name: 'Trả lại việc' }))
+    await waitFor(() => expect(props.onDone).toHaveBeenCalledWith('Đã trả lại việc MUG-ABC61'))
+    expect(props.move.mock.calls[0]?.slice(0, 2)).toEqual(['DT-0001', 'todo'])
+    expect(runs.unclaim).toHaveBeenCalledWith({ task: 'DT-0001', seen_status: 'in_progress' })
+    cleanup()
+    // A reason from the server for anyone else leaves the button out rather than shown disabled.
+    renderSheet(sheet({ task: fields({ status: 'in_progress', designer: DESIGNER }), actions: actions([], { unclaim: { allowed: false, reason: 'Chỉ designer đang giữ task mới trả lại được.' } }, NOT_NOW) }))
+    expect(screen.queryByRole('button', { name: 'Trả lại việc' })).toBeNull()
   })
 
   it('shows a refused claim in the server words, verbatim', async () => {

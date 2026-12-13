@@ -99,6 +99,7 @@ ADDED_AFTER_MOVE = {
 	"vet_design_board.screens.design_catalog.set_product_code",
 	"vet_design_board.screens.design_board.palette",
 	"vet_design_board.screens.design_board.suggest",
+	"vet_design_board.design_task.unclaim",
 }
 
 

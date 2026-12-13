@@ -6,7 +6,7 @@ import { autoScrollWindowForElements } from '@atlaskit/pragmatic-drag-and-drop-a
 import { useCallback, useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { cn, type UiError } from '@vet/ui'
 import type { CardDensity } from './board-card'
-import { type MoveRunner, skuLabel, useClaimDesignTask, useDesignTaskRead, useResumeDesignTask } from '../../lib/design-board-api'
+import { type MoveRunner, skuLabel, useClaimDesignTask, useDesignTaskRead, useResumeDesignTask, useUnclaimDesignTask } from '../../lib/design-board-api'
 import type { DesignActionState, DesignColumnStatus, DesignTaskAction, DesignTaskCard, DesignTaskSheet } from '../../types/design-board'
 
 /** The step of the sheet a dropped card opens, for a move that asks for files, a decision or a reason. */
@@ -20,10 +20,13 @@ interface Lead {
 
 /**
  * The moves of `vet_design_board/core/design_task_flow.py` that end in each column, in the order they are tried; `resume` only leads to
- * the column the task was paused from. Whether the person may take one is the server's answer, never worked out here.
+ * the column the task was paused from, `unclaim` only takes a task in design. Whether the person may take one is the server's answer, never worked out here.
  */
 const LEADS_TO: Record<DesignColumnStatus, readonly Lead[]> = {
-  todo: [{ action: 'resume', step: null }],
+  todo: [
+    { action: 'resume', step: null },
+    { action: 'unclaim', step: null },
+  ],
   in_progress: [
     { action: 'claim', step: null },
     { action: 'resume', step: null },
@@ -44,7 +47,9 @@ type DropState = DesignActionState & { lead: Lead | null }
 
 /** What dropping the task on `column` does, by the server's answer for each move: the first move it allows, or why not. */
 export function dropState(column: DesignColumnStatus, sheet: DesignTaskSheet): DropState {
-  const leads = LEADS_TO[column].filter((lead) => lead.action !== 'resume' || sheet.task.paused_from === column)
+  const leads = LEADS_TO[column].filter(
+    (lead) => (lead.action !== 'resume' || sheet.task.paused_from === column) && (lead.action !== 'unclaim' || sheet.task.status === 'in_progress'),
+  )
   const lead = leads.find((entry) => sheet.actions[entry.action].allowed)
   if (lead) return { allowed: true, reason: null, lead }
   return { allowed: false, reason: (leads[0] && sheet.actions[leads[0].action].reason) || NO_MOVE, lead: null }
@@ -86,7 +91,7 @@ function columnAt(target: EventTarget | null): DesignColumnStatus | null {
 /**
  * Dragging a card of the board onto another column. As a card starts to move its sheet is read, so each column knows
  * from the server whether its move is open: a column it is not is no drop target and shows the reason, which is also
- * said when the card is let go over it. A move that asks for nothing (claim, resume) runs through the same call as the
+ * said when the card is let go over it. A move that asks for nothing (claim, give back, resume) runs through the same call as the
  * button of the sheet; one that asks for files, a decision or a reason opens the sheet at that step. The buttons of the
  * sheet stay the way for a keyboard and a screen reader.
  */
@@ -101,10 +106,11 @@ export function useBoardDrag(handlers: {
   const read = useDesignTaskRead().run
   const claim = useClaimDesignTask().run
   const resume = useResumeDesignTask().run
+  const unclaim = useUnclaimDesignTask().run
   // What the listeners of the drag, bound once, read when they fire.
-  const latest = useRef({ drag, over, handlers, read, claim, resume })
+  const latest = useRef({ drag, over, handlers, read, claim, resume, unclaim })
   useEffect(() => {
-    latest.current = { ...latest.current, drag, handlers, read, claim, resume }
+    latest.current = { ...latest.current, drag, handlers, read, claim, resume, unclaim }
   })
 
   useEffect(() => {
@@ -116,13 +122,17 @@ export function useBoardDrag(handlers: {
       )
     }
     const land = async (card: DesignTaskCard, sheet: DesignTaskSheet, column: DesignColumnStatus, lead: Lead) => {
-      const { handlers: on, claim: claimRun, resume: resumeRun } = latest.current
+      const { handlers: on, claim: claimRun, resume: resumeRun, unclaim: unclaimRun } = latest.current
       if (lead.step) return on.onStep(card.name, lead.step)
       try {
         if (lead.action === 'claim') {
           await on.move(card.name, 'in_progress', () => claimRun({ task: card.name, seen_status: sheet.task.status }))
           on.onDone(`Đã nhận việc ${skuLabel(card.sku)}`)
           flashLanded(card.name, 'in_progress')
+        } else if (lead.action === 'unclaim') {
+          await on.move(card.name, 'todo', () => unclaimRun({ task: card.name, seen_status: sheet.task.status }))
+          on.onDone(`Đã trả lại việc ${skuLabel(card.sku)}`)
+          flashLanded(card.name, 'todo')
         } else {
           await on.move(card.name, column, () => resumeRun({ task: card.name }))
           on.onDone(`Đã tiếp tục ${skuLabel(card.sku)}`)

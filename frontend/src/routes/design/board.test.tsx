@@ -33,6 +33,7 @@ const columnRun = vi.fn()
 const createRun = vi.fn()
 const readRun = vi.fn()
 const claimRun = vi.fn()
+const unclaimRun = vi.fn()
 const resumeRun = vi.fn()
 const assignRun = vi.fn()
 const priorityRun = vi.fn()
@@ -74,6 +75,7 @@ vi.mock('../../lib/design-board-api', async (importOriginal) => ({
       .map((hook) => [hook, () => ({ run: vi.fn(), busy: false })]),
   ),
   useClaimDesignTask: () => ({ run: claimRun, busy: false }),
+  useUnclaimDesignTask: () => ({ run: unclaimRun, busy: false }),
   useResumeDesignTask: () => ({ run: resumeRun, busy: false }),
   useAssignDesignTask: () => ({ run: assignRun, busy: false }),
   useSetDesignPriority: () => ({ run: priorityRun, busy: false }),
@@ -142,6 +144,7 @@ beforeEach(() => {
   createRun.mockReset()
   readRun.mockReset()
   claimRun.mockReset()
+  unclaimRun.mockReset()
   resumeRun.mockReset()
   assignRun.mockReset()
   priorityRun.mockReset()
@@ -1246,6 +1249,17 @@ describe('DesignBoard drag and drop', () => {
     expect(within(column(/^Chờ duyệt/)).queryByText('Chỉ designer của task mới nộp bài được.')).toBeNull()
     // The move reads the board again itself; the board is not read a second time on top of it.
     expect(state.board.reload).not.toHaveBeenCalled()
+  })
+
+  it('gives back a task its designer dropped on "Chờ làm"', async () => {
+    state.board = query(board([card({ status: 'in_progress' })]))
+    readRun.mockResolvedValue(sheet({ task: fields({ status: 'in_progress' }), actions: actions(['unclaim'], {}, NOT_NOW) }))
+    unclaimRun.mockResolvedValue('todo')
+    renderBoard('/design/board')
+    await pick(/MUG-ABC61/)
+    await waitFor(() => expect(dropOn(column(/^Chờ làm/))).toBe(true))
+    await waitFor(() => expect(unclaimRun).toHaveBeenCalledWith({ task: 'DT-0001', seen_status: 'in_progress' }))
+    expect(await within(toast()).findByText('Đã trả lại việc MUG-ABC61')).toBeTruthy()
   })
 
   describe('landing flash', () => {
