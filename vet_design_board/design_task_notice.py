@@ -9,7 +9,8 @@
   task. A push that cannot be queued goes to the Error Log and never fails the move.
 - A comment tells the other party in the bell only (`TOLD`): the designer when anyone but the designer writes, the person
   who asked when the designer does.
-- `vet_design_task` with the task's name only, after the commit, to each person who holds the board's feature and
+- `vet_design_task` with the task's name only, after the commit (`tell_board`; also from `task_cover` when a hand-in
+  changed the card's cover), to each person who holds the board's feature and
   may read the task (`_readers`), never to the whole site, whose room every System User joins (design partners and
   people of other stores too). Each board reads again through the read rules.
 - A card to the store's Lark groups (`design_lark`): to the designers group when a task is made (a sibling, a revision

@@ -172,7 +172,10 @@ def refresh(task: str, tell: bool = False) -> str | None:
 	person's hand-in tells: the Lark copy and the backfill change covers in bulk, and the board reads them all later."""
 	outcome = _refresh(task)
 	if tell and outcome in ("made", "cleared", "failed"):
-		design_task_notice.tell_board(task)
+		try:
+			design_task_notice.tell_board(task)
+		except Exception as error:  # the event is a courtesy: a failure must not roll the new cover back
+			frappe.log_error(title="Design card cover not told", message=f"{task}: {type(error).__name__}")
 	return outcome
 
 
@@ -219,7 +222,8 @@ def queue(task: str, tell: bool = False) -> None:
 			queue="short",
 			enqueue_after_commit=True,
 			task=task,
-			tell=tell,
+			# Only when set: a worker still on the code before `tell` (a rolling deploy) runs the Lark jobs as before.
+			**({"tell": True} if tell else {}),
 		)
 	except QUEUE_ERRORS:
 		pass

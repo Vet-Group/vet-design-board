@@ -154,14 +154,29 @@ class TestRefresh(CoverCase):
 		self.assertEqual(self.cover(), (None, None))
 
 	def test_only_a_cover_that_changed_for_a_hand_in_tells_the_board(self):
-		self.attach("lark_reference", "reference.png", image(color=(30, 31, 32)))
-		with patch.object(design_task_notice, "tell_board") as told:
+		reference = self.attach("lark_reference", "reference.png", image(color=(30, 31, 32)))
+		with patch.object(design_task_notice, "tell_board") as told, patch.object(frappe, "log_error"):
 			self.assertEqual(task_cover.refresh(self.task), "made")
 			self.assertEqual(task_cover.refresh(self.task, tell=True), "unchanged")
 			told.assert_not_called()
-			self.attach("lark_result", "result.png", image(color=(33, 34, 35)))
+			result = self.attach("lark_result", "result.png", image(color=(33, 34, 35)))
 			self.assertEqual(task_cover.refresh(self.task, tell=True), "made")
-		told.assert_called_once_with(self.task)
+			for file in (result, reference):
+				frappe.delete_doc("File", file.name, ignore_permissions=True)
+			self.assertEqual(task_cover.refresh(self.task, tell=True), "cleared")
+			self.attach("lark_result", "bad.png", b"not an image at all")
+			self.assertEqual(task_cover.refresh(self.task, tell=True), "failed")
+		self.assertEqual([call.args for call in told.call_args_list], [(self.task,)] * 3)
+
+	def test_a_board_that_cannot_be_told_keeps_the_new_cover(self):
+		result = self.attach("lark_result", "result.png", image())
+		with (
+			patch.object(design_task_notice, "tell_board", side_effect=frappe.DoesNotExistError),
+			patch.object(frappe, "log_error") as logged,
+		):
+			self.assertEqual(task_cover.refresh(self.task, tell=True), "made")
+		self.assertEqual(self.cover()[0], result.file_url)
+		self.assertEqual(logged.call_args.kwargs["message"], f"{self.task}: DoesNotExistError")
 
 	def test_an_unreadable_image_leaves_no_preview_logs_the_task_only_and_is_not_read_again(self):
 		bad = self.attach("lark_result", "result.png", b"not an image at all")
@@ -370,10 +385,12 @@ class TestQueue(CoverCase):
 			patch.object(frappe, "enqueue") as enqueue,
 		):
 			task_cover.queue(self.task)
+			task_cover.queue(self.task, tell=True)
 			enqueue.side_effect = RedisError("down")
 			task_cover.queue(self.task)
 		self.assertEqual(enqueue.call_args_list[0].args, ("vet_design_board.task_cover.refresh",))
 		self.assertEqual(
 			enqueue.call_args_list[0].kwargs,
-			{"queue": "short", "enqueue_after_commit": True, "task": self.task, "tell": False},
+			{"queue": "short", "enqueue_after_commit": True, "task": self.task},
 		)
+		self.assertIs(enqueue.call_args_list[1].kwargs["tell"], True)
