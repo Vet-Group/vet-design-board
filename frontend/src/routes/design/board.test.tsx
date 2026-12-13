@@ -381,8 +381,33 @@ describe('DesignBoard columns and cards', () => {
     columnRun.mockReturnValue(new Promise(() => {}))
     renderBoard('/design/board')
     await userEvent.click(within(column(/^Chờ làm/)).getByRole('button', { name: 'Xem thêm' }))
-    expect(within(column(/^Chờ làm/)).getByRole('button', { name: 'Đang tải…' })).toBeTruthy()
-    expect((within(column(/^Xong/)).getByRole('button', { name: 'Xem thêm' }) as HTMLButtonElement).disabled).toBe(true)
+    const loading = within(column(/^Chờ làm/)).getByRole('button', { name: 'Đang tải…' })
+    // Busy, yet never `disabled`: that would drop the keyboard's focus from the button just pressed.
+    expect(loading.getAttribute('aria-disabled')).toBe('true')
+    expect(document.activeElement).toBe(loading)
+    const other = within(column(/^Xong/)).getByRole('button', { name: 'Xem thêm' })
+    expect(other.getAttribute('aria-disabled')).toBe('true')
+    await userEvent.click(other)
+    expect(columnRun).toHaveBeenCalledTimes(1)
+  })
+
+  it('says how many cards a column shows of all it holds', () => {
+    state.board = query(board([cards[0]!], { todo: 1800 }))
+    renderBoard('/design/board')
+    expect(within(column(/^Chờ làm/)).getByText('Đang hiện 1/1.800')).toBeTruthy()
+  })
+
+  it('moves the focus to the first card a page brought when the button leaves with the last page', async () => {
+    state.board = query(board([cards[0]!], { todo: 2 }))
+    const last = card({ name: 'DT-31', sku: 'MUG-ABC91' })
+    columnRun.mockImplementation(async () => {
+      state.board = query(board([cards[0]!, last], { todo: 2 }))
+      return { count: 2, cards: [last] }
+    })
+    renderBoard('/design/board')
+    await userEvent.click(within(column(/^Chờ làm/)).getByRole('button', { name: 'Xem thêm' }))
+    await waitFor(() => expect(within(column(/^Chờ làm/)).queryByRole('button', { name: 'Xem thêm' })).toBeNull())
+    await waitFor(() => expect((document.activeElement as HTMLElement | null)?.dataset.task).toBe('DT-31'))
   })
 
   describe('when the end of a column scrolls into view', () => {
@@ -465,6 +490,30 @@ describe('DesignBoard columns and cards', () => {
       await new Promise((resolve) => setTimeout(resolve, 100))
       expect(columnRun).toHaveBeenCalledTimes(2)
       expect(watching()).toHaveLength(0)
+    })
+
+    it('stays busy until the board read with the new cards answers, so the end seen meanwhile asks for nothing', async () => {
+      const old = board([cards[0]!], { todo: 31 })
+      state.board = query(old)
+      const more = card({ name: 'DT-31', sku: 'MUG-ABC91' })
+      columnRun.mockImplementation(async () => {
+        // The board is read again with the new counts; until it answers it shows the cards it had.
+        state.board = query(old, { loading: true })
+        return { count: 31, cards: [more] }
+      })
+      const view = renderBoard('/design/board')
+      watching()[0]!.show()
+      await waitFor(() => expect(within(column(/^Chờ làm/)).getByRole('button', { name: 'Đang tải…' })).toBeTruthy())
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      expect(watching()).toHaveLength(0)
+      expect(columnRun).toHaveBeenCalledTimes(1)
+      // A page of "Xem thêm" does not dim the cards already shown: its button says it is loading.
+      expect(column(/^Chờ làm/).closest('[aria-busy]')?.className).not.toContain('opacity-60')
+      state.board = query(board([cards[0]!, more], { todo: 31 }))
+      view.again()
+      expect(await within(column(/^Chờ làm/)).findByRole('button', { name: 'Xem thêm' })).toBeTruthy()
+      await waitFor(() => expect(watching()).toHaveLength(1))
+      expect(columnRun).toHaveBeenCalledTimes(1)
     })
 
     it('does not ask again by itself for a page that brought no card the column did not show', async () => {
@@ -1061,6 +1110,12 @@ describe('DesignBoard list sales', () => {
     state.rows = query({ rows: [row()], total: 1 })
     renderBoard('/design/board?view=list')
     expect(within(screen.getByRole('table')).getAllByRole('columnheader').map((header) => header.textContent)).not.toContain('Sales')
+  })
+
+  it('goes to the last page there is when the page asked for is past it', async () => {
+    state.rows = query({ rows: [], total: 51 })
+    renderBoard('/design/board?view=list&page=3')
+    await waitFor(() => expect(new URLSearchParams(window.location.search).get('page')).toBe('2'))
   })
 })
 

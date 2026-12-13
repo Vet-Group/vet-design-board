@@ -179,7 +179,7 @@ const placesOf = (columns: ColumnView[]) => new Map(columns.flatMap((column) => 
  * while a page is on its way, nor after one failed or brought nothing new (`halted`: the button, which stays for a
  * keyboard, retries). Where the browser has no IntersectionObserver only the button remains.
  */
-function MoreButton({ loads, loading, busy, halted, onMore }: { loads: number; loading: boolean; busy: boolean; halted: boolean; onMore: () => void }) {
+function MoreButton({ loads, loading, busy, halted, shown, total, onMore }: { loads: number; loading: boolean; busy: boolean; halted: boolean; shown: number; total: number; onMore: () => void }) {
   const ref = useRef<HTMLDivElement>(null)
   const latest = useRef(onMore)
   useEffect(() => {
@@ -202,8 +202,13 @@ function MoreButton({ loads, loading, busy, halted, onMore }: { loads: number; l
     return () => observer.disconnect()
   }, [loads, busy, halted])
   return (
-    <div ref={ref} className="flex flex-col">
-      <Button size="sm" variant="ghost" className="mobile:h-11" disabled={busy} onClick={onMore}>
+    <div ref={ref} data-more className="flex flex-col gap-1">
+      {/* Said again after each page, so a screen reader hears what the load brought. */}
+      <p aria-live="polite" className="m-0 px-0.5 text-center text-[12.5px] text-muted tabular-nums">
+        Đang hiện {formatNumber(shown)}/{formatNumber(total)}
+      </p>
+      {/* Not `disabled` while busy: a disabled button drops the keyboard's focus. */}
+      <Button size="sm" variant="ghost" className="mobile:h-11" aria-disabled={busy || undefined} onClick={() => !busy && onMore()}>
         {loading ? 'Đang tải…' : 'Xem thêm'}
       </Button>
     </div>
@@ -376,6 +381,8 @@ function Board({
           loading={loadingMore === column.status}
           busy={loadingMore !== null}
           halted={halted[column.status] !== undefined}
+          shown={column.cards.length}
+          total={column.count}
           onMore={() => onMore(column.status, column.cards.length)}
         />
       ) : null}
@@ -639,6 +646,10 @@ function BoardScreen({ mayCreate, mayManage }: { mayCreate: boolean; mayManage: 
   const [shown, setShown] = useState<{ key: string; counts: ShownCards } | null>(null)
   const [loadingMore, setLoadingMore] = useState<DesignColumnStatus | null>(null)
   const [loads, setLoads] = useState(0)
+  // A page that brought cards ends when the board read with the new counts answers (see `loadMore`).
+  const [awaiting, setAwaiting] = useState(false)
+  // The first card a page brought, for the keyboard's focus when "Xem thêm" went with that page.
+  const focusAfter = useRef<string | null>(null)
   const [stopped, setStopped] = useState<{ key: string; by: Partial<Record<DesignColumnStatus, UiError | true>> } | null>(null)
   // One load at a time, decided at once: columns whose ends show together all ask in the same moment, before a render.
   const loadingNow = useRef(false)
@@ -690,6 +701,12 @@ function BoardScreen({ mayCreate, mayManage }: { mayCreate: boolean; mayManage: 
   const halted = stopped?.key === filterKey ? stopped.by : {}
   const board = useDesignBoard(boardFilters, !list, counts)
   const rows = useDesignRows(listFilters, url.page, sort, list)
+  const listTop = useRef<HTMLDivElement>(null)
+  // A page past the last one (its tasks left it, say the last one just decided): go to the last page there is.
+  const lastPage = Math.max(1, Math.ceil((rows.data?.total ?? 0) / DESIGN_ROWS_PAGE))
+  useEffect(() => {
+    if (list && rows.data && !rows.loading && url.page > lastPage) void setUrl({ page: lastPage }, { history: 'replace' })
+  }, [list, rows.data, rows.loading, url.page, lastPage, setUrl])
   const columnPage = useDesignColumnPage()
   // What the search boxes offer under them, read only for the box in use and with the filters of the view, so a theme's
   // count is the cards a pick shows (the list holds every done task). Rows of an older text are never offered.
@@ -781,12 +798,29 @@ function BoardScreen({ mayCreate, mayManage }: { mayCreate: boolean; mayManage: 
       else by[status] = why
       return { key: filterKey, by }
     })
+  const finishLoad = () => {
+    setAwaiting(false)
+    setLoadingMore(null)
+    setLoads((now) => now + 1)
+  }
+  // Until the board read with the new counts answers, the button stays busy (seen again, it would ask for the same
+  // page) and the cards already shown stay as they are, not dimmed.
+  if (awaiting && !board.loading) finishLoad()
+  useEffect(() => {
+    const name = focusAfter.current
+    if (!name || loadingMore !== null) return
+    focusAfter.current = null
+    // Only when the button left with the column's last page: else the focus stays on it.
+    if (document.activeElement === document.body) cardElement(name)?.focus()
+  }, [loads, loadingMore])
   const loadMore = async (status: DesignColumnStatus, start: number) => {
     const { data: base } = latest.current
     if (!base || loadingNow.current) return
     loadingNow.current = true
+    const fromButton = document.activeElement?.closest('[data-more]') != null
     setLoadingMore(status)
     halt(status, null)
+    let waits = false
     try {
       const page = await columnPage.run({ status, filters: JSON.stringify(boardFilters), start })
       const column = base.columns[status]
@@ -797,12 +831,16 @@ function BoardScreen({ mayCreate, mayManage }: { mayCreate: boolean; mayManage: 
       setShown((now) => ({ key: filterKey, counts: { ...(now?.key === filterKey ? now.counts : {}), [status]: cards.length } }))
       // A page of cards already shown would be asked for again from the same place: leave the next one to the button.
       if (!added.length) halt(status, true)
+      else {
+        focusAfter.current = fromButton ? added[0]!.name : null
+        waits = true
+        setAwaiting(true)
+      }
     } catch (error) {
       halt(status, error as UiError)
     } finally {
       loadingNow.current = false
-      setLoadingMore(null)
-      setLoads((now) => now + 1)
+      if (!waits) finishLoad()
     }
   }
 
@@ -1220,6 +1258,7 @@ function BoardScreen({ mayCreate, mayManage }: { mayCreate: boolean; mayManage: 
             onSort={(next) => go({ sort: next === GALLERY_DEFAULT_SORT ? null : next, page: 1 })}
           />
         ) : (
+          <div ref={listTop} className="scroll-mt-4">
           <DataTable<DesignTaskRow>
             label="Task thiết kế"
             columns={tableColumns}
@@ -1227,7 +1266,11 @@ function BoardScreen({ mayCreate, mayManage }: { mayCreate: boolean; mayManage: 
             total={rows.data?.total ?? 0}
             page={url.page}
             pageSize={DESIGN_ROWS_PAGE}
-            onPageChange={(next) => void setUrl({ page: next })}
+            onPageChange={(next) => {
+              void setUrl({ page: next })
+              // The pager sits under the rows: the new page starts at their top.
+              listTop.current?.scrollIntoView({ block: 'start' })
+            }}
             sort={url.sort ?? ''}
             onSortChange={(sort) => void setUrl({ sort: sort || null, page: 1 })}
             getRowId={(row) => row.name}
@@ -1240,6 +1283,7 @@ function BoardScreen({ mayCreate, mayManage }: { mayCreate: boolean; mayManage: 
             empty={empty}
             totalNoun="task"
           />
+          </div>
         )
       ) : board.error ? (
         <Retry error={board.error} onRetry={board.reload} onClear={noFilter ? undefined : clear} />
@@ -1250,9 +1294,10 @@ function BoardScreen({ mayCreate, mayManage }: { mayCreate: boolean; mayManage: 
       ) : boardEmpty ? (
         <div className="rounded-card border border-line p-4 text-[13.5px] text-fg-2">{empty}</div>
       ) : (
-        // Another filter is being read: the cards of the last one stay, dimmed, until the new ones arrive.
+        // Another filter is being read: the cards of the last one stay, dimmed, until the new ones arrive (not for a page of
+        // "Xem thêm": its button says it is loading).
         // While the bulk bar shows, room under the last card and "Xem thêm" keeps them out from under it.
-        <div aria-busy={board.loading || undefined} data-selecting={selecting || undefined} className={cn('grid min-w-0 gap-4 transition-opacity duration-150 ease-out motion-reduce:transition-none', board.loading && 'opacity-60', selecting && 'pb-24 mobile:pb-40')}>
+        <div aria-busy={board.loading || undefined} data-selecting={selecting || undefined} className={cn('grid min-w-0 gap-4 transition-opacity duration-150 ease-out motion-reduce:transition-none', board.loading && loadingMore === null && 'opacity-60', selecting && 'pb-24 mobile:pb-40')}>
           <Board
             columns={columns}
             options={options.data}
