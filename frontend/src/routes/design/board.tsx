@@ -744,7 +744,7 @@ function BoardScreen({ mayCreate, mayManage }: { mayCreate: boolean; mayManage: 
   // full read is old, reads everything. As often as a full read (`SCREEN_GAP_MS`): `changed` asks the same counts.
   useDesignTaskMoves((moved) => {
     if (list || !moved || Date.now() - readAll.current > FULL_READ_MS) return reloadAll()
-    patch(moved).then((patched) => patched || reloadAll(), reloadAll)
+    patch(moved).then((result) => result === 'fallback' && reloadAll(), reloadAll)
   }, SCREEN_GAP_MS)
 
   useEffect(() => {

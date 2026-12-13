@@ -158,7 +158,7 @@ beforeEach(() => {
   state.rowsAsked = []
   state.shownAsked = []
   columnRun.mockReset()
-  patchRun.mockReset().mockResolvedValue(true)
+  patchRun.mockReset().mockResolvedValue('patched')
   createRun.mockReset()
   readRun.mockReset()
   claimRun.mockReset()
@@ -345,7 +345,7 @@ describe('DesignBoard realtime', () => {
   })
 
   it('reads the whole board when it cannot place a move, or heard of one without a name', async () => {
-    patchRun.mockResolvedValue(false)
+    patchRun.mockResolvedValue('fallback')
     renderBoard('/design/board')
     await act(async () => live.moves?.(['DT-1']))
     expect(state.board.reload).toHaveBeenCalledTimes(1)
@@ -355,6 +355,13 @@ describe('DesignBoard realtime', () => {
     await act(async () => live.moves?.(null))
     expect(state.board.reload).toHaveBeenCalledTimes(3)
     expect(patchRun).toHaveBeenCalledTimes(2)
+  })
+
+  it('reads nothing more when a move of the person read the whole board meanwhile', async () => {
+    patchRun.mockResolvedValue('skip')
+    renderBoard('/design/board')
+    await act(async () => live.moves?.(['DT-1']))
+    expect(state.board.reload).not.toHaveBeenCalled()
   })
 
   it('reads the list again in the list view', async () => {

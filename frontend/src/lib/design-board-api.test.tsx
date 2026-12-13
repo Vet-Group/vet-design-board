@@ -309,11 +309,11 @@ describe('useBoardPatch', () => {
   it('asks `changed` for the moved tasks only and writes the answer into the board on screen', async () => {
     posts.mockResolvedValue({ message: answer })
     const { result } = await open()
-    let patched: boolean | undefined
+    let patched: string | undefined
     await act(async () => {
       patched = await result.current.patch(['DT-2'])
     })
-    expect(patched).toBe(true)
+    expect(patched).toBe('patched')
     expect(posts).toHaveBeenCalledWith('vet_design_board.screens.design_board.changed', { filters: JSON.stringify(filters), names: '["DT-2"]' })
     expect(namesIn(result.current.board.data, 'in_progress')).toEqual(['DT-2'])
     expect(namesIn(result.current.board.data, 'todo')).toEqual(['DT-1'])
@@ -327,11 +327,11 @@ describe('useBoardPatch', () => {
     act(() => {
       moving = result.current.move('DT-1', 'in_progress', () => new Promise<void>((resolve) => (finish = resolve)))
     })
-    let patched: boolean | undefined
+    let patched: string | undefined
     await act(async () => {
       patched = await result.current.patch(['DT-2'])
     })
-    expect(patched).toBe(false)
+    expect(patched).toBe('skip')
     expect(posts).not.toHaveBeenCalled()
     await act(async () => {
       finish()
@@ -343,7 +343,7 @@ describe('useBoardPatch', () => {
     let first: (value: unknown) => void = () => undefined
     posts.mockReturnValueOnce(new Promise((resolve) => (first = resolve))).mockResolvedValueOnce({ message: answer })
     const { result } = await open()
-    let older: Promise<boolean> = Promise.resolve(true)
+    let older: Promise<string> = Promise.resolve('patched')
     act(() => {
       older = result.current.patch(['DT-1'])
     })
@@ -351,6 +351,22 @@ describe('useBoardPatch', () => {
       await result.current.patch(['DT-2'])
       first({ message: answer })
     })
-    expect(await older).toBe(false)
+    expect(await older).toBe('fallback')
+  })
+
+  it('drops an answer asked before a move that came and went meanwhile: the move read the whole board after it', async () => {
+    let first: (value: unknown) => void = () => undefined
+    posts.mockReturnValueOnce(new Promise((resolve) => (first = resolve)))
+    const { result } = await open()
+    let patching: Promise<string> = Promise.resolve('patched')
+    act(() => {
+      patching = result.current.patch(['DT-2'])
+    })
+    await act(async () => {
+      await result.current.move('DT-1', 'in_progress', () => Promise.resolve())
+      first({ message: answer })
+    })
+    expect(await patching).toBe('skip')
+    expect(namesIn(result.current.board.data, 'in_progress')).not.toContain('DT-2')
   })
 })

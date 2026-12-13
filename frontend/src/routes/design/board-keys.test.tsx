@@ -30,7 +30,7 @@ vi.mock('../../lib/design-board-api', async (importOriginal) => ({
   useDesignTaskRead: () => ({ run: readRun, busy: false }),
   useDesignColumnPage: () => ({ run: vi.fn(), busy: false }),
   useDesignTask: () => query(null),
-  useBoardPatch: () => async () => true,
+  useBoardPatch: () => async () => 'patched',
   useOptimisticMove: () => (_task: string, _to: unknown, run: () => Promise<unknown>) => run(),
   useApproveDesignTask: () => ({ run: approveRun, busy: false }),
   useClaimDesignTask: () => ({ run: claimRun, busy: false }),

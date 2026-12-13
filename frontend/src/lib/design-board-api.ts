@@ -471,6 +471,14 @@ export function patchBoard(board: DesignBoardColumns, answer: DesignBoardChanges
 
 /** Per board read (its cache key), the moves on their way: a patch then would show the board from before the move. */
 const movesUnderway = new Map<string, number>()
+/** Per board read, how many moves ever started there: a move that came and went during a patch changes it. */
+const movesStarted = new Map<string, number>()
+
+/**
+ * How a patch ended: `patched`; `skip` when a move of the person's own read the whole board meanwhile, which covers
+ * these tasks too; `fallback` when the caller must read the board again.
+ */
+export type PatchResult = 'patched' | 'skip' | 'fallback'
 
 /** The board's read under `filters` and `shown` as SWR caches it, for a hook that writes it; no read on mount. */
 function useBoardCache(filters: DesignBoardFilters | null, shown?: ShownCards) {
@@ -485,20 +493,25 @@ function useBoardCache(filters: DesignBoardFilters | null, shown?: ShownCards) {
 
 /**
  * Brings the open board up to date after tasks `moved` elsewhere, reading only their cards (`changed`) instead of the
- * whole board. Resolves false when it could not (no board open or read yet, too many tasks, a card missing, a move of
- * the person's own on its way, a later patch already asked): the caller reads the board again.
+ * whole board (`PatchResult`). It falls back when no board is open or read yet, too many tasks moved, a card is
+ * missing, or a later patch was asked before this one answered.
  */
-export function useBoardPatch(filters: DesignBoardFilters | null, shown?: ShownCards): (moved: string[]) => Promise<boolean> {
+export function useBoardPatch(filters: DesignBoardFilters | null, shown?: ShownCards): (moved: string[]) => Promise<PatchResult> {
   const { params, key, data, mutate } = useBoardCache(filters, shown)
   const { run } = useMutation<Record<string, unknown>, DesignBoardChanges>(DESIGN_BOARD_METHOD.changed)
   const asked = useRef(0)
-  return async (moved: string[]): Promise<boolean> => {
-    const moving = () => Boolean(key && movesUnderway.get(key))
-    if (!params || !data || moved.length > CHANGED_MAX || moving()) return false
+  return async (moved: string[]): Promise<PatchResult> => {
+    if (!params || !key || !data || moved.length > CHANGED_MAX) return 'fallback'
+    // A move on its way, or one that came and went during the read, reads the whole board itself; this answer may
+    // predate it.
+    const started = movesStarted.get(key) ?? 0
+    const moving = () => Boolean(movesUnderway.get(key)) || (movesStarted.get(key) ?? 0) !== started
+    if (moving()) return 'skip'
     const mine = ++asked.current
     const answer = await run({ ...params, names: JSON.stringify(moved) })
-    // An older answer must not land over a newer one, nor over a move the person started meanwhile.
-    if (mine !== asked.current || moving()) return false
+    if (moving()) return 'skip'
+    // An older answer must not land over a newer one, which does not name these tasks: read everything.
+    if (mine !== asked.current) return 'fallback'
     let patched = false
     await mutate(
       (current) => {
@@ -508,7 +521,7 @@ export function useBoardPatch(filters: DesignBoardFilters | null, shown?: ShownC
       },
       { revalidate: false },
     )
-    return patched
+    return patched ? 'patched' : 'fallback'
   }
 }
 
@@ -548,6 +561,7 @@ export function useOptimisticMove(filters: DesignBoardFilters | null, shown?: Sh
       }
       let answer: R | undefined
       movesUnderway.set(key, (movesUnderway.get(key) ?? 0) + 1)
+      movesStarted.set(key, (movesStarted.get(key) ?? 0) + 1)
       try {
         await mutate(
           async () => {
