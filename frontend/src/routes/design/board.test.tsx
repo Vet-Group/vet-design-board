@@ -35,6 +35,9 @@ const readRun = vi.fn()
 const claimRun = vi.fn()
 const unclaimRun = vi.fn()
 const resumeRun = vi.fn()
+const pauseRun = vi.fn()
+/** The moves the board showed at once: the card and the column it was sent to. */
+const moved: [string, unknown][] = []
 const assignRun = vi.fn()
 const priorityRun = vi.fn()
 
@@ -64,7 +67,10 @@ vi.mock('../../lib/design-board-api', async (importOriginal) => ({
   useDesignTaskRead: () => ({ run: readRun, busy: false }),
   useDesignColumnPage: () => ({ run: columnRun, busy: false }),
   useDesignTask: (name: string | null) => query(name && state.sheet?.task.name === name ? state.sheet : null),
-  useOptimisticMove: () => (_task: string, _to: unknown, run: () => Promise<unknown>) => run(),
+  useOptimisticMove: () => (task: string, to: unknown, run: () => Promise<unknown>) => {
+    moved.push([task, to])
+    return run()
+  },
   useCreateDesignTask: () => ({ run: createRun, busy: false }),
   useSkuLookup: () => query(null),
   useDesignDuplicates: () => query(state.duplicates),
@@ -77,6 +83,7 @@ vi.mock('../../lib/design-board-api', async (importOriginal) => ({
   useClaimDesignTask: () => ({ run: claimRun, busy: false }),
   useUnclaimDesignTask: () => ({ run: unclaimRun, busy: false }),
   useResumeDesignTask: () => ({ run: resumeRun, busy: false }),
+  usePauseDesignTask: () => ({ run: pauseRun, busy: false }),
   useAssignDesignTask: () => ({ run: assignRun, busy: false }),
   useSetDesignPriority: () => ({ run: priorityRun, busy: false }),
 }))
@@ -146,6 +153,8 @@ beforeEach(() => {
   claimRun.mockReset()
   unclaimRun.mockReset()
   resumeRun.mockReset()
+  pauseRun.mockReset()
+  moved.length = 0
   assignRun.mockReset()
   priorityRun.mockReset()
 })
@@ -1260,6 +1269,107 @@ describe('DesignBoard drag and drop', () => {
     await waitFor(() => expect(dropOn(column(/^Chờ làm/))).toBe(true))
     await waitFor(() => expect(unclaimRun).toHaveBeenCalledWith({ task: 'DT-0001', seen_status: 'in_progress' }))
     expect(await within(toast()).findByText('Đã trả lại việc MUG-ABC61')).toBeTruthy()
+  })
+
+  describe('undo', () => {
+    const back = () => screen.getByRole('button', { name: 'Hoàn tác' })
+    const claimed = async () => {
+      state.board = query(board([card()]))
+      readRun.mockResolvedValue(sheet({ actions: actions(['claim'], { submit: { allowed: false, reason: 'Chỉ designer của task mới nộp bài được.' } }, NOT_NOW) }))
+      claimRun.mockResolvedValue('in_progress')
+      unclaimRun.mockResolvedValue('todo')
+      renderBoard('/design/board')
+      await pick(/MUG-ABC61/)
+      expect(dropOn(column(/^Đang thiết kế/))).toBe(true)
+      await within(toast()).findByText('Đã nhận việc MUG-ABC61')
+    }
+
+    it('takes back a claim through "Trả lại việc", and the card goes back at once', async () => {
+      await claimed()
+      moved.length = 0
+      await userEvent.click(back())
+      await waitFor(() => expect(unclaimRun).toHaveBeenCalledWith({ task: 'DT-0001', seen_status: 'in_progress' }))
+      expect(moved).toEqual([['DT-0001', 'todo']])
+      expect(await within(toast()).findByText('Đã hoàn tác')).toBeTruthy()
+      expect(screen.queryByRole('button', { name: 'Hoàn tác' })).toBeNull()
+      // The toast with the button is gone: the focus is on the card the undo moved, not lost.
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: /MUG-ABC61/ }).closest('[data-task]'))
+    })
+
+    it('takes back a give-back by claiming again', async () => {
+      state.board = query(board([card({ status: 'in_progress' })]))
+      readRun.mockResolvedValue(sheet({ task: fields({ status: 'in_progress' }), actions: actions(['unclaim'], {}, NOT_NOW) }))
+      unclaimRun.mockResolvedValue('todo')
+      claimRun.mockResolvedValue('in_progress')
+      renderBoard('/design/board')
+      await pick(/MUG-ABC61/)
+      await waitFor(() => expect(dropOn(column(/^Chờ làm/))).toBe(true))
+      await within(toast()).findByText('Đã trả lại việc MUG-ABC61')
+      moved.length = 0
+      await userEvent.click(back())
+      await waitFor(() => expect(claimRun).toHaveBeenCalledWith({ task: 'DT-0001', seen_status: 'todo' }))
+      expect(moved).toEqual([['DT-0001', 'in_progress']])
+    })
+
+    it('takes back a resume by pausing again from the status the server resumed to, with the reason it had', async () => {
+      state.board = query(board([card({ status: 'paused' })]))
+      const events = [{ idx: 1, event: 'paused' as const, by_user: DESIGNER, at: '2026-12-02 09:00:00', note: 'Chờ khách' }]
+      readRun.mockResolvedValue(sheet({ task: fields({ status: 'paused', paused_from: 'returned' }), events, actions: actions(['resume'], {}, NOT_NOW) }))
+      // Not the column it was dropped on: the undo goes by what the server answered.
+      resumeRun.mockResolvedValue('in_progress')
+      pauseRun.mockResolvedValue('paused')
+      renderBoard('/design/board')
+      await pick(/MUG-ABC61/)
+      expect(dropOn(column(/^Cần sửa/))).toBe(true)
+      await within(toast()).findByText('Đã tiếp tục MUG-ABC61')
+      moved.length = 0
+      await userEvent.click(back())
+      await waitFor(() => expect(pauseRun).toHaveBeenCalledWith({ task: 'DT-0001', seen_status: 'in_progress', reason: 'Hoàn tác thao tác tiếp tục: Chờ khách' }))
+      expect(moved).toEqual([['DT-0001', 'paused']])
+    })
+
+    it('says what the server answers when it refuses the undo', async () => {
+      await claimed()
+      unclaimRun.mockRejectedValue({ kind: 'server', status: 409, title: 'Không thực hiện được', detail: 'Task đã được chuyển sang cột khác.' } satisfies UiError)
+      await userEvent.click(back())
+      expect(await within(toast()).findByText('Task đã được chuyển sang cột khác.')).toBeTruthy()
+      expect(screen.queryByRole('button', { name: 'Hoàn tác' })).toBeNull()
+    })
+
+    it('keeps the undo until it is used or closed, and drops it for a newer toast', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true })
+      try {
+        await claimed()
+        // Past the time a plain toast stays.
+        await act(() => vi.advanceTimersByTimeAsync(10_000))
+        expect(back()).toBeTruthy()
+        await pick(/MUG-ABC61/)
+        expect(await within(column(/^Chờ duyệt/)).findByText('Chỉ designer của task mới nộp bài được.')).toBeTruthy()
+        dropOn(column(/^Chờ duyệt/))
+        expect(await within(toast()).findByText('Chỉ designer của task mới nộp bài được.')).toBeTruthy()
+        expect(screen.queryByRole('button', { name: 'Hoàn tác' })).toBeNull()
+        expect(unclaimRun).not.toHaveBeenCalled()
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('drops the undo for good when the filters change, so it is not back when they are restored', async () => {
+      await claimed()
+      await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Store' }), 'E2EDS')
+      await waitFor(() => expect(window.location.search).toContain('store=E2EDS'))
+      expect(screen.queryByRole('button', { name: 'Hoàn tác' })).toBeNull()
+      await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Store' }), '')
+      await waitFor(() => expect(window.location.search).not.toContain('store='))
+      expect(screen.queryByRole('button', { name: 'Hoàn tác' })).toBeNull()
+    })
+
+    it('drops the undo when the view changes', async () => {
+      await claimed()
+      await userEvent.click(screen.getByRole('button', { name: 'Danh sách' }))
+      await waitFor(() => expect(window.location.search).toContain('view=list'))
+      expect(screen.queryByRole('button', { name: 'Hoàn tác' })).toBeNull()
+    })
   })
 
   describe('landing flash', () => {

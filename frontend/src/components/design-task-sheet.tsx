@@ -197,9 +197,12 @@ function OpenSheet({
   useDesignTaskChanged(sheet.reload)
   const [said, setSaid] = useState('')
   const [decided, setDecided] = useState(false)
-  const say = (message: string, wasDecision = false) => {
+  // What takes back the move the message tells of, while it is the last thing said.
+  const [undo, setUndo] = useState<(() => void) | null>(null)
+  const say = (message: string, wasDecision = false, takeBack?: () => void) => {
     setSaid(message)
     setDecided(wasDecision)
+    setUndo(() => takeBack ?? null)
   }
   const data = sheet.data
   return (
@@ -222,6 +225,11 @@ function OpenSheet({
             <p role="status" aria-label="Kết quả thao tác" className="m-0 min-w-0 flex-1 basis-[240px] break-words font-medium text-success">
               {said}
             </p>
+            {undo && data && !sheet.error ? (
+              <Button size="sm" variant="secondary" className="mobile:h-11" onClick={undo}>
+                Hoàn tác
+              </Button>
+            ) : null}
             {decided && nextReview ? (
               <Button size="sm" variant="secondary" className="mobile:h-11" onClick={() => onOpenTask(nextReview)}>
                 Task tiếp
@@ -261,8 +269,8 @@ function OpenSheet({
                 reviewer={reviewer}
                 onOpenTask={onOpenTask}
                 onCreateFrom={onCreateFrom}
-                onDone={(message, wasDecision) => {
-                  say(message, wasDecision)
+                onDone={(message, wasDecision, takeBack) => {
+                  say(message, wasDecision, takeBack)
                   sheet.reload()
                   onDone(message)
                 }}
@@ -312,7 +320,7 @@ function SheetBody({
   reviewer: boolean
   onOpenTask: (name: string) => void
   onCreateFrom: (prefill: TaskPrefill) => void
-  onDone: (message: string, decided?: boolean) => void
+  onDone: (message: string, decided?: boolean, takeBack?: () => void) => void
   onPinned: (message: string) => void
   onCommented: (message: string) => void
 }) {
@@ -320,6 +328,8 @@ function SheetBody({
   const [asking, setAsking] = useState<Step | null>(null)
   const [dismissed, setDismissed] = useState(false)
   const [busy, setBusy] = useState(false)
+  // One undo at a time: a second click while the first is on its way sends nothing.
+  const undoing = useRef(false)
   const [failure, setFailure] = useState<UiError | null>(null)
   const claim = useClaimDesignTask()
   const unclaim = useUnclaimDesignTask()
@@ -378,7 +388,17 @@ function SheetBody({
       : undefined
   const done = (message: string) => {
     back()
-    onDone(message, step === 'decide')
+    // A pause is taken back by resuming: the task goes to the column it was paused from.
+    onDone(message, step === 'decide', step === 'pause' ? takeBackPause : undefined)
+  }
+  const takeBackPause = () => {
+    if (undoing.current) return
+    undoing.current = true
+    // The board shows the card back where it was at once, as it showed it paused.
+    void direct(async () => {
+      await move(task.name, task.status, () => resume.run({ task: task.name }))
+      return 'Đã hoàn tác'
+    }).finally(() => (undoing.current = false))
   }
   const direct = async (work: () => Promise<string>, decided = false) => {
     setBusy(true)

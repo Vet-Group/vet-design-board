@@ -442,6 +442,9 @@ export function moveCard(board: DesignBoardColumns, task: string, to: DesignTask
 
 export type MoveRunner = <R>(task: string, to: DesignTaskStatus | null, run: () => Promise<R>) => Promise<R>
 
+/** Takes back a move that just ran, through the runner of the board the person is on when they ask. */
+export type UndoMove = (move: MoveRunner) => Promise<unknown>
+
 /**
  * Runs a move while the open board already shows the card where the move takes it. A refused move puts the board
  * back and rejects with the server's words; either way the board is read again. Without a board open, or for a move

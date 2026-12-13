@@ -39,7 +39,7 @@ import {
 } from '@vet/ui'
 import { CreateTaskDialog, type TaskPrefill } from '../../components/design-task-dialogs'
 import { DesignTaskSheet, PriorityChip, STATUS_TONE, SalesChip, lateDays } from '../../components/design-task-sheet'
-import { boardKey, DESIGN_COLUMNS, DESIGN_FEATURE, DESIGN_PRIORITY_LABEL, DESIGN_ROWS_PAGE, DESIGN_SHOWN_MAX, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, skuLabel, useDesignBoard, useDesignBoardOptions, useDesignColumnPage, useDesignRows, useDesignSuggest, useOptimisticMove, type ShownCards } from '../../lib/design-board-api'
+import { boardKey, DESIGN_COLUMNS, DESIGN_FEATURE, DESIGN_PRIORITY_LABEL, DESIGN_ROWS_PAGE, DESIGN_SHOWN_MAX, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, skuLabel, useDesignBoard, useDesignBoardOptions, useDesignColumnPage, useDesignRows, useDesignSuggest, useOptimisticMove, type ShownCards, type UndoMove } from '../../lib/design-board-api'
 import { useDesignTaskChanged } from '../../lib/design-board-realtime'
 import { presetFor, readPresetChoice, REVIEW_ROLE, writePresetChoice, type BoardPresetId } from '../../lib/remembered-design-board'
 import { useCollapsedColumns } from './board-collapse'
@@ -52,7 +52,7 @@ import { SuggestSearch } from './board-suggest'
 import { condFilter, condToUrl, FilterChip, FreeFilter, FreeFilterChips, parseCond } from './board-free-filter'
 import { DragCard, DropColumn, laneKey, useBoardDrag, type BoardDrag } from './board-drag'
 import { groupLanes, LaneHeader, LANES_HINT } from './board-lanes'
-import { ShortcutHint, useBoardKeys } from './board-keys'
+import { cardElement, errorText, ShortcutHint, useBoardKeys } from './board-keys'
 import { BulkBar, useBoardSelection } from './board-select'
 import type {
   DesignBoardColumns,
@@ -633,7 +633,7 @@ function BoardScreen({ mayCreate, mayManage }: { mayCreate: boolean; mayManage: 
   const [cardDensity, setCardDensity] = useCardDensity(session.user)
   const [collapsed, toggleColumn] = useCollapsedColumns(session.user)
   const [url, setUrl] = useQueryStates(urlParsers, { history: 'push' })
-  const [toast, setToast] = useState<(Toast & { task?: string; filters?: string }) | null>(null)
+  const [toast, setToast] = useState<(Toast & { task?: string; filters?: string; undo?: UndoMove; undoKey?: string }) | null>(null)
   const [creating, setCreating] = useState<{ prefill: TaskPrefill | null } | null>(null)
   // The cards "Xem thêm" loaded, per column, for the filters in force: the board is read with them (`shown`), so a read
   // again (a move, a change elsewhere, the window's focus) keeps them and a move of one of them shows at once.
@@ -705,6 +705,9 @@ function BoardScreen({ mayCreate, mayManage }: { mayCreate: boolean; mayManage: 
   // A toast that offers a task the filters hid says nothing true once they change: it shows only under the filters it was made for.
   const filtersNow = JSON.stringify(list ? listFilters : shared)
   const shownToast = toast?.filters === undefined || toast.filters === filtersNow ? toast : null
+  // An undo is for the board it was offered on: it is gone for good once the filters or the view change, not just hidden.
+  const undoKey = `${filtersNow}|${url.view ?? ''}`
+  if (toast?.undo && toast.undoKey !== undoKey) setToast(null)
 
   const reload = () => (list ? rows.reload() : board.reload())
   useDesignTaskChanged(reload)
@@ -717,6 +720,24 @@ function BoardScreen({ mayCreate, mayManage }: { mayCreate: boolean; mayManage: 
   }, [toast])
 
   const say = (text: string) => setToast({ id: Date.now(), text })
+  // A move with a way back offers it in the toast, for the filters and the view it was made on.
+  const done = (text: string, undo?: UndoMove) => setToast({ id: Date.now(), text, ...(undo ? { next: 'Hoàn tác', undo, undoKey } : {}) })
+  const takeBack = async (undo: UndoMove) => {
+    let moved: string | null = null
+    // The toast's own button holds the focus until the toast goes.
+    const pressed = document.activeElement
+    try {
+      await undo((task, to, run) => {
+        moved = task
+        return move(task, to, run)
+      })
+      say('Đã hoàn tác')
+      // The toast with the button goes: the focus stays with the card the undo moved, unless the person went elsewhere.
+      if (moved && (document.activeElement === document.body || document.activeElement === pressed)) cardElement(moved)?.focus()
+    } catch (error) {
+      say(errorText(error as UiError))
+    }
+  }
   // Stable, so the memoised cards (`BoardCard`) keep their render while the board changes around them.
   const open = useCallback((name: string | null) => void setUrl({ task: name, decide: null, step: null }), [setUrl])
   const drag = useBoardDrag({
@@ -724,7 +745,7 @@ function BoardScreen({ mayCreate, mayManage }: { mayCreate: boolean; mayManage: 
     onSay: say,
     onStep: (task, step) => void setUrl(step === 'decide' ? { task, decide: 1, step: null } : { task, decide: null, step }),
     // The move itself reads the board again (`useOptimisticMove`): no second read here.
-    onDone: say,
+    onDone: done,
   })
   // A change of view or of filters cross-fades where the browser can (`withViewTransition`); the rest is applied at once.
   const go = (patch: Parameters<typeof setUrl>[0]) => withViewTransition(() => setUrl(patch))
@@ -859,7 +880,7 @@ function BoardScreen({ mayCreate, mayManage }: { mayCreate: boolean; mayManage: 
     selecting: selection.picked.length > 0 && !selection.busy,
     move,
     onSay: say,
-    onDone: say,
+    onDone: done,
     onDecide: (task) => void setUrl({ task, decide: 1, step: null }),
     onSelect: mayManage && !selection.busy ? selection.toggle : null,
     onAction: (action) => {
@@ -1298,6 +1319,7 @@ function BoardScreen({ mayCreate, mayManage }: { mayCreate: boolean; mayManage: 
         toast={shownToast}
         onNext={() => {
           if (shownToast?.task) open(shownToast.task)
+          if (shownToast?.undo) void takeBack(shownToast.undo)
           setToast(null)
         }}
         onClose={() => setToast(null)}

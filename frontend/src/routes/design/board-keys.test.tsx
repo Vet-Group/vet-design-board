@@ -15,6 +15,7 @@ const state: { board: Query<DesignBoardColumns>; options: Query<DesignBoardOptio
 const readRun = vi.fn()
 const approveRun = vi.fn()
 const claimRun = vi.fn()
+const unclaimRun = vi.fn()
 
 vi.mock('frappe-react-sdk', () => ({ useFrappeEventListener: () => undefined }))
 // The saved views of the board are the Workspace's menu, checked in erp; here it reads nothing.
@@ -32,8 +33,9 @@ vi.mock('../../lib/design-board-api', async (importOriginal) => ({
   useOptimisticMove: () => (_task: string, _to: unknown, run: () => Promise<unknown>) => run(),
   useApproveDesignTask: () => ({ run: approveRun, busy: false }),
   useClaimDesignTask: () => ({ run: claimRun, busy: false }),
-  useUnclaimDesignTask: () => ({ run: vi.fn(), busy: false }),
+  useUnclaimDesignTask: () => ({ run: unclaimRun, busy: false }),
   useResumeDesignTask: () => ({ run: vi.fn(), busy: false }),
+  usePauseDesignTask: () => ({ run: vi.fn(), busy: false }),
   useAssignDesignTask: () => ({ run: vi.fn(), busy: false }),
   useSetDesignPriority: () => ({ run: vi.fn(), busy: false }),
   useCreateDesignTask: () => ({ run: vi.fn(), busy: false }),
@@ -83,6 +85,7 @@ beforeEach(() => {
   readRun.mockReset()
   approveRun.mockReset()
   claimRun.mockReset()
+  unclaimRun.mockReset()
 })
 afterEach(settleThenCleanup)
 
@@ -326,6 +329,18 @@ describe('the keys of the board', () => {
     press('t')
     await waitFor(() => expect(claimRun).toHaveBeenCalledWith({ task: 'DT-0001', seen_status: 'todo' }))
     expect(await screen.findByText('Đã nhận việc MUG-ABC61')).toBeTruthy()
+  })
+
+  it('takes back a claim made with T through "Trả lại việc"', async () => {
+    readRun.mockResolvedValue(sheet({ task: fields({ name: 'DT-0001', status: 'todo' }), actions: actions(['claim']) }))
+    claimRun.mockResolvedValue('in_progress')
+    unclaimRun.mockResolvedValue('todo')
+    renderBoard(['VET Designer'])
+    cardButton('MUG-ABC61').focus()
+    press('t')
+    await userEvent.click(await screen.findByRole('button', { name: 'Hoàn tác' }))
+    await waitFor(() => expect(unclaimRun).toHaveBeenCalledWith({ task: 'DT-0001', seen_status: 'in_progress' }))
+    expect(await screen.findByText('Đã hoàn tác')).toBeTruthy()
   })
 
   it('takes nothing on T when the server refuses it, or the card is not waiting in "Chờ làm"', async () => {
