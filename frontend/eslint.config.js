@@ -9,6 +9,8 @@ import tseslint from "typescript-eslint";
 const RELATIVE = "Import by a relative path: the Workspace shell maps `@` to its own src, not this app's.";
 const UI_FILES = "(^|/)node_modules/@vet/ui(/|$)|^@vet/ui/(?!test-support$|theme\\.css$)";
 const UI_MESSAGE = "Import from `@vet/ui` (or `@vet/ui/test-support` in a test), never from a file of it.";
+const SWR_MESSAGE =
+	"The Workspace reads through the SWR inside `frappe-react-sdk`; the `swr` package is another cache the screens never show. Import `useSWRConfig` from `frappe-react-sdk`, or bind a mutate to the read (`useFrappeGetCall`).";
 
 export default tseslint.config(
 	{ ignores: ["node_modules", "dist"] },
@@ -40,6 +42,7 @@ export default tseslint.config(
 							regex: UI_FILES,
 							message: UI_MESSAGE,
 						},
+						{ regex: "^swr(/|$)", message: SWR_MESSAGE },
 					],
 				},
 			],
@@ -60,6 +63,7 @@ export default tseslint.config(
 					patterns: [
 						{ regex: "^@/", message: RELATIVE },
 						{ regex: UI_FILES, message: UI_MESSAGE },
+						{ regex: "^swr(/|$)", message: SWR_MESSAGE },
 					],
 				},
 			],

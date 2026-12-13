@@ -2,7 +2,6 @@ import type { ColumnDef } from '@tanstack/react-table'
 import { ChevronDown, ChevronsLeft, ChevronsRight, Columns3, Images, List, Plus } from 'lucide-react'
 import { parseAsInteger, parseAsString, parseAsStringLiteral, useQueryStates } from 'nuqs'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useSWRConfig } from 'swr'
 import {
   ActionToast,
   type Toast,
@@ -690,7 +689,6 @@ function BoardScreen({ mayCreate, mayManage }: { mayCreate: boolean; mayManage: 
   const counts = shown?.key === filterKey ? shown.counts : {}
   const halted = stopped?.key === filterKey ? stopped.by : {}
   const board = useDesignBoard(boardFilters, !list, counts)
-  const { mutate } = useSWRConfig()
   const rows = useDesignRows(listFilters, url.page, sort, list)
   const columnPage = useDesignColumnPage()
   // What the search boxes offer under them, read only for the box in use and with the filters of the view, so a theme's
@@ -700,7 +698,7 @@ function BoardScreen({ mayCreate, mayManage }: { mayCreate: boolean; mayManage: 
   const themeSuggest = useDesignSuggest('theme', suggestFilters, suggesting === 'theme')
   const skuSuggest = useDesignSuggest('q', suggestFilters, suggesting === 'q')
   const suggestFocus = (field: 'theme' | 'q') => (focused: boolean) => setSuggesting((now) => (focused ? field : now === field ? null : now))
-  const move = useOptimisticMove(list ? null : boardKey(boardFilters, counts))
+  const move = useOptimisticMove(list ? null : boardFilters, counts)
 
   // A toast that offers a task the filters hid says nothing true once they change: it shows only under the filters it was made for.
   const filtersNow = JSON.stringify(list ? listFilters : shared)
@@ -784,7 +782,7 @@ function BoardScreen({ mayCreate, mayManage }: { mayCreate: boolean; mayManage: 
       return { key: filterKey, by }
     })
   const loadMore = async (status: DesignColumnStatus, start: number) => {
-    const { data: base, counts: loaded } = latest.current
+    const { data: base } = latest.current
     if (!base || loadingNow.current) return
     loadingNow.current = true
     setLoadingMore(status)
@@ -795,9 +793,7 @@ function BoardScreen({ mayCreate, mayManage }: { mayCreate: boolean; mayManage: 
       const seen = new Set(column.cards.map((card) => card.name))
       const added = page.cards.filter((card) => !seen.has(card.name))
       const cards = [...column.cards, ...added].slice(0, DESIGN_SHOWN_MAX)
-      const next = { ...loaded, [status]: cards.length }
-      // The board read with the new counts starts from this answer, so it shows at once while the server confirms it.
-      await mutate(boardKey(boardFilters, next), { message: { columns: { ...base.columns, [status]: { ...column, count: page.count, cards } } } }, { revalidate: false })
+      // The board is read again with the new counts; until it answers it keeps showing the cards it has.
       setShown((now) => ({ key: filterKey, counts: { ...(now?.key === filterKey ? now.counts : {}), [status]: cards.length } }))
       // A page of cards already shown would be asked for again from the same place: leave the next one to the button.
       if (!added.length) halt(status, true)

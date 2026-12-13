@@ -1,5 +1,5 @@
-import { useCallback } from 'react'
-import { useSWRConfig } from 'swr'
+import { useCallback, useEffect, useRef } from 'react'
+import { useFrappeGetCall } from 'frappe-react-sdk'
 import { toUiError, useMutation, useQuery, type Mutation, type Query } from '@vet/ui'
 import type {
   AmazonListing,
@@ -449,21 +449,38 @@ export type UndoMove = (move: MoveRunner) => Promise<unknown>
  * Runs a move while the open board already shows the card where the move takes it. A refused move puts the board
  * back and rejects with the server's words; either way the board is read again. Without a board open, or for a move
  * that keeps the status, it only runs.
+ *
+ * The board is read through the SWR that `frappe-react-sdk` carries inside it (`useQuery`), not the `swr` package: only
+ * a mutate bound to that same read reaches the cache the board shows, so the move takes it from a second hook on the
+ * read's key, which asks the server nothing itself.
  */
-export function useOptimisticMove(key: string | null): MoveRunner {
-  const { mutate } = useSWRConfig()
+export function useOptimisticMove(filters: DesignBoardFilters | null, shown?: ShownCards): MoveRunner {
+  const params = filters ? boardParams(filters, shown) : undefined
+  const key = params ? queryKey(DESIGN_BOARD_METHOD.board, params) : null
+  const { data, mutate } = useFrappeGetCall<{ message: DesignBoardColumns }>(DESIGN_BOARD_METHOD.board, params, key, {
+    revalidateOnMount: false,
+    revalidateOnFocus: false,
+    revalidateOnReconnect: false,
+    revalidateIfStale: false,
+  })
+  // The board on screen, read when a move starts: the runner keeps one identity while the board reads again.
+  const onScreen = useRef(data)
+  useEffect(() => {
+    onScreen.current = data
+  })
   return useCallback(
     async <R,>(task: string, to: DesignTaskStatus | null, run: () => Promise<R>): Promise<R> => {
-      if (!key || !to) return run()
+      // No board on screen yet: nothing to show moved, and nothing read to read again.
+      const shownBoard = onScreen.current
+      if (!key || !to || !shownBoard) return run()
       let answer: R | undefined
-      await mutate<{ message: DesignBoardColumns } | undefined>(
-        key,
+      await mutate(
         async () => {
           answer = await run()
           return undefined
         },
         {
-          optimisticData: (current) => (current ? { message: moveCard(current.message, task, to) } : current),
+          optimisticData: (current) => ({ message: moveCard((current ?? shownBoard).message, task, to) }),
           rollbackOnError: true,
           populateCache: false,
           revalidate: true,
