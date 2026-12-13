@@ -635,6 +635,19 @@ class TestSheet(BoardCase):
 		self.as_user(LEAD, design_task.void_sku, self.done, "Trùng mẫu")
 		self.assertEqual(self.allowed(SELLER_A, self.done)["revise"], "SKU của task này đã huỷ.")
 
+	def test_the_designer_who_holds_a_task_in_progress_may_give_it_back(self):
+		task = self.new()["task"]
+		self.assertEqual(self.allowed(DRAWER, task)["unclaim"], design_board.NOT_NOW)
+		self.as_user(DRAWER, design_task.claim, task, "todo")
+		self.assertIsNone(self.allowed(DRAWER, task)["unclaim"])
+		self.assertEqual(
+			self.allowed(DRAWER_2, task)["unclaim"], "Chỉ designer đang giữ task mới trả lại được."
+		)
+		self.assertEqual(self.allowed(SELLER_A, task)["unclaim"], design_board.NO_RIGHT)
+		frappe.db.set_value(TASK, task, "rounds_count", 1)
+		self.assertEqual(self.allowed(DRAWER, task)["unclaim"], "Đã nộp bài, không trả lại việc được.")
+		self.assertEqual(self.allowed(DRAWER, self.handed_in)["unclaim"], design_board.NOT_NOW)
+
 	def test_a_person_who_handed_in_the_round_may_not_decide_it(self):
 		task = self.new(designer=SELLER_DRAWER)["task"]
 		self.as_user(SELLER_DRAWER, design_task.claim, task, "todo")

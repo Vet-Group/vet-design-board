@@ -74,6 +74,7 @@ vi.mock('../../lib/design-board-api', async (importOriginal) => ({
       .map((hook) => [hook, () => ({ run: vi.fn(), busy: false })]),
   ),
   useClaimDesignTask: () => ({ run: claimRun, busy: false }),
+  useUnclaimDesignTask: () => ({ run: vi.fn(), busy: false }),
   useResumeDesignTask: () => ({ run: resumeRun, busy: false }),
   useAssignDesignTask: () => ({ run: assignRun, busy: false }),
   useSetDesignPriority: () => ({ run: priorityRun, busy: false }),

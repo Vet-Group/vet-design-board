@@ -42,6 +42,7 @@ export const DESIGN_BOARD_METHOD = {
   update: `${TASK}.update`,
   assign: `${TASK}.assign`,
   claim: `${TASK}.claim`,
+  unclaim: `${TASK}.unclaim`,
   submit: `${TASK}.submit`,
   approve: `${TASK}.approve`,
   return: `${TASK}.return_`,
@@ -112,6 +113,7 @@ export const DESIGN_EVENT_LABEL: Record<DesignTaskEventKind, string> = {
   updated: 'Sửa yêu cầu',
   assigned: 'Giao việc',
   claimed: 'Nhận việc',
+  unclaimed: 'Trả lại việc',
   submitted: 'Nộp bài',
   approved: 'Duyệt',
   returned: 'Trả sửa',
@@ -320,6 +322,8 @@ export const useAssignDesignTask = (): Mutation<{ task: string; designer: string
   useMutation(DESIGN_BOARD_METHOD.assign)
 export const useClaimDesignTask = (): Mutation<{ task: string; seen_status: string }, DesignTaskStatus> =>
   useMutation(DESIGN_BOARD_METHOD.claim)
+export const useUnclaimDesignTask = (): Mutation<{ task: string; seen_status: string }, DesignTaskStatus> =>
+  useMutation(DESIGN_BOARD_METHOD.unclaim)
 export const useSubmitDesignTask = (): Mutation<
   { task: string; seen_status: string; result_links?: string; result_files?: string; note?: string },
   DesignTaskStatus

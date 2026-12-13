@@ -299,7 +299,7 @@ def _send_digest(store: str, names: dict, tokens: dict) -> None:
 # event to every move, so the newest of these is the last claim, submission, return, approval or resume; the creation
 # (or the revision a task starts with) starts the clock of a task nobody has taken. Assigning and editing the brief are
 # the seller's, not work on the task, and a comment is no event of the task. The same rows count the returns.
-WORK_EVENTS = ("created", "revised", "claimed", "submitted", "returned", "approved", "resumed")
+WORK_EVENTS = ("created", "revised", "claimed", "unclaimed", "submitted", "returned", "approved", "resumed")
 
 
 def _activity(store: str, cutoff) -> list[tuple]:
