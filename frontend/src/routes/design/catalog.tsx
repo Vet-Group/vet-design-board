@@ -152,6 +152,11 @@ function CatalogScreen() {
   const q = url.q?.trim() ?? ''
   const options = useDesignCatalogOptions()
   const list = useCategoryPage(filters, q, url.page, url.sort ?? '')
+  // A page past the last one (its rows left it, say a type turned off under "active"): go to the last page there is.
+  const lastPage = Math.max(1, Math.ceil((list.data?.total ?? 0) / CATEGORY_PAGE))
+  useEffect(() => {
+    if (list.data && !list.loading && url.page > lastPage) void setUrl({ page: lastPage }, { history: 'replace' })
+  }, [list.data, list.loading, url.page, lastPage, setUrl])
 
   useEffect(() => {
     if (!toast) return

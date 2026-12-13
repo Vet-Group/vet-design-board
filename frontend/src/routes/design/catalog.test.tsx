@@ -120,6 +120,12 @@ beforeEach(() => {
 afterEach(settleThenCleanup)
 
 describe('DesignCatalog', () => {
+  it('goes to the last page there is when the page asked for is past it', async () => {
+    state.page = query<Paged<DesignCategoryRow>>({ rows: [], total: 51, page: 3, page_size: 50 })
+    renderCatalog('/design/catalog?page=3')
+    await waitFor(() => expect(new URLSearchParams(window.location.search).get('page')).toBe('2'))
+  })
+
   it('says there is no network when the boot cannot load offline', () => {
     bootState.offline = true
     renderCatalog('/design/catalog')
