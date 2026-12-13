@@ -35,6 +35,7 @@ import {
   withViewTransition,
   NotFound,
   SavedViewsMenu,
+  SCREEN_GAP_MS,
 } from '@vet/ui'
 import { CreateTaskDialog, type TaskPrefill } from '../../components/design-task-dialogs'
 import { DesignTaskSheet, PriorityChip, STATUS_TONE, SalesChip, lateDays } from '../../components/design-task-sheet'
@@ -726,7 +727,7 @@ function BoardScreen({ mayCreate, mayManage }: { mayCreate: boolean; mayManage: 
   if (toast?.undo && toast.undoKey !== undoKey) setToast(null)
 
   const reload = () => (list ? rows.reload() : board.reload())
-  useDesignTaskChanged(reload)
+  useDesignTaskChanged(reload, SCREEN_GAP_MS)
 
   useEffect(() => {
     // A toast with a button stays until it is used or closed: a person needs time to read it and reach the button.
