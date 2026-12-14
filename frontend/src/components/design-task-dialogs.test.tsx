@@ -287,7 +287,7 @@ describe('CreateTaskDialog', () => {
   })
 
   it('says that no store is open on ERP yet when every store still works on Lark', async () => {
-    const legacy = { name: 'E2EOLD', label: 'E2EOLD', status: 'legacy' as const, default_designer: null }
+    const legacy = { name: 'E2EOLD', label: 'E2EOLD', status: 'legacy' as const, default_designer: null, may_ask: true }
     const { dialog } = openCreate(null, options({ stores: [legacy] }))
     expect(within(dialog).getByText('Chưa có store nào mở trên ERP')).toBeTruthy()
     const store = within(dialog).getByRole('combobox', { name: 'Store' })
@@ -305,8 +305,22 @@ describe('CreateTaskDialog', () => {
     expect(within(none.dialog).queryByText('Chưa có store nào mở trên ERP')).toBeNull()
   })
 
+  it('offers only the live stores where the person may ask, and keeps the Lark notice for a board with no live store', async () => {
+    const store = (name: string, may_ask: boolean, status: 'live' | 'legacy' = 'live') => ({ name, label: name, status, default_designer: null, may_ask })
+    const { dialog } = openCreate(null, options({ stores: [store('E2EDS', true), store('E2EREAD', false), store('E2EOLD', true, 'legacy')] }))
+    // One store is left to ask in, so it is chosen already.
+    expect(within(dialog).getByRole('combobox', { name: 'Store' }).textContent).toContain('E2EDS')
+    await userEvent.click(within(dialog).getByRole('combobox', { name: 'Store' }))
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([expect.stringContaining('E2EDS')])
+    cleanup()
+    // Live stores the person only reads are not "no store open on ERP": the Lark notice stays for a board with none live.
+    const reading = openCreate(null, options({ stores: [store('E2EREAD', false)] }))
+    expect(within(reading.dialog).queryByText('Chưa có store nào mở trên ERP')).toBeNull()
+    expect(within(reading.dialog).getByRole('combobox', { name: 'Store' }).textContent).toBe('Chọn store')
+  })
+
   it("starts the designer from the store's own until the person picks one", async () => {
-    const live = (name: string, default_designer: string | null) => ({ name, label: name, status: 'live' as const, default_designer })
+    const live = (name: string, default_designer: string | null) => ({ name, label: name, status: 'live' as const, default_designer, may_ask: true })
     const { dialog } = openCreate(null, options({ stores: [live('E2EDS', DESIGNER), live('E2ESECOND', OTHER_DESIGNER), live('E2EBARE', null), live('E2EGHOST', 'ghost@example.test')] }))
     const designer = within(dialog).getByRole('combobox', { name: 'Designer' })
     expect(designer.textContent).toBe('Chưa giao')
@@ -326,7 +340,7 @@ describe('CreateTaskDialog', () => {
 
   const twoStores = () => {
     const given = options()
-    return options({ stores: [...given.stores.slice(0, 1), { name: 'E2EOTHER', label: 'Other design store', status: 'live', default_designer: null }] })
+    return options({ stores: [...given.stores.slice(0, 1), { name: 'E2EOTHER', label: 'Other design store', status: 'live', default_designer: null, may_ask: true }] })
   }
 
   it('folds the design code field until it is asked for, and focuses it once, as it opens', async () => {

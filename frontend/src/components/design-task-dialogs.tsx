@@ -411,7 +411,7 @@ export function CreateTaskDialog({
 }
 
 function CreateForm({ options, prefill, onClose, onCreated, onOpenTask }: { options: DesignBoardOptions; prefill: TaskPrefill | null; onClose: () => void; onCreated: (created: DesignTaskCreated, args: CreateArgs) => void; onOpenTask: (task: string) => void }) {
-  const live = options.stores.filter((store) => store.status === 'live')
+  const live = options.stores.filter((store) => store.status === 'live' && store.may_ask)
   const [workType, setWorkType] = useState<'design' | 'video'>(prefill?.work_type ?? 'design')
   const [store, setStore] = useState(prefill?.design_store ?? (live.length === 1 ? (live[0]?.name ?? '') : ''))
   // The store's own designer, when the person may give them the task.
@@ -518,7 +518,7 @@ function CreateForm({ options, prefill, onClose, onCreated, onOpenTask }: { opti
               ))}
             </div>
           </fieldset>
-          {live.length === 0 && options.stores.length > 0 && !fixed ? (
+          {!options.stores.some((entry) => entry.status === 'live') && options.stores.length > 0 && !fixed ? (
             <div className={FULL}>
               <Notice tone="warn" title="Chưa có store nào mở trên ERP">
                 Store vẫn nhận task trên Lark. Creative Lead cần chuyển store sang ERP trước.

@@ -498,6 +498,10 @@ def options() -> dict:
 		order_by="name asc",
 		limit_page_length=0,
 	)
+	# The create picker offers the stores where the server lets the person ask (`design_task.create`).
+	may_ask = design_requester.askable(store.name for store in stores)
+	for store in stores:
+		store.may_ask = store.name in may_ask
 	if access.is_partner(frappe.session.user):
 		# Every designer, by name only (`NO_NAME` for one made from the e-mail); the value a partner sends back is the
 		# key `design_task` reads.
