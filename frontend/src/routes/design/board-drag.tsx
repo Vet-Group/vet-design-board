@@ -6,7 +6,7 @@ import { autoScrollWindowForElements } from '@atlaskit/pragmatic-drag-and-drop-a
 import { useCallback, useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { cn, type UiError } from '@vet/ui'
 import type { CardDensity } from './board-card'
-import { claimWithUndo, type MoveRunner, type UndoMove, skuLabel, useClaimDesignTask, useDesignTaskRead, usePauseDesignTask, useResumeDesignTask, useUnclaimDesignTask } from '../../lib/design-board-api'
+import { claimWithUndo, type MoveRunner, type UndoMove, skuLabel, unclaimWithUndo, useClaimDesignTask, useDesignTaskRead, usePauseDesignTask, useResumeDesignTask, useUnclaimDesignTask } from '../../lib/design-board-api'
 import type { DesignActionState, DesignColumnStatus, DesignTaskAction, DesignTaskCard, DesignTaskSheet } from '../../types/design-board'
 
 /** The step of the sheet a dropped card opens, for a move that asks for files, a decision or a reason. */
@@ -138,11 +138,12 @@ export function useBoardDrag(handlers: {
       if (lead.step) return on.onStep(card.name, lead.step)
       try {
         if (lead.action === 'claim') {
-          await claimWithUndo({ task: card.name, sku: card.sku, seen: sheet.task.status, move: on.move, claim: claimRun, unclaim: unclaimRun, onDone: on.onDone })
+          const said = await claimWithUndo({ task: card.name, sku: card.sku, seen: sheet.task.status, move: on.move, claim: claimRun, unclaim: unclaimRun })
+          on.onDone(said.message, said.undo)
           flashLanded(card.name, 'in_progress')
         } else if (lead.action === 'unclaim') {
-          await on.move(card.name, 'todo', () => unclaimRun({ task: card.name, seen_status: sheet.task.status }))
-          on.onDone(`Đã trả lại việc ${skuLabel(card.sku)}`, (again) => again(card.name, 'in_progress', () => claimRun({ task: card.name, seen_status: 'todo' })))
+          const said = await unclaimWithUndo({ task: card.name, sku: card.sku, seen: sheet.task.status, move: on.move, claim: claimRun, unclaim: unclaimRun })
+          on.onDone(said.message, said.undo)
           flashLanded(card.name, 'todo')
         } else {
           // The column the server resumed it to, which is where the pause starts from again.
