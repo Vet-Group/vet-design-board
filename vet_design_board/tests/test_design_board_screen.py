@@ -818,7 +818,7 @@ class TestPointsAndSiblingMoves(BoardCase):
 			self.as_user(LEAD, design_points.change_category, self.done, self.mug, "x")
 
 	def test_a_task_of_another_product_on_the_design_code_follows_the_sku_and_the_role(self):
-		for user, reason in ((SELLER_A, None), (LEAD, None), (DRAWER, design_board.NO_RIGHT)):
+		for user, reason in ((SELLER_A, None), (LEAD_SELLER, None), (DRAWER, design_board.NO_RIGHT)):
 			with self.subTest(user=user):
 				self.assertEqual(self.allowed(user, self.todo)["sibling"], reason)
 		self.assertEqual(self.allowed(SELLER_A, self.voided)["sibling"], design_board.NOT_NOW)

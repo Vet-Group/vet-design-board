@@ -7,7 +7,7 @@ from frappe.exceptions import FrappeTypeError
 from vet_design_board import design_pins, design_task
 from vet_design_board.design_board_setup import PIN
 from vet_design_board.screens import design_board
-from vet_design_board.tests.design_board_testing import DRAWER, LEAD, SELLER_A
+from vet_design_board.tests.design_board_testing import DRAWER, LEAD_SELLER, SELLER_A
 from vet_design_board.tests.test_design_task_flow import LINK, SELLER_DRAWER, TaskCase, file_bytes
 
 
@@ -45,7 +45,7 @@ class TestDesignPins(TaskCase):
 
 	def test_a_reviewer_pins_the_latest_round_and_everyone_reading_the_task_sees_it(self):
 		self.pin(x=0.123456, y="0.9")
-		self.pin(user=LEAD, note="Màu nhạt")
+		self.pin(user=LEAD_SELLER, note="Màu nhạt")
 		sheet = self.as_user(SELLER_A, design_board.task, self.task)
 		pins = sheet["rounds"][0]["pins"]
 		self.assertEqual([p["note"] for p in pins], ["Chữ lệch", "Màu nhạt"])
@@ -117,7 +117,7 @@ class TestDesignPins(TaskCase):
 			self.pin(task=legacy)
 
 	def test_a_person_deletes_only_their_own_pins(self):
-		mine, theirs = self.pin(), self.pin(user=LEAD)
+		mine, theirs = self.pin(), self.pin(user=LEAD_SELLER)
 		with self.assertRaises(frappe.PermissionError):
 			self.as_user(SELLER_A, design_pins.remove_pin, self.task, theirs)
 		with self.assertRaises(frappe.PermissionError):
