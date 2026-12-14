@@ -95,7 +95,7 @@ describe('BoardGrid', () => {
   it('groups by status in the order of the board, nobody first by designer, with counts, and folds a group or all of them', async () => {
     const { unmount } = renderGrid({ group: 'status' })
     const groups = () => within(grid()).getAllByRole('button', { expanded: true }).map((button) => button.textContent)
-    expect(groups()).toEqual(['Chờ làm1, 1 task', 'Xong2, 2 task'])
+    expect(groups()).toEqual(['Chờ làm1, 1 task', 'Xong2, 2 task· 4,5 điểm, 4,5 điểm đã xong'])
     await userEvent.click(within(grid()).getByRole('button', { name: /Xong/, expanded: true }))
     expect(skus()).toEqual(['MUG-B2'])
     await userEvent.click(screen.getByRole('button', { name: 'Thu hết nhóm' }))
@@ -104,7 +104,53 @@ describe('BoardGrid', () => {
     expect(skus()).toHaveLength(3)
     unmount()
     renderGrid({ group: 'designer' })
-    expect(within(grid()).getAllByRole('button', { expanded: true }).map((button) => button.textContent)).toEqual(['Chưa giao1, 1 task', 'DODesigner One1, 1 task', 'DTDesigner Two1, 1 task'])
+    expect(within(grid()).getAllByRole('button', { expanded: true }).map((button) => button.textContent)).toEqual(['Chưa giao1, 1 task', 'DODesigner One1, 1 task· 3 điểm, 3 điểm đã xong', 'DTDesigner Two1, 1 task· 1,5 điểm, 1,5 điểm đã xong'])
+  })
+
+  it('adds up the points of the done tasks in each group header, only when grouped and when there are some', () => {
+    const { unmount } = renderGrid({ group: 'status' })
+    expect(within(grid()).getByRole('button', { name: /^Xong/ }).textContent).toContain('4,5 điểm')
+    // A group with no done task with points says nothing of points.
+    expect(within(grid()).getByRole('button', { name: /^Chờ làm/ }).textContent).not.toContain('điểm')
+    unmount()
+    renderGrid()
+    expect(within(grid()).queryByRole('button', { expanded: true })).toBeNull()
+    expect(grid().textContent).not.toContain('điểm đã xong')
+  })
+
+  it('walks the rows with the arrow keys, Home and End, opens the task on Enter, and leaves group headers out', async () => {
+    const { onOpen } = renderGrid({ group: 'status' })
+    const rows = () => within(grid()).getAllByRole('row').filter((entry) => entry.dataset.row)
+    // One stop for the Tab key: the first row.
+    expect(rows().map((entry) => entry.tabIndex)).toEqual([0, -1, -1])
+    rows()[0]?.focus()
+    await userEvent.keyboard('{ArrowDown}')
+    // Past the group header, which holds no row of its own.
+    expect(document.activeElement).toBe(rows()[1])
+    expect(rows().map((entry) => entry.tabIndex)).toEqual([-1, 0, -1])
+    await userEvent.keyboard('{ArrowDown}{ArrowDown}')
+    expect(document.activeElement).toBe(rows()[2])
+    await userEvent.keyboard('{Home}')
+    expect(document.activeElement).toBe(rows()[0])
+    await userEvent.keyboard('{ArrowUp}')
+    expect(document.activeElement).toBe(rows()[0])
+    await userEvent.keyboard('{End}')
+    expect(document.activeElement).toBe(rows()[2])
+    await userEvent.keyboard('{Enter}')
+    expect(onOpen).toHaveBeenCalledWith(rows()[2]?.dataset.row)
+    expect(onOpen).toHaveBeenCalledTimes(1)
+  })
+
+  it('leaves Enter on a button of a row to the button, and drops a folded group from the keyboard', async () => {
+    const { onOpen } = renderGrid({ group: 'status' })
+    await userEvent.click(within(grid()).getByRole('button', { name: /^Chờ làm/ }))
+    const rows = () => within(grid()).getAllByRole('row').filter((entry) => entry.dataset.row)
+    expect(rows()).toHaveLength(2)
+    expect(rows().map((entry) => entry.tabIndex)).toEqual([0, -1])
+    within(grid()).getByRole('button', { name: 'MUG-A1' }).focus()
+    await userEvent.keyboard('{Enter}')
+    // The SKU button opens its task once; the row did not open it a second time.
+    expect(onOpen).toHaveBeenCalledTimes(1)
   })
 
   it('counts the orders of a SKU once when several tasks share it', () => {
