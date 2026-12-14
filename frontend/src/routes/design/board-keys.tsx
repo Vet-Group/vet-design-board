@@ -26,7 +26,7 @@ type KeyPress = Pick<KeyboardEvent, 'key' | 'altKey' | 'ctrlKey' | 'metaKey' | '
 /**
  * The shortcut a key press on the board stands for (J, K, Space, A, R, T, Q, /, N, X, Shift+X, Escape, ?), or null: a key with Ctrl,
  * Alt or Meta (Ctrl+K is the palette's), a key typed into a field, anything while a dialog, the lightbox or a pin is open,
- * A or R unless the person is a Creative Lead on a card waiting for a decision, T unless the card is a task of the board
+ * A or R unless the person may decide (`design.task.decide`) on a card waiting for a decision, T unless the card is a task of the board
  * waiting to be taken, N unless the person may create, X (it selects the focused card) unless none is focused, and Escape
  * only for the selection. The hook lets Escape through when nothing is selected. Enter needs no shortcut: it presses the focused card.
  */
@@ -102,7 +102,7 @@ const cardElements = (): HTMLElement[] =>
 
 /**
  * The keys of the board, Linear-style: J and K move the focus to the next or the card before (in the order of the
- * columns), Space opens the quick look of the focused card, Enter its sheet. For a Creative Lead on a card waiting for
+ * columns), Space opens the quick look of the focused card, Enter its sheet. For who may decide on a card waiting for
  * a decision, A approves the round the board shows, through the same call and checks as "Duyệt" in the sheet, and R
  * opens the sheet's "Duyệt bài nộp", where sending the work back asks for its reason. T takes a "Chờ làm" card through
  * the call of "Nhận việc"; X selects the focused card (`onSelect`); the keys of the head (Q, /, N, Shift+X, Escape) are the screen's to answer (`onAction`).
@@ -189,7 +189,7 @@ export function useBoardKeys({
       if (asked !== looking.current || focused !== card.name || document.querySelector(OVERLAY)) return
       const pictures = lookPictures(card, sheet)
       if (!pictures.length) return onSay(NO_PICTURE)
-      // A Creative Lead decides the round they are looking at from the lightbox, as the server allows.
+      // Who may decide decides the round they are looking at from the lightbox, as the server allows.
       const seen = mayDecide ? lookedRound(sheet) : null
       const review: Review | undefined =
         seen === null
@@ -287,7 +287,7 @@ const SHORTCUTS: { keys: string[]; text: string; lead?: true; create?: true; min
   { keys: ['Ctrl', 'K'], text: 'Tìm nhanh' },
 ]
 
-/** The "?" of the board's head: the keys of the board, A and R only for a Creative Lead, N only for who may create, X and Esc only for who may select. The ? key opens it too. */
+/** The "?" of the board's head: the keys of the board, A and R only for who may decide, N only for who may create, X and Esc only for who may select. The ? key opens it too. */
 export function ShortcutHint({ open, onOpenChange, mayDecide, mayCreate, maySelect, mineLabel }: { open: boolean; onOpenChange: (open: boolean) => void; mayDecide: boolean; mayCreate: boolean; maySelect: boolean; mineLabel: string }) {
   return (
     <Popover open={open} onOpenChange={onOpenChange}>

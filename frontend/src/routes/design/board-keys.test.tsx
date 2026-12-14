@@ -50,8 +50,9 @@ const USER = 'lead@example.test'
 /** Who may select cards for a bulk action. */
 const MANAGE = ['design.task.manage']
 
-function renderBoard(roles: string[] = LEAD, features: string[] = [], search = '') {
-  bootState.boot = bootOf(roles, { features: ['design.board.read', 'design.task.decide', ...features] })
+/** The decision is a feature of the person, not of a role: `decide` false renders a board whose person lacks it. */
+function renderBoard(roles: string[] = LEAD, features: string[] = [], search = '', decide = true) {
+  bootState.boot = bootOf(roles, { features: ['design.board.read', ...(decide ? ['design.task.decide'] : []), ...features] })
   bootState.pending = false
   window.history.pushState({}, '', `/design/board${search}`)
   return render(
@@ -113,7 +114,7 @@ describe('boardKey', () => {
     expect(boardKey(on('Escape', {}, document.body.appendChild(document.createElement('input'))), null, false)).toBeNull()
   })
 
-  it('gives A and R only to a Creative Lead, on a card waiting for a decision', () => {
+  it('gives A and R only to who may decide, on a card waiting for a decision', () => {
     expect([boardKey(on('a'), focused, true), boardKey(on('R'), focused, true)]).toEqual(['approve', 'return'])
     expect([boardKey(on('a'), focused, false), boardKey(on('r'), focused, false)]).toEqual([null, null])
     expect(boardKey(on('a'), { ...focused, status: 'in_progress' }, true)).toBeNull()
@@ -212,7 +213,7 @@ describe('the keys of the board', () => {
     expect(await screen.findByText('Đã duyệt MUG-ABC62')).toBeTruthy()
   })
 
-  it('opens the return step from "Trả sửa" in the quick look, and offers no decision to another role', async () => {
+  it('opens the return step from "Trả sửa" in the quick look, and offers no decision to a lead without the feature to decide', async () => {
     readRun.mockResolvedValue(reviewSheet())
     const { unmount } = renderBoard()
     cardButton('MUG-ABC62').focus()
@@ -220,7 +221,7 @@ describe('the keys of the board', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Trả sửa' }))
     await waitFor(() => expect(new URLSearchParams(window.location.search).get('decide')).toBe('1'))
     unmount()
-    renderBoard(['VET Seller'])
+    renderBoard(LEAD, [], '', false)
     cardButton('MUG-ABC62').focus()
     press(' ')
     await screen.findByRole('img', { name: 'Lần 2 · ảnh 1' })
@@ -315,13 +316,22 @@ describe('the keys of the board', () => {
     expect(new URLSearchParams(window.location.search).get('task')).toBe('DT-0002')
   })
 
-  it('gives A and R nothing to do for a person who is not a Creative Lead', async () => {
-    renderBoard(['VET Seller'])
+  it('gives A and R nothing to do for a Creative Lead who lacks the feature to decide', async () => {
+    renderBoard(LEAD, MANAGE, '', false)
     cardButton('MUG-ABC62').focus()
     press('a')
     press('r')
     expect(readRun).not.toHaveBeenCalled()
     expect(new URLSearchParams(window.location.search).get('task')).toBeNull()
+  })
+
+  it('approves on A for a Seller who holds the feature to decide, whatever their roles', async () => {
+    readRun.mockResolvedValue(reviewSheet())
+    approveRun.mockResolvedValue('done')
+    renderBoard(['VET Seller'])
+    cardButton('MUG-ABC62').focus()
+    press('a')
+    await waitFor(() => expect(approveRun).toHaveBeenCalledWith({ task: 'DT-0002', seen_round: 2 }))
   })
 
   it('takes the focused "Chờ làm" card on T, through the call of "Nhận việc"', async () => {
@@ -489,7 +499,15 @@ describe('the keys of the board', () => {
     expect(screen.queryByText('1 task đã chọn')).toBeNull()
   })
 
-  it('lists the keys under "?", A and R only for a Creative Lead', async () => {
+  it('leaves A and R out of the keys under "?" for a Creative Lead who lacks the feature to decide', async () => {
+    renderBoard(LEAD, MANAGE, '', false)
+    press('?')
+    const hint = await screen.findByRole('dialog', { name: 'Phím tắt của bảng' })
+    expect(within(hint).queryByText('Duyệt bài đang chờ')).toBeNull()
+    expect(within(hint).getByText('Bật hoặc tắt "Của tôi"')).toBeTruthy()
+  })
+
+  it('lists the keys under "?", A and R for who may decide', async () => {
     renderBoard()
     press('?')
     const hint = await screen.findByRole('dialog', { name: 'Phím tắt của bảng' })

@@ -21,7 +21,7 @@ export interface PicturePin {
 }
 
 /**
- * What the lightbox of a round waiting for a decision offers a Creative Lead who may take it: "Duyệt" and "Trả sửa",
+ * What the lightbox of a round waiting for a decision offers who may decide it: "Duyệt" and "Trả sửa",
  * each only when the server allows it. Both close the lightbox first.
  */
 export interface Review {

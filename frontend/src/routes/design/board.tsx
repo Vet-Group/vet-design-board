@@ -40,7 +40,7 @@ import { CreateTaskDialog, type TaskPrefill } from '../../components/design-task
 import { DesignTaskSheet, PriorityChip, STATUS_TONE, SalesChip } from '../../components/design-task-sheet'
 import { boardKey, claimWithUndo, DESIGN_COLUMNS, DESIGN_FEATURE, DESIGN_PRIORITY_LABEL, DESIGN_ROWS_PAGE, DESIGN_SHOWN_MAX, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, skuLabel, useAssignDesignTask, useBoardPatch, useDesignBoard, useDesignBoardOptions, useDesignColumnPage, useClaimDesignTask, useDesignGridRows, useDesignRows, useDesignSuggest, useOptimisticMove, useSetDesignPriority, useUnclaimDesignTask, useUpdateDesignTask, type ShownCards, type UndoMove } from '../../lib/design-board-api'
 import { useDesignTaskMoves } from '../../lib/design-board-realtime'
-import { presetFor, readPresetChoice, REVIEW_ROLE, writePresetChoice, type BoardPresetId } from '../../lib/remembered-design-board'
+import { presetFor, readPresetChoice, writePresetChoice, type BoardPresetId } from '../../lib/remembered-design-board'
 import { useCollapsedColumns } from './board-collapse'
 import { BoardCard, CardBody, DueText, SkuText, storeLabel, useCardDensity, type CardDensity } from './board-card'
 import { BoardGallery, GALLERY_DEFAULT_SORT } from './board-gallery'
@@ -632,10 +632,10 @@ export function DesignBoard() {
   const allowed = hasFeature(boot.data, DESIGN_FEATURE.read)
   if (!boot.data) return boot.error ? <ErrorNotice error={boot.error} /> : boot.offline ? <OfflineNotice onRetry={boot.reload} /> : <BoardSkeleton />
   if (!allowed) return <NotFound />
-  return <BoardScreen mayCreate={hasFeature(boot.data, DESIGN_FEATURE.create)} mayManage={hasFeature(boot.data, DESIGN_FEATURE.manage)} mayWork={hasFeature(boot.data, DESIGN_FEATURE.work)} />
+  return <BoardScreen mayCreate={hasFeature(boot.data, DESIGN_FEATURE.create)} mayManage={hasFeature(boot.data, DESIGN_FEATURE.manage)} mayWork={hasFeature(boot.data, DESIGN_FEATURE.work)} mayDecide={hasFeature(boot.data, DESIGN_FEATURE.decide)} />
 }
 
-function BoardScreen({ mayCreate, mayManage, mayWork }: { mayCreate: boolean; mayManage: boolean; mayWork: boolean }) {
+function BoardScreen({ mayCreate, mayManage, mayWork, mayDecide }: { mayCreate: boolean; mayManage: boolean; mayWork: boolean; mayDecide: boolean }) {
   const session = useSession()
   const [density] = useDensity(session.user, session.roles)
   const [cardDensity, setCardDensity] = useCardDensity(session.user)
@@ -950,7 +950,6 @@ function BoardScreen({ mayCreate, mayManage, mayWork }: { mayCreate: boolean; ma
   )
   const columns = useMemo(() => (board.data ? columnsOf(board.data) : null), [board.data])
   const boardEmpty = columns?.every((column) => column.count === 0) ?? false
-  const mayDecide = session.roles.includes(REVIEW_ROLE)
   // The order the lead sees: the loaded "Chờ duyệt" cards of the board, or the submitted rows of the list page.
   const submitted = list ? rows.data?.rows.filter((entry) => entry.status === 'submitted') : columns?.find((entry) => entry.status === 'submitted')?.cards
   const nextReview = submitted?.find((entry) => entry.name !== url.task)?.name ?? null

@@ -155,7 +155,7 @@ export function DesignTaskSheet(props: {
   step?: OpenStep | null
   options: DesignBoardOptions | null
   move: MoveRunner
-  /** A Creative Lead: the lightbox of a round waiting for a decision offers "Duyệt" and "Trả sửa". */
+  /** Who may decide (`design.task.decide`): the lightbox of a round waiting for a decision offers "Duyệt" and "Trả sửa". */
   reviewer?: boolean
   onClose: () => void
   onOpenTask: (name: string) => void
