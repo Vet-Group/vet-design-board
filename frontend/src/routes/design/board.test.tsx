@@ -247,20 +247,33 @@ describe('DesignBoard access and states', () => {
     expect(busy?.className).toContain('opacity-60')
   })
 
-  it('fades in a card that moved to another column, and no card of the first board', () => {
-    state.board = query(board([card({ name: 'a', status: 'todo' }), card({ name: 'b', status: 'todo' })]))
-    const view = renderBoard('/design/board')
-    expect(document.querySelector('[data-moved]')).toBeNull()
-    state.board = query(board([card({ name: 'a', status: 'in_progress' }), card({ name: 'b', status: 'todo' })]))
-    view.again()
-    const moved = Array.from(document.querySelectorAll<HTMLElement>('[data-moved]'))
-    expect(moved).toHaveLength(1)
-    expect(moved[0]!.className).toContain('animate-fade-in')
-    expect(column(/Đang thiết kế/).contains(moved[0]!)).toBe(true)
-    // A card the board did not hold before (a new page of a column) is not a move: nothing fades.
-    state.board = query(board([card({ name: 'a', status: 'in_progress' }), card({ name: 'b', status: 'todo' }), card({ name: 'c', status: 'todo' })]))
-    view.again()
-    expect(document.querySelector('[data-moved]')).toBeNull()
+  it('glides a card that moved to another column from its old place, and no card of the first board', () => {
+    const glide = vi.fn()
+    Element.prototype.animate = glide
+    document.getAnimations = () => []
+    // jsdom lays nothing out: each column is a strip 200px wide, and a card's box is where its column is.
+    const strip: Record<string, number> = { todo: 0, in_progress: 200 }
+    const box = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      return { left: strip[this.closest<HTMLElement>('[data-column]')?.dataset.column ?? ''] ?? 0, top: 0, width: 100, height: 50 } as DOMRect
+    })
+    try {
+      state.board = query(board([card({ name: 'a', status: 'todo' }), card({ name: 'b', status: 'todo' })]))
+      const view = renderBoard('/design/board')
+      expect(glide).not.toHaveBeenCalled()
+      state.board = query(board([card({ name: 'a', status: 'in_progress' }), card({ name: 'b', status: 'todo' })]))
+      view.again()
+      expect(glide).toHaveBeenCalledTimes(1)
+      expect(glide.mock.instances[0]).toBe(column(/Đang thiết kế/).querySelector('[data-flip="a"]'))
+      expect(glide.mock.calls[0]![0][0].transform).toBe('translate(-200px, 0px)')
+      // A card the board did not hold before (a new page of a column) is not a move: nothing glides.
+      state.board = query(board([card({ name: 'a', status: 'in_progress' }), card({ name: 'b', status: 'todo' }), card({ name: 'c', status: 'todo' })]))
+      view.again()
+      expect(glide).toHaveBeenCalledTimes(1)
+    } finally {
+      box.mockRestore()
+      Reflect.deleteProperty(Element.prototype, 'animate')
+      Reflect.deleteProperty(document, 'getAnimations')
+    }
   })
 
   it('says an empty column has no task yet, on a computer and on a phone', () => {
@@ -1674,12 +1687,11 @@ describe('DesignBoard drag and drop', () => {
       expect(animate.mock.instances[0]).toBe(column(/^Đang thiết kế/).querySelector('[data-task="DT-0001"]'))
     })
 
-    it('stays still for a person who asked for less motion', async () => {
+    it('rings the card even for a person who asked for less motion', async () => {
       const viewport = window.matchMedia
       vi.stubGlobal('matchMedia', (q: string) => ({ ...viewport(q), matches: q.includes('prefers-reduced-motion') || viewport(q).matches }))
       await land()
-      await new Promise((resolve) => requestAnimationFrame(resolve))
-      expect(animate).not.toHaveBeenCalled()
+      await waitFor(() => expect(animate).toHaveBeenCalledTimes(1))
     })
   })
 

@@ -95,7 +95,7 @@ export function BoardGallery({
         {pager('Lật trang ảnh')}
       </div>
       {/* Another page or order is being read: the cards of the last one stay, dimmed, until the new ones arrive. */}
-      <ul role="list" className={cn(GRID, 'transition-opacity duration-150 ease-out motion-reduce:transition-none', loading && 'opacity-60')}>
+      <ul role="list" className={cn(GRID, 'transition-opacity duration-150 ease-out', loading && 'opacity-60')}>
         {rows.map((row) => (
           <li key={row.name} className="min-w-0">
             <BoardCard card={row} options={options} density="wide" onOpen={onOpen} gallery />

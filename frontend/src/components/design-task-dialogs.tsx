@@ -273,7 +273,7 @@ export function ImagesField({ label, files, onChange, progress = null }: { label
             add(event.dataTransfer.files)
           }}
           className={cn(
-            'block rounded-control border border-dashed p-2 transition-colors motion-reduce:transition-none',
+            'block rounded-control border border-dashed p-2 transition-colors',
             over ? 'border-line-strong bg-selected' : 'border-line',
           )}
         >
