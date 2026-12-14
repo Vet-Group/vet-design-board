@@ -50,7 +50,6 @@ MATRIX = {
 	"screens.design_board.task": (RECORD, {"name": "@dtask"}),
 	"screens.design_board.duplicates": (LIST, {"design_store": "@dstore", "category": "TEST"}),
 	"screens.design_overview.overview": (LIST, {}),
-	"screens.design_overview.lead_stats": (LIST, {}),
 }
 
 NO_STORE = {
@@ -74,6 +73,7 @@ CLOSED = {
 	"screens.design_points.designer_month": "everyone = _require_reader()",
 	"screens.design_points.export_month": "access.require(READ)",
 	"screens.design_overview.designer_stats": "access.require(STATS)",
+	"screens.design_overview.lead_stats": "access.require(STATS)",
 	"screens.design_catalog.save_category": "access.require(MANAGE)",
 	"screens.design_catalog.save_product": "access.require(PRODUCTS)",
 	"screens.design_catalog.set_product_code": "access.require(PRODUCTS)",

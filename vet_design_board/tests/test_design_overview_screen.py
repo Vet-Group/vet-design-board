@@ -271,6 +271,7 @@ class TestDesignerStats(BoardCase):
 
 
 LIMITED_LEAD_2 = testing.email("desboard-ov-limited-lead-2")
+LEAD_PARTNER = testing.email("desboard-ov-lead-partner")
 
 
 class TestLeadStats(BoardCase):
@@ -279,6 +280,7 @@ class TestLeadStats(BoardCase):
 		super().setUpClass()
 		# A Creative Lead who sees one store only.
 		testing.make_user(LIMITED_LEAD_2, (CREATIVE_LEAD,))
+		testing.make_user(LEAD_PARTNER, (PARTNER_ROLE,))
 		frappe.get_doc(
 			{
 				"doctype": "User Permission",
@@ -316,7 +318,7 @@ class TestLeadStats(BoardCase):
 		return answer
 
 	def test_only_a_person_with_the_points_right_reads_it(self):
-		for user in (SELLER_A, DRAWER, OUTSIDER):
+		for user in (SELLER_A, DRAWER, OUTSIDER, LEAD_PARTNER):
 			with self.subTest(user=user):
 				self.assertRaises(frappe.PermissionError, self.as_user, user, design_overview.lead_stats)
 		for user in (LEAD, HR_USER, "Administrator"):
@@ -332,7 +334,7 @@ class TestLeadStats(BoardCase):
 		review = self.lead()["review"]
 		self.assertEqual(review["decided"], 3)
 		self.assertEqual(review["avg_hours"], 14.0)
-		self.assertEqual(review["buckets"], {"le4h": 1, "le24h": 1, "over24h": 1})
+		self.assertEqual(review["buckets"], {"le4h": 1, "h4_24": 1, "over24h": 1})
 
 	def test_the_groups_are_cut_at_four_and_twenty_four_hours_and_the_month_at_its_edges(self):
 		self.decided(wait=4, at_=at(1))  # the first moment of the month; four hours is in the first group
@@ -343,7 +345,7 @@ class TestLeadStats(BoardCase):
 		self.decided(wait=4.5, at_=datetime(2026, 2, 28, 23, 59, 59))  # February
 		review = self.lead()["review"]
 		self.assertEqual((review["decided"], review["avg_hours"]), (2, 14.0))
-		self.assertEqual(review["buckets"], {"le4h": 1, "le24h": 1, "over24h": 0})
+		self.assertEqual(review["buckets"], {"le4h": 1, "h4_24": 1, "over24h": 0})
 
 	def test_a_round_not_decided_a_void_task_and_a_lark_row_count_nowhere(self):
 		self.decided(wait=2)

@@ -39,5 +39,16 @@ def test_the_weeks_start_on_monday_and_the_month_cuts_the_first_and_last():
 	]
 
 
+def test_the_running_week_of_the_current_month_is_partial():
+	weeks = stats.throughput({}, *DEC, today=date(2026, 12, 10))["weeks"]  # a Thursday
+	assert [(w["week_start"], w["partial"]) for w in weeks] == [
+		("2026-11-30", True),
+		("2026-12-07", True),
+	]
+	# Today is the Sunday that ends the week: the week is whole.
+	weeks = stats.throughput({}, *DEC, today=date(2026, 12, 13))["weeks"]
+	assert weeks[-1]["partial"] is False
+
+
 def test_a_month_that_has_not_begun_has_no_days_and_no_average():
 	assert stats.throughput({}, *DEC, today=date(2026, 11, 30)) == {"days": [], "weeks": [], "per_day": None}

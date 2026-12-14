@@ -218,7 +218,7 @@ def lead_stats(
 	decided_query = f"""select r.designer, nullif(trim(c.design_kind), '') as kind, count(*) as decided,
 			sum(r.decision = 'returned') as returned, sum({WAIT}) as wait_sum,
 			sum({WAIT} <= {FOUR_HOURS}) as le4h,
-			sum({WAIT} > {FOUR_HOURS} and {WAIT} <= {ONE_DAY}) as le24h,
+			sum({WAIT} > {FOUR_HOURS} and {WAIT} <= {ONE_DAY}) as h4_24,
 			sum({WAIT} > {ONE_DAY}) as over24h
 		from `tab{ROUND}` r
 		join `tab{TASK}` t on t.name = r.parent and r.parenttype = '{TASK}'
@@ -231,7 +231,7 @@ def lead_stats(
 		{
 			"designer": row.designer,
 			"kind": row.kind,
-			**{key: int(row[key]) for key in ("decided", "returned", "le4h", "le24h", "over24h")},
+			**{key: int(row[key]) for key in ("decided", "returned", "le4h", "h4_24", "over24h")},
 			"wait_sum": int(row.wait_sum),
 		}
 		for row in frappe.db.sql(decided_query, values, as_dict=True)
@@ -264,7 +264,7 @@ def lead_stats(
 		"review": {
 			"decided": total,
 			"avg_hours": round(wait_sum / total / 3600, 1) if total else None,
-			"buckets": {key: sum(row[key] for row in decided) for key in ("le4h", "le24h", "over24h")},
+			"buckets": {key: sum(row[key] for row in decided) for key in ("le4h", "h4_24", "over24h")},
 		},
 		"pending": {
 			"count": int(waiting.n),
