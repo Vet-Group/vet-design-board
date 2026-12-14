@@ -5,7 +5,7 @@ import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mockViewport } from '@vet/ui/test-support'
 import { DESIGNER, OTHER_DESIGNER, options, row } from '../../test-support/design-board-fixtures'
-import { ROW, mockListSizes } from '../../test-support/list-sizes'
+import { ROW, VIEWPORT, mockListSizes } from '../../test-support/list-sizes'
 import type { DesignGrid } from '../../lib/design-board-api'
 import type { DesignGridTotals, DesignTaskRow } from '../../types/design-board'
 import { BoardGrid, type GridGroup, type GridSetup } from './board-grid'
@@ -194,7 +194,7 @@ describe('BoardGrid', () => {
     expect(screen.getByText(/Có quá nhiều task/)).toBeTruthy()
     expect(screen.getByText(/Quá 5\.000 task/).textContent).toContain('5.000 task đầu theo hạn')
     expect(footer('SKU')).toBe('9.000 task')
-    expect(grid().getAttribute('aria-rowcount')).toBe('9001')
+    expect(grid().getAttribute('aria-rowcount')).toBe('9002')
   })
 
   it('says the read of a group is at its end, whatever the totals count, and offers no more of it', async () => {
@@ -571,8 +571,10 @@ describe('BoardGrid', () => {
       expect(drawn().length).toBeLessThan(40)
       expect(ids()[0]).toBe('DT-0')
       expect(footer('SKU')).toBe('1.000 task')
-      expect(grid().getAttribute('aria-rowcount')).toBe('1001')
-      // The header is row 1.
+      // The header is row 1, the bottom bar the row after the last.
+      expect(grid().getAttribute('aria-rowcount')).toBe('1002')
+      expect(grid().querySelector('thead tr')?.getAttribute('aria-rowindex')).toBe('1')
+      expect(grid().querySelector('tfoot tr')?.getAttribute('aria-rowindex')).toBe('1002')
       expect(drawn().slice(0, 3).map((entry) => entry.getAttribute('aria-rowindex'))).toEqual(['2', '3', '4'])
       expect(drawn()[0]?.querySelector('td')?.textContent).toBe('1')
       const spacers = Array.from(grid().querySelectorAll<HTMLElement>('tr[aria-hidden] td'))
@@ -599,7 +601,7 @@ describe('BoardGrid', () => {
     })
 
     it('scrolls to the row an arrow key, Home or End moves to, draws it and focuses it', async () => {
-      renderGrid({ rows: many(1000) })
+      const { onOpen } = renderGrid({ rows: many(1000) })
       const { scrollTo } = scrolling()
       const focused = () => (document.activeElement as HTMLElement).dataset.row
       drawn()[0]?.focus()
@@ -621,15 +623,58 @@ describe('BoardGrid', () => {
       await waitFor(() => expect(focused()).toBe('DT-0'))
       expect(scroller().scrollTop).toBe(0)
       await userEvent.keyboard('{Enter}')
+      expect(onOpen).toHaveBeenCalledWith('DT-0')
     })
 
-    it('numbers the rows of grouped lines with the group headers among them, and the end of the rows read after the last of them', () => {
+    it('scrolls a row the arrow keys reach past the bottom edge clear of the pinned bottom bar', async () => {
+      renderGrid({ rows: many(1000) })
+      scrolling()
+      drawn()[0]?.focus()
+      // The header and the bottom bar are each ROW high here: 13 rows fit between them.
+      await userEvent.keyboard('{ArrowDown}'.repeat(12))
+      expect((document.activeElement as HTMLElement).dataset.row).toBe('DT-12')
+      expect(scroller().scrollTop).toBe(0)
+      await userEvent.keyboard('{ArrowDown}')
+      await waitFor(() => expect(scroller().scrollTop).toBeGreaterThan(0))
+      expect((document.activeElement as HTMLElement).dataset.row).toBe('DT-13')
+      // The row ends at the header plus 14 rows, and must end above the bottom bar.
+      expect(scroller().scrollTop + VIEWPORT - ROW).toBeGreaterThanOrEqual(ROW + 14 * ROW)
+    })
+
+    it('keeps the end of the rows drawn, with the focus on it, when the rows read after it push it out of the window', async () => {
+      const { again } = renderGrid({ rows: many(10), total: 200 })
+      const more = screen.getByRole('button', { name: 'Xem thêm' })
+      // The end of the rows is no data row: it has no index of its own.
+      expect(more.closest('tr')?.hasAttribute('aria-rowindex')).toBe(false)
+      act(() => more.focus())
+      expect(document.activeElement).toBe(more)
+      again(many(110))
+      expect(ids()).not.toContain('DT-100')
+      expect(document.activeElement).toBe(more)
+      expect(more.isConnected).toBe(true)
+    })
+
+    it('keeps the header of a group drawn, with the focus on it, when the list is scrolled away from it', () => {
+      renderGrid({ rows: many(1000), group: 'status' })
+      const { moveTo } = scrolling()
+      const header = screen.getByRole('button', { name: /^Chờ làm/ })
+      act(() => header.focus())
+      moveTo(20_000)
+      expect(ids()).not.toContain('DT-1')
+      expect(header.isConnected).toBe(true)
+      expect(document.activeElement).toBe(header)
+    })
+
+    it('numbers the rows of grouped lines with the group headers among them, and counts the bottom bar and not the rows of a folded group', async () => {
       renderGrid({ group: 'status', total: 40, loaded: 2 })
-      expect(grid().getAttribute('aria-rowcount')).toBe('6')
-      const rows = within(grid()).getAllByRole('row').filter((entry) => entry.hasAttribute('aria-rowindex'))
-      expect(rows.map((entry) => entry.getAttribute('aria-rowindex'))).toEqual(['2', '3', '4', '5', '6'])
-      expect(within(rows[0] as HTMLElement).getByRole('button', { name: /^Chờ làm/ })).toBeTruthy()
-      expect(within(rows[2] as HTMLElement).getByRole('button', { name: /^Xong/ })).toBeTruthy()
+      expect(grid().getAttribute('aria-rowcount')).toBe('7')
+      const rows = Array.from(grid().querySelectorAll<HTMLElement>('tr[aria-rowindex]'))
+      expect(rows.map((entry) => entry.getAttribute('aria-rowindex'))).toEqual(['1', '2', '3', '4', '5', '6', '7'])
+      expect(within(rows[1] as HTMLElement).getByRole('button', { name: /^Chờ làm/ })).toBeTruthy()
+      expect(within(rows[3] as HTMLElement).getByRole('button', { name: /^Xong/ })).toBeTruthy()
+      await userEvent.click(within(rows[3] as HTMLElement).getByRole('button', { name: /^Xong/ }))
+      expect(grid().getAttribute('aria-rowcount')).toBe('5')
+      expect(grid().querySelector('tfoot tr')?.getAttribute('aria-rowindex')).toBe('5')
     })
 
     it('reads the next page when the end of the rows comes into view, not before', async () => {

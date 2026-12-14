@@ -182,11 +182,8 @@ const lastBoardFilters = () => state.boardAsked.at(-1)
 // A phone shows each column as the panel of its tab.
 const column = (name: RegExp) => screen.queryByRole('region', { name }) ?? screen.getByRole('tabpanel', { name })
 
-let restoreSizes = () => {}
-
 beforeEach(() => {
   mockViewport(1440)
-  restoreSizes = mockListSizes()
   bootState.offline = false
   // Most tests look at the board as it is asked for, not at the first view of a role.
   window.localStorage.clear()
@@ -216,10 +213,7 @@ beforeEach(() => {
   priorityRun.mockReset()
   updateRun.mockReset()
 })
-afterEach(() => {
-  restoreSizes()
-  return settleThenCleanup()
-})
+afterEach(settleThenCleanup)
 
 describe('DesignBoard access and states', () => {
   it('is the not-found page for a person without the board', () => {
@@ -1270,6 +1264,15 @@ describe('DesignBoard SKU wrapping and list pictures', () => {
 })
 
 describe('DesignBoard grid', () => {
+  // jsdom lays nothing out, and the grid draws only the rows in its window.
+  let restoreSizes = () => {}
+  beforeEach(() => {
+    restoreSizes = mockListSizes()
+  })
+  afterEach(() => {
+    restoreSizes()
+  })
+
   it('lays the rows of the list out as a grid that groups by the field the address names, and opens a task from its row', async () => {
     state.rows = query({ rows: [row({ status: 'submitted' }), row({ name: 'DT-2', sku: 'MUG-ABC62', status: 'done' })], total: 2 })
     renderBoard('/design/board')
