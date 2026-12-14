@@ -547,7 +547,12 @@ describe('steps of the sheet', () => {
     given.designers = given.designers.filter((entry) => entry.name === DESIGNER)
     render(<AssignStep task={fields({ designer: DESIGNER })} options={given} onBack={vi.fn()} onDone={onDone} />)
     expect(screen.getByText('Chưa có designer nào khác để giao task này.')).toBeTruthy()
-    expect((screen.getByRole('button', { name: 'Giao' }) as HTMLButtonElement).disabled).toBe(true)
+    const give = screen.getByRole('button', { name: 'Giao' }) as HTMLButtonElement
+    expect(give.disabled).toBe(true)
+    // The notice is the button's description, and no alert: nothing went wrong.
+    const notice = screen.getByText('Chưa có designer nào khác để giao task này.').closest('[id]') as HTMLElement
+    expect(give.getAttribute('aria-describedby')).toBe(notice.id)
+    expect(screen.queryByRole('alert')).toBeNull()
     cleanup()
     given.designers = []
     render(<AssignStep task={fields({ designer: null })} options={given} onBack={vi.fn()} onDone={onDone} />)

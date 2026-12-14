@@ -418,7 +418,7 @@ describe('DesignTaskSheet on a phone', () => {
 })
 
 describe('DesignTaskSheet message', () => {
-  const claimed = async () => {
+  const resumed = async () => {
     runs.resume.mockResolvedValue('in_progress')
     renderSheet(sheet({ task: fields({ status: 'paused', designer: DESIGNER }), actions: actions(['resume'], {}, NOT_NOW) }))
     await userEvent.click(screen.getByRole('button', { name: 'Tiếp tục' }))
@@ -426,7 +426,7 @@ describe('DesignTaskSheet message', () => {
   }
 
   it('floats over the foot of the dialog and takes no room in the content', async () => {
-    const message = await claimed()
+    const message = await resumed()
     // A zero-height sticky row after the content, the message laid over it: the content below the head does not move.
     const row = message.parentElement?.parentElement as HTMLElement
     expect(row.className).toContain('sticky')
@@ -439,7 +439,7 @@ describe('DesignTaskSheet message', () => {
   })
 
   it('goes when it is closed', async () => {
-    const message = await claimed()
+    const message = await resumed()
     await userEvent.click(screen.getByRole('button', { name: 'Đóng thông báo' }))
     expect(message.textContent).toBe('')
     expect(screen.queryByRole('button', { name: 'Đóng thông báo' })).toBeNull()
@@ -448,7 +448,7 @@ describe('DesignTaskSheet message', () => {
   it('stays while the pointer or the focus is on it, and goes after they leave', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     try {
-      const message = await claimed()
+      const message = await resumed()
       const toast = message.parentElement as HTMLElement
       fireEvent.mouseEnter(toast)
       act(() => void vi.advanceTimersByTime(7000))
@@ -504,7 +504,7 @@ describe('DesignTaskSheet message', () => {
   it('goes by itself when it has no button', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     try {
-      const message = await claimed()
+      const message = await resumed()
       act(() => void vi.advanceTimersByTime(6100))
       expect(message.textContent).toBe('')
     } finally {

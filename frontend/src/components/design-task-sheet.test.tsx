@@ -141,12 +141,22 @@ describe('DesignTaskSheet per person', () => {
     await waitFor(() => expect(props.onDone).toHaveBeenCalledWith('Đã tạm ngưng MUG-ABC61'))
     expect(screen.getByRole('status', { name: 'Kết quả thao tác' }).textContent).toBe('Đã tạm ngưng MUG-ABC61')
     await userEvent.click(screen.getByRole('button', { name: 'Hoàn tác' }))
-    expect(await screen.findByText('Task đã được tiếp tục bởi người khác.')).toBeTruthy()
+    // The refusal takes the place of the message, and its button goes with it.
+    await waitFor(() => expect(screen.getByRole('status', { name: 'Kết quả thao tác' }).textContent).toBe('Task đã được tiếp tục bởi người khác.'))
     expect(runs.resume).toHaveBeenCalledWith({ task: 'DT-0001' })
-    await userEvent.click(screen.getByRole('button', { name: 'Hoàn tác' }))
-    await waitFor(() => expect(screen.getByRole('status', { name: 'Kết quả thao tác' }).textContent).toBe('Đã hoàn tác'))
-    expect(runs.resume).toHaveBeenCalledTimes(2)
     expect(screen.queryByRole('button', { name: 'Hoàn tác' })).toBeNull()
+  })
+
+  it('takes back a pause, and the focus goes to the button of the pause', async () => {
+    runs.pause.mockResolvedValue('paused')
+    runs.resume.mockResolvedValue('in_progress')
+    renderSheet(sheet({ task: fields({ status: 'in_progress', designer: DESIGNER }), actions: actions(['pause'], {}, NOT_NOW) }))
+    await userEvent.click(screen.getByRole('button', { name: 'Tạm ngưng' }))
+    await userEvent.type(screen.getByRole('textbox', { name: 'Lý do' }), 'Chờ khách')
+    await userEvent.click(screen.getByRole('button', { name: 'Tạm ngưng' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Hoàn tác' }))
+    await waitFor(() => expect(screen.getByRole('status', { name: 'Kết quả thao tác' }).textContent).toBe('Đã hoàn tác'))
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Tạm ngưng' })))
   })
 
   it('sends one resume for a double click on the undo of a pause, through the runner of the board', async () => {
@@ -199,9 +209,24 @@ describe('DesignTaskSheet per person', () => {
     expect(props.move.mock.calls[0]?.slice(0, 2)).toEqual(['DT-0001', 'todo'])
     expect(runs.unclaim).toHaveBeenCalledWith({ task: 'DT-0001', seen_status: 'in_progress' })
     expect(screen.queryByRole('button', { name: 'Hoàn tác' })).toBeNull()
+    // The button of the claim is back in the bar once the sheet is read again: the focus goes to it.
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Nhận việc' })))
   })
 
-  it('offers to take back giving a task back by claiming it again, and says what the server answers when it refuses', async () => {
+  it('closes a step that is open beside the message when the move is taken back', async () => {
+    runs.claim.mockResolvedValue('in_progress')
+    runs.unclaim.mockResolvedValue('todo')
+    renderSheet(sheet({ actions: actions(['claim', 'submit'], {}, NOT_NOW) }))
+    await userEvent.click(screen.getByRole('button', { name: 'Nhận việc' }))
+    await screen.findByText('Đã nhận việc MUG-ABC61')
+    await userEvent.click(screen.getByRole('button', { name: 'Nộp bài' }))
+    expect(screen.getByRole('region', { name: 'Nộp bài' })).toBeTruthy()
+    await userEvent.click(screen.getByRole('button', { name: 'Hoàn tác' }))
+    await waitFor(() => expect(screen.getByRole('status', { name: 'Kết quả thao tác' }).textContent).toBe('Đã hoàn tác'))
+    expect(screen.queryByRole('region', { name: 'Nộp bài' })).toBeNull()
+  })
+
+  it('says what the server answers when it refuses to take back giving a task back', async () => {
     runs.unclaim.mockResolvedValue('todo')
     runs.claim.mockRejectedValueOnce({ kind: 'server', status: 417, title: 'Máy chủ báo lỗi', detail: 'Task đã giao cho người khác.' } satisfies UiError)
     runs.claim.mockResolvedValueOnce('in_progress')
@@ -210,12 +235,20 @@ describe('DesignTaskSheet per person', () => {
     await screen.findByText('Đã trả lại việc MUG-ABC61')
     props.move.mockClear()
     await userEvent.click(screen.getByRole('button', { name: 'Hoàn tác' }))
-    expect(await screen.findByText('Task đã giao cho người khác.')).toBeTruthy()
+    await waitFor(() => expect(screen.getByRole('status', { name: 'Kết quả thao tác' }).textContent).toBe('Task đã giao cho người khác.'))
     expect(props.move.mock.calls[0]?.slice(0, 2)).toEqual(['DT-0001', 'in_progress'])
     expect(runs.claim).toHaveBeenCalledWith({ task: 'DT-0001', seen_status: 'todo' })
-    await userEvent.click(screen.getByRole('button', { name: 'Hoàn tác' }))
+    expect(screen.queryByRole('button', { name: 'Hoàn tác' })).toBeNull()
+  })
+
+  it('takes back giving a task back by claiming it again', async () => {
+    runs.unclaim.mockResolvedValue('todo')
+    runs.claim.mockResolvedValue('in_progress')
+    renderSheet(sheet({ task: fields({ status: 'in_progress', designer: DESIGNER }), actions: actions(['unclaim'], {}, NOT_NOW) }))
+    await userEvent.click(screen.getByRole('button', { name: 'Trả lại việc' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Hoàn tác' }))
     await waitFor(() => expect(screen.getByRole('status', { name: 'Kết quả thao tác' }).textContent).toBe('Đã hoàn tác'))
-    expect(runs.claim).toHaveBeenCalledTimes(2)
+    expect(runs.claim).toHaveBeenCalledWith({ task: 'DT-0001', seen_status: 'todo' })
   })
 
   it('shows a refused claim in the server words, verbatim', async () => {
