@@ -1282,6 +1282,22 @@ describe('DesignBoard grid', () => {
     expect(params().get('cols')).toBe('sku,rounds_count')
   })
 
+  it('leaves a sort only the grid knows, and the grid\'s setup, in the grid when the view changes', async () => {
+    state.rows = query({ rows: [row({ status: 'submitted' })], total: 1 })
+    renderBoard('/design/board?view=grid&sort=points%20desc&cols=sku,points&csize=points:200&rowh=tall')
+    const params = () => new URLSearchParams(window.location.search)
+    await screen.findByRole('table', { name: 'Lưới task thiết kế' })
+    await userEvent.click(screen.getByRole('button', { name: 'Danh sách' }))
+    await waitFor(() => expect(params().get('view')).toBe('list'))
+    // The list's read does not sort by points: it asks for its own default order, and the address carries no setup of the grid.
+    expect(state.rowsAsked.at(-1)?.sort).toBe('')
+    expect(params().get('sort')).toBe('points desc')
+    expect([params().get('cols'), params().get('csize'), params().get('rowh')]).toEqual([null, null, null])
+    await userEvent.click(screen.getByRole('button', { name: 'Ảnh' }))
+    await waitFor(() => expect(params().get('view')).toBe('gallery'))
+    expect(state.rowsAsked.at(-1)?.sort).toBe('requested_at desc')
+  })
+
   describe('editing in place', () => {
     const MANAGER = [...SELLER, 'design.task.manage']
     const allowed = { priority: true, assign: true, update: true }
