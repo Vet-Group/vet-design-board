@@ -512,7 +512,7 @@ function CreateForm({ options, prefill, onClose, onCreated, onOpenTask }: { opti
           {live.length === 0 && options.stores.length > 0 && !fixed ? (
             <div className={FULL}>
               <Notice tone="warn" title="Chưa có store nào mở trên ERP">
-                Các store thiết kế vẫn nhận task trên Lark. Tạo task ở đây được sau khi Creative Lead chuyển store sang ERP.
+                Store vẫn nhận task trên Lark. Creative Lead cần chuyển store sang ERP trước.
               </Notice>
             </div>
           ) : null}
@@ -546,9 +546,10 @@ function CreateForm({ options, prefill, onClose, onCreated, onOpenTask }: { opti
                 ))}
               </Select>
             </Field>
-          ) : (
-            <FieldRow label="Sản phẩm">{chosen?.product ?? '—'}</FieldRow>
-          )}
+          ) : chosen?.product ? (
+            // Shown once a design type names it: the type's picker already says which product goes with it.
+            <FieldRow label="Sản phẩm">{chosen.product}</FieldRow>
+          ) : null}
           <label className="flex min-h-9 items-center gap-2 self-end text-[13px] font-medium mobile:min-h-11">
             <input type="checkbox" className="size-4 accent-accent" checked={personalized} onChange={(event) => setPersonalized(event.target.checked)} />
             Cá nhân hoá
