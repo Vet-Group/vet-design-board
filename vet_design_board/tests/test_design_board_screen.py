@@ -18,6 +18,7 @@ from vet_design_board.tests.design_board_testing import (
 	CHANNEL_B,
 	DRAWER,
 	LEAD,
+	LEAD_SELLER,
 	OUTSIDER,
 	SELLER_A,
 	SELLER_B,
@@ -41,7 +42,7 @@ class BoardCase(TaskCase):
 		self.as_user(SELLER_A, design_task.pause, self.paused, "todo", "Chờ khách")
 		self.voided = self.new()["task"]
 		self.as_user(SELLER_A, design_task.void, self.voided, "todo", "Khách huỷ")
-		self.other = self.new(user=LEAD, design_store="XYZ")["task"]
+		self.other = self.new(user=LEAD_SELLER, design_store="XYZ")["task"]
 
 	def cards(self, user, filters=None) -> dict[str, list[str]]:
 		"""Every card of each column, read page after page; asserts that each column's count is what it lists."""

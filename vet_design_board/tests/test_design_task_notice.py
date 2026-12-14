@@ -9,7 +9,7 @@ from vet_erp.contract import notices, testing
 
 from vet_design_board import design_task
 from vet_design_board.design_board_setup import TASK
-from vet_design_board.tests.design_board_testing import CHANNEL_B, DRAWER, LEAD, SELLER_A
+from vet_design_board.tests.design_board_testing import CHANNEL_B, DRAWER, LEAD, LEAD_SELLER, SELLER_A
 from vet_design_board.tests.test_design_task_flow import DRAWER_2, LINK, TaskCase
 
 NOTICE = "vet_design_board.design_task_notice"
@@ -120,10 +120,10 @@ class TestBellAndPush(NoticeCase):
 		self.assertEqual(self.bells(LEAD, task), [f"Chờ duyệt: {SKU_1}"])
 
 	def test_a_lead_who_asked_for_the_task_hears_of_a_submission_once(self):
-		task = self.new(user=LEAD, designer=DRAWER)["task"]
+		task = self.new(user=LEAD_SELLER, designer=DRAWER)["task"]
 		self.as_user(DRAWER, design_task.claim, task, "todo")
 		self.as_user(DRAWER, design_task.submit, task, "in_progress", LINK)
-		self.assertEqual(self.bells(LEAD, task), [f"Đã nhận việc: {SKU_1}", f"Chờ duyệt: {SKU_1}"])
+		self.assertEqual(self.bells(LEAD_SELLER, task), [f"Đã nhận việc: {SKU_1}", f"Chờ duyệt: {SKU_1}"])
 
 	def test_the_person_who_moves_is_not_told(self):
 		with patch(PUSH) as push:
@@ -156,7 +156,7 @@ class TestBellAndPush(NoticeCase):
 class TestOtherStore(NoticeCase):
 	def test_nothing_of_a_task_of_another_store_reaches_a_seller(self):
 		self.store("XYZ", CHANNEL_B)
-		task = self.new(user=LEAD, design_store="XYZ")["task"]
+		task = self.new(user=LEAD_SELLER, design_store="XYZ")["task"]
 		self.assertIsNone(notices.notify_record(TASK, SELLER_A, task, "Đã nhận việc: MUG-XYZ1"))
 		# Written past the service, as Frappe's own assignment could: the read rules still keep them away.
 		frappe.get_doc(
@@ -186,10 +186,10 @@ class TestOtherStore(NoticeCase):
 
 	def test_a_creative_lead_who_may_not_read_the_task_hears_nothing_of_its_submission(self):
 		self.store("XYZ", CHANNEL_B)
-		task = self.new(user=LEAD, design_store="XYZ", designer=DRAWER)["task"]
+		task = self.new(user=LEAD_SELLER, design_store="XYZ", designer=DRAWER)["task"]
 		self.as_user(DRAWER, design_task.claim, task, "todo")
 		# The seller of another store stands for a Creative Lead the store's read rules keep away.
-		with patch(f"{NOTICE}.get_users_with_role", return_value=[SELLER_A, LEAD]):
+		with patch(f"{NOTICE}.get_users_with_role", return_value=[SELLER_A, LEAD_SELLER]):
 			self.as_user(DRAWER, design_task.submit, task, "in_progress", LINK)
 		self.assertEqual(self.bells(SELLER_A, task), [])
-		self.assertEqual(self.bells(LEAD, task), ["Đã nhận việc: MUG-XYZ1", "Chờ duyệt: MUG-XYZ1"])
+		self.assertEqual(self.bells(LEAD_SELLER, task), ["Đã nhận việc: MUG-XYZ1", "Chờ duyệt: MUG-XYZ1"])

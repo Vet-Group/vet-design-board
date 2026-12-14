@@ -27,6 +27,7 @@ PEOPLE = {
 	"SELLER_B": "seller-b",
 	"DRAWER": "drawer",
 	"LEAD": "lead",
+	"LEAD_SELLER": "lead-seller",
 	"HR_USER": "hr",
 	"OUTSIDER": "outsider",
 }
@@ -84,6 +85,9 @@ class DesignBoardCase(IntegrationTestCase):
 			("SELLER_B", ("VET Seller",)),
 			("DRAWER", ("VET Designer",)),
 			("LEAD", (CREATIVE_LEAD,)),
+			# Asks for designs as a Seller (which holds `design.task.create` and `design.task.decide`) and reads every
+			# store and hears of submissions as a Creative Lead: the Lead role alone holds neither feature.
+			("LEAD_SELLER", ("VET Seller", CREATIVE_LEAD)),
 			("HR_USER", (HR,)),
 			("OUTSIDER", ("VET Finance",)),
 		):
