@@ -6,16 +6,18 @@ import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SessionProvider, type Query, todayInVietnam } from '@vet/ui'
 import { bootOf, bootState, settleThenCleanup, mockViewport, query } from '@vet/ui/test-support'
-import { DESIGNER, OTHER_DESIGNER, options } from '../../test-support/design-board-fixtures'
-import type { DesignOverview as Overview, DesignOverviewCell, DesignOverviewQuery, DesignerStats, DesignerStatsRow } from '../../types/design-board'
+import { DESIGNER, OTHER_DESIGNER, leadStats, options } from '../../test-support/design-board-fixtures'
+import type { DesignOverview as Overview, DesignOverviewCell, DesignOverviewQuery, DesignerStats, DesignerStatsRow, LeadStats, LeadStatsQuery } from '../../types/design-board'
 import { DesignOverview } from './overview'
 
-const state: { overview: Query<Overview>; asked: DesignOverviewQuery[]; askedOverview: boolean[]; stats: Query<DesignerStats>; askedStats: { params: DesignOverviewQuery; enabled: boolean }[] } = {
+const state: { overview: Query<Overview>; asked: DesignOverviewQuery[]; askedOverview: boolean[]; stats: Query<DesignerStats>; askedStats: { params: DesignOverviewQuery; enabled: boolean }[]; lead: Query<LeadStats>; askedLead: { params: LeadStatsQuery; enabled: boolean }[] } = {
   overview: query<Overview>(null),
   asked: [],
   askedOverview: [],
   stats: query<DesignerStats>(null),
   askedStats: [],
+  lead: query<LeadStats>(null),
+  askedLead: [],
 }
 
 vi.mock('frappe-react-sdk', () => ({ useFrappeEventListener: () => undefined }))
@@ -31,6 +33,10 @@ vi.mock('../../lib/design-board-api', async (importOriginal) => ({
   useDesignerStats: (params: DesignOverviewQuery, enabled: boolean) => {
     state.askedStats.push({ params, enabled })
     return state.stats
+  },
+  useDesignLeadStats: (params: LeadStatsQuery, enabled: boolean) => {
+    state.askedLead.push({ params, enabled })
+    return state.lead
   },
 }))
 
@@ -89,6 +95,8 @@ beforeEach(() => {
   state.askedOverview = []
   state.stats = query({ month: '2026-11', rows: STATS })
   state.askedStats = []
+  state.lead = query(leadStats())
+  state.askedLead = []
 })
 afterEach(settleThenCleanup)
 
@@ -249,7 +257,8 @@ describe('DesignOverview', () => {
       expect(screen.getByRole('table', { name: 'Hiệu suất designer 11/2026' })).toBeTruthy()
       expect(state.askedOverview.every((enabled) => !enabled)).toBe(true)
       expect(state.askedStats.at(-1)).toEqual({ params: { month: '2026-11' }, enabled: true })
-      expect(screen.queryByRole('group', { name: 'Chế độ xem' })).toBeNull()
+      // The view is a choice between the performance and the figures; the counts are the board's.
+      expect(within(screen.getByRole('group', { name: 'Chế độ xem' })).getAllByRole('button').map((button) => button.textContent)).toEqual(['Hiệu suất designer', 'Chỉ số'])
       expect(screen.queryByRole('group', { name: 'Đếm theo' })).toBeNull()
       expect(screen.queryByRole('combobox', { name: 'Store' })).toBeNull()
       // The month and the work type still narrow it.
@@ -257,10 +266,65 @@ describe('DesignOverview', () => {
       expect(screen.getByRole('combobox', { name: 'Loại việc' })).toBeTruthy()
     })
 
+    it('lets HR open the figures too, which then ask for no counts of the board', async () => {
+      state.overview = query<Overview>(null)
+      renderOverview('/design/overview?month=2026-11', ['design.points.read'])
+      await userEvent.click(screen.getByRole('button', { name: 'Chỉ số' }))
+      await waitFor(() => expect(search().get('tab')).toBe('lead'))
+      expect(state.askedLead.at(-1)).toEqual({ params: { month: '2026-11' }, enabled: true })
+      expect(state.askedOverview.every((enabled) => !enabled)).toBe(true)
+      expect(screen.queryByRole('table', { name: 'Việc mỗi designer đang ôm' })).toBeNull()
+      expect(screen.getByText('Chờ duyệt · bây giờ')).toBeTruthy()
+    })
+
     it('shows a person who reads neither the board nor the points the not-found page', () => {
       renderOverview('/design/overview', ['design.catalog.manage'])
       expect(screen.queryByRole('heading', { name: 'Tổng quan thiết kế' })).toBeNull()
       expect(state.askedStats).toEqual([])
+    })
+  })
+
+  describe('the Creative Lead figures', () => {
+    it('is a view only for a person with the points right, and asks nothing for anyone else', () => {
+      renderOverview('/design/overview?tab=lead')
+      expect(screen.queryByRole('button', { name: 'Chỉ số' })).toBeNull()
+      // The address cannot open it either: the counts show, and no figure is asked.
+      expect(screen.getByRole('table', { name: 'Chờ làm theo designer và store' })).toBeTruthy()
+      expect(state.askedLead.every((call) => !call.enabled)).toBe(true)
+    })
+
+    it('asks nothing while the counts or the performance show', async () => {
+      renderOverview('/design/overview', LEAD)
+      expect(state.askedLead.every((call) => !call.enabled)).toBe(true)
+      await userEvent.click(screen.getByRole('button', { name: 'Hiệu suất designer' }))
+      await waitFor(() => expect(search().get('tab')).toBe('performance'))
+      expect(state.askedLead.every((call) => !call.enabled)).toBe(true)
+    })
+
+    it('opens from its button with the month and filters in the address and no source, for the figures and for the load', async () => {
+      renderOverview('/design/overview?month=2026-11&type=design&legacy=1', LEAD)
+      expect(screen.getByRole('combobox', { name: 'Nguồn' })).toBeTruthy()
+      await userEvent.click(screen.getByRole('button', { name: 'Chỉ số' }))
+      await waitFor(() => expect(search().get('tab')).toBe('lead'))
+      expect(screen.getByRole('button', { name: 'Chỉ số' }).getAttribute('aria-pressed')).toBe('true')
+      expect(state.askedLead.at(-1)).toEqual({ params: { month: '2026-11', work_type: 'design' }, enabled: true })
+      // The figures read the board's own tasks: the source is not a choice, and the load is counted without it.
+      expect(screen.queryByRole('combobox', { name: 'Nguồn' })).toBeNull()
+      expect(state.asked.at(-1)).toEqual({ month: '2026-11', work_type: 'design' })
+      expect(screen.getByRole('table', { name: 'Việc mỗi designer đang ôm' })).toBeTruthy()
+      expect(state.askedStats.every((call) => !call.enabled)).toBe(true)
+      expect(screen.queryByRole('group', { name: 'Đếm theo' })).toBeNull()
+    })
+
+    it('opens the board lists on its own tasks under the filters, and clears them from an empty block', async () => {
+      state.lead = query(leadStats({ review: { decided: 0, avg_hours: null, buckets: { le4h: 0, le24h: 0, over24h: 0 } } }))
+      renderOverview('/design/overview?tab=lead&type=video&store=E2EDS&legacy=1', LEAD)
+      expect(within(screen.getByText(/^Chờ duyệt · bây giờ$/).parentElement as HTMLElement).getByRole('link', { name: '4' }).getAttribute('href')).toBe(
+        '/design/board?view=list&status=submitted&legacy=0&store=E2EDS&type=video',
+      )
+      expect(screen.getAllByText('Chưa có vòng nào được duyệt hay trả lại trong tháng này theo bộ lọc.').length).toBeGreaterThan(0)
+      await userEvent.click(screen.getAllByRole('button', { name: 'Xoá bộ lọc' })[0] as HTMLElement)
+      await waitFor(() => expect(Object.fromEntries(search())).toEqual({ tab: 'lead', legacy: '1' }))
     })
   })
 })

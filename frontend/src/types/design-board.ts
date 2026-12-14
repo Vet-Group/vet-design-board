@@ -475,3 +475,38 @@ export interface DesignerStats {
   month: string
   rows: DesignerStatsRow[]
 }
+
+/** The filters of `design_overview.lead_stats`: the overview's, without a source (it reads the board's own tasks). */
+export type LeadStatsQuery = Omit<DesignOverviewQuery, 'legacy'>
+
+/** Returned rounds of a group: `rate` is `returned / decided`, 0 to 1. */
+export interface LeadReturnGroup {
+  decided: number
+  returned: number
+  rate: number | null
+}
+
+/** What `design_overview.lead_stats` answers for a month: the board's own tasks under the person's store scope. */
+export interface LeadStats {
+  month: string
+  /** The rounds decided in the month: how many, the mean wait from submission to decision in clock hours, and in three groups. */
+  review: { decided: number; avg_hours: number | null; buckets: { le4h: number; le24h: number; over24h: number } }
+  /** The tasks waiting for approval now, whatever the month, and how long the oldest has waited (hours, server clock). */
+  pending: { count: number; oldest_at: string | null; oldest_hours: number | null }
+  returns: {
+    total: LeadReturnGroup
+    /** `kind` is the design kind of the category, null when it has none. */
+    by_kind: (LeadReturnGroup & { kind: string | null })[]
+    /** By the designer who handed the round in; a user id, or for a design partner the key `designers` lists. */
+    by_designer: (LeadReturnGroup & { designer: string; designer_name: string | null })[]
+  }
+  throughput: {
+    /** Every day of the month up to today, 0 for a day without a done task. */
+    days: { day: string; n: number }[]
+    /** ISO weeks (Monday first); `partial` when the month cuts the week. */
+    weeks: { week_start: string; n: number; partial: boolean }[]
+    /** Done tasks per elapsed day; null before the month begins. */
+    per_day: number | null
+    total: number
+  }
+}

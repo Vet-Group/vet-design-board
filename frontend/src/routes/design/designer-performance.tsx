@@ -7,8 +7,8 @@ type SortKey = 'name' | 'done' | 'on_time_rate' | 'avg_revisions' | 'avg_lead_da
 
 const oneDecimal = new Intl.NumberFormat('vi-VN', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
 const percent = new Intl.NumberFormat('vi-VN', { style: 'percent', maximumFractionDigits: 0 })
-const cellClass = 'whitespace-nowrap border-b border-divider px-3 py-2 text-right'
-const firstClass = 'sticky left-0 z-[1] min-w-[120px] border-b border-divider bg-surface px-3 py-2 text-left font-normal [overflow-wrap:anywhere]'
+export const cellClass = 'whitespace-nowrap border-b border-divider px-3 py-2 text-right'
+export const firstClass = 'sticky left-0 z-[1] min-w-[120px] border-b border-divider bg-surface px-3 py-2 text-left font-normal [overflow-wrap:anywhere]'
 const COLUMNS: { key: SortKey; label: string }[] = [
   { key: 'done', label: 'Task xong' },
   { key: 'on_time_rate', label: 'Đúng hạn' },
@@ -28,7 +28,7 @@ function Missing() {
   )
 }
 
-function SortHead({ label, active, direction, onSort, first }: { label: string; active: boolean; direction: 'asc' | 'desc'; onSort: () => void; first?: boolean }) {
+export function SortHead({ label, active, direction, onSort, first }: { label: string; active: boolean; direction: 'asc' | 'desc'; onSort: () => void; first?: boolean }) {
   const Icon = !active ? ArrowUpDown : direction === 'asc' ? ArrowUp : ArrowDown
   return (
     <th scope="col" aria-sort={active ? (direction === 'asc' ? 'ascending' : 'descending') : undefined} className={`${first ? firstClass : cellClass} min-w-[72px] font-medium text-muted`}>
