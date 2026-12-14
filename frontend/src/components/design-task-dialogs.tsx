@@ -313,7 +313,7 @@ export function ImagesField({ label, files, onChange, progress = null }: { label
 }
 
 /** A `datetime-local` value from a server datetime, empty without one. */
-const localOf = (value: string | null | undefined): string => (value ? toDatetimeLocal(parseServerDatetime(value)) : '')
+export const localOf = (value: string | null | undefined): string => (value ? toDatetimeLocal(parseServerDatetime(value)) : '')
 
 const quantityOk = (text: string): boolean => /^\d+$/.test(text) && Number(text) >= 1 && Number(text) <= MAX_QUANTITY
 

@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 import frappe
 from frappe.utils import getdate, now_datetime
-from vet_erp.contract import thumbs
+from vet_erp.contract import testing, thumbs
 
 from vet_design_board import design_points, design_task, task_cover
 from vet_design_board.design_board_setup import EVENT, SETTINGS, SKU, STORE, TASK
@@ -544,6 +544,73 @@ class TestOtherStore(BoardCase):
 			capped = self.as_user(SELLER_A, design_board.grid, None)
 		self.assertGreater(listed["total"], 1)
 		self.assertEqual((len(capped["rows"]), capped["total"]), (1, listed["total"]))
+
+
+class TestGridEditable(BoardCase):
+	"""Each grid row says which in-place edits the person may make, by the rules of the moves themselves."""
+
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		cls.ops_lead = testing.email("desboard-grid-ops-lead")
+		testing.make_user(cls.ops_lead, ("VET Operations Lead",))
+
+	def editable(self, user) -> dict[str, dict]:
+		rows = self.as_user(user, design_board.grid, None)["rows"]
+		return {row.name: row.editable for row in rows}
+
+	def assertEdits(self, found: dict, task: str, priority: bool, assign: bool, update: bool):
+		self.assertEqual(found[task], {"priority": priority, "assign": assign, "update": update}, task)
+
+	def test_the_requester_ranks_a_task_until_it_is_done_and_gives_it_to_a_designer_while_it_can_change_hands(
+		self,
+	):
+		found = self.editable(SELLER_A)
+		self.assertEdits(found, self.todo, True, True, True)
+		self.assertEdits(found, self.working, True, True, False)
+		self.assertEdits(found, self.handed_in, True, False, False)
+		self.assertEdits(found, self.returned, True, True, False)
+		self.assertEdits(found, self.paused, True, True, True)
+		self.assertEdits(found, self.done, False, False, False)
+
+	def test_a_seller_who_did_not_ask_gives_and_changes_the_brief_but_never_ranks_the_task(self):
+		found = self.editable(SELLER_DRAWER)
+		self.assertEdits(found, self.todo, False, True, True)
+		self.assertEdits(found, self.handed_in, False, False, False)
+
+	def test_a_creative_lead_does_all_where_the_status_allows_and_an_operations_lead_only_ranks(self):
+		lead = self.editable(LEAD)
+		self.assertEdits(lead, self.todo, True, True, True)
+		self.assertEdits(lead, self.handed_in, True, False, False)
+		self.assertEdits(lead, self.done, False, False, False)
+		self.assertEdits(lead, self.other, True, True, True)
+		ops = self.editable(self.ops_lead)
+		self.assertEdits(ops, self.todo, True, False, False)
+		self.assertEdits(ops, self.done, False, False, False)
+
+	def test_a_designer_changes_nothing_from_the_grid(self):
+		self.assertEqual(
+			{tuple(edits.values()) for edits in self.editable(DRAWER).values()}, {(False, False, False)}
+		)
+
+	def test_a_row_taken_over_from_lark_is_read_only(self):
+		legacy = self.legacy_task()
+		self.assertEdits(self.editable(LEAD), legacy, False, False, False)
+
+	def test_in_an_internal_store_only_the_requester_or_an_open_role_gives_or_changes_the_brief(self):
+		mine = self.new(user=SELLER_B, design_store="XYZ")["task"]
+		frappe.db.set_value(STORE, "XYZ", "internal", 1)
+		seller = self.editable(SELLER_B)
+		self.assertEdits(seller, mine, True, True, True)
+		self.assertEdits(seller, self.other, False, False, False)
+		self.assertEdits(self.editable(LEAD), self.other, True, True, True)
+
+	def test_the_grid_reads_the_roles_and_the_internal_stores_once_for_all_its_rows(self):
+		with patch.object(
+			design_board.design_requester, "refuser", wraps=design_board.design_requester.refuser
+		) as refuser:
+			self.editable(SELLER_A)
+		self.assertEqual(refuser.call_count, 1)
 
 
 class TestPalette(BoardCase):

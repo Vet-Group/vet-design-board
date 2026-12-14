@@ -81,6 +81,8 @@ export interface DesignTaskRow extends DesignTaskCard {
   requested_by_name: string | null
   done_day: string | null
   points: number | null
+  /** Which edits in place the person may make on this row, as the server's moves would take them (`grid` only); absent: none. */
+  editable?: { priority: boolean; assign: boolean; update: boolean }
 }
 
 export interface DesignBoardColumn {

@@ -25,15 +25,25 @@ def not_theirs(feature: str, doc, user: str | None = None) -> bool:
 	uses it on internal tasks they asked for. An internal store is shared by every department, so there only the person
 	who asked, or one with a role of `DESIGN_OPEN_ROLES` (the Creative Lead among them), changes or decides a task,
 	whatever other role (Seller, CS, HR) the person holds."""
+	return refuser(feature, user)(doc.design_store, doc.requested_by)
+
+
+def refuser(feature: str, user: str | None = None):
+	"""`not_theirs` for many tasks: the person's roles and the internal stores are read once, and the answer is a function of
+	a task's store and requester that reads nothing."""
 	if feature not in OWN_ONLY:
-		return False
+		return lambda store, requested_by: False
 	user = user or frappe.session.user
-	internal = cint(frappe.db.get_value(STORE, doc.design_store, "internal"))
-	if staff_only(feature, user):
-		return not internal or doc.requested_by != user
-	if internal and not set(frappe.get_roles(user)) & set(DESIGN_OPEN_ROLES):
-		return doc.requested_by != user
-	return False
+	internal = set(frappe.get_all(STORE, filters={"internal": 1}, pluck="name"))
+	staff = staff_only(feature, user)
+	opens = bool(set(frappe.get_roles(user)) & set(DESIGN_OPEN_ROLES))
+
+	def refused(store: str, requested_by: str) -> bool:
+		if staff:
+			return store not in internal or requested_by != user
+		return store in internal and not opens and requested_by != user
+
+	return refused
 
 
 def may_ask_in(store: str) -> bool:

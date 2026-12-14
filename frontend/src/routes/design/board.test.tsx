@@ -8,7 +8,7 @@ import { SessionProvider, type UiError, type Query } from '@vet/ui'
 import { bootOf, bootState, settleThenCleanup, mockViewport, query } from '@vet/ui/test-support'
 import { choose } from '../../test-support/combobox'
 import { actions, board, card, fields, options, round, row, sheet, DESIGNER, NOT_NOW, NO_RIGHT, OTHER_DESIGNER } from '../../test-support/design-board-fixtures'
-import type { DesignBoardColumns, DesignBoardFilters, DesignDuplicate, DesignSkuSuggestion, DesignTaskRows, DesignTaskSheet, DesignThemeSuggestion } from '../../types/design-board'
+import type { DesignBoardColumns, DesignBoardFilters, DesignBoardOptions, DesignDuplicate, DesignSkuSuggestion, DesignTaskRows, DesignTaskSheet, DesignThemeSuggestion } from '../../types/design-board'
 import { DesignBoard } from './board'
 import { CHECKING, NO_MOVE } from './board-drag'
 
@@ -42,6 +42,7 @@ const pauseRun = vi.fn()
 const moved: [string, unknown][] = []
 const assignRun = vi.fn()
 const priorityRun = vi.fn()
+const optionQueries = new Map<boolean, Query<DesignBoardOptions>>()
 const updateRun = vi.fn()
 
 vi.mock('frappe-react-sdk', () => ({ useFrappeEventListener: () => undefined }))
@@ -64,7 +65,12 @@ vi.mock('../../lib/design-board-api', async (importOriginal) => ({
     state.suggestAsked.push({ field, filters })
     return query(state.suggest[field])
   },
-  useDesignBoardOptions: () => query({ ...options(), has_tasks: state.hasTasks }),
+  // One answer per `hasTasks`, as the real hook gives one until the options change: a new object on each render would
+  // make the board read the options again and redraw the grid under a click.
+  useDesignBoardOptions: () => {
+    if (!optionQueries.has(state.hasTasks)) optionQueries.set(state.hasTasks, query({ ...options(), has_tasks: state.hasTasks }))
+    return optionQueries.get(state.hasTasks) as Query<DesignBoardOptions>
+  },
   useDesignBoard: (filters: DesignBoardFilters, enabled: boolean, shown?: object) => {
     if (enabled) state.boardAsked.push(filters)
     if (enabled) state.shownAsked.push(shown ?? {})
@@ -158,6 +164,7 @@ beforeEach(() => {
   state.sheet = null
   state.duplicates = []
   state.hasTasks = true
+  optionQueries.clear()
   state.boardAsked = []
   state.suggest = { theme: [], q: [] }
   state.suggestAsked = []
@@ -1220,16 +1227,18 @@ describe('DesignBoard grid', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Lưới' }))
     await waitFor(() => expect(new URLSearchParams(window.location.search).get('view')).toBe('grid'))
     expect(state.rowsAsked.at(-1)?.sort).toBe('grid')
-    const grid = screen.getByRole('table', { name: 'Lưới task thiết kế' })
+    const grid = () => screen.getByRole('table', { name: 'Lưới task thiết kế' })
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Nhóm theo' }), 'status')
     await waitFor(() => expect(new URLSearchParams(window.location.search).get('group')).toBe('status'))
-    expect(within(grid).getByRole('button', { name: /Chờ duyệt/, expanded: true })).toBeTruthy()
-    await userEvent.click(within(grid).getByText('MUG-ABC62'))
+    expect(within(grid()).getByRole('button', { name: /Chờ duyệt/, expanded: true })).toBeTruthy()
+    // Looked up again right before the click: the grid was drawn again for the group.
+    await userEvent.click(within(grid()).getByRole('button', { name: 'MUG-ABC62' }))
     await waitFor(() => expect(window.location.search).toContain('task=DT-2'))
   })
 
   describe('editing in place', () => {
     const MANAGER = [...SELLER, 'design.task.manage']
+    const allowed = { priority: true, assign: true, update: true }
     const edit = async (field: string, sku: string, pick: (popup: HTMLElement) => void | Promise<void>) => {
       await userEvent.click(await screen.findByRole('button', { name: `Sửa ${field} của ${sku}` }))
       const popup = screen.getByRole('dialog', { name: `Sửa ${field} của ${sku}` })
@@ -1237,7 +1246,7 @@ describe('DesignBoard grid', () => {
       await userEvent.click(within(popup).getByRole('button', { name: 'Lưu' }))
     }
     beforeEach(() => {
-      state.rows = query({ rows: [row({ name: 'DT-1', sku: 'MUG-ABC61', status: 'todo', priority: 0 })], total: 1 })
+      state.rows = query({ rows: [row({ name: 'DT-1', sku: 'MUG-ABC61', status: 'todo', priority: 0, editable: allowed })], total: 1 })
       priorityRun.mockResolvedValue('todo')
       assignRun.mockResolvedValue('todo')
       updateRun.mockResolvedValue('todo')
@@ -1257,17 +1266,28 @@ describe('DesignBoard grid', () => {
       expect(new URLSearchParams(window.location.search).get('task')).toBeNull()
     })
 
-    it('tells a refusal in the pop-up, reads nothing again, and offers no pencil to a person who manages nothing and asked for nothing', async () => {
+    it('tells a refusal in the pop-up, reads the rows again once it closes, and offers no pencil to a row the server did not mark editable', async () => {
       assignRun.mockRejectedValueOnce({ kind: 'server', status: 417, title: 'Không làm được', detail: NOT_NOW })
       const { unmount } = renderBoard('/design/board?view=grid', MANAGER)
       await edit('designer', 'MUG-ABC61', (popup) => userEvent.selectOptions(within(popup).getByRole('combobox', { name: 'Designer' }), DESIGNER))
       expect(await within(screen.getByRole('dialog', { name: 'Sửa designer của MUG-ABC61' })).findByRole('alert')).toBeTruthy()
       expect(state.rows.reload).not.toHaveBeenCalled()
+      await userEvent.keyboard('{Escape}')
+      expect(state.rows.reload).toHaveBeenCalledTimes(1)
       unmount()
-      state.rows = query({ rows: [row({ name: 'DT-1', sku: 'MUG-ABC61', status: 'todo', requested_by: 'someone@example.test' })], total: 1 })
-      renderBoard('/design/board?view=grid', SELLER)
+      // A seller who did not ask for the task changes its brief but does not rank it; the server says so in `editable`.
+      state.rows = query({ rows: [row({ name: 'DT-1', sku: 'MUG-ABC61', status: 'todo', requested_by: 'someone@example.test', editable: { priority: false, assign: true, update: true } })], total: 1 })
+      renderBoard('/design/board?view=grid', MANAGER)
       await screen.findByRole('table', { name: 'Lưới task thiết kế' })
-      expect(screen.queryByRole('button', { name: /^Sửa / })).toBeNull()
+      expect(screen.queryByRole('button', { name: 'Sửa ưu tiên của MUG-ABC61' })).toBeNull()
+      expect(screen.getByRole('button', { name: 'Sửa designer của MUG-ABC61' })).toBeTruthy()
+    })
+
+    it('offers the priority alone to a role the server lets rank tasks but not change them, whatever features the board holds', async () => {
+      state.rows = query({ rows: [row({ name: 'DT-1', sku: 'MUG-ABC61', status: 'todo', editable: { priority: true, assign: false, update: false } })], total: 1 })
+      renderBoard('/design/board?view=grid', SELLER, ['VET Operations Lead'])
+      await screen.findByRole('table', { name: 'Lưới task thiết kế' })
+      expect(screen.getAllByRole('button', { name: /^Sửa / }).map((button) => button.getAttribute('aria-label'))).toEqual(['Sửa ưu tiên của MUG-ABC61'])
     })
   })
 
