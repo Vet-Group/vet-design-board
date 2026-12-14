@@ -75,7 +75,7 @@ afterEach(cleanup)
 describe('CreateTaskDialog', () => {
   it('asks for a category before it creates a design task, and shows the product the category draws on', async () => {
     const { onCreated, dialog } = openCreate()
-    expect(within(dialog).getByText('SKU: cấp khi lưu')).toBeTruthy()
+    expect(within(dialog).queryByText('SKU: cấp khi lưu')).toBeNull()
     // The only live store is chosen; the store of Lark history is never offered for a new task.
     expect(within(dialog).getByRole('combobox', { name: 'Store' }).textContent).toContain('Demo design store')
     expect(await listed(dialog, 'Store')).toEqual(['Demo design storeE2EDS'])
@@ -373,7 +373,7 @@ describe('steps of the sheet', () => {
     render(<SubmitStep task={fields({ status: 'in_progress', designer: DESIGNER })} move={move as never} onBack={vi.fn()} onDone={onDone} />)
     const send = screen.getByRole('button', { name: 'Nộp bài' }) as HTMLButtonElement
     expect(send.disabled).toBe(true)
-    expect(screen.getByText('Cần ít nhất một link hoặc ảnh kết quả.')).toBeTruthy()
+    expect(screen.getByText('Cần link hoặc ảnh.')).toBeTruthy()
     await userEvent.type(screen.getByRole('textbox', { name: /^Link kết quả/ }), 'https://example.test/done-1')
     await userEvent.click(send)
     await waitFor(() => expect(onDone).toHaveBeenCalledWith('Đã nộp bài MUG-ABC61'))
@@ -385,7 +385,7 @@ describe('steps of the sheet', () => {
     runs.submit.mockResolvedValue('submitted')
     render(<SubmitStep task={fields({ status: 'in_progress', designer: DESIGNER })} move={move as never} onBack={vi.fn()} onDone={vi.fn()} />)
     const note = screen.getByRole('textbox', { name: /^Ghi chú/ })
-    expect(screen.getByText(/Không bắt buộc/)).toBeTruthy()
+    expect(screen.getByRole('textbox', { name: 'Ghi chú (không bắt buộc)' })).toBeTruthy()
     await userEvent.type(screen.getByRole('textbox', { name: /^Link kết quả/ }), 'https://example.test/done-2')
     await userEvent.type(note, '  Đã đổi màu theo ý chị  ')
     await userEvent.click(screen.getByRole('button', { name: 'Nộp bài' }))
@@ -404,7 +404,7 @@ describe('steps of the sheet', () => {
   it('takes images dropped or pasted on the round, checked as the picker checks them', async () => {
     render(<SubmitStep task={fields({ status: 'in_progress', designer: DESIGNER })} move={vi.fn() as never} onBack={vi.fn()} onDone={vi.fn()} />)
     const send = screen.getByRole('button', { name: 'Nộp bài' }) as HTMLButtonElement
-    expect(screen.getByText('Tối đa 10 ảnh. Kéo thả hoặc dán (Ctrl+V) ảnh vào đây.')).toBeTruthy()
+    expect(screen.getByText('Kéo thả hoặc dán ảnh, tối đa 10.')).toBeTruthy()
     const zone = document.querySelector('[data-dropzone]')!
     const art = new File(['a'], 'art.png', { type: 'image/png' })
     const brief = new File(['b'], 'brief.pdf', { type: 'application/pdf' })
@@ -458,7 +458,7 @@ describe('steps of the sheet', () => {
   it('counts the picked images beside its own picker button, which the browser would show as "no file chosen"', async () => {
     vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:preview'), revokeObjectURL: vi.fn() }))
     render(<SubmitStep task={fields({ status: 'in_progress', designer: DESIGNER })} move={move as never} onBack={vi.fn()} onDone={vi.fn()} />)
-    expect(screen.getByText('Chưa chọn ảnh')).toBeTruthy()
+    expect(screen.queryByText(/Đã chọn/)).toBeNull()
     await userEvent.upload(screen.getByLabelText('Ảnh kết quả: Chọn ảnh'), [new File(['a'], 'front.png', { type: 'image/png' }), new File(['b'], 'back.png', { type: 'image/png' })])
     expect(screen.getByText('Đã chọn 2/10 ảnh')).toBeTruthy()
     expect(screen.getByText('Chọn ảnh').tagName).toBe('LABEL')

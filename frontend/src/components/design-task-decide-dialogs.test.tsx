@@ -45,10 +45,10 @@ describe('DecisionStep', () => {
     expect(change.textContent).toContain('Trạng thái')
     expect(change.textContent).toContain('Chờ duyệt')
     expect(change.textContent).toContain('Xong')
-    expect(within(step).getByText('Designer One')).toBeTruthy()
+    expect(within(step).getByText(/Designer One/)).toBeTruthy()
     const text = step.textContent ?? ''
-    expect(text.indexOf('Thay đổi')).toBeLessThan(text.indexOf('Người nộp'))
-    expect(text.indexOf('Người nộp')).toBeLessThan(text.indexOf('Ghi chú'))
+    expect(text.indexOf('Thay đổi')).toBeLessThan(text.indexOf('Bài nộp'))
+    expect(text.indexOf('Bài nộp')).toBeLessThan(text.indexOf('Lý do trả sửa'))
   })
 
   it('needs a note only to send the work back', async () => {
@@ -56,7 +56,9 @@ describe('DecisionStep', () => {
     const onDone = show()
     expect(button('Duyệt').disabled).toBe(false)
     expect(button('Trả sửa').disabled).toBe(true)
-    await userEvent.type(screen.getByRole('textbox', { name: 'Ghi chú' }), 'Màu chưa đúng')
+    expect(screen.getByText('Gõ lý do để trả sửa.')).toBeTruthy()
+    await userEvent.type(screen.getByRole('textbox', { name: 'Lý do trả sửa' }), 'Màu chưa đúng')
+    expect(screen.queryByText('Gõ lý do để trả sửa.')).toBeNull()
     await userEvent.click(button('Trả sửa'))
     await waitFor(() => expect(onDone).toHaveBeenCalledWith('Đã trả sửa MUG-ABC61'))
     expect(move.mock.calls[0]?.slice(0, 2)).toEqual(['DT-0001', 'returned'])

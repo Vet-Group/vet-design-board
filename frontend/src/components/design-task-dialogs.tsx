@@ -254,7 +254,7 @@ export function ImagesField({ label, files, onChange, progress = null }: { label
     <div className="flex flex-col gap-1.5">
       <Field
         label={label}
-        hint={`Tối đa ${MAX_IMAGES} ảnh. Kéo thả hoặc dán (Ctrl+V) ảnh vào đây.`}
+        hint={`Kéo thả hoặc dán ảnh, tối đa ${MAX_IMAGES}.`}
         error={skipped ? `Đã bỏ qua ${skipped} tệp: chỉ nhận ảnh, tối đa ${MAX_IMAGES} ảnh.` : undefined}
       >
         <span
@@ -296,7 +296,7 @@ export function ImagesField({ label, files, onChange, progress = null }: { label
                 className="sr-only"
               />
             </label>
-            <span className="text-muted">{files.length ? `Đã chọn ${files.length}/${MAX_IMAGES} ảnh` : 'Chưa chọn ảnh'}</span>
+            <span className="text-muted">{files.length ? `Đã chọn ${files.length}/${MAX_IMAGES} ảnh` : ''}</span>
           </span>
         </span>
       </Field>
@@ -331,7 +331,7 @@ export interface TaskPrefill {
   reference_links?: string | null
   /** The voided task the new one takes over ("Tạo task mới với số mới"). */
   replaces?: string
-  /** A SKU of the same store whose design code the new task takes on another product ("Thêm SKU sản phẩm khác"). */
+  /** A SKU of the same store whose design code the new task takes on another product ("Thêm SKU khác"). */
   reuse?: { name: string; sku: string }
 }
 
@@ -374,7 +374,7 @@ function SkuReuse({ store, workType, value, onChange }: { store: string; workTyp
 
 /**
  * "Tạo task": a brief of a live store. A design task's SKU starts with its category's product, a video's with the
- * video product chosen; the number is the store's next one, given when the task is saved ("SKU: cấp khi lưu").
+ * video product chosen; the number is the store's next one, given when the task is saved.
  */
 export function CreateTaskDialog({
   open,
@@ -583,7 +583,6 @@ function CreateForm({ options, prefill, onClose, onCreated, onOpenTask }: { opti
           images={images}
           themeNote={store && category ? <DuplicateNotice key={`${store}|${category}`} store={store} category={category} theme={theme} onOpenTask={onOpenTask} /> : null}
         />
-        <p className="m-0 text-[13px] text-muted">SKU: cấp khi lưu</p>
       </DialogBody>
       <DialogFooter>
         {missing.length ? <p className="m-0 mr-auto self-center text-[13px] text-muted">Còn thiếu: {missing.join(', ')}</p> : null}
@@ -626,14 +625,6 @@ function BriefFields(props: {
   const full = props.wide ? FULL : undefined
   return (
     <>
-      <Section title="Ai làm, khi nào" wide={props.wide}>
-        <DesignerSelect designers={props.designers} value={props.designer} onChange={props.onDesigner} />
-        {props.priority}
-        <DeadlineField value={props.deadline} onChange={props.onDeadline} error={props.deadlineError} />
-        <Field label="Số lượng" error={quantityOk(props.quantity) ? undefined : `Từ 1 đến ${MAX_QUANTITY}`}>
-          <Input type="number" inputMode="numeric" min={1} max={MAX_QUANTITY} value={props.quantity} onChange={(event) => props.onQuantity(event.target.value)} />
-        </Field>
-      </Section>
       <Section title="Nội dung yêu cầu" wide={props.wide}>
         <Field label="Chủ đề" className={full}>
           <Input value={props.theme} maxLength={THEME_LENGTH} onChange={(event) => props.onTheme(event.target.value)} />
@@ -648,6 +639,14 @@ function BriefFields(props: {
         <div className={full}>
           <ImagesField label="Ảnh tham khảo" files={props.images.files} onChange={props.images.setFiles} progress={props.images.progress} />
         </div>
+      </Section>
+      <Section title="Ai làm, khi nào" wide={props.wide}>
+        <DesignerSelect designers={props.designers} value={props.designer} onChange={props.onDesigner} />
+        {props.priority}
+        <DeadlineField value={props.deadline} onChange={props.onDeadline} error={props.deadlineError} />
+        <Field label="Số lượng" error={quantityOk(props.quantity) ? undefined : `Từ 1 đến ${MAX_QUANTITY}`}>
+          <Input type="number" inputMode="numeric" min={1} max={MAX_QUANTITY} value={props.quantity} onChange={(event) => props.onQuantity(event.target.value)} />
+        </Field>
       </Section>
     </>
   )
@@ -700,7 +699,7 @@ export function EditBriefStep({ task, options, onBack, onDone }: { task: DesignT
       buttons={
         <>
           <Button onClick={onBack} disabled={step.busy}>
-            Huỷ
+            Quay lại
           </Button>
           <Button variant="primary" disabled={!category || !quantityOk(quantity) || newPastDeadline || step.busy} onClick={save}>
             {step.busy ? 'Đang lưu…' : 'Lưu'}
@@ -753,7 +752,7 @@ export function SubmitStep({ task, move, onBack, onDone }: { task: DesignTaskFie
       buttons={
         <>
           <Button onClick={onBack} disabled={step.busy}>
-            Huỷ
+            Quay lại
           </Button>
           <Button variant="primary" disabled={!ready || step.busy} onClick={send}>
             {step.busy ? 'Đang nộp…' : 'Nộp bài'}
@@ -761,11 +760,11 @@ export function SubmitStep({ task, move, onBack, onDone }: { task: DesignTaskFie
         </>
       }
     >
-      <Field label="Link kết quả" hint={ready ? undefined : 'Cần ít nhất một link hoặc ảnh kết quả.'}>
+      <Field label="Link kết quả" hint={ready ? undefined : 'Cần link hoặc ảnh.'}>
         <Textarea rows={3} value={links} onChange={(event) => setLinks(event.target.value)} spellCheck={false} />
       </Field>
       <ImagesField label="Ảnh kết quả" files={images.files} onChange={images.setFiles} progress={images.progress} />
-      <Field label="Ghi chú" hint="Không bắt buộc. Hiện thành bình luận đầu tiên của lần nộp này.">
+      <Field label="Ghi chú (không bắt buộc)">
         <Textarea rows={3} maxLength={MAX_NOTE} value={note} onChange={(event) => setNote(event.target.value)} />
       </Field>
     </Step>
@@ -785,7 +784,7 @@ export function AssignStep({ task, options, onBack, onDone }: { task: DesignTask
       buttons={
         <>
           <Button onClick={onBack} disabled={step.busy}>
-            Huỷ
+            Quay lại
           </Button>
           <Button
             variant="primary"
@@ -855,7 +854,7 @@ export function AnnotateStep({ task, onBack, onDone }: { task: DesignTaskFields;
       buttons={
         <>
           <Button onClick={onBack} disabled={step.busy}>
-            Huỷ
+            Quay lại
           </Button>
           <Button variant="primary" disabled={fields.length === 0 || step.busy} onClick={save}>
             {step.busy ? 'Đang lưu…' : 'Lưu'}

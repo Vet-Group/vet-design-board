@@ -91,13 +91,14 @@ export function DecisionStep({
         fields={[{ field: 'status', label: 'Trạng thái', state: 'changed', before: DESIGN_STATUS_LABEL.submitted, value: DESIGN_STATUS_LABEL.done }]}
       />
       <div className="flex flex-col gap-1">
-        <FieldRow label="Người nộp">{nameOf(round.designer)}</FieldRow>
-        <FieldRow label="Lúc nộp">{formatServerDatetime(round.submitted_at)}</FieldRow>
-        <FieldRow label="Lần">{formatNumber(round.round_no)}</FieldRow>
+        <FieldRow label="Bài nộp">
+          Lần {formatNumber(round.round_no)} · {nameOf(round.designer)} · {formatServerDatetime(round.submitted_at)}
+        </FieldRow>
         {round.pins?.length ? <FieldRow label="Ghim trên ảnh">{formatNumber(round.pins.length)}</FieldRow> : null}
       </div>
       <RoundFileCheck round={round} />
-      <ReasonField value={note} onChange={setNote} label="Ghi chú" />
+      <ReasonField value={note} onChange={setNote} label="Lý do trả sửa" />
+      {note.trim() === '' ? <p className="m-0 text-[12.5px] text-muted">Gõ lý do để trả sửa.</p> : null}
     </Step>
   )
 }

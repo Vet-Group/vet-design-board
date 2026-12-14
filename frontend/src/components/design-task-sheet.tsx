@@ -90,15 +90,15 @@ export type OpenStep = 'submit' | 'pause'
 /** The buttons of the sheet in the order they stand, with their words. */
 const BUTTONS: readonly { key: ButtonKey; label: string; variant?: 'primary' | 'danger' }[] = [
   { key: 'claim', label: 'Nhận việc', variant: 'primary' },
-  { key: 'unclaim', label: 'Trả lại việc' },
   { key: 'submit', label: 'Nộp bài', variant: 'primary' },
+  { key: 'unclaim', label: 'Trả lại việc' },
   { key: 'decide', label: 'Duyệt bài nộp', variant: 'primary' },
   { key: 'assign', label: 'Giao cho' },
   { key: 'update', label: 'Sửa yêu cầu' },
   { key: 'pause', label: 'Tạm ngưng' },
   { key: 'resume', label: 'Tiếp tục' },
   { key: 'revise', label: 'Yêu cầu sửa thêm' },
-  { key: 'sibling', label: 'Thêm SKU sản phẩm khác' },
+  { key: 'sibling', label: 'Thêm SKU khác' },
   { key: 'annotate', label: 'Cập nhật kết quả' },
   { key: 'category', label: 'Đổi loại thiết kế' },
   { key: 'lock', label: 'Chốt điểm' },
@@ -677,7 +677,7 @@ export function foldActions(
 
 function Block({ title, children }: { title: string; children: ReactNode }) {
   return (
-    // A wider label column than the kit's 88px, so "Người vẽ đầu tiên" and "Yêu cầu thiết kế" stay on one line.
+    // A wider label column than the kit's 88px, so "Designer đầu tiên" and "Yêu cầu thiết kế" stay on one line.
     <section aria-label={title} className="flex flex-col gap-1 [&>[data-tone]]:grid-cols-[120px_minmax(0,1fr)]">
       <h3 className="m-0 text-[12px] font-semibold uppercase tracking-[0.06em] text-muted">{title}</h3>
       {children}
@@ -785,37 +785,25 @@ function BriefBlock({ data, options, nameOf, onPriority }: { data: SheetData; op
   const category = options?.categories.find((entry) => entry.name === task.category)?.category_name ?? task.category
   const late = task.deadline && ['todo', 'in_progress', 'submitted', 'returned'].includes(task.status) && parseServerDatetime(task.deadline) < new Date()
   const lark = larkData(task.legacy_data)
+  const lastDesigner = data.rounds.at(-1)?.designer
   return (
     <Block title="Yêu cầu">
-      <FieldRow label="Store">{storeText(options, task.design_store)}</FieldRow>
-      <FieldRow label="Loại thiết kế">{dash(category)}</FieldRow>
-      <FieldRow label="Sản phẩm">{dash(task.product)}</FieldRow>
-      <FieldRow label="Cá nhân hoá">{task.personalized ? 'Có' : 'Không'}</FieldRow>
-      <FieldRow label="Số lượng">{task.quantity === null ? '—' : formatNumber(task.quantity)}</FieldRow>
-      <FieldRow label="Chủ đề">{dash(task.theme)}</FieldRow>
-      <FieldRow label="Hạn">
-        {task.deadline ? formatServerDatetime(task.deadline) : '—'}
-        {late && task.deadline ? <span className="font-medium text-danger-strong"> · Quá hạn {lateDays(task.deadline)} ngày</span> : null}
-      </FieldRow>
-      <FieldRow label="Mức ưu tiên">
-        {data.actions.priority.allowed ? (
-          <PriorityControl value={task.priority} onSave={onPriority} />
-        ) : (
-          DESIGN_PRIORITY_LABEL[task.priority]
-        )}
-      </FieldRow>
-      <FieldRow label="Người yêu cầu">{nameOf(task.requested_by)}</FieldRow>
-      <FieldRow label="Lúc yêu cầu">{task.requested_at ? formatServerDatetime(task.requested_at) : '—'}</FieldRow>
-      <FieldRow label="Designer">{task.designer ? nameOf(task.designer) : 'Chưa giao'}</FieldRow>
-      <FieldRow label="Người vẽ đầu tiên">{nameOf(task.first_designer)}</FieldRow>
-      <FieldRow label="Người vẽ gần nhất">{nameOf(data.rounds.at(-1)?.designer)}</FieldRow>
-      <FieldRow label="Điểm">{task.points === null || task.status !== 'done' ? '—' : formatNumber(task.points)}</FieldRow>
-      <FieldRow label="Yêu cầu thiết kế">
-        <span className="whitespace-pre-wrap">{dash(task.request_text)}</span>
-      </FieldRow>
-      <FieldRow label="Link tham khảo">
-        <Links text={task.reference_links} />
-      </FieldRow>
+      {task.theme ? <FieldRow label="Chủ đề">{task.theme}</FieldRow> : null}
+      {task.request_text ? (
+        <FieldRow label="Yêu cầu thiết kế">
+          <span className="whitespace-pre-wrap">{task.request_text}</span>
+        </FieldRow>
+      ) : null}
+      {task.reference_links ? (
+        <FieldRow label="Link tham khảo">
+          <Links text={task.reference_links} />
+        </FieldRow>
+      ) : null}
+      {data.reference_files.length ? (
+        <FieldRow label="Ảnh tham khảo">
+          <Pictures pictures={data.reference_files.map((url, index) => ({ url, label: `Ảnh tham khảo ${index + 1}` }))} />
+        </FieldRow>
+      ) : null}
       {task.note ? (
         <FieldRow label="Ghi chú">
           <span className="whitespace-pre-wrap">{task.note}</span>
@@ -826,12 +814,32 @@ function BriefBlock({ data, options, nameOf, onPriority }: { data: SheetData; op
           <Links text={lark.result_link} />
         </FieldRow>
       ) : null}
-      {lark.level ? <FieldRow label="Cấp độ">{lark.level}</FieldRow> : null}
-      {data.reference_files.length ? (
-        <FieldRow label="Ảnh tham khảo">
-          <Pictures pictures={data.reference_files.map((url, index) => ({ url, label: `Ảnh tham khảo ${index + 1}` }))} />
+      <FieldRow label="Loại thiết kế">{dash(category)}</FieldRow>
+      <FieldRow label="Sản phẩm">{dash(task.product)}</FieldRow>
+      {task.personalized ? <FieldRow label="Cá nhân hoá">Có</FieldRow> : null}
+      {task.quantity !== null && task.quantity !== 1 ? <FieldRow label="Số lượng">{formatNumber(task.quantity)}</FieldRow> : null}
+      {task.deadline ? (
+        <FieldRow label="Hạn">
+          {formatServerDatetime(task.deadline)}
+          {late ? <span className="font-medium text-danger-strong"> · Quá hạn {lateDays(task.deadline)} ngày</span> : null}
         </FieldRow>
       ) : null}
+      <FieldRow label="Mức ưu tiên">
+        {data.actions.priority.allowed ? (
+          <PriorityControl value={task.priority} onSave={onPriority} />
+        ) : (
+          DESIGN_PRIORITY_LABEL[task.priority]
+        )}
+      </FieldRow>
+      <FieldRow label="Designer">{task.designer ? nameOf(task.designer) : 'Chưa giao'}</FieldRow>
+      {task.first_designer && task.first_designer !== task.designer ? <FieldRow label="Designer đầu tiên">{nameOf(task.first_designer)}</FieldRow> : null}
+      {lastDesigner && lastDesigner !== task.designer ? <FieldRow label="Designer gần nhất">{nameOf(lastDesigner)}</FieldRow> : null}
+      <FieldRow label="Người yêu cầu">
+        {nameOf(task.requested_by)}
+        {task.requested_at ? ` · ${formatServerDatetime(task.requested_at)}` : ''}
+      </FieldRow>
+      {task.status === 'done' && task.points !== null ? <FieldRow label="Điểm">{formatNumber(task.points)}</FieldRow> : null}
+      {lark.level ? <FieldRow label="Cấp độ">{lark.level}</FieldRow> : null}
     </Block>
   )
 }
@@ -868,9 +876,11 @@ function RoundsBlock({ data, nameOf, review, onPinned }: { data: SheetData; name
                   <p className="m-0 text-[13px]">
                     Trả sửa · {nameOf(round.decided_by)} · {round.decided_at ? formatServerDatetime(round.decided_at) : '—'}
                   </p>
-                  <FieldRow as="section" aria-label={`Lý do trả sửa lần ${round.round_no}`} tone="info" label="Lý do">
-                    <span className="whitespace-pre-wrap">{round.return_reason ?? '—'}</span>
-                  </FieldRow>
+                  {data.task.status === 'returned' && round === data.rounds.at(-1) ? null : (
+                    <FieldRow as="section" aria-label={`Lý do trả sửa lần ${round.round_no}`} tone="info" label="Lý do">
+                      <span className="whitespace-pre-wrap">{round.return_reason ?? '—'}</span>
+                    </FieldRow>
+                  )}
                 </>
               ) : null}
             </li>
@@ -921,7 +931,7 @@ function RelatedBlock({ data, onOpenTask }: { data: SheetData; onOpenTask: (name
   const groups: [string, DesignTaskLink[]][] = [
     ['Task gốc', data.related.parent],
     [`Task sửa thêm (${data.related.revisions.length})`, data.related.revisions],
-    [`SKU cùng mã design (${data.related.siblings.length})`, data.related.siblings],
+    [`SKU cùng mã thiết kế (${data.related.siblings.length})`, data.related.siblings],
     ['Thay cho', data.related.replaces],
   ]
   const filled = groups.filter(([, links]) => links.length)

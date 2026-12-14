@@ -82,7 +82,7 @@ describe('DesignTaskSheet per person', () => {
   it('gives a Seller the decision on a submitted task and another product of the SKU, nothing of the designer', () => {
     renderSheet(submitted({ actions: actions(['approve', 'return', 'sibling']) }))
     expect(screen.getByRole('dialog', { name: 'MUG-ABC61' })).toBeTruthy()
-    expect(barButtons()).toEqual(['Duyệt bài nộp', 'Thêm SKU sản phẩm khác'])
+    expect(barButtons()).toEqual(['Duyệt bài nộp', 'Thêm SKU khác'])
   })
 
   it('lets a Designer claim a task and shows why they cannot hand it in yet', async () => {
@@ -184,7 +184,7 @@ describe('DesignTaskSheet per person', () => {
     const done = sheet({ task: fields({ status: 'done', designer: DESIGNER, done_day: '2026-12-03' }), rounds: [round({ decision: 'approved' })], actions: actions(['revise', 'annotate', 'void_sku', 'sibling', 'change_category', 'lock_points'], {}, NOT_NOW) })
     runs.lock.mockResolvedValueOnce({ locked: [], skipped: ['DT-0001'] })
     renderSheet(done)
-    expect(barButtons()).toEqual(['Yêu cầu sửa thêm', 'Thêm SKU sản phẩm khác', 'Cập nhật kết quả', 'Đổi loại thiết kế', 'Chốt điểm', 'Huỷ SKU'])
+    expect(barButtons()).toEqual(['Yêu cầu sửa thêm', 'Thêm SKU khác', 'Cập nhật kết quả', 'Đổi loại thiết kế', 'Chốt điểm', 'Huỷ SKU'])
     await userEvent.click(screen.getByRole('button', { name: 'Chốt điểm' }))
     expect(runs.lock).toHaveBeenCalledWith({ tasks: '["DT-0001"]' })
     expect(await screen.findByText('Task đã đổi trạng thái, tải lại để xem.')).toBeTruthy()
@@ -222,13 +222,13 @@ describe('DesignTaskSheet per person', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Giao cho' }))
     const step = screen.getByRole('region', { name: 'Giao cho' })
     expect(within(step).getByRole('combobox', { name: 'Designer' })).toBe(document.activeElement)
-    await userEvent.click(within(step).getByRole('button', { name: 'Huỷ' }))
+    await userEvent.click(within(step).getByRole('button', { name: 'Quay lại' }))
     await waitFor(() => expect(screen.getByRole('button', { name: 'Giao cho' })).toBe(document.activeElement))
   })
 
   it('starts "Tạo task" for another product of the SKU from the task', async () => {
     const props = renderSheet(sheet({ task: fields({ status: 'done', personalized: 1 }), actions: actions(['sibling']) }))
-    await userEvent.click(screen.getByRole('button', { name: 'Thêm SKU sản phẩm khác' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Thêm SKU khác' }))
     expect(props.onCreateFrom).toHaveBeenCalledWith({
       work_type: 'design',
       design_store: 'E2EDS',
@@ -332,7 +332,7 @@ describe('DesignTaskSheet decide link', () => {
     renderSheet(submitted({ actions: actions(['approve', 'return']) }), true)
     const step = screen.getByRole('region', { name: 'Duyệt bài nộp' })
     expect(within(step).getByText('Trạng thái')).toBeTruthy()
-    expect(within(step).getByText('Người nộp')).toBeTruthy()
+    expect(within(step).getByText('Bài nộp')).toBeTruthy()
     expect(bar()).toBeNull()
   })
 
@@ -434,7 +434,7 @@ describe('DesignTaskSheet states', () => {
     )
     const brief = within(screen.getByRole('region', { name: 'Yêu cầu' }))
     expect(brief.getByText('Lan')).toBeTruthy()
-    expect(brief.getByText('Partner Seller')).toBeTruthy()
+    expect(brief.getByText(/^Partner Seller/)).toBeTruthy()
     expect(brief.getByText('Ảnh tham khảo')).toBeTruthy()
     expect(screen.queryByText(/p-[12]/)).toBeNull()
   })
@@ -442,7 +442,7 @@ describe('DesignTaskSheet states', () => {
   it('says why a task was voided', () => {
     renderSheet(sheet({ task: fields({ status: 'void', void_reason: 'Sai store' }), actions: actions([], {}, NOT_NOW) }))
     expect(screen.getByText('Đã huỷ task: Sai store')).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Thêm SKU sản phẩm khác' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Thêm SKU khác' })).toBeNull()
   })
 
   it('lists the rounds newest first, a returned round with its reason in the reason frame', () => {
