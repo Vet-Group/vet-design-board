@@ -97,8 +97,9 @@ export function DecisionStep({
         {round.pins?.length ? <FieldRow label="Ghim trên ảnh">{formatNumber(round.pins.length)}</FieldRow> : null}
       </div>
       <RoundFileCheck round={round} />
-      <ReasonField value={note} onChange={setNote} label="Lý do trả sửa" />
-      {note.trim() === '' ? <p className="m-0 text-[12.5px] text-muted">Gõ lý do để trả sửa.</p> : null}
+      <Field label="Lý do trả sửa" hint={note.trim() === '' ? 'Gõ lý do để trả sửa.' : undefined}>
+        <Textarea rows={3} maxLength={500} value={note} onChange={(event) => setNote(event.target.value)} />
+      </Field>
     </Step>
   )
 }

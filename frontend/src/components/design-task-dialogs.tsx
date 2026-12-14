@@ -764,7 +764,7 @@ export function SubmitStep({ task, move, onBack, onDone }: { task: DesignTaskFie
         <Textarea rows={3} value={links} onChange={(event) => setLinks(event.target.value)} spellCheck={false} />
       </Field>
       <ImagesField label="Ảnh kết quả" files={images.files} onChange={images.setFiles} progress={images.progress} />
-      <Field label="Ghi chú (không bắt buộc)">
+      <Field label="Ghi chú (không bắt buộc)" hint="Hiện thành bình luận.">
         <Textarea rows={3} maxLength={MAX_NOTE} value={note} onChange={(event) => setNote(event.target.value)} />
       </Field>
     </Step>

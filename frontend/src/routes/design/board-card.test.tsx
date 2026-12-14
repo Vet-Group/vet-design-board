@@ -109,6 +109,17 @@ describe('BoardCard', () => {
     expect(screen.queryByText('Thiết kế')).toBeNull()
   })
 
+  it('names a video or a returned order beside the store, and a design not at all', () => {
+    renderCard({ work_type: 'video' })
+    expect(screen.getByText(/· Video$/)).toBeTruthy()
+    cleanup()
+    render(<BoardCard card={card({ work_type: 'order', design_store: '', is_legacy: 1 })} options={options()} density="wide" onOpen={vi.fn()} />)
+    expect(screen.getByText('Trả đơn')).toBeTruthy()
+    cleanup()
+    renderCard()
+    expect(screen.queryByText(/Thiết kế/)).toBeNull()
+  })
+
   it('puts the SKU across a compact card, a square picture beside the other words, and the chips under both at full width', () => {
     const { opener } = renderCard({ cover: COVER, cover_full: FULL, deadline: '2099-12-24 17:00:00', has_sales: 1 }, 'compact')
     // The SKU first, on a line of its own clear of the quick look button.

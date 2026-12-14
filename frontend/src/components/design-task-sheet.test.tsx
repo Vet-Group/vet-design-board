@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { UiError } from '@vet/ui'
 import { mockViewport, query, allowForLoadedMachine } from '@vet/ui/test-support'
-import { DESIGNER, NOT_NOW, READ_ONLY, SELLER, actions, fields, options, round, sheet } from '../test-support/design-board-fixtures'
+import { DESIGNER, NOT_NOW, OTHER_DESIGNER, READ_ONLY, SELLER, actions, fields, options, round, sheet } from '../test-support/design-board-fixtures'
 import type { DesignTaskSheet as SheetData } from '../types/design-board'
 import { DesignTaskSheet } from './design-task-sheet'
 
@@ -105,6 +105,8 @@ describe('DesignTaskSheet per person', () => {
     runs.unclaim.mockResolvedValue('todo')
     const mine = sheet({ task: fields({ status: 'in_progress', designer: DESIGNER }), actions: actions(['unclaim', 'submit'], {}, NOT_NOW) })
     const props = renderSheet(mine)
+    // The move a designer makes most comes first.
+    expect(barButtons().slice(0, 2)).toEqual(['Nộp bài', 'Trả lại việc'])
     await userEvent.click(screen.getByRole('button', { name: 'Trả lại việc' }))
     await waitFor(() => expect(props.onDone).toHaveBeenCalledWith('Đã trả lại việc MUG-ABC61'))
     expect(props.move.mock.calls[0]?.slice(0, 2)).toEqual(['DT-0001', 'todo'])
@@ -439,6 +441,23 @@ describe('DesignTaskSheet states', () => {
     expect(screen.queryByText(/p-[12]/)).toBeNull()
   })
 
+  it('leaves out of the brief the rows that say nothing new: same first designer, a quantity of 1, no deadline, points before done', () => {
+    renderSheet(sheet({ task: fields({ status: 'in_progress', designer: DESIGNER, first_designer: OTHER_DESIGNER, quantity: 3, deadline: null }) }))
+    const brief = within(screen.getByRole('region', { name: 'Yêu cầu' }))
+    expect(brief.getByText('Designer đầu tiên')).toBeTruthy()
+    expect(brief.getByText('Số lượng')).toBeTruthy()
+    for (const label of ['Hạn', 'Điểm', 'Cá nhân hoá']) expect(brief.queryByText(label)).toBeNull()
+    cleanup()
+    renderSheet(sheet({ task: fields({ status: 'done', designer: DESIGNER, first_designer: DESIGNER, quantity: 1, points: 3, requested_by: null }) }))
+    const done = within(screen.getByRole('region', { name: 'Yêu cầu' }))
+    for (const label of ['Designer đầu tiên', 'Số lượng']) expect(done.queryByText(label)).toBeNull()
+    expect(done.getByText('Điểm')).toBeTruthy()
+    // No requester: the time alone, not a dash in front of it.
+    const requester = done.getByText('Người yêu cầu').parentElement?.textContent ?? ''
+    expect(requester).toMatch(/\d{2}:\d{2}/)
+    expect(requester).not.toContain('—')
+  })
+
   it('says why a task was voided', () => {
     renderSheet(sheet({ task: fields({ status: 'void', void_reason: 'Sai store' }), actions: actions([], {}, NOT_NOW) }))
     expect(screen.getByText('Đã huỷ task: Sai store')).toBeTruthy()
@@ -459,6 +478,22 @@ describe('DesignTaskSheet states', () => {
     expect(rounds[0]?.textContent).toContain('Đã duyệt · seller@example.test')
     expect(rounds[1]?.textContent).toContain('Lần 1')
     expect(within(screen.getByRole('region', { name: 'Lý do trả sửa lần 1' })).getByText('Màu chưa đúng')).toBeTruthy()
+  })
+
+  it('keeps the reason of the latest return for the banner alone while the task waits on a fix, and every older one in its round', () => {
+    renderSheet(
+      sheet({
+        task: fields({ status: 'returned', designer: DESIGNER, first_designer: DESIGNER, rounds_count: 2 }),
+        rounds: [
+          round({ decision: 'returned', decided_by: SELLER, decided_at: '2026-12-02 11:00:00', return_reason: 'Màu chưa đúng' }),
+          round({ round_no: 2, submitted_at: '2026-12-03 09:00:00', decision: 'returned', decided_by: SELLER, decided_at: '2026-12-03 10:00:00', return_reason: 'Chữ quá nhỏ' }),
+        ],
+        actions: actions(['submit'], {}, NOT_NOW),
+      }),
+    )
+    expect(screen.getByRole('region', { name: 'Lý do trả sửa lần 1' })).toBeTruthy()
+    expect(screen.queryByRole('region', { name: 'Lý do trả sửa lần 2' })).toBeNull()
+    expect(screen.getByRole('alert').textContent).toContain('Chữ quá nhỏ')
   })
 
   it.each([

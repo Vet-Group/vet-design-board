@@ -834,10 +834,7 @@ function BriefBlock({ data, options, nameOf, onPriority }: { data: SheetData; op
       <FieldRow label="Designer">{task.designer ? nameOf(task.designer) : 'Chưa giao'}</FieldRow>
       {task.first_designer && task.first_designer !== task.designer ? <FieldRow label="Designer đầu tiên">{nameOf(task.first_designer)}</FieldRow> : null}
       {lastDesigner && lastDesigner !== task.designer ? <FieldRow label="Designer gần nhất">{nameOf(lastDesigner)}</FieldRow> : null}
-      <FieldRow label="Người yêu cầu">
-        {nameOf(task.requested_by)}
-        {task.requested_at ? ` · ${formatServerDatetime(task.requested_at)}` : ''}
-      </FieldRow>
+      <FieldRow label="Người yêu cầu">{[task.requested_by ? nameOf(task.requested_by) : null, task.requested_at ? formatServerDatetime(task.requested_at) : null].filter(Boolean).join(' · ') || '—'}</FieldRow>
       {task.status === 'done' && task.points !== null ? <FieldRow label="Điểm">{formatNumber(task.points)}</FieldRow> : null}
       {lark.level ? <FieldRow label="Cấp độ">{lark.level}</FieldRow> : null}
     </Block>
