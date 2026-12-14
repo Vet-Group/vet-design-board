@@ -1,10 +1,10 @@
-import { flexRender, getCoreRowModel, getSortedRowModel, useReactTable, type ColumnDef, type ColumnSizingState, type Row, type SortingFn, type SortingState, type Table } from '@tanstack/react-table'
+import { flexRender, getCoreRowModel, useReactTable, type ColumnDef, type ColumnSizingState, type Row, type SortingState, type Table } from '@tanstack/react-table'
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Columns3, Maximize2 } from 'lucide-react'
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
-import { Badge, Button, Checkbox, MOBILE_QUERY, Notice, Popover, PopoverContent, PopoverTrigger, Select, Skeleton, cn, formatDate, formatNumber, formatServerDatetime, personColours, useMediaQuery } from '@vet/ui'
+import { Badge, Button, Checkbox, MOBILE_QUERY, Notice, Popover, PopoverContent, PopoverTrigger, Select, Skeleton, cn, formatDate, formatNumber, formatServerDatetime, personColours, useMediaQuery, type UiError } from '@vet/ui'
 import { PriorityChip, SalesChip, STATUS_TONE } from '../../components/design-task-sheet'
-import { DESIGN_COLUMNS, DESIGN_PRIORITY_LABEL, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, skuLabel } from '../../lib/design-board-api'
-import type { DesignBoardOptions, DesignTaskRow } from '../../types/design-board'
+import { DESIGN_COLUMNS, DESIGN_GRID_SORT_LIMIT, DESIGN_PRIORITY_LABEL, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, skuLabel, type DesignGrid } from '../../lib/design-board-api'
+import type { DesignBoardOptions, DesignGridGroup, DesignGridTotals, DesignPriority, DesignTaskRow } from '../../types/design-board'
 import { DueText, nameInitials, SkuText, storeLabel } from './board-card'
 import { EditableCell, mayEdit, type EditField, type GridEdit } from './board-grid-edit'
 import { ListCoverPreview } from './board-list-preview'
@@ -13,11 +13,13 @@ import { ListCoverPreview } from './board-list-preview'
  * The grid view of the board, laid out as a Lark Base grid so the people who worked there find their way: the row
  * number and the SKU stay put while the other columns scroll, a click on a row opens its task, rows group by one field
  * under headers that fold, the columns can be hidden, moved and widened, rows come in four heights, and a bar at the
- * bottom counts the rows and adds up rounds, sales and points. Sorting, grouping and the totals work on the rows the
- * grid holds. The sort, the group and the setup of the columns (shown, order, widths, row height) live in the address, so a
- * saved view keeps them; an address with no setup takes the person's own choices on this browser. The keyboard walks the
- * rows (arrows, Home and End; Enter opens the task) and a group's header adds up the points of its done tasks. The
- * priority, the designer and the deadline of a row change in place (`board-grid-edit`).
+ * bottom counts the rows and adds up rounds, sales and points. The server sorts, groups and adds up over every row the
+ * filters match (`design_board.grid`), and the grid reads the rows a page at a time as the person scrolls, each group
+ * on its own: what the bar and a group's header say is of every row, not only of those read. The sort, the group and
+ * the setup of the columns (shown, order, widths, row height) live in the address, so a saved view keeps them; an
+ * address with no setup takes the person's own choices on this browser. The keyboard walks the rows read (arrows, Home
+ * and End; Enter opens the task) and a group's header adds up the points of its done tasks. The priority, the designer
+ * and the deadline of a row change in place (`board-grid-edit`).
  */
 
 export const GRID_GROUPS = ['status', 'designer', 'design_store', 'category', 'priority', 'work_type'] as const
@@ -142,27 +144,34 @@ interface Group {
 
 const STATUS_RANK: readonly string[] = [...DESIGN_COLUMNS, 'void']
 
-function groupOf(row: DesignTaskRow, by: GridGroup, options: DesignBoardOptions | null): Group {
+function groupOf(by: GridGroup, found: DesignGridGroup, options: DesignBoardOptions | null): Group {
+  const { key } = found
   switch (by) {
-    case 'status':
-      return { key: row.status, label: DESIGN_STATUS_LABEL[row.status], rank: STATUS_RANK.indexOf(row.status), head: <Badge tone={STATUS_TONE[row.status]}>{DESIGN_STATUS_LABEL[row.status]}</Badge> }
+    case 'status': {
+      const status = key as DesignTaskRow['status']
+      return { key, label: DESIGN_STATUS_LABEL[status], rank: STATUS_RANK.indexOf(status), head: <Badge tone={STATUS_TONE[status]}>{DESIGN_STATUS_LABEL[status]}</Badge> }
+    }
     case 'designer': {
       // Nobody's tasks first: they are the ones waiting for someone.
-      const label = row.designer ? row.designer_name || row.designer : 'Chưa giao'
-      return { key: row.designer ?? '', label, rank: row.designer ? 1 : 0, head: row.designer ? <Person user={row.designer} name={label} /> : <span className="text-muted">{label}</span> }
+      const label = key ? found.label || key : 'Chưa giao'
+      return { key, label, rank: key ? 1 : 0, head: key ? <Person user={key} name={label} /> : <span className="text-muted">{label}</span> }
     }
     case 'design_store': {
-      const label = row.design_store ? storeLabel(options, row.design_store) : 'Không có store'
-      return { key: row.design_store, label, rank: row.design_store ? 0 : 1, head: label }
+      const label = key ? storeLabel(options, key) : 'Không có store'
+      return { key, label, rank: key ? 0 : 1, head: label }
     }
     case 'category': {
-      const label = row.category_name || 'Chưa chọn loại'
-      return { key: row.category ?? '', label, rank: row.category ? 0 : 1, head: label }
+      const label = found.label || 'Chưa chọn loại'
+      return { key, label, rank: key ? 0 : 1, head: label }
     }
-    case 'priority':
-      return { key: String(row.priority), label: DESIGN_PRIORITY_LABEL[row.priority], rank: -row.priority, head: row.priority ? <PriorityChip priority={row.priority} /> : DESIGN_PRIORITY_LABEL[row.priority] }
-    case 'work_type':
-      return { key: row.work_type, label: DESIGN_WORK_TYPE_LABEL[row.work_type], rank: 0, head: DESIGN_WORK_TYPE_LABEL[row.work_type] }
+    case 'priority': {
+      const priority = Number(key) as DesignPriority
+      return { key, label: DESIGN_PRIORITY_LABEL[priority], rank: -priority, head: priority ? <PriorityChip priority={priority} /> : DESIGN_PRIORITY_LABEL[priority] }
+    }
+    case 'work_type': {
+      const type = key as DesignTaskRow['work_type']
+      return { key, label: DESIGN_WORK_TYPE_LABEL[type], rank: 0, head: DESIGN_WORK_TYPE_LABEL[type] }
+    }
   }
 }
 
@@ -182,16 +191,7 @@ const DASH = <span className="text-muted">—</span>
 // A missing value sorts last whichever way the column is sorted.
 const orNothing = <T,>(value: T | null | undefined): T | undefined => (value === null || value === '' ? undefined : value)
 
-const add = (rows: DesignTaskRow[], value: (row: DesignTaskRow) => number) => rows.reduce((all, row) => all + value(row), 0)
-/** The points of the done tasks: the bottom bar's total and each group's. */
-const donePoints = (rows: DesignTaskRow[]) => add(rows, (row) => (row.status === 'done' ? (row.points ?? 0) : 0))
-/** What each column adds up in the bottom bar: the rounds, the orders and the points of the done tasks. The orders
- * belong to a SKU, which several tasks can share (a new version of a design): each SKU counts once. */
-const SUMS: Record<string, (rows: DesignTaskRow[]) => number> = {
-  rounds_count: (rows) => add(rows, (row) => row.rounds_count),
-  sales: (rows) => add([...new Map(rows.map((row) => [row.sku ?? row.name, row])).values()], (row) => row.sales ?? 0),
-  points: donePoints,
-}
+/** The columns the bar at the bottom adds up (`DesignGridTotals.sums`). */
 const END = new Set(['rounds_count', 'sales', 'points'])
 
 function gridColumns(options: DesignBoardOptions | null, withSales: boolean, lines: string, cover: number, onOpen: (name: string) => void, phone = false): ColumnDef<DesignTaskRow>[] {
@@ -368,13 +368,6 @@ const walkRows = (onOpen: (name: string) => void) => (event: KeyboardEvent<HTMLT
   next?.scrollIntoView?.({ block: 'nearest' })
 }
 
-/** Names sort as Vietnamese is read ("Đ" after "D", not after "Z"), numbers by size. */
-const byValue: SortingFn<DesignTaskRow> = (a, b, id) => {
-  const left = a.getValue(id)
-  const right = b.getValue(id)
-  return typeof left === 'number' && typeof right === 'number' ? left - right : String(left).localeCompare(String(right), 'vi', { numeric: true })
-}
-
 const pinned = (id: string) => (id === 'sku' ? { left: INDEX_WIDTH } : undefined)
 
 interface GridRowProps {
@@ -445,8 +438,7 @@ const GridRow = memo(function GridRow({ row, number, stop, open, options, edit, 
 
 export function BoardGrid({
   user,
-  rows,
-  total,
+  grid,
   options,
   withSales,
   group,
@@ -461,9 +453,8 @@ export function BoardGrid({
   onOpen,
 }: {
   user: string
-  /** Null while the first read has not answered. */
-  rows: DesignTaskRow[] | null
-  total: number
+  /** What the grid draws: its totals (null while the first read has not answered) and the rows read so far. */
+  grid: DesignGrid
   options: DesignBoardOptions | null
   withSales: boolean
   group: GridGroup | null
@@ -480,6 +471,7 @@ export function BoardGrid({
   onSetup: (setup: GridSetup) => void
   onOpen: (name: string) => void
 }) {
+  const { totals, rows: loaded } = grid
   const [local, setLocal] = usePrefs(user, GRID_COLUMN_IDS)
   const { cols, csize, rowh } = setup
   const prefs = useMemo(() => (cols ? prefsOfSetup({ cols, csize, rowh }, local, GRID_COLUMN_IDS) : local), [cols, csize, rowh, local])
@@ -500,21 +492,23 @@ export function BoardGrid({
   const [editor, setEditor] = useState<{ task: string; field: EditField } | null>(null)
   const tableRef = useRef<HTMLTableElement>(null)
   // Where the focus goes back to after the editor closed, until the rows read after it have come.
-  const refocus = useRef<{ task: string; field: EditField; rows: DesignTaskRow[] | null } | null>(null)
+  const refocus = useRef<{ task: string; field: EditField; rows: typeof loaded } | null>(null)
   const lastEditor = useRef(editor)
   const openEditor = useCallback((task: string, field: EditField) => {
     refocus.current = null
     setEditor((now) => (now?.task === task && now.field === field ? now : { task, field }))
   }, [])
   const closeEditor = useCallback(() => setEditor(null), [])
-  const editRow = editor ? rows?.find((row) => row.name === editor.task) : undefined
+  // Every row read, in no order: the table keeps them by name, and each group draws its own.
+  const everyRow = useMemo(() => Object.values(loaded).flat(), [loaded])
+  const editRow = editor ? everyRow.find((row) => row.name === editor.task) : undefined
   // An editor whose edit the server no longer offers (the row was read again) closes by itself.
   const active = editor && edit && editRow && mayEdit(editor.field, editRow, options) ? editor : null
   useEffect(() => {
     if (editor && !active) setEditor(null)
   }, [editor, active])
   useEffect(() => {
-    if (lastEditor.current && !editor) refocus.current = { ...lastEditor.current, rows }
+    if (lastEditor.current && !editor) refocus.current = { ...lastEditor.current, rows: loaded }
     lastEditor.current = editor
     const back = refocus.current
     if (!back) return
@@ -525,8 +519,8 @@ export function BoardGrid({
       const to = grid?.querySelector<HTMLElement>(`[data-edit="${back.task}:${back.field}"]`) ?? grid?.querySelector<HTMLElement>(`tr[data-row="${back.task}"]`) ?? grid?.querySelector<HTMLElement>('tr[data-row][tabindex="0"]')
       to?.focus()
     }
-    if (rows !== back.rows) refocus.current = null
-  }, [editor, rows])
+    if (loaded !== back.rows) refocus.current = null
+  }, [editor, loaded])
   const height = HEIGHTS[prefs.height]
   const phone = useMediaQuery(MOBILE_QUERY)
   const columns = useMemo(() => gridColumns(options, withSales, height.lines, height.cover, onOpen, phone), [options, withSales, height.lines, height.cover, onOpen, phone])
@@ -537,11 +531,12 @@ export function BoardGrid({
   // TanStack Table hands back one stable table object; the React Compiler skips memoizing this component, which is expected.
   // eslint-disable-next-line react-hooks/incompatible-library
   const table = useReactTable({
-    data: rows ?? [],
+    data: everyRow,
     columns,
     getRowId: (row) => row.name,
     getCoreRowModel: getCoreRowModel(),
-    getSortedRowModel: getSortedRowModel(),
+    // The server sorts: the table only says which column and which way.
+    manualSorting: true,
     state: {
       sorting,
       columnVisibility,
@@ -554,7 +549,7 @@ export function BoardGrid({
     // The new width applies when the drag ends: the rows are drawn once, not on every move of the mouse.
     onColumnSizingChange: (updater) => setPrefs({ sizes: typeof updater === 'function' ? updater(prefs.sizes) : updater }),
     columnResizeMode: 'onEnd',
-    defaultColumn: { minSize: 60, maxSize: 600, sortingFn: byValue },
+    defaultColumn: { minSize: 60, maxSize: 600 },
   })
   const resizing = table.getState().columnSizingInfo
 
@@ -583,7 +578,7 @@ export function BoardGrid({
     </div>
   )
 
-  if (rows === null) {
+  if (totals === null) {
     return (
       <div role="status" aria-busy="true" aria-label="Đang tải lưới" className="grid gap-1.5">
         {Array.from({ length: 8 }, (_, index) => (
@@ -592,7 +587,7 @@ export function BoardGrid({
       </div>
     )
   }
-  if (rows.length === 0) {
+  if (totals.total === 0) {
     return (
       <div className="grid gap-3">
         {tools}
@@ -601,20 +596,11 @@ export function BoardGrid({
     )
   }
 
-  const sorted = table.getRowModel().rows
-  type Line = (typeof sorted)[number]
-  const groups = group
-    ? [
-        ...sorted
-          .reduce((found, row) => {
-            const of = groupOf(row.original, group, options)
-            const entry = found.get(of.key) ?? { ...of, rows: [] as Line[] }
-            entry.rows.push(row)
-            return found.set(of.key, entry)
-          }, new Map<string, Group & { rows: Line[] }>())
-          .values(),
-      ].sort((a, b) => a.rank - b.rank || a.label.localeCompare(b.label, 'vi'))
-    : null
+  const byName = table.getRowModel().rowsById
+  type Line = Row<DesignTaskRow>
+  /** The rows of a group read so far, as the table has them. */
+  const linesOf = (key: string): Line[] => (loaded[key] ?? []).flatMap((row) => byName[row.name] ?? [])
+  const groups = group && totals.groups ? totals.groups.map((found) => ({ ...groupOf(group, found, options), count: found.count, points: found.points })).sort((a, b) => a.rank - b.rank || a.label.localeCompare(b.label, 'vi')) : null
   const visible = table.getVisibleLeafColumns()
   // A folded group is remembered with the field it groups by: another field starts with every group open.
   const keyOf = (entry: Group) => `${group}:${entry.key}`
@@ -623,7 +609,7 @@ export function BoardGrid({
   const toggle = (entry: Group) => setShut((now) => (now.has(keyOf(entry)) ? new Set([...now].filter((key) => key !== keyOf(entry))) : new Set([...now, keyOf(entry)])))
 
   // The rows in sight, in order: the folded groups' rows are not drawn, so the keyboard never reaches them.
-  const shownRows = groups ? groups.flatMap((entry) => (isShut(entry) ? [] : entry.rows)) : sorted
+  const shownRows = groups ? groups.flatMap((entry) => (isShut(entry) ? [] : linesOf(entry.key))) : linesOf('')
   const tabStop = shownRows.find((row) => row.id === cursor)?.id ?? shownRows[0]?.id
   const line = (row: Line, number: number) => (
     <GridRow
@@ -642,40 +628,48 @@ export function BoardGrid({
       onCloseEdit={closeEditor}
     />
   )
+  /** Under the rows of a group (or of the whole grid) that are not all read: how many are, and the button that reads the next ones. */
+  const more = (key: string, count: number) =>
+    (loaded[key]?.length ?? 0) < count && !grid.done.has(key) ? <GridMore columns={visible.length + 1} shown={loaded[key]?.length ?? 0} total={count} loading={grid.loading.has(key)} error={grid.failed[key] ?? null} onMore={() => grid.more(key)} /> : null
 
   let number = 0
   // Each group is a body of its own, under a header that names it, counts its rows and folds it.
   const body = groups ? (
-    groups.map((entry) => {
-      const score = donePoints(entry.rows.map((row) => row.original))
-      return (
-        <tbody key={keyOf(entry)}>
-          <tr>
-            <th scope="rowgroup" colSpan={visible.length + 1} className="border-b border-divider bg-app p-0 text-left font-normal">
-              <button type="button" aria-expanded={!isShut(entry)} onClick={() => toggle(entry)} className="sticky left-0 flex items-center gap-2 px-2 py-1.5 text-[13px]">
-                {isShut(entry) ? <ChevronRight aria-hidden className="size-4" /> : <ChevronDown aria-hidden className="size-4" />}
-                {entry.head}
-                <span aria-hidden className="tabular-nums text-muted">
-                  {formatNumber(entry.rows.length)}
-                </span>
-                <span className="sr-only">, {formatNumber(entry.rows.length)} task</span>
-                {score > 0 ? (
-                  <>
-                    <span aria-hidden className="tabular-nums text-muted">
-                      · {formatNumber(score)} điểm
-                    </span>
-                    <span className="sr-only">, {formatNumber(score)} điểm đã xong</span>
-                  </>
-                ) : null}
-              </button>
-            </th>
-          </tr>
-          {isShut(entry) ? null : entry.rows.map((row) => line(row, ++number))}
-        </tbody>
-      )
-    })
+    groups.map((entry) => (
+      <tbody key={keyOf(entry)}>
+        <tr>
+          <th scope="rowgroup" colSpan={visible.length + 1} className="border-b border-divider bg-app p-0 text-left font-normal">
+            <button type="button" aria-expanded={!isShut(entry)} onClick={() => toggle(entry)} className="sticky left-0 flex items-center gap-2 px-2 py-1.5 text-[13px]">
+              {isShut(entry) ? <ChevronRight aria-hidden className="size-4" /> : <ChevronDown aria-hidden className="size-4" />}
+              {entry.head}
+              <span aria-hidden className="tabular-nums text-muted">
+                {formatNumber(entry.count)}
+              </span>
+              <span className="sr-only">, {formatNumber(entry.count)} task</span>
+              {entry.points > 0 ? (
+                <>
+                  <span aria-hidden className="tabular-nums text-muted">
+                    · {formatNumber(entry.points)} điểm
+                  </span>
+                  <span className="sr-only">, {formatNumber(entry.points)} điểm đã xong</span>
+                </>
+              ) : null}
+            </button>
+          </th>
+        </tr>
+        {isShut(entry) ? null : (
+          <>
+            {linesOf(entry.key).map((row) => line(row, ++number))}
+            {more(entry.key, entry.count)}
+          </>
+        )}
+      </tbody>
+    ))
   ) : (
-    <tbody>{sorted.map((row) => line(row, ++number))}</tbody>
+    <tbody>
+      {linesOf('').map((row) => line(row, ++number))}
+      {more('', totals.total)}
+    </tbody>
   )
 
   return (
@@ -688,13 +682,13 @@ export function BoardGrid({
           </Button>
         ) : null}
       </div>
-      {total > rows.length ? (
-        <Notice tone="info" title={`Lưới hiện ${formatNumber(rows.length)} / ${formatNumber(total)} task`}>
-          Lọc thêm để thấy hết.
+      {totals.truncated ? (
+        <Notice tone="info" title="Có quá nhiều task để sắp xếp, nhóm và cộng hết">
+          Quá {formatNumber(DESIGN_GRID_SORT_LIMIT)} task thì lưới đã sắp xếp hoặc đã nhóm chỉ thấy {formatNumber(DESIGN_GRID_SORT_LIMIT)} task đầu theo hạn, và tổng chỉ cộng trên số đó. Lọc thêm để thấy hết.
         </Notice>
       ) : null}
       <div className="max-h-[calc(100dvh-240px)] min-h-[240px] overflow-auto rounded-card border border-divider bg-surface">
-        <table ref={tableRef} aria-label="Lưới task thiết kế" onKeyDown={walkRows(onOpen)} className="table-fixed border-separate border-spacing-0" style={{ width: table.getTotalSize() + INDEX_WIDTH }}>
+        <table ref={tableRef} aria-label="Lưới task thiết kế" aria-rowcount={totals.total + 1} onKeyDown={walkRows(onOpen)} className="table-fixed border-separate border-spacing-0" style={{ width: table.getTotalSize() + INDEX_WIDTH }}>
           <colgroup>
             <col style={{ width: INDEX_WIDTH }} />
             {visible.map((column) => (
@@ -741,13 +735,8 @@ export function BoardGrid({
             <tr>
               <td className="sticky bottom-0 left-0 z-[3] border-t border-divider bg-app px-2 py-1.5" />
               {visible.map((column) => {
-                const sum = SUMS[column.id]
-                const content =
-                  column.id === 'sku'
-                    ? `${formatNumber(sorted.length)}${total > sorted.length ? ` / ${formatNumber(total)}` : ''} task`
-                    : sum
-                      ? `Tổng ${formatNumber(sum(sorted.map((row) => row.original)))}`
-                      : null
+                const sum = totals.sums[column.id as keyof DesignGridTotals['sums']]
+                const content = column.id === 'sku' ? `${formatNumber(totals.total)} task` : sum === undefined ? null : `Tổng ${formatNumber(sum)}`
                 return (
                   <td
                     key={column.id}
@@ -763,6 +752,53 @@ export function BoardGrid({
         </table>
       </div>
     </div>
+  )
+}
+
+/**
+ * The end of the rows of a group (or of the grid) that are not all read: how many are, and "Xem thêm", which reads the
+ * next page. Scrolled into view it reads that page by itself, once the one before has come; not after one failed (the
+ * button, which stays for a keyboard, tries again). Where the browser has no IntersectionObserver only the button remains.
+ */
+function GridMore({ columns, shown, total, loading, error, onMore }: { columns: number; shown: number; total: number; loading: boolean; error: UiError | null; onMore: () => void }) {
+  const ref = useRef<HTMLTableCellElement>(null)
+  const latest = useRef(onMore)
+  useEffect(() => {
+    latest.current = onMore
+  })
+  useEffect(() => {
+    const element = ref.current
+    if (!element || loading || error || typeof IntersectionObserver === 'undefined') return undefined
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((entry) => entry.isIntersecting)) return
+        observer.disconnect()
+        latest.current()
+      },
+      { rootMargin: '200px 0px' },
+    )
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [shown, loading, error])
+  return (
+    <tr>
+      <td ref={ref} colSpan={columns} className="border-b border-divider px-2 py-1.5 text-[12.5px]">
+        <span className="sticky left-2 inline-flex items-center gap-3">
+          <span role="status" className="tabular-nums text-muted">
+            Đang hiện {formatNumber(shown)}/{formatNumber(total)}
+          </span>
+          {/* Not `disabled` while loading: a disabled button drops the keyboard's focus. */}
+          <Button size="sm" variant="ghost" aria-disabled={loading || undefined} onClick={() => !loading && onMore()}>
+            {loading ? 'Đang tải…' : 'Xem thêm'}
+          </Button>
+          {error ? (
+            <span role="alert" className="text-danger-strong">
+              {error.title}
+            </span>
+          ) : null}
+        </span>
+      </td>
+    </tr>
   )
 }
 

@@ -11,6 +11,7 @@ from frappe.utils import getdate, now_datetime
 from vet_erp.contract import testing, thumbs
 
 from vet_design_board import design_points, design_task, task_cover
+from vet_design_board.core import board_grid
 from vet_design_board.design_board_setup import EVENT, SETTINGS, SKU, STORE, TASK
 from vet_design_board.screens import design_board
 from vet_design_board.tests.design_board_testing import (
@@ -545,6 +546,104 @@ class TestOtherStore(BoardCase):
 			capped = self.as_user(SELLER_A, design_board.grid, None)
 		self.assertGreater(listed["total"], 1)
 		self.assertEqual((len(capped["rows"]), capped["total"]), (1, listed["total"]))
+
+
+class TestGridPages(BoardCase):
+	"""The grid sorts, groups and adds up in the server, so no row of it is out of reach."""
+
+	def grid(self, user=SELLER_A, **kwargs):
+		return self.as_user(user, design_board.grid, None, **kwargs)
+
+	def listed(self, user=SELLER_A) -> list:
+		return self.as_user(user, design_board.rows, None, 0, 100)["rows"]
+
+	def test_a_sort_orders_every_row_the_filters_match_and_a_page_is_a_slice_of_it(self):
+		listed = self.listed()
+		rank = lambda row: board_grid.STATUS_RANK.index(row.status)  # noqa: E731
+		up = self.grid(sort="status asc")
+		self.assertEqual({row.name for row in up["rows"]}, {row.name for row in listed})
+		self.assertEqual(up["total"], len(listed))
+		ranks = [rank(row) for row in up["rows"]]
+		self.assertEqual(ranks, sorted(ranks))
+		down = [rank(row) for row in self.grid(sort="status desc")["rows"]]
+		self.assertEqual(down, sorted(down, reverse=True))
+		page = self.grid(sort="status asc", start=1, page_length=2)
+		self.assertEqual([row.name for row in page["rows"]], [row.name for row in up["rows"]][1:3])
+		self.assertEqual(page["total"], len(listed))
+		for row in page["rows"]:
+			self.assertIn("editable", row)
+
+	def test_every_column_of_the_grid_sorts_under_the_scope_of_the_person(self):
+		listed = {row.name for row in self.listed()}
+		for column in board_grid.SORTS:
+			for direction in ("asc", "desc"):
+				with self.subTest(column=column, direction=direction):
+					found = self.grid(sort=f"{column} {direction}")
+					self.assertEqual({row.name for row in found["rows"]}, listed)
+					self.assertNotIn(self.other, [row.name for row in found["rows"]])
+
+	def test_a_group_reads_the_rows_that_fall_in_it_and_a_group_of_nobody_has_the_key_of_none(self):
+		done = self.grid(group="status", key="done")
+		self.assertEqual({row.name for row in done["rows"]}, {self.done})
+		self.assertEqual(done["total"], 1)
+		nobody = [row.name for row in self.listed() if not row.designer]
+		self.assertEqual([row.name for row in self.grid(group="designer", key="")["rows"]], nobody)
+		self.assertEqual(
+			{row.name for row in self.grid(group="designer", key=DRAWER)["rows"]},
+			{row.name for row in self.listed() if row.designer == DRAWER},
+		)
+		self.assertEqual(self.grid(group="status", key="nowhere"), {"rows": [], "total": 0})
+
+	def test_the_totals_cover_every_row_the_filters_match_and_none_of_another_store(self):
+		listed = self.listed()
+		whole = self.grid(page_length=0)
+		self.assertEqual(whole["total"], len(listed))
+		self.assertIsNone(whole["groups"])
+		self.assertEqual(whole["sums"]["rounds_count"], sum(row.rounds_count for row in listed))
+		self.assertEqual(
+			whole["sums"]["points"], sum(row.points or 0 for row in listed if row.status == "done")
+		)
+		self.assertIn("sales", whole["sums"])
+		by_status = self.grid(group="status", page_length=0)["groups"]
+		self.assertEqual(sum(group["count"] for group in by_status), len(listed))
+		self.assertEqual({group["key"] for group in by_status}, {row.status for row in listed})
+		self.assertNotIn(self.other, [row.name for row in self.grid(sort="sku asc")["rows"]])
+		# The Creative Lead sees the task of the other store too.
+		self.assertEqual(self.grid(LEAD, page_length=0)["total"], len(listed) + 1)
+
+	def test_a_group_of_people_or_categories_is_named_beside_its_key(self):
+		for group in ("designer", "category"):
+			with self.subTest(group=group):
+				for found in self.grid(group=group, page_length=0)["groups"]:
+					self.assertEqual(bool(found["key"]), bool(found["label"]), found)
+
+	def test_one_answer_holds_no_more_than_the_cap_whatever_it_is_asked_for(self):
+		with patch.object(design_board, "GRID_MAX", 1):
+			self.assertEqual(len(self.grid(sort="status asc", page_length=50)["rows"]), 1)
+			self.assertEqual(len(self.grid(page_length=50)["rows"]), 1)
+		self.assertGreater(len(self.grid(page_length=50)["rows"]), 1)
+
+	def test_a_read_that_would_take_too_many_rows_into_memory_says_it_is_cut_and_keeps_the_true_total(self):
+		whole = len(self.listed())
+		self.assertFalse(self.grid(page_length=0)["truncated"])
+		with patch.object(design_board, "GRID_LEAN_MAX", 2):
+			cut = self.grid(page_length=0)
+			self.assertTrue(cut["truncated"])
+			self.assertEqual(cut["total"], whole)
+			self.assertLessEqual(
+				cut["sums"]["rounds_count"], self.grid(page_length=0)["sums"]["rounds_count"]
+			)
+			page = self.grid(sort="status asc", page_length=50)
+			self.assertEqual((len(page["rows"]), page["total"]), (2, whole))
+			groups = self.grid(group="status", page_length=0)["groups"]
+			self.assertEqual(sum(group["count"] for group in groups), 2)
+
+	def test_a_group_that_is_none_of_the_grid_is_refused_and_a_sort_that_is_none_reads_as_none(self):
+		self.assertRaises(frappe.ValidationError, self.grid, group="owner")
+		self.assertEqual(
+			[row.name for row in self.grid(sort="nowhere desc")["rows"]],
+			[row.name for row in self.grid()["rows"]],
+		)
 
 
 class TestGridEditable(BoardCase):

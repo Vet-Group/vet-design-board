@@ -351,6 +351,19 @@ class TestPartnerScope(TaskCase):
 		self.assertTrue(rows[task].editable["priority"])
 		self.assertNotEqual(rows[task].requested_by, PARTNER_A)
 
+	def test_the_grid_gives_a_partner_no_orders_and_groups_people_by_the_key_they_read(self):
+		task = self.new(user=PARTNER_A, design_store="PTA")["task"]
+		self.as_user(DRAWER, design_task.claim, task, "todo")
+		whole = self.as_user(PARTNER_A, design_board.grid, None, group="designer", page_length=0)
+		self.assertNotIn("sales", whole["sums"])
+		keys = [group["key"] for group in whole["groups"]]
+		self.assertTrue(keys)
+		self.assertFalse([key for key in keys if "@" in key], keys)
+		key = access.person_key(DRAWER)
+		self.assertIn(key, keys)
+		rows = self.as_user(PARTNER_A, design_board.grid, None, group="designer", key=key)["rows"]
+		self.assertIn(task, [row.name for row in rows])
+
 	def test_a_partner_may_change_the_priority_of_and_withdraw_what_it_asked_for(self):
 		allowed = testing.allowed_methods()
 		for method in (
