@@ -20,8 +20,8 @@
 
 Every read is `frappe.get_list`, so the DocPerms and the store register decide what is seen before any limit: a task of
 another store is counted nowhere and answers as one that does not exist. Filters: `design_store`, `designer`,
-`work_type`, `status`, `due` (`overdue`, `today`, `week`), `mine` (given to me or asked by me), `unassigned` (no
-designer yet), `legacy` (absent: every task, the board's own first in a column; 0: the board's own tasks; 1: only the
+`work_type`, `status`, `due` (`overdue`, `today`, `week`), `mine` (given to me or asked by me), `assigned` (`me`: given to me, as the session says who), `open` (not done and not
+void: with `assigned`, a designer's queue), `unassigned` (no designer yet), `legacy` (absent: every task, the board's own first in a column; 0: the board's own tasks; 1: only the
 rows taken over from Lark), `q` (start of the SKU),
 `all_done`, `priority` (1: high and urgent, 2: urgent only), `sort` (`priority`: the urgent ones first in each
 column), `from` and `to` (the day the task was asked for, both included), `category`, `product`, `requested_by` (not for
@@ -85,6 +85,8 @@ FILTERS = frozenset(
 		"status",
 		"due",
 		"mine",
+		"assigned",
+		"open",
 		"unassigned",
 		"legacy",
 		"q",
@@ -272,6 +274,13 @@ def _where(given: dict) -> tuple[list, list]:
 		where.append(["priority", ">=", cint(priority)])
 	if cint(given.get("unassigned")):
 		where.append(["designer", "is", "not set"])
+	if cint(given.get("open")):
+		where.append(["status", "not in", [flow.DONE, flow.VOID]])
+	assigned = given.get("assigned")
+	if assigned not in (None, ""):
+		if assigned != "me":
+			frappe.throw(_("Bộ lọc không hợp lệ."))
+		where.append(["designer", "=", frappe.session.user])
 	cond = given.get("cond")
 	if cond not in (None, "", {}):
 		try:
@@ -695,8 +704,10 @@ def rows(
 ) -> dict:
 	access.require(READ)
 	where, either = _where(_parse(filters))
-	sort = screens.parse_sort(order_by, SORTS, "deadline asc")
 	page_length = min(max(cint(page_length), 1), screens.MAX_PAGE_SIZE)
+	if str(order_by).strip() == board_grid.QUEUE:
+		return _queue_rows(where, either, max(cint(start), 0), page_length)
+	sort = screens.parse_sort(order_by, SORTS, "deadline asc")
 	found = frappe.get_list(
 		TASK,
 		filters=_flat(where),
@@ -707,6 +718,16 @@ def rows(
 		limit_page_length=page_length,
 	)
 	return {"rows": _cards(found), "total": _count(where, either)}
+
+
+def _queue_rows(where: list, either: list, start: int, length: int) -> dict:
+	"""A page of the list in the order of a designer's queue (`board_grid.QUEUE`): by deadline, the tasks waiting for review
+	after the rest. The database cannot order by that, so it is the grid's read in memory: past `GRID_LEAN_MAX` rows the
+	order is of the first rows by deadline, and `total` stays the true count."""
+	lean, truncated = _grid_lean(where, either, None, None)
+	names = [row.name for row in board_grid.ordered(lean, (board_grid.QUEUE, False))]
+	total = _count(where, either) if truncated else len(names)
+	return {"rows": _cards(_grid_rows(names[start : start + length])), "total": total}
 
 
 # The rows the grid view reads in one answer when it asks for no more, and the most it may ask for.

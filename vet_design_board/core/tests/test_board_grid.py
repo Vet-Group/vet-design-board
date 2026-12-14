@@ -44,6 +44,23 @@ def test_the_columns_to_sort_by_are_the_columns_of_the_grid():
 	}
 
 
+def test_the_queue_is_a_sort_of_its_own_and_no_column_of_the_grid():
+	assert grid.parse_sort("queue") == ("queue", False)
+	assert "queue" not in grid.SORTS
+
+
+def test_the_queue_puts_the_tasks_waiting_for_review_last_and_each_part_by_deadline_with_none_last():
+	rows = [
+		task("a", status="submitted", deadline=datetime(2026, 12, 1)),
+		task("b", deadline=None),
+		task("c", status="in_progress", deadline=datetime(2026, 12, 5)),
+		task("d", deadline=datetime(2026, 12, 3)),
+		task("e", status="submitted", deadline=None),
+		task("f", status="returned", deadline=datetime(2026, 12, 3)),
+	]
+	assert names(grid.ordered(rows, ("queue", False))) == ["d", "f", "c", "b", "a", "e"]
+
+
 def test_a_name_sorts_as_vietnamese_is_read():
 	found = sorted(
 		["Zebra", "\u0110\u00e8n l\u1ed3ng", "Dog", "an", "\u00e1n", "\u0103n", "\u00e2n", "a10", "a9"],

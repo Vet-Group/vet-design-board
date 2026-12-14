@@ -155,6 +155,10 @@ export interface DesignBoardFilters {
   mine?: 1
   /** Tasks with no designer yet. */
   unassigned?: 1
+  /** The tasks given to the person who reads (the server knows who). */
+  assigned?: 'me'
+  /** Tasks that are not done or void. */
+  open?: 1
   /** Absent: every task, the board's own first; 0: the board's own tasks only; 1: only the rows taken over from Lark. */
   legacy?: 0 | 1
   q?: string

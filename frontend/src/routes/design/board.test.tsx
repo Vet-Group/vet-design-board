@@ -141,14 +141,8 @@ const SELLER = [READ, 'design.task.create', 'design.task.decide']
 
 const USER = 'seller@example.test'
 const PRESET_KEY = `vet.design.board.preset:${USER}`
-/** The free filter of a designer's queue, as the server is asked. */
-const OPEN_TASKS = {
-  match: 'all',
-  rows: [
-    { field: 'status', op: 'is_not', value: 'done' },
-    { field: 'status', op: 'is_not', value: 'void' },
-  ],
-}
+/** What a designer's queue asks the server: their tasks that are not done or void. */
+const QUEUE = { assigned: 'me', open: 1 } as const
 
 /** Opens the row "Bộ lọc khác" of a computer, unless the address already opened it. */
 async function openMoreFilters() {
@@ -915,12 +909,12 @@ describe('DesignBoard on a phone', () => {
   it('clears every filter but the role preset with "Xoá lọc", and gives the focus to "Bộ lọc khác"', async () => {
     window.localStorage.removeItem(PRESET_KEY)
     renderBoard('/design/board', [READ, 'design.task.work'], ['VET Designer'])
-    await waitFor(() => expect(lastBoardFilters()).toEqual({ designer: USER, cond: OPEN_TASKS }))
+    await waitFor(() => expect(lastBoardFilters()).toEqual(QUEUE))
     // The preset alone is the person's default view: nothing to clear.
     expect(screen.queryByRole('button', { name: 'Xoá lọc' })).toBeNull()
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Store' }), 'E2EDS')
     await userEvent.click(await screen.findByRole('button', { name: 'Xoá lọc' }))
-    await waitFor(() => expect(lastBoardFilters()).toEqual({ designer: USER, cond: OPEN_TASKS }))
+    await waitFor(() => expect(lastBoardFilters()).toEqual(QUEUE))
     expect(screen.queryByRole('button', { name: 'Xoá lọc' })).toBeNull()
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Bộ lọc khác' }))
   })
@@ -1780,14 +1774,17 @@ describe('DesignBoard first view by role', () => {
     expect(screen.getByRole('button', { name: 'Tôi yêu cầu' })).toBeTruthy()
   })
 
-  it('opens a Designer on their queue: their tasks that are not finished', async () => {
+  it('opens a Designer on their queue: the tasks given to them that are not finished, with no email in the address', async () => {
     renderBoard('/design/board', [READ, 'design.task.work'], ['VET Designer'])
-    await waitFor(() => expect(lastBoardFilters()).toEqual({ designer: USER, cond: OPEN_TASKS }))
+    await waitFor(() => expect(lastBoardFilters()).toEqual(QUEUE))
+    expect(window.location.search).not.toContain('@')
+    expect(window.location.search).not.toContain('cond')
     expect(screen.getByRole('button', { name: 'Việc của tôi' }).getAttribute('aria-pressed')).toBe('true')
   })
 
   describe('a Designer\'s queue', () => {
     const DESIGNER_ROLES = [READ, 'design.task.work']
+    const params = () => new URLSearchParams(window.location.search)
 
     it('is offered only to a Designer', () => {
       renderBoard('/design/board')
@@ -1800,41 +1797,88 @@ describe('DesignBoard first view by role', () => {
       expect(screen.getByRole('button', { name: 'Việc của tôi' })).toBeTruthy()
     })
 
-    it('sets the designer and the open statuses on one click, in any view, and takes them off with "Tất cả"', async () => {
+    it('sets the queue and its sort on one click, in any view, and takes them off with "Tất cả"', async () => {
       window.localStorage.setItem(PRESET_KEY, 'all')
       renderBoard('/design/board', DESIGNER_ROLES, ['VET Designer'])
       expect(lastBoardFilters()).toEqual({})
       await userEvent.click(screen.getByRole('button', { name: 'Việc của tôi' }))
-      await waitFor(() => expect(lastBoardFilters()).toEqual({ designer: USER, cond: OPEN_TASKS }))
-      expect(new URLSearchParams(window.location.search).get('designer')).toBe(USER)
-      // In the list it reads the same rows, by the server's default sort (deadline).
-      await userEvent.click(screen.getByRole('button', { name: 'Danh sách' }))
-      await waitFor(() => expect(state.rowsAsked.at(-1)).toEqual({ filters: { designer: USER, cond: OPEN_TASKS }, page: 1, sort: '' }))
-      // The queue is the person's view, not a filter to clear or to show as a chip.
+      await waitFor(() => expect(lastBoardFilters()).toEqual(QUEUE))
+      expect([params().get('assigned'), params().get('open'), params().get('sort')]).toEqual(['me', '1', 'queue'])
+      // The queue is the person's view, not a filter to clear.
       expect(screen.queryByRole('button', { name: 'Xoá lọc' })).toBeNull()
-      expect(screen.queryByRole('group', { name: 'Lọc nâng cao đang bật' })).toBeNull()
+      // In the list the server reads the queue's order, and in the gallery too.
+      await userEvent.click(screen.getByRole('button', { name: 'Danh sách' }))
+      await waitFor(() => expect(state.rowsAsked.at(-1)).toEqual({ filters: QUEUE, page: 1, sort: 'queue' }))
+      await userEvent.click(screen.getByRole('button', { name: 'Ảnh' }))
+      await waitFor(() => expect(state.rowsAsked.at(-1)).toEqual({ filters: QUEUE, page: 1, sort: 'queue' }))
       await userEvent.click(screen.getByRole('button', { name: 'Tất cả' }))
       await waitFor(() => expect(state.rowsAsked.at(-1)?.filters).toEqual({}))
-      expect(new URLSearchParams(window.location.search).get('designer')).toBeNull()
-      expect(new URLSearchParams(window.location.search).get('cond')).toBeNull()
+      expect([params().get('assigned'), params().get('open'), params().get('sort')]).toEqual([null, null, null])
+    })
+
+    it('keeps the queue out of the advanced filter, and keeps it on when the person adds a condition there', async () => {
+      renderBoard('/design/board', DESIGNER_ROLES, ['VET Designer'])
+      await waitFor(() => expect(lastBoardFilters()).toEqual(QUEUE))
+      await openMoreFilters()
+      // No condition is set, so the button counts none and no chip is drawn.
+      expect(screen.getByRole('button', { name: 'Lọc nâng cao' })).toBeTruthy()
+      expect(screen.queryByRole('group', { name: 'Điều kiện lọc nâng cao' })).toBeNull()
+      await userEvent.click(screen.getByRole('button', { name: 'Lọc nâng cao' }))
+      expect(screen.queryByRole('textbox', { name: 'Giá trị' })?.getAttribute('value') ?? '').toBe('')
+      await userEvent.type(screen.getByRole('textbox', { name: 'Giá trị' }), 'Cats')
+      await userEvent.click(screen.getByRole('button', { name: 'Áp dụng' }))
+      await waitFor(() => expect(lastBoardFilters()).toEqual({ ...QUEUE, cond: { match: 'all', rows: [{ field: 'theme', op: 'contains', value: 'Cats' }] } }))
+      expect(screen.getByRole('button', { name: 'Việc của tôi' }).getAttribute('aria-pressed')).toBe('true')
+    })
+
+    it('"Xoá lọc" drops what the person added and keeps the queue', async () => {
+      renderBoard('/design/board', DESIGNER_ROLES, ['VET Designer'])
+      await waitFor(() => expect(lastBoardFilters()).toEqual(QUEUE))
+      await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Store' }), 'E2EDS')
+      await waitFor(() => expect(lastBoardFilters()).toEqual({ ...QUEUE, design_store: 'E2EDS' }))
+      await userEvent.click(await screen.findByRole('button', { name: 'Xoá lọc' }))
+      await waitFor(() => expect(lastBoardFilters()).toEqual(QUEUE))
+      expect(screen.queryByRole('button', { name: 'Xoá lọc' })).toBeNull()
+      expect(screen.getByRole('button', { name: 'Việc của tôi' }).getAttribute('aria-pressed')).toBe('true')
+    })
+
+    it('opens an old link with "mine" on the queue instead, as the first render does', async () => {
+      renderBoard('/design/board?mine=1&store=E2EDS', DESIGNER_ROLES, ['VET Designer'])
+      await waitFor(() => expect(lastBoardFilters()).toEqual({ ...QUEUE, design_store: 'E2EDS' }))
+      expect(params().get('mine')).toBeNull()
+    })
+
+    it('offers the tasks they asked for as a toggle of its own, only to a Designer who may create tasks', async () => {
+      renderBoard('/design/board', DESIGNER_ROLES, ['VET Designer'])
+      expect(screen.queryByRole('button', { name: 'Tôi yêu cầu' })).toBeNull()
+      cleanup()
+      renderBoard('/design/board', [...DESIGNER_ROLES, 'design.task.create'], ['VET Designer'])
+      const asked = await screen.findByRole('button', { name: 'Tôi yêu cầu' })
+      expect(asked.getAttribute('aria-pressed')).toBe('false')
+      await userEvent.click(asked)
+      // The two never hold together: given-or-asked narrowed to the given ones would show the queue again.
+      await waitFor(() => expect(lastBoardFilters()).toEqual({ mine: 1 }))
+      expect(screen.getByRole('button', { name: 'Việc của tôi' }).getAttribute('aria-pressed')).toBe('false')
+      // The address is written after the state, on the router's own schedule.
+      await waitFor(() => expect(params().get('sort')).toBeNull())
+      await userEvent.click(screen.getByRole('button', { name: 'Việc của tôi' }))
+      await waitFor(() => expect(lastBoardFilters()).toEqual(QUEUE))
+      expect(screen.getByRole('button', { name: 'Tôi yêu cầu' }).getAttribute('aria-pressed')).toBe('false')
+    })
+
+    it('hides "Xong 30 ngày" on the board while the queue is on, as the done column is empty', async () => {
+      renderBoard('/design/board', DESIGNER_ROLES, ['VET Designer'])
+      await waitFor(() => expect(lastBoardFilters()).toEqual(QUEUE))
+      await openMoreFilters()
+      expect(screen.queryByRole('button', { name: 'Xong 30 ngày' })).toBeNull()
+      await userEvent.click(screen.getByRole('button', { name: 'Tất cả' }))
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Xong 30 ngày' })).toBeTruthy())
     })
 
     it('is the one "mine" button of a Designer, with the Q key', () => {
       renderBoard('/design/board', DESIGNER_ROLES, ['VET Designer'])
       expect(screen.getByRole('button', { name: 'Việc của tôi' }).getAttribute('aria-keyshortcuts')).toBe('Q')
       expect(screen.queryByRole('button', { name: 'Của tôi' })).toBeNull()
-    })
-
-    it('lists the tasks waiting for review after the others', async () => {
-      state.rows = query({
-        rows: [row({ name: 'DT-0001', sku: 'MUG-ABC61', status: 'submitted' }), row({ name: 'DT-0002', sku: 'MUG-ABC62', status: 'in_progress' }), row({ name: 'DT-0003', sku: 'MUG-ABC63', status: 'returned' })],
-        total: 3,
-      })
-      renderBoard('/design/board', DESIGNER_ROLES, ['VET Designer'])
-      await userEvent.click(screen.getByRole('button', { name: 'Danh sách' }))
-      await screen.findByText('MUG-ABC61')
-      const skus = screen.getAllByText(/^MUG-ABC6\d$/).map((entry) => entry.textContent)
-      expect(skus).toEqual(['MUG-ABC62', 'MUG-ABC63', 'MUG-ABC61'])
     })
 
     it('says in a short line that nothing is open, and offers every task', async () => {

@@ -16,13 +16,14 @@ const has = (text: string | undefined, part: string) => fold(text ?? '').include
  * `list` is true where the status filter applies (the list and the gallery).
  */
 export function hiddenByFilters(filters: DesignBoardFilters, args: CreateArgs, sku: string, today: string, list: boolean): boolean {
-  const { design_store, designer, work_type, status, due, unassigned, legacy, q, priority, from, to, category, product, theme } = filters
+  const { design_store, designer, work_type, status, due, unassigned, assigned, legacy, q, priority, from, to, category, product, theme } = filters
   return (
     (design_store !== undefined && design_store !== args.design_store) ||
     (work_type !== undefined && work_type !== args.work_type) ||
     (category !== undefined && category !== args.category) ||
     (designer !== undefined && designer !== args.designer) ||
     (unassigned !== undefined && Boolean(args.designer)) ||
+    (assigned !== undefined && !args.designer) ||
     (list && status !== undefined && status !== 'todo') ||
     legacy === 1 ||
     (priority !== undefined && (args.priority ?? 0) < priority) ||

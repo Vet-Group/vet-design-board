@@ -118,6 +118,8 @@ SAVED_VIEW_LISTS = (
 			"store",
 			"designer",
 			"unassigned",
+			"assigned",
+			"open",
 			"type",
 			"due",
 			"priority",

@@ -27,6 +27,9 @@ describe('hiddenByFilters', () => {
     expect(hidden({ designer: 'a@example.test' }, { designer: 'a@example.test' })).toBe(false)
     expect(hidden({ unassigned: 1 })).toBe(false)
     expect(hidden({ unassigned: 1 }, { designer: 'a@example.test' })).toBe(true)
+    // The queue is the tasks given to the person: a task with no designer is surely out of it, one with a designer may be theirs.
+    expect(hidden({ assigned: 'me', open: 1 })).toBe(true)
+    expect(hidden({ assigned: 'me', open: 1 }, { designer: 'a@example.test' })).toBe(false)
   })
 
   it('hides a task a status other than the new one asks for, in the list only', () => {
