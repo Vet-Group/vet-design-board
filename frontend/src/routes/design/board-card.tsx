@@ -3,6 +3,7 @@ import { Fragment, lazy, memo, Suspense, useState, type KeyboardEvent } from 're
 import { lateDays, PriorityChip, SalesChip, STATUS_TONE } from '../../components/design-task-sheet'
 import {
   Badge,
+  Button,
   cn,
   formatNumber,
   formatServerDatetime,
@@ -100,6 +101,8 @@ export function waiting(since: string, now: Date = new Date()): { text: string; 
 
 /** From this many days in one column a card's age turns amber. */
 const AGE_LATE_DAYS = 7
+/** Under this many days in one column a card shows no age: a day of waiting is normal and would read like the late chip. */
+const AGE_SHOWN_DAYS = 2
 
 /** What the days in a column are called on the card; "Chờ duyệt" has its own clock (`waiting`), "Xong" none. */
 const AGE_WORD: Partial<Record<DesignTaskStatus, string>> = { todo: 'chờ nhận', in_progress: 'đang làm', returned: 'cần sửa', paused: 'tạm ngưng' }
@@ -107,7 +110,7 @@ const AGE_WORD: Partial<Record<DesignTaskStatus, string>> = { todo: 'chờ nhậ
 /**
  * How long a task of the board has stood in its column, in whole days: since it entered its status (`status_since`, a
  * resume or a return counts as entering), else since it was asked for ("Chờ làm") or first taken ("Đang thiết kế").
- * Null under a day, for a Lark row (its dates are history, not work waiting) and in the columns without a word. Amber
+ * Null under two days, for a Lark row (its dates are history, not work waiting) and in the columns without a word. Amber
  * from a week, except in "Tạm ngưng", where waiting is what a pause is for.
  */
 export function columnAge(card: DesignTaskCard, now: Date = new Date()): { text: string; late: boolean } | null {
@@ -116,23 +119,34 @@ export function columnAge(card: DesignTaskCard, now: Date = new Date()): { text:
   const since = card.status_since ?? (card.status === 'todo' ? card.requested_at : card.status === 'in_progress' ? card.started_at : null)
   if (!since) return null
   const days = Math.floor(Math.max(0, now.getTime() - parseServerDatetime(since).getTime()) / DAY_MS)
-  if (days < 1) return null
+  if (days < AGE_SHOWN_DAYS) return null
   return { text: `${word} ${formatNumber(days)} ngày`, late: card.status !== 'paused' && days >= AGE_LATE_DAYS }
 }
 
-/**
- * The chips of a card: its status where no column says it (`status`, the gallery), the priority (only high and urgent),
- * the deadline (none once done), the days in its column, the wait for review, the round, sales and the Lark origin.
- */
-function CardChips({ card, status = false }: { card: DesignTaskCard; status?: boolean }) {
+/** What a card's chips are, or null when it has none. */
+function chipsOf(card: DesignTaskCard, status: boolean) {
   const due = Boolean(card.deadline) && card.status !== 'done'
   // A done task is no longer wanted by a date or a level.
   const priority = card.status === 'done' ? 0 : card.priority
   const wait = card.status === 'submitted' && card.last_submitted_at ? waiting(card.last_submitted_at) : null
   const age = columnAge(card)
   if (!status && !due && !wait && !age && priority < 1 && card.rounds_count <= 1 && !card.has_sales && !card.sales && !card.is_legacy) return null
+  return { priority, wait, age }
+}
+
+/** The last row of a card that carries the claim button keeps clear of it, and is as tall as the button stands over. */
+const RESERVE = 'min-h-7 pr-28 mobile:min-h-9'
+
+/**
+ * The chips of a card: its status where no column says it (`status`, the gallery), the priority (only high and urgent),
+ * the deadline (none once done), the days in its column, the wait for review, the round, sales and the Lark origin.
+ */
+function CardChips({ card, status = false, reserve = false }: { card: DesignTaskCard; status?: boolean; reserve?: boolean }) {
+  const chips = chipsOf(card, status)
+  if (!chips) return null
+  const { priority, wait, age } = chips
   return (
-    <span className="mt-0.5 flex flex-wrap gap-1 text-left text-[12.5px] tabular-nums">
+    <span className={cn('mt-0.5 flex flex-wrap gap-1 text-left text-[12.5px] tabular-nums', reserve && RESERVE)}>
       {status ? <Badge tone={STATUS_TONE[card.status]}>{DESIGN_STATUS_LABEL[card.status]}</Badge> : null}
       <PriorityChip priority={priority} />
       <DueChip card={card} />
@@ -185,6 +199,7 @@ export function CardBody({
   compact = false,
   sku = true,
   status = false,
+  reserve = false,
 }: {
   card: DesignTaskCard
   options: DesignBoardOptions | null
@@ -194,8 +209,12 @@ export function CardBody({
   sku?: boolean
   /** The status among the chips, where no column says it (the gallery). */
   status?: boolean
+  /** The claim button stands over the card's foot: its last row keeps clear of it (the chips' row when they follow, else the designer's). */
+  reserve?: boolean
 }) {
   const designer = card.designer_name || card.designer
+  const chipsHere = chips && chipsOf(card, status) !== null
+  const designerRow = reserve && !chipsHere
   const tone = card.designer ? personColours(card.designer) : null
   // A Lark row may have no store: the line then holds the kind of work alone, not a stray separator. Design is the
   // usual kind, so only the others (video, a returned order) are named.
@@ -226,7 +245,7 @@ export function CardBody({
         </span>
       ) : null}
       {tone && designer ? (
-        <span className="flex min-w-0 items-center gap-1.5">
+        <span className={cn('flex min-w-0 items-center gap-1.5', designerRow && RESERVE)}>
           <span
             aria-hidden
             style={{ color: tone.color, background: tone.background }}
@@ -239,9 +258,9 @@ export function CardBody({
           </span>
         </span>
       ) : (
-        <span className="text-muted">Chưa giao</span>
+        <span className={cn('text-muted', designerRow && cn('flex items-center', RESERVE))}>Chưa giao</span>
       )}
-      {chips ? <CardChips card={card} status={status} /> : null}
+      {chips ? <CardChips card={card} status={status} reserve={reserve} /> : null}
     </span>
   )
 }
@@ -317,6 +336,8 @@ export const BoardCard = memo(function BoardCard({
   selected = false,
   onSelect,
   gallery = false,
+  viewer,
+  onClaim,
 }: {
   card: DesignTaskCard
   options: DesignBoardOptions | null
@@ -327,12 +348,18 @@ export const BoardCard = memo(function BoardCard({
   onSelect?: (name: string) => void
   /** A tile of the gallery: no column says its status, so a chip does, and a card with no picture keeps the frame of one. */
   gallery?: boolean
+  /** The signed-in user. With `onClaim`, a "Chờ làm" card nobody holds, or the viewer holds, offers "Nhận việc"; the server still decides. */
+  viewer?: string
+  /** Takes the card for the viewer and says its own failure; the card shows it pending until it settles. */
+  onClaim?: (card: DesignTaskCard) => Promise<void>
 }) {
   const [looking, setLooking] = useState(false)
+  const [claiming, setClaiming] = useState(false)
   // The cover that failed to load: no quick look on an image that is not there.
   const [failed, setFailed] = useState<string | null>(null)
   const compact = density === 'compact'
   const full = card.cover && card.cover !== failed ? card.cover_full : null
+  const claimable = Boolean(onClaim) && card.status === 'todo' && !card.is_legacy && (!card.designer || card.designer === viewer)
   const cover = <Cover key={card.cover ?? ''} card={card} compact={compact} frame={gallery} onFail={() => setFailed(card.cover)} />
   // The space bar of a focused button clicks it on release; with a quick look it opens the image, not the sheet.
   const onSpace = (event: KeyboardEvent<HTMLButtonElement>) => {
@@ -366,16 +393,16 @@ export const BoardCard = memo(function BoardCard({
             <span className="flex items-start gap-2">
               {cover}
               <span className="min-w-0 flex-1">
-                <CardBody card={card} options={options} chips={false} compact sku={false} />
+                <CardBody card={card} options={options} chips={false} compact sku={false} reserve={claimable && chipsOf(card, gallery) === null} />
               </span>
             </span>
-            <CardChips card={card} status={gallery} />
+            <CardChips card={card} status={gallery} reserve={claimable} />
           </>
         ) : (
           <>
             {cover}
             <span className="min-w-0 p-2.5">
-              <CardBody card={card} options={options} status={gallery} />
+              <CardBody card={card} options={options} status={gallery} reserve={claimable} />
             </span>
           </>
         )}
@@ -397,6 +424,24 @@ export const BoardCard = memo(function BoardCard({
         >
           <Maximize2 className="size-3.5" aria-hidden />
         </button>
+      ) : null}
+      {claimable ? (
+        // A sibling of the card's button, not inside it: a button never holds a button. Pending, it stays focusable
+        // (`aria-disabled`, not `disabled`), so the keyboard keeps its place until the card moves.
+        <Button
+          size="touch"
+          aria-label={`${claiming ? 'Đang nhận việc' : 'Nhận việc'} ${skuLabel(card.sku)}`}
+          aria-disabled={claiming || undefined}
+          aria-busy={claiming || undefined}
+          onClick={() => {
+            if (claiming) return
+            setClaiming(true)
+            void onClaim?.(card).finally(() => setClaiming(false))
+          }}
+          className="absolute bottom-1 right-1 min-w-[6.5rem] aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+        >
+          {claiming ? 'Đang nhận…' : 'Nhận việc'}
+        </Button>
       ) : null}
       {looking && full ? (
         <Suspense fallback={null}>

@@ -1,3 +1,4 @@
+import { ChevronDown } from 'lucide-react'
 import { useCallback, useEffect, useId, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { Combobox, PickerField, type ComboOption } from './combobox'
 import { DeadlineField } from './deadline-picker'
@@ -336,8 +337,14 @@ export interface TaskPrefill {
 }
 
 /** "Dùng lại mã thiết kế": active SKUs of the chosen store and work type that start with what is typed. */
-function SkuReuse({ store, workType, value, onChange }: { store: string; workType: string; value: DesignSkuMatch | null; onChange: (sku: DesignSkuMatch | null) => void }) {
+function SkuReuse({ store, workType, value, onChange, focus = false }: { store: string; workType: string; value: DesignSkuMatch | null; onChange: (sku: DesignSkuMatch | null) => void; focus?: boolean }) {
   const [typed, setTyped] = useState('')
+  // Asked for by its toggle: the focus goes to the field once, as it opens, and never again as the store or the work type changes.
+  const input = useRef<HTMLInputElement>(null)
+  const focusOnOpen = useRef(focus)
+  useEffect(() => {
+    if (focusOnOpen.current) input.current?.focus()
+  }, [])
   const query = useDebounced(typed.trim())
   const found = useSkuLookup(value ? '' : query)
   const fit = (found.data ?? []).filter((sku) => sku.design_store === store && sku.work_type === workType)
@@ -357,7 +364,7 @@ function SkuReuse({ store, workType, value, onChange }: { store: string; workTyp
   return (
     <div className="flex flex-col gap-1.5">
       <Field label="Dùng lại mã thiết kế" hint={store ? 'Gõ đầu SKU cùng store và cùng loại việc' : 'Chọn store trước'}>
-        <Input value={typed} disabled={!store} onChange={(event) => setTyped(event.target.value)} className="font-mono" autoComplete="off" spellCheck={false} />
+        <Input value={typed} disabled={!store} onChange={(event) => setTyped(event.target.value)} className="font-mono" autoComplete="off" spellCheck={false} ref={input} />
       </Field>
       {found.error ? <p className="m-0 text-[12.5px] text-danger-strong">{found.error.detail ?? found.error.title}</p> : null}
       {query && found.data && fit.length === 0 ? <p className="m-0 text-[12.5px] text-muted">Không có SKU khớp.</p> : null}
@@ -416,6 +423,8 @@ function CreateForm({ options, prefill, onClose, onCreated, onOpenTask }: { opti
   const [product, setProduct] = useState(prefill?.product ?? '')
   const [personalized, setPersonalized] = useState(prefill?.personalized === 1)
   const [reuse, setReuse] = useState<DesignSkuMatch | null>(null)
+  // Reusing a design code is rare: its field stays folded until asked for, or until a SKU is chosen.
+  const [reuseOpen, setReuseOpen] = useState(false)
   const [quantity, setQuantity] = useState(String(prefill?.quantity ?? 1))
   const [theme, setTheme] = useState(prefill?.theme ?? '')
   const [deadline, setDeadline] = useState(localOf(prefill?.deadline))
@@ -559,8 +568,13 @@ function CreateForm({ options, prefill, onClose, onCreated, onOpenTask }: { opti
               <FieldRow label="Dùng lại mã thiết kế">
                 <span className="font-mono [overflow-wrap:anywhere]">{fixed.sku}</span>
               </FieldRow>
+            ) : reuseOpen || reuse ? (
+              <SkuReuse store={store} workType={workType} value={reuse} onChange={setReuse} focus={reuseOpen} />
             ) : (
-              <SkuReuse store={store} workType={workType} value={reuse} onChange={setReuse} />
+              <Button size="sm" variant="ghost" aria-expanded={false} disabled={!store} title={store ? undefined : 'Chọn store trước'} onClick={() => setReuseOpen(true)} className="-ml-2.5">
+                Dùng lại mã thiết kế
+                <ChevronDown className="size-3.5" aria-hidden />
+              </Button>
             )}
           </div>
         </Section>
