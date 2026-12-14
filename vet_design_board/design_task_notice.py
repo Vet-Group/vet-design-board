@@ -20,12 +20,13 @@
 
 import frappe
 from frappe import _
-from frappe.utils import getdate
+from frappe.utils import cint, getdate
 from frappe.utils.user import get_users_with_role
 from vet_erp.contract import access, notices
 from vet_erp.contract.notices import push as push_to
 
 from vet_design_board import design_board_hooks, design_lark
+from vet_design_board.core import design_lark_card
 from vet_design_board.core import design_task_flow as flow
 from vet_design_board.design_board_setup import CREATIVE_LEAD, TASK
 
@@ -88,6 +89,10 @@ def after_move(name: str, action: str) -> None:
 		design_lark.queue(name, "submitted", task.rounds_count)
 	elif action == "comment":
 		design_lark.queue_comment(name, frappe.session.user)
+	if action in ("create", "revise", "assign"):
+		design_lark.queue_designer(name, design_lark_card.ASSIGNED, cint(task.rounds_count))
+	elif action == "return":
+		design_lark.queue_designer(name, design_lark_card.FIX, cint(task.rounds_count))
 	tell_board(name)
 
 
