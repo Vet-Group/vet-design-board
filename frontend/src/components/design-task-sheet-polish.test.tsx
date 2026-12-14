@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { UiError } from '@vet/ui'
@@ -8,7 +8,7 @@ import { DESIGNER, NOT_NOW, SELLER, actions, fields, options, round, sheet } fro
 import type { DesignTaskSheet as SheetData } from '../types/design-board'
 import { DesignTaskSheet } from './design-task-sheet'
 
-const runs = { claim: vi.fn(), withdraw: vi.fn() }
+const runs = { claim: vi.fn(), withdraw: vi.fn(), void: vi.fn() }
 const state: { sheet: SheetData | null } = { sheet: null }
 const idle = (run: () => unknown = vi.fn()) => ({ run, busy: false })
 
@@ -28,7 +28,7 @@ vi.mock('../lib/design-board-api', async (importOriginal) => ({
   useUpdateDesignTask: () => idle(),
   useSubmitDesignTask: () => idle(),
   usePauseDesignTask: () => idle(),
-  useVoidDesignTask: () => idle(),
+  useVoidDesignTask: () => idle(runs.void),
   useVoidDesignSku: () => idle(),
   useReviseDesignTask: () => idle(),
   useAnnotateDesignTask: () => idle(),
@@ -134,19 +134,30 @@ describe('DesignTaskSheet decision', () => {
   })
 })
 
-describe('DesignTaskSheet withdraw', () => {
-  const withdrawButton = () => screen.queryByRole('button', { name: 'Rút yêu cầu' })
+describe('DesignTaskSheet cancel', () => {
+  const openMore = () => userEvent.click(screen.getByRole('button', { name: 'Thêm' }))
+  const cancelItem = () => screen.queryByRole('menuitem', { name: 'Huỷ task' })
+  /** Whether "Huỷ task" is offered: the "Thêm" menu holds it; no menu at all when nothing is offered. */
+  const offered = async () => {
+    if (!screen.queryByRole('button', { name: 'Thêm' })) return false
+    await openMore()
+    return cancelItem() !== null
+  }
+  const pickCancel = async () => {
+    await openMore()
+    await userEvent.click(cancelItem() as HTMLElement)
+  }
   const mayWithdraw = (status: 'todo' | 'in_progress' | 'paused', extra: Partial<SheetData> = {}) => sheet({ task: fields({ status }), actions: actions(['priority'], {}, NOT_NOW), ...extra })
 
-  it('is offered to the people who may set the priority while no round was handed in', () => {
+  it('is offered to the people who may set the priority while no round was handed in', async () => {
     for (const status of ['todo', 'in_progress', 'paused'] as const) {
       renderSheet(mayWithdraw(status))
-      expect(withdrawButton()).toBeTruthy()
+      expect(await offered()).toBe(true)
       cleanup()
     }
   })
 
-  it('is not offered after a round, on a done or voided or Lark task, or to a person who may not set the priority', () => {
+  it('is not offered after a round, on a done or voided or Lark task, or to a person who may not set the priority', async () => {
     const cases: SheetData[] = [
       sheet({ task: fields({ status: 'submitted', designer: DESIGNER, rounds_count: 1 }), rounds: [round()], actions: actions(['priority'], {}, NOT_NOW) }),
       sheet({ task: fields({ status: 'returned', designer: DESIGNER, rounds_count: 1 }), rounds: [round({ decision: 'returned' })], actions: actions(['priority'], {}, NOT_NOW) }),
@@ -156,32 +167,63 @@ describe('DesignTaskSheet withdraw', () => {
     ]
     for (const data of cases) {
       renderSheet(data)
-      expect(withdrawButton()).toBeNull()
+      expect(await offered()).toBe(false)
       cleanup()
     }
   })
 
-  it('asks for a reason first, then withdraws, says so and hands focus back', async () => {
+  it('is one button for the requester and for the person who voids: no separate "Rút yêu cầu"', async () => {
+    renderSheet(sheet({ actions: actions(['priority', 'void', 'pause'], {}, NOT_NOW) }))
+    await openMore()
+    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Tạm ngưng', 'Huỷ task'])
+  })
+
+  it('withdraws for the requester: asks for a reason first, then says so and hands focus back', async () => {
     runs.withdraw.mockResolvedValue('void')
     const props = renderSheet(mayWithdraw('todo'))
-    await userEvent.click(withdrawButton() as HTMLElement)
-    const step = screen.getByRole('region', { name: 'Rút yêu cầu' })
+    await pickCancel()
+    const step = screen.getByRole('region', { name: 'Huỷ task' })
+    expect(within(step).getByText(/Task sẽ bị huỷ và không mở lại được/)).toBeTruthy()
     const reason = within(step).getByRole('textbox', { name: 'Lý do' })
     expect(reason).toBe(document.activeElement)
-    const confirm = within(step).getByRole('button', { name: 'Rút yêu cầu' }) as HTMLButtonElement
+    const confirm = within(step).getByRole('button', { name: 'Huỷ task' }) as HTMLButtonElement
     expect(confirm.disabled).toBe(true)
     await userEvent.type(reason, '  Khách đổi ý ')
     await userEvent.click(confirm)
-    await waitFor(() => expect(props.onDone).toHaveBeenCalledWith('Đã rút yêu cầu MUG-ABC61'))
+    await waitFor(() => expect(props.onDone).toHaveBeenCalledWith('Đã huỷ task MUG-ABC61'))
     expect(runs.withdraw).toHaveBeenCalledWith({ task: 'DT-0001', seen_status: 'todo', reason: 'Khách đổi ý' })
+    expect(runs.void).not.toHaveBeenCalled()
     expect(props.move.mock.calls[0]?.slice(0, 2)).toEqual(['DT-0001', 'void'])
   })
 
-  it('goes back without writing and puts focus on the button that opened it', async () => {
+  it('voids for anyone who may not withdraw, with the offer of a new task', async () => {
+    runs.void.mockResolvedValue('void')
+    const props = renderSheet(sheet({ task: fields({ status: 'submitted', designer: DESIGNER, rounds_count: 1 }), rounds: [round()], actions: actions(['void'], {}, NOT_NOW) }))
+    await pickCancel()
+    const step = screen.getByRole('region', { name: 'Huỷ task' })
+    expect(within(step).getByRole('checkbox', { name: 'Tạo task mới với số mới' })).toBeTruthy()
+    await userEvent.type(within(step).getByRole('textbox', { name: 'Lý do' }), 'Sai store')
+    await userEvent.click(within(step).getByRole('button', { name: 'Huỷ task' }))
+    await waitFor(() => expect(props.onDone).toHaveBeenCalledWith('Đã huỷ task MUG-ABC61'))
+    expect(runs.void).toHaveBeenCalledWith({ task: 'DT-0001', seen_status: 'submitted', reason: 'Sai store' })
+    expect(runs.withdraw).not.toHaveBeenCalled()
+  })
+
+  it('withdraws, not voids, when the person may do both', async () => {
+    runs.withdraw.mockResolvedValue('void')
+    renderSheet(sheet({ actions: actions(['priority', 'void'], {}, NOT_NOW) }))
+    await pickCancel()
+    await userEvent.type(screen.getByRole('textbox', { name: 'Lý do' }), 'Khách đổi ý')
+    await userEvent.click(within(screen.getByRole('region', { name: 'Huỷ task' })).getByRole('button', { name: 'Huỷ task' }))
+    await waitFor(() => expect(runs.withdraw).toHaveBeenCalledTimes(1))
+    expect(runs.void).not.toHaveBeenCalled()
+  })
+
+  it('goes back without writing and puts focus on the "Thêm" button that held it', async () => {
     const props = renderSheet(mayWithdraw('todo'))
-    await userEvent.click(withdrawButton() as HTMLElement)
-    await userEvent.click(within(screen.getByRole('region', { name: 'Rút yêu cầu' })).getByRole('button', { name: 'Quay lại' }))
-    await waitFor(() => expect(withdrawButton()).toBe(document.activeElement))
+    await pickCancel()
+    await userEvent.click(within(screen.getByRole('region', { name: 'Huỷ task' })).getByRole('button', { name: 'Quay lại' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Thêm' })).toBe(document.activeElement))
     expect(runs.withdraw).not.toHaveBeenCalled()
     expect(props.onDone).not.toHaveBeenCalled()
   })
@@ -189,13 +231,13 @@ describe('DesignTaskSheet withdraw', () => {
   it('shows a refusal in the server words and keeps the reason that was typed', async () => {
     runs.withdraw.mockRejectedValue({ kind: 'server', status: 417, title: 'Máy chủ báo lỗi', detail: 'Task đã có bài nộp, không rút yêu cầu được.' } satisfies UiError)
     const props = renderSheet(mayWithdraw('in_progress'))
-    await userEvent.click(withdrawButton() as HTMLElement)
-    const step = screen.getByRole('region', { name: 'Rút yêu cầu' })
+    await pickCancel()
+    const step = screen.getByRole('region', { name: 'Huỷ task' })
     await userEvent.type(within(step).getByRole('textbox', { name: 'Lý do' }), 'Khách đổi ý')
-    await userEvent.click(within(step).getByRole('button', { name: 'Rút yêu cầu' }))
+    await userEvent.click(within(step).getByRole('button', { name: 'Huỷ task' }))
     expect(await screen.findByText('Task đã có bài nộp, không rút yêu cầu được.')).toBeTruthy()
     expect((within(step).getByRole('textbox', { name: 'Lý do' }) as HTMLTextAreaElement).value).toBe('Khách đổi ý')
-    expect((within(step).getByRole('button', { name: 'Rút yêu cầu' }) as HTMLButtonElement).disabled).toBe(false)
+    expect((within(step).getByRole('button', { name: 'Huỷ task' }) as HTMLButtonElement).disabled).toBe(false)
     expect(props.onDone).not.toHaveBeenCalled()
   })
 
@@ -257,10 +299,10 @@ describe('DesignTaskSheet on a phone', () => {
     expect(within(others).getAllByRole('button').map((button) => button.textContent)).toEqual(['Giao cho', 'Sửa yêu cầu', 'Thêm'])
     await userEvent.click(within(others).getByRole('button', { name: 'Thêm' }))
     const items = screen.getAllByRole('menuitem')
-    expect(items.map((item) => item.textContent)).toEqual(['Tạm ngưng', 'Thêm SKU khác', 'Rút yêu cầu', 'Huỷ task'])
-    expect(items[3]!.className).toContain('text-danger-strong')
+    expect(items.map((item) => item.textContent)).toEqual(['Tạm ngưng', 'Thêm SKU khác', 'Huỷ task'])
+    expect(items[2]!.className).toContain('text-danger-strong')
     expect(screen.getAllByRole('separator')).toHaveLength(1)
-    await userEvent.click(items[3]!)
+    await userEvent.click(items[2]!)
     expect(screen.queryByRole('group', { name: 'Thao tác' })).toBeNull()
   })
 
@@ -273,19 +315,91 @@ describe('DesignTaskSheet on a phone', () => {
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Thêm' })))
   })
 
-  it('folds nothing for a single move left over, nor on a wide screen', () => {
+  it('folds nothing for a single move left over', () => {
     mockViewport(375)
     renderSheet(sheet({ actions: actions(['assign', 'update', 'void']) }))
     expect(within(screen.getByRole('group', { name: 'Thao tác' })).getAllByRole('button').map((button) => button.textContent)).toEqual(['Giao cho', 'Sửa yêu cầu', 'Huỷ task'])
-    cleanup()
-    mockViewport(1440)
-    renderSheet(sheet({ actions: actions(['assign', 'update', 'pause', 'void']) }))
-    expect(within(screen.getByRole('group', { name: 'Thao tác' })).queryByRole('button', { name: 'Thêm' })).toBeNull()
   })
 
-  it('keeps every button in one bar on a wide screen', () => {
+  it('keeps the main moves in one bar on a wide screen', () => {
     renderSheet(todo())
     expect(screen.queryByRole('group', { name: 'Thao tác chính' })).toBeNull()
     expect(within(screen.getByRole('group', { name: 'Thao tác' })).getAllByRole('button').map((button) => button.textContent)).toEqual(['Nhận việc', 'Giao cho'])
+  })
+
+  it('keeps only the main moves as buttons on a wide screen and folds the rest in the menu, a refused one with its reason', async () => {
+    renderSheet(
+      sheet({
+        actions: actions(['assign', 'update', 'pause', 'sibling', 'void', 'priority'], { claim: { allowed: false, reason: 'Task đã giao cho người khác.' } }),
+      }),
+    )
+    const bar = screen.getByRole('group', { name: 'Thao tác' })
+    expect(within(bar).getAllByRole('button').map((button) => button.textContent)).toEqual(['Giao cho', 'Sửa yêu cầu', 'Thêm'])
+    const more = within(bar).getByRole('button', { name: 'Thêm' })
+    expect(more.getAttribute('aria-haspopup')).toBe('menu')
+    expect(more.getAttribute('aria-expanded')).toBe('false')
+    await userEvent.click(more)
+    expect(more.getAttribute('aria-expanded')).toBe('true')
+    const items = screen.getAllByRole('menuitem')
+    expect(items.map((item) => item.textContent)).toEqual(['Nhận việcTask đã giao cho người khác.', 'Tạm ngưng', 'Thêm SKU khác', 'Huỷ task'])
+    expect(items[0]!.getAttribute('aria-disabled')).toBe('true')
+    expect(items[3]!.className).toContain('text-danger-strong')
+    expect(screen.getAllByRole('separator')).toHaveLength(1)
+  })
+
+  it('shows at most three main moves as buttons', () => {
+    renderSheet(sheet({ task: fields({ status: 'in_progress', designer: DESIGNER }), actions: actions(['submit', 'unclaim', 'assign', 'update'], {}, NOT_NOW) }))
+    const bar = screen.getByRole('group', { name: 'Thao tác' })
+    expect(within(bar).getAllByRole('button').map((button) => button.textContent)).toEqual(['Nộp bài', 'Trả lại việc', 'Giao cho', 'Thêm'])
+  })
+
+  it('opens the menu from the keyboard and gives the focus back to its button after a step', async () => {
+    renderSheet(sheet({ actions: actions(['assign', 'pause']) }))
+    const more = screen.getByRole('button', { name: 'Thêm' })
+    more.focus()
+    await userEvent.keyboard('{Enter}')
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Tạm ngưng' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Quay lại' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Thêm' })).toBe(document.activeElement))
+  })
+})
+
+describe('DesignTaskSheet message', () => {
+  const claimed = async () => {
+    runs.claim.mockResolvedValue('in_progress')
+    renderSheet(sheet({ actions: actions(['claim'], {}, NOT_NOW) }))
+    await userEvent.click(screen.getByRole('button', { name: 'Nhận việc' }))
+    return screen.findByText('Đã nhận việc MUG-ABC61')
+  }
+
+  it('floats over the foot of the dialog and takes no room in the content', async () => {
+    const message = await claimed()
+    // A zero-height sticky row after the content, the message laid over it: the content below the head does not move.
+    const row = message.parentElement?.parentElement as HTMLElement
+    expect(row.className).toContain('sticky')
+    expect(row.className).toContain('h-0')
+    expect(message.parentElement?.className).toContain('absolute')
+    expect(row.previousElementSibling?.contains(message)).toBe(false)
+    // A live region of the dialog, so a screen reader announces it.
+    expect(message.getAttribute('role')).toBe('status')
+    expect(screen.getByRole('dialog').contains(message)).toBe(true)
+  })
+
+  it('goes when it is closed', async () => {
+    const message = await claimed()
+    await userEvent.click(screen.getByRole('button', { name: 'Đóng thông báo' }))
+    expect(message.textContent).toBe('')
+    expect(screen.queryByRole('button', { name: 'Đóng thông báo' })).toBeNull()
+  })
+
+  it('goes by itself when it has no button', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const message = await claimed()
+      act(() => void vi.advanceTimersByTime(6100))
+      expect(message.textContent).toBe('')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

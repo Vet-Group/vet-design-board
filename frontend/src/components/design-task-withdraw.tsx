@@ -5,7 +5,7 @@ import { type MoveRunner, skuLabel, useWithdrawDesignTask } from '../lib/design-
 import type { DesignTaskFields } from '../types/design-board'
 
 /**
- * "Rút yêu cầu": the person who asked for a task takes it back before any round was handed in. It asks for a reason and
+ * "Huỷ task" for the person who asked for it, before any round was handed in (the server calls it a withdrawal). It asks for a reason and
  * says what follows before the person confirms; the reason stays in the field when the server refuses, so it is not typed
  * again. The reason field takes the focus when the step opens, and "Quay lại" gives it back to the button that opened it.
  */
@@ -25,7 +25,7 @@ export function WithdrawStep({
   const step = useStepRun(onDone)
   return (
     <Step
-      title="Rút yêu cầu"
+      title="Huỷ task"
       error={step.error}
       buttons={
         <>
@@ -38,11 +38,11 @@ export function WithdrawStep({
             onClick={() =>
               void step.run(async () => {
                 await move(task.name, 'void', () => withdraw.run({ task: task.name, seen_status: task.status, reason: reason.trim() }))
-                return `Đã rút yêu cầu ${skuLabel(task.sku)}`
+                return `Đã huỷ task ${skuLabel(task.sku)}`
               })
             }
           >
-            {step.busy ? 'Đang ghi…' : 'Rút yêu cầu'}
+            {step.busy ? 'Đang ghi…' : 'Huỷ task'}
           </Button>
         </>
       }
