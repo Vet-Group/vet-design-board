@@ -537,6 +537,25 @@ export type MoveRunner = <R>(task: string, to: DesignTaskStatus | null, run: () 
 export type UndoMove = (move: MoveRunner) => Promise<unknown>
 
 /**
+ * Takes a task waiting in "Chờ làm" through the claim call, which the board shows at once (`move`), then says so with
+ * the way back: the one place the card's button, the T key and a drop on "Đang thiết kế" share. `seen` is the status the
+ * person saw; a refusal rejects, and the caller says it.
+ */
+export async function claimWithUndo(args: {
+  task: string
+  sku: string | null
+  seen: DesignTaskStatus
+  move: MoveRunner
+  claim: (args: { task: string; seen_status: string }) => Promise<unknown>
+  unclaim: (args: { task: string; seen_status: string }) => Promise<unknown>
+  onDone: (message: string, undo: UndoMove) => void
+}): Promise<void> {
+  const { task, sku, seen, move, claim, unclaim, onDone } = args
+  await move(task, 'in_progress', () => claim({ task, seen_status: seen }))
+  onDone(`Đã nhận việc ${skuLabel(sku)}`, (again) => again(task, 'todo', () => unclaim({ task, seen_status: 'in_progress' })))
+}
+
+/**
  * Runs a move while the open board already shows the card where the move takes it. A refused move puts the board
  * back and rejects with the server's words; either way the board is read again. Without a board open, or for a move
  * that keeps the status, it only runs.

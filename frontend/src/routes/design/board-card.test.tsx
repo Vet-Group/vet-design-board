@@ -341,21 +341,50 @@ describe('BoardCard claim button', () => {
     renderClaimable({}, onClaim)
     await userEvent.click(claimButton() as HTMLElement)
     const busy = screen.getByRole('button', { name: 'Đang nhận việc MUG-ABC61' }) as HTMLButtonElement
-    expect(busy.disabled).toBe(true)
+    // Not `disabled`: a disabled button drops the keyboard's focus.
+    expect(busy.disabled).toBe(false)
+    expect(busy.getAttribute('aria-disabled')).toBe('true')
     expect(busy.getAttribute('aria-busy')).toBe('true')
     expect(busy.textContent).toBe('Đang nhận…')
+    busy.focus()
     await userEvent.click(busy)
     expect(onClaim).toHaveBeenCalledTimes(1)
+    expect(document.activeElement).toBe(busy)
     await act(async () => settle())
-    expect((claimButton() as HTMLButtonElement).disabled).toBe(false)
+    expect(claimButton()?.getAttribute('aria-disabled')).toBeNull()
   })
 
-  it('leaves room for the button under a wide card and a compact one', () => {
+  it('comes after the quick look button in the tab order', () => {
+    renderClaimable({ cover: COVER, cover_full: FULL })
+    const buttons = screen.getAllByRole('button').map((button) => button.getAttribute('aria-label') ?? button.textContent)
+    expect(buttons.indexOf('Nhận việc MUG-ABC61')).toBeGreaterThan(buttons.indexOf('Xem nhanh ảnh MUG-ABC61'))
+  })
+
+  it('adds no strip under the card: only its last row keeps clear of the button', () => {
+    const opener = () => screen.getByRole('button', { name: /^MUG-ABC61/ })
     renderClaimable()
-    expect(screen.getByRole('button', { name: /^MUG-ABC61/ }).className).toContain('pb-10')
+    expect(opener().className).not.toMatch(/\bpb-/)
+    // Nobody holds it and no chip: the designer line is the last row.
+    expect(screen.getByText('Chưa giao').className).toContain('pr-28')
+    cleanup()
+    renderClaimable({ priority: 2, deadline: '2099-12-24 17:00:00' })
+    expect(opener().className).not.toMatch(/\bpb-/)
+    expect(screen.getByText('Chưa giao').className).not.toContain('pr-28')
+    expect(screen.getByText('Hạn 24/12').parentElement?.className).toContain('pr-28')
     cleanup()
     renderClaimable({}, undefined, 'compact')
-    expect(screen.getByRole('button', { name: /^MUG-ABC61/ }).className).toContain('pb-10')
+    expect(screen.getByText('Chưa giao').className).toContain('pr-28')
+    cleanup()
+    renderClaimable({ priority: 2 }, undefined, 'compact')
+    expect(screen.getByText('Chưa giao').className).not.toContain('pr-28')
+    cleanup()
+    renderCard()
+    expect(screen.getByText('Chưa giao').className).not.toContain('pr-28')
+  })
+
+  it('is the touch-sized button of the Workspace', () => {
+    renderClaimable()
+    expect((claimButton() as HTMLElement).className).toContain('mobile:h-11')
   })
 })
 
@@ -365,12 +394,11 @@ describe('columnAge', () => {
     expect(columnAge(card({ status: 'todo', requested_at: '2026-12-07 09:00:00' }), now)).toEqual({ text: 'chờ nhận 3 ngày', late: false })
     expect(columnAge(card({ status: 'in_progress', started_at: '2026-12-01 08:00:00' }), now)).toEqual({ text: 'đang làm 9 ngày', late: true })
   })
-  it('says nothing under two days, so a day of waiting is not mistaken for the late chip', () => {
-    expect(columnAge(card({ status: 'todo', requested_at: '2026-12-09 09:00:00' }), now)).toBeNull()
-    expect(columnAge(card({ status: 'todo', requested_at: '2026-12-08 11:00:00' }), now)).toEqual({ text: 'chờ nhận 2 ngày', late: false })
+  it('shows nothing at 47 hours 59 minutes and "2 ngày" from 48 hours, so one day of waiting is not mistaken for the late chip', () => {
+    expect(columnAge(card({ status: 'todo', requested_at: '2026-12-08 12:00:01' }), now)).toBeNull()
+    expect(columnAge(card({ status: 'todo', requested_at: '2026-12-08 12:00:00' }), now)).toEqual({ text: 'chờ nhận 2 ngày', late: false })
   })
-  it('says nothing under a day, without a date, for a Lark row or in a column with its own clock', () => {
-    expect(columnAge(card({ status: 'todo', requested_at: '2026-12-10 01:00:00' }), now)).toBeNull()
+  it('says nothing without a date, for a Lark row or in a column with its own clock', () => {
     expect(columnAge(card({ status: 'in_progress', started_at: null }), now)).toBeNull()
     expect(columnAge(card({ status: 'todo', requested_at: '2026-11-01 09:00:00', is_legacy: 1 }), now)).toBeNull()
     expect(columnAge(card({ status: 'submitted', requested_at: '2026-11-01 09:00:00' }), now)).toBeNull()

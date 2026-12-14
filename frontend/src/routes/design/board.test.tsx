@@ -2213,6 +2213,37 @@ describe('the claim button on a card', () => {
     renderBoard('/design/board', WORKER)
     await userEvent.click(button() as HTMLElement)
     expect(await within(toast()).findByText('Task đã giao cho người khác.')).toBeTruthy()
-    await waitFor(() => expect((button() as HTMLButtonElement).disabled).toBe(false))
+    await waitFor(() => expect(button()?.getAttribute('aria-disabled')).toBeNull())
+  })
+
+  it('gives the focus back to the card a refused claim left, and to the next card after a claim', async () => {
+    state.board = query(board([card(), card({ name: 'DT-0002', sku: 'MUG-ABC62' })]))
+    // The card the person acted on leaves the focus behind, as the board does when it moves a card.
+    const dropFocus = () => (document.activeElement as HTMLElement).blur()
+    claimRun.mockImplementationOnce(async () => {
+      dropFocus()
+      throw { kind: 'server', status: 403, title: 'Không thực hiện được', detail: 'Task đã giao cho người khác.' } satisfies UiError
+    })
+    renderBoard('/design/board', WORKER)
+    await userEvent.click(button() as HTMLElement)
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: /^MUG-ABC61/ })))
+    claimRun.mockImplementationOnce(async () => {
+      dropFocus()
+      return 'in_progress'
+    })
+    await userEvent.click(button() as HTMLElement)
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: /^MUG-ABC62/ })))
+  })
+
+  it('leaves the focus where the person put it while a claim is on its way', async () => {
+    state.board = query(board([card(), card({ name: 'DT-0002', sku: 'MUG-ABC62' })]))
+    claimRun.mockResolvedValue('in_progress')
+    renderBoard('/design/board', WORKER)
+    await userEvent.click(button() as HTMLElement)
+    const search = screen.getByRole('combobox', { name: 'Tìm SKU' })
+    search.focus()
+    await within(toast()).findByText('Đã nhận việc MUG-ABC61')
+    await new Promise((resolve) => requestAnimationFrame(() => resolve(null)))
+    expect(document.activeElement).toBe(search)
   })
 })

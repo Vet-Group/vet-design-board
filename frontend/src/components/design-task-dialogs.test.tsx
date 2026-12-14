@@ -324,7 +324,12 @@ describe('CreateTaskDialog', () => {
     expect(designer.textContent).toContain('Designer Two')
   })
 
-  it('folds the design code field until it is asked for, and shows a SKU a prefill already sets', async () => {
+  const twoStores = () => {
+    const given = options()
+    return options({ stores: [...given.stores.slice(0, 1), { name: 'E2EOTHER', label: 'Other design store', status: 'live', default_designer: null }] })
+  }
+
+  it('folds the design code field until it is asked for, and focuses it once, as it opens', async () => {
     const { dialog } = openCreate()
     expect(within(dialog).queryByRole('textbox', { name: /^Dùng lại mã thiết kế/ })).toBeNull()
     const open = within(dialog).getByRole('button', { name: 'Dùng lại mã thiết kế' })
@@ -333,6 +338,29 @@ describe('CreateTaskDialog', () => {
     const field = within(dialog).getByRole('textbox', { name: /^Dùng lại mã thiết kế/ })
     expect(document.activeElement).toBe(field)
     expect(within(dialog).queryByRole('button', { name: 'Dùng lại mã thiết kế' })).toBeNull()
+  })
+
+  it('does not take the focus back when the store or the kind of work changes after it opened', async () => {
+    const { dialog } = openCreate(null, twoStores())
+    await choose(dialog, 'Store', /^Demo design store/)
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Dùng lại mã thiết kế' }))
+    lookup.matches = [match()]
+    await userEvent.type(within(dialog).getByRole('textbox', { name: /^Dùng lại mã thiết kế/ }), 'MUG-ABC')
+    await userEvent.click(await within(dialog).findByRole('radio', { name: 'MUG-ABC61' }))
+    // The chosen SKU is dropped with the store: the field comes back, but not with the focus.
+    await choose(dialog, 'Store', /^Other design store/)
+    expect(document.activeElement).not.toBe(within(dialog).getByRole('textbox', { name: /^Dùng lại mã thiết kế/ }))
+    await userEvent.click(within(dialog).getByRole('radio', { name: 'Video' }))
+    expect(document.activeElement).not.toBe(within(dialog).getByRole('textbox', { name: /^Dùng lại mã thiết kế/ }))
+  })
+
+  it('keeps the toggle of the design code closed until a store is chosen', async () => {
+    const { dialog } = openCreate(null, twoStores())
+    const open = () => within(dialog).getByRole('button', { name: 'Dùng lại mã thiết kế' }) as HTMLButtonElement
+    expect(open().disabled).toBe(true)
+    expect(open().title).toBe('Chọn store trước')
+    await choose(dialog, 'Store', /^Demo design store/)
+    expect(open().disabled).toBe(false)
   })
 
   it('shows the design code of a prefill without a button to open it', () => {

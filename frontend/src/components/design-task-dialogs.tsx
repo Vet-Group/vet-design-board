@@ -339,6 +339,12 @@ export interface TaskPrefill {
 /** "Dùng lại mã thiết kế": active SKUs of the chosen store and work type that start with what is typed. */
 function SkuReuse({ store, workType, value, onChange, focus = false }: { store: string; workType: string; value: DesignSkuMatch | null; onChange: (sku: DesignSkuMatch | null) => void; focus?: boolean }) {
   const [typed, setTyped] = useState('')
+  // Asked for by its toggle: the focus goes to the field once, as it opens, and never again as the store or the work type changes.
+  const input = useRef<HTMLInputElement>(null)
+  const focusOnOpen = useRef(focus)
+  useEffect(() => {
+    if (focusOnOpen.current) input.current?.focus()
+  }, [])
   const query = useDebounced(typed.trim())
   const found = useSkuLookup(value ? '' : query)
   const fit = (found.data ?? []).filter((sku) => sku.design_store === store && sku.work_type === workType)
@@ -358,7 +364,7 @@ function SkuReuse({ store, workType, value, onChange, focus = false }: { store: 
   return (
     <div className="flex flex-col gap-1.5">
       <Field label="Dùng lại mã thiết kế" hint={store ? 'Gõ đầu SKU cùng store và cùng loại việc' : 'Chọn store trước'}>
-        <Input value={typed} disabled={!store} onChange={(event) => setTyped(event.target.value)} className="font-mono" autoComplete="off" spellCheck={false} autoFocus={focus} />
+        <Input value={typed} disabled={!store} onChange={(event) => setTyped(event.target.value)} className="font-mono" autoComplete="off" spellCheck={false} ref={input} />
       </Field>
       {found.error ? <p className="m-0 text-[12.5px] text-danger-strong">{found.error.detail ?? found.error.title}</p> : null}
       {query && found.data && fit.length === 0 ? <p className="m-0 text-[12.5px] text-muted">Không có SKU khớp.</p> : null}
@@ -565,7 +571,7 @@ function CreateForm({ options, prefill, onClose, onCreated, onOpenTask }: { opti
             ) : reuseOpen || reuse ? (
               <SkuReuse store={store} workType={workType} value={reuse} onChange={setReuse} focus={reuseOpen} />
             ) : (
-              <Button size="sm" variant="ghost" aria-expanded={false} onClick={() => setReuseOpen(true)} className="-ml-2.5">
+              <Button size="sm" variant="ghost" aria-expanded={false} disabled={!store} title={store ? undefined : 'Chọn store trước'} onClick={() => setReuseOpen(true)} className="-ml-2.5">
                 Dùng lại mã thiết kế
                 <ChevronDown className="size-3.5" aria-hidden />
               </Button>

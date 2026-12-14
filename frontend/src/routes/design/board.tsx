@@ -38,7 +38,7 @@ import {
 } from '@vet/ui'
 import { CreateTaskDialog, type TaskPrefill } from '../../components/design-task-dialogs'
 import { DesignTaskSheet, PriorityChip, STATUS_TONE, SalesChip } from '../../components/design-task-sheet'
-import { boardKey, DESIGN_COLUMNS, DESIGN_FEATURE, DESIGN_PRIORITY_LABEL, DESIGN_ROWS_PAGE, DESIGN_SHOWN_MAX, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, skuLabel, useBoardPatch, useDesignBoard, useDesignBoardOptions, useDesignColumnPage, useClaimDesignTask, useDesignGridRows, useDesignRows, useDesignSuggest, useOptimisticMove, useUnclaimDesignTask, type ShownCards, type UndoMove } from '../../lib/design-board-api'
+import { boardKey, claimWithUndo, DESIGN_COLUMNS, DESIGN_FEATURE, DESIGN_PRIORITY_LABEL, DESIGN_ROWS_PAGE, DESIGN_SHOWN_MAX, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, skuLabel, useBoardPatch, useDesignBoard, useDesignBoardOptions, useDesignColumnPage, useClaimDesignTask, useDesignGridRows, useDesignRows, useDesignSuggest, useOptimisticMove, useUnclaimDesignTask, type ShownCards, type UndoMove } from '../../lib/design-board-api'
 import { useDesignTaskMoves } from '../../lib/design-board-realtime'
 import { presetFor, readPresetChoice, REVIEW_ROLE, writePresetChoice, type BoardPresetId } from '../../lib/remembered-design-board'
 import { useCollapsedColumns } from './board-collapse'
@@ -784,15 +784,18 @@ function BoardScreen({ mayCreate, mayManage, mayWork }: { mayCreate: boolean; ma
   // once, so the memoised cards keep their render; it reads what is current when it is pressed.
   const claimNow = useRef<(card: DesignTaskCard) => Promise<void>>(async () => undefined)
   useEffect(() => {
+    // The focus is the person's own when it is still somewhere on the page; only a focus the move dropped is given back.
+    const lost = () => !document.activeElement || document.activeElement === document.body || !document.activeElement.isConnected
     claimNow.current = async (card) => {
       const next = nextInColumn(card.name)
       try {
-        await move(card.name, 'in_progress', () => claim({ task: card.name, seen_status: card.status }))
-        done(`Đã nhận việc ${skuLabel(card.sku)}`, (again) => again(card.name, 'todo', () => unclaim({ task: card.name, seen_status: 'in_progress' })))
-        // The claimed card has left "Chờ làm": the focus goes to the card that took its place.
-        if (next) cardElement(next)?.focus()
+        await claimWithUndo({ task: card.name, sku: card.sku, seen: card.status, move, claim, unclaim, onDone: done })
+        // The claimed card has left "Chờ làm": the focus goes to the card that took its place, else to the claimed card.
+        requestAnimationFrame(() => lost() && (next ? cardElement(next) : cardElement(card.name))?.focus())
       } catch (error) {
         say(errorText(error as UiError))
+        // The refused card went back where it was, as a new element: the focus returns to it.
+        requestAnimationFrame(() => lost() && cardElement(card.name)?.focus())
       }
     }
   })

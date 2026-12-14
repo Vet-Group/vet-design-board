@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { roundPictures, type Picture, type Review } from '../../components/design-round-images'
 import { Button, Kbd, Popover, PopoverContent, PopoverTrigger, type UiError } from '@vet/ui'
-import { type MoveRunner, type UndoMove, skuLabel, useApproveDesignTask, useClaimDesignTask, useDesignTaskRead, useUnclaimDesignTask } from '../../lib/design-board-api'
+import { claimWithUndo, type MoveRunner, type UndoMove, skuLabel, useApproveDesignTask, useClaimDesignTask, useDesignTaskRead, useUnclaimDesignTask } from '../../lib/design-board-api'
 import type { DesignTaskCard, DesignTaskSheet } from '../../types/design-board'
 
 const DesignLightbox = lazy(() => import('../../components/design-lightbox'))
@@ -177,8 +177,7 @@ export function useBoardKeys({
       const sheet = await read({ name: card.name })
       if (!sheet.actions.claim.allowed) return onSay(sheet.actions.claim.reason || 'Bạn không nhận được task này.')
       const next = nextInColumn(card.name)
-      await move(card.name, 'in_progress', () => claim({ task: card.name, seen_status: sheet.task.status }))
-      onDone(`Đã nhận việc ${skuLabel(card.sku)}`, (again) => again(card.name, 'todo', () => unclaim({ task: card.name, seen_status: 'in_progress' })))
+      await claimWithUndo({ task: card.name, sku: card.sku, seen: sheet.task.status, move, claim, unclaim, onDone })
       // The claimed card has left "Chờ làm": the focus stays in it, on the card that took its place.
       if (next) cardElement(next)?.focus()
     })
