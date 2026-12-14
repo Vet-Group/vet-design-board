@@ -250,7 +250,7 @@ describe('DesignBoard access and states', () => {
   it('glides a card that moved to another column from its old place, and no card of the first board', () => {
     const glide = vi.fn()
     Element.prototype.animate = glide
-    Element.prototype.getAnimations = () => []
+    document.getAnimations = () => []
     // jsdom lays nothing out: each column is a strip 200px wide, and a card's box is where its column is.
     const strip: Record<string, number> = { todo: 0, in_progress: 200 }
     const box = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
@@ -272,7 +272,7 @@ describe('DesignBoard access and states', () => {
     } finally {
       box.mockRestore()
       Reflect.deleteProperty(Element.prototype, 'animate')
-      Reflect.deleteProperty(Element.prototype, 'getAnimations')
+      Reflect.deleteProperty(document, 'getAnimations')
     }
   })
 

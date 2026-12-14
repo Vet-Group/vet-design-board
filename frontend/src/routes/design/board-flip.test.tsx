@@ -30,21 +30,29 @@ describe('useCardFlight', () => {
   const animate = vi.fn<(keyframes: { transform: string }[], options: KeyframeAnimationOptions) => void>()
   const flown = (): HTMLElement[] => animate.mock.instances as unknown as HTMLElement[]
   let box: ReturnType<typeof vi.spyOn>
+  /** What happened, in order: a box read (`measure`) or a flight cut off (`cancel`). */
+  let calls: string[]
+  /** The column with no box at all (a hidden tab on a phone, a folded away column). */
+  let hidden: number | null
   beforeEach(() => {
     animate.mockReset()
+    calls = []
+    hidden = null
     Element.prototype.animate = animate as unknown as Element['animate']
-    Element.prototype.getAnimations = () => []
+    document.getAnimations = () => []
     // A card sits 200px per column to the right and 60px per place down.
     box = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      calls.push('measure')
       const column = Number(this.parentElement?.dataset.column)
-      return { left: column * 200, top: [...(this.parentElement?.children ?? [])].indexOf(this) * 60, width: 100, height: 50 } as DOMRect
+      const size = column === hidden ? { width: 0, height: 0 } : { width: 100, height: 50 }
+      return { left: column * 200, top: [...(this.parentElement?.children ?? [])].indexOf(this) * 60, ...size } as DOMRect
     })
   })
   afterEach(() => {
     cleanup()
     box.mockRestore()
     Reflect.deleteProperty(Element.prototype, 'animate')
-    Reflect.deleteProperty(Element.prototype, 'getAnimations')
+    Reflect.deleteProperty(document, 'getAnimations')
     vi.unstubAllGlobals()
   })
 
@@ -73,12 +81,52 @@ describe('useCardFlight', () => {
     expect(names).toEqual(['c'])
   })
 
-  it('cuts off a flight still in the air before it measures the cards', () => {
-    const cancel = vi.fn()
-    Element.prototype.getAnimations = () => [{ id: 'board-flip', cancel } as unknown as Animation, { id: 'other', cancel: vi.fn() } as unknown as Animation]
+  it('cuts off a flight still in the air, and only ours, before it measures the cards where they rest', () => {
+    const cancel = vi.fn(() => calls.push('cancel'))
+    const other = vi.fn()
+    document.getAnimations = () => [{ id: 'board-flip', cancel } as unknown as Animation, { id: 'other', cancel: other } as unknown as Animation]
+    const view = render(<Columns left={['a']} right={[]} />)
+    expect(calls).toEqual([])
+    view.rerender(<Columns left={[]} right={['a']} />)
+    // The old box is read while the old board is on screen; the flight is cut off; only then the new box is read.
+    expect(calls).toEqual(['measure', 'cancel', 'measure'])
+    expect(other).not.toHaveBeenCalled()
+  })
+
+  describe('on a screen 50px wide and 30px high', () => {
+    beforeEach(() => {
+      vi.stubGlobal('innerWidth', 50)
+      vi.stubGlobal('innerHeight', 30)
+    })
+
+    it('skips a card that moves between two places, both off the screen', () => {
+      const view = render(<Columns left={['a', 'b', 'c']} right={[]} />)
+      // `b` and `c` swap the places at 60px and 120px down: neither is on screen.
+      view.rerender(<Columns left={['a', 'c', 'b']} right={[]} />)
+      expect(animate).not.toHaveBeenCalled()
+    })
+
+    it('glides a card that leaves or reaches the screen', () => {
+      const view = render(<Columns left={['a', 'b']} right={[]} />)
+      view.rerender(<Columns left={['b', 'a']} right={[]} />)
+      expect(flown().map((card) => card.dataset.flip).sort()).toEqual(['a', 'b'])
+    })
+  })
+
+  it('does not glide a card into or out of a column with no box (a hidden tab)', () => {
+    hidden = 1
+    const view = render(<Columns left={['a']} right={['b']} />)
+    view.rerender(<Columns left={['b']} right={['a']} />)
+    expect(animate).not.toHaveBeenCalled()
+  })
+
+  it('survives the board unmounting mid-flight', () => {
+    const oops = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     const view = render(<Columns left={['a']} right={[]} />)
     view.rerender(<Columns left={[]} right={['a']} />)
-    expect(cancel).toHaveBeenCalledTimes(1)
+    expect(animate).toHaveBeenCalledTimes(1)
+    expect(() => view.unmount()).not.toThrow()
+    oops.mockRestore()
   })
 
   it('glides even when the person asked for less motion', () => {

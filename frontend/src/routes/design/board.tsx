@@ -268,7 +268,7 @@ function Board({
 }) {
   const [tab, setTab] = useState<DesignColumnStatus>('todo')
   // A card that turns up in another column or place (a drag, a decision, another person's move) glides there from where it was.
-  useCardFlight(columns.map((column) => `${column.status}:${column.cards.map((card) => card.name).join(',')}`).join(';'), drag.dragging)
+  useCardFlight(columns.map((column) => `${column.status}:${column.cards.map((card) => (lanes ? `${card.name}@${laneKey(card)}` : card.name)).join(',')}`).join(';'), drag.dragging)
   // A phone shows one column behind its tab: nothing folds there.
   const folded = (status: DesignColumnStatus) => !phone && collapsed.has(status)
   // Folding swaps the strip and the header button: keep the keyboard on the button that took its place.

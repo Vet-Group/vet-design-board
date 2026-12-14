@@ -38,7 +38,9 @@ export function playFlight(from: ReadonlyMap<string, Box>): void {
   if (!from.size) return
   const cards = [...document.querySelectorAll<HTMLElement>('[data-flip]')]
   if (typeof cards[0]?.animate !== 'function') return
-  for (const card of cards) card.getAnimations().forEach((flight) => flight.id === FLIGHT && flight.cancel())
+  document.getAnimations().forEach((flight) => {
+    if (flight.id === FLIGHT) flight.cancel()
+  })
   const moves = cards.flatMap((card) => {
     const before = from.get(card.dataset.flip!)
     const { left, top, width, height } = card.getBoundingClientRect()
@@ -59,6 +61,9 @@ export function playFlight(from: ReadonlyMap<string, Box>): void {
  * plays as the new board is laid out, before it is painted. `held` is the task being dragged: it does not fly.
  */
 export function useCardFlight(key: string, held: string | null): void {
+  // shortcut: the boxes are read during render, which is pure only while a render is not thrown away and redone after the DOM changed;
+  // a concurrent render that is restarted after a commit would read boxes already moved. Fine for this board's synchronous updates;
+  // move the read into a ref refreshed in a layout effect if the board's updates ever run in a transition or behind Suspense.
   const [placed, setPlaced] = useState(() => ({ key, from: new Map<string, Box>() as ReadonlyMap<string, Box> }))
   if (placed.key !== key) setPlaced({ key, from: measureCards(held) })
   useLayoutEffect(() => playFlight(placed.from), [placed])
