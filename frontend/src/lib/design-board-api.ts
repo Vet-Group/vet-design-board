@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useFrappeGetCall } from 'frappe-react-sdk'
-import { toUiError, useMutation, useQuery, type Mutation, type Query } from '@vet/ui'
+import { toUiError, useMutation, useQuery, type Mutation, type Query, type UiError } from '@vet/ui'
 import type {
   AmazonListing,
   CreativeRatio,
@@ -14,11 +14,13 @@ import type {
   DesignOverview,
   DesignOverviewQuery,
   DesignDuplicate,
+  DesignGridTotals,
   DesignPriority,
   DesignSkuMatch,
   DesignSkuSuggestion,
   DesignTaskCreated,
   DesignTaskEventKind,
+  DesignTaskRow,
   DesignTaskRows,
   DesignTaskSheet,
   DesignTaskStatus,
@@ -240,10 +242,121 @@ export const designRowsParams = (filters: DesignBoardFilters, page: number, sort
 export const useDesignRows = (filters: DesignBoardFilters, page: number, sort: string, enabled = true): Query<DesignTaskRows> =>
   useQuery(DESIGN_BOARD_METHOD.rows, designRowsParams(filters, page, sort), enabled, { keepPrevious: true })
 
-/** The rows of the grid view in one read, at most the server's `GRID_MAX`; `total` is every row the filters match. One
- * read, so the rows a screen shows always belong to one set of filters. */
-export const useDesignGridRows = (filters: DesignBoardFilters, enabled: boolean): Query<DesignTaskRows> =>
-  useQuery(DESIGN_BOARD_METHOD.grid, filterParams(filters), enabled, { keepPrevious: true })
+/** Rows a read of the grid asks for at a time, and the most the server gives in one answer (`design_board.GRID_MAX`). */
+export const DESIGN_GRID_PAGE = 100
+const DESIGN_GRID_MAX = 500
+
+/** What the grid draws: what its bar and group headers add up, and the rows of each group read so far. */
+export interface DesignGrid {
+  /** Over every row the filters match; null until read. */
+  totals: DesignGridTotals | null
+  /** The rows read so far of each group (key `""` when the grid groups by nothing), in the order the grid sorts. */
+  rows: Readonly<Record<string, DesignTaskRow[]>>
+  /** The groups a page is on its way for, and why a page did not come. */
+  loading: ReadonlySet<string>
+  failed: Readonly<Record<string, UiError>>
+  error: UiError | null
+  offline: boolean
+  /** Reads everything again: the totals, and the rows already read. */
+  reload: () => void
+  /** Reads the next page of a group. */
+  more: (key: string) => void
+}
+
+const NO_ROWS: Readonly<Record<string, DesignTaskRow[]>> = {}
+const NO_KEYS: ReadonlySet<string> = new Set()
+
+/**
+ * The grid view: what it adds up over all the rows (one read, at the start and again when it changes), and the rows
+ * themselves by page, as far as the person scrolls, for each group. The server sorts and groups (`design_board.grid`), so
+ * no row is out of reach; a read of other filters, sort or group starts the rows over.
+ */
+export function useDesignGrid(filters: DesignBoardFilters, sort: string, group: string, enabled: boolean): DesignGrid {
+  const base = { ...filterParams(filters), group }
+  const totals = useQuery<DesignGridTotals>(DESIGN_BOARD_METHOD.grid, { ...base, page_length: 0 }, enabled, { keepPrevious: true })
+  const page = useMutation<Record<string, unknown>, DesignTaskRows>(DESIGN_BOARD_METHOD.grid)
+  const read = JSON.stringify([base, sort])
+  const [held, setHeld] = useState<{ read: string; by: Record<string, DesignTaskRow[]> }>({ read, by: {} })
+  const [busy, setBusy] = useState<ReadonlySet<string>>(NO_KEYS)
+  const [failed, setFailed] = useState<{ read: string; by: Record<string, UiError> }>({ read, by: {} })
+  const rows = held.read === read ? held.by : NO_ROWS
+  const latest = useRef({ read, rows, base, sort })
+  useEffect(() => {
+    latest.current = { read, rows, base, sort }
+  })
+  const asking = useRef(new Set<string>())
+
+  const more = useCallback(
+    (key: string) => {
+      const now = latest.current
+      const mark = `${now.read}|${key}`
+      if (asking.current.has(mark)) return
+      asking.current.add(mark)
+      setBusy((was) => new Set([...was, mark]))
+      page
+        .run({ ...now.base, sort: now.sort, key, start: now.rows[key]?.length ?? 0, page_length: DESIGN_GRID_PAGE })
+        .then(
+          (answer) => {
+            setHeld((was) => {
+              const by = was.read === now.read ? was.by : {}
+              return { read: now.read, by: { ...by, [key]: [...(by[key] ?? []), ...answer.rows] } }
+            })
+            setFailed((was) => (was.read === now.read && was.by[key] ? { read: now.read, by: Object.fromEntries(Object.entries(was.by).filter(([name]) => name !== key)) } : was))
+          },
+          (failure: UiError) => setFailed((was) => ({ read: now.read, by: { ...(was.read === now.read ? was.by : {}), [key]: failure } })),
+        )
+        .finally(() => {
+          asking.current.delete(mark)
+          setBusy((was) => new Set([...was].filter((one) => one !== mark)))
+        })
+    },
+    [page],
+  )
+
+  // The rows already read are read again as they were, a page of the most the server gives at a time, and replace the
+  // old ones when they all came.
+  const rereadRows = useCallback(async () => {
+    const now = latest.current
+    for (const [key, old] of Object.entries(now.rows)) {
+      let got: DesignTaskRow[] = []
+      try {
+        while (got.length < old.length) {
+          const answer = await page.run({ ...now.base, sort: now.sort, key, start: got.length, page_length: Math.min(DESIGN_GRID_MAX, old.length - got.length) })
+          if (!answer.rows.length) break
+          got = [...got, ...answer.rows]
+        }
+      } catch {
+        // The totals say what went wrong; the rows stay as they were.
+        return
+      }
+      setHeld((was) => (was.read === now.read ? { read: now.read, by: { ...was.by, [key]: got } } : was))
+    }
+  }, [page])
+  const reload = useCallback(() => {
+    totals.reload()
+    void rereadRows()
+  }, [totals, rereadRows])
+  // A change of what the totals say (a move, an edit, another person's work) is a change of the rows too.
+  const seen = useRef(totals.data)
+  useEffect(() => {
+    if (seen.current && totals.data && seen.current !== totals.data) void rereadRows()
+    seen.current = totals.data
+  }, [totals.data, rereadRows])
+
+  return useMemo(
+    () => ({
+      totals: totals.loading ? null : totals.data,
+      rows,
+      loading: new Set([...busy].filter((mark) => mark.startsWith(`${read}|`)).map((mark) => mark.slice(read.length + 1))),
+      failed: failed.read === read ? failed.by : {},
+      error: totals.error,
+      offline: totals.offline,
+      reload,
+      more,
+    }),
+    [totals.loading, totals.data, totals.error, totals.offline, rows, busy, failed, read, reload, more],
+  )
+}
 
 /** The next cards of one column ("Xem thêm"). */
 export const useDesignColumnPage = (): Mutation<{ status: DesignColumnStatus; filters: string; start: number }, DesignBoardColumn> =>

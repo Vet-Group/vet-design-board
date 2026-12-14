@@ -4,9 +4,9 @@ import type { ReactNode } from 'react'
 import { FrappeContext, useFrappeGetCall, useSWRConfig } from 'frappe-react-sdk'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { UiError } from '@vet/ui'
-import { board, card } from '../test-support/design-board-fixtures'
+import { board, card, row } from '../test-support/design-board-fixtures'
 import type { DesignBoardChanges, DesignBoardColumns, DesignColumnStatus } from '../types/design-board'
-import { boardKey, DESIGN_COLUMNS, designTaskPath, moveCard, patchBoard, useBoardPatch, UPLOADS_AT_ONCE, uploadImages, useOptimisticMove } from './design-board-api'
+import { boardKey, DESIGN_COLUMNS, designTaskPath, moveCard, patchBoard, useBoardPatch, UPLOADS_AT_ONCE, uploadImages, useDesignGrid, useOptimisticMove } from './design-board-api'
 
 describe('moveCard', () => {
   const before = board([card({ name: 'DT-1' }), card({ name: 'DT-2', sku: 'MUG-ABC62' }), card({ name: 'DT-3', status: 'in_progress' })], { todo: 40 })
@@ -368,5 +368,88 @@ describe('useBoardPatch', () => {
     })
     expect(await patching).toBe('skip')
     expect(namesIn(result.current.board.data, 'in_progress')).not.toContain('DT-2')
+  })
+})
+
+describe('useDesignGrid', () => {
+  const GRID = 'vet_design_board.screens.design_board.grid'
+  const get = vi.fn()
+  const post = vi.fn()
+  const wrapper = ({ children }: { children: ReactNode }) => <FrappeContext.Provider value={{ call: { get, post } } as never}>{children}</FrappeContext.Provider>
+  const totals = (total: number, groups: unknown = null) => ({ message: { total, sums: { rounds_count: 0, points: 0 }, groups } })
+  /** The page a read of `total` rows answers for `args`, rows named by their place. */
+  const answer = (total: number) => (_method: string, args: { start: number; page_length: number }) =>
+    Promise.resolve({ message: { rows: Array.from({ length: Math.max(0, Math.min(args.page_length, total - args.start)) }, (_, at) => row({ name: `DT-${args.start + at}` })), total } })
+  afterEach(() => {
+    get.mockReset()
+    post.mockReset()
+  })
+
+  it('reads the totals once and a group\'s rows a page at a time, one page at a time for a group', async () => {
+    get.mockResolvedValue(totals(250))
+    post.mockImplementation(answer(250))
+    const { result } = renderHook(() => useDesignGrid({ design_store: 'PAGES' }, 'status asc', '', true), { wrapper })
+    expect(result.current.totals).toBeNull()
+    await waitFor(() => expect(result.current.totals?.total).toBe(250))
+    expect(get).toHaveBeenCalledWith(GRID, { filters: '{"design_store":"PAGES"}', group: '', page_length: 0 })
+    // Two asks in one breath read one page.
+    act(() => {
+      result.current.more('')
+      result.current.more('')
+    })
+    await waitFor(() => expect(result.current.rows['']?.length).toBe(100))
+    expect(post).toHaveBeenCalledTimes(1)
+    expect(post).toHaveBeenCalledWith(GRID, { filters: '{"design_store":"PAGES"}', group: '', sort: 'status asc', key: '', start: 0, page_length: 100 })
+    act(() => result.current.more(''))
+    await waitFor(() => expect(result.current.rows['']?.length).toBe(200))
+    expect(post).toHaveBeenLastCalledWith(GRID, expect.objectContaining({ start: 100 }))
+    expect(result.current.rows['']?.map((one) => one.name).slice(99, 101)).toEqual(['DT-99', 'DT-100'])
+    expect(result.current.loading.size).toBe(0)
+  })
+
+  it('keeps the rows of each group apart, and starts the rows over for another sort but not the totals', async () => {
+    get.mockResolvedValue(totals(3, [{ key: 'todo', label: null, count: 2, points: 0 }, { key: 'done', label: null, count: 1, points: 0 }]))
+    post.mockImplementation(answer(2))
+    const { result, rerender } = renderHook(({ sort }: { sort: string }) => useDesignGrid({ design_store: 'GROUPS' }, sort, 'status', true), { wrapper, initialProps: { sort: '' } })
+    await waitFor(() => expect(result.current.totals?.groups).toHaveLength(2))
+    await act(async () => {
+      result.current.more('todo')
+      result.current.more('done')
+    })
+    await waitFor(() => expect(Object.keys(result.current.rows).sort()).toEqual(['done', 'todo']))
+    expect(post).toHaveBeenCalledWith(GRID, expect.objectContaining({ key: 'done', group: 'status', start: 0 }))
+    const asked = get.mock.calls.length
+    rerender({ sort: 'sku desc' })
+    expect(result.current.rows).toEqual({})
+    expect(result.current.totals?.total).toBe(3)
+    expect(get).toHaveBeenCalledTimes(asked)
+  })
+
+  it('reads again, as they were, the rows read so far, when asked to reload', async () => {
+    get.mockResolvedValue(totals(130))
+    post.mockImplementation(answer(130))
+    const { result } = renderHook(() => useDesignGrid({ design_store: 'RELOAD' }, '', '', true), { wrapper })
+    await waitFor(() => expect(result.current.totals?.total).toBe(130))
+    act(() => result.current.more(''))
+    await waitFor(() => expect(result.current.rows['']?.length).toBe(100))
+    post.mockClear()
+    const before = result.current.rows
+    act(() => result.current.reload())
+    await waitFor(() => expect(result.current.rows).not.toBe(before))
+    expect(post).toHaveBeenCalledWith(GRID, expect.objectContaining({ start: 0, page_length: 100 }))
+    expect(result.current.rows['']).toHaveLength(100)
+  })
+
+  it('tells why a page did not come, and reads nothing while it is off', async () => {
+    get.mockResolvedValue(totals(10))
+    post.mockRejectedValue({ httpStatus: 500 })
+    const { result } = renderHook(() => useDesignGrid({ design_store: 'FAILS' }, '', '', true), { wrapper })
+    await waitFor(() => expect(result.current.totals?.total).toBe(10))
+    act(() => result.current.more(''))
+    await waitFor(() => expect(result.current.failed['']?.kind).toBe('server'))
+    expect(result.current.rows['']).toBeUndefined()
+    get.mockClear()
+    renderHook(() => useDesignGrid({ design_store: 'OFF' }, '', '', false), { wrapper })
+    expect(get).not.toHaveBeenCalled()
   })
 })

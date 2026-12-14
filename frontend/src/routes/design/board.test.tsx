@@ -8,7 +8,8 @@ import { SessionProvider, type UiError, type Query } from '@vet/ui'
 import { bootOf, bootState, settleThenCleanup, mockViewport, query } from '@vet/ui/test-support'
 import { choose } from '../../test-support/combobox'
 import { actions, board, card, fields, options, round, row, sheet, DESIGNER, NOT_NOW, NO_RIGHT, OTHER_DESIGNER } from '../../test-support/design-board-fixtures'
-import type { DesignBoardColumns, DesignBoardFilters, DesignBoardOptions, DesignDuplicate, DesignSkuSuggestion, DesignTaskRows, DesignTaskSheet, DesignThemeSuggestion } from '../../types/design-board'
+import type { DesignGrid } from '../../lib/design-board-api'
+import type { DesignBoardColumns, DesignBoardFilters, DesignBoardOptions, DesignDuplicate, DesignSkuSuggestion, DesignTaskRow, DesignTaskRows, DesignTaskSheet, DesignThemeSuggestion } from '../../types/design-board'
 import { DesignBoard } from './board'
 import { CHECKING, NO_MOVE } from './board-drag'
 
@@ -43,6 +44,7 @@ const moved: [string, unknown][] = []
 const assignRun = vi.fn()
 const priorityRun = vi.fn()
 const optionQueries = new Map<boolean, Query<DesignBoardOptions>>()
+const gridAnswers = new WeakMap<object, { group: string; answer: DesignGrid }>()
 const updateRun = vi.fn()
 
 vi.mock('frappe-react-sdk', () => ({ useFrappeEventListener: () => undefined }))
@@ -80,9 +82,32 @@ vi.mock('../../lib/design-board-api', async (importOriginal) => ({
     if (enabled) state.rowsAsked.push({ filters, page, sort })
     return (filters.legacy && state.larkRows) || state.rows
   },
-  useDesignGridRows: (filters: DesignBoardFilters, enabled: boolean) => {
+  // The grid as the server would answer for the rows of `state.rows`, kept while those rows are, as the real hook keeps its answer.
+  useDesignGrid: (filters: DesignBoardFilters, _sort: string, group: string, enabled: boolean) => {
     if (enabled) state.rowsAsked.push({ filters, page: 0, sort: 'grid' })
-    return state.rows
+    const found = state.rows
+    const cached = gridAnswers.get(found)
+    if (cached?.group === group) return cached.answer
+    const data = found.data
+    const key = (one: DesignTaskRow) => (group ? String((one as unknown as Record<string, unknown>)[group] ?? '') : '')
+    const keys = [...new Set((data?.rows ?? []).map(key))]
+    const of = (name: string) => (data?.rows ?? []).filter((one) => key(one) === name)
+    const answer = {
+      totals: data && {
+        total: data.total,
+        sums: { rounds_count: data.rows.reduce((all, one) => all + one.rounds_count, 0), points: 0, ...(data.rows.some((one) => one.sales !== undefined) ? { sales: 0 } : {}) },
+        groups: group ? keys.map((name) => ({ key: name, label: null, count: of(name).length, points: 0 })) : null,
+      },
+      rows: Object.fromEntries(keys.map((name) => [name, of(name)])),
+      loading: new Set<string>(),
+      failed: {},
+      error: found.error,
+      offline: found.offline,
+      reload: found.reload,
+      more: vi.fn(),
+    }
+    gridAnswers.set(found, { group, answer })
+    return answer
   },
   useDesignTaskRead: () => ({ run: readRun, busy: false }),
   useDesignColumnPage: () => ({ run: columnRun, busy: false }),

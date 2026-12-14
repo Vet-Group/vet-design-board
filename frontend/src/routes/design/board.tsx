@@ -38,7 +38,7 @@ import {
 } from '@vet/ui'
 import { CreateTaskDialog, type TaskPrefill } from '../../components/design-task-dialogs'
 import { DesignTaskSheet, PriorityChip, STATUS_TONE, SalesChip } from '../../components/design-task-sheet'
-import { boardKey, claimWithUndo, DESIGN_COLUMNS, DESIGN_FEATURE, DESIGN_PRIORITY_LABEL, DESIGN_ROWS_PAGE, DESIGN_SHOWN_MAX, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, skuLabel, useAssignDesignTask, useBoardPatch, useDesignBoard, useDesignBoardOptions, useDesignColumnPage, useClaimDesignTask, useDesignGridRows, useDesignRows, useDesignSuggest, useOptimisticMove, useSetDesignPriority, useUnclaimDesignTask, useUpdateDesignTask, type ShownCards, type UndoMove } from '../../lib/design-board-api'
+import { boardKey, claimWithUndo, DESIGN_COLUMNS, DESIGN_FEATURE, DESIGN_PRIORITY_LABEL, DESIGN_ROWS_PAGE, DESIGN_SHOWN_MAX, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, skuLabel, useAssignDesignTask, useBoardPatch, useDesignBoard, useDesignBoardOptions, useDesignColumnPage, useClaimDesignTask, useDesignGrid, useDesignRows, useDesignSuggest, useOptimisticMove, useSetDesignPriority, useUnclaimDesignTask, useUpdateDesignTask, type ShownCards, type UndoMove } from '../../lib/design-board-api'
 import { useDesignTaskMoves } from '../../lib/design-board-realtime'
 import { presetFor, readPresetChoice, REVIEW_ROLE, writePresetChoice, type BoardPresetId } from '../../lib/remembered-design-board'
 import { useCollapsedColumns } from './board-collapse'
@@ -710,8 +710,9 @@ function BoardScreen({ mayCreate, mayManage, mayWork }: { mayCreate: boolean; ma
   const halted = stopped?.key === filterKey ? stopped.by : {}
   const board = useDesignBoard(boardFilters, !list, counts)
   const pageRows = useDesignRows(listFilters, url.page, sort, list && !grid)
-  const gridRows = useDesignGridRows(listFilters, grid)
-  const rows = grid ? gridRows : pageRows
+  const gridRead = useDesignGrid(listFilters, url.sort ?? '', url.group ?? '', grid)
+  // The grid keeps its rows by group, and reads its totals apart from them; the other views read a page.
+  const rows = grid ? { data: gridRead.totals && { rows: Object.values(gridRead.rows).flat(), total: gridRead.totals.total }, loading: gridRead.totals === null && !gridRead.error, error: gridRead.error, offline: gridRead.offline, reload: gridRead.reload } : pageRows
   const listTop = useRef<HTMLDivElement>(null)
   // A page past the last one (its tasks left it, say the last one just decided): go to the last page there is.
   const lastPage = Math.max(1, Math.ceil((rows.data?.total ?? 0) / DESIGN_ROWS_PAGE))
@@ -957,7 +958,7 @@ function BoardScreen({ mayCreate, mayManage, mayWork }: { mayCreate: boolean; ma
   // The order the lead sees: the loaded "Chờ duyệt" cards of the board, or the submitted rows of the list page.
   const submitted = list ? rows.data?.rows.filter((entry) => entry.status === 'submitted') : columns?.find((entry) => entry.status === 'submitted')?.cards
   const nextReview = submitted?.find((entry) => entry.name !== url.task)?.name ?? null
-  const withSales = rows.data?.rows.some((row) => row.sales !== undefined) ?? false
+  const withSales = grid ? gridRead.totals?.sums.sales !== undefined : (rows.data?.rows.some((row) => row.sales !== undefined) ?? false)
   const tableColumns = useMemo(() => listColumns(options.data, open, withSales), [options.data, open, withSales])
   const activeFilters = [url.store, url.designer, url.unassigned, url.type, url.due, url.priority, url.mine, url.legacy != null, list ? url.status : null, list ? null : url.done, url.from || url.to, url.category, url.product, url.by, url.theme, free].filter(Boolean).length
   // The role preset's own filter ("Chờ duyệt" is a status, "Của tôi" is mine) is the person's default view, not a filter
@@ -1329,8 +1330,7 @@ function BoardScreen({ mayCreate, mayManage, mayWork }: { mayCreate: boolean; ma
         ) : grid ? (
           <BoardGrid
             user={session.user}
-            rows={rows.data?.rows ?? null}
-            total={rows.data?.total ?? 0}
+            grid={gridRead}
             options={options.data}
             withSales={withSales}
             group={url.group}

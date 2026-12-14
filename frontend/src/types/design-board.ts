@@ -127,6 +127,22 @@ export interface DesignTaskRows {
   total: number
 }
 
+/** One group of the grid: its key (`""` for the tasks with none of the field), the name the server has for it (a designer, a category), its tasks and the points of its done ones. */
+export interface DesignGridGroup {
+  key: string
+  label: string | null
+  count: number
+  points: number
+}
+
+/** What the grid's bar and group headers add up over every row the filters match. `sales` is left out for a person who may not read orders. */
+export interface DesignGridTotals {
+  total: number
+  sums: { rounds_count: number; points: number; sales?: number }
+  /** Null when the grid groups by nothing. */
+  groups: DesignGridGroup[] | null
+}
+
 /** The filters the screen sends; a key left out is no filter (`design_board.FILTERS`). */
 export interface DesignBoardFilters {
   design_store?: string

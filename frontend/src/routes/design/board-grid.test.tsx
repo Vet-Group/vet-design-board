@@ -5,7 +5,8 @@ import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mockViewport } from '@vet/ui/test-support'
 import { DESIGNER, OTHER_DESIGNER, options, row } from '../../test-support/design-board-fixtures'
-import type { DesignTaskRow } from '../../types/design-board'
+import type { DesignGrid } from '../../lib/design-board-api'
+import type { DesignGridTotals, DesignTaskRow } from '../../types/design-board'
 import { BoardGrid, type GridGroup, type GridSetup } from './board-grid'
 import type { GridEdit } from './board-grid-edit'
 
@@ -23,12 +24,33 @@ const ROWS: DesignTaskRow[] = [
 
 const NO_SETUP: GridSetup = { cols: null, csize: null, rowh: null }
 
+const keyOf = (group: GridGroup | null, row: DesignTaskRow): string => (group === null ? '' : String(row[group] ?? ''))
+
+/** What the server answers for `rows` (all the rows the filters match, in the order it sorts them), as far as `loaded` reads of them. */
+function serve(rows: DesignTaskRow[], group: GridGroup | null, withSales: boolean, extra: { total?: number; loaded?: number }): Pick<DesignGrid, 'totals' | 'rows'> {
+  const done = (found: DesignTaskRow[]) => found.reduce((all, one) => all + (one.status === 'done' ? (one.points ?? 0) : 0), 0)
+  const label = group === 'designer' ? 'designer_name' : group === 'category' ? 'category_name' : null
+  const keys = [...new Set(rows.map((one) => keyOf(group, one)))]
+  const sums: DesignGridTotals['sums'] = { rounds_count: rows.reduce((all, one) => all + one.rounds_count, 0), points: done(rows) }
+  // A SKU that several tasks share counts its orders once.
+  if (withSales) sums.sales = [...new Map(rows.map((one) => [one.sku ?? one.name, one])).values()].reduce((all, one) => all + (one.sales ?? 0), 0)
+  return {
+    totals: {
+      total: extra.total ?? rows.length,
+      sums,
+      groups: group === null ? null : keys.map((key) => ({ key, label: (label && rows.find((one) => keyOf(group, one) === key)?.[label]) || null, count: rows.filter((one) => keyOf(group, one) === key).length, points: done(rows.filter((one) => keyOf(group, one) === key)) })),
+    },
+    rows: Object.fromEntries(keys.map((key) => [key, rows.filter((one) => keyOf(group, one) === key).slice(0, extra.loaded)])),
+  }
+}
+
 /** The grid under a page that keeps its sort and setup in the address, as `board` does. */
-function Page({ props, sort, setup, onSortChange, onSetupChange }: { props: Omit<Parameters<typeof BoardGrid>[0], 'sort' | 'setup' | 'onSort' | 'onSetup'>; sort: string; setup: GridSetup; onSortChange: (sort: string) => void; onSetupChange: (setup: GridSetup) => void }) {
+function Page({ props, served, sort, setup, onSortChange, onSetupChange }: { props: Omit<Parameters<typeof BoardGrid>[0], 'grid' | 'sort' | 'setup' | 'onSort' | 'onSetup'>; served: DesignGrid; sort: string; setup: GridSetup; onSortChange: (sort: string) => void; onSetupChange: (setup: GridSetup) => void }) {
   const [address, setAddress] = useState({ sort, setup })
   return (
     <BoardGrid
       {...props}
+      grid={served}
       sort={address.sort}
       setup={address.setup}
       onSort={(next) => {
@@ -43,22 +65,24 @@ function Page({ props, sort, setup, onSortChange, onSetupChange }: { props: Omit
   )
 }
 
-function renderGrid(extra: { rows?: DesignTaskRow[] | null; total?: number; group?: GridGroup | null; withSales?: boolean; user?: string; sort?: string; setup?: GridSetup } = {}) {
+function renderGrid(extra: { rows?: DesignTaskRow[] | null; total?: number; loaded?: number; group?: GridGroup | null; withSales?: boolean; user?: string; sort?: string; setup?: GridSetup } = {}) {
   const onOpen = vi.fn()
   const onGroup = vi.fn()
   const onSort = vi.fn<(sort: string) => void>()
   const onSetup = vi.fn<(setup: GridSetup) => void>()
   const save = vi.fn<GridEdit['save']>(() => Promise.resolve())
   const reload = vi.fn()
+  const more = vi.fn<(key: string) => void>()
+  const withSales = extra.withSales ?? true
+  const group = extra.group ?? null
   const tree = (rows: DesignTaskRow[] | null) => (
     <Page
+      served={{ ...(rows === null ? { totals: null, rows: {} } : serve(rows, group, withSales, extra)), loading: new Set(), failed: {}, error: null, offline: false, reload: vi.fn(), more }}
       props={{
         user: extra.user ?? 'seller@example.test',
-        rows,
-        total: extra.total ?? rows?.length ?? 0,
         options: options(),
-        withSales: extra.withSales ?? true,
-        group: extra.group ?? null,
+        withSales,
+        group,
         openRow: null,
         empty: <p>Không có task</p>,
         edit: { save, reload },
@@ -74,7 +98,7 @@ function renderGrid(extra: { rows?: DesignTaskRow[] | null; total?: number; grou
   const view = render(tree(extra.rows === undefined ? ROWS : extra.rows))
   // The same grid with other rows, as when the rows were read again.
   const again = (rows: DesignTaskRow[]) => view.rerender(tree(rows))
-  return { ...view, onOpen, onGroup, onSort, onSetup, save, reload, again }
+  return { ...view, onOpen, onGroup, onSort, onSetup, more, save, reload, again }
 }
 
 const grid = () => screen.getByRole('table', { name: 'Lưới task thiết kế' })
@@ -99,10 +123,12 @@ describe('BoardGrid', () => {
     expect(screen.queryByText(/Lưới hiện/)).toBeNull()
   })
 
-  it('says it holds fewer rows than the filters match, in the bar and above the grid', () => {
-    renderGrid({ total: 812 })
-    expect(screen.getByText('Lưới hiện 3 / 812 task')).toBeTruthy()
-    expect((within(grid()).getAllByRole('row').at(-1) as HTMLElement).textContent).toContain('3 / 812 task')
+  it('says how many of the rows are read, adds up all of them, and reads the next page from the button', async () => {
+    const { more } = renderGrid({ total: 812 })
+    expect(footer('SKU')).toBe('812 task')
+    expect(screen.getByText('Đang hiện 3/812')).toBeTruthy()
+    await userEvent.click(screen.getByRole('button', { name: 'Xem thêm' }))
+    expect(more).toHaveBeenCalledWith('')
   })
 
   it('opens a task from a click anywhere on its row, once from its SKU, and never from a sort button', async () => {
@@ -115,18 +141,18 @@ describe('BoardGrid', () => {
     expect(onOpen).toHaveBeenCalledTimes(2)
   })
 
-  it('sorts by a header up, down and back, saying the order to screen readers', async () => {
-    renderGrid()
+  it('draws the rows in the order the server gave, and hands the sort a header asks for to the address', async () => {
+    const { onSort } = renderGrid({ sort: 'points desc' })
     const points = () => within(grid()).getByRole('columnheader', { name: /Điểm/ })
-    await userEvent.click(within(points()).getByRole('button'))
     expect(points().getAttribute('aria-sort')).toBe('descending')
-    expect(skus()).toEqual(['MUG-A1', 'MUG-C3', 'MUG-B2'])
+    expect(skus()).toEqual(['MUG-A1', 'MUG-B2', 'MUG-C3'])
     await userEvent.click(within(points()).getByRole('button'))
+    expect(onSort).toHaveBeenLastCalledWith('points asc')
     expect(points().getAttribute('aria-sort')).toBe('ascending')
-    // A task with no points stays last both ways.
-    expect(skus()).toEqual(['MUG-C3', 'MUG-A1', 'MUG-B2'])
     await userEvent.click(within(points()).getByRole('button'))
+    expect(onSort).toHaveBeenLastCalledWith('')
     expect(points().getAttribute('aria-sort')).toBeNull()
+    expect(skus()).toEqual(['MUG-A1', 'MUG-B2', 'MUG-C3'])
   })
 
   it('groups by status in the order of the board, nobody first by designer, with counts, and folds a group or all of them', async () => {
@@ -153,6 +179,17 @@ describe('BoardGrid', () => {
     renderGrid()
     expect(within(grid()).queryByRole('button', { expanded: true })).toBeNull()
     expect(grid().textContent).not.toContain('điểm đã xong')
+  })
+
+  it('says each group has more rows than are read, reads them group by group, and none for a folded group', async () => {
+    const { more } = renderGrid({ group: 'status', loaded: 1 })
+    expect(within(grid()).getByRole('button', { name: /^Xong/ }).textContent).toContain('2')
+    // "Xong" holds two tasks and one is read; "Chờ làm" is read whole.
+    expect(screen.getAllByText(/Đang hiện/).map((entry) => entry.textContent)).toEqual(['Đang hiện 1/2'])
+    await userEvent.click(screen.getByRole('button', { name: 'Xem thêm' }))
+    expect(more).toHaveBeenCalledWith('done')
+    await userEvent.click(within(grid()).getByRole('button', { name: /^Xong/ }))
+    expect(screen.queryByText(/Đang hiện/)).toBeNull()
   })
 
   it('walks the rows with the arrow keys, Home and End, opens the task on Enter, and leaves group headers out', async () => {
@@ -190,17 +227,6 @@ describe('BoardGrid', () => {
     expect(onOpen).toHaveBeenCalledTimes(1)
   })
 
-  it('counts the orders of a SKU once when several tasks share it', () => {
-    renderGrid({ rows: [row({ name: 'DT-1', sku: 'MUG-A1', sales: 4, has_sales: 1 }), row({ name: 'DT-2', sku: 'MUG-A1', sales: 4, has_sales: 1 }), row({ name: 'DT-3', sku: 'MUG-B2', sales: 1, has_sales: 1 })] })
-    expect(footer('Sales')).toBe('Tổng 5')
-  })
-
-  it('sorts names as Vietnamese reads them', async () => {
-    renderGrid({ rows: [row({ name: 'DT-1', sku: 'MUG-1', theme: 'Zebra' }), row({ name: 'DT-2', sku: 'MUG-2', theme: 'Đèn lồng' }), row({ name: 'DT-3', sku: 'MUG-3', theme: 'Dog' })] })
-    await userEvent.click(within(within(grid()).getByRole('columnheader', { name: /Chủ đề/ })).getByRole('button'))
-    expect(skus()).toEqual(['MUG-3', 'MUG-2', 'MUG-1'])
-  })
-
   it('reads a broken or tampered saved grid as the grid it first comes as, and never hides SKU', () => {
     window.localStorage.setItem('vet.design.grid:seller@example.test', '{not json')
     const { unmount } = renderGrid()
@@ -218,20 +244,11 @@ describe('BoardGrid', () => {
     expect(onGroup).toHaveBeenCalledWith('designer')
   })
 
-  it('keeps the sort in the address: it hands a click to the address, and draws the sort the address names', async () => {
+  it('asks the address first for a first click: down for a column that counts, and reads a sort the list wrote', async () => {
     const { onSort, unmount } = renderGrid()
-    const points = () => within(grid()).getByRole('columnheader', { name: /Điểm/ })
-    await userEvent.click(within(points()).getByRole('button'))
+    await userEvent.click(within(within(grid()).getByRole('columnheader', { name: /Điểm/ })).getByRole('button'))
     expect(onSort).toHaveBeenLastCalledWith('points desc')
-    await userEvent.click(within(points()).getByRole('button'))
-    expect(onSort).toHaveBeenLastCalledWith('points asc')
-    await userEvent.click(within(points()).getByRole('button'))
-    expect(onSort).toHaveBeenLastCalledWith('')
     unmount()
-    renderGrid({ sort: 'points desc' })
-    expect(points().getAttribute('aria-sort')).toBe('descending')
-    expect(skus()).toEqual(['MUG-A1', 'MUG-C3', 'MUG-B2'])
-    cleanup()
     // The list's own sorts are columns of the grid; a name that is none, or no direction, still reads.
     renderGrid({ sort: 'priority' })
     expect(within(grid()).getByRole('columnheader', { name: /Ưu tiên/ }).getAttribute('aria-sort')).toBe('ascending')
@@ -240,22 +257,20 @@ describe('BoardGrid', () => {
     expect(within(grid()).getAllByRole('columnheader').filter((cell) => cell.getAttribute('aria-sort'))).toHaveLength(0)
   })
 
-  it('shows when a task entered its status as a column that waits in "Cột", and sorts by it with the empty ones last', async () => {
+  it('shows when a task entered its status as a column that waits in "Cột", empty for a task that has no such time', () => {
     const rows = [
       row({ name: 'DT-1', sku: 'MUG-1', status_since: '2026-12-03 09:30:00' }),
       row({ name: 'DT-2', sku: 'MUG-2', status_since: null }),
-      row({ name: 'DT-3', sku: 'MUG-3', status_since: '2026-12-01 08:00:00' }),
     ]
     renderGrid({ rows })
     expect(headers()).not.toContain('Lần cập nhật cuối')
     cleanup()
     renderGrid({ rows, setup: { cols: ['sku', 'status_since'], csize: null, rowh: null }, sort: 'status_since asc' })
     expect(headers().slice(1)).toEqual(['SKU', 'Lần cập nhật cuối'])
-    expect(skus()).toEqual(['MUG-3', 'MUG-1', 'MUG-2'])
-    expect(within(grid()).getAllByRole('row')[1]?.textContent).toContain('01/12 08:00')
-    cleanup()
-    renderGrid({ rows, setup: { cols: ['sku', 'status_since'], csize: null, rowh: null }, sort: 'status_since desc' })
-    expect(skus()).toEqual(['MUG-1', 'MUG-3', 'MUG-2'])
+    const cells = within(grid()).getAllByRole('row').filter((entry) => entry.dataset.row).map((entry) => entry.textContent)
+    expect(cells[0]).toContain('03/12 09:30')
+    expect(cells[1]).toContain('—')
+    expect(within(grid()).getByRole('columnheader', { name: /Lần cập nhật cuối/ }).getAttribute('aria-sort')).toBe('ascending')
   })
 
   it('writes the setup it draws to the address, and draws the setup an address names before the person\'s own', async () => {

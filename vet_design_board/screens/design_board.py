@@ -7,7 +7,8 @@
   it (a board read again keeps what "Xem thêm" loaded); a done card only for `DONE_DAYS` unless the filter `all_done` is on; a void task is in no column;
 - `column(status, filters, start)`: the next `PAGE` cards of one column;
 - `rows(filters, start, page_length, order_by)`: one page of the list view and its total;
-- `grid(filters)`: the rows of the grid view, at most `GRID_MAX`, and their total;
+- `grid(filters, sort, group, key, start, page_length)`: the grid view, which sorts, groups and adds up in the server: a page of
+  its rows (at most `GRID_MAX` an answer) and their total, or with no `page_length` the totals of the bar and the groups' headers;
 - `task(name)`: the sheet of one task: its fields (with `sales`), rounds with the pins on their images (`design_pins`),
   the comments on it (`design_comment`), history, related tasks, the files copied from Lark by column (`lark_board_attachments`), and each move with whether
   the person may take it now and why not;
@@ -43,6 +44,7 @@ from vet_erp.contract import access, orders, screens, thumbs
 
 from vet_design_board import design_points, design_requester, design_task, task_cover
 from vet_design_board.core import board_free_filter as free_filter
+from vet_design_board.core import board_grid
 from vet_design_board.core import design_task_flow as flow
 from vet_design_board.design_board_setup import CATEGORY, COMMENT, EVENT, PIN, PRODUCT, SKU, STORE, TASK
 from vet_design_board.design_lark import NO_NAME, name_of
@@ -398,11 +400,8 @@ def _with_sales(rows: list) -> list:
 	return rows
 
 
-def _cards(rows: list) -> list[dict]:
-	"""Rows with the category's name, the names of the people, whether the task is late, how many orders hold its SKU
-	(`sales`) and the cover: the public URL of its preview (`cover`) and the private URL of the image it was made from
-	(`cover_full`), never the object key. Fills `rows` in place and returns the same list (`board` relies on it)."""
-	categories = {
+def _category_names(rows: list) -> dict[str, str]:
+	return {
 		c.name: c.category_name
 		for c in frappe.get_all(
 			CATEGORY,
@@ -410,6 +409,13 @@ def _cards(rows: list) -> list[dict]:
 			fields=["name", "category_name"],
 		)
 	}
+
+
+def _cards(rows: list) -> list[dict]:
+	"""Rows with the category's name, the names of the people, whether the task is late, how many orders hold its SKU
+	(`sales`) and the cover: the public URL of its preview (`cover`) and the private URL of the image it was made from
+	(`cover_full`), never the object key. Fills `rows` in place and returns the same list (`board` relies on it)."""
+	categories = _category_names(rows)
 	now = now_datetime()
 	base = thumbs.public_base() if any(row.get("cover_thumb") for row in rows) else None
 	for row in rows:
@@ -703,27 +709,126 @@ def rows(
 	return {"rows": _cards(found), "total": _count(where, either)}
 
 
-# The most rows the grid view reads at once: it groups, sorts and adds them up in the browser, and says when the filters
-# match more.
+# The rows the grid view reads in one answer when it asks for no more, and the most it may ask for.
+GRID_PAGE = 100
 GRID_MAX = 500
+# What the grid reads of every row it sorts, groups or adds up: no cover, no brief, no names until a column needs them.
+GRID_LEAN = [
+	"name",
+	"sku",
+	"theme",
+	"product",
+	"status",
+	"designer",
+	"deadline",
+	"priority",
+	"design_store",
+	"work_type",
+	"category",
+	"requested_by",
+	"requested_at",
+	"done_day",
+	"rounds_count",
+	"points",
+	"is_legacy",
+]
 
 
-@frappe.whitelist(methods=["GET"])
-def grid(filters: dict | str | None = None) -> dict:
-	"""The rows of the grid view: what `rows` reads under the same filters and store scope, by deadline, at most
-	`GRID_MAX` in one answer so its groups and totals are of one read; `total` is every row the filters match."""
+@frappe.whitelist(methods=["GET", "POST"])
+def grid(
+	filters: dict | str | None = None,
+	sort: str | None = None,
+	group: str | None = None,
+	key: str | None = None,
+	start: int = 0,
+	page_length: int = GRID_PAGE,
+) -> dict:
+	"""The grid view, which sorts, groups and adds up in the server so no row of it is out of reach. Under the same
+	filters and store scope as `rows`: `page_length` rows from `start`, by `sort` ("points desc"; a column of the grid)
+	or by deadline, with `total` the rows there are, and the `editable` flags of each. With `group` (a field the grid
+	groups by) and its `key`, the rows of that group; a group of tasks with none of the field has the key "". With no
+	`page_length`, no rows but what the bar and the group headers show: `total`, `sums` of the rounds, the points of the
+	done tasks and the orders (for a person who may read them), and `groups` with each one's tasks and points. At most
+	`GRID_MAX` rows in one answer."""
 	access.require(READ)
 	where, either = _where(_parse(filters))
-	found = frappe.get_list(
+	if group not in (None, "") and group not in board_grid.GROUPS:
+		frappe.throw(_("Bộ lọc không hợp lệ."))
+	group = group or None
+	order = board_grid.parse_sort(sort)
+	length = min(max(cint(page_length), 0), GRID_MAX)
+	if not length:
+		lean = _grid_lean(where, either, group, order)
+		sold = None if access.is_partner(frappe.session.user) else _sales(row["sku"] for row in lean)
+		return board_grid.totals(lean, group, sold)
+	start = max(cint(start), 0)
+	if order is None and group is None:
+		# The plain grid: the database orders and cuts the page.
+		found = frappe.get_list(
+			TASK,
+			filters=_flat(where),
+			or_filters=either,
+			fields=ROW_FIELDS,
+			order_by="deadline asc, name asc",
+			limit_start=start,
+			limit_page_length=length,
+		)
+		total = _count(where, either)
+	else:
+		lean = _grid_lean(where, either, group, order)
+		if group:
+			lean = [row for row in lean if board_grid.group_key(group, row) == (key or "")]
+		names = [row.name for row in board_grid.ordered(lean, order)]
+		total = len(names)
+		found = _grid_rows(names[start : start + length])
+	# The flags are worked out before `_cards` hides a requester from a design partner, on the names the moves compare.
+	return {"rows": _cards(_editable(found)), "total": total}
+
+
+def _grid_lean(where: list, either: list, group: str | None, order: tuple[str, bool] | None) -> list[dict]:
+	"""Every row the filters match as the grid sorts, groups and adds up (`GRID_LEAN`), by deadline, with beside each the
+	names its group or sort column reads."""
+	rows = frappe.get_list(
 		TASK,
 		filters=_flat(where),
 		or_filters=either,
-		fields=ROW_FIELDS,
+		fields=GRID_LEAN,
 		order_by="deadline asc, name asc",
-		limit_page_length=GRID_MAX,
+		limit_page_length=0,
 	)
-	# The flags are worked out before `_cards` hides a requester from a design partner, on the names the moves compare.
-	return {"rows": _cards(_editable(found)), "total": _count(where, either)}
+	column = order[0] if order else None
+	if group == "designer" or column in ("designer", "requested_by"):
+		_people(rows)
+	if "category" in (group, column):
+		names = _category_names(rows)
+		for row in rows:
+			row["category_name"] = names.get(row.category)
+	if column == "design_store":
+		labels = {
+			s.name: s.label for s in frappe.get_list(STORE, fields=["name", "label"], limit_page_length=0)
+		}
+		for row in rows:
+			row["store_label"] = labels.get(row.design_store)
+	if column == "sales":
+		_with_sales(rows)
+	if column == "status_since":
+		since = _status_since([row.name for row in rows if not row.get("is_legacy")])
+		for row in rows:
+			row["status_since"] = since.get(row.name)
+	return rows
+
+
+def _grid_rows(names: list[str]) -> list[dict]:
+	"""The rows of the grid for `names`, in their order."""
+	if not names:
+		return []
+	found = {
+		row.name: row
+		for row in frappe.get_list(
+			TASK, filters=[["name", "in", names]], fields=ROW_FIELDS, limit_page_length=0
+		)
+	}
+	return [found[name] for name in names if name in found]
 
 
 def _editable(rows: list[dict]) -> list[dict]:
