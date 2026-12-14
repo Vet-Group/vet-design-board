@@ -130,8 +130,9 @@ export function buttonStates(data: SheetData): Record<ButtonKey, DesignActionSta
     pause: shown(actions.pause),
     resume: shown(actions.resume),
     withdraw,
-    // One "Huỷ task": the requester who may still take the task back is offered it through `withdraw`, anyone else through the void.
-    void: withdraw ?? shown(actions.void),
+    // One "Huỷ task": the void when the person may void (it keeps the offer of a new task); only a requester who may
+    // not void, and may still take the task back, is offered it as a withdrawal.
+    void: actions.void.allowed ? ALLOWED : (withdraw ?? shown(actions.void)),
     revise: shown(actions.revise),
     sibling: shown(actions.sibling),
     annotate: shown(actions.annotate),
@@ -202,18 +203,30 @@ function OpenSheet({
   const [decided, setDecided] = useState(false)
   // What takes back the move the message tells of, while it is the last thing said.
   const [undo, setUndo] = useState<(() => void) | null>(null)
+  // Counts the messages, so that the same words said again restart the time they stay.
+  const [saidCount, setSaidCount] = useState(0)
+  // The pointer or the focus on the message holds it, so that a person has time to read it and reach its button.
+  const [hovered, setHovered] = useState(false)
+  const [focused, setFocused] = useState(false)
   const say = (message: string, wasDecision = false, takeBack?: () => void) => {
     setSaid(message)
+    setSaidCount((count) => count + 1)
     setDecided(wasDecision)
     setUndo(() => takeBack ?? null)
+    // The message goes away under the pointer or the focus without a leave or a blur.
+    if (!message) {
+      setHovered(false)
+      setFocused(false)
+    }
   }
+  const data = sheet.data
+  const canUndo = Boolean(undo && data && !sheet.error)
   // A message with a button stays until it is used or closed; any other goes by itself.
   useEffect(() => {
-    if (!said || undo || (decided && nextReview)) return
+    if (!said || canUndo || (decided && nextReview) || hovered || focused) return
     const timer = setTimeout(() => setSaid(''), TOAST_MS)
     return () => clearTimeout(timer)
-  }, [said, undo, decided, nextReview])
-  const data = sheet.data
+  }, [said, saidCount, canUndo, decided, nextReview, hovered, focused])
   return (
     <Dialog open onOpenChange={(next) => (!next ? onClose() : undefined)}>
       <DialogContent
@@ -287,9 +300,13 @@ function OpenSheet({
         */}
         <div className="pointer-events-none sticky bottom-0 z-20 h-0 shrink-0">
           <div
+            onMouseEnter={() => setHovered(true)}
+            onMouseLeave={() => setHovered(false)}
+            onFocus={() => setFocused(true)}
+            onBlur={(event) => setFocused(event.currentTarget.contains(event.relatedTarget))}
             className={
               said
-                ? 'animate-fade-in pointer-events-auto absolute inset-x-[18px] bottom-4 ml-auto flex max-w-[min(520px,100%)] flex-wrap items-center gap-3 rounded-control bg-ink px-3.5 py-2.5 text-[13px] text-on-ink shadow-pop mobile:bottom-24 mobile:mx-auto'
+                ? 'animate-fade-in pointer-events-auto absolute inset-x-[18px] bottom-4 ml-auto flex max-w-[min(520px,100%)] flex-wrap items-center gap-3 rounded-control bg-ink px-3.5 py-2.5 text-[13px] text-on-ink shadow-pop mobile:bottom-[calc(96px+env(safe-area-inset-bottom))] mobile:mx-auto'
                 : 'sr-only'
             }
           >
@@ -298,8 +315,8 @@ function OpenSheet({
             </p>
             {said ? (
               <span className="flex shrink-0 items-center gap-2">
-                {undo && data && !sheet.error ? (
-                  <Button size="sm" variant="secondary" className="mobile:h-11" onClick={undo}>
+                {canUndo ? (
+                  <Button size="sm" variant="secondary" className="mobile:h-11" onClick={undo ?? undefined}>
                     Hoàn tác
                   </Button>
                 ) : null}
@@ -487,7 +504,7 @@ function SheetBody({
       })
     } else {
       setFailure(null)
-      setAsking(key === 'void' && states.withdraw ? 'withdraw' : key)
+      setAsking(key === 'void' && !data.actions.void.allowed && states.withdraw ? 'withdraw' : key)
     }
   }
 
@@ -681,9 +698,10 @@ function ActionBar({
                 <Fragment key={entry.key}>
                   {index > 0 && entry.variant === 'danger' && more[index - 1]?.variant !== 'danger' ? <DropdownMenuSeparator /> : null}
                   <DropdownMenuItem
-                    className={cn('mobile:min-h-11', entry.variant === 'danger' && 'text-danger-strong')}
-                    disabled={!state.allowed}
-                    onSelect={() => onPress(entry.key)}
+                    className={cn('mobile:min-h-11 aria-disabled:opacity-50', entry.variant === 'danger' && 'text-danger-strong')}
+                    // Not `disabled`: the keyboard and a screen reader reach the item and read the reason.
+                    aria-disabled={!state.allowed}
+                    onSelect={(event) => (state.allowed ? onPress(entry.key) : event.preventDefault())}
                   >
                     {/* A move refused with its reason keeps the reason beside it, as a disabled button does. */}
                     {state.allowed ? (
@@ -728,13 +746,20 @@ export function foldActions(
 const MAIN_MOVES = new Set<ButtonKey>(['claim', 'submit', 'unclaim', 'decide', 'assign', 'update'])
 const MAIN_MAX = 3
 
-/** On a computer: the main moves the server allows now stay buttons (at most three); the rest, a refused move with its reason too, go in the "Thêm" menu. */
+/**
+ * On a computer: the main moves stay buttons, at most three, the ones the server allows now first, then the ones it
+ * refuses with a reason (the reason stays beside the disabled button). The rest, a refused one with its reason too, go
+ * in the "Thêm" menu; a menu of one allowed move would be a tap more for nothing, so that move stays a button.
+ */
 export function mainActions(
   entries: typeof BUTTONS,
   states: Record<ButtonKey, DesignActionState | null>,
 ): { shown: typeof BUTTONS; more: typeof BUTTONS } {
-  const shown = entries.filter((entry) => MAIN_MOVES.has(entry.key) && states[entry.key]?.allowed).slice(0, MAIN_MAX)
-  return { shown, more: entries.filter((entry) => !shown.includes(entry)) }
+  const main = entries.filter((entry) => MAIN_MOVES.has(entry.key))
+  const picked = [...main.filter((entry) => states[entry.key]?.allowed), ...main.filter((entry) => !states[entry.key]?.allowed)].slice(0, MAIN_MAX)
+  const more = entries.filter((entry) => !picked.includes(entry))
+  if (more.length === 1 && states[more[0]!.key]?.allowed) return { shown: entries, more: [] }
+  return { shown: entries.filter((entry) => !more.includes(entry)), more }
 }
 
 function Block({ title, children }: { title: string; children: ReactNode }) {

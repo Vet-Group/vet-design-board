@@ -5,7 +5,8 @@ import { type MoveRunner, skuLabel, useWithdrawDesignTask } from '../lib/design-
 import type { DesignTaskFields } from '../types/design-board'
 
 /**
- * "Huỷ task" for the person who asked for it, before any round was handed in (the server calls it a withdrawal). It asks for a reason and
+ * "Huỷ task" for the requester who may not void it, before any round was handed in (the server calls it a withdrawal;
+ * whoever may void gets the void step instead, with its offer of a new task). It asks for a reason and
  * says what follows before the person confirms; the reason stays in the field when the server refuses, so it is not typed
  * again. The reason field takes the focus when the step opens, and "Quay lại" gives it back to the button that opened it.
  */

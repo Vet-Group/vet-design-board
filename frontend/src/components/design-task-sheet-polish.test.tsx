@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { UiError } from '@vet/ui'
@@ -8,7 +8,7 @@ import { DESIGNER, NOT_NOW, SELLER, actions, fields, options, round, sheet } fro
 import type { DesignTaskSheet as SheetData } from '../types/design-board'
 import { DesignTaskSheet } from './design-task-sheet'
 
-const runs = { claim: vi.fn(), withdraw: vi.fn(), void: vi.fn() }
+const runs = { claim: vi.fn(), withdraw: vi.fn(), void: vi.fn(), pause: vi.fn() }
 const state: { sheet: SheetData | null } = { sheet: null }
 const idle = (run: () => unknown = vi.fn()) => ({ run, busy: false })
 
@@ -27,7 +27,7 @@ vi.mock('../lib/design-board-api', async (importOriginal) => ({
   useSetDesignPriority: () => idle(),
   useUpdateDesignTask: () => idle(),
   useSubmitDesignTask: () => idle(),
-  usePauseDesignTask: () => idle(),
+  usePauseDesignTask: () => idle(runs.pause),
   useVoidDesignTask: () => idle(runs.void),
   useVoidDesignSku: () => idle(),
   useReviseDesignTask: () => idle(),
@@ -137,13 +137,16 @@ describe('DesignTaskSheet decision', () => {
 describe('DesignTaskSheet cancel', () => {
   const openMore = () => userEvent.click(screen.getByRole('button', { name: 'Thêm' }))
   const cancelItem = () => screen.queryByRole('menuitem', { name: 'Huỷ task' })
-  /** Whether "Huỷ task" is offered: the "Thêm" menu holds it; no menu at all when nothing is offered. */
+  /** A lone allowed move stays a plain button; among others it waits in the "Thêm" menu. */
+  const cancelButton = () => screen.queryByRole('button', { name: 'Huỷ task' })
   const offered = async () => {
+    if (cancelButton()) return true
     if (!screen.queryByRole('button', { name: 'Thêm' })) return false
     await openMore()
     return cancelItem() !== null
   }
   const pickCancel = async () => {
+    if (cancelButton()) return userEvent.click(cancelButton() as HTMLElement)
     await openMore()
     await userEvent.click(cancelItem() as HTMLElement)
   }
@@ -172,7 +175,7 @@ describe('DesignTaskSheet cancel', () => {
     }
   })
 
-  it('is one button for the requester and for the person who voids: no separate "Rút yêu cầu"', async () => {
+  it('is one entry for the requester and for the person who voids: no separate "Rút yêu cầu"', async () => {
     renderSheet(sheet({ actions: actions(['priority', 'void', 'pause'], {}, NOT_NOW) }))
     await openMore()
     expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Tạm ngưng', 'Huỷ task'])
@@ -209,21 +212,22 @@ describe('DesignTaskSheet cancel', () => {
     expect(runs.withdraw).not.toHaveBeenCalled()
   })
 
-  it('withdraws, not voids, when the person may do both', async () => {
-    runs.withdraw.mockResolvedValue('void')
+  it('voids, not withdraws, when the person may do both, so the new task stays on offer', async () => {
+    runs.void.mockResolvedValue('void')
     renderSheet(sheet({ actions: actions(['priority', 'void'], {}, NOT_NOW) }))
     await pickCancel()
+    expect(screen.getByRole('checkbox', { name: 'Tạo task mới với số mới' })).toBeTruthy()
     await userEvent.type(screen.getByRole('textbox', { name: 'Lý do' }), 'Khách đổi ý')
     await userEvent.click(within(screen.getByRole('region', { name: 'Huỷ task' })).getByRole('button', { name: 'Huỷ task' }))
-    await waitFor(() => expect(runs.withdraw).toHaveBeenCalledTimes(1))
-    expect(runs.void).not.toHaveBeenCalled()
+    await waitFor(() => expect(runs.void).toHaveBeenCalledTimes(1))
+    expect(runs.withdraw).not.toHaveBeenCalled()
   })
 
-  it('goes back without writing and puts focus on the "Thêm" button that held it', async () => {
+  it('goes back without writing and puts focus on the button that opened it', async () => {
     const props = renderSheet(mayWithdraw('todo'))
     await pickCancel()
     await userEvent.click(within(screen.getByRole('region', { name: 'Huỷ task' })).getByRole('button', { name: 'Quay lại' }))
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Thêm' })).toBe(document.activeElement))
+    await waitFor(() => expect(cancelButton()).toBe(document.activeElement))
     expect(runs.withdraw).not.toHaveBeenCalled()
     expect(props.onDone).not.toHaveBeenCalled()
   })
@@ -330,7 +334,7 @@ describe('DesignTaskSheet on a phone', () => {
   it('keeps only the main moves as buttons on a wide screen and folds the rest in the menu, a refused one with its reason', async () => {
     renderSheet(
       sheet({
-        actions: actions(['assign', 'update', 'pause', 'sibling', 'void', 'priority'], { claim: { allowed: false, reason: 'Task đã giao cho người khác.' } }),
+        actions: actions(['assign', 'update', 'sibling', 'void', 'priority'], { pause: { allowed: false, reason: 'Task đang tạm ngưng.' } }),
       }),
     )
     const bar = screen.getByRole('group', { name: 'Thao tác' })
@@ -341,20 +345,69 @@ describe('DesignTaskSheet on a phone', () => {
     await userEvent.click(more)
     expect(more.getAttribute('aria-expanded')).toBe('true')
     const items = screen.getAllByRole('menuitem')
-    expect(items.map((item) => item.textContent)).toEqual(['Nhận việcTask đã giao cho người khác.', 'Tạm ngưng', 'Thêm SKU khác', 'Huỷ task'])
+    expect(items.map((item) => item.textContent)).toEqual(['Tạm ngưngTask đang tạm ngưng.', 'Thêm SKU khác', 'Huỷ task'])
     expect(items[0]!.getAttribute('aria-disabled')).toBe('true')
-    expect(items[3]!.className).toContain('text-danger-strong')
+    expect(items[2]!.className).toContain('text-danger-strong')
     expect(screen.getAllByRole('separator')).toHaveLength(1)
   })
 
-  it('shows at most three main moves as buttons', () => {
-    renderSheet(sheet({ task: fields({ status: 'in_progress', designer: DESIGNER }), actions: actions(['submit', 'unclaim', 'assign', 'update'], {}, NOT_NOW) }))
+  it('keeps a refused move of the menu in the keyboard order, reads its reason, and does nothing when it is chosen', async () => {
+    const props = renderSheet(
+      sheet({ actions: actions(['assign', 'sibling'], { pause: { allowed: false, reason: 'Task đang tạm ngưng.' } }) }),
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Thêm' }))
+    const refused = await screen.findByRole('menuitem', { name: /^Tạm ngưng/ })
+    // Not a disabled item, which the arrow keys of the menu skip: it stays in the order the keyboard walks, with its reason in its name.
+    expect(refused.getAttribute('aria-disabled')).toBe('true')
+    expect(refused.hasAttribute('data-disabled')).toBe(false)
+    expect(refused.getAttribute('tabindex')).toBe('-1')
+    expect(refused.hasAttribute('data-radix-collection-item')).toBe(true)
+    expect(within(refused).getByText('Task đang tạm ngưng.')).toBeTruthy()
+    // Chosen: nothing happens.
+    await userEvent.click(refused)
+    // The menu stays open and no step opened.
+    expect(screen.getByRole('menu')).toBeTruthy()
+    expect(screen.queryByRole('region', { name: 'Tạm ngưng' })).toBeNull()
+    expect(props.onCreateFrom).not.toHaveBeenCalled()
+  })
+
+  it('keeps a refused main move as a disabled button with its reason beside it', () => {
+    renderSheet(sheet({ actions: actions(['assign'], { claim: { allowed: false, reason: 'Task đã giao cho người khác.' } }) }))
+    const bar = screen.getByRole('group', { name: 'Thao tác' })
+    const claim = within(bar).getByRole('button', { name: 'Nhận việc' }) as HTMLButtonElement
+    expect(claim.disabled).toBe(true)
+    expect(within(bar).getByText('Task đã giao cho người khác.')).toBeTruthy()
+    expect(within(bar).getAllByRole('button').map((button) => button.textContent)).toEqual(['Nhận việc', 'Giao cho'])
+  })
+
+  it('fills the main slots with the allowed moves before the refused ones', () => {
+    renderSheet(
+      sheet({
+        task: fields({ status: 'in_progress', designer: DESIGNER }),
+        actions: actions(['submit', 'unclaim', 'assign', 'pause'], { claim: { allowed: false, reason: 'Task đã giao cho người khác.' }, update: { allowed: false, reason: 'Task đã đổi.' } }, NOT_NOW),
+      }),
+    )
     const bar = screen.getByRole('group', { name: 'Thao tác' })
     expect(within(bar).getAllByRole('button').map((button) => button.textContent)).toEqual(['Nộp bài', 'Trả lại việc', 'Giao cho', 'Thêm'])
+    expect(within(bar).queryByText('Task đã giao cho người khác.')).toBeNull()
+  })
+
+  it('shows at most three main moves as buttons, the others in the menu', async () => {
+    renderSheet(sheet({ task: fields({ status: 'in_progress', designer: DESIGNER }), actions: actions(['submit', 'unclaim', 'assign', 'update', 'pause'], {}, NOT_NOW) }))
+    const bar = screen.getByRole('group', { name: 'Thao tác' })
+    expect(within(bar).getAllByRole('button').map((button) => button.textContent)).toEqual(['Nộp bài', 'Trả lại việc', 'Giao cho', 'Thêm'])
+    await userEvent.click(within(bar).getByRole('button', { name: 'Thêm' }))
+    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Sửa yêu cầu', 'Tạm ngưng'])
+  })
+
+  it('shows a single allowed move that would be alone in the menu as a plain button', () => {
+    renderSheet(sheet({ actions: actions(['assign', 'update', 'pause']) }))
+    const bar = screen.getByRole('group', { name: 'Thao tác' })
+    expect(within(bar).getAllByRole('button').map((button) => button.textContent)).toEqual(['Giao cho', 'Sửa yêu cầu', 'Tạm ngưng'])
   })
 
   it('opens the menu from the keyboard and gives the focus back to its button after a step', async () => {
-    renderSheet(sheet({ actions: actions(['assign', 'pause']) }))
+    renderSheet(sheet({ actions: actions(['assign', 'pause', 'sibling']) }))
     const more = screen.getByRole('button', { name: 'Thêm' })
     more.focus()
     await userEvent.keyboard('{Enter}')
@@ -390,6 +443,62 @@ describe('DesignTaskSheet message', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Đóng thông báo' }))
     expect(message.textContent).toBe('')
     expect(screen.queryByRole('button', { name: 'Đóng thông báo' })).toBeNull()
+  })
+
+  it('stays while the pointer or the focus is on it, and goes after they leave', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const message = await claimed()
+      const toast = message.parentElement as HTMLElement
+      fireEvent.mouseEnter(toast)
+      act(() => void vi.advanceTimersByTime(7000))
+      expect(message.textContent).toBe('Đã nhận việc MUG-ABC61')
+      fireEvent.mouseLeave(toast)
+      fireEvent.focus(screen.getByRole('button', { name: 'Đóng thông báo' }))
+      act(() => void vi.advanceTimersByTime(7000))
+      expect(message.textContent).toBe('Đã nhận việc MUG-ABC61')
+      fireEvent.blur(screen.getByRole('button', { name: 'Đóng thông báo' }))
+      act(() => void vi.advanceTimersByTime(6100))
+      expect(message.textContent).toBe('')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('restarts the time for the same words said again', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      runs.claim.mockResolvedValue('in_progress')
+      renderSheet(sheet({ actions: actions(['claim'], {}, NOT_NOW) }))
+      await userEvent.click(screen.getByRole('button', { name: 'Nhận việc' }))
+      const message = await screen.findByText('Đã nhận việc MUG-ABC61')
+      act(() => void vi.advanceTimersByTime(4000))
+      await userEvent.click(screen.getByRole('button', { name: 'Nhận việc' }))
+      await waitFor(() => expect(runs.claim).toHaveBeenCalledTimes(2))
+      act(() => void vi.advanceTimersByTime(4000))
+      expect(message.textContent).toBe('Đã nhận việc MUG-ABC61')
+      act(() => void vi.advanceTimersByTime(2500))
+      expect(message.textContent).toBe('')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('keeps a message with the "Hoàn tác" button until it is used or closed', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      runs.pause.mockResolvedValue('paused')
+      renderSheet(sheet({ task: fields({ status: 'in_progress', designer: DESIGNER }), actions: actions(['pause'], {}, NOT_NOW) }))
+      await userEvent.click(screen.getByRole('button', { name: 'Tạm ngưng' }))
+      await userEvent.type(screen.getByRole('textbox', { name: 'Lý do' }), 'Chờ khách')
+      await userEvent.click(screen.getByRole('button', { name: 'Tạm ngưng' }))
+      await screen.findByRole('button', { name: 'Hoàn tác' })
+      act(() => void vi.advanceTimersByTime(20000))
+      expect(screen.getByRole('button', { name: 'Hoàn tác' })).toBeTruthy()
+      expect(screen.getByRole('status', { name: 'Kết quả thao tác' }).textContent).toBe('Đã tạm ngưng MUG-ABC61')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('goes by itself when it has no button', async () => {
