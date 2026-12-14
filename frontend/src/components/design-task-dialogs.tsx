@@ -413,7 +413,9 @@ export function CreateTaskDialog({
 function CreateForm({ options, prefill, onClose, onCreated, onOpenTask }: { options: DesignBoardOptions; prefill: TaskPrefill | null; onClose: () => void; onCreated: (created: DesignTaskCreated, args: CreateArgs) => void; onOpenTask: (task: string) => void }) {
   const live = options.stores.filter((store) => store.status === 'live' && store.may_ask)
   const [workType, setWorkType] = useState<'design' | 'video'>(prefill?.work_type ?? 'design')
-  const [store, setStore] = useState(prefill?.design_store ?? (live.length === 1 ? (live[0]?.name ?? '') : ''))
+  // A prefilled store (the board's filter, a copied task) counts only when the person may ask in it.
+  const prefilledStore = live.some((entry) => entry.name === prefill?.design_store) ? (prefill?.design_store ?? '') : ''
+  const [store, setStore] = useState(prefilledStore || (live.length === 1 ? (live[0]?.name ?? '') : ''))
   // The store's own designer, when the person may give them the task.
   const defaultDesigner = (name: string): string => {
     const given = options.stores.find((entry) => entry.name === name)?.default_designer

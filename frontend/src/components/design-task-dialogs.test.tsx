@@ -317,6 +317,10 @@ describe('CreateTaskDialog', () => {
     const reading = openCreate(null, options({ stores: [store('E2EREAD', false)] }))
     expect(within(reading.dialog).queryByText('Chưa có store nào mở trên ERP')).toBeNull()
     expect(within(reading.dialog).getByRole('combobox', { name: 'Store' }).textContent).toBe('Chọn store')
+    cleanup()
+    // A board filtered to a store the person only reads does not prefill it: the form waits for a store they may ask in.
+    const filtered = openCreate({ work_type: 'design', design_store: 'E2EREAD', personalized: 0 }, options({ stores: [store('E2EDS', true), store('E2EOTHER', true), store('E2EREAD', false)] }))
+    expect(within(filtered.dialog).getByText('Còn thiếu: Store, Loại thiết kế')).toBeTruthy()
   })
 
   it("starts the designer from the store's own until the person picks one", async () => {
