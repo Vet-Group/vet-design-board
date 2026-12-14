@@ -68,6 +68,10 @@ function renderSheet(data: SheetData, decide = false, reviewer = false) {
 const bar = () => screen.queryByRole('group', { name: 'Thao tác' })
 const barButtons = () => within(screen.getByRole('group', { name: 'Thao tác' })).getAllByRole('button').map((button) => button.textContent)
 
+/** On a computer the moves past the main flow wait in the "Thêm" menu. */
+const openMore = () => userEvent.click(screen.getByRole('button', { name: 'Thêm' }))
+const menuLabels = () => screen.getAllByRole('menuitem').map((item) => item.textContent)
+
 beforeEach(() => {
   mockViewport(1440)
   state.error = null
@@ -82,6 +86,7 @@ describe('DesignTaskSheet per person', () => {
   it('gives a Seller the decision on a submitted task and another product of the SKU, nothing of the designer', () => {
     renderSheet(submitted({ actions: actions(['approve', 'return', 'sibling']) }))
     expect(screen.getByRole('dialog', { name: 'MUG-ABC61' })).toBeTruthy()
+    // A single move past the main flow stays a button: a menu of one is a tap more for nothing.
     expect(barButtons()).toEqual(['Duyệt bài nộp', 'Thêm SKU khác'])
   })
 
@@ -90,6 +95,7 @@ describe('DesignTaskSheet per person', () => {
     const props = renderSheet(
       sheet({ actions: actions(['claim'], { submit: { allowed: false, reason: 'Chỉ designer của task mới nộp bài được.' } }, NOT_NOW) }),
     )
+    // A main move refused with its reason stays a disabled button, the reason beside it.
     const submit = screen.getByRole('button', { name: 'Nộp bài' }) as HTMLButtonElement
     expect(submit.disabled).toBe(true)
     expect(within(bar() as HTMLElement).getByText('Chỉ designer của task mới nộp bài được.')).toBeTruthy()
@@ -186,8 +192,11 @@ describe('DesignTaskSheet per person', () => {
     const done = sheet({ task: fields({ status: 'done', designer: DESIGNER, done_day: '2026-12-03' }), rounds: [round({ decision: 'approved' })], actions: actions(['revise', 'annotate', 'void_sku', 'sibling', 'change_category', 'lock_points'], {}, NOT_NOW) })
     runs.lock.mockResolvedValueOnce({ locked: [], skipped: ['DT-0001'] })
     renderSheet(done)
-    expect(barButtons()).toEqual(['Yêu cầu sửa thêm', 'Thêm SKU khác', 'Cập nhật kết quả', 'Đổi loại thiết kế', 'Chốt điểm', 'Huỷ SKU'])
-    await userEvent.click(screen.getByRole('button', { name: 'Chốt điểm' }))
+    // Nothing of the main flow is open on a done task: every move waits in the menu.
+    expect(barButtons()).toEqual(['Thêm'])
+    await openMore()
+    expect(menuLabels()).toEqual(['Yêu cầu sửa thêm', 'Thêm SKU khác', 'Cập nhật kết quả', 'Đổi loại thiết kế', 'Chốt điểm', 'Huỷ SKU'])
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Chốt điểm' }))
     expect(runs.lock).toHaveBeenCalledWith({ tasks: '["DT-0001"]' })
     expect(await screen.findByText('Task đã đổi trạng thái, tải lại để xem.')).toBeTruthy()
   })
@@ -199,12 +208,12 @@ describe('DesignTaskSheet per person', () => {
     await waitFor(() => expect(props.onDone).toHaveBeenCalledWith('Đã chốt điểm MUG-ABC61'))
   })
 
-  it('shows why points cannot be re-scored beside the disabled buttons, and leaves out locked points', () => {
+  it('shows why points cannot be re-scored beside the disabled moves of the menu, and leaves out locked points', async () => {
     const refused = { allowed: false, reason: 'Chưa đặt tháng cuối của Lark trong cài đặt bảng thiết kế.' }
     renderSheet(sheet({ task: fields({ status: 'done' }), actions: actions([], { change_category: refused, lock_points: refused }, NOT_NOW) }))
-    expect((screen.getByRole('button', { name: 'Đổi loại thiết kế' }) as HTMLButtonElement).disabled).toBe(true)
-    expect((screen.getByRole('button', { name: 'Chốt điểm' }) as HTMLButtonElement).disabled).toBe(true)
-    expect(within(bar() as HTMLElement).getAllByText(refused.reason)).toHaveLength(2)
+    await openMore()
+    for (const name of [/^Đổi loại thiết kế/, /^Chốt điểm/]) expect(screen.getByRole('menuitem', { name }).getAttribute('aria-disabled')).toBe('true')
+    expect(within(screen.getByRole('menu')).getAllByText(refused.reason)).toHaveLength(2)
     cleanup()
     const locked = { allowed: false, reason: 'Điểm đã chốt.' }
     renderSheet(sheet({ task: fields({ status: 'done', points_status: 'locked' }), actions: actions([], { change_category: locked, lock_points: locked }, NOT_NOW) }))

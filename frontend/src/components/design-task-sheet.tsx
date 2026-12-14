@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
-import { Ellipsis } from 'lucide-react'
+import { Ellipsis, X } from 'lucide-react'
 import { CategoryStep, DecisionStep, ReasonStep, ReviseStep, type NameOf, type ReasonAction } from './design-task-decide-dialogs'
 import { AnnotateStep, AssignStep, EditBriefStep, SubmitStep, type TaskPrefill } from './design-task-dialogs'
 import { Pictures, RoundCompare, RoundFileCheck, roundPictures, type Review } from './design-round-images'
@@ -102,7 +102,6 @@ const BUTTONS: readonly { key: ButtonKey; label: string; variant?: 'primary' | '
   { key: 'annotate', label: 'Cập nhật kết quả' },
   { key: 'category', label: 'Đổi loại thiết kế' },
   { key: 'lock', label: 'Chốt điểm' },
-  { key: 'withdraw', label: 'Rút yêu cầu', variant: 'danger' },
   { key: 'void', label: 'Huỷ task', variant: 'danger' },
   { key: 'void_sku', label: 'Huỷ SKU', variant: 'danger' },
 ]
@@ -131,7 +130,9 @@ export function buttonStates(data: SheetData): Record<ButtonKey, DesignActionSta
     pause: shown(actions.pause),
     resume: shown(actions.resume),
     withdraw,
-    void: shown(actions.void),
+    // One "Huỷ task": the void when the person may void (it keeps the offer of a new task); only a requester who may
+    // not void, and may still take the task back, is offered it as a withdrawal.
+    void: actions.void.allowed ? ALLOWED : (withdraw ?? shown(actions.void)),
     revise: shown(actions.revise),
     sibling: shown(actions.sibling),
     annotate: shown(actions.annotate),
@@ -168,6 +169,9 @@ export function DesignTaskSheet(props: {
   return props.task ? <OpenSheet key={props.task} {...props} task={props.task} /> : null
 }
 
+/** How long a message of the sheet stays when it has no button. */
+const TOAST_MS = 6000
+
 /** The name Frappe gives a task (`autoname: hash`): ten lowercase letters and digits. */
 const TASK_HASH = /^[0-9a-z]{10}$/
 
@@ -199,12 +203,30 @@ function OpenSheet({
   const [decided, setDecided] = useState(false)
   // What takes back the move the message tells of, while it is the last thing said.
   const [undo, setUndo] = useState<(() => void) | null>(null)
+  // Counts the messages, so that the same words said again restart the time they stay.
+  const [saidCount, setSaidCount] = useState(0)
+  // The pointer or the focus on the message holds it, so that a person has time to read it and reach its button.
+  const [hovered, setHovered] = useState(false)
+  const [focused, setFocused] = useState(false)
   const say = (message: string, wasDecision = false, takeBack?: () => void) => {
     setSaid(message)
+    setSaidCount((count) => count + 1)
     setDecided(wasDecision)
     setUndo(() => takeBack ?? null)
+    // The message goes away under the pointer or the focus without a leave or a blur.
+    if (!message) {
+      setHovered(false)
+      setFocused(false)
+    }
   }
   const data = sheet.data
+  const canUndo = Boolean(undo && data && !sheet.error)
+  // A message with a button stays until it is used or closed; any other goes by itself.
+  useEffect(() => {
+    if (!said || canUndo || (decided && nextReview) || hovered || focused) return
+    const timer = setTimeout(() => setSaid(''), TOAST_MS)
+    return () => clearTimeout(timer)
+  }, [said, saidCount, canUndo, decided, nextReview, hovered, focused])
   return (
     <Dialog open onOpenChange={(next) => (!next ? onClose() : undefined)}>
       <DialogContent
@@ -220,22 +242,6 @@ function OpenSheet({
         }
       >
         <DialogBody>
-          {/* The board's toast sits under this modal, out of sight and hidden from a screen reader, so the sheet says what was done. */}
-          <div className={said ? 'flex flex-wrap items-center gap-3 rounded-control bg-success-bg px-3.5 py-2.5' : 'sr-only'}>
-            <p role="status" aria-label="Kết quả thao tác" className="m-0 min-w-0 flex-1 basis-[240px] break-words font-medium text-success">
-              {said}
-            </p>
-            {undo && data && !sheet.error ? (
-              <Button size="sm" variant="secondary" className="mobile:h-11" onClick={undo}>
-                Hoàn tác
-              </Button>
-            ) : null}
-            {decided && nextReview ? (
-              <Button size="sm" variant="secondary" className="mobile:h-11" onClick={() => onOpenTask(nextReview)}>
-                Task tiếp
-              </Button>
-            ) : null}
-          </div>
           {sheet.error?.kind === 'permission' && !sheet.data ? (
             // The server answers a name it does not know as it answers a task out of the person's stores, so neither
             // tells the other apart; the words cover both, and a link that carried a SKU is one click from its search.
@@ -287,6 +293,51 @@ function OpenSheet({
           </QueryState>
           )}
         </DialogBody>
+        {/*
+          The board's toast sits under this modal, so the sheet says what was done itself, floating over the foot of the
+          dialog: a zero-height sticky row, so the message never moves the content. It stays inside the dialog, within the
+          focus trap, so "Hoàn tác" can be reached with the keyboard.
+        */}
+        <div className="pointer-events-none sticky bottom-0 z-20 h-0 shrink-0">
+          <div
+            onMouseEnter={() => setHovered(true)}
+            onMouseLeave={() => setHovered(false)}
+            onFocus={() => setFocused(true)}
+            onBlur={(event) => setFocused(event.currentTarget.contains(event.relatedTarget))}
+            className={
+              said
+                ? 'animate-fade-in pointer-events-auto absolute inset-x-[18px] bottom-4 ml-auto flex max-w-[min(520px,100%)] flex-wrap items-center gap-3 rounded-control bg-ink px-3.5 py-2.5 text-[13px] text-on-ink shadow-pop mobile:bottom-[calc(96px+env(safe-area-inset-bottom))] mobile:mx-auto'
+                : 'sr-only'
+            }
+          >
+            <p role="status" aria-label="Kết quả thao tác" className="m-0 min-w-0 flex-1 basis-[240px] break-words">
+              {said}
+            </p>
+            {said ? (
+              <span className="flex shrink-0 items-center gap-2">
+                {canUndo ? (
+                  <Button size="sm" variant="secondary" className="mobile:h-11" onClick={undo ?? undefined}>
+                    Hoàn tác
+                  </Button>
+                ) : null}
+                {decided && nextReview ? (
+                  <Button size="sm" variant="secondary" className="mobile:h-11" onClick={() => onOpenTask(nextReview)}>
+                    Task tiếp
+                  </Button>
+                ) : null}
+                <button
+                  type="button"
+                  title="Đóng"
+                  aria-label="Đóng thông báo"
+                  onClick={() => say('')}
+                  className="grid size-8 shrink-0 place-items-center rounded-control opacity-80 hover:opacity-100 mobile:size-11"
+                >
+                  <X className="size-4" aria-hidden />
+                </button>
+              </span>
+            ) : null}
+          </div>
+        </div>
       </DialogContent>
     </Dialog>
   )
@@ -453,7 +504,7 @@ function SheetBody({
       })
     } else {
       setFailure(null)
-      setAsking(key)
+      setAsking(key === 'void' && !data.actions.void.allowed && states.withdraw ? 'withdraw' : key)
     }
   }
 
@@ -501,7 +552,7 @@ function SheetBody({
         />
         </div>
       ) : (
-        <ActionBar barRef={bar} entries={entries.filter((entry) => !pinned.includes(entry))} states={states} busy={busy || !options} onPress={press} folded={phone} />
+        <ActionBar barRef={bar} entries={entries.filter((entry) => !pinned.includes(entry))} states={states} busy={busy || !options} onPress={press} fold={phone ? 'phone' : 'desktop'} />
       )}
       {/* A task waiting on its Creative Lead puts the hand-ins first, so the work shows without a scroll; DOM order = visual order. */}
       {reviewing ? roundsBlock : null}
@@ -591,7 +642,7 @@ function ActionBar({
   busy,
   onPress,
   pinned = false,
-  folded = false,
+  fold,
 }: {
   barRef: React.RefObject<HTMLDivElement | null>
   entries: typeof BUTTONS
@@ -599,11 +650,11 @@ function ActionBar({
   busy: boolean
   onPress: (key: ButtonKey) => void
   pinned?: boolean
-  /** A phone: past the first moves, the others wait in a "Thêm" menu (`foldActions`). */
-  folded?: boolean
+  /** Past the main moves, the others wait in a "Thêm" menu: by `foldActions` on a phone, by `mainActions` on a computer. */
+  fold?: 'phone' | 'desktop'
 }) {
   if (!entries.length) return null
-  const { shown, more } = folded ? foldActions(entries, states) : { shown: entries, more: [] }
+  const { shown, more } = fold === 'phone' ? foldActions(entries, states) : fold === 'desktop' ? mainActions(entries, states) : { shown: entries, more: [] }
   return (
     <div
       ref={barRef}
@@ -641,14 +692,30 @@ function ActionBar({
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
-            {more.map((entry, index) => (
-              <Fragment key={entry.key}>
-                {index > 0 && entry.variant === 'danger' && more[index - 1]?.variant !== 'danger' ? <DropdownMenuSeparator /> : null}
-                <DropdownMenuItem className={cn('min-h-11', entry.variant === 'danger' && 'text-danger-strong')} onSelect={() => onPress(entry.key)}>
-                  {entry.label}
-                </DropdownMenuItem>
-              </Fragment>
-            ))}
+            {more.map((entry, index) => {
+              const state = states[entry.key] as DesignActionState
+              return (
+                <Fragment key={entry.key}>
+                  {index > 0 && entry.variant === 'danger' && more[index - 1]?.variant !== 'danger' ? <DropdownMenuSeparator /> : null}
+                  <DropdownMenuItem
+                    className={cn('mobile:min-h-11 aria-disabled:opacity-50', entry.variant === 'danger' && 'text-danger-strong')}
+                    // Not `disabled`: the keyboard and a screen reader reach the item and read the reason.
+                    aria-disabled={!state.allowed}
+                    onSelect={(event) => (state.allowed ? onPress(entry.key) : event.preventDefault())}
+                  >
+                    {/* A move refused with its reason keeps the reason beside it, as a disabled button does. */}
+                    {state.allowed ? (
+                      entry.label
+                    ) : (
+                      <span className="flex min-w-0 flex-col">
+                        {entry.label}
+                        <span className="text-[12px] font-normal text-muted">{state.reason}</span>
+                      </span>
+                    )}
+                  </DropdownMenuItem>
+                </Fragment>
+              )
+            })}
           </DropdownMenuContent>
         </DropdownMenu>
       ) : null}
@@ -673,6 +740,26 @@ export function foldActions(
   const spare = [...open.filter((entry) => entry.variant !== 'danger').slice(FOLD_AFTER), ...open.filter((entry) => entry.variant === 'danger')]
   if (spare.length < 2) return { shown: entries, more: [] }
   return { shown: entries.filter((entry) => !spare.includes(entry)), more: spare }
+}
+
+/** The moves of the main flow: on a computer only those the person may make stand as buttons, the others wait in the menu. */
+const MAIN_MOVES = new Set<ButtonKey>(['claim', 'submit', 'unclaim', 'decide', 'assign', 'update'])
+const MAIN_MAX = 3
+
+/**
+ * On a computer: the main moves stay buttons, at most three, the ones the server allows now first, then the ones it
+ * refuses with a reason (the reason stays beside the disabled button). The rest, a refused one with its reason too, go
+ * in the "Thêm" menu; a menu of one allowed move would be a tap more for nothing, so that move stays a button.
+ */
+export function mainActions(
+  entries: typeof BUTTONS,
+  states: Record<ButtonKey, DesignActionState | null>,
+): { shown: typeof BUTTONS; more: typeof BUTTONS } {
+  const main = entries.filter((entry) => MAIN_MOVES.has(entry.key))
+  const picked = [...main.filter((entry) => states[entry.key]?.allowed), ...main.filter((entry) => !states[entry.key]?.allowed)].slice(0, MAIN_MAX)
+  const more = entries.filter((entry) => !picked.includes(entry))
+  if (more.length === 1 && states[more[0]!.key]?.allowed) return { shown: entries, more: [] }
+  return { shown: entries.filter((entry) => !more.includes(entry)), more }
 }
 
 function Block({ title, children }: { title: string; children: ReactNode }) {
