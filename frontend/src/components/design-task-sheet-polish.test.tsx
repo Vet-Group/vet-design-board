@@ -8,7 +8,7 @@ import { DESIGNER, NOT_NOW, SELLER, actions, fields, options, round, sheet } fro
 import type { DesignTaskSheet as SheetData } from '../types/design-board'
 import { DesignTaskSheet } from './design-task-sheet'
 
-const runs = { claim: vi.fn(), withdraw: vi.fn(), void: vi.fn(), pause: vi.fn() }
+const runs = { claim: vi.fn(), resume: vi.fn(), withdraw: vi.fn(), void: vi.fn(), pause: vi.fn() }
 const state: { sheet: SheetData | null } = { sheet: null }
 const idle = (run: () => unknown = vi.fn()) => ({ run, busy: false })
 
@@ -19,7 +19,7 @@ vi.mock('../lib/design-board-api', async (importOriginal) => ({
   useClaimDesignTask: () => idle(runs.claim),
   useUnclaimDesignTask: () => idle(),
   useWithdrawDesignTask: () => idle(runs.withdraw),
-  useResumeDesignTask: () => idle(),
+  useResumeDesignTask: () => idle(runs.resume),
   useLockDesignPoints: () => idle(),
   useApproveDesignTask: () => idle(),
   useReturnDesignTask: () => idle(),
@@ -418,15 +418,15 @@ describe('DesignTaskSheet on a phone', () => {
 })
 
 describe('DesignTaskSheet message', () => {
-  const claimed = async () => {
-    runs.claim.mockResolvedValue('in_progress')
-    renderSheet(sheet({ actions: actions(['claim'], {}, NOT_NOW) }))
-    await userEvent.click(screen.getByRole('button', { name: 'Nhận việc' }))
-    return screen.findByText('Đã nhận việc MUG-ABC61')
+  const resumed = async () => {
+    runs.resume.mockResolvedValue('in_progress')
+    renderSheet(sheet({ task: fields({ status: 'paused', designer: DESIGNER }), actions: actions(['resume'], {}, NOT_NOW) }))
+    await userEvent.click(screen.getByRole('button', { name: 'Tiếp tục' }))
+    return screen.findByText('Đã tiếp tục MUG-ABC61')
   }
 
   it('floats over the foot of the dialog and takes no room in the content', async () => {
-    const message = await claimed()
+    const message = await resumed()
     // A zero-height sticky row after the content, the message laid over it: the content below the head does not move.
     const row = message.parentElement?.parentElement as HTMLElement
     expect(row.className).toContain('sticky')
@@ -439,7 +439,7 @@ describe('DesignTaskSheet message', () => {
   })
 
   it('goes when it is closed', async () => {
-    const message = await claimed()
+    const message = await resumed()
     await userEvent.click(screen.getByRole('button', { name: 'Đóng thông báo' }))
     expect(message.textContent).toBe('')
     expect(screen.queryByRole('button', { name: 'Đóng thông báo' })).toBeNull()
@@ -448,15 +448,15 @@ describe('DesignTaskSheet message', () => {
   it('stays while the pointer or the focus is on it, and goes after they leave', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     try {
-      const message = await claimed()
+      const message = await resumed()
       const toast = message.parentElement as HTMLElement
       fireEvent.mouseEnter(toast)
       act(() => void vi.advanceTimersByTime(7000))
-      expect(message.textContent).toBe('Đã nhận việc MUG-ABC61')
+      expect(message.textContent).toBe('Đã tiếp tục MUG-ABC61')
       fireEvent.mouseLeave(toast)
       fireEvent.focus(screen.getByRole('button', { name: 'Đóng thông báo' }))
       act(() => void vi.advanceTimersByTime(7000))
-      expect(message.textContent).toBe('Đã nhận việc MUG-ABC61')
+      expect(message.textContent).toBe('Đã tiếp tục MUG-ABC61')
       fireEvent.blur(screen.getByRole('button', { name: 'Đóng thông báo' }))
       act(() => void vi.advanceTimersByTime(6100))
       expect(message.textContent).toBe('')
@@ -468,15 +468,15 @@ describe('DesignTaskSheet message', () => {
   it('restarts the time for the same words said again', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     try {
-      runs.claim.mockResolvedValue('in_progress')
-      renderSheet(sheet({ actions: actions(['claim'], {}, NOT_NOW) }))
-      await userEvent.click(screen.getByRole('button', { name: 'Nhận việc' }))
-      const message = await screen.findByText('Đã nhận việc MUG-ABC61')
+      runs.resume.mockResolvedValue('in_progress')
+      renderSheet(sheet({ task: fields({ status: 'paused', designer: DESIGNER }), actions: actions(['resume'], {}, NOT_NOW) }))
+      await userEvent.click(screen.getByRole('button', { name: 'Tiếp tục' }))
+      const message = await screen.findByText('Đã tiếp tục MUG-ABC61')
       act(() => void vi.advanceTimersByTime(4000))
-      await userEvent.click(screen.getByRole('button', { name: 'Nhận việc' }))
-      await waitFor(() => expect(runs.claim).toHaveBeenCalledTimes(2))
+      await userEvent.click(screen.getByRole('button', { name: 'Tiếp tục' }))
+      await waitFor(() => expect(runs.resume).toHaveBeenCalledTimes(2))
       act(() => void vi.advanceTimersByTime(4000))
-      expect(message.textContent).toBe('Đã nhận việc MUG-ABC61')
+      expect(message.textContent).toBe('Đã tiếp tục MUG-ABC61')
       act(() => void vi.advanceTimersByTime(2500))
       expect(message.textContent).toBe('')
     } finally {
@@ -504,7 +504,7 @@ describe('DesignTaskSheet message', () => {
   it('goes by itself when it has no button', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     try {
-      const message = await claimed()
+      const message = await resumed()
       act(() => void vi.advanceTimersByTime(6100))
       expect(message.textContent).toBe('')
     } finally {

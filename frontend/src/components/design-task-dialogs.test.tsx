@@ -535,9 +535,29 @@ describe('steps of the sheet', () => {
     render(<AssignStep task={fields({ designer: DESIGNER })} options={options()} onBack={vi.fn()} onDone={onDone} />)
     const give = screen.getByRole('button', { name: 'Giao' }) as HTMLButtonElement
     expect(give.disabled).toBe(true)
+    expect(screen.queryByText('Chưa có designer nào khác để giao task này.')).toBeNull()
     await choose(null, 'Designer', /^Designer Two/)
     await userEvent.click(give)
     await waitFor(() => expect(onDone).toHaveBeenCalledWith('Đã giao MUG-ABC61 cho Designer Two'))
+  })
+
+  it('says so, and gives nothing to send, when no other designer can take the task', async () => {
+    const onDone = vi.fn()
+    const given = options()
+    given.designers = given.designers.filter((entry) => entry.name === DESIGNER)
+    render(<AssignStep task={fields({ designer: DESIGNER })} options={given} onBack={vi.fn()} onDone={onDone} />)
+    expect(screen.getByText('Chưa có designer nào khác để giao task này.')).toBeTruthy()
+    const give = screen.getByRole('button', { name: 'Giao' }) as HTMLButtonElement
+    expect(give.disabled).toBe(true)
+    // The notice is the button's description, and no alert: nothing went wrong.
+    const notice = screen.getByText('Chưa có designer nào khác để giao task này.').closest('[id]') as HTMLElement
+    expect(give.getAttribute('aria-describedby')).toBe(notice.id)
+    expect(screen.queryByRole('alert')).toBeNull()
+    cleanup()
+    given.designers = []
+    render(<AssignStep task={fields({ designer: null })} options={given} onBack={vi.fn()} onDone={onDone} />)
+    expect(screen.getByText('Chưa có designer nào khác để giao task này.')).toBeTruthy()
+    expect((screen.getByRole('button', { name: 'Giao' }) as HTMLButtonElement).disabled).toBe(true)
   })
 
   it('records each changed note of a done design task in its own call, without "Đánh giá video"', async () => {

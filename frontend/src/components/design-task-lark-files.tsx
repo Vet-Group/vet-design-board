@@ -9,7 +9,7 @@ export function LarkFilesBlock({ groups }: { groups: DesignTaskLarkFiles[] }) {
   if (!groups.length) return null
   return (
     <section aria-label="Tệp từ Lark" className="flex flex-col gap-1">
-      <h3 className="m-0 text-[12px] font-semibold uppercase tracking-[0.06em] text-muted">Tệp từ Lark</h3>
+      <h3 className="m-0 text-[12px] font-semibold text-muted">Tệp từ Lark</h3>
       {groups.map((group) => {
         const pictures = group.files.filter((file) => PICTURE.test(file.name))
         const others = group.files.filter((file) => !PICTURE.test(file.name))

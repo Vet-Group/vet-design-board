@@ -177,7 +177,8 @@ export function useBoardKeys({
       const sheet = await read({ name: card.name })
       if (!sheet.actions.claim.allowed) return onSay(sheet.actions.claim.reason || 'Bạn không nhận được task này.')
       const next = nextInColumn(card.name)
-      await claimWithUndo({ task: card.name, sku: card.sku, seen: sheet.task.status, move, claim, unclaim, onDone })
+      const said = await claimWithUndo({ task: card.name, sku: card.sku, seen: sheet.task.status, move, claim, unclaim })
+      onDone(said.message, said.undo)
       // The claimed card has left "Chờ làm": the focus stays in it, on the card that took its place.
       if (next) cardElement(next)?.focus()
     })

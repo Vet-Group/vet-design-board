@@ -30,6 +30,8 @@ describe('LarkFilesBlock', () => {
     expect(pictures).toEqual(['/private/files/result-a1b2.png', '/private/files/result-c3d4.JPG'])
     expect(block.getByRole('link', { name: 'clip.mp4' }).getAttribute('href')).toBe('/private/files/clip-e5f6.mp4')
     expect(block.getByRole('link', { name: 'master.tif' }).getAttribute('href')).toBe('/private/files/master-a7b8.tif')
+    // Sentence case: capitals stack Vietnamese diacritics.
+    expect(block.getByRole('heading', { name: 'Tệp từ Lark' }).className).not.toContain('uppercase')
   })
 
   it('shows nothing when no file was copied', () => {
