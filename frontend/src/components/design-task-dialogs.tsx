@@ -792,6 +792,9 @@ export function AssignStep({ task, options, onBack, onDone }: { task: DesignTask
   const assign = useAssignDesignTask()
   const step = useStepRun(onDone)
   const name = options.designers.find((entry) => entry.name === designer)?.full_name || designer
+  // Nobody else to pick: the button is off already, and the step says why instead of the server after the click.
+  const nobody = !options.designers.some((entry) => entry.name !== task.designer)
+  const why = useId()
   return (
     <Step
       title="Giao cho"
@@ -804,6 +807,7 @@ export function AssignStep({ task, options, onBack, onDone }: { task: DesignTask
           <Button
             variant="primary"
             disabled={!designer || designer === task.designer || step.busy}
+            aria-describedby={nobody ? why : undefined}
             onClick={() =>
               void step.run(async () => {
                 await assign.run({ task: task.name, designer, seen_status: task.status })
@@ -816,6 +820,11 @@ export function AssignStep({ task, options, onBack, onDone }: { task: DesignTask
         </>
       }
     >
+      {nobody ? (
+        <div id={why}>
+          <Notice tone="info" title="Chưa có designer nào khác để giao task này." />
+        </div>
+      ) : null}
       <DesignerSelect designers={options.designers} value={designer} onChange={setDesigner} empty={null} />
     </Step>
   )

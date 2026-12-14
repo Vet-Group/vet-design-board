@@ -821,7 +821,8 @@ function BoardScreen({ mayCreate, mayManage, mayWork }: { mayCreate: boolean; ma
     claimNow.current = async (card) => {
       const next = nextInColumn(card.name)
       try {
-        await claimWithUndo({ task: card.name, sku: card.sku, seen: card.status, move, claim, unclaim, onDone: done })
+        const said = await claimWithUndo({ task: card.name, sku: card.sku, seen: card.status, move, claim, unclaim })
+        done(said.message, said.undo)
         // The claimed card has left "Chờ làm": the focus goes to the card that took its place, else to the claimed card.
         requestAnimationFrame(() => lost() && (next ? cardElement(next) : cardElement(card.name))?.focus())
       } catch (error) {

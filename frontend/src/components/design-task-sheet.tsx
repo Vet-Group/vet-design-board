@@ -32,7 +32,7 @@ import {
   MOBILE_QUERY,
   useMediaQuery,
 } from '@vet/ui'
-import { AMAZON_LISTING_LABEL, CREATIVE_RATIO_LABEL, DESIGN_EVENT_LABEL, DESIGN_PRIORITIES, DESIGN_PRIORITY_LABEL, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, historyNote, type MoveRunner, skuLabel, useApproveDesignTask, useClaimDesignTask, useDesignTask, useLockDesignPoints, useResumeDesignTask, useSetDesignPriority, useUnclaimDesignTask, VIDEO_REVIEW_LABEL } from '../lib/design-board-api'
+import { AMAZON_LISTING_LABEL, CREATIVE_RATIO_LABEL, DESIGN_EVENT_LABEL, DESIGN_PRIORITIES, DESIGN_PRIORITY_LABEL, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, claimWithUndo, historyNote, type MoveRunner, skuLabel, type Undoable, unclaimWithUndo, type UndoMove, useApproveDesignTask, useClaimDesignTask, useDesignTask, useLockDesignPoints, useResumeDesignTask, useSetDesignPriority, useUnclaimDesignTask, VIDEO_REVIEW_LABEL } from '../lib/design-board-api'
 import { useDesignTaskChanged } from '../lib/design-board-realtime'
 import type { DesignActionState, DesignBoardOptions, DesignPriority, DesignTaskLink, DesignTaskSheet as SheetData, DesignTaskStatus } from '../types/design-board'
 
@@ -392,6 +392,8 @@ function SheetBody({
   const bar = useRef<HTMLDivElement>(null)
   const pinnedBar = useRef<HTMLDivElement>(null)
   const opener = useRef<ButtonKey | null>(null)
+  // After an undo, the button of the move taken back goes back to the bar: the focus goes there once it is drawn.
+  const refocus = useRef<ButtonKey | null>(null)
   const states = buttonStates(data)
   const lastRound = data.rounds.at(-1) ?? null
   const reviewing = task.status === 'submitted' || task.status === 'returned'
@@ -405,10 +407,17 @@ function SheetBody({
   const names = peopleNames(data)
   const nameOf: NameOf = (user) => (user ? names.get(user) || options?.designers.find((entry) => entry.name === user)?.full_name || user : '—')
 
+  const find = (selector: string) => bar.current?.querySelector<HTMLElement>(selector) ?? pinnedBar.current?.querySelector<HTMLElement>(selector)
+  useEffect(() => {
+    if (!refocus.current) return
+    const button = find(`[data-action="${refocus.current}"]`)
+    if (!button) return
+    button.focus()
+    refocus.current = null
+  })
   useEffect(() => {
     if (step || !opener.current) return
     const target = `[data-action="${opener.current}"]`
-    const find = (selector: string) => bar.current?.querySelector<HTMLElement>(selector) ?? pinnedBar.current?.querySelector<HTMLElement>(selector)
     // A move picked from the phone's "Thêm" menu has no button of its own: the focus goes back to that menu's button.
     ;(find(target) ?? find(`[data-action="${MORE}"]`))?.focus()
     opener.current = null
@@ -439,23 +448,38 @@ function SheetBody({
       : undefined
   const done = (message: string) => {
     back()
-    // A pause is taken back by resuming: the task goes to the column it was paused from.
-    onDone(message, step === 'decide', step === 'pause' ? takeBackPause : undefined)
+    // A pause is taken back by resuming: the board shows the card back where it was at once, as it showed it paused.
+    onDone(message, step === 'decide', step === 'pause' ? () => takeBack((again) => again(task.name, task.status, () => resume.run({ task: task.name })), 'pause') : undefined)
   }
-  const takeBackPause = () => {
+  // `reverse`: the button of the move taken back. A refusal replaces the message (and its button) with the server's words.
+  const takeBack = async (undo: UndoMove, reverse?: ButtonKey) => {
     if (undoing.current) return
     undoing.current = true
-    // The board shows the card back where it was at once, as it showed it paused.
-    void direct(async () => {
-      await move(task.name, task.status, () => resume.run({ task: task.name }))
-      return 'Đã hoàn tác'
-    }).finally(() => (undoing.current = false))
-  }
-  const direct = async (work: () => Promise<string>, decided = false) => {
+    // A step open beside the message is for a state the undo is about to change.
+    back()
     setBusy(true)
     setFailure(null)
     try {
-      onDone(await work(), decided)
+      await undo(move)
+      refocus.current = reverse ?? null
+      onDone('Đã hoàn tác')
+    } catch (error) {
+      const refused = error as UiError
+      onDone(refused.detail || refused.title)
+    } finally {
+      setBusy(false)
+      undoing.current = false
+    }
+  }
+  // A move that can be taken back says so with the way back, which the message offers as "Hoàn tác"; `reverse` is the
+  // button of that move once it is back in the bar.
+  const direct = async (work: () => Promise<string | Undoable>, decided = false, reverse?: ButtonKey) => {
+    setBusy(true)
+    setFailure(null)
+    try {
+      const said = await work()
+      if (typeof said === 'string') onDone(said, decided)
+      else onDone(said.message, decided, () => takeBack(said.undo, reverse))
     } catch (error) {
       setFailure(error as UiError)
     } finally {
@@ -475,15 +499,9 @@ function SheetBody({
   const press = (key: ButtonKey) => {
     opener.current = key
     if (key === 'claim') {
-      void direct(async () => {
-        await move(task.name, 'in_progress', () => claim.run({ task: task.name, seen_status: task.status }))
-        return `Đã nhận việc ${skuLabel(task.sku)}`
-      })
+      void direct(() => claimWithUndo({ task: task.name, sku: task.sku, seen: task.status, move, claim: claim.run, unclaim: unclaim.run }), false, 'claim')
     } else if (key === 'unclaim') {
-      void direct(async () => {
-        await move(task.name, 'todo', () => unclaim.run({ task: task.name, seen_status: task.status }))
-        return `Đã trả lại việc ${skuLabel(task.sku)}`
-      })
+      void direct(() => unclaimWithUndo({ task: task.name, sku: task.sku, seen: task.status, move, claim: claim.run, unclaim: unclaim.run }), false, 'unclaim')
     } else if (key === 'resume') {
       void direct(async () => {
         await resume.run({ task: task.name })
@@ -766,7 +784,7 @@ function Block({ title, children }: { title: string; children: ReactNode }) {
   return (
     // A wider label column than the kit's 88px, so "Designer đầu tiên" and "Yêu cầu thiết kế" stay on one line.
     <section aria-label={title} className="flex flex-col gap-1 [&>[data-tone]]:grid-cols-[120px_minmax(0,1fr)]">
-      <h3 className="m-0 text-[12px] font-semibold uppercase tracking-[0.06em] text-muted">{title}</h3>
+      <h3 className="m-0 text-[12px] font-semibold text-muted">{title}</h3>
       {children}
     </section>
   )

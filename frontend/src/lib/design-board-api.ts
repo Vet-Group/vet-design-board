@@ -649,23 +649,32 @@ export type MoveRunner = <R>(task: string, to: DesignTaskStatus | null, run: () 
 /** Takes back a move that just ran, through the runner of the board the person is on when they ask. */
 export type UndoMove = (move: MoveRunner) => Promise<unknown>
 
-/**
- * Takes a task waiting in "Chờ làm" through the claim call, which the board shows at once (`move`), then says so with
- * the way back: the one place the card's button, the T key and a drop on "Đang thiết kế" share. `seen` is the status the
- * person saw; a refusal rejects, and the caller says it.
- */
-export async function claimWithUndo(args: {
+/** What a move says once done, and the way back from it. */
+export type Undoable = { message: string; undo: UndoMove }
+
+type ClaimMoves = {
   task: string
   sku: string | null
   seen: DesignTaskStatus
   move: MoveRunner
   claim: (args: { task: string; seen_status: string }) => Promise<unknown>
   unclaim: (args: { task: string; seen_status: string }) => Promise<unknown>
-  onDone: (message: string, undo: UndoMove) => void
-}): Promise<void> {
-  const { task, sku, seen, move, claim, unclaim, onDone } = args
+}
+
+/**
+ * Takes a task waiting in "Chờ làm" through the claim call, which the board shows at once (`move`), then gives what to
+ * say with the way back: the one place the card's button, the T key, a drop on "Đang thiết kế" and the sheet share.
+ * `seen` is the status the person saw; a refusal rejects, and the caller says it.
+ */
+export async function claimWithUndo({ task, sku, seen, move, claim, unclaim }: ClaimMoves): Promise<Undoable> {
   await move(task, 'in_progress', () => claim({ task, seen_status: seen }))
-  onDone(`Đã nhận việc ${skuLabel(sku)}`, (again) => again(task, 'todo', () => unclaim({ task, seen_status: 'in_progress' })))
+  return { message: `Đã nhận việc ${skuLabel(sku)}`, undo: (again) => again(task, 'todo', () => unclaim({ task, seen_status: 'in_progress' })) }
+}
+
+/** The same for giving a task in design back to "Chờ làm"; the way back claims it again. */
+export async function unclaimWithUndo({ task, sku, seen, move, claim, unclaim }: ClaimMoves): Promise<Undoable> {
+  await move(task, 'todo', () => unclaim({ task, seen_status: seen }))
+  return { message: `Đã trả lại việc ${skuLabel(sku)}`, undo: (again) => again(task, 'in_progress', () => claim({ task, seen_status: 'todo' })) }
 }
 
 /**
