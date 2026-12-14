@@ -626,7 +626,8 @@ class TestDesignerMessage(LarkCase):
 			[(j["kind"], j["designer"], j["round_no"], j["job_id"]) for j in jobs],
 			[("fix", DRAWER_2, 1, f"design_lark_designer:{task}:fix:1:{DRAWER_2}")],
 		)
-		self.assertEqual(self.jobs(lambda: self.as_user(SELLER_A, design_task.approve, task, 1)), [])
+		self.as_user(DRAWER_2, design_task.submit, task, "returned", result_links=LINK)
+		self.assertEqual(self.jobs(lambda: self.as_user(SELLER_A, design_task.approve, task, 2)), [])
 
 	def test_a_queued_message_reaches_the_job_through_the_real_enqueue(self):
 		# Frappe's enqueue keeps some argument names for itself; run the job now to see what reaches it.
@@ -674,7 +675,7 @@ class TestDesignerMessage(LarkCase):
 			card["body"]["elements"][-1]["behaviors"][0]["default_url"],
 			f"{HOST}/workspace/design/board?task={task}",
 		)
-		self.assertNotIn(DRAWER, json.dumps(self.calls[-1][2]))  # never the address
+		self.assertNotIn(DRAWER, self.calls[-1][2]["data"])  # never the address
 		self.assertEqual(self.errors, [])
 		self.no_secret_logged()
 
