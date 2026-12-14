@@ -314,7 +314,7 @@ function Cover({ card, compact, frame, onFail }: { card: DesignTaskCard; compact
             onFail()
           }}
           className={cn(
-            'absolute inset-0 size-full object-contain transition-opacity duration-200 ease-out motion-reduce:transition-none',
+            'absolute inset-0 size-full object-contain transition-opacity duration-200 ease-out',
             shown === 'loaded' ? 'opacity-100' : 'opacity-0',
           )}
         />
@@ -368,7 +368,7 @@ export const BoardCard = memo(function BoardCard({
     if (event.type === 'keydown' && !event.repeat) setLooking(true)
   }
   return (
-    <div className={cn('group relative transition-[translate] duration-150 ease-out hover:-translate-y-px motion-reduce:transition-none motion-reduce:hover:translate-y-0', gallery && 'h-full')}>
+    <div className={cn('group relative transition-[translate] duration-150 ease-out hover:-translate-y-px', gallery && 'h-full')}>
       <button
         type="button"
         data-task={card.name}
@@ -379,7 +379,7 @@ export const BoardCard = memo(function BoardCard({
         onKeyUp={onSpace}
         aria-keyshortcuts={[full && 'Space', onSelect && 'X'].filter(Boolean).join(' ') || undefined}
         className={cn(
-          'flex w-full flex-col overflow-hidden rounded-card border border-line bg-surface text-left transition-[box-shadow,border-color] duration-150 ease-out hover:border-line-strong group-hover:shadow-raised motion-reduce:transition-none data-selected:border-ink data-selected:bg-selected data-selected:ring-2 data-selected:ring-ink data-selected:hover:border-ink',
+          'flex w-full flex-col overflow-hidden rounded-card border border-line bg-surface text-left transition-[box-shadow,border-color] duration-150 ease-out hover:border-line-strong group-hover:shadow-raised data-selected:border-ink data-selected:bg-selected data-selected:ring-2 data-selected:ring-ink data-selected:hover:border-ink',
           compact && 'gap-1 p-2',
           gallery && 'h-full',
         )}

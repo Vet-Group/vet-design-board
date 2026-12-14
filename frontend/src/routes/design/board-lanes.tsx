@@ -48,7 +48,7 @@ export function LaneHeader({ lane, open, controls, onToggle, style }: { lane: La
   return (
     <h3 style={style} className="m-0 flex min-w-0 items-center gap-3 text-[13px] font-semibold">
       <button type="button" aria-expanded={open} aria-controls={controls} onClick={onToggle} className="inline-flex min-h-8 min-w-0 items-center gap-1.5 rounded-control px-1 hover:bg-selected">
-        <ChevronDown aria-hidden className={cn('size-4 flex-none transition-transform duration-150 ease-out motion-reduce:transition-none', !open && '-rotate-90')} />
+        <ChevronDown aria-hidden className={cn('size-4 flex-none transition-transform duration-150 ease-out', !open && '-rotate-90')} />
         <span className="truncate">{lane.label}</span>
       </button>
       <span className="flex-none font-normal tabular-nums text-muted">{formatNumber(lane.total)} task</span>

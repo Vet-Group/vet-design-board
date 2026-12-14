@@ -52,6 +52,7 @@ import { CreatedDaysFilter, createdText } from './board-created-filter'
 import { SuggestSearch } from './board-suggest'
 import { condFilter, condToUrl, FilterChip, FreeFilter, FreeFilterChips, parseCond } from './board-free-filter'
 import { DragCard, DropColumn, laneKey, useBoardDrag, type BoardDrag } from './board-drag'
+import { useCardFlight } from './board-flip'
 import { groupLanes, LaneHeader, LANES_HINT } from './board-lanes'
 import { cardElement, errorText, nextInColumn, ShortcutHint, useBoardKeys } from './board-keys'
 import { BulkBar, useBoardSelection } from './board-select'
@@ -174,9 +175,6 @@ interface ColumnView {
   cards: DesignTaskCard[]
 }
 
-/** The column each card of the board sits in. */
-const placesOf = (columns: ColumnView[]) => new Map(columns.flatMap((column) => column.cards.map((card) => [card.name, column.status] as const)))
-
 /**
  * "Xem thêm" at the end of a column's cards. Scrolled into view it loads the next page by itself, once per page: not
  * while a page is on its way, nor after one failed or brought nothing new (`halted`: the button, which stays for a
@@ -269,14 +267,8 @@ function Board({
   onClaim?: (card: DesignTaskCard) => Promise<void>
 }) {
   const [tab, setTab] = useState<DesignColumnStatus>('todo')
-  // A card that turns up in another column (a drag, a decision, another person's move) fades in there; the first
-  // render and a new page of a column do not, so a whole board never flashes. Reduced motion stops it (`animate-fade-in`).
-  const key = columns.map((column) => `${column.status}:${column.cards.map((card) => card.name).join(',')}`).join(';')
-  const [placed, setPlaced] = useState(() => ({ key, at: placesOf(columns), moved: new Set<string>() as ReadonlySet<string> }))
-  if (placed.key !== key) {
-    const at = placesOf(columns)
-    setPlaced({ key, at, moved: new Set([...at].filter(([name, status]) => (placed.at.get(name) ?? status) !== status).map(([name]) => name)) })
-  }
+  // A card that turns up in another column or place (a drag, a decision, another person's move) glides there from where it was.
+  useCardFlight(columns.map((column) => `${column.status}:${column.cards.map((card) => (lanes ? `${card.name}@${laneKey(card)}` : card.name)).join(',')}`).join(';'), drag.dragging)
   // A phone shows one column behind its tab: nothing folds there.
   const folded = (status: DesignColumnStatus) => !phone && collapsed.has(status)
   // Folding swaps the strip and the header button: keep the keyboard on the button that took its place.
@@ -370,7 +362,7 @@ function Board({
   const cardList = (cards: DesignTaskCard[]) => (
     <ul className="m-0 flex list-none flex-col gap-2 p-0">
       {cards.map((card) => (
-        <DragCard key={card.name} card={card} drag={drag} density={density} moved={placed.moved.has(card.name)}>
+        <DragCard key={card.name} card={card} drag={drag} density={density}>
           <BoardCard card={card} options={options} density={density} onOpen={onOpen} selected={selected.has(card.name)} onSelect={onSelect} viewer={viewer} onClaim={onClaim} />
         </DragCard>
       ))}
@@ -613,7 +605,7 @@ export function Toggle({ pressed, onChange, keys, children }: { pressed: boolean
       aria-keyshortcuts={keys}
       onClick={() => onChange(!pressed)}
       className={cn(
-        'inline-flex min-h-9 shrink-0 items-center rounded-pill border px-3 text-[13px] transition-colors motion-reduce:transition-none mobile:min-h-11',
+        'inline-flex min-h-9 shrink-0 items-center rounded-pill border px-3 text-[13px] transition-colors mobile:min-h-11',
         pressed ? 'border-ink bg-ink font-medium text-on-ink' : 'border-line bg-surface text-fg hover:bg-selected',
       )}
     >
@@ -1291,7 +1283,7 @@ function BoardScreen({ mayCreate, mayManage, mayWork, mayDecide }: { mayCreate: 
             {primary}
             <Button id="board-more-button" size="sm" aria-expanded={moreOpen} aria-controls="board-more-filters" onClick={() => setMoreOpen((open) => !open)}>
               {moreActive ? `Bộ lọc khác (${moreActive})` : 'Bộ lọc khác'}
-              <ChevronDown aria-hidden className={cn('size-4 transition-transform duration-150 ease-out motion-reduce:transition-none', moreOpen && 'rotate-180')} />
+              <ChevronDown aria-hidden className={cn('size-4 transition-transform duration-150 ease-out', moreOpen && 'rotate-180')} />
             </Button>
             <div className="flex min-w-[200px] flex-1">{search}</div>
             {ownFilters > 0 ? (
@@ -1403,7 +1395,7 @@ function BoardScreen({ mayCreate, mayManage, mayWork, mayDecide }: { mayCreate: 
         // Another filter is being read: the cards of the last one stay, dimmed, until the new ones arrive (not for a page of
         // "Xem thêm": its button says it is loading).
         // While the bulk bar shows, room under the last card and "Xem thêm" keeps them out from under it.
-        <div aria-busy={board.loading || undefined} data-selecting={selecting || undefined} className={cn('grid min-w-0 gap-4 transition-opacity duration-150 ease-out motion-reduce:transition-none', board.loading && !(awaiting && shown?.key === filterKey) && 'opacity-60', selecting && 'pb-24 mobile:pb-40')}>
+        <div aria-busy={board.loading || undefined} data-selecting={selecting || undefined} className={cn('grid min-w-0 gap-4 transition-opacity duration-150 ease-out', board.loading && !(awaiting && shown?.key === filterKey) && 'opacity-60', selecting && 'pb-24 mobile:pb-40')}>
           <p aria-live="polite" className="sr-only">
             {loadSaid}
           </p>

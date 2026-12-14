@@ -14,6 +14,12 @@ export type BoardAction = 'mine' | 'search' | 'create' | 'clear' | 'deselect'
 const OVERLAY = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], .yarl__portal, [data-pin-composer]'
 const CARD = '[data-column] [data-task]'
 
+/** Focus a card without the browser's own scroll (it jumps while the card is still gliding), then scroll it just into view. */
+const focusCard = (card: HTMLElement | null | undefined) => {
+  card?.focus({ preventScroll: true })
+  card?.scrollIntoView?.({ block: 'nearest' })
+}
+
 /** A key typed into a field is text there, not a shortcut. */
 const typedIn = (target: EventTarget | null): boolean =>
   target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))
@@ -161,7 +167,7 @@ export function useBoardKeys({
     await move(card.name, 'done', () => approve({ task: card.name, seen_round: seen }))
     onDone(`Đã duyệt ${skuLabel(card.sku)}`)
     // The approved card has left the column: the focus stays in it, on the card that took its place.
-    if (next) cardElement(next)?.focus()
+    if (next) focusCard(cardElement(next))
   }
   const approveCard = (card: DesignTaskCard) =>
     once(async () => {
@@ -180,7 +186,7 @@ export function useBoardKeys({
       const said = await claimWithUndo({ task: card.name, sku: card.sku, seen: sheet.task.status, move, claim, unclaim })
       onDone(said.message, said.undo)
       // The claimed card has left "Chờ làm": the focus stays in it, on the card that took its place.
-      if (next) cardElement(next)?.focus()
+      if (next) focusCard(cardElement(next))
     })
   const lookAt = async (card: DesignTaskCard) => {
     const asked = ++looking.current
@@ -262,7 +268,7 @@ export function useBoardKeys({
     const name = look?.card.name
     setLook(null)
     // Back on the board, focus goes to the card the quick look was opened from.
-    if (name) cardElement(name)?.focus()
+    if (name) focusCard(cardElement(name))
   }
   const quickLook = look ? (
     <Suspense fallback={null}>
