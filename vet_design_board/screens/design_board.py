@@ -722,7 +722,28 @@ def grid(filters: dict | str | None = None) -> dict:
 		order_by="deadline asc, name asc",
 		limit_page_length=GRID_MAX,
 	)
-	return {"rows": _cards(found), "total": _count(where, either)}
+	# The flags are worked out before `_cards` hides a requester from a design partner, on the names the moves compare.
+	return {"rows": _cards(_editable(found)), "total": _count(where, either)}
+
+
+def _editable(rows: list[dict]) -> list[dict]:
+	"""Adds to each row of the grid `editable`: whether the person may change its priority, give it to a designer
+	(`assign`) or change its deadline (`update`) from the grid, by the rules the sheet's `_actions` and the moves
+	enforce, so the grid offers an edit only where the server takes it. Roles and internal stores are read once."""
+	user = frappe.session.user
+	manage = access.allows(FEATURE_OF["assign"], user) and access.allows(FEATURE_OF["update"], user)
+	# `assign` and `update` share one feature (`design.task.manage`), so one refuser answers for both.
+	refused = design_requester.refuser(FEATURE_OF["assign"], user) if manage else None
+	for row in rows:
+		own = bool(refused) and not row.is_legacy and not refused(row.design_store, row.requested_by)
+		row["editable"] = {
+			"priority": not row.is_legacy
+			and row.status in flow.MOVES["priority"][0]
+			and design_task.may_set_priority(row, user),
+			"assign": own and row.status in flow.MOVES["assign"][0],
+			"update": own and row.status in flow.MOVES["update"][0],
+		}
+	return rows
 
 
 @frappe.whitelist()

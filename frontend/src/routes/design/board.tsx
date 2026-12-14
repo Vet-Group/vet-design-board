@@ -38,13 +38,14 @@ import {
 } from '@vet/ui'
 import { CreateTaskDialog, type TaskPrefill } from '../../components/design-task-dialogs'
 import { DesignTaskSheet, PriorityChip, STATUS_TONE, SalesChip } from '../../components/design-task-sheet'
-import { boardKey, claimWithUndo, DESIGN_COLUMNS, DESIGN_FEATURE, DESIGN_PRIORITY_LABEL, DESIGN_ROWS_PAGE, DESIGN_SHOWN_MAX, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, skuLabel, useBoardPatch, useDesignBoard, useDesignBoardOptions, useDesignColumnPage, useClaimDesignTask, useDesignGridRows, useDesignRows, useDesignSuggest, useOptimisticMove, useUnclaimDesignTask, type ShownCards, type UndoMove } from '../../lib/design-board-api'
+import { boardKey, claimWithUndo, DESIGN_COLUMNS, DESIGN_FEATURE, DESIGN_PRIORITY_LABEL, DESIGN_ROWS_PAGE, DESIGN_SHOWN_MAX, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, skuLabel, useAssignDesignTask, useBoardPatch, useDesignBoard, useDesignBoardOptions, useDesignColumnPage, useClaimDesignTask, useDesignGridRows, useDesignRows, useDesignSuggest, useOptimisticMove, useSetDesignPriority, useUnclaimDesignTask, useUpdateDesignTask, type ShownCards, type UndoMove } from '../../lib/design-board-api'
 import { useDesignTaskMoves } from '../../lib/design-board-realtime'
 import { presetFor, readPresetChoice, REVIEW_ROLE, writePresetChoice, type BoardPresetId } from '../../lib/remembered-design-board'
 import { useCollapsedColumns } from './board-collapse'
 import { BoardCard, CardBody, DueText, SkuText, storeLabel, useCardDensity, type CardDensity } from './board-card'
 import { BoardGallery, GALLERY_DEFAULT_SORT } from './board-gallery'
 import { BoardGrid, GRID_GROUPS } from './board-grid'
+import type { GridEdit } from './board-grid-edit'
 import { ListCoverPreview } from './board-list-preview'
 import { hiddenByFilters } from './board-created-hidden'
 import { CreatedDaysFilter, createdText } from './board-created-filter'
@@ -776,6 +777,33 @@ function BoardScreen({ mayCreate, mayManage, mayWork }: { mayCreate: boolean; ma
       say(errorText(error as UiError))
     }
   }
+  // The grid's edits in place are the sheet's own moves, with the status the row showed; the rows are read again after.
+  const setPriority = useSetDesignPriority().run
+  const assign = useAssignDesignTask().run
+  const updateBrief = useUpdateDesignTask().run
+  // Bound once, so the memoised rows of the grid keep their render; it reads what is current when it runs.
+  const saveNow = useRef<GridEdit['save']>(async () => undefined)
+  const reloadNow = useRef<() => void>(() => undefined)
+  useEffect(() => {
+    reloadNow.current = reloadAll
+    saveNow.current = async (row, change) => {
+      const sku = skuLabel(row.sku)
+      let said: string
+      if ('priority' in change) {
+        await setPriority({ task: row.name, priority: change.priority })
+        said = `Đã đổi mức ưu tiên ${sku}: ${DESIGN_PRIORITY_LABEL[change.priority]}`
+      } else if ('designer' in change) {
+        await assign({ task: row.name, designer: change.designer, seen_status: row.status })
+        said = `Đã giao ${sku} cho ${options.data?.designers.find((entry) => entry.name === change.designer)?.full_name || change.designer}`
+      } else {
+        await updateBrief({ task: row.name, seen_status: row.status, changes: JSON.stringify({ deadline: change.deadline }) })
+        said = change.deadline ? `Đã đổi hạn ${sku}` : `Đã bỏ hạn ${sku}`
+      }
+      say(said)
+      reloadAll()
+    }
+  })
+  const gridEdit = useMemo<GridEdit>(() => ({ save: (row, change) => saveNow.current(row, change), reload: () => reloadNow.current() }), [])
   // Stable, so the memoised cards (`BoardCard`) keep their render while the board changes around them.
   const open = useCallback((name: string | null) => void setUrl({ task: name, decide: null, step: null }), [setUrl])
   const claim = useClaimDesignTask().run
@@ -1305,6 +1333,7 @@ function BoardScreen({ mayCreate, mayManage, mayWork }: { mayCreate: boolean; ma
             group={url.group}
             openRow={url.task}
             empty={empty}
+            edit={gridEdit}
             onGroup={(next) => void setUrl({ group: next })}
             onOpen={open}
           />

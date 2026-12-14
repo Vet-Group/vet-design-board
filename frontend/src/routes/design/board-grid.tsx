@@ -1,11 +1,12 @@
-import { flexRender, getCoreRowModel, getSortedRowModel, useReactTable, type ColumnDef, type ColumnSizingState, type SortingFn, type SortingState, type Table } from '@tanstack/react-table'
+import { flexRender, getCoreRowModel, getSortedRowModel, useReactTable, type ColumnDef, type ColumnSizingState, type Row, type SortingFn, type SortingState, type Table } from '@tanstack/react-table'
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Columns3, Maximize2 } from 'lucide-react'
-import { useEffect, useMemo, useState, type MouseEvent, type ReactNode } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { Badge, Button, Checkbox, MOBILE_QUERY, Notice, Popover, PopoverContent, PopoverTrigger, Select, Skeleton, cn, formatDate, formatNumber, formatServerDatetime, personColours, useMediaQuery } from '@vet/ui'
 import { PriorityChip, SalesChip, STATUS_TONE } from '../../components/design-task-sheet'
 import { DESIGN_COLUMNS, DESIGN_PRIORITY_LABEL, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, skuLabel } from '../../lib/design-board-api'
 import type { DesignBoardOptions, DesignTaskRow } from '../../types/design-board'
 import { DueText, nameInitials, SkuText, storeLabel } from './board-card'
+import { EditableCell, mayEdit, type EditField, type GridEdit } from './board-grid-edit'
 import { ListCoverPreview } from './board-list-preview'
 
 /*
@@ -13,7 +14,9 @@ import { ListCoverPreview } from './board-list-preview'
  * number and the SKU stay put while the other columns scroll, a click on a row opens its task, rows group by one field
  * under headers that fold, the columns can be hidden, moved and widened, rows come in four heights, and a bar at the
  * bottom counts the rows and adds up rounds, sales and points. Sorting, grouping and the totals work on the rows the
- * grid holds; the choices are the person's own on this browser, as in a Lark view nobody saved.
+ * grid holds; the choices are the person's own on this browser, as in a Lark view nobody saved. The keyboard walks the
+ * rows (arrows, Home and End; Enter opens the task) and a group's header adds up the points of its done tasks. The
+ * priority, the designer and the deadline of a row change in place (`board-grid-edit`).
  */
 
 export const GRID_GROUPS = ['status', 'designer', 'design_store', 'category', 'priority', 'work_type'] as const
@@ -138,12 +141,14 @@ const DASH = <span className="text-muted">—</span>
 const orNothing = <T,>(value: T | null | undefined): T | undefined => (value === null || value === '' ? undefined : value)
 
 const add = (rows: DesignTaskRow[], value: (row: DesignTaskRow) => number) => rows.reduce((all, row) => all + value(row), 0)
+/** The points of the done tasks: the bottom bar's total and each group's. */
+const donePoints = (rows: DesignTaskRow[]) => add(rows, (row) => (row.status === 'done' ? (row.points ?? 0) : 0))
 /** What each column adds up in the bottom bar: the rounds, the orders and the points of the done tasks. The orders
  * belong to a SKU, which several tasks can share (a new version of a design): each SKU counts once. */
 const SUMS: Record<string, (rows: DesignTaskRow[]) => number> = {
   rounds_count: (rows) => add(rows, (row) => row.rounds_count),
   sales: (rows) => add([...new Map(rows.map((row) => [row.sku ?? row.name, row])).values()], (row) => row.sales ?? 0),
-  points: (rows) => add(rows, (row) => (row.status === 'done' ? (row.points ?? 0) : 0)),
+  points: donePoints,
 }
 const END = new Set(['rounds_count', 'sales', 'points'])
 
@@ -282,10 +287,32 @@ function gridColumns(options: DesignBoardOptions | null, withSales: boolean, lin
 /** Every column the grid knows, for the person's saved order: a partner, who sees no sales, keeps theirs too. */
 export const GRID_COLUMN_IDS = gridColumns(null, true, '', 0, () => undefined).map((column) => column.id as string)
 
-/** A click on a row opens its task, unless it was on a button or link of the row or ended a text selection. */
+const EDIT_FIELDS: ReadonlySet<string> = new Set<EditField>(['priority', 'designer', 'deadline'])
+
+/** A click on a row opens its task, unless it was on a button, a link or a cell that edits, or ended a text selection. */
 const rowClick = (open: () => void) => (event: MouseEvent) => {
-  if ((event.target as HTMLElement).closest('button, a') || window.getSelection()?.toString()) return
+  if ((event.target as HTMLElement).closest('button, a, [data-editable]') || window.getSelection()?.toString()) return
   open()
+}
+
+/** On a row: Up, Down, Home and End move the focus to another row, Enter opens the task. Keys of what is inside a row are left alone. */
+const walkRows = (onOpen: (name: string) => void) => (event: KeyboardEvent<HTMLTableElement>) => {
+  const at = event.target as HTMLElement
+  if (!at.matches('tr[data-row]')) return
+  if (event.key === 'Enter') {
+    event.preventDefault()
+    onOpen(at.dataset.row as string)
+    return
+  }
+  const all = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('tr[data-row]'))
+  const index = all.indexOf(at)
+  const to = { ArrowDown: index + 1, ArrowUp: index - 1, Home: 0, End: all.length - 1 }[event.key]
+  if (to === undefined) return
+  event.preventDefault()
+  const next = all[Math.min(Math.max(to, 0), all.length - 1)]
+  next?.focus()
+  // jsdom has no scrollIntoView.
+  next?.scrollIntoView?.({ block: 'nearest' })
 }
 
 /** Names sort as Vietnamese is read ("Đ" after "D", not after "Z"), numbers by size. */
@@ -297,6 +324,72 @@ const byValue: SortingFn<DesignTaskRow> = (a, b, id) => {
 
 const pinned = (id: string) => (id === 'sku' ? { left: INDEX_WIDTH } : undefined)
 
+interface GridRowProps {
+  row: Row<DesignTaskRow>
+  number: number
+  /** The row the Tab key stops on. */
+  stop: boolean
+  open: boolean
+  /** The columns drawn: a row is drawn again when they change. */
+  layout: unknown
+  options: DesignBoardOptions | null
+  edit: GridEdit | undefined
+  /** The field of this row whose editor is open. */
+  editing: EditField | null
+  onOpen: (name: string) => void
+  onFocusRow: (id: string) => void
+  onEdit: (task: string, field: EditField) => void
+  onCloseEdit: () => void
+}
+
+/** One row. Memoised: a move of the focus or of the editor draws the rows it concerns, not the thousand others. */
+const GridRow = memo(function GridRow({ row, number, stop, open, options, edit, editing, onOpen, onFocusRow, onEdit, onCloseEdit }: GridRowProps) {
+  const line = useRef<HTMLTableRowElement>(null)
+  // The buttons of a row are reached from the row the Tab key stops on; the arrows bring the focus to the others.
+  useEffect(() => {
+    line.current?.querySelectorAll('button').forEach((button) => {
+      button.tabIndex = stop ? 0 : -1
+    })
+  })
+  const tint = open ? 'bg-selected' : 'bg-surface group-hover:bg-app group-focus-visible:bg-app'
+  return (
+    <tr
+      ref={line}
+      data-row={row.id}
+      tabIndex={stop ? 0 : -1}
+      onFocus={() => onFocusRow(row.id)}
+      onClick={rowClick(() => onOpen(row.id))}
+      aria-current={open ? 'true' : undefined}
+      // The margin keeps a row that comes into view clear of the pinned header and footer.
+      className="group cursor-pointer scroll-my-10 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-fg"
+    >
+      <td className={cn('sticky left-0 z-[1] border-b border-divider px-2 py-1.5 text-right align-top text-[12px] tabular-nums text-muted', tint)}>
+        <span className="group-hover:hidden">{formatNumber(number)}</span>
+        <Maximize2 aria-hidden className="ml-auto hidden size-3.5 group-hover:block" />
+      </td>
+      {row.getVisibleCells().map((cell) => {
+        const body = flexRender(cell.column.columnDef.cell, cell.getContext())
+        const field = cell.column.id as EditField
+        return (
+          <td
+            key={cell.id}
+            className={cn('border-b border-divider px-2 py-1.5 align-top text-[13px]', tint, END.has(cell.column.id) && 'text-right', cell.column.id === 'sku' && 'sticky z-[1] border-r')}
+            style={pinned(cell.column.id)}
+          >
+            {edit && EDIT_FIELDS.has(field) && mayEdit(field, row.original, options) ? (
+              <EditableCell field={field} row={row.original} options={options} editing={editing === field} edit={edit} onEdit={onEdit} onClose={onCloseEdit}>
+                {body}
+              </EditableCell>
+            ) : (
+              body
+            )}
+          </td>
+        )
+      })}
+    </tr>
+  )
+})
+
 export function BoardGrid({
   user,
   rows,
@@ -306,6 +399,7 @@ export function BoardGrid({
   group,
   openRow,
   empty,
+  edit,
   onGroup,
   onOpen,
 }: {
@@ -318,6 +412,8 @@ export function BoardGrid({
   group: GridGroup | null
   openRow: string | null
   empty: ReactNode
+  /** What changes a row in place; none: the grid only reads. */
+  edit?: GridEdit
   onGroup: (group: GridGroup | null) => void
   onOpen: (name: string) => void
 }) {
@@ -325,9 +421,46 @@ export function BoardGrid({
   const [sorting, setSorting] = useState<SortingState>([])
   const [shut, setShut] = useState<ReadonlySet<string>>(new Set())
   const [sizes, setSizes] = useState<ColumnSizingState>(prefs.sizes)
+  // The row the Tab key stops on: the last one that held the focus, else the first.
+  const [cursor, setCursor] = useState<string | null>(null)
+  // The one editor that is open, if any (`board-grid-edit`): it is drawn by its own cell only.
+  const [editor, setEditor] = useState<{ task: string; field: EditField } | null>(null)
+  const tableRef = useRef<HTMLTableElement>(null)
+  // Where the focus goes back to after the editor closed, until the rows read after it have come.
+  const refocus = useRef<{ task: string; field: EditField; rows: DesignTaskRow[] | null } | null>(null)
+  const lastEditor = useRef(editor)
+  const openEditor = useCallback((task: string, field: EditField) => {
+    refocus.current = null
+    setEditor((now) => (now?.task === task && now.field === field ? now : { task, field }))
+  }, [])
+  const closeEditor = useCallback(() => setEditor(null), [])
+  const editRow = editor ? rows?.find((row) => row.name === editor.task) : undefined
+  // An editor whose edit the server no longer offers (the row was read again) closes by itself.
+  const active = editor && edit && editRow && mayEdit(editor.field, editRow, options) ? editor : null
+  useEffect(() => {
+    if (editor && !active) setEditor(null)
+  }, [editor, active])
+  useEffect(() => {
+    if (lastEditor.current && !editor) refocus.current = { ...lastEditor.current, rows }
+    lastEditor.current = editor
+    const back = refocus.current
+    if (!back) return
+    // The pop-up took the focus with it when it closed, and a row that left on the next read leaves none: it goes to the
+    // pencil, else to the row, else to the row the Tab key stops on.
+    const grid = tableRef.current
+    if (document.activeElement === document.body) {
+      const to = grid?.querySelector<HTMLElement>(`[data-edit="${back.task}:${back.field}"]`) ?? grid?.querySelector<HTMLElement>(`tr[data-row="${back.task}"]`) ?? grid?.querySelector<HTMLElement>('tr[data-row][tabindex="0"]')
+      to?.focus()
+    }
+    if (rows !== back.rows) refocus.current = null
+  }, [editor, rows])
   const height = HEIGHTS[prefs.height]
   const phone = useMediaQuery(MOBILE_QUERY)
   const columns = useMemo(() => gridColumns(options, withSales, height.lines, height.cover, onOpen, phone), [options, withSales, height.lines, height.cover, onOpen, phone])
+  // Kept as they are while the choices are, so the table's own caches and the memoised rows hold between renders.
+  const columnVisibility = useMemo(() => Object.fromEntries(prefs.hidden.map((id) => [id, false])), [prefs.hidden])
+  // SKU leads whatever order the person chose: it is the column that stays put.
+  const columnOrder = useMemo(() => ['sku', ...prefs.order.filter((id) => id !== 'sku')], [prefs.order])
   // TanStack Table hands back one stable table object; the React Compiler skips memoizing this component, which is expected.
   // eslint-disable-next-line react-hooks/incompatible-library
   const table = useReactTable({
@@ -338,9 +471,8 @@ export function BoardGrid({
     getSortedRowModel: getSortedRowModel(),
     state: {
       sorting,
-      columnVisibility: Object.fromEntries(prefs.hidden.map((id) => [id, false])),
-      // SKU leads whatever order the person chose: it is the column that stays put.
-      columnOrder: ['sku', ...prefs.order.filter((id) => id !== 'sku')],
+      columnVisibility,
+      columnOrder,
       columnSizing: sizes,
     },
     onSortingChange: setSorting,
@@ -423,48 +555,58 @@ export function BoardGrid({
   const allShut = groups !== null && groups.every(isShut)
   const toggle = (entry: Group) => setShut((now) => (now.has(keyOf(entry)) ? new Set([...now].filter((key) => key !== keyOf(entry))) : new Set([...now, keyOf(entry)])))
 
-  const line = (row: Line, number: number) => {
-    const open = openRow === row.id
-    const tint = open ? 'bg-selected' : 'bg-surface group-hover:bg-app'
-    return (
-      <tr key={row.id} onClick={rowClick(() => onOpen(row.id))} aria-current={open ? 'true' : undefined} className="group cursor-pointer">
-        <td className={cn('sticky left-0 z-[1] border-b border-divider px-2 py-1.5 text-right align-top text-[12px] tabular-nums text-muted', tint)}>
-          <span className="group-hover:hidden">{formatNumber(number)}</span>
-          <Maximize2 aria-hidden className="ml-auto hidden size-3.5 group-hover:block" />
-        </td>
-        {row.getVisibleCells().map((cell) => (
-          <td
-            key={cell.id}
-            className={cn('border-b border-divider px-2 py-1.5 align-top text-[13px]', tint, END.has(cell.column.id) && 'text-right', cell.column.id === 'sku' && 'sticky z-[1] border-r')}
-            style={pinned(cell.column.id)}
-          >
-            {flexRender(cell.column.columnDef.cell, cell.getContext())}
-          </td>
-        ))}
-      </tr>
-    )
-  }
+  // The rows in sight, in order: the folded groups' rows are not drawn, so the keyboard never reaches them.
+  const shownRows = groups ? groups.flatMap((entry) => (isShut(entry) ? [] : entry.rows)) : sorted
+  const tabStop = shownRows.find((row) => row.id === cursor)?.id ?? shownRows[0]?.id
+  const line = (row: Line, number: number) => (
+    <GridRow
+      key={row.id}
+      row={row}
+      number={number}
+      stop={row.id === tabStop}
+      open={openRow === row.id}
+      layout={visible}
+      options={options}
+      edit={edit}
+      editing={active?.task === row.id ? active.field : null}
+      onOpen={onOpen}
+      onFocusRow={setCursor}
+      onEdit={openEditor}
+      onCloseEdit={closeEditor}
+    />
+  )
 
   let number = 0
   // Each group is a body of its own, under a header that names it, counts its rows and folds it.
   const body = groups ? (
-    groups.map((entry) => (
-      <tbody key={keyOf(entry)}>
-        <tr>
-          <th scope="rowgroup" colSpan={visible.length + 1} className="border-b border-divider bg-app p-0 text-left font-normal">
-            <button type="button" aria-expanded={!isShut(entry)} onClick={() => toggle(entry)} className="sticky left-0 flex items-center gap-2 px-2 py-1.5 text-[13px]">
-              {isShut(entry) ? <ChevronRight aria-hidden className="size-4" /> : <ChevronDown aria-hidden className="size-4" />}
-              {entry.head}
-              <span aria-hidden className="tabular-nums text-muted">
-                {formatNumber(entry.rows.length)}
-              </span>
-              <span className="sr-only">, {formatNumber(entry.rows.length)} task</span>
-            </button>
-          </th>
-        </tr>
-        {isShut(entry) ? null : entry.rows.map((row) => line(row, ++number))}
-      </tbody>
-    ))
+    groups.map((entry) => {
+      const score = donePoints(entry.rows.map((row) => row.original))
+      return (
+        <tbody key={keyOf(entry)}>
+          <tr>
+            <th scope="rowgroup" colSpan={visible.length + 1} className="border-b border-divider bg-app p-0 text-left font-normal">
+              <button type="button" aria-expanded={!isShut(entry)} onClick={() => toggle(entry)} className="sticky left-0 flex items-center gap-2 px-2 py-1.5 text-[13px]">
+                {isShut(entry) ? <ChevronRight aria-hidden className="size-4" /> : <ChevronDown aria-hidden className="size-4" />}
+                {entry.head}
+                <span aria-hidden className="tabular-nums text-muted">
+                  {formatNumber(entry.rows.length)}
+                </span>
+                <span className="sr-only">, {formatNumber(entry.rows.length)} task</span>
+                {score > 0 ? (
+                  <>
+                    <span aria-hidden className="tabular-nums text-muted">
+                      · {formatNumber(score)} điểm
+                    </span>
+                    <span className="sr-only">, {formatNumber(score)} điểm đã xong</span>
+                  </>
+                ) : null}
+              </button>
+            </th>
+          </tr>
+          {isShut(entry) ? null : entry.rows.map((row) => line(row, ++number))}
+        </tbody>
+      )
+    })
   ) : (
     <tbody>{sorted.map((row) => line(row, ++number))}</tbody>
   )
@@ -485,7 +627,7 @@ export function BoardGrid({
         </Notice>
       ) : null}
       <div className="max-h-[calc(100dvh-240px)] min-h-[240px] overflow-auto rounded-card border border-divider bg-surface">
-        <table aria-label="Lưới task thiết kế" className="table-fixed border-separate border-spacing-0" style={{ width: table.getTotalSize() + INDEX_WIDTH }}>
+        <table ref={tableRef} aria-label="Lưới task thiết kế" onKeyDown={walkRows(onOpen)} className="table-fixed border-separate border-spacing-0" style={{ width: table.getTotalSize() + INDEX_WIDTH }}>
           <colgroup>
             <col style={{ width: INDEX_WIDTH }} />
             {visible.map((column) => (
