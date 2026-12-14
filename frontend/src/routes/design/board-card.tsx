@@ -3,6 +3,7 @@ import { Fragment, lazy, memo, Suspense, useState, type KeyboardEvent } from 're
 import { lateDays, PriorityChip, SalesChip, STATUS_TONE } from '../../components/design-task-sheet'
 import {
   Badge,
+  Button,
   cn,
   formatNumber,
   formatServerDatetime,
@@ -100,6 +101,8 @@ export function waiting(since: string, now: Date = new Date()): { text: string; 
 
 /** From this many days in one column a card's age turns amber. */
 const AGE_LATE_DAYS = 7
+/** Under this many days in one column a card shows no age: a day of waiting is normal and would read like the late chip. */
+const AGE_SHOWN_DAYS = 2
 
 /** What the days in a column are called on the card; "Chờ duyệt" has its own clock (`waiting`), "Xong" none. */
 const AGE_WORD: Partial<Record<DesignTaskStatus, string>> = { todo: 'chờ nhận', in_progress: 'đang làm', returned: 'cần sửa', paused: 'tạm ngưng' }
@@ -107,7 +110,7 @@ const AGE_WORD: Partial<Record<DesignTaskStatus, string>> = { todo: 'chờ nhậ
 /**
  * How long a task of the board has stood in its column, in whole days: since it entered its status (`status_since`, a
  * resume or a return counts as entering), else since it was asked for ("Chờ làm") or first taken ("Đang thiết kế").
- * Null under a day, for a Lark row (its dates are history, not work waiting) and in the columns without a word. Amber
+ * Null under two days, for a Lark row (its dates are history, not work waiting) and in the columns without a word. Amber
  * from a week, except in "Tạm ngưng", where waiting is what a pause is for.
  */
 export function columnAge(card: DesignTaskCard, now: Date = new Date()): { text: string; late: boolean } | null {
@@ -116,7 +119,7 @@ export function columnAge(card: DesignTaskCard, now: Date = new Date()): { text:
   const since = card.status_since ?? (card.status === 'todo' ? card.requested_at : card.status === 'in_progress' ? card.started_at : null)
   if (!since) return null
   const days = Math.floor(Math.max(0, now.getTime() - parseServerDatetime(since).getTime()) / DAY_MS)
-  if (days < 1) return null
+  if (days < AGE_SHOWN_DAYS) return null
   return { text: `${word} ${formatNumber(days)} ngày`, late: card.status !== 'paused' && days >= AGE_LATE_DAYS }
 }
 
@@ -317,6 +320,8 @@ export const BoardCard = memo(function BoardCard({
   selected = false,
   onSelect,
   gallery = false,
+  viewer,
+  onClaim,
 }: {
   card: DesignTaskCard
   options: DesignBoardOptions | null
@@ -327,12 +332,18 @@ export const BoardCard = memo(function BoardCard({
   onSelect?: (name: string) => void
   /** A tile of the gallery: no column says its status, so a chip does, and a card with no picture keeps the frame of one. */
   gallery?: boolean
+  /** The signed-in user. With `onClaim`, a "Chờ làm" card nobody holds, or the viewer holds, offers "Nhận việc"; the server still decides. */
+  viewer?: string
+  /** Takes the card for the viewer and says its own failure; the card shows it pending until it settles. */
+  onClaim?: (card: DesignTaskCard) => Promise<void>
 }) {
   const [looking, setLooking] = useState(false)
+  const [claiming, setClaiming] = useState(false)
   // The cover that failed to load: no quick look on an image that is not there.
   const [failed, setFailed] = useState<string | null>(null)
   const compact = density === 'compact'
   const full = card.cover && card.cover !== failed ? card.cover_full : null
+  const claimable = Boolean(onClaim) && card.status === 'todo' && !card.is_legacy && (!card.designer || card.designer === viewer)
   const cover = <Cover key={card.cover ?? ''} card={card} compact={compact} frame={gallery} onFail={() => setFailed(card.cover)} />
   // The space bar of a focused button clicks it on release; with a quick look it opens the image, not the sheet.
   const onSpace = (event: KeyboardEvent<HTMLButtonElement>) => {
@@ -354,6 +365,8 @@ export const BoardCard = memo(function BoardCard({
         className={cn(
           'flex w-full flex-col overflow-hidden rounded-card border border-line bg-surface text-left transition-[box-shadow,border-color] duration-150 ease-out hover:border-line-strong group-hover:shadow-raised motion-reduce:transition-none data-selected:border-ink data-selected:bg-selected data-selected:ring-2 data-selected:ring-ink data-selected:hover:border-ink',
           compact && 'gap-1 p-2',
+          // Room under the text for the claim button, which stands over the card's foot.
+          claimable && 'pb-10 mobile:pb-14',
           gallery && 'h-full',
         )}
       >
@@ -380,6 +393,22 @@ export const BoardCard = memo(function BoardCard({
           </>
         )}
       </button>
+      {claimable ? (
+        // A sibling of the card's button, not inside it: a button never holds a button.
+        <Button
+          size="sm"
+          aria-label={`${claiming ? 'Đang nhận việc' : 'Nhận việc'} ${skuLabel(card.sku)}`}
+          aria-busy={claiming || undefined}
+          disabled={claiming}
+          onClick={() => {
+            setClaiming(true)
+            void onClaim?.(card).finally(() => setClaiming(false))
+          }}
+          className="absolute bottom-1.5 right-1.5 mobile:h-11"
+        >
+          {claiming ? 'Đang nhận…' : 'Nhận việc'}
+        </Button>
+      ) : null}
       {full ? (
         <button
           type="button"

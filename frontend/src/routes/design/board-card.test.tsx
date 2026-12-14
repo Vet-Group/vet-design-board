@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { personColours } from '@vet/ui'
@@ -295,11 +295,79 @@ describe('BoardCard wait chip', () => {
   })
 })
 
+describe('BoardCard claim button', () => {
+  const ME = 'designer@example.test'
+  function renderClaimable(extra: Partial<DesignTaskCard> = {}, onClaim: (card: DesignTaskCard) => Promise<void> = vi.fn().mockResolvedValue(undefined), density: CardDensity = 'wide') {
+    const onOpen = vi.fn()
+    render(<BoardCard card={card(extra)} options={options()} density={density} onOpen={onOpen} viewer={ME} onClaim={onClaim} />)
+    return { onOpen, onClaim }
+  }
+  const claimButton = () => screen.queryByRole('button', { name: 'Nhận việc MUG-ABC61' })
+
+  it('offers the claim on a waiting card nobody holds or the viewer holds, named by its SKU', () => {
+    renderClaimable()
+    expect(claimButton()?.textContent).toBe('Nhận việc')
+    cleanup()
+    renderClaimable({ designer: ME })
+    expect(claimButton()).toBeTruthy()
+  })
+
+  it('offers nothing on another status, a card held by another designer, a Lark row, or without a claim to run', () => {
+    renderClaimable({ status: 'in_progress' })
+    expect(claimButton()).toBeNull()
+    cleanup()
+    renderClaimable({ designer: 'drawer@example.test' })
+    expect(claimButton()).toBeNull()
+    cleanup()
+    renderClaimable({ is_legacy: 1 })
+    expect(claimButton()).toBeNull()
+    cleanup()
+    renderCard()
+    expect(claimButton()).toBeNull()
+  })
+
+  it('is a sibling of the card button, not inside it, and a click claims without opening the sheet', async () => {
+    const { onOpen, onClaim } = renderClaimable()
+    const button = claimButton() as HTMLElement
+    expect(button.closest('button[data-task]')).toBeNull()
+    await userEvent.click(button)
+    expect(onClaim).toHaveBeenCalledWith(expect.objectContaining({ name: 'DT-0001' }))
+    expect(onOpen).not.toHaveBeenCalled()
+  })
+
+  it('shows itself pending until the claim settles, and sends nothing twice', async () => {
+    let settle: () => void = () => undefined
+    const onClaim = vi.fn(() => new Promise<void>((resolve) => (settle = resolve)))
+    renderClaimable({}, onClaim)
+    await userEvent.click(claimButton() as HTMLElement)
+    const busy = screen.getByRole('button', { name: 'Đang nhận việc MUG-ABC61' }) as HTMLButtonElement
+    expect(busy.disabled).toBe(true)
+    expect(busy.getAttribute('aria-busy')).toBe('true')
+    expect(busy.textContent).toBe('Đang nhận…')
+    await userEvent.click(busy)
+    expect(onClaim).toHaveBeenCalledTimes(1)
+    await act(async () => settle())
+    expect((claimButton() as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it('leaves room for the button under a wide card and a compact one', () => {
+    renderClaimable()
+    expect(screen.getByRole('button', { name: /^MUG-ABC61/ }).className).toContain('pb-10')
+    cleanup()
+    renderClaimable({}, undefined, 'compact')
+    expect(screen.getByRole('button', { name: /^MUG-ABC61/ }).className).toContain('pb-10')
+  })
+})
+
 describe('columnAge', () => {
   const now = new Date('2026-12-10T12:00:00+07:00')
   it('counts the whole days a task of the board has waited to be taken or been worked on', () => {
     expect(columnAge(card({ status: 'todo', requested_at: '2026-12-07 09:00:00' }), now)).toEqual({ text: 'chờ nhận 3 ngày', late: false })
     expect(columnAge(card({ status: 'in_progress', started_at: '2026-12-01 08:00:00' }), now)).toEqual({ text: 'đang làm 9 ngày', late: true })
+  })
+  it('says nothing under two days, so a day of waiting is not mistaken for the late chip', () => {
+    expect(columnAge(card({ status: 'todo', requested_at: '2026-12-09 09:00:00' }), now)).toBeNull()
+    expect(columnAge(card({ status: 'todo', requested_at: '2026-12-08 11:00:00' }), now)).toEqual({ text: 'chờ nhận 2 ngày', late: false })
   })
   it('says nothing under a day, without a date, for a Lark row or in a column with its own clock', () => {
     expect(columnAge(card({ status: 'todo', requested_at: '2026-12-10 01:00:00' }), now)).toBeNull()

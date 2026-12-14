@@ -276,6 +276,7 @@ describe('CreateTaskDialog', () => {
   it('reuses the design code of a SKU of the same store and work type found by its start', async () => {
     lookup.matches = [match(), match({ name: 'SKU-0002', sku: 'MUG-ABC99', design_store: 'E2EOTHER' }), match({ name: 'SKU-0003', sku: 'MUG-ABC62', work_type: 'video' })]
     const { dialog } = openCreate()
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Dùng lại mã thiết kế' }))
     await userEvent.type(within(dialog).getByRole('textbox', { name: /^Dùng lại mã thiết kế/ }), 'MUG-ABC')
     const found = await within(dialog).findByRole('radiogroup', { name: 'SKU dùng lại mã thiết kế' })
     expect(within(found).getAllByRole('radio')).toHaveLength(1)
@@ -323,8 +324,26 @@ describe('CreateTaskDialog', () => {
     expect(designer.textContent).toContain('Designer Two')
   })
 
+  it('folds the design code field until it is asked for, and shows a SKU a prefill already sets', async () => {
+    const { dialog } = openCreate()
+    expect(within(dialog).queryByRole('textbox', { name: /^Dùng lại mã thiết kế/ })).toBeNull()
+    const open = within(dialog).getByRole('button', { name: 'Dùng lại mã thiết kế' })
+    expect(open.getAttribute('aria-expanded')).toBe('false')
+    await userEvent.click(open)
+    const field = within(dialog).getByRole('textbox', { name: /^Dùng lại mã thiết kế/ })
+    expect(document.activeElement).toBe(field)
+    expect(within(dialog).queryByRole('button', { name: 'Dùng lại mã thiết kế' })).toBeNull()
+  })
+
+  it('shows the design code of a prefill without a button to open it', () => {
+    const { dialog } = openCreate({ work_type: 'design', design_store: 'E2EDS', personalized: 0, reuse: { name: 'SKU-0001', sku: 'MUG-ABC61' } })
+    expect(within(dialog).getByText('MUG-ABC61')).toBeTruthy()
+    expect(within(dialog).queryByRole('button', { name: 'Dùng lại mã thiết kế' })).toBeNull()
+  })
+
   it('says when no SKU matches what was typed', async () => {
     const { dialog } = openCreate()
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Dùng lại mã thiết kế' }))
     await userEvent.type(within(dialog).getByRole('textbox', { name: /^Dùng lại mã thiết kế/ }), 'TEE-Z')
     expect(await within(dialog).findByText('Không có SKU khớp.')).toBeTruthy()
   })

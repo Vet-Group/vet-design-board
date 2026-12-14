@@ -38,7 +38,7 @@ import {
 } from '@vet/ui'
 import { CreateTaskDialog, type TaskPrefill } from '../../components/design-task-dialogs'
 import { DesignTaskSheet, PriorityChip, STATUS_TONE, SalesChip } from '../../components/design-task-sheet'
-import { boardKey, DESIGN_COLUMNS, DESIGN_FEATURE, DESIGN_PRIORITY_LABEL, DESIGN_ROWS_PAGE, DESIGN_SHOWN_MAX, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, skuLabel, useBoardPatch, useDesignBoard, useDesignBoardOptions, useDesignColumnPage, useDesignGridRows, useDesignRows, useDesignSuggest, useOptimisticMove, type ShownCards, type UndoMove } from '../../lib/design-board-api'
+import { boardKey, DESIGN_COLUMNS, DESIGN_FEATURE, DESIGN_PRIORITY_LABEL, DESIGN_ROWS_PAGE, DESIGN_SHOWN_MAX, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, skuLabel, useBoardPatch, useDesignBoard, useDesignBoardOptions, useDesignColumnPage, useClaimDesignTask, useDesignGridRows, useDesignRows, useDesignSuggest, useOptimisticMove, useUnclaimDesignTask, type ShownCards, type UndoMove } from '../../lib/design-board-api'
 import { useDesignTaskMoves } from '../../lib/design-board-realtime'
 import { presetFor, readPresetChoice, REVIEW_ROLE, writePresetChoice, type BoardPresetId } from '../../lib/remembered-design-board'
 import { useCollapsedColumns } from './board-collapse'
@@ -52,7 +52,7 @@ import { SuggestSearch } from './board-suggest'
 import { condFilter, condToUrl, FilterChip, FreeFilter, FreeFilterChips, parseCond } from './board-free-filter'
 import { DragCard, DropColumn, laneKey, useBoardDrag, type BoardDrag } from './board-drag'
 import { groupLanes, LaneHeader, LANES_HINT } from './board-lanes'
-import { cardElement, errorText, ShortcutHint, useBoardKeys } from './board-keys'
+import { cardElement, errorText, nextInColumn, ShortcutHint, useBoardKeys } from './board-keys'
 import { BulkBar, useBoardSelection } from './board-select'
 import type {
   DesignBoardColumns,
@@ -234,6 +234,8 @@ function Board({
   lanes,
   shut,
   onShutLane,
+  viewer,
+  onClaim,
 }: {
   columns: ColumnView[]
   options: DesignBoardOptions | null
@@ -256,6 +258,9 @@ function Board({
   lanes: boolean
   shut: ReadonlySet<string>
   onShutLane: (lane: string) => void
+  /** The signed-in user, and the claim a card's "Nhận việc" runs; none for a person who does not take work. */
+  viewer: string
+  onClaim?: (card: DesignTaskCard) => Promise<void>
 }) {
   const [tab, setTab] = useState<DesignColumnStatus>('todo')
   // A card that turns up in another column (a drag, a decision, another person's move) fades in there; the first
@@ -360,7 +365,7 @@ function Board({
     <ul className="m-0 flex list-none flex-col gap-2 p-0">
       {cards.map((card) => (
         <DragCard key={card.name} card={card} drag={drag} density={density} moved={placed.moved.has(card.name)}>
-          <BoardCard card={card} options={options} density={density} onOpen={onOpen} selected={selected.has(card.name)} onSelect={onSelect} />
+          <BoardCard card={card} options={options} density={density} onOpen={onOpen} selected={selected.has(card.name)} onSelect={onSelect} viewer={viewer} onClaim={onClaim} />
         </DragCard>
       ))}
     </ul>
@@ -626,10 +631,10 @@ export function DesignBoard() {
   const allowed = hasFeature(boot.data, DESIGN_FEATURE.read)
   if (!boot.data) return boot.error ? <ErrorNotice error={boot.error} /> : boot.offline ? <OfflineNotice onRetry={boot.reload} /> : <BoardSkeleton />
   if (!allowed) return <NotFound />
-  return <BoardScreen mayCreate={hasFeature(boot.data, DESIGN_FEATURE.create)} mayManage={hasFeature(boot.data, DESIGN_FEATURE.manage)} />
+  return <BoardScreen mayCreate={hasFeature(boot.data, DESIGN_FEATURE.create)} mayManage={hasFeature(boot.data, DESIGN_FEATURE.manage)} mayWork={hasFeature(boot.data, DESIGN_FEATURE.work)} />
 }
 
-function BoardScreen({ mayCreate, mayManage }: { mayCreate: boolean; mayManage: boolean }) {
+function BoardScreen({ mayCreate, mayManage, mayWork }: { mayCreate: boolean; mayManage: boolean; mayWork: boolean }) {
   const session = useSession()
   const [density] = useDensity(session.user, session.roles)
   const [cardDensity, setCardDensity] = useCardDensity(session.user)
@@ -773,6 +778,25 @@ function BoardScreen({ mayCreate, mayManage }: { mayCreate: boolean; mayManage: 
   }
   // Stable, so the memoised cards (`BoardCard`) keep their render while the board changes around them.
   const open = useCallback((name: string | null) => void setUrl({ task: name, decide: null, step: null }), [setUrl])
+  const claim = useClaimDesignTask().run
+  const unclaim = useUnclaimDesignTask().run
+  // The button on a card ("Nhận việc"): the same call as the sheet's, the server's refusal said in the toast. Bound
+  // once, so the memoised cards keep their render; it reads what is current when it is pressed.
+  const claimNow = useRef<(card: DesignTaskCard) => Promise<void>>(async () => undefined)
+  useEffect(() => {
+    claimNow.current = async (card) => {
+      const next = nextInColumn(card.name)
+      try {
+        await move(card.name, 'in_progress', () => claim({ task: card.name, seen_status: card.status }))
+        done(`Đã nhận việc ${skuLabel(card.sku)}`, (again) => again(card.name, 'todo', () => unclaim({ task: card.name, seen_status: 'in_progress' })))
+        // The claimed card has left "Chờ làm": the focus goes to the card that took its place.
+        if (next) cardElement(next)?.focus()
+      } catch (error) {
+        say(errorText(error as UiError))
+      }
+    }
+  })
+  const claimCard = useCallback((card: DesignTaskCard) => claimNow.current(card), [])
   const drag = useBoardDrag({
     move,
     onSay: say,
@@ -1357,6 +1381,8 @@ function BoardScreen({ mayCreate, mayManage }: { mayCreate: boolean; mayManage: 
             lanes={lanes}
             shut={shutLanes}
             onShutLane={(lane) => setShutLanes((now) => new Set(now.has(lane) ? [...now].filter((entry) => entry !== lane) : [...now, lane]))}
+            viewer={session.user}
+            onClaim={mayWork ? claimCard : undefined}
           />
         </div>
       )}
