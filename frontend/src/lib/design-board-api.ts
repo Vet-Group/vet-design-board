@@ -26,6 +26,8 @@ import type {
   DesignTaskStatus,
   DesignThemeSuggestion,
   DesignWorkType,
+  LeadStats,
+  LeadStatsQuery,
   VideoReview,
 } from '../types/design-board'
 
@@ -67,6 +69,7 @@ export const DESIGN_BOARD_METHOD = {
   lookup: 'vet_design_board.design_sku.lookup',
   overview: 'vet_design_board.screens.design_overview.overview',
   designerStats: 'vet_design_board.screens.design_overview.designer_stats',
+  leadStats: 'vet_design_board.screens.design_overview.lead_stats',
 } as const
 
 export const DESIGN_BOARD_PATH = '/design/board'
@@ -430,6 +433,11 @@ export const useDesignDuplicates = (store: string, category: string, theme: stri
  * for a person with `design.points.read` looking at it. */
 export const useDesignerStats = (params: DesignOverviewQuery, enabled: boolean): Query<DesignerStats> =>
   useQuery(DESIGN_BOARD_METHOD.designerStats, params, enabled, { keepPrevious: true })
+
+/** The Creative Lead's figures of a month (`design_overview.lead_stats`); asked only while `enabled`, which is for a person
+ * with `design.points.read` looking at them. */
+export const useDesignLeadStats = (params: LeadStatsQuery, enabled: boolean): Query<LeadStats> =>
+  useQuery(DESIGN_BOARD_METHOD.leadStats, params, enabled, { keepPrevious: true })
 
 export interface CreateArgs extends Record<string, unknown> {
   work_type: 'design' | 'video'

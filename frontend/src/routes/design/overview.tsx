@@ -23,15 +23,17 @@ import {
   DESIGN_WORK_TYPE_LABEL,
   useDesignBoardOptions,
   useDesignerStats,
+  useDesignLeadStats,
   useDesignOverview,
 } from '../../lib/design-board-api'
 import { YEAR_MONTH, monthLabel } from '../../lib/design-points-api'
-import type { DesignOverviewCell, DesignOverviewCount, DesignOverviewQuery } from '../../types/design-board'
+import type { DesignOverviewCell, DesignOverviewCount, DesignOverviewQuery, LeadStatsQuery } from '../../types/design-board'
 import { DesignerPerformance } from './designer-performance'
+import { LeadStatsView } from './lead-stats'
 
 const COUNTS: DesignOverviewCount[] = ['todo', 'in_progress', 'submitted', 'returned', 'paused', 'done', 'overdue']
 const WORK_TYPES = ['design', 'video'] as const
-const TABS = ['counts', 'performance'] as const
+const TABS = ['counts', 'performance', 'lead'] as const
 const SOURCES = ['1', 'all'] as const
 const FILTER_SELECT = 'w-auto max-w-[220px] mobile:w-[calc(50%-4px)] mobile:max-w-none'
 const EMPTY = 'Không có task nào khớp bộ lọc.'
@@ -41,8 +43,8 @@ const cellClass = 'whitespace-nowrap border-b border-divider px-3 py-2 text-righ
 const firstClass = 'sticky left-0 z-[1] min-w-[140px] border-b border-divider bg-surface px-3 py-2 text-left font-normal [overflow-wrap:anywhere]'
 
 /** What the address carries (`?type=&month=&store=&legacy=1|all&count=&tab=`): `count` is the status the table counts, `tab`
- * says whether the page shows those counts or the performance of the designers (`performance`, which only a person with
- * `design.points.read` gets). */
+ * says whether the page shows those counts, the performance of the designers (`performance`) or the Creative Lead's
+ * figures (`lead`); the last two are only for a person with `design.points.read`. */
 const urlParsers = {
   type: parseAsStringLiteral(WORK_TYPES),
   month: parseAsString,
@@ -100,7 +102,7 @@ function Count({ value, to, label }: { value: number; to: string | null; label: 
 export function DesignOverview() {
   const boot = useBoot()
   if (!boot.data) return boot.error ? <ErrorNotice error={boot.error} /> : boot.offline ? <OfflineNotice onRetry={boot.reload} /> : <LoadingRows rows={6} />
-  // HR reads the performance of the designers without the board: the page then holds only that view.
+  // HR reads the performance of the designers and the Creative Lead's figures without the board: the page then holds only those views.
   const canBoard = hasFeature(boot.data, DESIGN_FEATURE.read)
   const canStats = hasFeature(boot.data, DESIGN_FEATURE.pointsRead)
   if (!canBoard && !canStats) return <NotFound />
@@ -116,15 +118,19 @@ function OverviewScreen({ canBoard, canStats }: { canBoard: boolean; canStats: b
     ...(url.store ? { design_store: url.store } : {}),
     ...(url.legacy === '1' ? { legacy: 1 as const } : url.legacy === 'all' ? { legacy: 'all' as const } : {}),
   }
-  const overview = useDesignOverview(params, canBoard)
-  const performance = canStats && (url.tab === 'performance' || !canBoard)
+  // The Creative Lead's figures read the board's own tasks, so the overview they take the load from names no source.
+  const lead = canStats && url.tab === 'lead'
+  const performance = canStats && !lead && (url.tab === 'performance' || !canBoard)
+  const leadParams: LeadStatsQuery = { month, ...(url.type ? { work_type: url.type } : {}), ...(url.store ? { design_store: url.store } : {}) }
+  const overview = useDesignOverview(lead ? leadParams : params, canBoard)
   const stats = useDesignerStats(params, performance)
+  const leadStats = useDesignLeadStats(leadParams, lead)
   const options = useDesignBoardOptions(canBoard)
   const stores = options.data?.stores ?? []
   const storeLabel = (store: string) => stores.find((entry) => entry.name === store)?.label || store
   const count = url.count
   const cells = overview.data?.cells ?? []
-  const filtered = Boolean(url.type || url.store || url.legacy)
+  const filtered = lead ? Boolean(url.type || url.store) : Boolean(url.type || url.store || url.legacy)
 
   // The list of the board under the same filters, narrowed to a store, a designer and the status counted. The board
   // has no month, so its done list would hold more than the done count of the month: that count opens nothing.
@@ -138,6 +144,14 @@ function OverviewScreen({ canBoard, canStats }: { canBoard: boolean; canStats: b
     // The board shows both sources when none is named; the overview counts the board's own tasks unless told otherwise,
     // so the link names the source it counted.
     if (url.legacy !== 'all') query.set('legacy', url.legacy === '1' ? '1' : '0')
+    return `${DESIGN_BOARD_PATH}?${query.toString()}`
+  }
+
+  // A list of the board under the filters of the Creative Lead's figures: its own tasks, whatever the status or person.
+  const leadLink = (extra: Record<string, string>): string => {
+    const query = new URLSearchParams({ view: 'list', ...extra, legacy: '0' })
+    if (url.store) query.set('store', url.store)
+    if (url.type) query.set('type', url.type)
     return `${DESIGN_BOARD_PATH}?${query.toString()}`
   }
 
@@ -164,30 +178,37 @@ function OverviewScreen({ canBoard, canStats }: { canBoard: boolean; canStats: b
           </Select>
         ) : null}
         <Input
-          aria-label="Tháng tính task xong"
+          aria-label={lead ? 'Tháng' : 'Tháng tính task xong'}
           type="month"
           className="w-auto mobile:w-[calc(50%-4px)]"
           value={month}
           onChange={(event) => (YEAR_MONTH.test(event.target.value) ? void setUrl({ month: event.target.value }) : undefined)}
         />
         {/* The board's own tasks by default: points and performance are judged on them, the Lark rows only on request. */}
-        <Select aria-label="Nguồn" className={FILTER_SELECT} value={url.legacy ?? ''} onChange={(event) => void setUrl({ legacy: (event.target.value || null) as (typeof SOURCES)[number] | null })}>
-          <option value="">Task ERP</option>
-          <option value="1">Lịch sử Lark</option>
-          <option value="all">Mọi nguồn</option>
-        </Select>
+        {lead ? null : (
+          <Select aria-label="Nguồn" className={FILTER_SELECT} value={url.legacy ?? ''} onChange={(event) => void setUrl({ legacy: (event.target.value || null) as (typeof SOURCES)[number] | null })}>
+            <option value="">Task ERP</option>
+            <option value="1">Lịch sử Lark</option>
+            <option value="all">Mọi nguồn</option>
+          </Select>
+        )}
       </div>
-      {canBoard && canStats ? (
+      {canStats ? (
         <div role="group" aria-label="Chế độ xem" className="flex flex-wrap gap-1">
-          <Button size="sm" className="mobile:h-11" variant={performance ? 'secondary' : 'ink'} aria-pressed={!performance} onClick={() => void setUrl({ tab: null })}>
-            Số task
-          </Button>
+          {canBoard ? (
+            <Button size="sm" className="mobile:h-11" variant={performance || lead ? 'secondary' : 'ink'} aria-pressed={!performance && !lead} onClick={() => void setUrl({ tab: null })}>
+              Số task
+            </Button>
+          ) : null}
           <Button size="sm" className="mobile:h-11" variant={performance ? 'ink' : 'secondary'} aria-pressed={performance} onClick={() => void setUrl({ tab: 'performance' })}>
             Hiệu suất designer
           </Button>
+          <Button size="sm" className="mobile:h-11" variant={lead ? 'ink' : 'secondary'} aria-pressed={lead} onClick={() => void setUrl({ tab: 'lead' })}>
+            Chỉ số
+          </Button>
         </div>
       ) : null}
-      {performance ? null : (
+      {performance || lead ? null : (
         <div role="group" aria-label="Đếm theo" className="flex flex-wrap gap-1">
           {COUNTS.map((entry) => (
             <Button key={entry} size="sm" className="mobile:h-11" variant={count === entry ? 'ink' : 'secondary'} aria-pressed={count === entry} onClick={() => void setUrl({ count: entry })}>
@@ -199,7 +220,16 @@ function OverviewScreen({ canBoard, canStats }: { canBoard: boolean; canStats: b
         </div>
       )}
       {options.error ? <ErrorNotice error={options.error} /> : null}
-      {performance ? (
+      {lead ? (
+        <LeadStatsView
+          stats={leadStats}
+          overview={canBoard ? overview : null}
+          month={month}
+          filtered={filtered}
+          onClear={() => void setUrl({ type: null, store: null })}
+          link={canBoard ? leadLink : null}
+        />
+      ) : performance ? (
         <QueryState query={stats} rows={6}>
           {(data) =>
             data.rows.length === 0 ? (
