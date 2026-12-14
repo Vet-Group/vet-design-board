@@ -37,6 +37,7 @@ export const DESIGN_BOARD_METHOD = {
   column: `${SCREEN}.column`,
   changed: `${SCREEN}.changed`,
   rows: `${SCREEN}.rows`,
+  grid: `${SCREEN}.grid`,
   task: `${SCREEN}.task`,
   duplicates: `${SCREEN}.duplicates`,
   suggest: `${SCREEN}.suggest`,
@@ -238,6 +239,11 @@ export const designRowsParams = (filters: DesignBoardFilters, page: number, sort
 
 export const useDesignRows = (filters: DesignBoardFilters, page: number, sort: string, enabled = true): Query<DesignTaskRows> =>
   useQuery(DESIGN_BOARD_METHOD.rows, designRowsParams(filters, page, sort), enabled, { keepPrevious: true })
+
+/** The rows of the grid view in one read, at most the server's `GRID_MAX`; `total` is every row the filters match. One
+ * read, so the rows a screen shows always belong to one set of filters. */
+export const useDesignGridRows = (filters: DesignBoardFilters, enabled: boolean): Query<DesignTaskRows> =>
+  useQuery(DESIGN_BOARD_METHOD.grid, filterParams(filters), enabled, { keepPrevious: true })
 
 /** The next cards of one column ("Xem thêm"). */
 export const useDesignColumnPage = (): Mutation<{ status: DesignColumnStatus; filters: string; start: number }, DesignBoardColumn> =>

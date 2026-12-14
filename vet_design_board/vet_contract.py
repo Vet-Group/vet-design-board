@@ -28,7 +28,17 @@ _PARTNER = frozenset(
 	{
 		*(
 			_BOARD + name
-			for name in ("options", "board", "column", "rows", "palette", "suggest", "task", "duplicates")
+			for name in (
+				"options",
+				"board",
+				"column",
+				"rows",
+				"grid",
+				"palette",
+				"suggest",
+				"task",
+				"duplicates",
+			)
 		),
 		# The counts of the board by designer and store, under the same gate and store scope.
 		"vet_design_board.screens.design_overview.overview",

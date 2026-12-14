@@ -73,6 +73,10 @@ vi.mock('../../lib/design-board-api', async (importOriginal) => ({
     if (enabled) state.rowsAsked.push({ filters, page, sort })
     return (filters.legacy && state.larkRows) || state.rows
   },
+  useDesignGridRows: (filters: DesignBoardFilters, enabled: boolean) => {
+    if (enabled) state.rowsAsked.push({ filters, page: 0, sort: 'grid' })
+    return state.rows
+  },
   useDesignTaskRead: () => ({ run: readRun, busy: false }),
   useDesignColumnPage: () => ({ run: columnRun, busy: false }),
   useDesignTask: (name: string | null) => query(name && state.sheet?.task.name === name ? state.sheet : null),
@@ -1203,6 +1207,31 @@ describe('DesignBoard SKU wrapping and list pictures', () => {
     state.rows = query({ rows: [row()], total: 1 })
     renderBoard('/design/board?view=list')
     expect(screen.getByRole('table').querySelectorAll('button button')).toHaveLength(0)
+  })
+})
+
+describe('DesignBoard grid', () => {
+  it('lays the rows of the list out as a grid that groups by the field the address names, and opens a task from its row', async () => {
+    state.rows = query({ rows: [row({ status: 'submitted' }), row({ name: 'DT-2', sku: 'MUG-ABC62', status: 'done' })], total: 2 })
+    renderBoard('/design/board')
+    await userEvent.click(screen.getByRole('button', { name: 'Lưới' }))
+    await waitFor(() => expect(new URLSearchParams(window.location.search).get('view')).toBe('grid'))
+    expect(state.rowsAsked.at(-1)?.sort).toBe('grid')
+    const grid = screen.getByRole('table', { name: 'Lưới task thiết kế' })
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Nhóm theo' }), 'status')
+    await waitFor(() => expect(new URLSearchParams(window.location.search).get('group')).toBe('status'))
+    expect(within(grid).getByRole('button', { name: /Chờ duyệt/, expanded: true })).toBeTruthy()
+    await userEvent.click(within(grid).getByText('MUG-ABC62'))
+    await waitFor(() => expect(window.location.search).toContain('task=DT-2'))
+  })
+
+  it('keeps the grid when the review preset is on', async () => {
+    renderBoard('/design/board?view=grid', SELLER, ['VET Creative Lead'])
+    const preset = await screen.findByRole('button', { name: 'Chờ duyệt' })
+    await userEvent.click(preset)
+    await waitFor(() => expect(window.location.search).toContain('status=submitted'))
+    expect(window.location.search).toContain('view=grid')
+    expect(preset.getAttribute('aria-pressed')).toBe('true')
   })
 })
 

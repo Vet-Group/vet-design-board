@@ -534,6 +534,17 @@ class TestOtherStore(BoardCase):
 			self.other, [row.name for row in self.as_user(LEAD, design_board.rows, None, 0, 100)["rows"]]
 		)
 
+	def test_the_grid_reads_the_rows_of_the_list_in_one_answer_under_the_same_scope(self):
+		listed = self.as_user(SELLER_A, design_board.rows, None, 0, 100)
+		grid = self.as_user(SELLER_A, design_board.grid, None)
+		self.assertEqual([row.name for row in grid["rows"]], [row.name for row in listed["rows"]])
+		self.assertEqual(grid["total"], listed["total"])
+		self.assertNotIn(self.other, [row.name for row in grid["rows"]])
+		with patch.object(design_board, "GRID_MAX", 1):
+			capped = self.as_user(SELLER_A, design_board.grid, None)
+		self.assertGreater(listed["total"], 1)
+		self.assertEqual((len(capped["rows"]), capped["total"]), (1, listed["total"]))
+
 
 class TestPalette(BoardCase):
 	def sku(self, task) -> str:

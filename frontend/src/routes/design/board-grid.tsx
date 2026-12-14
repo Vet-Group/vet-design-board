@@ -1,0 +1,614 @@
+import { flexRender, getCoreRowModel, getSortedRowModel, useReactTable, type ColumnDef, type ColumnSizingState, type SortingFn, type SortingState, type Table } from '@tanstack/react-table'
+import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Columns3, Maximize2 } from 'lucide-react'
+import { useEffect, useMemo, useState, type MouseEvent, type ReactNode } from 'react'
+import { Badge, Button, Checkbox, MOBILE_QUERY, Notice, Popover, PopoverContent, PopoverTrigger, Select, Skeleton, cn, formatDate, formatNumber, formatServerDatetime, personColours, useMediaQuery } from '@vet/ui'
+import { PriorityChip, SalesChip, STATUS_TONE } from '../../components/design-task-sheet'
+import { DESIGN_COLUMNS, DESIGN_PRIORITY_LABEL, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, skuLabel } from '../../lib/design-board-api'
+import type { DesignBoardOptions, DesignTaskRow } from '../../types/design-board'
+import { DueText, nameInitials, SkuText, storeLabel } from './board-card'
+import { ListCoverPreview } from './board-list-preview'
+
+/*
+ * The grid view of the board, laid out as a Lark Base grid so the people who worked there find their way: the row
+ * number and the SKU stay put while the other columns scroll, a click on a row opens its task, rows group by one field
+ * under headers that fold, the columns can be hidden, moved and widened, rows come in four heights, and a bar at the
+ * bottom counts the rows and adds up rounds, sales and points. Sorting, grouping and the totals work on the rows the
+ * grid holds; the choices are the person's own on this browser, as in a Lark view nobody saved.
+ */
+
+export const GRID_GROUPS = ['status', 'designer', 'design_store', 'category', 'priority', 'work_type'] as const
+export type GridGroup = (typeof GRID_GROUPS)[number]
+const GROUP_LABEL: Record<GridGroup, string> = {
+  status: 'Trạng thái',
+  designer: 'Designer',
+  design_store: 'Store',
+  category: 'Loại thiết kế',
+  priority: 'Ưu tiên',
+  work_type: 'Loại việc',
+}
+
+type Height = 'short' | 'medium' | 'tall' | 'extra'
+const HEIGHTS: Record<Height, { label: string; cover: number; lines: string }> = {
+  short: { label: 'thấp', cover: 24, lines: 'line-clamp-1' },
+  medium: { label: 'vừa', cover: 40, lines: 'line-clamp-2' },
+  tall: { label: 'cao', cover: 72, lines: 'line-clamp-3' },
+  extra: { label: 'rất cao', cover: 112, lines: 'line-clamp-5' },
+}
+
+/** The columns a Lark user saw first; the others wait in "Cột". */
+const SHOWN_FIRST = ['sku', 'theme', 'status', 'designer', 'deadline', 'priority', 'design_store', 'category', 'rounds_count', 'sales', 'points']
+const INDEX_WIDTH = 52
+
+interface Prefs {
+  hidden: string[]
+  order: string[]
+  sizes: ColumnSizingState
+  height: Height
+}
+
+const PREFS_KEY = 'vet.design.grid:'
+
+function defaultPrefs(all: string[]): Prefs {
+  return { hidden: all.filter((id) => !SHOWN_FIRST.includes(id)), order: all, sizes: {}, height: 'medium' }
+}
+
+function readGridPrefs(user: string, all: string[]): Prefs {
+  try {
+    const saved = JSON.parse(window.localStorage.getItem(PREFS_KEY + user) ?? 'null') as Partial<Prefs> | null
+    if (!saved) return defaultPrefs(all)
+    const known = saved.order ?? []
+    // A column added since the person saved comes at the end, hidden unless it is one shown first.
+    const added = all.filter((id) => !known.includes(id))
+    const sizes = Object.fromEntries(Object.entries(saved.sizes ?? {}).filter(([id, width]) => all.includes(id) && typeof width === 'number' && width > 0))
+    return {
+      order: [...known.filter((id) => all.includes(id)), ...added],
+      // SKU is never hidden: it is the column that stays put, and "Cột" offers no box for it.
+      hidden: [...(saved.hidden ?? []).filter((id) => id !== 'sku' && all.includes(id)), ...added.filter((id) => !SHOWN_FIRST.includes(id))],
+      sizes,
+      height: saved.height && Object.hasOwn(HEIGHTS, saved.height) ? saved.height : 'medium',
+    }
+  } catch {
+    // Storage blocked or a value it cannot read: the grid as it first comes.
+    return defaultPrefs(all)
+  }
+}
+
+function usePrefs(user: string, all: string[]): [Prefs, (next: Partial<Prefs> | null) => void] {
+  const [prefs, setPrefs] = useState(() => readGridPrefs(user, all))
+  const change = (next: Partial<Prefs> | null) => {
+    const value = next === null ? defaultPrefs(all) : { ...prefs, ...next }
+    setPrefs(value)
+    try {
+      if (next === null) window.localStorage.removeItem(PREFS_KEY + user)
+      else window.localStorage.setItem(PREFS_KEY + user, JSON.stringify(value))
+    } catch {
+      // A preference that cannot be saved is not worth an error message.
+    }
+  }
+  return [prefs, change]
+}
+
+interface Group {
+  key: string
+  label: string
+  rank: number
+  head: ReactNode
+}
+
+const STATUS_RANK: readonly string[] = [...DESIGN_COLUMNS, 'void']
+
+function groupOf(row: DesignTaskRow, by: GridGroup, options: DesignBoardOptions | null): Group {
+  switch (by) {
+    case 'status':
+      return { key: row.status, label: DESIGN_STATUS_LABEL[row.status], rank: STATUS_RANK.indexOf(row.status), head: <Badge tone={STATUS_TONE[row.status]}>{DESIGN_STATUS_LABEL[row.status]}</Badge> }
+    case 'designer': {
+      // Nobody's tasks first: they are the ones waiting for someone.
+      const label = row.designer ? row.designer_name || row.designer : 'Chưa giao'
+      return { key: row.designer ?? '', label, rank: row.designer ? 1 : 0, head: row.designer ? <Person user={row.designer} name={label} /> : <span className="text-muted">{label}</span> }
+    }
+    case 'design_store': {
+      const label = row.design_store ? storeLabel(options, row.design_store) : 'Không có store'
+      return { key: row.design_store, label, rank: row.design_store ? 0 : 1, head: label }
+    }
+    case 'category': {
+      const label = row.category_name || 'Chưa chọn loại'
+      return { key: row.category ?? '', label, rank: row.category ? 0 : 1, head: label }
+    }
+    case 'priority':
+      return { key: String(row.priority), label: DESIGN_PRIORITY_LABEL[row.priority], rank: -row.priority, head: row.priority ? <PriorityChip priority={row.priority} /> : DESIGN_PRIORITY_LABEL[row.priority] }
+    case 'work_type':
+      return { key: row.work_type, label: DESIGN_WORK_TYPE_LABEL[row.work_type], rank: 0, head: DESIGN_WORK_TYPE_LABEL[row.work_type] }
+  }
+}
+
+function Person({ user, name }: { user: string; name: string }) {
+  const { color, background } = personColours(user)
+  return (
+    <span className="inline-flex min-w-0 items-center gap-1.5">
+      <span aria-hidden className="grid size-5 flex-none place-items-center rounded-full text-[10px] font-semibold" style={{ color, background }}>
+        {nameInitials(name)}
+      </span>
+      <span className="truncate">{name}</span>
+    </span>
+  )
+}
+
+const DASH = <span className="text-muted">—</span>
+// A missing value sorts last whichever way the column is sorted.
+const orNothing = <T,>(value: T | null | undefined): T | undefined => (value === null || value === '' ? undefined : value)
+
+const add = (rows: DesignTaskRow[], value: (row: DesignTaskRow) => number) => rows.reduce((all, row) => all + value(row), 0)
+/** What each column adds up in the bottom bar: the rounds, the orders and the points of the done tasks. The orders
+ * belong to a SKU, which several tasks can share (a new version of a design): each SKU counts once. */
+const SUMS: Record<string, (rows: DesignTaskRow[]) => number> = {
+  rounds_count: (rows) => add(rows, (row) => row.rounds_count),
+  sales: (rows) => add([...new Map(rows.map((row) => [row.sku ?? row.name, row])).values()], (row) => row.sales ?? 0),
+  points: (rows) => add(rows, (row) => (row.status === 'done' ? (row.points ?? 0) : 0)),
+}
+const END = new Set(['rounds_count', 'sales', 'points'])
+
+function gridColumns(options: DesignBoardOptions | null, withSales: boolean, lines: string, cover: number, onOpen: (name: string) => void, phone = false): ColumnDef<DesignTaskRow>[] {
+  const text = (value: string | null | undefined) => (value ? <span className={lines}>{value}</span> : DASH)
+  const sales: ColumnDef<DesignTaskRow> = {
+    id: 'sales',
+    header: 'Sales',
+    size: 90,
+    accessorFn: (row) => row.sales ?? 0,
+    sortDescFirst: true,
+    cell: ({ row }) => (row.original.sales ? <SalesChip task={row.original} /> : DASH),
+  }
+  return [
+    {
+      id: 'sku',
+      header: 'SKU',
+      // On a phone the column that stays put leaves room for the others to scroll by.
+      size: phone ? 150 : 220,
+      enableHiding: false,
+      accessorFn: (row) => orNothing(row.sku),
+      sortUndefined: 'last',
+      cell: ({ row }) => (
+        <ListCoverPreview cover={row.original.cover}>
+          {row.original.cover ? (
+            <img
+              src={row.original.cover}
+              alt=""
+              width={cover}
+              height={cover}
+              loading="lazy"
+              decoding="async"
+              referrerPolicy="no-referrer"
+              // A picture that fails to load leaves the SKU alone, never a broken image.
+              onError={(event) => {
+                event.currentTarget.hidden = true
+              }}
+              style={{ width: cover, height: cover }}
+              className="flex-none rounded-[6px] border border-divider bg-app object-contain"
+            />
+          ) : null}
+          <button type="button" data-task={row.original.name} onClick={() => onOpen(row.original.name)} className={cn('min-w-0 text-left text-[13px] font-semibold', row.original.sku ? 'font-mono [overflow-wrap:anywhere]' : 'text-muted')}>
+            {row.original.sku ? <SkuText sku={row.original.sku} /> : skuLabel(row.original.sku)}
+          </button>
+        </ListCoverPreview>
+      ),
+    },
+    { id: 'theme', header: 'Chủ đề', size: 200, accessorFn: (row) => orNothing(row.theme), sortUndefined: 'last', cell: ({ row }) => text(row.original.theme) },
+    {
+      id: 'status',
+      header: 'Trạng thái',
+      size: 130,
+      accessorFn: (row) => STATUS_RANK.indexOf(row.status),
+      cell: ({ row }) => <Badge tone={STATUS_TONE[row.original.status]}>{DESIGN_STATUS_LABEL[row.original.status]}</Badge>,
+    },
+    {
+      id: 'designer',
+      header: 'Designer',
+      size: 170,
+      accessorFn: (row) => orNothing(row.designer_name || row.designer),
+      sortUndefined: 'last',
+      cell: ({ row }) => (row.original.designer ? <Person user={row.original.designer} name={row.original.designer_name || row.original.designer} /> : <span className="text-muted">Chưa giao</span>),
+    },
+    {
+      id: 'deadline',
+      header: 'Hạn',
+      size: 140,
+      accessorFn: (row) => orNothing(row.deadline),
+      sortUndefined: 'last',
+      cell: ({ row }) =>
+        row.original.deadline ? (
+          <span className="whitespace-nowrap tabular-nums">
+            <DueText card={row.original} />
+          </span>
+        ) : (
+          DASH
+        ),
+    },
+    {
+      id: 'priority',
+      header: 'Ưu tiên',
+      size: 110,
+      accessorFn: (row) => row.priority,
+      sortDescFirst: true,
+      cell: ({ row }) => (row.original.priority ? <PriorityChip priority={row.original.priority} /> : DASH),
+    },
+    {
+      id: 'design_store',
+      header: 'Store',
+      size: 150,
+      accessorFn: (row) => orNothing(row.design_store && storeLabel(options, row.design_store)),
+      sortUndefined: 'last',
+      cell: ({ row }) => text(row.original.design_store && storeLabel(options, row.original.design_store)),
+    },
+    { id: 'work_type', header: 'Loại việc', size: 110, accessorFn: (row) => DESIGN_WORK_TYPE_LABEL[row.work_type], cell: ({ row }) => DESIGN_WORK_TYPE_LABEL[row.original.work_type] },
+    { id: 'category', header: 'Loại thiết kế', size: 170, accessorFn: (row) => orNothing(row.category_name), sortUndefined: 'last', cell: ({ row }) => text(row.original.category_name) },
+    { id: 'product', header: 'Sản phẩm', size: 130, accessorFn: (row) => orNothing(row.product), sortUndefined: 'last', cell: ({ row }) => text(row.original.product) },
+    {
+      id: 'requested_by',
+      header: 'Người yêu cầu',
+      size: 160,
+      accessorFn: (row) => orNothing(row.requested_by_name || row.requested_by),
+      sortUndefined: 'last',
+      cell: ({ row }) => text(row.original.requested_by_name || row.original.requested_by),
+    },
+    {
+      id: 'requested_at',
+      header: 'Lúc yêu cầu',
+      size: 140,
+      accessorFn: (row) => orNothing(row.requested_at),
+      sortUndefined: 'last',
+      cell: ({ row }) => (row.original.requested_at ? <span className="whitespace-nowrap tabular-nums">{formatServerDatetime(row.original.requested_at)}</span> : DASH),
+    },
+    {
+      id: 'done_day',
+      header: 'Ngày xong',
+      size: 120,
+      accessorFn: (row) => orNothing(row.done_day),
+      sortUndefined: 'last',
+      cell: ({ row }) => (row.original.done_day ? <span className="tabular-nums">{formatDate(row.original.done_day)}</span> : DASH),
+    },
+    { id: 'rounds_count', header: 'Lần nộp', size: 90, accessorFn: (row) => row.rounds_count, sortDescFirst: true, cell: ({ row }) => <span className="tabular-nums">{formatNumber(row.original.rounds_count)}</span> },
+    ...(withSales ? [sales] : []),
+    {
+      id: 'points',
+      header: 'Điểm',
+      size: 80,
+      accessorFn: (row) => (row.status === 'done' ? orNothing(row.points) : undefined),
+      sortUndefined: 'last',
+      sortDescFirst: true,
+      cell: ({ row }) => (row.original.points === null || row.original.status !== 'done' ? DASH : <span className="tabular-nums">{formatNumber(row.original.points)}</span>),
+    },
+  ]
+}
+
+/** Every column the grid knows, for the person's saved order: a partner, who sees no sales, keeps theirs too. */
+export const GRID_COLUMN_IDS = gridColumns(null, true, '', 0, () => undefined).map((column) => column.id as string)
+
+/** A click on a row opens its task, unless it was on a button or link of the row or ended a text selection. */
+const rowClick = (open: () => void) => (event: MouseEvent) => {
+  if ((event.target as HTMLElement).closest('button, a') || window.getSelection()?.toString()) return
+  open()
+}
+
+/** Names sort as Vietnamese is read ("Đ" after "D", not after "Z"), numbers by size. */
+const byValue: SortingFn<DesignTaskRow> = (a, b, id) => {
+  const left = a.getValue(id)
+  const right = b.getValue(id)
+  return typeof left === 'number' && typeof right === 'number' ? left - right : String(left).localeCompare(String(right), 'vi', { numeric: true })
+}
+
+const pinned = (id: string) => (id === 'sku' ? { left: INDEX_WIDTH } : undefined)
+
+export function BoardGrid({
+  user,
+  rows,
+  total,
+  options,
+  withSales,
+  group,
+  openRow,
+  empty,
+  onGroup,
+  onOpen,
+}: {
+  user: string
+  /** Null while the first read has not answered. */
+  rows: DesignTaskRow[] | null
+  total: number
+  options: DesignBoardOptions | null
+  withSales: boolean
+  group: GridGroup | null
+  openRow: string | null
+  empty: ReactNode
+  onGroup: (group: GridGroup | null) => void
+  onOpen: (name: string) => void
+}) {
+  const [prefs, setPrefs] = usePrefs(user, GRID_COLUMN_IDS)
+  const [sorting, setSorting] = useState<SortingState>([])
+  const [shut, setShut] = useState<ReadonlySet<string>>(new Set())
+  const [sizes, setSizes] = useState<ColumnSizingState>(prefs.sizes)
+  const height = HEIGHTS[prefs.height]
+  const phone = useMediaQuery(MOBILE_QUERY)
+  const columns = useMemo(() => gridColumns(options, withSales, height.lines, height.cover, onOpen, phone), [options, withSales, height.lines, height.cover, onOpen, phone])
+  // TanStack Table hands back one stable table object; the React Compiler skips memoizing this component, which is expected.
+  // eslint-disable-next-line react-hooks/incompatible-library
+  const table = useReactTable({
+    data: rows ?? [],
+    columns,
+    getRowId: (row) => row.name,
+    getCoreRowModel: getCoreRowModel(),
+    getSortedRowModel: getSortedRowModel(),
+    state: {
+      sorting,
+      columnVisibility: Object.fromEntries(prefs.hidden.map((id) => [id, false])),
+      // SKU leads whatever order the person chose: it is the column that stays put.
+      columnOrder: ['sku', ...prefs.order.filter((id) => id !== 'sku')],
+      columnSizing: sizes,
+    },
+    onSortingChange: setSorting,
+    onColumnSizingChange: setSizes,
+    // The new width applies when the drag ends: the rows are drawn once, not on every move of the mouse.
+    columnResizeMode: 'onEnd',
+    defaultColumn: { minSize: 60, maxSize: 600, sortingFn: byValue },
+  })
+  const resizing = table.getState().columnSizingInfo
+  const savedSizes = JSON.stringify(prefs.sizes)
+  useEffect(() => {
+    // Saved once the drag is over, and only when a width changed.
+    if (!resizing.isResizingColumn && JSON.stringify(sizes) !== savedSizes) setPrefs({ sizes })
+  }, [resizing.isResizingColumn, sizes, savedSizes, setPrefs])
+
+  const tools = (
+    <div className="flex flex-wrap items-center gap-2">
+      <Select aria-label="Nhóm theo" className="w-auto" value={group ?? ''} onChange={(event) => onGroup((event.target.value || null) as GridGroup | null)}>
+        <option value="">Không nhóm</option>
+        {GRID_GROUPS.map((key) => (
+          <option key={key} value={key}>
+            Nhóm: {GROUP_LABEL[key]}
+          </option>
+        ))}
+      </Select>
+      <Select aria-label="Cao hàng" className="w-auto" value={prefs.height} onChange={(event) => setPrefs({ height: event.target.value as Height })}>
+        {(Object.keys(HEIGHTS) as Height[]).map((key) => (
+          <option key={key} value={key}>
+            Hàng {HEIGHTS[key].label}
+          </option>
+        ))}
+      </Select>
+      <ColumnsMenu
+        table={table}
+        prefs={prefs}
+        onChange={(next) => {
+          if (next === null) setSizes({})
+          setPrefs(next)
+        }}
+      />
+    </div>
+  )
+
+  if (rows === null) {
+    return (
+      <div role="status" aria-busy="true" aria-label="Đang tải lưới" className="grid gap-1.5">
+        {Array.from({ length: 8 }, (_, index) => (
+          <Skeleton key={index} className="h-9" />
+        ))}
+      </div>
+    )
+  }
+  if (rows.length === 0) {
+    return (
+      <div className="grid gap-3">
+        {tools}
+        {empty}
+      </div>
+    )
+  }
+
+  const sorted = table.getRowModel().rows
+  type Line = (typeof sorted)[number]
+  const groups = group
+    ? [
+        ...sorted
+          .reduce((found, row) => {
+            const of = groupOf(row.original, group, options)
+            const entry = found.get(of.key) ?? { ...of, rows: [] as Line[] }
+            entry.rows.push(row)
+            return found.set(of.key, entry)
+          }, new Map<string, Group & { rows: Line[] }>())
+          .values(),
+      ].sort((a, b) => a.rank - b.rank || a.label.localeCompare(b.label, 'vi'))
+    : null
+  const visible = table.getVisibleLeafColumns()
+  // A folded group is remembered with the field it groups by: another field starts with every group open.
+  const keyOf = (entry: Group) => `${group}:${entry.key}`
+  const isShut = (entry: Group) => shut.has(keyOf(entry))
+  const allShut = groups !== null && groups.every(isShut)
+  const toggle = (entry: Group) => setShut((now) => (now.has(keyOf(entry)) ? new Set([...now].filter((key) => key !== keyOf(entry))) : new Set([...now, keyOf(entry)])))
+
+  const line = (row: Line, number: number) => {
+    const open = openRow === row.id
+    const tint = open ? 'bg-selected' : 'bg-surface group-hover:bg-app'
+    return (
+      <tr key={row.id} onClick={rowClick(() => onOpen(row.id))} aria-current={open ? 'true' : undefined} className="group cursor-pointer">
+        <td className={cn('sticky left-0 z-[1] border-b border-divider px-2 py-1.5 text-right align-top text-[12px] tabular-nums text-muted', tint)}>
+          <span className="group-hover:hidden">{formatNumber(number)}</span>
+          <Maximize2 aria-hidden className="ml-auto hidden size-3.5 group-hover:block" />
+        </td>
+        {row.getVisibleCells().map((cell) => (
+          <td
+            key={cell.id}
+            className={cn('border-b border-divider px-2 py-1.5 align-top text-[13px]', tint, END.has(cell.column.id) && 'text-right', cell.column.id === 'sku' && 'sticky z-[1] border-r')}
+            style={pinned(cell.column.id)}
+          >
+            {flexRender(cell.column.columnDef.cell, cell.getContext())}
+          </td>
+        ))}
+      </tr>
+    )
+  }
+
+  let number = 0
+  // Each group is a body of its own, under a header that names it, counts its rows and folds it.
+  const body = groups ? (
+    groups.map((entry) => (
+      <tbody key={keyOf(entry)}>
+        <tr>
+          <th scope="rowgroup" colSpan={visible.length + 1} className="border-b border-divider bg-app p-0 text-left font-normal">
+            <button type="button" aria-expanded={!isShut(entry)} onClick={() => toggle(entry)} className="sticky left-0 flex items-center gap-2 px-2 py-1.5 text-[13px]">
+              {isShut(entry) ? <ChevronRight aria-hidden className="size-4" /> : <ChevronDown aria-hidden className="size-4" />}
+              {entry.head}
+              <span aria-hidden className="tabular-nums text-muted">
+                {formatNumber(entry.rows.length)}
+              </span>
+              <span className="sr-only">, {formatNumber(entry.rows.length)} task</span>
+            </button>
+          </th>
+        </tr>
+        {isShut(entry) ? null : entry.rows.map((row) => line(row, ++number))}
+      </tbody>
+    ))
+  ) : (
+    <tbody>{sorted.map((row) => line(row, ++number))}</tbody>
+  )
+
+  return (
+    <div className="grid min-w-0 gap-3">
+      <div className="flex flex-wrap items-center gap-2">
+        {tools}
+        {groups && groups.length > 1 ? (
+          <Button size="sm" variant="secondary" onClick={() => setShut(allShut ? new Set() : new Set(groups.map(keyOf)))}>
+            {allShut ? 'Mở hết nhóm' : 'Thu hết nhóm'}
+          </Button>
+        ) : null}
+      </div>
+      {total > rows.length ? (
+        <Notice tone="info" title={`Lưới hiện ${formatNumber(rows.length)} / ${formatNumber(total)} task`}>
+          Lọc thêm để thấy hết.
+        </Notice>
+      ) : null}
+      <div className="max-h-[calc(100dvh-240px)] min-h-[240px] overflow-auto rounded-card border border-divider bg-surface">
+        <table aria-label="Lưới task thiết kế" className="table-fixed border-separate border-spacing-0" style={{ width: table.getTotalSize() + INDEX_WIDTH }}>
+          <colgroup>
+            <col style={{ width: INDEX_WIDTH }} />
+            {visible.map((column) => (
+              <col key={column.id} style={{ width: column.getSize() }} />
+            ))}
+          </colgroup>
+          <thead>
+            <tr>
+              <th scope="col" className="sticky left-0 top-0 z-[3] border-b border-divider bg-app px-2 py-2 text-right text-[12px] font-medium text-muted">
+                <span aria-hidden>#</span>
+                <span className="sr-only">Số thứ tự</span>
+              </th>
+              {table.getLeafHeaders().filter((header) => header.column.getIsVisible()).map((header) => {
+                const sort = header.column.getIsSorted()
+                const label = String(header.column.columnDef.header)
+                return (
+                  <th
+                    key={header.id}
+                    scope="col"
+                    aria-sort={sort === 'asc' ? 'ascending' : sort === 'desc' ? 'descending' : undefined}
+                    className={cn('sticky top-0 border-b border-divider bg-app px-2 py-2 text-left text-[12.5px] font-medium', header.column.id === 'sku' ? 'z-[3] border-r' : 'z-[2]', END.has(header.column.id) && 'text-right')}
+                    style={pinned(header.column.id)}
+                  >
+                    <button type="button" onClick={header.column.getToggleSortingHandler()} className={cn('inline-flex max-w-full items-center gap-1', END.has(header.column.id) && 'flex-row-reverse')}>
+                      <span className="truncate">{label}</span>
+                      {sort === 'asc' ? <ArrowUp aria-hidden className="size-3.5 flex-none" /> : sort === 'desc' ? <ArrowDown aria-hidden className="size-3.5 flex-none" /> : null}
+                    </button>
+                    {/* Drag the edge to widen the column; a double click puts it back. */}
+                    <span
+                      aria-hidden
+                      onMouseDown={header.getResizeHandler()}
+                      onTouchStart={header.getResizeHandler()}
+                      onDoubleClick={() => header.column.resetSize()}
+                      style={header.column.getIsResizing() ? { transform: `translateX(${resizing.deltaOffset ?? 0}px)` } : undefined}
+                      className={cn('absolute -right-1 top-0 z-[1] h-full w-2 cursor-col-resize touch-none select-none hover:bg-line-strong', header.column.getIsResizing() && 'bg-accent')}
+                    />
+                  </th>
+                )
+              })}
+            </tr>
+          </thead>
+          {body}
+          <tfoot>
+            <tr>
+              <td className="sticky bottom-0 left-0 z-[3] border-t border-divider bg-app px-2 py-1.5" />
+              {visible.map((column) => {
+                const sum = SUMS[column.id]
+                const content =
+                  column.id === 'sku'
+                    ? `${formatNumber(sorted.length)}${total > sorted.length ? ` / ${formatNumber(total)}` : ''} task`
+                    : sum
+                      ? `Tổng ${formatNumber(sum(sorted.map((row) => row.original)))}`
+                      : null
+                return (
+                  <td
+                    key={column.id}
+                    className={cn('sticky bottom-0 border-t border-divider bg-app px-2 py-1.5 text-[12.5px] tabular-nums text-muted', column.id === 'sku' ? 'z-[3] border-r font-medium text-ink' : 'z-[2]', END.has(column.id) && 'text-right')}
+                    style={pinned(column.id)}
+                  >
+                    {content}
+                  </td>
+                )
+              })}
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    </div>
+  )
+}
+
+/** "Cột": which columns show, and in what order; SKU always leads. */
+function ColumnsMenu({ table, prefs, onChange }: { table: Table<DesignTaskRow>; prefs: Prefs; onChange: (next: Partial<Prefs> | null) => void }) {
+  const byId = new Map(table.getAllLeafColumns().map((column) => [column.id, column]))
+  const ids = prefs.order.filter((id) => id !== 'sku' && byId.has(id))
+  const move = (id: string, by: -1 | 1) => {
+    const next = [...ids]
+    const at = next.indexOf(id)
+    const to = at + by
+    if (at < 0 || to < 0 || to >= next.length) return
+    next[at] = next[to] as string
+    next[to] = id
+    // A column this person does not see (sales for a partner) keeps its place at the end.
+    onChange({ order: ['sku', ...next, ...prefs.order.filter((entry) => entry !== 'sku' && !next.includes(entry))] })
+  }
+  const hiddenCount = prefs.hidden.filter((id) => byId.has(id)).length
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button size="sm" variant="secondary">
+          <Columns3 aria-hidden className="size-4" />
+          {hiddenCount ? `Cột · ẩn ${formatNumber(hiddenCount)}` : 'Cột'}
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent aria-label="Cột của lưới" className="w-[280px] p-2">
+        <ul className="m-0 flex list-none flex-col p-0">
+          {ids.map((id, index) => {
+            const column = byId.get(id)
+            if (!column) return null
+            const label = String(column.columnDef.header)
+            const box = `grid-column-${id}`
+            return (
+              <li key={id} className="flex items-center gap-2 rounded-control px-1.5 py-1 hover:bg-app">
+                <Checkbox id={box} checked={column.getIsVisible()} onCheckedChange={(on) => onChange({ hidden: on === true ? prefs.hidden.filter((entry) => entry !== id) : [...prefs.hidden, id] })} />
+                <label htmlFor={box} className="flex-1 text-[13px]">
+                  {label}
+                </label>
+                <Button size="sm" variant="ghost" className="size-7 px-0" aria-label={`Đưa ${label} lên`} disabled={index === 0} onClick={() => move(id, -1)}>
+                  <ArrowUp aria-hidden className="size-3.5" />
+                </Button>
+                <Button size="sm" variant="ghost" className="size-7 px-0" aria-label={`Đưa ${label} xuống`} disabled={index === ids.length - 1} onClick={() => move(id, 1)}>
+                  <ArrowDown aria-hidden className="size-3.5" />
+                </Button>
+              </li>
+            )
+          })}
+        </ul>
+        <div className="mt-1 border-t border-divider pt-2">
+          <Button size="sm" variant="secondary" onClick={() => onChange(null)}>
+            Về mặc định
+          </Button>
+        </div>
+      </PopoverContent>
+    </Popover>
+  )
+}

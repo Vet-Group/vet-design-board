@@ -27,6 +27,7 @@ vi.mock('../../lib/design-board-api', async (importOriginal) => ({
   useDesignBoardOptions: () => state.options,
   useDesignBoard: () => state.board,
   useDesignRows: () => query({ rows: [], total: 0 }),
+  useDesignGridRows: () => query({ rows: [], total: 0 }),
   useDesignTaskRead: () => ({ run: readRun, busy: false }),
   useDesignColumnPage: () => ({ run: vi.fn(), busy: false }),
   useDesignTask: () => query(null),

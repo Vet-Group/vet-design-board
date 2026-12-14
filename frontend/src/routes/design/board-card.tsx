@@ -71,6 +71,13 @@ export function nameInitials(name: string): string {
   return words.length ? words.map((word) => Array.from(word)[0]).join('').toLocaleUpperCase('vi') : '?'
 }
 
+/** "Hạn 05/12", or in words how late a task in hand is ("Quá hạn 3 ngày"): colour is never the only sign. */
+export function DueText({ card }: { card: DesignTaskCard }) {
+  if (!card.deadline) return null
+  if (card.overdue) return <span className="font-medium text-danger-strong">Quá hạn {lateDays(card.deadline)} ngày</span>
+  return <span>Hạn {formatServerDatetime(card.deadline).slice(0, 5)}</span>
+}
+
 export const storeLabel = (options: DesignBoardOptions | null, store: string): string =>
   options?.stores.find((entry) => entry.name === store)?.label || store
 
