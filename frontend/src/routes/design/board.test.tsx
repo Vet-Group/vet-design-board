@@ -1869,14 +1869,61 @@ describe('DesignBoard first view by role', () => {
       const asked = await screen.findByRole('button', { name: 'Tôi yêu cầu' })
       expect(asked.getAttribute('aria-pressed')).toBe('false')
       await userEvent.click(asked)
-      // The two never hold together: given-or-asked narrowed to the given ones would show the queue again.
-      await waitFor(() => expect(lastBoardFilters()).toEqual({ mine: 1 }))
+      // The tasks they asked for, as the server reads "asked", never `mine` (given or asked); the two do not hold together.
+      await waitFor(() => expect(lastBoardFilters()).toEqual({ asked: 'me' }))
       expect(screen.getByRole('button', { name: 'Việc của tôi' }).getAttribute('aria-pressed')).toBe('false')
       // The address is written after the state, on the router's own schedule.
       await waitFor(() => expect(params().get('sort')).toBeNull())
       await userEvent.click(screen.getByRole('button', { name: 'Việc của tôi' }))
       await waitFor(() => expect(lastBoardFilters()).toEqual(QUEUE))
       expect(screen.getByRole('button', { name: 'Tôi yêu cầu' }).getAttribute('aria-pressed')).toBe('false')
+    })
+
+    it('keeps the toggle of the tasks they asked for on after a reload, and does not read it as an old link', async () => {
+      renderBoard('/design/board?asked=me', [...DESIGNER_ROLES, 'design.task.create'], ['VET Designer'])
+      await waitFor(() => expect(lastBoardFilters()).toEqual({ asked: 'me' }))
+      expect(screen.getByRole('button', { name: 'Tôi yêu cầu' }).getAttribute('aria-pressed')).toBe('true')
+      expect(screen.getByRole('button', { name: 'Việc của tôi' }).getAttribute('aria-pressed')).toBe('false')
+      await Promise.resolve()
+      expect(params().get('asked')).toBe('me')
+      expect(params().get('assigned')).toBeNull()
+    })
+
+    it('shows a chip for a filter of the address that the queue button does not hold, and drops it', async () => {
+      renderBoard('/design/board?assigned=me&store=E2EDS', DESIGNER_ROLES, ['VET Designer'])
+      await waitFor(() => expect(lastBoardFilters()).toEqual({ design_store: 'E2EDS', assigned: 'me' }))
+      const chips = screen.getByRole('group', { name: 'Lọc thêm đang bật' })
+      await userEvent.click(within(chips).getByRole('button', { name: /Giao cho tôi/ }))
+      await waitFor(() => expect(lastBoardFilters()).toEqual({ design_store: 'E2EDS' }))
+    })
+
+    it('keeps the sort the person chose when "Xoá lọc" gives the queue back', async () => {
+      state.rows = query({ rows: [row({ name: 'DT-0001', sku: 'MUG-ABC61' })], total: 1 })
+      renderBoard('/design/board?view=list', DESIGNER_ROLES, ['VET Designer'])
+      await userEvent.click(screen.getByRole('button', { name: 'Việc của tôi' }))
+      await waitFor(() => expect(state.rowsAsked.at(-1)?.sort).toBe('queue'))
+      await userEvent.click(screen.getByRole('button', { name: /^Hạn/ }))
+      await waitFor(() => expect(state.rowsAsked.at(-1)?.sort).toBe('deadline asc'))
+      await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Store' }), 'E2EDS')
+      await userEvent.click(await screen.findByRole('button', { name: 'Xoá lọc' }))
+      await waitFor(() => expect(state.rowsAsked.at(-1)?.filters).toEqual(QUEUE))
+      expect(state.rowsAsked.at(-1)?.sort).toBe('deadline asc')
+    })
+
+    it('puts the queue sort back when "Ưu tiên trước" is turned off on the board', async () => {
+      renderBoard('/design/board', DESIGNER_ROLES, ['VET Designer'])
+      await waitFor(() => expect(lastBoardFilters()).toEqual(QUEUE))
+      await openMoreFilters()
+      await userEvent.click(screen.getByRole('button', { name: 'Ưu tiên trước' }))
+      await waitFor(() => expect(params().get('sort')).toBe('priority desc'))
+      await userEvent.click(screen.getByRole('button', { name: 'Ưu tiên trước' }))
+      await waitFor(() => expect(params().get('sort')).toBe('queue'))
+    })
+
+    it('says in the list that the queue was ordered over the first rows only when the server says it was cut', async () => {
+      state.rows = query({ rows: [row({ name: 'DT-0001', sku: 'MUG-ABC61' })], total: 9000, truncated: true })
+      renderBoard('/design/board?view=list', DESIGNER_ROLES, ['VET Designer'])
+      expect(await screen.findByText('Có quá nhiều task để xếp thứ tự hàng đợi')).toBeTruthy()
     })
 
     it('hides "Xong 30 ngày" on the board while the queue is on, as the done column is empty', async () => {

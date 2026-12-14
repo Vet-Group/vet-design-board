@@ -201,6 +201,9 @@ class TestPartnerScope(TaskCase):
 		queue = self.as_user(PARTNER_A, design_board.rows, {"open": 1}, 0, 100, "queue")
 		self.assertEqual({row.name for row in queue["rows"]} & {mine, self.theirs, self.vets}, {mine})
 		self.assertNotIn("@", json.dumps(queue, default=str))
+		# What the partner asked for is theirs alone: "me" is the session, whoever else asked for the other stores' tasks.
+		asked = self.as_user(PARTNER_A, design_board.rows, {"asked": "me"}, 0, 100)["rows"]
+		self.assertEqual({row.name for row in asked} & {mine, self.theirs, self.vets}, {mine})
 
 	def test_a_partner_takes_nothing_of_another_store_into_a_task(self):
 		file = self.as_user(PARTNER_B, self.private_file)

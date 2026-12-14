@@ -11,6 +11,7 @@ import {
   OfflineNotice,
   Badge,
   Button,
+  Notice,
   Dialog,
   DialogBody,
   DialogClose,
@@ -38,7 +39,7 @@ import {
 } from '@vet/ui'
 import { CreateTaskDialog, type TaskPrefill } from '../../components/design-task-dialogs'
 import { DesignTaskSheet, PriorityChip, STATUS_TONE, SalesChip } from '../../components/design-task-sheet'
-import { boardKey, claimWithUndo, DESIGN_COLUMNS, DESIGN_FEATURE, DESIGN_PRIORITY_LABEL, DESIGN_ROWS_PAGE, DESIGN_SHOWN_MAX, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, skuLabel, useAssignDesignTask, useBoardPatch, useDesignBoard, useDesignBoardOptions, useDesignColumnPage, useClaimDesignTask, useDesignGrid, useDesignRows, useDesignSuggest, useOptimisticMove, useSetDesignPriority, useUnclaimDesignTask, useUpdateDesignTask, type ShownCards, type UndoMove } from '../../lib/design-board-api'
+import { boardKey, claimWithUndo, DESIGN_COLUMNS, DESIGN_FEATURE, DESIGN_GRID_SORT_LIMIT, DESIGN_PRIORITY_LABEL, DESIGN_ROWS_PAGE, DESIGN_SHOWN_MAX, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, skuLabel, useAssignDesignTask, useBoardPatch, useDesignBoard, useDesignBoardOptions, useDesignColumnPage, useClaimDesignTask, useDesignGrid, useDesignRows, useDesignSuggest, useOptimisticMove, useSetDesignPriority, useUnclaimDesignTask, useUpdateDesignTask, type ShownCards, type UndoMove } from '../../lib/design-board-api'
 import { useDesignTaskMoves } from '../../lib/design-board-realtime'
 import { presetFor, readPresetChoice, writePresetChoice, type BoardPresetId } from '../../lib/remembered-design-board'
 import { useCollapsedColumns } from './board-collapse'
@@ -116,6 +117,7 @@ const urlParsers = {
   designer: parseAsString,
   unassigned: parseAsInteger,
   assigned: parseAsStringLiteral(['me'] as const),
+  asked: parseAsStringLiteral(['me'] as const),
   open: parseAsInteger,
   type: parseAsStringLiteral(WORK_TYPES),
   due: parseAsStringLiteral(DUE.map((entry) => entry.key)),
@@ -144,6 +146,7 @@ interface FilterValues {
   designer: string | null
   unassigned: number | null
   assigned: 'me' | null
+  asked: 'me' | null
   open: number | null
   type: DesignWorkType | null
   due: DesignBoardFilters['due'] | null
@@ -183,11 +186,11 @@ interface Preset {
  */
 const PRESETS: Record<BoardPresetId, Preset> = {
   review: { label: 'Chờ duyệt', on: { status: 'submitted', view: 'list' }, off: { status: null }, active: (url) => url.status === 'submitted' && (url.view === 'list' || url.view === 'gallery' || url.view === 'grid'), counted: 1, keyed: false },
-  mine: { label: 'Việc của tôi', on: { assigned: 'me', open: 1, mine: null, designer: null, unassigned: null, sort: QUEUE_SORT }, off: { assigned: null, open: null }, active: (url) => url.assigned === 'me' && Boolean(url.open), counted: 2, keyed: true },
+  mine: { label: 'Việc của tôi', on: { assigned: 'me', open: 1, asked: null, mine: null, designer: null, unassigned: null, sort: QUEUE_SORT }, off: { assigned: null, open: null }, active: (url) => url.assigned === 'me' && Boolean(url.open), counted: 2, keyed: true },
   requested: { label: 'Tôi yêu cầu', on: { mine: 1 }, off: { mine: null }, active: (url) => Boolean(url.mine), counted: 1, keyed: true },
 }
 
-const CLEARED: FilterValues = { store: null, designer: null, unassigned: null, assigned: null, open: null, type: null, due: null, priority: null, mine: null, legacy: null, q: null, status: null, done: null, from: null, to: null, category: null, product: null, by: null, theme: null, cond: null }
+const CLEARED: FilterValues = { store: null, designer: null, unassigned: null, assigned: null, asked: null, open: null, type: null, due: null, priority: null, mine: null, legacy: null, q: null, status: null, done: null, from: null, to: null, category: null, product: null, by: null, theme: null, cond: null }
 
 interface ColumnView {
   status: DesignColumnStatus
@@ -695,13 +698,14 @@ function BoardScreen({ mayCreate, mayManage, mayWork, mayDecide }: { mayCreate: 
   const free = parseCond(url.cond)
   const partner = session.roles.includes(PARTNER_ROLE)
   // An address that names a view (`?view=`) is as explicit as one that names a filter.
-  const noFilter = !(url.view || url.lanes || url.store || url.designer || url.unassigned || url.assigned || url.open || url.type || url.due || url.priority || url.mine || url.legacy != null || url.q?.trim() || url.status || url.done || url.from || url.to || url.category || url.product || url.by || url.theme?.trim() || url.cond)
+  const noFilter = !(url.view || url.lanes || url.store || url.designer || url.unassigned || url.assigned || url.asked || url.open || url.type || url.due || url.priority || url.mine || url.legacy != null || url.q?.trim() || url.status || url.done || url.from || url.to || url.category || url.product || url.by || url.theme?.trim() || url.cond)
 
   const shared: DesignBoardFilters = {
     ...(url.store ? { design_store: url.store } : {}),
     ...(url.designer ? { designer: url.designer } : {}),
     ...(url.unassigned ? { unassigned: 1 as const } : {}),
     ...(url.assigned ? { assigned: url.assigned } : {}),
+    ...(url.asked ? { asked: url.asked } : {}),
     ...(url.open ? { open: 1 as const } : {}),
     ...(url.type ? { work_type: url.type } : {}),
     ...(url.due ? { due: url.due } : {}),
@@ -969,7 +973,7 @@ function BoardScreen({ mayCreate, mayManage, mayWork, mayDecide }: { mayCreate: 
   const nextReview = submitted?.find((entry) => entry.name !== url.task)?.name ?? null
   const withSales = grid ? gridRead.totals?.sums.sales !== undefined : (rows.data?.rows.some((row) => row.sales !== undefined) ?? false)
   const tableColumns = useMemo(() => listColumns(options.data, open, withSales), [options.data, open, withSales])
-  const activeFilters = [url.store, url.designer, url.unassigned, url.assigned, url.open, url.type, url.due, url.priority, url.mine, url.legacy != null, list ? url.status : null, list ? null : url.done, url.from || url.to, url.category, url.product, url.by, url.theme, free].filter(Boolean).length
+  const activeFilters = [url.store, url.designer, url.unassigned, url.assigned, url.asked, url.open, url.type, url.due, url.priority, url.mine, url.legacy != null, list ? url.status : null, list ? null : url.done, url.from || url.to, url.category, url.product, url.by, url.theme, free].filter(Boolean).length
   // The role preset's own filters (a status for the lead, the designer and the open statuses for a designer, mine for a
   // seller) are the person's default view, not filters to count or clear.
   const reviewPreset = presetOn && presetId === 'review'
@@ -1011,7 +1015,8 @@ function BoardScreen({ mayCreate, mayManage, mayWork, mayDecide }: { mayCreate: 
     if (moreActive > 0) setMoreOpen(true)
   }
   // Keeps the role preset, and gives the focus back to the row: the button pressed leaves with the filters.
-  const clearOwn = () => go({ ...CLEARED, ...(presetOn && preset ? preset.on : {}), page: 1 })
+  // The preset's sort is only a default: the sort the person chose stays.
+  const clearOwn = () => go({ ...CLEARED, ...(presetOn && preset ? { ...preset.on, ...(url.sort ? { sort: url.sort } : {}) } : {}), page: 1 })
   const clearOwnButton = () => {
     clearOwn()
     // On a phone the row is in the filter sheet: its "Xong" button takes the focus.
@@ -1103,7 +1108,7 @@ function BoardScreen({ mayCreate, mayManage, mayWork, mayDecide }: { mayCreate: 
       )}
       {presetId === 'mine' && mayCreate ? (
         // A designer who also asks for designs: the tasks they asked for, apart from their queue.
-        <Toggle pressed={Boolean(url.mine)} onChange={(next) => go({ ...(next ? { mine: 1, assigned: null, open: null, ...(url.sort === QUEUE_SORT ? { sort: null } : {}) } : { mine: null }), page: 1 })}>
+        <Toggle pressed={url.asked === 'me'} onChange={(next) => go({ ...(next ? { asked: 'me' as const, assigned: null, open: null, ...(url.sort === QUEUE_SORT ? { sort: null } : {}) } : { asked: null }), page: 1 })}>
           Tôi yêu cầu
         </Toggle>
       ) : null}
@@ -1164,6 +1169,13 @@ function BoardScreen({ mayCreate, mayManage, mayWork, mayDecide }: { mayCreate: 
     url.due ? { key: 'due', text: `Hạn: ${DUE.find((entry) => entry.key === url.due)?.label ?? url.due}`, clear: { due: null } } : null,
     url.priority ? { key: 'priority', text: `Mức ưu tiên: ${PRIORITY_FILTER.find((entry) => entry.key === url.priority)?.label ?? url.priority}`, clear: { priority: null } } : null,
   ].filter((chip) => chip !== null)
+  // Filters of the address that no control of the head shows when the queue is off: a chip drops each, so "Xoá lọc" is never the only way.
+  const ownChips = [
+    url.assigned && !queueOn ? { key: 'assigned', text: 'Giao cho tôi', clear: { assigned: null } } : null,
+    url.open && !queueOn ? { key: 'open', text: 'Chưa xong', clear: { open: null } } : null,
+    url.asked && !(presetId === 'mine' && mayCreate) ? { key: 'asked', text: 'Do tôi yêu cầu', clear: { asked: null } } : null,
+  ].filter((chip) => chip !== null)
+  const chips = [...ownChips, ...rareChips]
   const secondary = (
     <>
       {/* Lark rows show by default, after the board's own tasks in each column (`_page`); a source narrows to one. It
@@ -1229,7 +1241,7 @@ function BoardScreen({ mayCreate, mayManage, mayWork, mayDecide }: { mayCreate: 
         quickCount={phone ? 0 : rareChips.length}
       />
       {list ? null : (
-        <Toggle pressed={url.sort === PRIORITY_FIRST} onChange={(next) => go({ sort: next ? PRIORITY_FIRST : null })}>
+        <Toggle pressed={url.sort === PRIORITY_FIRST} onChange={(next) => go({ sort: next ? PRIORITY_FIRST : queueOn ? QUEUE_SORT : null })}>
           Ưu tiên trước
         </Toggle>
       )}
@@ -1346,9 +1358,9 @@ function BoardScreen({ mayCreate, mayManage, mayWork, mayDecide }: { mayCreate: 
           ) : null}
         </>
       )}
-      {rareChips.length ? (
+      {chips.length ? (
         <div role="group" aria-label="Lọc thêm đang bật" className="flex min-w-0 flex-wrap items-center gap-2">
-          {rareChips.map((chip) => (
+          {chips.map((chip) => (
             <FilterChip
               key={chip.key}
               text={chip.text}
@@ -1366,6 +1378,11 @@ function BoardScreen({ mayCreate, mayManage, mayWork, mayDecide }: { mayCreate: 
       ) : null}
       <FreeFilterChips cond={free} options={options.data} onChange={(next) => setFilter({ cond: condToUrl(next) })} />
       {options.error ? <ErrorNotice error={options.error} /> : null}
+      {list && !grid && rows.data?.truncated ? (
+        <Notice tone="info" title="Có quá nhiều task để xếp thứ tự hàng đợi">
+          Quá {formatNumber(DESIGN_GRID_SORT_LIMIT)} task thì hàng đợi chỉ xếp {formatNumber(DESIGN_GRID_SORT_LIMIT)} task đầu theo hạn. Lọc thêm để thấy hết.
+        </Notice>
+      ) : null}
       {list ? (
         rows.error ? (
           <Retry error={rows.error} onRetry={rows.reload} onClear={noFilter ? undefined : clear} />
@@ -1494,7 +1511,7 @@ function BoardScreen({ mayCreate, mayManage, mayWork, mayDecide }: { mayCreate: 
         onClose={() => setCreating(null)}
         onCreated={(created, _prefill, brief) => {
           setCreating(null)
-          if (hiddenByFilters(list ? listFilters : shared, brief, created.sku, todayInVietnam(), list)) {
+          if (hiddenByFilters(list ? listFilters : shared, brief, created.sku, todayInVietnam(), list, session.user)) {
             setToast({ id: Date.now(), text: `Đã tạo task ${created.sku}. Bộ lọc đang ẩn task này.`, next: 'Mở task', task: created.task, filters: filtersNow })
           } else say(`Đã tạo task ${created.sku}`)
           reload()

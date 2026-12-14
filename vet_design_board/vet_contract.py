@@ -119,6 +119,7 @@ SAVED_VIEW_LISTS = (
 			"designer",
 			"unassigned",
 			"assigned",
+			"asked",
 			"open",
 			"type",
 			"due",

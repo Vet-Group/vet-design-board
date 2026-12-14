@@ -590,21 +590,59 @@ class TestQueue(BoardCase):
 		self.assertEqual(set(names), set(self.names_of(self.listed(DRAWER, queue))))
 
 	def test_the_queue_sort_pages_the_same_order_and_keeps_the_total_and_the_scope(self):
-		whole = self.names_of(self.listed(SELLER_A, None, "queue"))
+		queue = {"assigned": "me", "open": 1}
+		whole = self.names_of(self.listed(DRAWER, queue, "queue"))
 		self.assertNotIn(self.other, whole)
-		self.assertEqual(sorted(whole), sorted(self.names_of(self.listed(SELLER_A))))
-		first = self.as_user(SELLER_A, design_board.rows, None, 1, 2, "queue")
+		self.assertEqual(sorted(whole), sorted(self.names_of(self.listed(DRAWER, queue))))
+		# A direction changes nothing: the queue has one order.
+		self.assertEqual(self.names_of(self.listed(DRAWER, queue, "queue desc")), whole)
+		first = self.as_user(DRAWER, design_board.rows, queue, 1, 2, "queue")
 		self.assertEqual(self.names_of(first["rows"]), whole[1:3])
-		self.assertEqual(first["total"], len(whole))
+		self.assertEqual((first["total"], first["truncated"]), (len(whole), False))
 		with patch.object(design_board, "GRID_LEAN_MAX", 2):
-			cut = self.as_user(SELLER_A, design_board.rows, None, 0, 100, "queue")
-		self.assertEqual((len(cut["rows"]), cut["total"]), (2, len(whole)))
+			cut = self.as_user(DRAWER, design_board.rows, queue, 0, 100, "queue")
+		self.assertEqual((len(cut["rows"]), cut["total"], cut["truncated"]), (2, len(whole), True))
+
+	def test_the_queue_sort_is_for_a_designers_own_queue_and_reads_as_the_default_order_elsewhere(self):
+		frappe.db.set_value(TASK, self.todo, "deadline", now_datetime() + timedelta(days=2))
+		plain = self.names_of(self.listed(SELLER_A, None, "deadline"))
+		for order in ("queue", "queue desc"):
+			with self.subTest(order=order):
+				self.assertEqual(self.names_of(self.listed(SELLER_A, None, order)), plain)
+				self.assertEqual(
+					self.names_of(self.listed(SELLER_A, {"open": 1}, order)),
+					self.names_of(self.listed(SELLER_A, {"open": 1}, "deadline")),
+				)
+		grid = self.as_user(SELLER_A, design_board.grid, None, sort="queue")
+		self.assertEqual(self.names_of(grid["rows"]), plain)
 
 	def test_the_grid_takes_the_queue_as_a_sort_too_and_agrees_with_the_list(self):
 		frappe.db.set_value(TASK, self.todo, "deadline", now_datetime() + timedelta(days=2))
-		listed = self.names_of(self.listed(SELLER_A, None, "queue"))
-		grid = self.as_user(SELLER_A, design_board.grid, None, sort="queue")
+		queue = {"assigned": "me", "open": 1}
+		listed = self.names_of(self.listed(DRAWER, queue, "queue"))
+		grid = self.as_user(DRAWER, design_board.grid, queue, sort="queue")
 		self.assertEqual(self.names_of(grid["rows"]), listed)
+
+	def test_open_takes_only_zero_and_one(self):
+		self.assertEqual(self.cards(SELLER_A, {"open": "0"}), self.cards(SELLER_A))
+		self.assertEqual(self.cards(SELLER_A, {"open": "1"}), self.cards(SELLER_A, {"open": 1}))
+		for wrong in (2, "yes", "-1", [1]):
+			with self.subTest(open=wrong):
+				self.assertRaises(
+					frappe.ValidationError, self.as_user, SELLER_A, design_board.board, {"open": wrong}
+				)
+
+	def test_asked_me_is_the_tasks_the_reader_asked_for_and_nothing_given_to_them(self):
+		self.assertEqual(self.cards(SELLER_A, {"asked": "me"}), self.cards(SELLER_A))
+		# A designer given tasks asked for none of them, and a person who sees a task of another store did not ask for it.
+		self.assertEqual(self.cards(DRAWER, {"asked": "me"}), {s: [] for s in design_board.COLUMNS})
+		self.assertEqual(self.cards(SELLER_B, {"asked": "me"}), {s: [] for s in design_board.COLUMNS})
+		self.assertEqual(self.cards(LEAD_SELLER, {"asked": "me"})["todo"], [self.other])
+		for wrong in (SELLER_A, "you", 1):
+			with self.subTest(asked=wrong):
+				self.assertRaises(
+					frappe.ValidationError, self.as_user, SELLER_A, design_board.board, {"asked": wrong}
+				)
 
 	def test_a_designer_who_is_not_the_person_sees_nothing_through_assigned_me(self):
 		self.assertEqual(self.listed(SELLER_A, {"assigned": "me"}), [])

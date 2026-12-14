@@ -13,9 +13,9 @@ const has = (text: string | undefined, part: string) => fold(text ?? '').include
  * Whether the filters in force surely hide the task just created from `args` (it is new: "Chờ làm", not from Lark,
  * asked for `today` by the person who made it). Only what the dialog knows is tested, and only to a certain "no": the
  * requester, the free filter, the kind of day a deadline falls on and the product of a design task are left alone.
- * `list` is true where the status filter applies (the list and the gallery).
+ * `list` is true where the status filter applies (the list and the gallery); `user` is the person who made it.
  */
-export function hiddenByFilters(filters: DesignBoardFilters, args: CreateArgs, sku: string, today: string, list: boolean): boolean {
+export function hiddenByFilters(filters: DesignBoardFilters, args: CreateArgs, sku: string, today: string, list: boolean, user: string): boolean {
   const { design_store, designer, work_type, status, due, unassigned, assigned, legacy, q, priority, from, to, category, product, theme } = filters
   return (
     (design_store !== undefined && design_store !== args.design_store) ||
@@ -23,7 +23,8 @@ export function hiddenByFilters(filters: DesignBoardFilters, args: CreateArgs, s
     (category !== undefined && category !== args.category) ||
     (designer !== undefined && designer !== args.designer) ||
     (unassigned !== undefined && Boolean(args.designer)) ||
-    (assigned !== undefined && !args.designer) ||
+    // Given to someone else: not the person's queue. With no designer named the server may still give it to one.
+    (assigned !== undefined && Boolean(args.designer) && args.designer !== user) ||
     (list && status !== undefined && status !== 'todo') ||
     legacy === 1 ||
     (priority !== undefined && (args.priority ?? 0) < priority) ||
