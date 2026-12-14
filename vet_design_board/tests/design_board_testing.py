@@ -184,9 +184,11 @@ def seed_e2e(run_as, channel_stores: tuple[str, str]) -> dict:
 		.name
 	)
 
-	def new(persona: str = "seller", store: str = E2E_STORES["store"]) -> str:
+	def new(persona: str | None = "seller", store: str = E2E_STORES["store"]) -> str:
 		brief = {"work_type": "design", "design_store": store, "category": category, "theme": "E2E"}
-		return run_as(persona, design_task.create, **brief)["task"]
+		# No persona: the seed's own user (Administrator), who sees every store.
+		made = run_as(persona, design_task.create, **brief) if persona else design_task.create(**brief)
+		return made["task"]
 
 	def handed_in() -> str:
 		task = new()
@@ -201,5 +203,6 @@ def seed_e2e(run_as, channel_stores: tuple[str, str]) -> dict:
 	run_as("seller", design_task.approve, tasks["done"], 1)
 	tasks["paused"] = new()
 	run_as("seller", design_task.pause, tasks["paused"], "todo", "Chờ khách xác nhận")
-	tasks["other"] = new("creativelead", E2E_STORES["other_store"])
+	# The Creative Lead no longer creates tasks, and no persona of the suite asks in the other store.
+	tasks["other"] = new(None, E2E_STORES["other_store"])
 	return {"design_board": {**E2E_STORES, "tasks": tasks}}
