@@ -43,7 +43,9 @@ class TestStaffScope(TaskCase):
 		self.store("INT", CHANNEL_IN, internal=1)
 		self.at_a = self.new(user=LEAD_SELLER)["task"]
 		self.at_b = self.new(user=LEAD_SELLER, design_store="XYZ")["task"]
-		self.at_in = self.new(user=LEAD_SELLER, design_store="INT")["task"]
+		# A Seller of the board's stores does not ask in an internal store: a staff member does, and is not `STAFF`,
+		# whose own tasks and refusals the tests below follow.
+		self.at_in = self.new(user=STAFF_OTHER, design_store="INT")["task"]
 		self.all = {self.at_a, self.at_b, self.at_in}
 
 	def seen(self, user) -> set[str]:

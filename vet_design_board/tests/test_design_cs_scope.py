@@ -55,6 +55,15 @@ class TestCustomerSupportScope(TaskCase):
 		):
 			testing.make_user(user, roles)
 			sync_store_permissions(user, set(channels), STORE)
+		# The Seller who asks in the partner's store, as the Lead did before the Lead role lost the right to ask.
+		frappe.get_doc(
+			{
+				"doctype": "User Permission",
+				"user": LEAD_SELLER,
+				"allow": "VET Channel Store",
+				"for_value": CHANNEL_PA,
+			}
+		).insert(ignore_permissions=True)
 
 	def setUp(self):
 		super().setUp()

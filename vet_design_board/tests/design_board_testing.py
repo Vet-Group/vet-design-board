@@ -85,14 +85,20 @@ class DesignBoardCase(IntegrationTestCase):
 			("SELLER_B", ("VET Seller",)),
 			("DRAWER", ("VET Designer",)),
 			("LEAD", (CREATIVE_LEAD,)),
-			# Asks for designs as a Seller (which holds `design.task.create` and `design.task.decide`) and reads every
-			# store and hears of submissions as a Creative Lead: the Lead role alone holds neither feature.
+			# Asks for designs as a Seller (which holds `design.task.create` and `design.task.decide`, in the stores of its
+			# grants below) and hears of submissions as a Creative Lead: the Lead role alone holds neither feature.
 			("LEAD_SELLER", ("VET Seller", CREATIVE_LEAD)),
 			("HR_USER", (HR,)),
 			("OUTSIDER", ("VET Finance",)),
 		):
 			testing.make_user(__getattr__(person), roles)
-		for user, store in ((__getattr__("SELLER_A"), CHANNEL_A), (__getattr__("SELLER_B"), CHANNEL_B)):
+		for user, store in (
+			(__getattr__("SELLER_A"), CHANNEL_A),
+			(__getattr__("SELLER_B"), CHANNEL_B),
+			# A Seller with no grant is limited to no store, and the Lead role does not widen that.
+			(__getattr__("LEAD_SELLER"), CHANNEL_A),
+			(__getattr__("LEAD_SELLER"), CHANNEL_B),
+		):
 			frappe.get_doc(
 				{"doctype": "User Permission", "user": user, "allow": "VET Channel Store", "for_value": store}
 			).insert(ignore_permissions=True)
