@@ -1,4 +1,5 @@
 import { flexRender, getCoreRowModel, useReactTable, type ColumnDef, type ColumnSizingState, type Row, type SortingState, type Table } from '@tanstack/react-table'
+import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual'
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Columns3, Maximize2 } from 'lucide-react'
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { Badge, Button, Checkbox, MOBILE_QUERY, Notice, Popover, PopoverContent, PopoverTrigger, Select, Skeleton, cn, formatDate, formatNumber, formatServerDatetime, personColours, useMediaQuery, type UiError } from '@vet/ui'
@@ -13,12 +14,13 @@ import { ListCoverPreview } from './board-list-preview'
  * The grid view of the board, laid out as a Lark Base grid so the people who worked there find their way: the row
  * number and the SKU stay put while the other columns scroll, a click on a row opens its task, rows group by one field
  * under headers that fold, the columns can be hidden, moved and widened, rows come in four heights, and a bar at the
- * bottom counts the rows and adds up rounds, sales and points. The server sorts, groups and adds up over every row the
+ * bottom counts the rows and adds up rounds, sales and points. Only the rows near the window are in the page (the rest of the
+ * height is a spacer, and each row's own height is measured), so a thousand rows read cost no more than a screenful. The server sorts, groups and adds up over every row the
  * filters match (`design_board.grid`), and the grid reads the rows a page at a time as the person scrolls, each group
  * on its own: what the bar and a group's header say is of every row, not only of those read. The sort, the group and
  * the setup of the columns (shown, order, widths, row height) live in the address, so a saved view keeps them; an
- * address with no setup takes the person's own choices on this browser. The keyboard walks the rows read (arrows, Home
- * and End; Enter opens the task) and a group's header adds up the points of its done tasks. The priority, the designer
+ * address with no setup takes the person's own choices on this browser. The keyboard walks the rows read, also those out of the
+ * window (arrows, Home and End scroll to the row; Enter opens the task) and a group's header adds up the points of its done tasks. The priority, the designer
  * and the deadline of a row change in place (`board-grid-edit`).
  */
 
@@ -45,6 +47,14 @@ const HEIGHTS: Record<Height, { label: string; cover: number; lines: string }> =
 /** The columns a Lark user saw first; the others wait in "Cột". */
 const SHOWN_FIRST = ['sku', 'theme', 'status', 'designer', 'deadline', 'priority', 'design_store', 'category', 'rounds_count', 'sales', 'points']
 const INDEX_WIDTH = 52
+/** The pinned header and bottom bar cover this much of the scrolling box: a row scrolled to clears them. */
+const HEAD_HEIGHT = 36
+const FOOT_HEIGHT = 34
+/** Rows drawn beyond the window on each side, and the heights a line has before it is measured (a row: its cover plus padding and border). */
+const OVERSCAN = 8
+const GROUP_HEIGHT = 33
+const MORE_HEIGHT = 37
+const ROW_EXTRA = 13
 
 interface Prefs {
   hidden: string[]
@@ -348,31 +358,27 @@ const rowClick = (open: () => void) => (event: MouseEvent) => {
   open()
 }
 
-/** On a row: Up, Down, Home and End move the focus to another row, Enter opens the task. Keys of what is inside a row are left alone. */
-const walkRows = (onOpen: (name: string) => void) => (event: KeyboardEvent<HTMLTableElement>) => {
-  const at = event.target as HTMLElement
-  if (!at.matches('tr[data-row]')) return
-  if (event.key === 'Enter') {
-    event.preventDefault()
-    onOpen(at.dataset.row as string)
-    return
-  }
-  const all = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('tr[data-row]'))
-  const index = all.indexOf(at)
-  const to = { ArrowDown: index + 1, ArrowUp: index - 1, Home: 0, End: all.length - 1 }[event.key]
-  if (to === undefined) return
-  event.preventDefault()
-  const next = all[Math.min(Math.max(to, 0), all.length - 1)]
-  next?.focus()
-  // jsdom has no scrollIntoView.
-  next?.scrollIntoView?.({ block: 'nearest' })
-}
-
 const pinned = (id: string) => (id === 'sku' ? { left: INDEX_WIDTH } : undefined)
 
+type Line = Row<DesignTaskRow>
+type Measure = (node: HTMLTableRowElement | null) => void
+
+/** The key a folded group is remembered by: with the field it groups by, so that another field starts with every group open. */
+const foldKey = (by: GridGroup | null, key: string) => `${by}:${key}`
+
+/** What the grid lists, top to bottom: a group's header, a row, or the end of a group's rows read so far. `at` is its `aria-rowindex`. */
+type Item =
+  | { kind: 'group'; key: string; at: number; entry: Group & { count: number; points: number } }
+  | { kind: 'row'; key: string; at: number; row: Line; number: number }
+  | { kind: 'more'; key: string; at: number; group: string; count: number }
+
 interface GridRowProps {
-  row: Row<DesignTaskRow>
+  row: Line
   number: number
+  /** Its place in the list, and its `aria-rowindex`; `measure` gives the list the height it has. */
+  index: number
+  at: number
+  measure: Measure
   /** The row the Tab key stops on. */
   stop: boolean
   open: boolean
@@ -389,8 +395,15 @@ interface GridRowProps {
 }
 
 /** One row. Memoised: a move of the focus or of the editor draws the rows it concerns, not the thousand others. */
-const GridRow = memo(function GridRow({ row, number, stop, open, options, edit, editing, onOpen, onFocusRow, onEdit, onCloseEdit }: GridRowProps) {
-  const line = useRef<HTMLTableRowElement>(null)
+const GridRow = memo(function GridRow({ row, number, index, at, measure, stop, open, options, edit, editing, onOpen, onFocusRow, onEdit, onCloseEdit }: GridRowProps) {
+  const line = useRef<HTMLTableRowElement | null>(null)
+  const place = useCallback(
+    (node: HTMLTableRowElement | null) => {
+      line.current = node
+      measure(node)
+    },
+    [measure],
+  )
   // The buttons of a row are reached from the row the Tab key stops on; the arrows bring the focus to the others.
   useEffect(() => {
     line.current?.querySelectorAll('button').forEach((button) => {
@@ -400,8 +413,10 @@ const GridRow = memo(function GridRow({ row, number, stop, open, options, edit, 
   const tint = open ? 'bg-selected' : 'bg-surface group-hover:bg-app group-focus-visible:bg-app'
   return (
     <tr
-      ref={line}
+      ref={place}
+      data-index={index}
       data-row={row.id}
+      aria-rowindex={at}
       tabIndex={stop ? 0 : -1}
       onFocus={() => onFocusRow(row.id)}
       onClick={rowClick(() => onOpen(row.id))}
@@ -491,6 +506,7 @@ export function BoardGrid({
   // The one editor that is open, if any (`board-grid-edit`): it is drawn by its own cell only.
   const [editor, setEditor] = useState<{ task: string; field: EditField } | null>(null)
   const tableRef = useRef<HTMLTableElement>(null)
+  const scroller = useRef<HTMLDivElement>(null)
   // Where the focus goes back to after the editor closed, until the rows read after it have come.
   const refocus = useRef<{ task: string; field: EditField; rows: typeof loaded } | null>(null)
   const lastEditor = useRef(editor)
@@ -553,6 +569,86 @@ export function BoardGrid({
   })
   const resizing = table.getState().columnSizingInfo
 
+  const { total: totalRows, groups: found } = totals ?? { total: 0, groups: null }
+  const { done: finished } = grid
+  const byName = table.getRowModel().rowsById
+  // The grid as a list: a group's header, the rows of the group read so far, and under them the end of its rows when more can be read.
+  const { groups, items, rows, slot, rowCount } = useMemo(() => {
+    const entries = group && found ? found.map((one) => ({ ...groupOf(group, one, options), count: one.count, points: one.points })).sort((a, b) => a.rank - b.rank || a.label.localeCompare(b.label, 'vi')) : null
+    const list: Item[] = []
+    const shown: Line[] = []
+    const places = new Map<string, number>()
+    let number = 0
+    // The header row of the table is the first row; a group's rows count in full, read or not, so a row keeps its index as more come.
+    let at = 1
+    for (const entry of entries ?? [null]) {
+      const key = entry?.key ?? ''
+      const count = entry?.count ?? totalRows
+      if (entry) list.push({ kind: 'group', key: `group:${foldKey(group, key)}`, at: ++at, entry })
+      if (!entry || !shut.has(foldKey(group, key))) {
+        const lines = (loaded[key] ?? []).flatMap((row) => byName[row.name] ?? [])
+        lines.forEach((row, index) => {
+          places.set(row.id, list.length)
+          shown.push(row)
+          list.push({ kind: 'row', key: `row:${row.id}`, at: at + index + 1, row, number: ++number })
+        })
+        if ((loaded[key]?.length ?? 0) < count && !finished.has(key)) list.push({ kind: 'more', key: `more:${key}`, at: at + lines.length + 1, group: key, count })
+      }
+      at += count
+    }
+    return { groups: entries, items: list, rows: shown, slot: places, rowCount: at }
+  }, [group, found, totalRows, options, shut, loaded, byName, finished])
+  // The row the Tab key stops on, and the row of the open editor, stay drawn when they scroll out of the window: the focus must not be lost.
+  const tabStop = cursor !== null && slot.has(cursor) ? cursor : rows[0]?.id
+  const pins = [tabStop, active?.task].flatMap((id) => {
+    const place = id === undefined ? undefined : slot.get(id)
+    return place === undefined ? [] : [place]
+  })
+  const virtual = useVirtualizer<HTMLDivElement, HTMLTableRowElement>({
+    count: items.length,
+    getScrollElement: () => scroller.current,
+    estimateSize: (index) => {
+      const item = items[index]
+      return item?.kind === 'row' ? height.cover + ROW_EXTRA : item?.kind === 'more' ? MORE_HEIGHT : GROUP_HEIGHT
+    },
+    getItemKey: (index) => items[index]?.key ?? index,
+    overscan: OVERSCAN,
+    scrollPaddingStart: HEAD_HEIGHT,
+    scrollPaddingEnd: FOOT_HEIGHT,
+    rangeExtractor: (range) => [...new Set([...defaultRangeExtractor(range), ...pins])].sort((a, b) => a - b),
+  })
+  // The row a key moved to: it takes the focus once the list has scrolled to it and drawn it.
+  const arriving = useRef<string | null>(null)
+  useEffect(() => {
+    const id = arriving.current
+    if (id === null) return
+    const row = tableRef.current?.querySelector<HTMLElement>(`tr[data-row="${id}"]`)
+    if (row) {
+      arriving.current = null
+      row.focus({ preventScroll: true })
+    } else if (!slot.has(id)) arriving.current = null
+  })
+  /** On a row: Up, Down, Home and End move the focus to another row, however far, Enter opens the task. Keys of what is inside a row are left alone. */
+  const walkRows = (event: KeyboardEvent<HTMLTableElement>) => {
+    const from = event.target as HTMLElement
+    if (!from.matches('tr[data-row]')) return
+    if (event.key === 'Enter') {
+      event.preventDefault()
+      onOpen(from.dataset.row as string)
+      return
+    }
+    const index = rows.findIndex((row) => row.id === from.dataset.row)
+    const to = { ArrowDown: index + 1, ArrowUp: index - 1, Home: 0, End: rows.length - 1 }[event.key]
+    if (to === undefined) return
+    event.preventDefault()
+    const next = rows[Math.min(Math.max(to, 0), rows.length - 1)]
+    const place = next && slot.get(next.id)
+    if (!next || place === undefined) return
+    arriving.current = next.id
+    setCursor(next.id)
+    virtual.scrollToIndex(place, { align: 'auto' })
+  }
+
   const tools = (
     <div className="flex flex-wrap items-center gap-2">
       <Select aria-label="Nhóm theo" className="w-auto" value={group ?? ''} onChange={(event) => onGroup((event.target.value || null) as GridGroup | null)}>
@@ -596,88 +692,98 @@ export function BoardGrid({
     )
   }
 
-  const byName = table.getRowModel().rowsById
-  type Line = Row<DesignTaskRow>
-  /** The rows of a group read so far, as the table has them. */
-  const linesOf = (key: string): Line[] => (loaded[key] ?? []).flatMap((row) => byName[row.name] ?? [])
-  const groups = group && totals.groups ? totals.groups.map((found) => ({ ...groupOf(group, found, options), count: found.count, points: found.points })).sort((a, b) => a.rank - b.rank || a.label.localeCompare(b.label, 'vi')) : null
+  const allShut = groups !== null && groups.every((entry) => shut.has(foldKey(group, entry.key)))
+  const toggle = (entry: Group) => setShut((now) => (now.has(foldKey(group, entry.key)) ? new Set([...now].filter((key) => key !== foldKey(group, entry.key))) : new Set([...now, foldKey(group, entry.key)])))
   const visible = table.getVisibleLeafColumns()
-  // A folded group is remembered with the field it groups by: another field starts with every group open.
-  const keyOf = (entry: Group) => `${group}:${entry.key}`
-  const isShut = (entry: Group) => shut.has(keyOf(entry))
-  const allShut = groups !== null && groups.every(isShut)
-  const toggle = (entry: Group) => setShut((now) => (now.has(keyOf(entry)) ? new Set([...now].filter((key) => key !== keyOf(entry))) : new Set([...now, keyOf(entry)])))
 
-  // The rows in sight, in order: the folded groups' rows are not drawn, so the keyboard never reaches them.
-  const shownRows = groups ? groups.flatMap((entry) => (isShut(entry) ? [] : linesOf(entry.key))) : linesOf('')
-  const tabStop = shownRows.find((row) => row.id === cursor)?.id ?? shownRows[0]?.id
-  const line = (row: Line, number: number) => (
-    <GridRow
-      key={row.id}
-      row={row}
-      number={number}
-      stop={row.id === tabStop}
-      open={openRow === row.id}
-      layout={visible}
-      options={options}
-      edit={edit}
-      editing={active?.task === row.id ? active.field : null}
-      onOpen={onOpen}
-      onFocusRow={setCursor}
-      onEdit={openEditor}
-      onCloseEdit={closeEditor}
-    />
+  /** Stands in for the lines left out of the window: the table keeps the height and the scrollbar of all of them. */
+  const spacer = (key: string, px: number) => (
+    <tr key={key} aria-hidden="true">
+      <td colSpan={visible.length + 1} style={{ height: px, padding: 0, border: 0 }} />
+    </tr>
   )
-  /** Under the rows of a group (or of the whole grid) that are not all read: how many are, and the button that reads the next ones. */
-  const more = (key: string, count: number) =>
-    (loaded[key]?.length ?? 0) < count && !grid.done.has(key) ? <GridMore columns={visible.length + 1} shown={loaded[key]?.length ?? 0} total={count} loading={grid.loading.has(key)} error={grid.failed[key] ?? null} onMore={() => grid.more(key)} /> : null
-
-  let number = 0
-  // Each group is a body of its own, under a header that names it, counts its rows and folds it.
-  const body = groups ? (
-    groups.map((entry) => (
-      <tbody key={keyOf(entry)}>
-        <tr>
-          <th scope="rowgroup" colSpan={visible.length + 1} className="border-b border-divider bg-app p-0 text-left font-normal">
-            <button type="button" aria-expanded={!isShut(entry)} onClick={() => toggle(entry)} className="sticky left-0 flex items-center gap-2 px-2 py-1.5 text-[13px]">
-              {isShut(entry) ? <ChevronRight aria-hidden className="size-4" /> : <ChevronDown aria-hidden className="size-4" />}
-              {entry.head}
-              <span aria-hidden className="tabular-nums text-muted">
-                {formatNumber(entry.count)}
-              </span>
-              <span className="sr-only">, {formatNumber(entry.count)} task</span>
-              {entry.points > 0 ? (
-                <>
-                  <span aria-hidden className="tabular-nums text-muted">
-                    · {formatNumber(entry.points)} điểm
-                  </span>
-                  <span className="sr-only">, {formatNumber(entry.points)} điểm đã xong</span>
-                </>
-              ) : null}
-            </button>
-          </th>
-        </tr>
-        {isShut(entry) ? null : (
-          <>
-            {linesOf(entry.key).map((row) => line(row, ++number))}
-            {more(entry.key, entry.count)}
-          </>
-        )}
-      </tbody>
-    ))
-  ) : (
-    <tbody>
-      {linesOf('').map((row) => line(row, ++number))}
-      {more('', totals.total)}
-    </tbody>
-  )
+  const drawn: ReactNode[] = []
+  let end = 0
+  for (const place of virtual.getVirtualItems()) {
+    const item = items[place.index]
+    if (!item) continue
+    if (place.start > end) drawn.push(spacer(`before:${item.key}`, place.start - end))
+    end = place.end
+    switch (item.kind) {
+      case 'group': {
+        const folded = shut.has(foldKey(group, item.entry.key))
+        drawn.push(
+          <tr key={item.key} ref={virtual.measureElement} data-index={place.index} aria-rowindex={item.at}>
+            <th scope="row" colSpan={visible.length + 1} className="border-b border-divider bg-app p-0 text-left font-normal">
+              <button type="button" aria-expanded={!folded} onClick={() => toggle(item.entry)} className="sticky left-0 flex items-center gap-2 px-2 py-1.5 text-[13px]">
+                {folded ? <ChevronRight aria-hidden className="size-4" /> : <ChevronDown aria-hidden className="size-4" />}
+                {item.entry.head}
+                <span aria-hidden className="tabular-nums text-muted">
+                  {formatNumber(item.entry.count)}
+                </span>
+                <span className="sr-only">, {formatNumber(item.entry.count)} task</span>
+                {item.entry.points > 0 ? (
+                  <>
+                    <span aria-hidden className="tabular-nums text-muted">
+                      · {formatNumber(item.entry.points)} điểm
+                    </span>
+                    <span className="sr-only">, {formatNumber(item.entry.points)} điểm đã xong</span>
+                  </>
+                ) : null}
+              </button>
+            </th>
+          </tr>,
+        )
+        break
+      }
+      case 'row':
+        drawn.push(
+          <GridRow
+            key={item.key}
+            row={item.row}
+            number={item.number}
+            index={place.index}
+            at={item.at}
+            measure={virtual.measureElement}
+            stop={item.row.id === tabStop}
+            open={openRow === item.row.id}
+            layout={visible}
+            options={options}
+            edit={edit}
+            editing={active?.task === item.row.id ? active.field : null}
+            onOpen={onOpen}
+            onFocusRow={setCursor}
+            onEdit={openEditor}
+            onCloseEdit={closeEditor}
+          />,
+        )
+        break
+      case 'more':
+        drawn.push(
+          <GridMore
+            key={item.key}
+            columns={visible.length + 1}
+            shown={loaded[item.group]?.length ?? 0}
+            total={item.count}
+            loading={grid.loading.has(item.group)}
+            error={grid.failed[item.group] ?? null}
+            index={place.index}
+            at={item.at}
+            measure={virtual.measureElement}
+            onMore={() => grid.more(item.group)}
+          />,
+        )
+        break
+    }
+  }
+  if (virtual.getTotalSize() > end) drawn.push(spacer('after', virtual.getTotalSize() - end))
 
   return (
     <div className="grid min-w-0 gap-3">
       <div className="flex flex-wrap items-center gap-2">
         {tools}
         {groups && groups.length > 1 ? (
-          <Button size="sm" variant="secondary" onClick={() => setShut(allShut ? new Set() : new Set(groups.map(keyOf)))}>
+          <Button size="sm" variant="secondary" onClick={() => setShut(allShut ? new Set() : new Set(groups.map((entry) => foldKey(group, entry.key))))}>
             {allShut ? 'Mở hết nhóm' : 'Thu hết nhóm'}
           </Button>
         ) : null}
@@ -687,8 +793,8 @@ export function BoardGrid({
           Quá {formatNumber(DESIGN_GRID_SORT_LIMIT)} task thì lưới đã sắp xếp hoặc đã nhóm chỉ thấy {formatNumber(DESIGN_GRID_SORT_LIMIT)} task đầu theo hạn, và tổng chỉ cộng trên số đó. Lọc thêm để thấy hết.
         </Notice>
       ) : null}
-      <div className="max-h-[calc(100dvh-240px)] min-h-[240px] overflow-auto rounded-card border border-divider bg-surface">
-        <table ref={tableRef} aria-label="Lưới task thiết kế" aria-rowcount={totals.total + 1} onKeyDown={walkRows(onOpen)} className="table-fixed border-separate border-spacing-0" style={{ width: table.getTotalSize() + INDEX_WIDTH }}>
+      <div ref={scroller} className="max-h-[calc(100dvh-240px)] min-h-[240px] overflow-auto rounded-card border border-divider bg-surface">
+        <table ref={tableRef} aria-label="Lưới task thiết kế" aria-rowcount={rowCount} onKeyDown={walkRows} className="table-fixed border-separate border-spacing-0" style={{ width: table.getTotalSize() + INDEX_WIDTH }}>
           <colgroup>
             <col style={{ width: INDEX_WIDTH }} />
             {visible.map((column) => (
@@ -730,7 +836,7 @@ export function BoardGrid({
               })}
             </tr>
           </thead>
-          {body}
+          <tbody>{drawn}</tbody>
           <tfoot>
             <tr>
               <td className="sticky bottom-0 left-0 z-[3] border-t border-divider bg-app px-2 py-1.5" />
@@ -760,7 +866,7 @@ export function BoardGrid({
  * next page. Scrolled into view it reads that page by itself, once the one before has come; not after one failed (the
  * button, which stays for a keyboard, tries again). Where the browser has no IntersectionObserver only the button remains.
  */
-function GridMore({ columns, shown, total, loading, error, onMore }: { columns: number; shown: number; total: number; loading: boolean; error: UiError | null; onMore: () => void }) {
+function GridMore({ columns, shown, total, loading, error, index, at, measure, onMore }: { columns: number; shown: number; total: number; loading: boolean; error: UiError | null; index: number; at: number; measure: Measure; onMore: () => void }) {
   const ref = useRef<HTMLTableCellElement>(null)
   const latest = useRef(onMore)
   useEffect(() => {
@@ -781,7 +887,7 @@ function GridMore({ columns, shown, total, loading, error, onMore }: { columns: 
     return () => observer.disconnect()
   }, [shown, loading, error])
   return (
-    <tr>
+    <tr ref={measure} data-index={index} aria-rowindex={at}>
       <td ref={ref} colSpan={columns} className="border-b border-divider px-2 py-1.5 text-[12.5px]">
         <span className="sticky left-2 inline-flex items-center gap-3">
           <span role="status" className="tabular-nums text-muted">

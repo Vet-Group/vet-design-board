@@ -6,6 +6,7 @@ import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SessionProvider, type UiError, type Query } from '@vet/ui'
 import { bootOf, bootState, settleThenCleanup, mockViewport, query } from '@vet/ui/test-support'
+import { mockListSizes } from '../../test-support/list-sizes'
 import { choose } from '../../test-support/combobox'
 import { actions, board, card, fields, options, round, row, sheet, DESIGNER, NOT_NOW, NO_RIGHT, OTHER_DESIGNER } from '../../test-support/design-board-fixtures'
 import type { DesignGrid } from '../../lib/design-board-api'
@@ -178,8 +179,11 @@ const lastBoardFilters = () => state.boardAsked.at(-1)
 // A phone shows each column as the panel of its tab.
 const column = (name: RegExp) => screen.queryByRole('region', { name }) ?? screen.getByRole('tabpanel', { name })
 
+let restoreSizes = () => {}
+
 beforeEach(() => {
   mockViewport(1440)
+  restoreSizes = mockListSizes()
   bootState.offline = false
   // Most tests look at the board as it is asked for, not at the first view of a role.
   window.localStorage.clear()
@@ -209,7 +213,10 @@ beforeEach(() => {
   priorityRun.mockReset()
   updateRun.mockReset()
 })
-afterEach(settleThenCleanup)
+afterEach(() => {
+  restoreSizes()
+  return settleThenCleanup()
+})
 
 describe('DesignBoard access and states', () => {
   it('is the not-found page for a person without the board', () => {

@@ -67,6 +67,6 @@ export default defineConfig({
     setupFiles: ['src/test-support/vitest-setup.ts'],
     // The libraries of this app that import React are compiled with the tests, so their React is the shared one too.
     // @vet/ui ships TypeScript source, which Vite compiles with the tests.
-    server: { deps: { inline: [/lucide-react/, /@tanstack\/react-table/, /yet-another-react-lightbox/, /@vet\/ui/] } },
+    server: { deps: { inline: [/lucide-react/, /@tanstack\/react-table/, /@tanstack\/react-virtual/, /yet-another-react-lightbox/, /@vet\/ui/] } },
   },
 })
