@@ -7,8 +7,8 @@ type SortKey = 'name' | 'done' | 'on_time_rate' | 'avg_revisions' | 'avg_lead_da
 
 const oneDecimal = new Intl.NumberFormat('vi-VN', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
 const percent = new Intl.NumberFormat('vi-VN', { style: 'percent', maximumFractionDigits: 0 })
-const cellClass = 'whitespace-nowrap border-b border-divider px-3 py-2 text-right'
-const firstClass = 'sticky left-0 z-[1] min-w-[120px] border-b border-divider bg-surface px-3 py-2 text-left font-normal [overflow-wrap:anywhere]'
+export const cellClass = 'whitespace-nowrap border-b border-divider px-3 py-2 text-right'
+export const firstClass = 'sticky left-0 z-[1] min-w-[120px] border-b border-divider bg-surface px-3 py-2 text-left font-normal [overflow-wrap:anywhere]'
 const COLUMNS: { key: SortKey; label: string }[] = [
   { key: 'done', label: 'Task xong' },
   { key: 'on_time_rate', label: 'Đúng hạn' },
@@ -19,7 +19,7 @@ const COLUMNS: { key: SortKey; label: string }[] = [
 const nameOf = (row: DesignerStatsRow): string => row.designer_name || row.designer
 
 /** A metric the tasks could not give: a dash for the eye and words for a screen reader. */
-function Missing() {
+export function Missing() {
   return (
     <>
       <span aria-hidden>—</span>
@@ -28,7 +28,7 @@ function Missing() {
   )
 }
 
-function SortHead({ label, active, direction, onSort, first }: { label: string; active: boolean; direction: 'asc' | 'desc'; onSort: () => void; first?: boolean }) {
+export function SortHead({ label, active, direction, onSort, first }: { label: string; active: boolean; direction: 'asc' | 'desc'; onSort: () => void; first?: boolean }) {
   const Icon = !active ? ArrowUpDown : direction === 'asc' ? ArrowUp : ArrowDown
   return (
     <th scope="col" aria-sort={active ? (direction === 'asc' ? 'ascending' : 'descending') : undefined} className={`${first ? firstClass : cellClass} min-w-[72px] font-medium text-muted`}>
@@ -54,7 +54,7 @@ export function DesignerPerformance({ rows, caption }: { rows: DesignerStatsRow[
     const order = typeof x === 'string' && typeof y === 'string' ? x.localeCompare(y, 'vi') : Number(x) - Number(y)
     return (sort.direction === 'asc' ? order : -order) || nameOf(a).localeCompare(nameOf(b), 'vi')
   })
-  const toggle = (key: SortKey) => setSort((now) => ({ key, direction: now.key === key && now.direction === 'desc' ? 'asc' : key === 'name' ? 'asc' : 'desc' }))
+  const toggle = (key: SortKey) => setSort((now) => ({ key, direction: now.key === key ? (now.direction === 'asc' ? 'desc' : 'asc') : key === 'name' ? 'asc' : 'desc' }))
   return (
     <div className="overflow-x-auto rounded-card border border-divider">
       <table className="w-full border-collapse text-[13px] tabular-nums">

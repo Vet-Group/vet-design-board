@@ -10,6 +10,7 @@ import type {
   DesignTaskRound,
   DesignTaskRow,
   DesignTaskSheet,
+  LeadStats,
 } from '../types/design-board'
 
 /** Made-up stores, SKUs and people of the design board tests; nothing here is real data. */
@@ -159,5 +160,39 @@ export const sheet = (extra: Partial<DesignTaskSheet> = {}): DesignTaskSheet => 
   lark_files: [],
   related: { parent: [], revisions: [], siblings: [], replaces: [], replaced_by: [] },
   actions: actions(),
+  ...extra,
+})
+
+/**
+ * The Creative Lead's figures of December 2026 (`lead_stats`): 12 decided rounds (5 of them returned), two kinds of design
+ * (one without a kind), two designers (one with few rounds), 4 tasks waiting now and 6 done on two days.
+ */
+export const leadStats = (extra: Partial<LeadStats> = {}): LeadStats => ({
+  month: '2026-12',
+  review: { decided: 12, avg_hours: 14.5, buckets: { le4h: 3, h4_24: 6, over24h: 3 } },
+  pending: { count: 4, oldest_at: '2026-12-13 08:00:00', oldest_hours: 26.5 },
+  returns: {
+    total: { decided: 12, returned: 5, rate: 0.4167 },
+    by_kind: [
+      { kind: null, decided: 2, returned: 2, rate: 1 },
+      { kind: 'Mug', decided: 10, returned: 3, rate: 0.3 },
+    ],
+    by_designer: [
+      { designer: OTHER_DESIGNER, designer_name: 'Designer Two', decided: 3, returned: 2, rate: 0.6667 },
+      { designer: DESIGNER, designer_name: 'Designer One', decided: 9, returned: 3, rate: 0.3333 },
+    ],
+  },
+  throughput: {
+    days: [
+      { day: '2026-12-01', n: 2 },
+      { day: '2026-12-02', n: 0 },
+      { day: '2026-12-03', n: 4 },
+    ],
+    weeks: [
+      { week_start: '2026-11-30', n: 6, partial: true },
+    ],
+    per_day: 2,
+    total: 6,
+  },
   ...extra,
 })
