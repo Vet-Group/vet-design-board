@@ -385,7 +385,7 @@ describe('DesignBoard columns and cards', () => {
     for (const name of [/^Chờ làm, 2$/, /^Đang thiết kế, 0$/, /^Chờ duyệt, 0$/, /^Cần sửa, 0$/, /^Xong, 1$/, /^Tạm ngưng, 0$/]) expect(column(name)).toBeTruthy()
     const todo = column(/^Chờ làm/)
     const late = within(todo).getByRole('button', { name: /MUG-ABC61/ })
-    expect(late.textContent).toContain('Demo design store · Thiết kế')
+    expect(late.textContent).toContain('Demo design store')
     expect(late.textContent).toContain('Designer One')
     expect(late.textContent).toMatch(/Quá hạn \d+ ngày/)
     expect(late.textContent).toContain('Lần 3')
@@ -1115,7 +1115,7 @@ describe('DesignBoard address', () => {
     it('offers it after "Trả sửa" too, and skips the task just decided wherever it stands in the column', async () => {
       state.board = query(board([...waiting].reverse()))
       const dialog = await decide()
-      await userEvent.type(within(dialog).getByRole('textbox', { name: /Ghi chú/ }), 'Sửa màu nền.')
+      await userEvent.type(within(dialog).getByRole('textbox', { name: /Lý do trả sửa/ }), 'Sửa màu nền.')
       await userEvent.click(within(dialog).getByRole('button', { name: 'Trả sửa' }))
       expect(await within(dialog).findByText('Đã trả sửa MUG-ABC61')).toBeTruthy()
       await userEvent.click(within(dialog).getByRole('button', { name: 'Task tiếp' }))

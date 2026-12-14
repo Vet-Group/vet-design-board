@@ -257,7 +257,7 @@ describe('DesignTaskSheet on a phone', () => {
     expect(within(others).getAllByRole('button').map((button) => button.textContent)).toEqual(['Giao cho', 'Sửa yêu cầu', 'Thêm'])
     await userEvent.click(within(others).getByRole('button', { name: 'Thêm' }))
     const items = screen.getAllByRole('menuitem')
-    expect(items.map((item) => item.textContent)).toEqual(['Tạm ngưng', 'Thêm SKU sản phẩm khác', 'Rút yêu cầu', 'Huỷ task'])
+    expect(items.map((item) => item.textContent)).toEqual(['Tạm ngưng', 'Thêm SKU khác', 'Rút yêu cầu', 'Huỷ task'])
     expect(items[3]!.className).toContain('text-danger-strong')
     expect(screen.getAllByRole('separator')).toHaveLength(1)
     await userEvent.click(items[3]!)

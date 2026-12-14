@@ -106,7 +106,18 @@ describe('BoardCard', () => {
     const opener = screen.getByRole('button', { name: /^Chưa có SKU/ })
     expect(opener.firstElementChild?.getAttribute('aria-hidden')).toBeNull()
     expect(container.querySelector('svg')).toBeNull()
-    expect(screen.getByText('Thiết kế')).toBeTruthy()
+    expect(screen.queryByText('Thiết kế')).toBeNull()
+  })
+
+  it('names a video or a returned order beside the store, and a design not at all', () => {
+    renderCard({ work_type: 'video' })
+    expect(screen.getByText(/· Video$/)).toBeTruthy()
+    cleanup()
+    render(<BoardCard card={card({ work_type: 'order', design_store: '', is_legacy: 1 })} options={options()} density="wide" onOpen={vi.fn()} />)
+    expect(screen.getByText('Trả đơn')).toBeTruthy()
+    cleanup()
+    renderCard()
+    expect(screen.queryByText(/Thiết kế/)).toBeNull()
   })
 
   it('puts the SKU across a compact card, a square picture beside the other words, and the chips under both at full width', () => {
@@ -131,7 +142,7 @@ describe('BoardCard', () => {
     // Its picture is an image sign, not a cut start of the SKU the line above already shows.
     expect(screen.queryByText('MUG')).toBeNull()
     expect(screen.getByText('A very long name of a design category').className).toContain('truncate')
-    expect(screen.getByText('Demo design store · Thiết kế').className).toContain('truncate')
+    expect(screen.getByText('Demo design store').className).toContain('truncate')
   })
 
   it('shows how many orders hold the SKU in place of the plain mark, and no count for an unsold SKU or a partner', () => {
