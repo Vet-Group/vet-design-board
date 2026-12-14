@@ -14,7 +14,8 @@ import { ListCoverPreview } from './board-list-preview'
  * number and the SKU stay put while the other columns scroll, a click on a row opens its task, rows group by one field
  * under headers that fold, the columns can be hidden, moved and widened, rows come in four heights, and a bar at the
  * bottom counts the rows and adds up rounds, sales and points. Sorting, grouping and the totals work on the rows the
- * grid holds; the choices are the person's own on this browser, as in a Lark view nobody saved. The keyboard walks the
+ * grid holds. The sort, the group and the setup of the columns (shown, order, widths, row height) live in the address, so a
+ * saved view keeps them; an address with no setup takes the person's own choices on this browser. The keyboard walks the
  * rows (arrows, Home and End; Enter opens the task) and a group's header adds up the points of its done tasks. The
  * priority, the designer and the deadline of a row change in place (`board-grid-edit`).
  */
@@ -30,7 +31,8 @@ const GROUP_LABEL: Record<GridGroup, string> = {
   work_type: 'Loại việc',
 }
 
-type Height = 'short' | 'medium' | 'tall' | 'extra'
+export const GRID_HEIGHT_KEYS = ['short', 'medium', 'tall', 'extra'] as const
+type Height = (typeof GRID_HEIGHT_KEYS)[number]
 const HEIGHTS: Record<Height, { label: string; cover: number; lines: string }> = {
   short: { label: 'thấp', cover: 24, lines: 'line-clamp-1' },
   medium: { label: 'vừa', cover: 40, lines: 'line-clamp-2' },
@@ -47,6 +49,13 @@ interface Prefs {
   order: string[]
   sizes: ColumnSizingState
   height: Height
+}
+
+/** The setup as the address carries it (`cols=` the shown columns in order, `csize=` their widths as `id:px`, `rowh=` the row height); none: the person's own. */
+export interface GridSetup {
+  cols: string[] | null
+  csize: string[] | null
+  rowh: Height | null
 }
 
 const PREFS_KEY = 'vet.design.grid:'
@@ -90,6 +99,39 @@ function usePrefs(user: string, all: string[]): [Prefs, (next: Partial<Prefs> | 
   }
   return [prefs, change]
 }
+
+function setupOf(prefs: Prefs): GridSetup {
+  const shown = ['sku', ...prefs.order.filter((id) => id !== 'sku' && !prefs.hidden.includes(id))]
+  const sizes = Object.entries(prefs.sizes)
+    .filter(([id, width]) => shown.includes(id) && Math.round(width) !== DEFAULT_WIDTHS[id])
+    .map(([id, width]) => `${id}:${Math.round(width)}`)
+  return { cols: shown, csize: sizes.length ? sizes : null, rowh: prefs.height === 'medium' ? null : prefs.height }
+}
+
+/** What an address with a setup draws: the columns it lists, in its order, the others hidden in the order the person keeps them. */
+function prefsOfSetup(setup: GridSetup, local: Prefs, all: string[]): Prefs {
+  const cols = [...new Set(setup.cols)].filter((id) => all.includes(id))
+  // No `csize` (a link, an older view): the person's own widths for the columns shown.
+  const sizes: ColumnSizingState = setup.csize ? {} : Object.fromEntries(Object.entries(local.sizes).filter(([id]) => cols.includes(id)))
+  for (const part of setup.csize ?? []) {
+    const [id = '', width] = part.split(':')
+    if (all.includes(id) && Number(width) > 0) sizes[id] = Number(width)
+  }
+  return {
+    order: [...cols, ...local.order.filter((id) => !cols.includes(id))],
+    // SKU is never hidden, as in the person's own choices.
+    hidden: all.filter((id) => id !== 'sku' && !cols.includes(id)),
+    sizes,
+    height: setup.rowh && Object.hasOwn(HEIGHTS, setup.rowh) ? setup.rowh : 'medium',
+  }
+}
+
+/** The `sort` of the address (`deadline desc`; no direction: up) as the table's sorting. The sorts of the list are columns of the grid too; a name that is none sorts nothing. */
+const sortingOf = (sort: string): SortingState => {
+  const [id = '', direction] = sort.trim().split(/\s+/)
+  return GRID_COLUMN_IDS.includes(id) ? [{ id, desc: direction === 'desc' }] : []
+}
+const sortOf = (sorting: SortingState) => (sorting[0] ? `${sorting[0].id} ${sorting[0].desc ? 'desc' : 'asc'}` : '')
 
 interface Group {
   key: string
@@ -270,6 +312,14 @@ function gridColumns(options: DesignBoardOptions | null, withSales: boolean, lin
       sortUndefined: 'last',
       cell: ({ row }) => (row.original.done_day ? <span className="tabular-nums">{formatDate(row.original.done_day)}</span> : DASH),
     },
+    {
+      id: 'status_since',
+      header: 'Lần cập nhật cuối',
+      size: 150,
+      accessorFn: (row) => orNothing(row.status_since),
+      sortUndefined: 'last',
+      cell: ({ row }) => (row.original.status_since ? <span className="whitespace-nowrap tabular-nums">{formatServerDatetime(row.original.status_since)}</span> : DASH),
+    },
     { id: 'rounds_count', header: 'Lần nộp', size: 90, accessorFn: (row) => row.rounds_count, sortDescFirst: true, cell: ({ row }) => <span className="tabular-nums">{formatNumber(row.original.rounds_count)}</span> },
     ...(withSales ? [sales] : []),
     {
@@ -285,7 +335,10 @@ function gridColumns(options: DesignBoardOptions | null, withSales: boolean, lin
 }
 
 /** Every column the grid knows, for the person's saved order: a partner, who sees no sales, keeps theirs too. */
-export const GRID_COLUMN_IDS = gridColumns(null, true, '', 0, () => undefined).map((column) => column.id as string)
+const ALL_COLUMNS = gridColumns(null, true, '', 0, () => undefined)
+export const GRID_COLUMN_IDS = ALL_COLUMNS.map((column) => column.id as string)
+/** The width each column comes with: only a width that differs from it goes to the address (a saved view's query is short). */
+const DEFAULT_WIDTHS = Object.fromEntries(ALL_COLUMNS.map((column) => [column.id as string, column.size]))
 
 const EDIT_FIELDS: ReadonlySet<string> = new Set<EditField>(['priority', 'designer', 'deadline'])
 
@@ -397,10 +450,14 @@ export function BoardGrid({
   options,
   withSales,
   group,
+  sort,
+  setup,
   openRow,
   empty,
   edit,
   onGroup,
+  onSort,
+  onSetup,
   onOpen,
 }: {
   user: string
@@ -410,17 +467,33 @@ export function BoardGrid({
   options: DesignBoardOptions | null
   withSales: boolean
   group: GridGroup | null
+  /** The `sort` of the address. */
+  sort: string
+  setup: GridSetup
   openRow: string | null
   empty: ReactNode
   /** What changes a row in place; none: the grid only reads. */
   edit?: GridEdit
   onGroup: (group: GridGroup | null) => void
+  onSort: (sort: string) => void
+  /** Writes the setup to the address (replacing the entry: a width is not a page to go back to). */
+  onSetup: (setup: GridSetup) => void
   onOpen: (name: string) => void
 }) {
-  const [prefs, setPrefs] = usePrefs(user, GRID_COLUMN_IDS)
-  const [sorting, setSorting] = useState<SortingState>([])
+  const [local, setLocal] = usePrefs(user, GRID_COLUMN_IDS)
+  const { cols, csize, rowh } = setup
+  const prefs = useMemo(() => (cols ? prefsOfSetup({ cols, csize, rowh }, local, GRID_COLUMN_IDS) : local), [cols, csize, rowh, local])
+  // A choice is kept for the next visit and written to the address, where a saved view takes it from.
+  const setPrefs = (next: Partial<Prefs> | null) => {
+    setLocal(next)
+    onSetup(setupOf(next === null ? defaultPrefs(GRID_COLUMN_IDS) : { ...prefs, ...next }))
+  }
+  // An address with no setup (a link, a view saved before the grid was set up) is drawn with the person's own, and says so.
+  useEffect(() => {
+    if (!cols) onSetup(setupOf(prefs))
+  }, [cols, prefs, onSetup])
+  const sorting = useMemo(() => sortingOf(sort), [sort])
   const [shut, setShut] = useState<ReadonlySet<string>>(new Set())
-  const [sizes, setSizes] = useState<ColumnSizingState>(prefs.sizes)
   // The row the Tab key stops on: the last one that held the focus, else the first.
   const [cursor, setCursor] = useState<string | null>(null)
   // The one editor that is open, if any (`board-grid-edit`): it is drawn by its own cell only.
@@ -473,20 +546,17 @@ export function BoardGrid({
       sorting,
       columnVisibility,
       columnOrder,
-      columnSizing: sizes,
+      columnSizing: prefs.sizes,
     },
-    onSortingChange: setSorting,
-    onColumnSizingChange: setSizes,
+    onSortingChange: (updater) => onSort(sortOf(typeof updater === 'function' ? updater(sorting) : updater)),
+    // One column at a time: the address holds one.
+    enableMultiSort: false,
     // The new width applies when the drag ends: the rows are drawn once, not on every move of the mouse.
+    onColumnSizingChange: (updater) => setPrefs({ sizes: typeof updater === 'function' ? updater(prefs.sizes) : updater }),
     columnResizeMode: 'onEnd',
     defaultColumn: { minSize: 60, maxSize: 600, sortingFn: byValue },
   })
   const resizing = table.getState().columnSizingInfo
-  const savedSizes = JSON.stringify(prefs.sizes)
-  useEffect(() => {
-    // Saved once the drag is over, and only when a width changed.
-    if (!resizing.isResizingColumn && JSON.stringify(sizes) !== savedSizes) setPrefs({ sizes })
-  }, [resizing.isResizingColumn, sizes, savedSizes, setPrefs])
 
   const tools = (
     <div className="flex flex-wrap items-center gap-2">
@@ -508,10 +578,7 @@ export function BoardGrid({
       <ColumnsMenu
         table={table}
         prefs={prefs}
-        onChange={(next) => {
-          if (next === null) setSizes({})
-          setPrefs(next)
-        }}
+        onChange={setPrefs}
       />
     </div>
   )

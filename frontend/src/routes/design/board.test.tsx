@@ -1236,6 +1236,43 @@ describe('DesignBoard grid', () => {
     await waitFor(() => expect(window.location.search).toContain('task=DT-2'))
   })
 
+  it('keeps the sort and the setup of the grid in the address, so a saved view holds them, and draws the ones an address names', async () => {
+    state.rows = query({ rows: [row({ status: 'submitted', rounds_count: 1 }), row({ name: 'DT-2', sku: 'MUG-ABC62', status: 'done', rounds_count: 4 })], total: 2 })
+    const { unmount } = renderBoard('/design/board?view=grid')
+    const params = () => new URLSearchParams(window.location.search)
+    // The setup the grid is drawn with is written at once, without a page of history of its own.
+    await waitFor(() => expect(params().get('cols')).toContain('sku,theme,status'))
+    expect(params().get('rowh')).toBeNull()
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Cao hàng' }), 'tall')
+    await waitFor(() => expect(params().get('rowh')).toBe('tall'))
+    await userEvent.click(within(screen.getByRole('table', { name: 'Lưới task thiết kế' })).getByRole('button', { name: 'Lần nộp' }))
+    await waitFor(() => expect(params().get('sort')).toBe('rounds_count desc'))
+    unmount()
+    window.localStorage.clear()
+    renderBoard('/design/board?view=grid&sort=rounds_count%20desc&cols=sku,rounds_count&rowh=short&group=status')
+    const grid = await screen.findByRole('table', { name: 'Lưới task thiết kế' })
+    expect(within(grid).getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual(['#Số thứ tự', 'SKU', 'Lần nộp'])
+    expect(within(grid).getByRole('columnheader', { name: /Lần nộp/ }).getAttribute('aria-sort')).toBe('descending')
+    expect((screen.getByRole('combobox', { name: 'Cao hàng' }) as HTMLSelectElement).value).toBe('short')
+    expect(params().get('cols')).toBe('sku,rounds_count')
+  })
+
+  it('leaves a sort only the grid knows, and the grid\'s setup, in the grid when the view changes', async () => {
+    state.rows = query({ rows: [row({ status: 'submitted' })], total: 1 })
+    renderBoard('/design/board?view=grid&sort=points%20desc&cols=sku,points&csize=points:200&rowh=tall')
+    const params = () => new URLSearchParams(window.location.search)
+    await screen.findByRole('table', { name: 'Lưới task thiết kế' })
+    await userEvent.click(screen.getByRole('button', { name: 'Danh sách' }))
+    await waitFor(() => expect(params().get('view')).toBe('list'))
+    // The list's read does not sort by points: it asks for its own default order, and the address carries no setup of the grid.
+    expect(state.rowsAsked.at(-1)?.sort).toBe('')
+    expect(params().get('sort')).toBe('points desc')
+    expect([params().get('cols'), params().get('csize'), params().get('rowh')]).toEqual([null, null, null])
+    await userEvent.click(screen.getByRole('button', { name: 'Ảnh' }))
+    await waitFor(() => expect(params().get('view')).toBe('gallery'))
+    expect(state.rowsAsked.at(-1)?.sort).toBe('requested_at desc')
+  })
+
   describe('editing in place', () => {
     const MANAGER = [...SELLER, 'design.task.manage']
     const allowed = { priority: true, assign: true, update: true }
