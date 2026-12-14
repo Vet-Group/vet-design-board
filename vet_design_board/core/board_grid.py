@@ -9,6 +9,7 @@ Pure functions, no Frappe.
 """
 
 import unicodedata
+from datetime import datetime
 
 # The columns the grid sorts by: the ids of its columns.
 SORTS = (
@@ -30,6 +31,9 @@ SORTS = (
 	"sales",
 	"points",
 )
+# The order of a designer's queue, which is no column: the tasks waiting for review after the rest, each part by deadline, a
+# task with no deadline last in it. `design_board.rows` and the grid take it as a sort; the grid's `SORTS` stay its columns.
+QUEUE = "queue"
 GROUPS = ("status", "designer", "design_store", "category", "priority", "work_type")
 # Where each status stands: the order of the board's columns, then the void tasks.
 STATUS_RANK = ("todo", "in_progress", "submitted", "returned", "done", "paused", "void")
@@ -97,6 +101,11 @@ _KEYS = {
 	"sales": lambda row: row.get("sales") or 0,
 	# The points count once the task is done.
 	"points": lambda row: row.get("points") if row["status"] == DONE else None,
+	QUEUE: lambda row: (
+		row["status"] == "submitted",
+		row.get("deadline") is None,
+		row.get("deadline") or datetime.min,
+	),
 }
 
 
@@ -104,7 +113,7 @@ def parse_sort(text) -> tuple[str, bool] | None:
 	"""(column, descending) of a sort as the address writes it ("points desc", "sku asc", "sku"), or None for none or a
 	column the grid does not have."""
 	column, _space, direction = str(text or "").strip().partition(" ")
-	if column not in SORTS or direction.strip().lower() not in ("", "asc", "desc"):
+	if column not in (*SORTS, QUEUE) or direction.strip().lower() not in ("", "asc", "desc"):
 		return None
 	return column, direction.strip().lower() == "desc"
 

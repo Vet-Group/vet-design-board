@@ -386,11 +386,11 @@ describe('the keys of the board', () => {
     renderBoard(['VET Designer'])
     expect(screen.getByRole('button', { name: 'Việc của tôi' }).getAttribute('aria-keyshortcuts')).toBe('Q')
     press('q')
-    await waitFor(() => expect(new URLSearchParams(window.location.search).get('mine')).toBe('1'))
+    await waitFor(() => expect(new URLSearchParams(window.location.search).get('assigned')).toBe('me'))
     // The choice kept: the role's view is on (the key of "all" is gone).
     expect(window.localStorage.getItem(`vet.design.board.preset:${USER}`)).toBeNull()
     press('q')
-    await waitFor(() => expect(new URLSearchParams(window.location.search).get('mine')).toBeNull())
+    await waitFor(() => expect(new URLSearchParams(window.location.search).get('assigned')).toBeNull())
     expect(window.localStorage.getItem(`vet.design.board.preset:${USER}`)).toBe('all')
     press('?')
     expect(await within(await screen.findByRole('dialog', { name: 'Phím tắt của bảng' })).findByText('Bật hoặc tắt "Việc của tôi"')).toBeTruthy()

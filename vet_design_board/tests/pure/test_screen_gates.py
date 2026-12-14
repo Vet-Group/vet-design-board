@@ -35,6 +35,7 @@ OWN_GATE_ENDPOINTS = {
 	# for `design.points.read` (`access.require`), as it judges people.
 	("design_overview.py", "overview"),
 	("design_overview.py", "designer_stats"),
+	("design_overview.py", "lead_stats"),
 }
 OWN_GATE_MARKERS = ("require_reader(", "access.require(", "_require_reader(")
 
