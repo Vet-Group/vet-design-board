@@ -89,7 +89,7 @@ def after_move(name: str, action: str) -> None:
 		design_lark.queue(name, "submitted", task.rounds_count)
 	elif action == "comment":
 		design_lark.queue_comment(name, frappe.session.user)
-	if action in ("create", "assign"):
+	if action in ("create", "revise", "assign"):
 		design_lark.queue_designer(name, design_lark_card.ASSIGNED, cint(task.rounds_count))
 	elif action == "return":
 		design_lark.queue_designer(name, design_lark_card.FIX, cint(task.rounds_count))

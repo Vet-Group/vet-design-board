@@ -3,6 +3,7 @@
 `requests.request` is replaced by a recorder, below `http.request`, so the guard, the headers and the logging all run.
 """
 
+import hashlib
 import json
 from unittest.mock import patch
 
@@ -583,6 +584,9 @@ class TestDesignerMessage(LarkCase):
 			run()
 		return [call.kwargs for call in enqueue.call_args_list if call.args == (design_lark.DESIGNER_JOB,)]
 
+	def job_id(self, task: str, event: str, round_no: int, designer: str) -> str:
+		return f"design_lark_designer:{task}:{event}:{round_no}:{hashlib.sha1(designer.encode()).hexdigest()[:12]}"
+
 	def sent_to(self) -> list[str]:
 		return [json.loads(kw["data"])["receive_id"] for _m, url, kw in self.calls if "messages" in url]
 
@@ -604,7 +608,7 @@ class TestDesignerMessage(LarkCase):
 					"kind": "assigned",
 					"designer": DRAWER,
 					"round_no": 0,
-					"job_id": f"design_lark_designer:{task}:assigned:0:{DRAWER}",
+					"job_id": self.job_id(task, "assigned", 0, DRAWER),
 					"deduplicate": True,
 					"enqueue_after_commit": True,
 				}
@@ -624,7 +628,7 @@ class TestDesignerMessage(LarkCase):
 		jobs = self.jobs(lambda: self.as_user(SELLER_A, design_task.return_, task, 1, "Sửa màu"))
 		self.assertEqual(
 			[(j["kind"], j["designer"], j["round_no"], j["job_id"]) for j in jobs],
-			[("fix", DRAWER_2, 1, f"design_lark_designer:{task}:fix:1:{DRAWER_2}")],
+			[("fix", DRAWER_2, 1, self.job_id(task, "fix", 1, DRAWER_2))],
 		)
 		self.as_user(DRAWER_2, design_task.submit, task, "returned", result_links=LINK)
 		self.assertEqual(self.jobs(lambda: self.as_user(SELLER_A, design_task.approve, task, 2)), [])
@@ -642,6 +646,30 @@ class TestDesignerMessage(LarkCase):
 			task = self.new(designer=DRAWER)["task"]
 		self.assertEqual(self.sent_to(), [TRIAL_CHAT])
 		self.assertEqual(self.errors, [], task)
+
+	def test_the_job_id_never_holds_the_address_of_the_designer(self):
+		self.configure()
+		jobs = self.jobs(lambda: self.new(designer=DRAWER))
+		self.assertNotIn(DRAWER, jobs[0]["job_id"])
+		self.assertNotIn("@", jobs[0]["job_id"])
+
+	def test_a_revision_of_a_task_with_a_designer_queues_the_message(self):
+		self.configure()
+		task = self.done_task(designer=DRAWER)
+		jobs = self.jobs(
+			lambda: self.as_user(SELLER_A, design_task.revise, task, "Thêm chữ", designer=DRAWER)
+		)
+		self.assertEqual([(j["kind"], j["designer"]) for j in jobs], [("assigned", DRAWER)])
+		self.assertEqual(
+			self.jobs(lambda: self.as_user(SELLER_A, design_task.revise, task, "Thêm chữ nữa")), []
+		)
+
+	def test_a_task_the_designer_took_for_themselves_queues_nothing(self):
+		self.configure()
+		task = self.new(designer=DRAWER)["task"]
+		self.assertEqual(
+			self.jobs(lambda: self.as_user(DRAWER, design_lark.queue_designer, task, "assigned")), []
+		)
 
 	def test_a_task_nobody_holds_queues_nothing(self):
 		self.configure()
@@ -687,13 +715,23 @@ class TestDesignerMessage(LarkCase):
 		self.assertEqual(self.sent_to(), [TRIAL_CHAT, "oc_trial_2"])
 		self.assertEqual(sum("tenant_access_token" in url for _m, url, _kw in self.calls), 1)
 
+	def test_in_production_not_live_only_the_test_chat_gets_anything_never_the_store_group(self):
+		self.configure(env="production")
+		self.assertEqual(frappe.db.get_value(STORE, "ABC", "new_task_chat_id"), NEW_CHAT)
+		task = self.new(designer=DRAWER)["task"]
+		design_lark.send_designer(task, "assigned", DRAWER)
+		self.assertEqual(self.sent_to(), [TRIAL_CHAT])
+		self.assertEqual(lines(self.card())[0], design_lark_card.TRIAL_LINE)
+		self.assertNotIn(NEW_CHAT, [kw["data"] for _m, _u, kw in self.calls])
+		self.assertEqual(self.errors, [])
+
 	def test_a_returned_round_card_says_which_round(self):
 		self.configure()
 		task = self.submitted(designer=DRAWER)
 		self.as_user(SELLER_A, design_task.return_, task, 1, "Sửa màu")
 		design_lark.send_designer(task, "fix", DRAWER, 1)
 		self.assertEqual(self.card()["header"]["title"]["content"], "Task thiết kế cần sửa")
-		self.assertIn("Lần: 1", lines(self.card()))
+		self.assertIn("Trả sửa lần: 1", lines(self.card()))
 
 	def test_live_the_message_goes_to_the_designers_group_without_the_trial_line(self):
 		self.configure(test_chats=(TRIAL_CHAT, NEW_CHAT), live=True)

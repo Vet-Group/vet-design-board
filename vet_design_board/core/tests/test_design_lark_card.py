@@ -390,8 +390,8 @@ def test_a_designer_card_for_fixes_names_the_round_and_a_trial_card_says_so_firs
 	assert card["header"]["title"]["content"] == "Task thiết kế cần sửa"
 	assert card["header"]["template"] == "orange"
 	assert fields(card)[0] == lc.TRIAL_LINE
-	assert "Lần: 2" in fields(card)
-	assert "Lần: 2" not in fields(lc.for_designer("assigned", **DESIGNER_INPUTS))
+	assert "Trả sửa lần: 2" in fields(card)
+	assert "Trả sửa lần: 2" not in fields(lc.for_designer("assigned", **DESIGNER_INPUTS))
 
 
 def test_a_designer_card_without_a_deadline_says_so():

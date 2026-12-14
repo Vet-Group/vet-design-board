@@ -227,7 +227,7 @@ def for_designer(
 		f"Hạn: {deadline or NO_DEADLINE}",
 	]
 	if event == FIX:
-		lines.append(f"Lần: {round_no}")
+		lines.append(f"Trả sửa lần: {round_no}")
 	if trial:
 		lines.insert(0, TRIAL_LINE)
 	return {

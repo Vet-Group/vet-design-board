@@ -26,6 +26,7 @@ revision stay on the ERP (bell and Web Push, `design_task_notice`).
   only when the app wrote it), never the card or a token. The bot's token is asked once for the run.
 """
 
+import hashlib
 import json
 from datetime import timedelta
 from urllib.parse import quote
@@ -111,10 +112,18 @@ def _designer_chats(store: str) -> list[str]:
 
 def queue_designer(name: str, event: str, round_no: int = 0) -> None:
 	"""Queue the message to the designer of task `name` for `event` (`design_lark_card.ASSIGNED` or `FIX`), after the
-	commit; nothing without a designer, the bot or a place to send to. Two calls for one task, event, round and designer
-	queue one job."""
+	commit; nothing without a designer, the bot or a place to send to, and nothing to the person who made the move (a
+	task they gave themselves). Two requests for one task, event, round and designer queue one job (`job_id`, the
+	designer hashed: Frappe logs job ids); the dedupe holds across requests only, as the job is queued after the commit,
+	so two calls in one request queue two."""
 	designer, store = frappe.db.get_value(TASK, name, ["designer", "design_store"]) or (None, None)
-	if not designer or not store or _missing_bot() or not _designer_chats(store):
+	if (
+		not designer
+		or designer == frappe.session.user
+		or not store
+		or _missing_bot()
+		or not _designer_chats(store)
+	):
 		return
 	try:
 		frappe.enqueue(
@@ -124,7 +133,7 @@ def queue_designer(name: str, event: str, round_no: int = 0) -> None:
 			kind=event,
 			designer=designer,
 			round_no=round_no,
-			job_id=f"design_lark_designer:{name}:{event}:{round_no}:{designer}",
+			job_id=f"design_lark_designer:{name}:{event}:{round_no}:{hashlib.sha1(designer.encode()).hexdigest()[:12]}",
 			deduplicate=True,
 			enqueue_after_commit=True,
 		)
