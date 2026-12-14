@@ -1372,7 +1372,7 @@ function BoardScreen({ mayCreate, mayManage }: { mayCreate: boolean; mayManage: 
         onCreated={(created, _prefill, brief) => {
           setCreating(null)
           if (hiddenByFilters(list ? listFilters : shared, brief, created.sku, todayInVietnam(), list)) {
-            setToast({ id: Date.now(), text: `Đã tạo task ${created.sku}, nhưng bộ lọc hiện tại đang ẩn task này`, next: 'Mở task', task: created.task, filters: filtersNow })
+            setToast({ id: Date.now(), text: `Đã tạo task ${created.sku}. Bộ lọc đang ẩn task này.`, next: 'Mở task', task: created.task, filters: filtersNow })
           } else say(`Đã tạo task ${created.sku}`)
           reload()
         }}

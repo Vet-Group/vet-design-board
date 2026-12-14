@@ -1281,7 +1281,7 @@ describe('DesignBoard create', () => {
     const dialog = screen.getByRole('dialog', { name: 'Tạo task' })
     await choose(dialog, 'Loại thiết kế', 'Mug wrap')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Tạo task' }))
-    expect(await screen.findByText('Đã tạo task MUG-ABC70, nhưng bộ lọc hiện tại đang ẩn task này')).toBeTruthy()
+    expect(await screen.findByText('Đã tạo task MUG-ABC70. Bộ lọc đang ẩn task này.')).toBeTruthy()
     // A toast with a button is not taken away by the clock, as a plain one is (the next test).
     expect(timeouts).not.toHaveBeenCalledWith(expect.any(Function), 6000)
     await userEvent.click(screen.getByRole('button', { name: 'Mở task' }))

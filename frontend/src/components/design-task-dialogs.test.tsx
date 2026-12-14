@@ -82,6 +82,8 @@ describe('CreateTaskDialog', () => {
     expect(createButton().disabled).toBe(true)
     // The closed button says what it waits for.
     expect(within(dialog).getByText('Còn thiếu: Loại thiết kế')).toBeTruthy()
+    // No product row until a design type names one.
+    expect(within(dialog).queryByText('Sản phẩm')).toBeNull()
     // A design task takes only categories that name a product; each shows its product and points under its name.
     expect(await listed(dialog, 'Loại thiết kế')).toEqual(['Mug wrapMUG · 2 điểm', 'Mug full printMUG · 3,5 điểm', 'Tee frontTEE · 1 điểm'])
     await choose(dialog, 'Loại thiết kế', 'Mug wrap')
