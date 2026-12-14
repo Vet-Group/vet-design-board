@@ -18,6 +18,7 @@ from vet_design_board.tests.design_board_testing import (
 	CHANNEL_B,
 	DRAWER,
 	LEAD,
+	LEAD_SELLER,
 	OUTSIDER,
 	SELLER_A,
 	SELLER_B,
@@ -41,7 +42,7 @@ class BoardCase(TaskCase):
 		self.as_user(SELLER_A, design_task.pause, self.paused, "todo", "Chờ khách")
 		self.voided = self.new()["task"]
 		self.as_user(SELLER_A, design_task.void, self.voided, "todo", "Khách huỷ")
-		self.other = self.new(user=LEAD, design_store="XYZ")["task"]
+		self.other = self.new(user=LEAD_SELLER, design_store="XYZ")["task"]
 
 	def cards(self, user, filters=None) -> dict[str, list[str]]:
 		"""Every card of each column, read page after page; asserts that each column's count is what it lists."""
@@ -298,7 +299,7 @@ class TestMoreFilters(BoardCase):
 		self.assertEqual(self.cards(LEAD, {"product": "MUG"}), every)
 		self.assertEqual(self.cards(LEAD, {"product": "TEE"}), {s: [] for s in design_board.COLUMNS})
 		self.assertEqual(
-			self.cards(LEAD, {"requested_by": LEAD}),
+			self.cards(LEAD, {"requested_by": LEAD_SELLER}),
 			{s: [] for s in design_board.COLUMNS} | {"todo": [self.other]},
 		)
 		self.assertNotIn(self.other, self.cards(LEAD, {"requested_by": SELLER_A})["todo"])
@@ -355,9 +356,9 @@ class TestMoreFilters(BoardCase):
 	def test_the_options_offer_the_products_and_the_requesters_of_the_tasks_seen(self):
 		options = self.as_user(LEAD, design_board.options)
 		self.assertIn("MUG", [p.name for p in options["products"]])
-		self.assertEqual(sorted(r.name for r in options["requesters"]), sorted({SELLER_A, LEAD}))
+		self.assertEqual(sorted(r.name for r in options["requesters"]), sorted({SELLER_A, LEAD_SELLER}))
 		seller = self.as_user(SELLER_A, design_board.options)
-		self.assertNotIn(LEAD, [r.name for r in seller["requesters"]])
+		self.assertNotIn(LEAD_SELLER, [r.name for r in seller["requesters"]])
 
 	def test_the_saved_views_of_the_board_are_behind_the_board_gate(self):
 		self.as_user(SELLER_A, design_board.require_read)
@@ -402,9 +403,9 @@ class TestFreeFilter(BoardCase):
 		frappe.db.set_value(TASK, self.other, "theme", "Tết")
 		xmas, tet = ("theme", "contains", "Giáng"), ("theme", "contains", "Tết")
 		self.assertEqual(self.found(LEAD, xmas, tet, match="any"), {self.todo, self.other})
-		# LEAD asked for `other` and for none of the tasks of SELLER_A.
-		self.assertEqual(self.found(LEAD, xmas, tet, match="any", mine=1), {self.other})
-		self.assertEqual(self.found(LEAD, xmas, tet, match="any", mine=1, design_store="ABC"), set())
+		# LEAD_SELLER asked for `other` and for none of the tasks of SELLER_A.
+		self.assertEqual(self.found(LEAD_SELLER, xmas, tet, match="any", mine=1), {self.other})
+		self.assertEqual(self.found(LEAD_SELLER, xmas, tet, match="any", mine=1, design_store="ABC"), set())
 
 	def test_a_free_filter_reads_only_what_the_person_sees(self):
 		frappe.db.set_value(TASK, self.other, "theme", "Tết")

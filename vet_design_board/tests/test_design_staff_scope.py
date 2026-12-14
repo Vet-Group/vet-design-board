@@ -9,7 +9,7 @@ from vet_erp.contract.testing import design_scope, sync_store_permissions
 from vet_design_board import design_task
 from vet_design_board.design_board_setup import TASK
 from vet_design_board.screens import design_board
-from vet_design_board.tests.design_board_testing import CHANNEL_A, CHANNEL_B, LEAD, channel_store
+from vet_design_board.tests.design_board_testing import CHANNEL_A, CHANNEL_B, LEAD, LEAD_SELLER, channel_store
 from vet_design_board.tests.test_design_task_flow import TaskCase
 
 STAFF, STAFF_OTHER, STAFF_SELLER, STAFF_PARTNER, STAFF_DESIGNER, STAFF_OPS = (
@@ -41,9 +41,11 @@ class TestStaffScope(TaskCase):
 		super().setUp()
 		self.store("XYZ", CHANNEL_B)
 		self.store("INT", CHANNEL_IN, internal=1)
-		self.at_a = self.new(user=LEAD)["task"]
-		self.at_b = self.new(user=LEAD, design_store="XYZ")["task"]
-		self.at_in = self.new(user=LEAD, design_store="INT")["task"]
+		self.at_a = self.new(user=LEAD_SELLER)["task"]
+		self.at_b = self.new(user=LEAD_SELLER, design_store="XYZ")["task"]
+		# A Seller of the board's stores does not ask in an internal store: a staff member does, and is not `STAFF`,
+		# whose own tasks and refusals the tests below follow.
+		self.at_in = self.new(user=STAFF_OTHER, design_store="INT")["task"]
 		self.all = {self.at_a, self.at_b, self.at_in}
 
 	def seen(self, user) -> set[str]:

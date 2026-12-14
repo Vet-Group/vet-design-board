@@ -37,6 +37,7 @@ from vet_design_board.tests.design_board_testing import (
 	DRAWER,
 	HR_USER,
 	LEAD,
+	LEAD_SELLER,
 	SELLER_A,
 	SELLER_B,
 	DesignBoardCase,
@@ -292,7 +293,7 @@ class TestPath(TaskCase):
 		# A designer limited to the stores of channel A is not given a task of channel B's store.
 		self.store("XYZ", CHANNEL_B)
 		with self.assertRaisesRegex(frappe.ValidationError, "không nhận task"):
-			self.new(user=LEAD, design_store="XYZ", designer=SELLER_DRAWER)
+			self.new(user=LEAD_SELLER, design_store="XYZ", designer=SELLER_DRAWER)
 
 	def test_a_designer_who_took_an_unassigned_task_gives_it_back_unassigned(self):
 		task = self.new()["task"]
@@ -495,7 +496,7 @@ class TestNumbers(TaskCase):
 		self.assertEqual(self.counter("ABC").last_seq, 1)
 		self.store("XYZ", CHANNEL_B)
 		with self.assertRaisesRegex(frappe.ValidationError, "cùng store"):
-			self.new(user=LEAD, design_store="XYZ", category=self.tee, reuse_sku=source)
+			self.new(user=LEAD_SELLER, design_store="XYZ", category=self.tee, reuse_sku=source)
 
 	def test_a_deadlock_while_minting_says_to_try_again_and_leaves_nothing(self):
 		with (
@@ -532,7 +533,7 @@ class TestResentRequests(TaskCase):
 	def test_a_key_is_one_persons_and_has_a_set_shape(self):
 		self.new(request_key=self.KEY)
 		with self.assertRaisesRegex(frappe.ValidationError, "Mã yêu cầu"):
-			self.new(user=LEAD, request_key=self.KEY)
+			self.new(user=LEAD_SELLER, request_key=self.KEY)
 		for bad in ("short", "x" * 65, "<b>key-1234</b>"):
 			with self.subTest(key=bad), self.assertRaisesRegex(frappe.ValidationError, "Mã yêu cầu"):
 				self.new(request_key=bad)

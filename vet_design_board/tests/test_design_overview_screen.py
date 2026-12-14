@@ -19,6 +19,7 @@ from vet_design_board.tests.design_board_testing import (
 	DRAWER,
 	HR_USER,
 	LEAD,
+	LEAD_SELLER,
 	OUTSIDER,
 	SELLER_A,
 	channel_store,
@@ -131,10 +132,10 @@ class TestDesignerStats(BoardCase):
 	def finished(self, designer=DRAWER, *, store="ABC", started=None, done, deadline=None, rounds=1) -> str:
 		"""A task `designer` took through the flow and the Lead approved, with the moments (and the submissions it took)
 		set to the made-up ones: the flow stamps the clock, which a month of March cannot use."""
-		task = self.new(user=LEAD, design_store=store)["task"]
+		task = self.new(user=LEAD_SELLER, design_store=store)["task"]
 		self.as_user(designer, design_task.claim, task, "todo")
 		self.as_user(designer, design_task.submit, task, "in_progress", result_links=LINK)
-		self.as_user(LEAD, design_task.approve, task, 1)
+		self.as_user(LEAD_SELLER, design_task.approve, task, 1)
 		frappe.db.set_value(
 			TASK,
 			task,

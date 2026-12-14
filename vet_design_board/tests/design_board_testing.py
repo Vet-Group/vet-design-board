@@ -27,6 +27,7 @@ PEOPLE = {
 	"SELLER_B": "seller-b",
 	"DRAWER": "drawer",
 	"LEAD": "lead",
+	"LEAD_SELLER": "lead-seller",
 	"HR_USER": "hr",
 	"OUTSIDER": "outsider",
 }
@@ -84,11 +85,20 @@ class DesignBoardCase(IntegrationTestCase):
 			("SELLER_B", ("VET Seller",)),
 			("DRAWER", ("VET Designer",)),
 			("LEAD", (CREATIVE_LEAD,)),
+			# Asks for designs as a Seller (which holds `design.task.create` and `design.task.decide`, in the stores of its
+			# grants below) and hears of submissions as a Creative Lead: the Lead role alone holds neither feature.
+			("LEAD_SELLER", ("VET Seller", CREATIVE_LEAD)),
 			("HR_USER", (HR,)),
 			("OUTSIDER", ("VET Finance",)),
 		):
 			testing.make_user(__getattr__(person), roles)
-		for user, store in ((__getattr__("SELLER_A"), CHANNEL_A), (__getattr__("SELLER_B"), CHANNEL_B)):
+		for user, store in (
+			(__getattr__("SELLER_A"), CHANNEL_A),
+			(__getattr__("SELLER_B"), CHANNEL_B),
+			# A Seller with no grant is limited to no store, and the Lead role does not widen that.
+			(__getattr__("LEAD_SELLER"), CHANNEL_A),
+			(__getattr__("LEAD_SELLER"), CHANNEL_B),
+		):
 			frappe.get_doc(
 				{"doctype": "User Permission", "user": user, "allow": "VET Channel Store", "for_value": store}
 			).insert(ignore_permissions=True)
@@ -180,9 +190,11 @@ def seed_e2e(run_as, channel_stores: tuple[str, str]) -> dict:
 		.name
 	)
 
-	def new(persona: str = "seller", store: str = E2E_STORES["store"]) -> str:
+	def new(persona: str | None = "seller", store: str = E2E_STORES["store"]) -> str:
 		brief = {"work_type": "design", "design_store": store, "category": category, "theme": "E2E"}
-		return run_as(persona, design_task.create, **brief)["task"]
+		# No persona: the seed's own user (Administrator), who sees every store.
+		made = run_as(persona, design_task.create, **brief) if persona else design_task.create(**brief)
+		return made["task"]
 
 	def handed_in() -> str:
 		task = new()
@@ -197,5 +209,6 @@ def seed_e2e(run_as, channel_stores: tuple[str, str]) -> dict:
 	run_as("seller", design_task.approve, tasks["done"], 1)
 	tasks["paused"] = new()
 	run_as("seller", design_task.pause, tasks["paused"], "todo", "Chờ khách xác nhận")
-	tasks["other"] = new("creativelead", E2E_STORES["other_store"])
+	# The Creative Lead no longer creates tasks, and no persona of the suite asks in the other store.
+	tasks["other"] = new(None, E2E_STORES["other_store"])
 	return {"design_board": {**E2E_STORES, "tasks": tasks}}

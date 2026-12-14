@@ -9,7 +9,13 @@ from vet_erp.contract.testing import design_scope, sync_store_permissions
 from vet_design_board import design_task
 from vet_design_board.design_board_setup import SKU, STORE, TASK
 from vet_design_board.screens import design_board
-from vet_design_board.tests.design_board_testing import CHANNEL_A, CHANNEL_B, DRAWER, LEAD, channel_store
+from vet_design_board.tests.design_board_testing import (
+	CHANNEL_A,
+	CHANNEL_B,
+	DRAWER,
+	LEAD_SELLER,
+	channel_store,
+)
 from vet_design_board.tests.test_design_task_flow import TaskCase
 
 CS_A, CS_B, CS_NONE, CS_PARTNER, CS_DESIGNER, CS_HAND, CS_MOVED, HR_A, HR_NONE = (
@@ -49,6 +55,15 @@ class TestCustomerSupportScope(TaskCase):
 		):
 			testing.make_user(user, roles)
 			sync_store_permissions(user, set(channels), STORE)
+		# The Seller who asks in the partner's store, as the Lead did before the Lead role lost the right to ask.
+		frappe.get_doc(
+			{
+				"doctype": "User Permission",
+				"user": LEAD_SELLER,
+				"allow": "VET Channel Store",
+				"for_value": CHANNEL_PA,
+			}
+		).insert(ignore_permissions=True)
 
 	def setUp(self):
 		super().setUp()
@@ -56,8 +71,8 @@ class TestCustomerSupportScope(TaskCase):
 		self.store("PTA", CHANNEL_PA, partner=1)
 		self.store("NOCH", None)
 		self.at_a = self.new()["task"]
-		self.at_b = self.new(user=LEAD, design_store="XYZ")["task"]
-		self.at_partner = self.new(user=LEAD, design_store="PTA")["task"]
+		self.at_b = self.new(user=LEAD_SELLER, design_store="XYZ")["task"]
+		self.at_partner = self.new(user=LEAD_SELLER, design_store="PTA")["task"]
 		self.all = {self.at_a, self.at_b, self.at_partner}
 
 	def seen(self, user, doctype=TASK) -> set[str]:
