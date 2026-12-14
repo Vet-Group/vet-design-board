@@ -203,6 +203,8 @@ export interface DesignStoreOption {
   status: 'live' | 'legacy'
   /** The designer a new task of the store starts with: a user id, or for a design partner the key `designers` lists. */
   default_designer: string | null
+  /** Whether the person may ask for a design in the store: the create picker offers these alone. */
+  may_ask: boolean
 }
 
 export interface DesignCategoryOption {
