@@ -86,7 +86,7 @@ _KEYS = {
 	"deadline": lambda row: row.get("deadline"),
 	"priority": lambda row: row.get("priority") or 0,
 	"design_store": lambda row: _text(row.get("store_label") or row.get("design_store")),
-	"work_type": lambda row: collate(WORK_TYPE_WORD.get(row["work_type"], row["work_type"])),
+	"work_type": lambda row: collate(WORK_TYPE_WORD.get(kind := row.get("work_type") or "", kind)),
 	"category": lambda row: _text(row.get("category_name")),
 	"product": lambda row: _text(row.get("product")),
 	"requested_by": lambda row: _name(row, "requested_by"),

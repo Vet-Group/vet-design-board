@@ -440,6 +440,85 @@ describe('useDesignGrid', () => {
     expect(result.current.rows['']).toHaveLength(100)
   })
 
+  it('stops reading a group when a page comes back short, and reads the totals again when its count is not theirs', async () => {
+    // The totals said 250 rows; the server has 120 (its rows were deleted since): the second page is short and ends the group.
+    get.mockResolvedValue(totals(250))
+    post.mockImplementation(answer(120))
+    const { result } = renderHook(() => useDesignGrid({ design_store: 'SHORT' }, '', '', true), { wrapper })
+    await waitFor(() => expect(result.current.totals?.total).toBe(250))
+    act(() => result.current.more(''))
+    await waitFor(() => expect(result.current.rows['']?.length).toBe(100))
+    expect(result.current.done.has('')).toBe(false)
+    act(() => result.current.more(''))
+    await waitFor(() => expect(result.current.rows['']?.length).toBe(120))
+    expect(result.current.done.has('')).toBe(true)
+    // The counts differ (120 and 250): the totals are read again, once for each page that says so.
+    await waitFor(() => expect(get.mock.calls.length).toBeGreaterThan(1))
+    post.mockClear()
+    act(() => result.current.more(''))
+    expect(post).not.toHaveBeenCalled()
+    // A page with no rows at all ends a group too, and is not asked for again.
+    get.mockResolvedValue(totals(5))
+    post.mockResolvedValue({ message: { rows: [], total: 5 } })
+    const empty = renderHook(() => useDesignGrid({ design_store: 'EMPTY' }, '', '', true), { wrapper })
+    await waitFor(() => expect(empty.result.current.totals?.total).toBe(5))
+    act(() => empty.result.current.more(''))
+    await waitFor(() => expect(empty.result.current.done.has('')).toBe(true))
+    act(() => empty.result.current.more(''))
+    expect(post).toHaveBeenCalledTimes(1)
+  })
+
+  it('drops the page of a read that came back after the filters changed, and a page that no longer starts where the rows end', async () => {
+    get.mockResolvedValue(totals(300))
+    let slow: (value: unknown) => void = () => undefined
+    post.mockImplementationOnce(() => new Promise((resolve) => (slow = resolve))).mockImplementation(answer(300))
+    const { result, rerender } = renderHook(({ store }: { store: string }) => useDesignGrid({ design_store: store }, '', '', true), { wrapper, initialProps: { store: 'OLD' } })
+    await waitFor(() => expect(result.current.totals?.total).toBe(300))
+    act(() => result.current.more(''))
+    rerender({ store: 'NEW' })
+    await waitFor(() => expect(result.current.totals?.total).toBe(300))
+    act(() => result.current.more(''))
+    await waitFor(() => expect(result.current.rows['']?.length).toBe(100))
+    await act(async () => {
+      slow({ message: { rows: [row({ name: 'OLD-1' })], total: 300 } })
+    })
+    // Only the new read's rows are there, and the old answer did not touch the failures or the busy marks of the new one.
+    expect(result.current.rows['']?.map((one) => one.name)).not.toContain('OLD-1')
+    expect(result.current.rows['']).toHaveLength(100)
+    expect(result.current.loading.size).toBe(0)
+  })
+
+  it('does not hold a row twice when pages overlap', async () => {
+    get.mockResolvedValue(totals(300))
+    post.mockResolvedValueOnce({ message: { rows: Array.from({ length: 100 }, (_, at) => row({ name: `DT-${at}` })), total: 300 } })
+    post.mockResolvedValueOnce({ message: { rows: Array.from({ length: 100 }, (_, at) => row({ name: `DT-${at + 95}` })), total: 300 } })
+    const { result } = renderHook(() => useDesignGrid({ design_store: 'OVERLAP' }, '', '', true), { wrapper })
+    await waitFor(() => expect(result.current.totals?.total).toBe(300))
+    act(() => result.current.more(''))
+    await waitFor(() => expect(result.current.rows['']?.length).toBe(100))
+    act(() => result.current.more(''))
+    await waitFor(() => expect(result.current.rows['']?.length).toBe(195))
+    expect(new Set(result.current.rows['']?.map((one) => one.name)).size).toBe(195)
+  })
+
+  it('says why the rows read again did not come, and reads them again once for a reload', async () => {
+    get.mockResolvedValue(totals(130))
+    post.mockImplementation(answer(130))
+    const { result } = renderHook(() => useDesignGrid({ design_store: 'REREAD' }, '', '', true), { wrapper })
+    await waitFor(() => expect(result.current.totals?.total).toBe(130))
+    act(() => result.current.more(''))
+    await waitFor(() => expect(result.current.rows['']?.length).toBe(100))
+    post.mockClear()
+    act(() => result.current.reload())
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(result.current.rows['']).toHaveLength(100))
+    expect(post).toHaveBeenCalledTimes(1)
+    post.mockRejectedValue({ httpStatus: 500 })
+    act(() => result.current.reload())
+    await waitFor(() => expect(result.current.failed['']?.kind).toBe('server'))
+    expect(result.current.rows['']).toHaveLength(100)
+  })
+
   it('tells why a page did not come, and reads nothing while it is off', async () => {
     get.mockResolvedValue(totals(10))
     post.mockRejectedValue({ httpStatus: 500 })

@@ -737,6 +737,7 @@ GRID_LEAN = [
 ]
 
 
+# A read, but the pages are sent as a POST like `column` (`useMutation`); the totals are a GET.
 @frappe.whitelist(methods=["GET", "POST"])
 def grid(
 	filters: dict | str | None = None,

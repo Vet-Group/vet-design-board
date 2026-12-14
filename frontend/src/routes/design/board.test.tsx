@@ -101,6 +101,7 @@ vi.mock('../../lib/design-board-api', async (importOriginal) => ({
       rows: Object.fromEntries(keys.map((name) => [name, of(name)])),
       loading: new Set<string>(),
       failed: {},
+      done: new Set<string>(),
       error: found.error,
       offline: found.offline,
       reload: found.reload,

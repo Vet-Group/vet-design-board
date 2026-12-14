@@ -66,7 +66,7 @@ function Page({ props, served, sort, setup, onSortChange, onSetupChange }: { pro
   )
 }
 
-function renderGrid(extra: { rows?: DesignTaskRow[] | null; total?: number; truncated?: boolean; loaded?: number; group?: GridGroup | null; withSales?: boolean; user?: string; sort?: string; setup?: GridSetup } = {}) {
+function renderGrid(extra: { rows?: DesignTaskRow[] | null; total?: number; truncated?: boolean; loaded?: number; done?: string[]; failed?: DesignGrid['failed']; group?: GridGroup | null; withSales?: boolean; user?: string; sort?: string; setup?: GridSetup } = {}) {
   const onOpen = vi.fn()
   const onGroup = vi.fn()
   const onSort = vi.fn<(sort: string) => void>()
@@ -78,7 +78,7 @@ function renderGrid(extra: { rows?: DesignTaskRow[] | null; total?: number; trun
   const group = extra.group ?? null
   const tree = (rows: DesignTaskRow[] | null) => (
     <Page
-      served={{ ...(rows === null ? { totals: null, rows: {} } : serve(rows, group, withSales, extra)), loading: new Set(), failed: {}, error: null, offline: false, reload: vi.fn(), more }}
+      served={{ ...(rows === null ? { totals: null, rows: {} } : serve(rows, group, withSales, extra)), loading: new Set(), failed: extra.failed ?? {}, done: new Set(extra.done ?? []), error: null, offline: false, reload: vi.fn(), more }}
       props={{
         user: extra.user ?? 'seller@example.test',
         options: options(),
@@ -185,7 +185,21 @@ describe('BoardGrid', () => {
   it('says when the sums and groups are of the first rows only', () => {
     renderGrid({ total: 9000, truncated: true })
     expect(screen.getByText(/Có quá nhiều task/)).toBeTruthy()
+    expect(screen.getByText(/Quá 5\.000 task/).textContent).toContain('5.000 task đầu theo hạn')
     expect(footer('SKU')).toBe('9.000 task')
+    expect(grid().getAttribute('aria-rowcount')).toBe('9001')
+  })
+
+  it('says the read of a group is at its end, whatever the totals count, and offers no more of it', async () => {
+    renderGrid({ total: 812, done: [''] })
+    expect(screen.queryByText(/Đang hiện/)).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Xem thêm' })).toBeNull()
+  })
+
+  it('tells the count of the rows read to a screen reader, and why a page did not come as an alert', () => {
+    renderGrid({ total: 812, failed: { '': { kind: 'server', title: 'Máy chủ lỗi' } as never } })
+    expect(screen.getByRole('status').textContent).toBe('Đang hiện 3/812')
+    expect(screen.getByRole('alert').textContent).toBe('Máy chủ lỗi')
   })
 
   it('says each group has more rows than are read, reads them group by group, and none for a folded group', async () => {

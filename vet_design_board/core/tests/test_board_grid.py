@@ -86,6 +86,10 @@ def test_a_status_sorts_by_its_place_on_the_board_and_a_work_type_by_its_words()
 	assert names(grid.ordered(rows, ("status", False))) == ["b", "d", "a", "c"]
 	kinds = [task("a", work_type="video"), task("b", work_type="order"), task("c", work_type="design")]
 	assert names(grid.ordered(kinds, ("work_type", False))) == ["c", "b", "a"]
+	# A row with no work type (a read that left it out) sorts without an error.
+	assert names(
+		grid.ordered([task("b", work_type="video"), task("a", work_type=None)], ("work_type", False))
+	) == ["a", "b"]
 
 
 def test_a_person_sorts_by_the_name_beside_the_id_and_a_store_by_its_label():

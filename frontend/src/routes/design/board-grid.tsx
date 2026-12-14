@@ -3,7 +3,7 @@ import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Columns3, Maximize2 } fr
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { Badge, Button, Checkbox, MOBILE_QUERY, Notice, Popover, PopoverContent, PopoverTrigger, Select, Skeleton, cn, formatDate, formatNumber, formatServerDatetime, personColours, useMediaQuery, type UiError } from '@vet/ui'
 import { PriorityChip, SalesChip, STATUS_TONE } from '../../components/design-task-sheet'
-import { DESIGN_COLUMNS, DESIGN_PRIORITY_LABEL, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, skuLabel, type DesignGrid } from '../../lib/design-board-api'
+import { DESIGN_COLUMNS, DESIGN_GRID_SORT_LIMIT, DESIGN_PRIORITY_LABEL, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, skuLabel, type DesignGrid } from '../../lib/design-board-api'
 import type { DesignBoardOptions, DesignGridGroup, DesignGridTotals, DesignPriority, DesignTaskRow } from '../../types/design-board'
 import { DueText, nameInitials, SkuText, storeLabel } from './board-card'
 import { EditableCell, mayEdit, type EditField, type GridEdit } from './board-grid-edit'
@@ -630,7 +630,7 @@ export function BoardGrid({
   )
   /** Under the rows of a group (or of the whole grid) that are not all read: how many are, and the button that reads the next ones. */
   const more = (key: string, count: number) =>
-    (loaded[key]?.length ?? 0) < count ? <GridMore columns={visible.length + 1} shown={loaded[key]?.length ?? 0} total={count} loading={grid.loading.has(key)} error={grid.failed[key] ?? null} onMore={() => grid.more(key)} /> : null
+    (loaded[key]?.length ?? 0) < count && !grid.done.has(key) ? <GridMore columns={visible.length + 1} shown={loaded[key]?.length ?? 0} total={count} loading={grid.loading.has(key)} error={grid.failed[key] ?? null} onMore={() => grid.more(key)} /> : null
 
   let number = 0
   // Each group is a body of its own, under a header that names it, counts its rows and folds it.
@@ -684,11 +684,11 @@ export function BoardGrid({
       </div>
       {totals.truncated ? (
         <Notice tone="info" title="Có quá nhiều task để sắp xếp, nhóm và cộng hết">
-          Thứ tự, nhóm và tổng chỉ tính trên các task đầu theo hạn. Lọc thêm để thấy hết.
+          Quá {formatNumber(DESIGN_GRID_SORT_LIMIT)} task thì lưới đã sắp xếp hoặc đã nhóm chỉ thấy {formatNumber(DESIGN_GRID_SORT_LIMIT)} task đầu theo hạn, và tổng chỉ cộng trên số đó. Lọc thêm để thấy hết.
         </Notice>
       ) : null}
       <div className="max-h-[calc(100dvh-240px)] min-h-[240px] overflow-auto rounded-card border border-divider bg-surface">
-        <table ref={tableRef} aria-label="Lưới task thiết kế" onKeyDown={walkRows(onOpen)} className="table-fixed border-separate border-spacing-0" style={{ width: table.getTotalSize() + INDEX_WIDTH }}>
+        <table ref={tableRef} aria-label="Lưới task thiết kế" aria-rowcount={totals.total + 1} onKeyDown={walkRows(onOpen)} className="table-fixed border-separate border-spacing-0" style={{ width: table.getTotalSize() + INDEX_WIDTH }}>
           <colgroup>
             <col style={{ width: INDEX_WIDTH }} />
             {visible.map((column) => (
@@ -784,14 +784,18 @@ function GridMore({ columns, shown, total, loading, error, onMore }: { columns: 
     <tr>
       <td ref={ref} colSpan={columns} className="border-b border-divider px-2 py-1.5 text-[12.5px]">
         <span className="sticky left-2 inline-flex items-center gap-3">
-          <span className="tabular-nums text-muted">
+          <span role="status" className="tabular-nums text-muted">
             Đang hiện {formatNumber(shown)}/{formatNumber(total)}
           </span>
           {/* Not `disabled` while loading: a disabled button drops the keyboard's focus. */}
           <Button size="sm" variant="ghost" aria-disabled={loading || undefined} onClick={() => !loading && onMore()}>
             {loading ? 'Đang tải…' : 'Xem thêm'}
           </Button>
-          {error ? <span className="text-danger-strong">{error.title}</span> : null}
+          {error ? (
+            <span role="alert" className="text-danger-strong">
+              {error.title}
+            </span>
+          ) : null}
         </span>
       </td>
     </tr>
