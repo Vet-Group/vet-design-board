@@ -241,6 +241,15 @@ describe('DesignOverview', () => {
       expect(screen.getByRole('columnheader', { name: 'Designer' }).getAttribute('aria-sort')).toBe('ascending')
     })
 
+    it('reverses the order of the designer column when it is clicked again', async () => {
+      renderOverview('/design/overview?month=2026-11&tab=performance', LEAD)
+      await userEvent.click(screen.getByRole('button', { name: 'Designer' }))
+      expect(names()).toEqual(['Designer One', 'Designer Two', 'third@example.test'])
+      await userEvent.click(screen.getByRole('button', { name: 'Designer' }))
+      expect(names()).toEqual(['third@example.test', 'Designer Two', 'Designer One'])
+      expect(screen.getByRole('columnheader', { name: 'Designer' }).getAttribute('aria-sort')).toBe('descending')
+    })
+
     it('says when nobody finished a task and clears the filters', async () => {
       state.stats = query({ month: '2026-11', rows: [] })
       renderOverview('/design/overview?tab=performance&type=video', LEAD)
@@ -273,8 +282,10 @@ describe('DesignOverview', () => {
       await waitFor(() => expect(search().get('tab')).toBe('lead'))
       expect(state.askedLead.at(-1)).toEqual({ params: { month: '2026-11' }, enabled: true })
       expect(state.askedOverview.every((enabled) => !enabled)).toBe(true)
-      expect(screen.queryByRole('table', { name: 'Việc mỗi designer đang ôm' })).toBeNull()
+      expect(screen.queryByRole('table', { name: 'Tải theo designer' })).toBeNull()
       expect(screen.getByText('Chờ duyệt · bây giờ')).toBeTruthy()
+      // The board is not for this person: nothing here links to it.
+      expect(screen.queryAllByRole('link')).toEqual([])
     })
 
     it('shows a person who reads neither the board nor the points the not-found page', () => {
@@ -310,8 +321,10 @@ describe('DesignOverview', () => {
       expect(state.askedLead.at(-1)).toEqual({ params: { month: '2026-11', work_type: 'design' }, enabled: true })
       // The figures read the board's own tasks: the source is not a choice, and the load is counted without it.
       expect(screen.queryByRole('combobox', { name: 'Nguồn' })).toBeNull()
+      // The month input is named for the figures, which are not "the month done tasks count in".
+      expect(screen.getByLabelText('Tháng')).toBeTruthy()
       expect(state.asked.at(-1)).toEqual({ month: '2026-11', work_type: 'design' })
-      expect(screen.getByRole('table', { name: 'Việc mỗi designer đang ôm' })).toBeTruthy()
+      expect(screen.getByRole('table', { name: 'Tải theo designer' })).toBeTruthy()
       expect(state.askedStats.every((call) => !call.enabled)).toBe(true)
       expect(screen.queryByRole('group', { name: 'Đếm theo' })).toBeNull()
     })
@@ -319,11 +332,11 @@ describe('DesignOverview', () => {
     it('opens the board lists on its own tasks under the filters, and clears them from an empty block', async () => {
       state.lead = query(leadStats({ review: { decided: 0, avg_hours: null, buckets: { le4h: 0, h4_24: 0, over24h: 0 } } }))
       renderOverview('/design/overview?tab=lead&type=video&store=E2EDS&legacy=1', LEAD)
-      expect(within(screen.getByText(/^Chờ duyệt · bây giờ$/).parentElement as HTMLElement).getByRole('link', { name: '4' }).getAttribute('href')).toBe(
+      expect(within(screen.getByText(/^Chờ duyệt · bây giờ$/).parentElement as HTMLElement).getByRole('link', { name: 'Chờ duyệt: 4' }).getAttribute('href')).toBe(
         '/design/board?view=list&status=submitted&legacy=0&store=E2EDS&type=video',
       )
-      expect(screen.getAllByText('Chưa có vòng nào được duyệt hay trả lại trong tháng này theo bộ lọc.').length).toBeGreaterThan(0)
-      await userEvent.click(screen.getAllByRole('button', { name: 'Xoá bộ lọc' })[0] as HTMLElement)
+      expect(screen.getAllByText('Chưa có vòng nào được duyệt hay trả lại trong tháng này theo bộ lọc.')).toHaveLength(1)
+      await userEvent.click(screen.getByRole('button', { name: 'Xoá bộ lọc' }))
       await waitFor(() => expect(Object.fromEntries(search())).toEqual({ tab: 'lead', legacy: '1' }))
     })
   })

@@ -102,7 +102,7 @@ function Count({ value, to, label }: { value: number; to: string | null; label: 
 export function DesignOverview() {
   const boot = useBoot()
   if (!boot.data) return boot.error ? <ErrorNotice error={boot.error} /> : boot.offline ? <OfflineNotice onRetry={boot.reload} /> : <LoadingRows rows={6} />
-  // HR reads the performance of the designers without the board: the page then holds only that view.
+  // HR reads the performance of the designers and the Creative Lead's figures without the board: the page then holds only those views.
   const canBoard = hasFeature(boot.data, DESIGN_FEATURE.read)
   const canStats = hasFeature(boot.data, DESIGN_FEATURE.pointsRead)
   if (!canBoard && !canStats) return <NotFound />
@@ -178,7 +178,7 @@ function OverviewScreen({ canBoard, canStats }: { canBoard: boolean; canStats: b
           </Select>
         ) : null}
         <Input
-          aria-label="Tháng tính task xong"
+          aria-label={lead ? 'Tháng' : 'Tháng tính task xong'}
           type="month"
           className="w-auto mobile:w-[calc(50%-4px)]"
           value={month}
@@ -227,7 +227,7 @@ function OverviewScreen({ canBoard, canStats }: { canBoard: boolean; canStats: b
           month={month}
           filtered={filtered}
           onClear={() => void setUrl({ type: null, store: null })}
-          link={leadLink}
+          link={canBoard ? leadLink : null}
         />
       ) : performance ? (
         <QueryState query={stats} rows={6}>

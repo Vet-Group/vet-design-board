@@ -19,7 +19,7 @@ const CELLS = [
 ]
 const link = (extra: Record<string, string>): string => `/design/board?${new URLSearchParams({ view: 'list', ...extra })}`
 
-function renderLead(props: { stats?: Query<LeadStats>; overview?: Query<DesignOverview> | null; filtered?: boolean; onClear?: () => void } = {}) {
+function renderLead(props: { stats?: Query<LeadStats>; overview?: Query<DesignOverview> | null; filtered?: boolean; onClear?: () => void; link?: typeof link | null } = {}) {
   return render(
     <MemoryRouter>
       <LeadStatsView
@@ -28,7 +28,7 @@ function renderLead(props: { stats?: Query<LeadStats>; overview?: Query<DesignOv
         month="2026-12"
         filtered={props.filtered ?? false}
         onClear={props.onClear ?? vi.fn()}
-        link={link}
+        link={props.link === undefined ? link : props.link}
       />
     </MemoryRouter>,
   )
@@ -46,7 +46,7 @@ describe('LeadStatsView', () => {
     expect(waiting.textContent).toContain('bây giờ')
     expect(within(waiting).getByText('4')).toBeTruthy()
     expect(within(waiting).getByText('lâu nhất 26,5 giờ')).toBeTruthy()
-    expect(within(waiting).getByRole('link', { name: '4' }).getAttribute('href')).toBe(link({ status: 'submitted' }))
+    expect(within(waiting).getByRole('link', { name: 'Chờ duyệt: 4' }).getAttribute('href')).toBe(link({ status: 'submitted' }))
     // Clock hours, said so in the title of the card.
     expect(waiting.getAttribute('title')).toBe('Giờ đồng hồ, tính cả đêm và Chủ nhật.')
     const wait = kpi('Chờ duyệt TB')
@@ -61,7 +61,7 @@ describe('LeadStatsView', () => {
     expect(within(done).getByText('TB 2,0/ngày')).toBeTruthy()
     // 1 + 2 + 4 of the overview, whatever the store or the person.
     const late = kpi('Quá hạn')
-    expect(within(late).getByRole('link', { name: '7' }).getAttribute('href')).toBe(link({ due: 'overdue' }))
+    expect(within(late).getByRole('link', { name: 'Quá hạn: 7' }).getAttribute('href')).toBe(link({ due: 'overdue' }))
   })
 
   it('draws the throughput by day and by week, the partial week named', async () => {
@@ -90,29 +90,29 @@ describe('LeadStatsView', () => {
 
   it('lists what each designer holds, sortable, the tasks nobody holds last', async () => {
     renderLead()
-    const table = screen.getByRole('table', { name: 'Việc mỗi designer đang ôm' })
+    const table = screen.getByRole('table', { name: 'Tải theo designer' })
     expect(within(table).getAllByRole('columnheader').map((head) => head.textContent)).toEqual(['Designer', 'Chờ làm', 'Đang thiết kế', 'Cần sửa', 'Chờ duyệt', 'Tạm ngưng', 'Quá hạn'])
     const names = () => within(table).getAllByRole('rowheader').map((head) => head.textContent)
-    expect(names()).toEqual(['Designer One', 'Designer Two', 'Chưa nhận'])
+    expect(names()).toEqual(['Designer One', 'Designer Two', 'Chưa giao'])
     const row = (name: string) => within(screen.getByRole('rowheader', { name }).closest('tr') as HTMLElement).getAllByRole('cell').map((td) => td.textContent)
     expect(row('Designer One')).toEqual(['2', '2', '0', '3', '0', '3'])
-    expect(row('Chưa nhận')).toEqual(['4', '0', '0', '0', '0', '0'])
+    expect(row('Chưa giao')).toEqual(['4', '0', '0', '0', '0', '0'])
     expect(within(table).getByRole('link', { name: 'Designer Two' }).getAttribute('href')).toBe(link({ designer: OTHER_DESIGNER }))
-    expect(within(table).queryByRole('link', { name: 'Chưa nhận' })).toBeNull()
+    expect(within(table).queryByRole('link', { name: 'Chưa giao' })).toBeNull()
     await userEvent.click(screen.getByRole('button', { name: 'Quá hạn' }))
-    expect(names()).toEqual(['Designer Two', 'Designer One', 'Chưa nhận'])
+    expect(names()).toEqual(['Designer Two', 'Designer One', 'Chưa giao'])
     expect(screen.getByRole('columnheader', { name: 'Quá hạn' }).getAttribute('aria-sort')).toBe('descending')
   })
 
   it('turns the table into cards on a phone, each with the numbers above zero', () => {
     mockViewport(400)
     renderLead()
-    expect(screen.queryByRole('table', { name: 'Việc mỗi designer đang ôm' })).toBeNull()
-    const cards = within(screen.getByRole('list', { name: 'Việc mỗi designer đang ôm' })).getAllByRole('listitem')
+    expect(screen.queryByRole('table', { name: 'Tải theo designer' })).toBeNull()
+    const cards = within(screen.getByRole('list', { name: 'Tải theo designer' })).getAllByRole('listitem')
     expect(cards.map((card) => card.textContent)).toEqual([
       'Designer OneChờ làm 2Đang thiết kế 2Chờ duyệt 3Quá hạn 3',
       'Designer TwoCần sửa 2Tạm ngưng 1Quá hạn 4',
-      'Chưa nhậnChờ làm 4',
+      'Chưa giaoChờ làm 4',
     ])
   })
 
@@ -128,10 +128,12 @@ describe('LeadStatsView', () => {
     expect(within(kpi('Chờ duyệt TB')).getByText('Chưa có dữ liệu')).toBeTruthy()
     expect(within(kpi('Tỉ lệ trả lại')).getByText('Chưa có dữ liệu')).toBeTruthy()
     expect(within(kpi('Chờ duyệt')).queryByRole('link')).toBeNull()
-    expect(screen.getAllByText('Chưa có vòng nào được duyệt hay trả lại trong tháng này theo bộ lọc.')).toHaveLength(3)
+    // One empty block for the rounds, one button to clear the filters.
+    expect(screen.getAllByText('Chưa có vòng nào được duyệt hay trả lại trong tháng này theo bộ lọc.')).toHaveLength(1)
     expect(screen.getByText('Chưa có task nào xong trong tháng này theo bộ lọc.')).toBeTruthy()
     expect(screen.queryByRole('img')).toBeNull()
-    await userEvent.click(screen.getAllByRole('button', { name: 'Xoá bộ lọc' })[0] as HTMLElement)
+    expect(screen.getAllByRole('button', { name: 'Xoá bộ lọc' })).toHaveLength(1)
+    await userEvent.click(screen.getByRole('button', { name: 'Xoá bộ lọc' }))
     expect(onClear).toHaveBeenCalled()
   })
 
@@ -140,11 +142,11 @@ describe('LeadStatsView', () => {
     const view = renderLead({ stats: query<LeadStats>(null, { loading: true }) })
     expect(screen.getByRole('status', { name: 'Đang tải' })).toBeTruthy()
     // The table of the other read is already there.
-    expect(screen.getByRole('table', { name: 'Việc mỗi designer đang ôm' })).toBeTruthy()
+    expect(screen.getByRole('table', { name: 'Tải theo designer' })).toBeTruthy()
     view.unmount()
     const second = renderLead({ overview: query<DesignOverview>(null, { loading: true }) })
     expect(within(kpi('Chờ duyệt')).getByText('4')).toBeTruthy()
-    expect(screen.queryByRole('table', { name: 'Việc mỗi designer đang ôm' })).toBeNull()
+    expect(screen.queryByRole('table', { name: 'Tải theo designer' })).toBeNull()
     expect(screen.getByRole('status', { name: 'Đang tải' })).toBeTruthy()
     expect(within(kpi('Quá hạn')).queryByText('7')).toBeNull()
     second.unmount()
@@ -152,13 +154,62 @@ describe('LeadStatsView', () => {
     expect(screen.getByText('Bạn không có quyền này.')).toBeTruthy()
     await userEvent.click(screen.getByRole('button', { name: 'Thử lại' }))
     expect(reload).toHaveBeenCalled()
-    expect(screen.getByRole('table', { name: 'Việc mỗi designer đang ôm' })).toBeTruthy()
+    expect(screen.getByRole('table', { name: 'Tải theo designer' })).toBeTruthy()
   })
 
-  it('leaves out the counts of the board for a person who does not read it', () => {
-    renderLead({ overview: null })
+  it('leaves out the counts of the board and every link for a person who does not read the board', () => {
+    renderLead({ overview: null, link: null })
     expect(screen.queryByText(/^Quá hạn · /)).toBeNull()
-    expect(screen.queryByRole('table', { name: 'Việc mỗi designer đang ôm' })).toBeNull()
+    expect(screen.queryByRole('table', { name: 'Tải theo designer' })).toBeNull()
     expect(within(kpi('Chờ duyệt')).getByText('4')).toBeTruthy()
+    expect(screen.queryAllByRole('link')).toEqual([])
   })
+
+  it('sorts the designers both ways, also by name, and leaves out a designer who holds nothing', async () => {
+    renderLead({ overview: query({ month: '2026-12', cells: [...CELLS, cell({ designer: 'idle@example.test', designer_name: 'Idle One' })] }) })
+    const names = () => within(screen.getByRole('table', { name: 'Tải theo designer' })).getAllByRole('rowheader').map((head) => head.textContent)
+    expect(names()).toEqual(['Designer One', 'Designer Two', 'Chưa giao'])
+    await userEvent.click(screen.getByRole('button', { name: 'Designer' }))
+    expect(names()).toEqual(['Designer Two', 'Designer One', 'Chưa giao'])
+    expect(screen.getByRole('columnheader', { name: 'Designer' }).getAttribute('aria-sort')).toBe('descending')
+    await userEvent.click(screen.getByRole('button', { name: 'Designer' }))
+    expect(names()).toEqual(['Designer One', 'Designer Two', 'Chưa giao'])
+  })
+
+  it('never rounds a part up to all of it, and tells a share under one percent', () => {
+    const data = leadStats({
+      review: { decided: 400, avg_hours: 3, buckets: { le4h: 100, h4_24: 299, over24h: 1 } },
+      returns: { total: { decided: 400, returned: 1, rate: 0.0025 }, by_kind: [], by_designer: [] },
+    })
+    renderLead({ stats: query(data) })
+    // 399 of 400 within a day is 99.75%: not "100%".
+    expect(within(kpi('Chờ duyệt TB')).getByText('99% trong 24 giờ')).toBeTruthy()
+    expect(within(kpi('Tỉ lệ trả lại')).getByText('<1%')).toBeTruthy()
+  })
+
+  it('colours the wait groups so that the red series marks the longest waits', () => {
+    renderLead()
+    const bar = screen.getByRole('img', { name: /vòng đến 4 giờ/ })
+    const parts = [...bar.children] as HTMLElement[]
+    expect(parts.map((part) => [part.getAttribute('title'), part.className.match(/bg-series-\d/)?.[0]])).toEqual([
+      ['Đến 4 giờ: 3 vòng', 'bg-series-1'],
+      ['4–24 giờ: 6 vòng', 'bg-series-3'],
+      ['Trên 24 giờ: 3 vòng', 'bg-series-2'],
+    ])
+  })
+
+  it('names the first week of a month that starts midway by the first day of the month', async () => {
+    renderLead()
+    await userEvent.click(screen.getByRole('button', { name: 'Tuần' }))
+    const chart = screen.getByRole('table', { name: 'Task xong mỗi tuần trong tháng 12' })
+    expect(within(chart).getByRole('rowheader', { name: /^01\/12/ })).toBeTruthy()
+    expect(within(chart).queryByText('30/11')).toBeNull()
+  })
+
+  it('says how many more rows a list cut at its places leaves out', () => {
+    const many = Array.from({ length: 11 }, (_, index) => ({ designer: `d${index}@example.test`, designer_name: `Designer ${index}`, decided: 6, returned: 1, rate: 0.1667 }))
+    renderLead({ stats: query(leadStats({ returns: { total: { decided: 66, returned: 11, rate: 0.1667 }, by_kind: [], by_designer: many } })) })
+    expect(screen.getByText('và 3 designer khác')).toBeTruthy()
+  })
+
 })

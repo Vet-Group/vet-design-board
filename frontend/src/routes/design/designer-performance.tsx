@@ -19,7 +19,7 @@ const COLUMNS: { key: SortKey; label: string }[] = [
 const nameOf = (row: DesignerStatsRow): string => row.designer_name || row.designer
 
 /** A metric the tasks could not give: a dash for the eye and words for a screen reader. */
-function Missing() {
+export function Missing() {
   return (
     <>
       <span aria-hidden>—</span>
@@ -54,7 +54,7 @@ export function DesignerPerformance({ rows, caption }: { rows: DesignerStatsRow[
     const order = typeof x === 'string' && typeof y === 'string' ? x.localeCompare(y, 'vi') : Number(x) - Number(y)
     return (sort.direction === 'asc' ? order : -order) || nameOf(a).localeCompare(nameOf(b), 'vi')
   })
-  const toggle = (key: SortKey) => setSort((now) => ({ key, direction: now.key === key && now.direction === 'desc' ? 'asc' : key === 'name' ? 'asc' : 'desc' }))
+  const toggle = (key: SortKey) => setSort((now) => ({ key, direction: now.key === key ? (now.direction === 'asc' ? 'desc' : 'asc') : key === 'name' ? 'asc' : 'desc' }))
   return (
     <div className="overflow-x-auto rounded-card border border-divider">
       <table className="w-full border-collapse text-[13px] tabular-nums">
