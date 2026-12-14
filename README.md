@@ -52,6 +52,10 @@ space's id, label, icon, order, screens with the feature keys that show them, an
   `npm test` and `npm run build`; then `python -I scripts/check-space-file.py` checks `space.json` the way the Workspace
   server reads it. CI runs these against the `erp` release in `.github/erp-ref`, which must hold the shell's side of the
   contract (`@vet/ui`, the space loader).
+- `src/erp-e2e-guard.test.ts` reads the persona e2e of the board and the partner access test of erp's `main` as text
+  (CI checks `main` out as `VET_ERP_E2E_DIR`; locally it falls back to `VET_ERP_DIR`, so keep that checkout on a current
+  `main`). It fails when the board no longer shows a text the e2e looks for, or lists other partner methods than erp's
+  `ALLOWED`: update erp's e2e in the pin PR, and list the text or method in `PENDING_PIN` of the test until it merges.
 - A screen added or renamed changes `src/space.tsx` and `src/space-data.ts` together (`src/space.test.tsx` fails when
   they disagree, or when a feature key is not one of the board's).
 

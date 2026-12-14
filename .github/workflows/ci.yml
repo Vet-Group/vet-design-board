@@ -172,6 +172,7 @@ jobs:
     timeout-minutes: 20
     env:
       VET_ERP_DIR: ${{ github.workspace }}/erp
+      VET_ERP_E2E_DIR: ${{ github.workspace }}/erp-main
     steps:
       - uses: actions/checkout@v6
         with:
@@ -206,6 +207,20 @@ jobs:
           sparse-checkout: |
             frontend
             vet_erp/vet_workspace
+
+      # What erp's main will run against the next release of this app, not the pinned tag: its persona e2e of the board
+      # and its partner access test, which src/erp-e2e-guard.test.ts reads as text, so a text or a method that the board
+      # changes fails here and not in the pin PR.
+      - uses: actions/checkout@v6
+        with:
+          repository: Vet-Group/erp
+          ref: main
+          token: ${{ steps.token.outputs.token }}
+          persist-credentials: false
+          path: erp-main
+          sparse-checkout: |
+            frontend/e2e
+            vet_erp/vet_governance/tests
 
       - uses: actions/setup-node@v6
         with:
