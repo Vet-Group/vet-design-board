@@ -1,19 +1,26 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mockViewport } from '@vet/ui/test-support'
 import { DESIGNER, OTHER_DESIGNER, options, row } from '../../test-support/design-board-fixtures'
+import { ROW, VIEWPORT, mockListSizes } from '../../test-support/list-sizes'
 import type { DesignGrid } from '../../lib/design-board-api'
 import type { DesignGridTotals, DesignTaskRow } from '../../types/design-board'
 import { BoardGrid, type GridGroup, type GridSetup } from './board-grid'
 import type { GridEdit } from './board-grid-edit'
 
-afterEach(cleanup)
+let restoreSizes = () => {}
+
+afterEach(() => {
+  cleanup()
+  restoreSizes()
+})
 beforeEach(() => {
   mockViewport(1440)
   window.localStorage.clear()
+  restoreSizes = mockListSizes()
 })
 
 const ROWS: DesignTaskRow[] = [
@@ -187,7 +194,7 @@ describe('BoardGrid', () => {
     expect(screen.getByText(/Có quá nhiều task/)).toBeTruthy()
     expect(screen.getByText(/Quá 5\.000 task/).textContent).toContain('5.000 task đầu theo hạn')
     expect(footer('SKU')).toBe('9.000 task')
-    expect(grid().getAttribute('aria-rowcount')).toBe('9001')
+    expect(grid().getAttribute('aria-rowcount')).toBe('9002')
   })
 
   it('says the read of a group is at its end, whatever the totals count, and offers no more of it', async () => {
@@ -529,6 +536,186 @@ describe('BoardGrid', () => {
       await userEvent.keyboard('{ArrowDown}{Enter}')
       expect(onOpen).not.toHaveBeenCalled()
       expect(document.activeElement).toBe(list)
+    })
+  })
+
+  describe('with many rows', () => {
+    const many = (count: number) => Array.from({ length: count }, (_, index) => row({ name: `DT-${index}`, sku: `MUG-${index}` }))
+    const drawn = () => Array.from(grid().querySelectorAll<HTMLElement>('tr[data-row]'))
+    const ids = () => drawn().map((entry) => entry.dataset.row)
+    const scroller = () => grid().parentElement as HTMLElement
+    /** A scroller that remembers where it was scrolled to, and tells the list when it moves, as a browser does. */
+    function scrolling() {
+      let top = 0
+      const box = scroller()
+      Object.defineProperty(box, 'scrollTop', { configurable: true, get: () => top, set: (value: number) => (top = value) })
+      // What a browser lays out: the spacers' heights and the lines drawn. The list reads it as the end of the scroll.
+      Object.defineProperty(box, 'scrollHeight', {
+        configurable: true,
+        get: () => Array.from(box.querySelectorAll<HTMLElement>('tbody > tr')).reduce((all, line) => all + (line.hasAttribute('aria-hidden') ? Number.parseInt((line.firstElementChild as HTMLElement).style.height, 10) : ROW), 0),
+      })
+      const scrollTo = vi.fn((to: ScrollToOptions) => {
+        top = to.top ?? 0
+        act(() => {
+          box.dispatchEvent(new Event('scroll'))
+        })
+      })
+      box.scrollTo = scrollTo as unknown as typeof box.scrollTo
+      return { scrollTo, moveTo: (to: number) => fireEvent.scroll(box, { target: { scrollTop: to } }) }
+    }
+
+    it('draws the rows in and near the window only, with a spacer for the rest, and keeps the count and the numbers of all of them', () => {
+      renderGrid({ rows: many(1000) })
+      // 600 px of 40 px rows: 15 in sight and a few more on each side.
+      expect(drawn().length).toBeGreaterThan(14)
+      expect(drawn().length).toBeLessThan(40)
+      expect(ids()[0]).toBe('DT-0')
+      expect(footer('SKU')).toBe('1.000 task')
+      // The header is row 1, the bottom bar the row after the last.
+      expect(grid().getAttribute('aria-rowcount')).toBe('1002')
+      expect(grid().querySelector('thead tr')?.getAttribute('aria-rowindex')).toBe('1')
+      expect(grid().querySelector('tfoot tr')?.getAttribute('aria-rowindex')).toBe('1002')
+      expect(drawn().slice(0, 3).map((entry) => entry.getAttribute('aria-rowindex'))).toEqual(['2', '3', '4'])
+      expect(drawn()[0]?.querySelector('td')?.textContent).toBe('1')
+      const spacers = Array.from(grid().querySelectorAll<HTMLElement>('tr[aria-hidden] td'))
+      expect(spacers).toHaveLength(1)
+      expect(Number.parseInt(spacers[0]?.style.height ?? '0', 10)).toBeGreaterThan(30_000)
+      expect(grid().querySelector('tbody')?.firstElementChild?.hasAttribute('aria-hidden')).toBe(false)
+    })
+
+    it('draws the rows it is scrolled to, and keeps the row the Tab key stops on', () => {
+      renderGrid({ rows: many(1000) })
+      const { moveTo } = scrolling()
+      moveTo(20_000)
+      // The first row stays for the Tab key; the others are those at the new place, each with its own number.
+      expect(drawn().length).toBeLessThan(40)
+      expect(drawn()[0]).toMatchObject({ tabIndex: 0 })
+      expect(ids()).not.toContain('DT-1')
+      const second = drawn()[1]
+      const at = Number(second?.dataset.row?.slice(3))
+      expect(at).toBeGreaterThan(300)
+      expect(at).toBeLessThan(520)
+      expect(second?.getAttribute('aria-rowindex')).toBe(String(at + 2))
+      expect(second?.querySelector('td')?.textContent).toBe(String(at + 1))
+      expect(drawn().slice(1).every((entry) => entry.tabIndex === -1)).toBe(true)
+    })
+
+    it('scrolls to the row an arrow key, Home or End moves to, draws it and focuses it', async () => {
+      const { onOpen } = renderGrid({ rows: many(1000) })
+      const { scrollTo } = scrolling()
+      const focused = () => (document.activeElement as HTMLElement).dataset.row
+      drawn()[0]?.focus()
+      await userEvent.keyboard('{ArrowDown}')
+      expect(focused()).toBe('DT-1')
+      // Within the window: nothing to scroll.
+      expect(scroller().scrollTop).toBe(0)
+      await userEvent.keyboard('{End}')
+      await waitFor(() => expect(focused()).toBe('DT-999'))
+      expect(scrollTo).toHaveBeenCalled()
+      expect(ids()).toContain('DT-999')
+      expect(drawn().length).toBeLessThan(40)
+      expect(document.activeElement?.getAttribute('aria-rowindex')).toBe('1001')
+      // The row it left stays the stop for the Tab key until the focus is on another.
+      expect(document.activeElement).toMatchObject({ tabIndex: 0 })
+      await userEvent.keyboard('{ArrowUp}')
+      expect(focused()).toBe('DT-998')
+      await userEvent.keyboard('{Home}')
+      await waitFor(() => expect(focused()).toBe('DT-0'))
+      expect(scroller().scrollTop).toBe(0)
+      await userEvent.keyboard('{Enter}')
+      expect(onOpen).toHaveBeenCalledWith('DT-0')
+    })
+
+    it('scrolls a row the arrow keys reach past the bottom edge clear of the pinned bottom bar', async () => {
+      renderGrid({ rows: many(1000) })
+      scrolling()
+      drawn()[0]?.focus()
+      // The header and the bottom bar are each ROW high here: 13 rows fit between them.
+      await userEvent.keyboard('{ArrowDown}'.repeat(12))
+      expect((document.activeElement as HTMLElement).dataset.row).toBe('DT-12')
+      expect(scroller().scrollTop).toBe(0)
+      await userEvent.keyboard('{ArrowDown}')
+      await waitFor(() => expect(scroller().scrollTop).toBeGreaterThan(0))
+      expect((document.activeElement as HTMLElement).dataset.row).toBe('DT-13')
+      // The row ends at the header plus 14 rows, and must end above the bottom bar.
+      expect(scroller().scrollTop + VIEWPORT - ROW).toBeGreaterThanOrEqual(ROW + 14 * ROW)
+    })
+
+    it('keeps the end of the rows drawn, with the focus on it, when the rows read after it push it out of the window', async () => {
+      const { again } = renderGrid({ rows: many(10), total: 200 })
+      const more = screen.getByRole('button', { name: 'Xem thêm' })
+      // The end of the rows is no data row: it has no index of its own.
+      expect(more.closest('tr')?.hasAttribute('aria-rowindex')).toBe(false)
+      act(() => more.focus())
+      expect(document.activeElement).toBe(more)
+      again(many(110))
+      expect(ids()).not.toContain('DT-100')
+      expect(document.activeElement).toBe(more)
+      expect(more.isConnected).toBe(true)
+    })
+
+    it('keeps the header of a group drawn, with the focus on it, when the list is scrolled away from it', () => {
+      renderGrid({ rows: many(1000), group: 'status' })
+      const { moveTo } = scrolling()
+      const header = screen.getByRole('button', { name: /^Chờ làm/ })
+      act(() => header.focus())
+      moveTo(20_000)
+      expect(ids()).not.toContain('DT-1')
+      expect(header.isConnected).toBe(true)
+      expect(document.activeElement).toBe(header)
+    })
+
+    it('numbers the rows of grouped lines with the group headers among them, and counts the bottom bar and not the rows of a folded group', async () => {
+      renderGrid({ group: 'status', total: 40, loaded: 2 })
+      expect(grid().getAttribute('aria-rowcount')).toBe('7')
+      const rows = Array.from(grid().querySelectorAll<HTMLElement>('tr[aria-rowindex]'))
+      expect(rows.map((entry) => entry.getAttribute('aria-rowindex'))).toEqual(['1', '2', '3', '4', '5', '6', '7'])
+      expect(within(rows[1] as HTMLElement).getByRole('button', { name: /^Chờ làm/ })).toBeTruthy()
+      expect(within(rows[3] as HTMLElement).getByRole('button', { name: /^Xong/ })).toBeTruthy()
+      await userEvent.click(within(rows[3] as HTMLElement).getByRole('button', { name: /^Xong/ }))
+      expect(grid().getAttribute('aria-rowcount')).toBe('5')
+      expect(grid().querySelector('tfoot tr')?.getAttribute('aria-rowindex')).toBe('5')
+    })
+
+    it('reads the next page when the end of the rows comes into view, not before', async () => {
+      class Watcher {
+        static all: Watcher[] = []
+        live = true
+        constructor(private callback: IntersectionObserverCallback) {
+          Watcher.all.push(this)
+        }
+        observe() {}
+        unobserve() {}
+        takeRecords() {
+          return []
+        }
+        disconnect() {
+          this.live = false
+        }
+        show() {
+          this.callback([{ isIntersecting: true } as IntersectionObserverEntry], this as unknown as IntersectionObserver)
+        }
+      }
+      const original = globalThis.IntersectionObserver
+      globalThis.IntersectionObserver = Watcher as unknown as typeof IntersectionObserver
+      try {
+        const { more } = renderGrid({ rows: many(1000), total: 1500 })
+        // Far below the window: nothing draws it, so nothing watches it.
+        expect(screen.queryByText(/Đang hiện/)).toBeNull()
+        expect(Watcher.all.filter((watcher) => watcher.live)).toHaveLength(0)
+        const { scrollTo } = scrolling()
+        drawn()[0]?.focus()
+        await userEvent.keyboard('{End}')
+        await waitFor(() => expect(screen.getByText('Đang hiện 1.000/1.500')).toBeTruthy())
+        expect(scrollTo).toHaveBeenCalled()
+        const live = Watcher.all.filter((watcher) => watcher.live)
+        expect(live).toHaveLength(1)
+        live[0]?.show()
+        expect(more).toHaveBeenCalledWith('')
+        expect(more).toHaveBeenCalledTimes(1)
+      } finally {
+        globalThis.IntersectionObserver = original
+      }
     })
   })
 })

@@ -6,6 +6,7 @@ import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SessionProvider, type UiError, type Query } from '@vet/ui'
 import { bootOf, bootState, settleThenCleanup, mockViewport, query } from '@vet/ui/test-support'
+import { mockListSizes } from '../../test-support/list-sizes'
 import { choose } from '../../test-support/combobox'
 import { actions, board, card, fields, options, round, row, sheet, DESIGNER, NOT_NOW, NO_RIGHT, OTHER_DESIGNER } from '../../test-support/design-board-fixtures'
 import type { DesignGrid } from '../../lib/design-board-api'
@@ -1263,6 +1264,15 @@ describe('DesignBoard SKU wrapping and list pictures', () => {
 })
 
 describe('DesignBoard grid', () => {
+  // jsdom lays nothing out, and the grid draws only the rows in its window.
+  let restoreSizes = () => {}
+  beforeEach(() => {
+    restoreSizes = mockListSizes()
+  })
+  afterEach(() => {
+    restoreSizes()
+  })
+
   it('lays the rows of the list out as a grid that groups by the field the address names, and opens a task from its row', async () => {
     state.rows = query({ rows: [row({ status: 'submitted' }), row({ name: 'DT-2', sku: 'MUG-ABC62', status: 'done' })], total: 2 })
     renderBoard('/design/board')
