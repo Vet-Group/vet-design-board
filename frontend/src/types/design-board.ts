@@ -141,6 +141,8 @@ export interface DesignGridTotals {
   sums: { rounds_count: number; points: number; sales?: number }
   /** Null when the grid groups by nothing. */
   groups: DesignGridGroup[] | null
+  /** The sums and groups are of the first rows only: the filters match more than the server reads at once (`GRID_LEAN_MAX`). `total` stays true. */
+  truncated?: boolean
 }
 
 /** The filters the screen sends; a key left out is no filter (`design_board.FILTERS`). */

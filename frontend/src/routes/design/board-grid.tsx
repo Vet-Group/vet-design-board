@@ -1,7 +1,7 @@
 import { flexRender, getCoreRowModel, useReactTable, type ColumnDef, type ColumnSizingState, type Row, type SortingState, type Table } from '@tanstack/react-table'
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Columns3, Maximize2 } from 'lucide-react'
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
-import { Badge, Button, Checkbox, MOBILE_QUERY, Popover, PopoverContent, PopoverTrigger, Select, Skeleton, cn, formatDate, formatNumber, formatServerDatetime, personColours, useMediaQuery, type UiError } from '@vet/ui'
+import { Badge, Button, Checkbox, MOBILE_QUERY, Notice, Popover, PopoverContent, PopoverTrigger, Select, Skeleton, cn, formatDate, formatNumber, formatServerDatetime, personColours, useMediaQuery, type UiError } from '@vet/ui'
 import { PriorityChip, SalesChip, STATUS_TONE } from '../../components/design-task-sheet'
 import { DESIGN_COLUMNS, DESIGN_PRIORITY_LABEL, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, skuLabel, type DesignGrid } from '../../lib/design-board-api'
 import type { DesignBoardOptions, DesignGridGroup, DesignGridTotals, DesignPriority, DesignTaskRow } from '../../types/design-board'
@@ -676,6 +676,11 @@ export function BoardGrid({
           </Button>
         ) : null}
       </div>
+      {totals.truncated ? (
+        <Notice tone="info" title="Có quá nhiều task để sắp xếp, nhóm và cộng hết">
+          Thứ tự, nhóm và tổng chỉ tính trên các task đầu theo hạn. Lọc thêm để thấy hết.
+        </Notice>
+      ) : null}
       <div className="max-h-[calc(100dvh-240px)] min-h-[240px] overflow-auto rounded-card border border-divider bg-surface">
         <table ref={tableRef} aria-label="Lưới task thiết kế" onKeyDown={walkRows(onOpen)} className="table-fixed border-separate border-spacing-0" style={{ width: table.getTotalSize() + INDEX_WIDTH }}>
           <colgroup>

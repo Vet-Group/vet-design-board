@@ -27,7 +27,7 @@ const NO_SETUP: GridSetup = { cols: null, csize: null, rowh: null }
 const keyOf = (group: GridGroup | null, row: DesignTaskRow): string => (group === null ? '' : String(row[group] ?? ''))
 
 /** What the server answers for `rows` (all the rows the filters match, in the order it sorts them), as far as `loaded` reads of them. */
-function serve(rows: DesignTaskRow[], group: GridGroup | null, withSales: boolean, extra: { total?: number; loaded?: number }): Pick<DesignGrid, 'totals' | 'rows'> {
+function serve(rows: DesignTaskRow[], group: GridGroup | null, withSales: boolean, extra: { total?: number; truncated?: boolean; loaded?: number }): Pick<DesignGrid, 'totals' | 'rows'> {
   const done = (found: DesignTaskRow[]) => found.reduce((all, one) => all + (one.status === 'done' ? (one.points ?? 0) : 0), 0)
   const label = group === 'designer' ? 'designer_name' : group === 'category' ? 'category_name' : null
   const keys = [...new Set(rows.map((one) => keyOf(group, one)))]
@@ -37,6 +37,7 @@ function serve(rows: DesignTaskRow[], group: GridGroup | null, withSales: boolea
   return {
     totals: {
       total: extra.total ?? rows.length,
+      truncated: extra.truncated,
       sums,
       groups: group === null ? null : keys.map((key) => ({ key, label: (label && rows.find((one) => keyOf(group, one) === key)?.[label]) || null, count: rows.filter((one) => keyOf(group, one) === key).length, points: done(rows.filter((one) => keyOf(group, one) === key)) })),
     },
@@ -65,7 +66,7 @@ function Page({ props, served, sort, setup, onSortChange, onSetupChange }: { pro
   )
 }
 
-function renderGrid(extra: { rows?: DesignTaskRow[] | null; total?: number; loaded?: number; group?: GridGroup | null; withSales?: boolean; user?: string; sort?: string; setup?: GridSetup } = {}) {
+function renderGrid(extra: { rows?: DesignTaskRow[] | null; total?: number; truncated?: boolean; loaded?: number; group?: GridGroup | null; withSales?: boolean; user?: string; sort?: string; setup?: GridSetup } = {}) {
   const onOpen = vi.fn()
   const onGroup = vi.fn()
   const onSort = vi.fn<(sort: string) => void>()
@@ -179,6 +180,12 @@ describe('BoardGrid', () => {
     renderGrid()
     expect(within(grid()).queryByRole('button', { expanded: true })).toBeNull()
     expect(grid().textContent).not.toContain('điểm đã xong')
+  })
+
+  it('says when the sums and groups are of the first rows only', () => {
+    renderGrid({ total: 9000, truncated: true })
+    expect(screen.getByText(/Có quá nhiều task/)).toBeTruthy()
+    expect(footer('SKU')).toBe('9.000 task')
   })
 
   it('says each group has more rows than are read, reads them group by group, and none for a folded group', async () => {

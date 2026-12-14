@@ -622,6 +622,21 @@ class TestGridPages(BoardCase):
 			self.assertEqual(len(self.grid(page_length=50)["rows"]), 1)
 		self.assertGreater(len(self.grid(page_length=50)["rows"]), 1)
 
+	def test_a_read_that_would_take_too_many_rows_into_memory_says_it_is_cut_and_keeps_the_true_total(self):
+		whole = len(self.listed())
+		self.assertFalse(self.grid(page_length=0)["truncated"])
+		with patch.object(design_board, "GRID_LEAN_MAX", 2):
+			cut = self.grid(page_length=0)
+			self.assertTrue(cut["truncated"])
+			self.assertEqual(cut["total"], whole)
+			self.assertLessEqual(
+				cut["sums"]["rounds_count"], self.grid(page_length=0)["sums"]["rounds_count"]
+			)
+			page = self.grid(sort="status asc", page_length=50)
+			self.assertEqual((len(page["rows"]), page["total"]), (2, whole))
+			groups = self.grid(group="status", page_length=0)["groups"]
+			self.assertEqual(sum(group["count"] for group in groups), 2)
+
 	def test_a_group_that_is_none_of_the_grid_is_refused_and_a_sort_that_is_none_reads_as_none(self):
 		self.assertRaises(frappe.ValidationError, self.grid, group="owner")
 		self.assertEqual(

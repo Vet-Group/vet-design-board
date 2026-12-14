@@ -712,6 +712,9 @@ def rows(
 # The rows the grid view reads in one answer when it asks for no more, and the most it may ask for.
 GRID_PAGE = 100
 GRID_MAX = 500
+# The most rows a sorted, grouped or added-up read of the grid takes into memory. Past it the answer says `truncated`: its
+# order, its groups and its sums are of the first rows by deadline, while `total` stays the true count.
+GRID_LEAN_MAX = 5000
 # What the grid reads of every row it sorts, groups or adds up: no cover, no brief, no names until a column needs them.
 GRID_LEAN = [
 	"name",
@@ -758,9 +761,14 @@ def grid(
 	order = board_grid.parse_sort(sort)
 	length = min(max(cint(page_length), 0), GRID_MAX)
 	if not length:
-		lean = _grid_lean(where, either, group, order)
+		lean, truncated = _grid_lean(where, either, group, order)
 		sold = None if access.is_partner(frappe.session.user) else _sales(row["sku"] for row in lean)
-		return board_grid.totals(lean, group, sold)
+		found = board_grid.totals(lean, group, sold)
+		return {
+			**found,
+			"total": _count(where, either) if truncated else found["total"],
+			"truncated": truncated,
+		}
 	start = max(cint(start), 0)
 	if order is None and group is None:
 		# The plain grid: the database orders and cuts the page.
@@ -775,27 +783,33 @@ def grid(
 		)
 		total = _count(where, either)
 	else:
-		lean = _grid_lean(where, either, group, order)
+		lean, truncated = _grid_lean(where, either, group, order)
 		if group:
 			lean = [row for row in lean if board_grid.group_key(group, row) == (key or "")]
 		names = [row.name for row in board_grid.ordered(lean, order)]
 		total = len(names)
 		found = _grid_rows(names[start : start + length])
+		if truncated and not group:
+			total = _count(where, either)
 	# The flags are worked out before `_cards` hides a requester from a design partner, on the names the moves compare.
 	return {"rows": _cards(_editable(found)), "total": total}
 
 
-def _grid_lean(where: list, either: list, group: str | None, order: tuple[str, bool] | None) -> list[dict]:
-	"""Every row the filters match as the grid sorts, groups and adds up (`GRID_LEAN`), by deadline, with beside each the
-	names its group or sort column reads."""
+def _grid_lean(
+	where: list, either: list, group: str | None, order: tuple[str, bool] | None
+) -> tuple[list[dict], bool]:
+	"""The rows the filters match as the grid sorts, groups and adds up (`GRID_LEAN`), by deadline, with beside each the
+	names its group or sort column reads; at most `GRID_LEAN_MAX` of them, and whether there were more."""
 	rows = frappe.get_list(
 		TASK,
 		filters=_flat(where),
 		or_filters=either,
 		fields=GRID_LEAN,
 		order_by="deadline asc, name asc",
-		limit_page_length=0,
+		limit_page_length=GRID_LEAN_MAX + 1,
 	)
+	truncated = len(rows) > GRID_LEAN_MAX
+	rows = rows[:GRID_LEAN_MAX]
 	column = order[0] if order else None
 	if group == "designer" or column in ("designer", "requested_by"):
 		_people(rows)
@@ -815,7 +829,7 @@ def _grid_lean(where: list, either: list, group: str | None, order: tuple[str, b
 		since = _status_since([row.name for row in rows if not row.get("is_legacy")])
 		for row in rows:
 			row["status_since"] = since.get(row.name)
-	return rows
+	return rows, truncated
 
 
 def _grid_rows(names: list[str]) -> list[dict]:
