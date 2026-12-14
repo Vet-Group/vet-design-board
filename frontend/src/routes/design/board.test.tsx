@@ -42,6 +42,7 @@ const pauseRun = vi.fn()
 const moved: [string, unknown][] = []
 const assignRun = vi.fn()
 const priorityRun = vi.fn()
+const updateRun = vi.fn()
 
 vi.mock('frappe-react-sdk', () => ({ useFrappeEventListener: () => undefined }))
 vi.mock('../../lib/design-board-realtime', async (importOriginal) => ({
@@ -100,6 +101,7 @@ vi.mock('../../lib/design-board-api', async (importOriginal) => ({
   usePauseDesignTask: () => ({ run: pauseRun, busy: false }),
   useAssignDesignTask: () => ({ run: assignRun, busy: false }),
   useSetDesignPriority: () => ({ run: priorityRun, busy: false }),
+  useUpdateDesignTask: () => ({ run: updateRun, busy: false }),
 }))
 
 const READ = 'design.board.read'
@@ -172,6 +174,7 @@ beforeEach(() => {
   moved.length = 0
   assignRun.mockReset()
   priorityRun.mockReset()
+  updateRun.mockReset()
 })
 afterEach(settleThenCleanup)
 
@@ -1223,6 +1226,49 @@ describe('DesignBoard grid', () => {
     expect(within(grid).getByRole('button', { name: /Chờ duyệt/, expanded: true })).toBeTruthy()
     await userEvent.click(within(grid).getByText('MUG-ABC62'))
     await waitFor(() => expect(window.location.search).toContain('task=DT-2'))
+  })
+
+  describe('editing in place', () => {
+    const MANAGER = [...SELLER, 'design.task.manage']
+    const edit = async (field: string, sku: string, pick: (popup: HTMLElement) => void | Promise<void>) => {
+      await userEvent.click(await screen.findByRole('button', { name: `Sửa ${field} của ${sku}` }))
+      const popup = screen.getByRole('dialog', { name: `Sửa ${field} của ${sku}` })
+      await pick(popup)
+      await userEvent.click(within(popup).getByRole('button', { name: 'Lưu' }))
+    }
+    beforeEach(() => {
+      state.rows = query({ rows: [row({ name: 'DT-1', sku: 'MUG-ABC61', status: 'todo', priority: 0 })], total: 1 })
+      priorityRun.mockResolvedValue('todo')
+      assignRun.mockResolvedValue('todo')
+      updateRun.mockResolvedValue('todo')
+    })
+
+    it('sends the priority, the designer with the status the row showed, and the deadline as the brief change of the sheet, then reads the rows again', async () => {
+      renderBoard('/design/board?view=grid', MANAGER)
+      await edit('ưu tiên', 'MUG-ABC61', (popup) => userEvent.selectOptions(within(popup).getByRole('combobox', { name: 'Ưu tiên' }), '2'))
+      await waitFor(() => expect(priorityRun).toHaveBeenCalledWith({ task: 'DT-1', priority: 2 }))
+      await waitFor(() => expect(state.rows.reload).toHaveBeenCalledTimes(1))
+      expect(await screen.findByText('Đã đổi mức ưu tiên MUG-ABC61: Khẩn')).toBeTruthy()
+      await edit('designer', 'MUG-ABC61', (popup) => userEvent.selectOptions(within(popup).getByRole('combobox', { name: 'Designer' }), DESIGNER))
+      await waitFor(() => expect(assignRun).toHaveBeenCalledWith({ task: 'DT-1', designer: DESIGNER, seen_status: 'todo' }))
+      await edit('hạn', 'MUG-ABC61', (popup) => void fireEvent.change(within(popup).getByLabelText('Hạn'), { target: { value: '2099-01-02T10:30' } }))
+      await waitFor(() => expect(updateRun).toHaveBeenCalledWith({ task: 'DT-1', seen_status: 'todo', changes: JSON.stringify({ deadline: '2099-01-02 10:30:00' }) }))
+      expect(state.rows.reload).toHaveBeenCalledTimes(3)
+      expect(new URLSearchParams(window.location.search).get('task')).toBeNull()
+    })
+
+    it('tells a refusal in the pop-up, reads nothing again, and offers no pencil to a person who manages nothing and asked for nothing', async () => {
+      assignRun.mockRejectedValueOnce({ kind: 'server', status: 417, title: 'Không làm được', detail: NOT_NOW })
+      const { unmount } = renderBoard('/design/board?view=grid', MANAGER)
+      await edit('designer', 'MUG-ABC61', (popup) => userEvent.selectOptions(within(popup).getByRole('combobox', { name: 'Designer' }), DESIGNER))
+      expect(await within(screen.getByRole('dialog', { name: 'Sửa designer của MUG-ABC61' })).findByRole('alert')).toBeTruthy()
+      expect(state.rows.reload).not.toHaveBeenCalled()
+      unmount()
+      state.rows = query({ rows: [row({ name: 'DT-1', sku: 'MUG-ABC61', status: 'todo', requested_by: 'someone@example.test' })], total: 1 })
+      renderBoard('/design/board?view=grid', SELLER)
+      await screen.findByRole('table', { name: 'Lưới task thiết kế' })
+      expect(screen.queryByRole('button', { name: /^Sửa / })).toBeNull()
+    })
   })
 
   it('keeps the grid when the review preset is on', async () => {

@@ -6,6 +6,7 @@ import { PriorityChip, SalesChip, STATUS_TONE } from '../../components/design-ta
 import { DESIGN_COLUMNS, DESIGN_PRIORITY_LABEL, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, skuLabel } from '../../lib/design-board-api'
 import type { DesignBoardOptions, DesignTaskRow } from '../../types/design-board'
 import { DueText, nameInitials, SkuText, storeLabel } from './board-card'
+import { EditableCell, mayEdit, type EditField, type GridEdit } from './board-grid-edit'
 import { ListCoverPreview } from './board-list-preview'
 
 /*
@@ -14,7 +15,8 @@ import { ListCoverPreview } from './board-list-preview'
  * under headers that fold, the columns can be hidden, moved and widened, rows come in four heights, and a bar at the
  * bottom counts the rows and adds up rounds, sales and points. Sorting, grouping and the totals work on the rows the
  * grid holds; the choices are the person's own on this browser, as in a Lark view nobody saved. The keyboard walks the
- * rows (arrows, Home and End; Enter opens the task) and a group's header adds up the points of its done tasks.
+ * rows (arrows, Home and End; Enter opens the task) and a group's header adds up the points of its done tasks. The
+ * priority, the designer and the deadline of a row change in place (`board-grid-edit`).
  */
 
 export const GRID_GROUPS = ['status', 'designer', 'design_store', 'category', 'priority', 'work_type'] as const
@@ -285,9 +287,11 @@ function gridColumns(options: DesignBoardOptions | null, withSales: boolean, lin
 /** Every column the grid knows, for the person's saved order: a partner, who sees no sales, keeps theirs too. */
 export const GRID_COLUMN_IDS = gridColumns(null, true, '', 0, () => undefined).map((column) => column.id as string)
 
-/** A click on a row opens its task, unless it was on a button or link of the row or ended a text selection. */
+const EDIT_FIELDS: ReadonlySet<string> = new Set<EditField>(['priority', 'designer', 'deadline'])
+
+/** A click on a row opens its task, unless it was on a button, a link or a cell that edits, or ended a text selection. */
 const rowClick = (open: () => void) => (event: MouseEvent) => {
-  if ((event.target as HTMLElement).closest('button, a') || window.getSelection()?.toString()) return
+  if ((event.target as HTMLElement).closest('button, a, [data-editable]') || window.getSelection()?.toString()) return
   open()
 }
 
@@ -329,6 +333,7 @@ export function BoardGrid({
   group,
   openRow,
   empty,
+  edit,
   onGroup,
   onOpen,
 }: {
@@ -341,6 +346,8 @@ export function BoardGrid({
   group: GridGroup | null
   openRow: string | null
   empty: ReactNode
+  /** What changes a row in place; none: the grid only reads. */
+  edit?: GridEdit
   onGroup: (group: GridGroup | null) => void
   onOpen: (name: string) => void
 }) {
@@ -469,15 +476,25 @@ export function BoardGrid({
           <span className="group-hover:hidden">{formatNumber(number)}</span>
           <Maximize2 aria-hidden className="ml-auto hidden size-3.5 group-hover:block" />
         </td>
-        {row.getVisibleCells().map((cell) => (
-          <td
-            key={cell.id}
-            className={cn('border-b border-divider px-2 py-1.5 align-top text-[13px]', tint, END.has(cell.column.id) && 'text-right', cell.column.id === 'sku' && 'sticky z-[1] border-r')}
-            style={pinned(cell.column.id)}
-          >
-            {flexRender(cell.column.columnDef.cell, cell.getContext())}
-          </td>
-        ))}
+        {row.getVisibleCells().map((cell) => {
+          const body = flexRender(cell.column.columnDef.cell, cell.getContext())
+          const field = cell.column.id as EditField
+          return (
+            <td
+              key={cell.id}
+              className={cn('border-b border-divider px-2 py-1.5 align-top text-[13px]', tint, END.has(cell.column.id) && 'text-right', cell.column.id === 'sku' && 'sticky z-[1] border-r')}
+              style={pinned(cell.column.id)}
+            >
+              {edit && EDIT_FIELDS.has(field) && mayEdit(field, row.original, user, edit.manage, options) ? (
+                <EditableCell field={field} row={row.original} options={options} edit={edit}>
+                  {body}
+                </EditableCell>
+              ) : (
+                body
+              )}
+            </td>
+          )
+        })}
       </tr>
     )
   }

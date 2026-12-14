@@ -38,13 +38,14 @@ import {
 } from '@vet/ui'
 import { CreateTaskDialog, type TaskPrefill } from '../../components/design-task-dialogs'
 import { DesignTaskSheet, PriorityChip, STATUS_TONE, SalesChip } from '../../components/design-task-sheet'
-import { boardKey, DESIGN_COLUMNS, DESIGN_FEATURE, DESIGN_PRIORITY_LABEL, DESIGN_ROWS_PAGE, DESIGN_SHOWN_MAX, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, skuLabel, useBoardPatch, useDesignBoard, useDesignBoardOptions, useDesignColumnPage, useDesignGridRows, useDesignRows, useDesignSuggest, useOptimisticMove, type ShownCards, type UndoMove } from '../../lib/design-board-api'
+import { boardKey, DESIGN_COLUMNS, DESIGN_FEATURE, DESIGN_PRIORITY_LABEL, DESIGN_ROWS_PAGE, DESIGN_SHOWN_MAX, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, skuLabel, useAssignDesignTask, useBoardPatch, useDesignBoard, useDesignBoardOptions, useDesignColumnPage, useDesignGridRows, useDesignRows, useDesignSuggest, useOptimisticMove, useSetDesignPriority, useUpdateDesignTask, type ShownCards, type UndoMove } from '../../lib/design-board-api'
 import { useDesignTaskMoves } from '../../lib/design-board-realtime'
 import { presetFor, readPresetChoice, REVIEW_ROLE, writePresetChoice, type BoardPresetId } from '../../lib/remembered-design-board'
 import { useCollapsedColumns } from './board-collapse'
 import { BoardCard, CardBody, DueText, SkuText, storeLabel, useCardDensity, type CardDensity } from './board-card'
 import { BoardGallery, GALLERY_DEFAULT_SORT } from './board-gallery'
 import { BoardGrid, GRID_GROUPS } from './board-grid'
+import type { GridChange } from './board-grid-edit'
 import { ListCoverPreview } from './board-list-preview'
 import { hiddenByFilters } from './board-created-hidden'
 import { CreatedDaysFilter, createdText } from './board-created-filter'
@@ -771,6 +772,26 @@ function BoardScreen({ mayCreate, mayManage }: { mayCreate: boolean; mayManage: 
       say(errorText(error as UiError))
     }
   }
+  // The grid's edits in place are the sheet's own moves, with the status the row showed; the rows are read again after.
+  const setPriority = useSetDesignPriority().run
+  const assign = useAssignDesignTask().run
+  const updateBrief = useUpdateDesignTask().run
+  const saveCell = async (row: DesignTaskRow, change: GridChange) => {
+    const sku = skuLabel(row.sku)
+    let said: string
+    if ('priority' in change) {
+      await setPriority({ task: row.name, priority: change.priority })
+      said = `Đã đổi mức ưu tiên ${sku}: ${DESIGN_PRIORITY_LABEL[change.priority]}`
+    } else if ('designer' in change) {
+      await assign({ task: row.name, designer: change.designer, seen_status: row.status })
+      said = `Đã giao ${sku} cho ${options.data?.designers.find((entry) => entry.name === change.designer)?.full_name || change.designer}`
+    } else {
+      await updateBrief({ task: row.name, seen_status: row.status, changes: JSON.stringify({ deadline: change.deadline }) })
+      said = change.deadline ? `Đã đổi hạn ${sku}` : `Đã bỏ hạn ${sku}`
+    }
+    say(said)
+    reloadAll()
+  }
   // Stable, so the memoised cards (`BoardCard`) keep their render while the board changes around them.
   const open = useCallback((name: string | null) => void setUrl({ task: name, decide: null, step: null }), [setUrl])
   const drag = useBoardDrag({
@@ -1278,6 +1299,7 @@ function BoardScreen({ mayCreate, mayManage }: { mayCreate: boolean; mayManage: 
             group={url.group}
             openRow={url.task}
             empty={empty}
+            edit={{ manage: mayManage, save: saveCell }}
             onGroup={(next) => void setUrl({ group: next })}
             onOpen={open}
           />
