@@ -83,6 +83,8 @@ const PRIORITY_FILTER = [
 ] as const
 /** `sort` of the address that puts the urgent ones first: the list's own sort by priority, and on the board the order of each column. */
 const PRIORITY_FIRST = 'priority desc'
+/** The columns the list's read sorts by, as the server's `design_board.SORTS`. */
+const LIST_SORTS = ['deadline', 'requested_at', 'done_day', 'sku', 'priority']
 const EMPTY = 'Chưa có task nào.'
 /** The width a folded column keeps in the grid: its count and its label turned on end. */
 const COLLAPSED_TRACK = '2.75rem'
@@ -669,7 +671,9 @@ function BoardScreen({ mayCreate, mayManage, mayWork }: { mayCreate: boolean; ma
   // The grid reads the list's rows too, several pages at once, and lays them out as a Lark Base grid.
   const grid = url.view === 'grid'
   const list = url.view === 'list' || gallery || grid
-  const sort = url.sort || (gallery ? GALLERY_DEFAULT_SORT : '')
+  // The grid sorts by columns the list's server read does not know: the list and the gallery fall back to their default.
+  const listSort = LIST_SORTS.includes((url.sort ?? '').split(' ')[0] ?? '') ? (url.sort as string) : ''
+  const sort = listSort || (gallery ? GALLERY_DEFAULT_SORT : '')
   const presetId = presetFor(session.roles)
   const preset = presetId ? PRESETS[presetId] : null
   const presetOn = preset?.active(url) ?? false
@@ -1233,7 +1237,8 @@ function BoardScreen({ mayCreate, mayManage, mayWork }: { mayCreate: boolean; ma
                   className="mobile:size-11 mobile:px-0"
                   variant={(url.view ?? 'board') === entry.view ? 'ink' : 'secondary'}
                   aria-pressed={(url.view ?? 'board') === entry.view}
-                  onClick={() => go({ view: entry.view, page: 1 })}
+                  // The grid's setup belongs to the grid: other views keep it out of their address, so a saved view of theirs stays current.
+                  onClick={() => go({ view: entry.view, page: 1, ...(entry.view === 'grid' ? {} : { cols: null, csize: null, rowh: null }) })}
                 >
                   <entry.Icon className="hidden size-4 mobile:block" aria-hidden />
                   <span className="mobile:sr-only">{entry.label}</span>

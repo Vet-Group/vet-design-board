@@ -287,6 +287,21 @@ describe('BoardGrid', () => {
     expect(onSetup.mock.lastCall?.[0]).toMatchObject({ csize: null, rowh: null })
   })
 
+  it('writes only the widths that differ from the default, and draws the person\'s own widths for an address with columns and no widths', async () => {
+    const { onSetup, unmount } = renderGrid({ setup: { cols: ['sku', 'status', 'deadline'], csize: ['status:200'], rowh: null } })
+    const bar = grid().querySelectorAll('col')
+    expect(bar[2]?.style.width).toBe('200px')
+    await userEvent.click(screen.getByRole('button', { name: /^Cột/ }))
+    await userEvent.click(within(screen.getByRole('dialog', { name: 'Cột của lưới' })).getByRole('checkbox', { name: 'Hạn' }))
+    // The width of the status column is the only one that was changed: SKU and the deadline keep theirs, which the address does not carry.
+    expect(onSetup.mock.lastCall?.[0].csize).toEqual(['status:200'])
+    unmount()
+    // The person's own width (kept on this browser) shows for the columns an address with no widths lists.
+    window.localStorage.setItem('vet.design.grid:seller@example.test', JSON.stringify({ sizes: { status: 200 } }))
+    renderGrid({ setup: { cols: ['sku', 'status'], csize: null, rowh: null } })
+    expect(grid().querySelectorAll('col')[2]?.style.width).toBe('200px')
+  })
+
   it('hides, shows and moves columns, keeps the choice for the next visit of this person, and puts it back', async () => {
     const { unmount } = renderGrid()
     await userEvent.click(screen.getByRole('button', { name: /^Cột/ }))

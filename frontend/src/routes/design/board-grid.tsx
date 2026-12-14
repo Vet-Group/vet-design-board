@@ -102,14 +102,17 @@ function usePrefs(user: string, all: string[]): [Prefs, (next: Partial<Prefs> | 
 
 function setupOf(prefs: Prefs): GridSetup {
   const shown = ['sku', ...prefs.order.filter((id) => id !== 'sku' && !prefs.hidden.includes(id))]
-  const sizes = Object.entries(prefs.sizes).filter(([id]) => shown.includes(id)).map(([id, width]) => `${id}:${Math.round(width)}`)
+  const sizes = Object.entries(prefs.sizes)
+    .filter(([id, width]) => shown.includes(id) && Math.round(width) !== DEFAULT_WIDTHS[id])
+    .map(([id, width]) => `${id}:${Math.round(width)}`)
   return { cols: shown, csize: sizes.length ? sizes : null, rowh: prefs.height === 'medium' ? null : prefs.height }
 }
 
 /** What an address with a setup draws: the columns it lists, in its order, the others hidden in the order the person keeps them. */
 function prefsOfSetup(setup: GridSetup, local: Prefs, all: string[]): Prefs {
   const cols = [...new Set(setup.cols)].filter((id) => all.includes(id))
-  const sizes: ColumnSizingState = {}
+  // No `csize` (a link, an older view): the person's own widths for the columns shown.
+  const sizes: ColumnSizingState = setup.csize ? {} : Object.fromEntries(Object.entries(local.sizes).filter(([id]) => cols.includes(id)))
   for (const part of setup.csize ?? []) {
     const [id = '', width] = part.split(':')
     if (all.includes(id) && Number(width) > 0) sizes[id] = Number(width)
@@ -332,7 +335,10 @@ function gridColumns(options: DesignBoardOptions | null, withSales: boolean, lin
 }
 
 /** Every column the grid knows, for the person's saved order: a partner, who sees no sales, keeps theirs too. */
-export const GRID_COLUMN_IDS = gridColumns(null, true, '', 0, () => undefined).map((column) => column.id as string)
+const ALL_COLUMNS = gridColumns(null, true, '', 0, () => undefined)
+export const GRID_COLUMN_IDS = ALL_COLUMNS.map((column) => column.id as string)
+/** The width each column comes with: only a width that differs from it goes to the address (a saved view's query is short). */
+const DEFAULT_WIDTHS = Object.fromEntries(ALL_COLUMNS.map((column) => [column.id as string, column.size]))
 
 const EDIT_FIELDS: ReadonlySet<string> = new Set<EditField>(['priority', 'designer', 'deadline'])
 
