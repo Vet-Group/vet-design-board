@@ -7,6 +7,7 @@
   it (a board read again keeps what "Xem thêm" loaded); a done card only for `DONE_DAYS` unless the filter `all_done` is on; a void task is in no column;
 - `column(status, filters, start)`: the next `PAGE` cards of one column;
 - `rows(filters, start, page_length, order_by)`: one page of the list view and its total;
+- `grid(filters)`: the rows of the grid view, at most `GRID_MAX`, and their total;
 - `task(name)`: the sheet of one task: its fields (with `sales`), rounds with the pins on their images (`design_pins`),
   the comments on it (`design_comment`), history, related tasks, the files copied from Lark by column (`lark_board_attachments`), and each move with whether
   the person may take it now and why not;
@@ -698,6 +699,28 @@ def rows(
 		order_by=f"{sort}, name asc",
 		limit_start=max(cint(start), 0),
 		limit_page_length=page_length,
+	)
+	return {"rows": _cards(found), "total": _count(where, either)}
+
+
+# The most rows the grid view reads at once: it groups, sorts and adds them up in the browser, and says when the filters
+# match more.
+GRID_MAX = 500
+
+
+@frappe.whitelist(methods=["GET"])
+def grid(filters: dict | str | None = None) -> dict:
+	"""The rows of the grid view: what `rows` reads under the same filters and store scope, by deadline, at most
+	`GRID_MAX` in one answer so its groups and totals are of one read; `total` is every row the filters match."""
+	access.require(READ)
+	where, either = _where(_parse(filters))
+	found = frappe.get_list(
+		TASK,
+		filters=_flat(where),
+		or_filters=either,
+		fields=ROW_FIELDS,
+		order_by="deadline asc, name asc",
+		limit_page_length=GRID_MAX,
 	)
 	return {"rows": _cards(found), "total": _count(where, either)}
 

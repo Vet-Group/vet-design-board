@@ -96,7 +96,7 @@ const PARTNER_ROLE = 'VET Design Partner'
  * and `from=&to=` for the days the task was asked for, `category=`, `product=`, `by=` for its requester, `theme=`, `cond=` for the free filter): a link from the
  * bell, Web Push or a Lark card opens the same board, list and sheet for whoever receives it. `done=all` lifts the 30
  * days of "Xong" on the board; `status`, `page` and `sort` belong to the list; `step` opens the sheet at the step a card
- * dropped on a column asks for. `lanes=designer` splits each column of the board into one lane per designer (a computer only; the list, the gallery and a phone ignore it).
+ * dropped on a column asks for. `view=grid` lays the list's rows out as a Lark Base grid, grouped by `group=`. `lanes=designer` splits each column of the board into one lane per designer (a computer only; the list, the gallery and a phone ignore it).
  */
 const urlParsers = {
   view: parseAsStringLiteral(['list', 'board', 'gallery', 'grid'] as const),
@@ -707,8 +707,8 @@ function BoardScreen({ mayCreate, mayManage }: { mayCreate: boolean; mayManage: 
   // A page past the last one (its tasks left it, say the last one just decided): go to the last page there is.
   const lastPage = Math.max(1, Math.ceil((rows.data?.total ?? 0) / DESIGN_ROWS_PAGE))
   useEffect(() => {
-    if (list && rows.data && !rows.loading && url.page > lastPage) void setUrl({ page: lastPage }, { history: 'replace' })
-  }, [list, rows.data, rows.loading, url.page, lastPage, setUrl])
+    if (list && !grid && rows.data && !rows.loading && url.page > lastPage) void setUrl({ page: lastPage }, { history: 'replace' })
+  }, [list, grid, rows.data, rows.loading, url.page, lastPage, setUrl])
   const columnPage = useDesignColumnPage()
   // What the search boxes offer under them, read only for the box in use and with the filters of the view, so a theme's
   // count is the cards a pick shows (the list holds every done task). Rows of an older text are never offered.
@@ -1266,13 +1266,15 @@ function BoardScreen({ mayCreate, mayManage }: { mayCreate: boolean; mayManage: 
       {list ? (
         rows.error ? (
           <Retry error={rows.error} onRetry={rows.reload} onClear={noFilter ? undefined : clear} />
+        ) : grid && rows.offline && !rows.data ? (
+          <OfflineNotice onRetry={rows.reload} />
         ) : grid ? (
           <BoardGrid
             user={session.user}
             rows={rows.data?.rows ?? null}
             total={rows.data?.total ?? 0}
             options={options.data}
-            withSales={!partner}
+            withSales={withSales}
             group={url.group}
             openRow={url.task}
             empty={empty}

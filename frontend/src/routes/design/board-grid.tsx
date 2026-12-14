@@ -1,6 +1,6 @@
-import { flexRender, getCoreRowModel, getSortedRowModel, useReactTable, type ColumnDef, type ColumnSizingState, type SortingState, type Table } from '@tanstack/react-table'
+import { flexRender, getCoreRowModel, getSortedRowModel, useReactTable, type ColumnDef, type ColumnSizingState, type SortingFn, type SortingState, type Table } from '@tanstack/react-table'
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Columns3, Maximize2 } from 'lucide-react'
-import { Fragment, useMemo, useState, type MouseEvent, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type MouseEvent, type ReactNode } from 'react'
 import { Badge, Button, Checkbox, MOBILE_QUERY, Notice, Popover, PopoverContent, PopoverTrigger, Select, Skeleton, cn, formatDate, formatNumber, formatServerDatetime, personColours, useMediaQuery } from '@vet/ui'
 import { PriorityChip, SalesChip, STATUS_TONE } from '../../components/design-task-sheet'
 import { DESIGN_COLUMNS, DESIGN_PRIORITY_LABEL, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, skuLabel } from '../../lib/design-board-api'
@@ -59,11 +59,13 @@ function readGridPrefs(user: string, all: string[]): Prefs {
     const known = saved.order ?? []
     // A column added since the person saved comes at the end, hidden unless it is one shown first.
     const added = all.filter((id) => !known.includes(id))
+    const sizes = Object.fromEntries(Object.entries(saved.sizes ?? {}).filter(([id, width]) => all.includes(id) && typeof width === 'number' && width > 0))
     return {
       order: [...known.filter((id) => all.includes(id)), ...added],
-      hidden: [...(saved.hidden ?? []).filter((id) => all.includes(id)), ...added.filter((id) => !SHOWN_FIRST.includes(id))],
-      sizes: saved.sizes ?? {},
-      height: saved.height && saved.height in HEIGHTS ? saved.height : 'medium',
+      // SKU is never hidden: it is the column that stays put, and "Cột" offers no box for it.
+      hidden: [...(saved.hidden ?? []).filter((id) => id !== 'sku' && all.includes(id)), ...added.filter((id) => !SHOWN_FIRST.includes(id))],
+      sizes,
+      height: saved.height && Object.hasOwn(HEIGHTS, saved.height) ? saved.height : 'medium',
     }
   } catch {
     // Storage blocked or a value it cannot read: the grid as it first comes.
@@ -135,11 +137,13 @@ const DASH = <span className="text-muted">—</span>
 // A missing value sorts last whichever way the column is sorted.
 const orNothing = <T,>(value: T | null | undefined): T | undefined => (value === null || value === '' ? undefined : value)
 
-/** What each column adds up in the bottom bar: the rounds, the orders and the points of the done tasks. */
-const SUMS: Record<string, (row: DesignTaskRow) => number> = {
-  rounds_count: (row) => row.rounds_count,
-  sales: (row) => row.sales ?? 0,
-  points: (row) => (row.status === 'done' ? (row.points ?? 0) : 0),
+const add = (rows: DesignTaskRow[], value: (row: DesignTaskRow) => number) => rows.reduce((all, row) => all + value(row), 0)
+/** What each column adds up in the bottom bar: the rounds, the orders and the points of the done tasks. The orders
+ * belong to a SKU, which several tasks can share (a new version of a design): each SKU counts once. */
+const SUMS: Record<string, (rows: DesignTaskRow[]) => number> = {
+  rounds_count: (rows) => add(rows, (row) => row.rounds_count),
+  sales: (rows) => add([...new Map(rows.map((row) => [row.sku ?? row.name, row])).values()], (row) => row.sales ?? 0),
+  points: (rows) => add(rows, (row) => (row.status === 'done' ? (row.points ?? 0) : 0)),
 }
 const END = new Set(['rounds_count', 'sales', 'points'])
 
@@ -284,6 +288,13 @@ const rowClick = (open: () => void) => (event: MouseEvent) => {
   open()
 }
 
+/** Names sort as Vietnamese is read ("Đ" after "D", not after "Z"), numbers by size. */
+const byValue: SortingFn<DesignTaskRow> = (a, b, id) => {
+  const left = a.getValue(id)
+  const right = b.getValue(id)
+  return typeof left === 'number' && typeof right === 'number' ? left - right : String(left).localeCompare(String(right), 'vi', { numeric: true })
+}
+
 const pinned = (id: string) => (id === 'sku' ? { left: INDEX_WIDTH } : undefined)
 
 export function BoardGrid({
@@ -313,6 +324,7 @@ export function BoardGrid({
   const [prefs, setPrefs] = usePrefs(user, GRID_COLUMN_IDS)
   const [sorting, setSorting] = useState<SortingState>([])
   const [shut, setShut] = useState<ReadonlySet<string>>(new Set())
+  const [sizes, setSizes] = useState<ColumnSizingState>(prefs.sizes)
   const height = HEIGHTS[prefs.height]
   const phone = useMediaQuery(MOBILE_QUERY)
   const columns = useMemo(() => gridColumns(options, withSales, height.lines, height.cover, onOpen, phone), [options, withSales, height.lines, height.cover, onOpen, phone])
@@ -329,13 +341,20 @@ export function BoardGrid({
       columnVisibility: Object.fromEntries(prefs.hidden.map((id) => [id, false])),
       // SKU leads whatever order the person chose: it is the column that stays put.
       columnOrder: ['sku', ...prefs.order.filter((id) => id !== 'sku')],
-      columnSizing: prefs.sizes,
+      columnSizing: sizes,
     },
     onSortingChange: setSorting,
-    onColumnSizingChange: (change) => setPrefs({ sizes: typeof change === 'function' ? change(prefs.sizes) : change }),
-    columnResizeMode: 'onChange',
-    defaultColumn: { minSize: 60, maxSize: 600 },
+    onColumnSizingChange: setSizes,
+    // The new width applies when the drag ends: the rows are drawn once, not on every move of the mouse.
+    columnResizeMode: 'onEnd',
+    defaultColumn: { minSize: 60, maxSize: 600, sortingFn: byValue },
   })
+  const resizing = table.getState().columnSizingInfo
+  const savedSizes = JSON.stringify(prefs.sizes)
+  useEffect(() => {
+    // Saved once the drag is over, and only when a width changed.
+    if (!resizing.isResizingColumn && JSON.stringify(sizes) !== savedSizes) setPrefs({ sizes })
+  }, [resizing.isResizingColumn, sizes, savedSizes, setPrefs])
 
   const tools = (
     <div className="flex flex-wrap items-center gap-2">
@@ -354,7 +373,14 @@ export function BoardGrid({
           </option>
         ))}
       </Select>
-      <ColumnsMenu table={table} prefs={prefs} onChange={setPrefs} />
+      <ColumnsMenu
+        table={table}
+        prefs={prefs}
+        onChange={(next) => {
+          if (next === null) setSizes({})
+          setPrefs(next)
+        }}
+      />
     </div>
   )
 
@@ -391,8 +417,11 @@ export function BoardGrid({
       ].sort((a, b) => a.rank - b.rank || a.label.localeCompare(b.label, 'vi'))
     : null
   const visible = table.getVisibleLeafColumns()
-  const allShut = groups !== null && groups.every((entry) => shut.has(entry.key))
-  const toggle = (key: string) => setShut((now) => (now.has(key) ? new Set([...now].filter((entry) => entry !== key)) : new Set([...now, key])))
+  // A folded group is remembered with the field it groups by: another field starts with every group open.
+  const keyOf = (entry: Group) => `${group}:${entry.key}`
+  const isShut = (entry: Group) => shut.has(keyOf(entry))
+  const allShut = groups !== null && groups.every(isShut)
+  const toggle = (entry: Group) => setShut((now) => (now.has(keyOf(entry)) ? new Set([...now].filter((key) => key !== keyOf(entry))) : new Set([...now, keyOf(entry)])))
 
   const line = (row: Line, number: number) => {
     const open = openRow === row.id
@@ -417,29 +446,35 @@ export function BoardGrid({
   }
 
   let number = 0
-  const body = groups
-    ? groups.map((entry) => (
-        <Fragment key={`group:${entry.key}`}>
-          <tr>
-            <th scope="rowgroup" colSpan={visible.length + 1} className="border-b border-divider bg-app p-0 text-left font-normal">
-              <button type="button" aria-expanded={!shut.has(entry.key)} onClick={() => toggle(entry.key)} className="sticky left-0 flex items-center gap-2 px-2 py-1.5 text-[13px]">
-                {shut.has(entry.key) ? <ChevronRight aria-hidden className="size-4" /> : <ChevronDown aria-hidden className="size-4" />}
-                {entry.head}
-                <span className="tabular-nums text-muted">{formatNumber(entry.rows.length)}</span>
-              </button>
-            </th>
-          </tr>
-          {shut.has(entry.key) ? null : entry.rows.map((row) => line(row, ++number))}
-        </Fragment>
-      ))
-    : sorted.map((row) => line(row, ++number))
+  // Each group is a body of its own, under a header that names it, counts its rows and folds it.
+  const body = groups ? (
+    groups.map((entry) => (
+      <tbody key={keyOf(entry)}>
+        <tr>
+          <th scope="rowgroup" colSpan={visible.length + 1} className="border-b border-divider bg-app p-0 text-left font-normal">
+            <button type="button" aria-expanded={!isShut(entry)} onClick={() => toggle(entry)} className="sticky left-0 flex items-center gap-2 px-2 py-1.5 text-[13px]">
+              {isShut(entry) ? <ChevronRight aria-hidden className="size-4" /> : <ChevronDown aria-hidden className="size-4" />}
+              {entry.head}
+              <span aria-hidden className="tabular-nums text-muted">
+                {formatNumber(entry.rows.length)}
+              </span>
+              <span className="sr-only">, {formatNumber(entry.rows.length)} task</span>
+            </button>
+          </th>
+        </tr>
+        {isShut(entry) ? null : entry.rows.map((row) => line(row, ++number))}
+      </tbody>
+    ))
+  ) : (
+    <tbody>{sorted.map((row) => line(row, ++number))}</tbody>
+  )
 
   return (
     <div className="grid min-w-0 gap-3">
       <div className="flex flex-wrap items-center gap-2">
         {tools}
         {groups && groups.length > 1 ? (
-          <Button size="sm" variant="secondary" onClick={() => setShut(allShut ? new Set() : new Set(groups.map((entry) => entry.key)))}>
+          <Button size="sm" variant="secondary" onClick={() => setShut(allShut ? new Set() : new Set(groups.map(keyOf)))}>
             {allShut ? 'Mở hết nhóm' : 'Thu hết nhóm'}
           </Button>
         ) : null}
@@ -484,14 +519,15 @@ export function BoardGrid({
                       onMouseDown={header.getResizeHandler()}
                       onTouchStart={header.getResizeHandler()}
                       onDoubleClick={() => header.column.resetSize()}
-                      className={cn('absolute right-0 top-0 h-full w-1.5 cursor-col-resize touch-none select-none hover:bg-line-strong', header.column.getIsResizing() && 'bg-accent')}
+                      style={header.column.getIsResizing() ? { transform: `translateX(${resizing.deltaOffset ?? 0}px)` } : undefined}
+                      className={cn('absolute -right-1 top-0 z-[1] h-full w-2 cursor-col-resize touch-none select-none hover:bg-line-strong', header.column.getIsResizing() && 'bg-accent')}
                     />
                   </th>
                 )
               })}
             </tr>
           </thead>
-          <tbody>{body}</tbody>
+          {body}
           <tfoot>
             <tr>
               <td className="sticky bottom-0 left-0 z-[3] border-t border-divider bg-app px-2 py-1.5" />
@@ -501,7 +537,7 @@ export function BoardGrid({
                   column.id === 'sku'
                     ? `${formatNumber(sorted.length)}${total > sorted.length ? ` / ${formatNumber(total)}` : ''} task`
                     : sum
-                      ? `Tổng ${formatNumber(sorted.reduce((all, row) => all + sum(row.original), 0))}`
+                      ? `Tổng ${formatNumber(sum(sorted.map((row) => row.original)))}`
                       : null
                 return (
                   <td

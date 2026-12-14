@@ -42,17 +42,23 @@ function renderGrid(extra: { rows?: DesignTaskRow[] | null; total?: number; grou
 
 const grid = () => screen.getByRole('table', { name: 'Lưới task thiết kế' })
 const headers = () => within(grid()).getAllByRole('columnheader').map((cell) => cell.textContent)
+/** The bottom bar's cell under the column `header`. */
+const footer = (header: string) => {
+  const at = headers().indexOf(header)
+  const cells = (within(grid()).getAllByRole('row').at(-1) as HTMLElement).querySelectorAll('td')
+  return cells[at]?.textContent ?? null
+}
 const skus = () => within(grid()).getAllByRole('button').map((button) => button.textContent).filter((text) => text?.startsWith('MUG-'))
 
 describe('BoardGrid', () => {
   it('numbers the rows, shows the columns a Lark user saw first, and totals the rows, rounds, sales and points of done tasks', () => {
     renderGrid()
     expect(headers()).toEqual(['#Số thứ tự', 'SKU', 'Chủ đề', 'Trạng thái', 'Designer', 'Hạn', 'Ưu tiên', 'Store', 'Loại thiết kế', 'Lần nộp', 'Sales', 'Điểm'])
-    const foot = within(grid()).getAllByRole('row').at(-1) as HTMLElement
-    expect(foot.textContent).toContain('3 task')
-    expect(foot.textContent).toContain('Tổng 3')
-    expect(foot.textContent).toContain('Tổng 4')
-    expect(foot.textContent).toContain('Tổng 4,5')
+    expect(footer('SKU')).toBe('3 task')
+    expect(footer('Lần nộp')).toBe('Tổng 3')
+    expect(footer('Sales')).toBe('Tổng 4')
+    expect(footer('Điểm')).toBe('Tổng 4,5')
+    expect(footer('Chủ đề')).toBe('')
     expect(screen.queryByText(/Lưới hiện/)).toBeNull()
   })
 
@@ -89,7 +95,7 @@ describe('BoardGrid', () => {
   it('groups by status in the order of the board, nobody first by designer, with counts, and folds a group or all of them', async () => {
     const { unmount } = renderGrid({ group: 'status' })
     const groups = () => within(grid()).getAllByRole('button', { expanded: true }).map((button) => button.textContent)
-    expect(groups()).toEqual(['Chờ làm1', 'Xong2'])
+    expect(groups()).toEqual(['Chờ làm1, 1 task', 'Xong2, 2 task'])
     await userEvent.click(within(grid()).getByRole('button', { name: /Xong/, expanded: true }))
     expect(skus()).toEqual(['MUG-B2'])
     await userEvent.click(screen.getByRole('button', { name: 'Thu hết nhóm' }))
@@ -98,7 +104,29 @@ describe('BoardGrid', () => {
     expect(skus()).toHaveLength(3)
     unmount()
     renderGrid({ group: 'designer' })
-    expect(within(grid()).getAllByRole('button', { expanded: true }).map((button) => button.textContent)).toEqual(['Chưa giao1', 'DODesigner One1', 'DTDesigner Two1'])
+    expect(within(grid()).getAllByRole('button', { expanded: true }).map((button) => button.textContent)).toEqual(['Chưa giao1, 1 task', 'DODesigner One1, 1 task', 'DTDesigner Two1, 1 task'])
+  })
+
+  it('counts the orders of a SKU once when several tasks share it', () => {
+    renderGrid({ rows: [row({ name: 'DT-1', sku: 'MUG-A1', sales: 4, has_sales: 1 }), row({ name: 'DT-2', sku: 'MUG-A1', sales: 4, has_sales: 1 }), row({ name: 'DT-3', sku: 'MUG-B2', sales: 1, has_sales: 1 })] })
+    expect(footer('Sales')).toBe('Tổng 5')
+  })
+
+  it('sorts names as Vietnamese reads them', async () => {
+    renderGrid({ rows: [row({ name: 'DT-1', sku: 'MUG-1', theme: 'Zebra' }), row({ name: 'DT-2', sku: 'MUG-2', theme: 'Đèn lồng' }), row({ name: 'DT-3', sku: 'MUG-3', theme: 'Dog' })] })
+    await userEvent.click(within(within(grid()).getByRole('columnheader', { name: /Chủ đề/ })).getByRole('button'))
+    expect(skus()).toEqual(['MUG-3', 'MUG-2', 'MUG-1'])
+  })
+
+  it('reads a broken or tampered saved grid as the grid it first comes as, and never hides SKU', () => {
+    window.localStorage.setItem('vet.design.grid:seller@example.test', '{not json')
+    const { unmount } = renderGrid()
+    expect(headers().slice(1, 3)).toEqual(['SKU', 'Chủ đề'])
+    unmount()
+    window.localStorage.setItem('vet.design.grid:seller@example.test', JSON.stringify({ hidden: ['sku', 'theme'], order: ['status', 'sku'], sizes: { sku: 'wide', status: -5 }, height: 'toString' }))
+    renderGrid()
+    expect(headers().slice(1, 3)).toEqual(['SKU', 'Trạng thái'])
+    expect((screen.getByRole('combobox', { name: 'Cao hàng' }) as HTMLSelectElement).value).toBe('medium')
   })
 
   it('hands the chosen group to the address', async () => {
