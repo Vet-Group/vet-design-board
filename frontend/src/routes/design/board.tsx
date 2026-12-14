@@ -1,5 +1,5 @@
 import type { ColumnDef } from '@tanstack/react-table'
-import { ChevronDown, ChevronsLeft, ChevronsRight, Columns3, Images, List, Plus } from 'lucide-react'
+import { ChevronDown, ChevronsLeft, ChevronsRight, Columns3, Images, List, Plus, Table2 } from 'lucide-react'
 import { parseAsInteger, parseAsString, parseAsStringLiteral, useQueryStates } from 'nuqs'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
@@ -27,7 +27,6 @@ import {
   type UiError,
   hasFeature,
   formatNumber,
-  formatServerDatetime,
   todayInVietnam,
   useBoot,
   MOBILE_QUERY,
@@ -38,13 +37,14 @@ import {
   SCREEN_GAP_MS,
 } from '@vet/ui'
 import { CreateTaskDialog, type TaskPrefill } from '../../components/design-task-dialogs'
-import { DesignTaskSheet, PriorityChip, STATUS_TONE, SalesChip, lateDays } from '../../components/design-task-sheet'
-import { boardKey, DESIGN_COLUMNS, DESIGN_FEATURE, DESIGN_PRIORITY_LABEL, DESIGN_ROWS_PAGE, DESIGN_SHOWN_MAX, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, skuLabel, useBoardPatch, useDesignBoard, useDesignBoardOptions, useDesignColumnPage, useDesignRows, useDesignSuggest, useOptimisticMove, type ShownCards, type UndoMove } from '../../lib/design-board-api'
+import { DesignTaskSheet, PriorityChip, STATUS_TONE, SalesChip } from '../../components/design-task-sheet'
+import { boardKey, DESIGN_COLUMNS, DESIGN_FEATURE, DESIGN_PRIORITY_LABEL, DESIGN_ROWS_PAGE, DESIGN_SHOWN_MAX, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, skuLabel, useBoardPatch, useDesignBoard, useDesignBoardOptions, useDesignColumnPage, useDesignGridRows, useDesignRows, useDesignSuggest, useOptimisticMove, type ShownCards, type UndoMove } from '../../lib/design-board-api'
 import { useDesignTaskMoves } from '../../lib/design-board-realtime'
 import { presetFor, readPresetChoice, REVIEW_ROLE, writePresetChoice, type BoardPresetId } from '../../lib/remembered-design-board'
 import { useCollapsedColumns } from './board-collapse'
-import { BoardCard, CardBody, SkuText, storeLabel, useCardDensity, type CardDensity } from './board-card'
+import { BoardCard, CardBody, DueText, SkuText, storeLabel, useCardDensity, type CardDensity } from './board-card'
 import { BoardGallery, GALLERY_DEFAULT_SORT } from './board-gallery'
+import { BoardGrid, GRID_GROUPS } from './board-grid'
 import { ListCoverPreview } from './board-list-preview'
 import { hiddenByFilters } from './board-created-hidden'
 import { CreatedDaysFilter, createdText } from './board-created-filter'
@@ -99,7 +99,8 @@ const PARTNER_ROLE = 'VET Design Partner'
  * dropped on a column asks for. `lanes=designer` splits each column of the board into one lane per designer (a computer only; the list, the gallery and a phone ignore it).
  */
 const urlParsers = {
-  view: parseAsStringLiteral(['list', 'board', 'gallery'] as const),
+  view: parseAsStringLiteral(['list', 'board', 'gallery', 'grid'] as const),
+  group: parseAsStringLiteral(GRID_GROUPS),
   lanes: parseAsStringLiteral(['designer'] as const),
   store: parseAsString,
   designer: parseAsString,
@@ -151,20 +152,13 @@ interface FilterValues {
  * The first view by role (`presetFor`): what it sets in the address, what takes it off, and its label. "Của tôi" is
  * the filter of the tasks given to the person or asked by them, which is both a Designer's queue and a Seller's requests.
  */
-const PRESETS: Record<BoardPresetId, { label: string; on: Partial<FilterValues> & { view?: 'list' }; off: Partial<FilterValues>; active: (url: Pick<FilterValues, 'status' | 'mine'> & { view: 'list' | 'board' | 'gallery' | null }) => boolean }> = {
-  review: { label: 'Chờ duyệt', on: { status: 'submitted', view: 'list' }, off: { status: null }, active: (url) => url.status === 'submitted' && (url.view === 'list' || url.view === 'gallery') },
+const PRESETS: Record<BoardPresetId, { label: string; on: Partial<FilterValues> & { view?: 'list' }; off: Partial<FilterValues>; active: (url: Pick<FilterValues, 'status' | 'mine'> & { view: 'list' | 'board' | 'gallery' | 'grid' | null }) => boolean }> = {
+  review: { label: 'Chờ duyệt', on: { status: 'submitted', view: 'list' }, off: { status: null }, active: (url) => url.status === 'submitted' && (url.view === 'list' || url.view === 'gallery' || url.view === 'grid') },
   mine: { label: 'Việc của tôi', on: { mine: 1 }, off: { mine: null }, active: (url) => Boolean(url.mine) },
   requested: { label: 'Tôi yêu cầu', on: { mine: 1 }, off: { mine: null }, active: (url) => Boolean(url.mine) },
 }
 
 const CLEARED: FilterValues = { store: null, designer: null, unassigned: null, type: null, due: null, priority: null, mine: null, legacy: null, q: null, status: null, done: null, from: null, to: null, category: null, product: null, by: null, theme: null, cond: null }
-
-/** "Hạn 05/12", or in words how late a task in hand is ("Quá hạn 3 ngày"): colour is never the only sign. */
-function DueText({ card }: { card: DesignTaskCard }) {
-  if (!card.deadline) return null
-  if (card.overdue) return <span className="font-medium text-danger-strong">Quá hạn {lateDays(card.deadline)} ngày</span>
-  return <span>Hạn {formatServerDatetime(card.deadline).slice(0, 5)}</span>
-}
 
 interface ColumnView {
   status: DesignColumnStatus
@@ -663,7 +657,9 @@ function BoardScreen({ mayCreate, mayManage }: { mayCreate: boolean; mayManage: 
   const [shutLanes, setShutLanes] = useState<ReadonlySet<string>>(new Set())
   // The gallery shows the list's rows as pictures: it reads, filters and pages them as the list does.
   const gallery = url.view === 'gallery'
-  const list = url.view === 'list' || gallery
+  // The grid reads the list's rows too, several pages at once, and lays them out as a Lark Base grid.
+  const grid = url.view === 'grid'
+  const list = url.view === 'list' || gallery || grid
   const sort = url.sort || (gallery ? GALLERY_DEFAULT_SORT : '')
   const presetId = presetFor(session.roles)
   const preset = presetId ? PRESETS[presetId] : null
@@ -704,7 +700,9 @@ function BoardScreen({ mayCreate, mayManage }: { mayCreate: boolean; mayManage: 
   const counts = shown?.key === filterKey ? shown.counts : {}
   const halted = stopped?.key === filterKey ? stopped.by : {}
   const board = useDesignBoard(boardFilters, !list, counts)
-  const rows = useDesignRows(listFilters, url.page, sort, list)
+  const pageRows = useDesignRows(listFilters, url.page, sort, list && !grid)
+  const gridRows = useDesignGridRows(listFilters, grid)
+  const rows = grid ? gridRows : pageRows
   const listTop = useRef<HTMLDivElement>(null)
   // A page past the last one (its tasks left it, say the last one just decided): go to the last page there is.
   const lastPage = Math.max(1, Math.ceil((rows.data?.total ?? 0) / DESIGN_ROWS_PAGE))
@@ -800,8 +798,8 @@ function BoardScreen({ mayCreate, mayManage }: { mayCreate: boolean; mayManage: 
   const choosePreset = (on: boolean) => {
     if (!preset) return
     writePresetChoice(session.user, on ? 'preset' : 'all')
-    // The review preset is a list of rows: the gallery shows the same rows, so a person in the gallery stays there.
-    const patch = on && gallery && preset.on.view ? { ...preset.on, view: 'gallery' as const } : on ? preset.on : preset.off
+    // The review preset is a list of rows: the gallery and the grid show the same rows, so a person in one stays there.
+    const patch = on && (gallery || grid) && preset.on.view ? { ...preset.on, view: grid ? ('grid' as const) : ('gallery' as const) } : on ? preset.on : preset.off
     go({ ...patch, page: 1 })
   }
   const clear = () => go({ ...CLEARED, page: 1 })
@@ -1164,6 +1162,7 @@ function BoardScreen({ mayCreate, mayManage }: { mayCreate: boolean; mayManage: 
               {(
                 [
                   { view: 'board', label: 'Bảng', Icon: Columns3 },
+                  { view: 'grid', label: 'Lưới', Icon: Table2 },
                   { view: 'list', label: 'Danh sách', Icon: List },
                   { view: 'gallery', label: 'Ảnh', Icon: Images },
                 ] as const
@@ -1267,6 +1266,19 @@ function BoardScreen({ mayCreate, mayManage }: { mayCreate: boolean; mayManage: 
       {list ? (
         rows.error ? (
           <Retry error={rows.error} onRetry={rows.reload} onClear={noFilter ? undefined : clear} />
+        ) : grid ? (
+          <BoardGrid
+            user={session.user}
+            rows={rows.data?.rows ?? null}
+            total={rows.data?.total ?? 0}
+            options={options.data}
+            withSales={!partner}
+            group={url.group}
+            openRow={url.task}
+            empty={empty}
+            onGroup={(next) => void setUrl({ group: next })}
+            onOpen={open}
+          />
         ) : gallery ? (
           <BoardGallery
             rows={rows.data?.rows ?? null}

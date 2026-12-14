@@ -239,6 +239,36 @@ export const designRowsParams = (filters: DesignBoardFilters, page: number, sort
 export const useDesignRows = (filters: DesignBoardFilters, page: number, sort: string, enabled = true): Query<DesignTaskRows> =>
   useQuery(DESIGN_BOARD_METHOD.rows, designRowsParams(filters, page, sort), enabled, { keepPrevious: true })
 
+/** The grid reads its rows in pages of the server's largest size, at most `DESIGN_GRID_PAGES` of them, and shows them as
+ * one sheet: grouping, sorting and the totals then work on every row it holds. */
+export const DESIGN_GRID_PAGE = 100
+export const DESIGN_GRID_PAGES = 5
+
+const gridParams = (filters: DesignBoardFilters, page: number) => ({ ...filterParams(filters), start: page * DESIGN_GRID_PAGE, page_length: DESIGN_GRID_PAGE, order_by: 'deadline' })
+
+/** The first `DESIGN_GRID_PAGES` pages of the list's rows as one answer; the pages after the first are asked once the first
+ * says there are more rows. `total` stays the server's count, so the screen can say when it shows fewer. */
+export function useDesignGridRows(filters: DesignBoardFilters, enabled: boolean): Query<DesignTaskRows> {
+  const first = useQuery<DesignTaskRows>(DESIGN_BOARD_METHOD.rows, gridParams(filters, 0), enabled, { keepPrevious: true })
+  const total = first.data?.total ?? 0
+  const more = (page: number) => enabled && total > page * DESIGN_GRID_PAGE
+  // Hooks are called the same number of times on every render: one per page, each asked only when needed.
+  const p1 = useQuery<DesignTaskRows>(DESIGN_BOARD_METHOD.rows, gridParams(filters, 1), more(1), { keepPrevious: true })
+  const p2 = useQuery<DesignTaskRows>(DESIGN_BOARD_METHOD.rows, gridParams(filters, 2), more(2), { keepPrevious: true })
+  const p3 = useQuery<DesignTaskRows>(DESIGN_BOARD_METHOD.rows, gridParams(filters, 3), more(3), { keepPrevious: true })
+  const p4 = useQuery<DesignTaskRows>(DESIGN_BOARD_METHOD.rows, gridParams(filters, 4), more(4), { keepPrevious: true })
+  const pages = [first, p1, p2, p3, p4].filter((_, page) => page === 0 || more(page))
+  const ready = pages.every((page) => page.data)
+  return {
+    // A task that moved between two page reads could come twice: it is kept once.
+    data: first.data && ready ? { rows: [...new Map(pages.flatMap((page) => page.data?.rows ?? []).map((row) => [row.name, row])).values()], total } : null,
+    loading: pages.some((page) => page.loading),
+    error: pages.find((page) => page.error)?.error ?? null,
+    offline: first.offline,
+    reload: () => pages.forEach((page) => page.reload()),
+  }
+}
+
 /** The next cards of one column ("Xem thêm"). */
 export const useDesignColumnPage = (): Mutation<{ status: DesignColumnStatus; filters: string; start: number }, DesignBoardColumn> =>
   useMutation(DESIGN_BOARD_METHOD.column)
