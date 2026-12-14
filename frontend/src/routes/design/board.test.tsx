@@ -1356,7 +1356,7 @@ describe('DesignBoard create', () => {
     const dialog = screen.getByRole('dialog', { name: 'Tạo task' })
     await choose(dialog, 'Loại thiết kế', 'Mug wrap')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Tạo task' }))
-    expect(await screen.findByText('Đã tạo task MUG-ABC70, nhưng bộ lọc hiện tại đang ẩn task này')).toBeTruthy()
+    expect(await screen.findByText('Đã tạo task MUG-ABC70. Bộ lọc đang ẩn task này.')).toBeTruthy()
     // A toast with a button is not taken away by the clock, as a plain one is (the next test).
     expect(timeouts).not.toHaveBeenCalledWith(expect.any(Function), 6000)
     await userEvent.click(screen.getByRole('button', { name: 'Mở task' }))
@@ -2221,5 +2221,75 @@ describe('DesignBoard lanes by designer', () => {
     expect(params().get('lanes')).toBe('designer')
     expect(params().get('mine')).toBeNull()
     expect(bars()).toHaveLength(4)
+  })
+})
+
+describe('the claim button on a card', () => {
+  const WORKER = [READ, 'design.task.work']
+  const button = () => screen.queryByRole('button', { name: 'Nhận việc MUG-ABC61' })
+  const toast = () => screen.getByRole('status', { name: 'Kết quả thao tác' })
+
+  it('is offered only to a person who takes work', () => {
+    state.board = query(board([card()]))
+    renderBoard('/design/board')
+    expect(button()).toBeNull()
+    cleanup()
+    renderBoard('/design/board', WORKER)
+    expect(button()).toBeTruthy()
+  })
+
+  it('claims the card through the call of the sheet without opening it, and offers the way back', async () => {
+    state.board = query(board([card()]))
+    claimRun.mockResolvedValue('in_progress')
+    unclaimRun.mockResolvedValue('todo')
+    renderBoard('/design/board', WORKER)
+    await userEvent.click(button() as HTMLElement)
+    await waitFor(() => expect(claimRun).toHaveBeenCalledWith({ task: 'DT-0001', seen_status: 'todo' }))
+    expect(moved).toEqual([['DT-0001', 'in_progress']])
+    expect(await within(toast()).findByText('Đã nhận việc MUG-ABC61')).toBeTruthy()
+    expect(new URLSearchParams(window.location.search).get('task')).toBeNull()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Hoàn tác' }))
+    await waitFor(() => expect(unclaimRun).toHaveBeenCalledWith({ task: 'DT-0001', seen_status: 'in_progress' }))
+  })
+
+  it("says the server's refusal in the toast of the board and lets the person try again", async () => {
+    state.board = query(board([card()]))
+    claimRun.mockRejectedValue({ kind: 'server', status: 403, title: 'Không thực hiện được', detail: 'Task đã giao cho người khác.' } satisfies UiError)
+    renderBoard('/design/board', WORKER)
+    await userEvent.click(button() as HTMLElement)
+    expect(await within(toast()).findByText('Task đã giao cho người khác.')).toBeTruthy()
+    await waitFor(() => expect(button()?.getAttribute('aria-disabled')).toBeNull())
+  })
+
+  it('gives the focus back to the card a refused claim left, and to the next card after a claim', async () => {
+    state.board = query(board([card(), card({ name: 'DT-0002', sku: 'MUG-ABC62' })]))
+    // The card the person acted on leaves the focus behind, as the board does when it moves a card.
+    const dropFocus = () => (document.activeElement as HTMLElement).blur()
+    claimRun.mockImplementationOnce(async () => {
+      dropFocus()
+      throw { kind: 'server', status: 403, title: 'Không thực hiện được', detail: 'Task đã giao cho người khác.' } satisfies UiError
+    })
+    renderBoard('/design/board', WORKER)
+    await userEvent.click(button() as HTMLElement)
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: /^MUG-ABC61/ })))
+    claimRun.mockImplementationOnce(async () => {
+      dropFocus()
+      return 'in_progress'
+    })
+    await userEvent.click(button() as HTMLElement)
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: /^MUG-ABC62/ })))
+  })
+
+  it('leaves the focus where the person put it while a claim is on its way', async () => {
+    state.board = query(board([card(), card({ name: 'DT-0002', sku: 'MUG-ABC62' })]))
+    claimRun.mockResolvedValue('in_progress')
+    renderBoard('/design/board', WORKER)
+    await userEvent.click(button() as HTMLElement)
+    const search = screen.getByRole('combobox', { name: 'Tìm SKU' })
+    search.focus()
+    await within(toast()).findByText('Đã nhận việc MUG-ABC61')
+    await new Promise((resolve) => requestAnimationFrame(() => resolve(null)))
+    expect(document.activeElement).toBe(search)
   })
 })

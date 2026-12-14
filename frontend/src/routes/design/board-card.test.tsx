@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { personColours } from '@vet/ui'
@@ -295,14 +295,110 @@ describe('BoardCard wait chip', () => {
   })
 })
 
+describe('BoardCard claim button', () => {
+  const ME = 'designer@example.test'
+  function renderClaimable(extra: Partial<DesignTaskCard> = {}, onClaim: (card: DesignTaskCard) => Promise<void> = vi.fn().mockResolvedValue(undefined), density: CardDensity = 'wide') {
+    const onOpen = vi.fn()
+    render(<BoardCard card={card(extra)} options={options()} density={density} onOpen={onOpen} viewer={ME} onClaim={onClaim} />)
+    return { onOpen, onClaim }
+  }
+  const claimButton = () => screen.queryByRole('button', { name: 'Nhận việc MUG-ABC61' })
+
+  it('offers the claim on a waiting card nobody holds or the viewer holds, named by its SKU', () => {
+    renderClaimable()
+    expect(claimButton()?.textContent).toBe('Nhận việc')
+    cleanup()
+    renderClaimable({ designer: ME })
+    expect(claimButton()).toBeTruthy()
+  })
+
+  it('offers nothing on another status, a card held by another designer, a Lark row, or without a claim to run', () => {
+    renderClaimable({ status: 'in_progress' })
+    expect(claimButton()).toBeNull()
+    cleanup()
+    renderClaimable({ designer: 'drawer@example.test' })
+    expect(claimButton()).toBeNull()
+    cleanup()
+    renderClaimable({ is_legacy: 1 })
+    expect(claimButton()).toBeNull()
+    cleanup()
+    renderCard()
+    expect(claimButton()).toBeNull()
+  })
+
+  it('is a sibling of the card button, not inside it, and a click claims without opening the sheet', async () => {
+    const { onOpen, onClaim } = renderClaimable()
+    const button = claimButton() as HTMLElement
+    expect(button.closest('button[data-task]')).toBeNull()
+    await userEvent.click(button)
+    expect(onClaim).toHaveBeenCalledWith(expect.objectContaining({ name: 'DT-0001' }))
+    expect(onOpen).not.toHaveBeenCalled()
+  })
+
+  it('shows itself pending until the claim settles, and sends nothing twice', async () => {
+    let settle: () => void = () => undefined
+    const onClaim = vi.fn(() => new Promise<void>((resolve) => (settle = resolve)))
+    renderClaimable({}, onClaim)
+    await userEvent.click(claimButton() as HTMLElement)
+    const busy = screen.getByRole('button', { name: 'Đang nhận việc MUG-ABC61' }) as HTMLButtonElement
+    // Not `disabled`: a disabled button drops the keyboard's focus.
+    expect(busy.disabled).toBe(false)
+    expect(busy.getAttribute('aria-disabled')).toBe('true')
+    expect(busy.getAttribute('aria-busy')).toBe('true')
+    expect(busy.textContent).toBe('Đang nhận…')
+    busy.focus()
+    await userEvent.click(busy)
+    expect(onClaim).toHaveBeenCalledTimes(1)
+    expect(document.activeElement).toBe(busy)
+    await act(async () => settle())
+    expect(claimButton()?.getAttribute('aria-disabled')).toBeNull()
+  })
+
+  it('comes after the quick look button in the tab order', () => {
+    renderClaimable({ cover: COVER, cover_full: FULL })
+    const buttons = screen.getAllByRole('button').map((button) => button.getAttribute('aria-label') ?? button.textContent)
+    expect(buttons.indexOf('Nhận việc MUG-ABC61')).toBeGreaterThan(buttons.indexOf('Xem nhanh ảnh MUG-ABC61'))
+  })
+
+  it('adds no strip under the card: only its last row keeps clear of the button', () => {
+    const opener = () => screen.getByRole('button', { name: /^MUG-ABC61/ })
+    renderClaimable()
+    expect(opener().className).not.toMatch(/\bpb-/)
+    // Nobody holds it and no chip: the designer line is the last row.
+    expect(screen.getByText('Chưa giao').className).toContain('pr-28')
+    cleanup()
+    renderClaimable({ priority: 2, deadline: '2099-12-24 17:00:00' })
+    expect(opener().className).not.toMatch(/\bpb-/)
+    expect(screen.getByText('Chưa giao').className).not.toContain('pr-28')
+    expect(screen.getByText('Hạn 24/12').parentElement?.className).toContain('pr-28')
+    cleanup()
+    renderClaimable({}, undefined, 'compact')
+    expect(screen.getByText('Chưa giao').className).toContain('pr-28')
+    cleanup()
+    renderClaimable({ priority: 2 }, undefined, 'compact')
+    expect(screen.getByText('Chưa giao').className).not.toContain('pr-28')
+    cleanup()
+    renderCard()
+    expect(screen.getByText('Chưa giao').className).not.toContain('pr-28')
+  })
+
+  it('is the touch-sized button of the Workspace', () => {
+    renderClaimable()
+    expect((claimButton() as HTMLElement).className).toContain('mobile:h-11')
+  })
+})
+
 describe('columnAge', () => {
   const now = new Date('2026-12-10T12:00:00+07:00')
   it('counts the whole days a task of the board has waited to be taken or been worked on', () => {
     expect(columnAge(card({ status: 'todo', requested_at: '2026-12-07 09:00:00' }), now)).toEqual({ text: 'chờ nhận 3 ngày', late: false })
     expect(columnAge(card({ status: 'in_progress', started_at: '2026-12-01 08:00:00' }), now)).toEqual({ text: 'đang làm 9 ngày', late: true })
   })
-  it('says nothing under a day, without a date, for a Lark row or in a column with its own clock', () => {
-    expect(columnAge(card({ status: 'todo', requested_at: '2026-12-10 01:00:00' }), now)).toBeNull()
+  it('shows nothing at 47 hours 59 minutes and "2 ngày" from 48 hours, so one day of waiting is not mistaken for the late chip', () => {
+    expect(columnAge(card({ status: 'todo', requested_at: '2026-12-08 12:00:01' }), now)).toBeNull()
+    expect(columnAge(card({ status: 'todo', requested_at: '2026-12-08 12:00:00' }), now)).toEqual({ text: 'chờ nhận 2 ngày', late: false })
+  })
+  it('says nothing without a date, for a Lark row or in a column with its own clock', () => {
     expect(columnAge(card({ status: 'in_progress', started_at: null }), now)).toBeNull()
     expect(columnAge(card({ status: 'todo', requested_at: '2026-11-01 09:00:00', is_legacy: 1 }), now)).toBeNull()
     expect(columnAge(card({ status: 'submitted', requested_at: '2026-11-01 09:00:00' }), now)).toBeNull()
