@@ -792,6 +792,8 @@ export function AssignStep({ task, options, onBack, onDone }: { task: DesignTask
   const assign = useAssignDesignTask()
   const step = useStepRun(onDone)
   const name = options.designers.find((entry) => entry.name === designer)?.full_name || designer
+  // Nobody else to pick: the button is off already, and the step says why instead of the server after the click.
+  const nobody = !options.designers.some((entry) => entry.name !== task.designer)
   return (
     <Step
       title="Giao cho"
@@ -816,6 +818,7 @@ export function AssignStep({ task, options, onBack, onDone }: { task: DesignTask
         </>
       }
     >
+      {nobody ? <Notice tone="warn" title="Chưa có designer nào khác để giao task này." /> : null}
       <DesignerSelect designers={options.designers} value={designer} onChange={setDesigner} empty={null} />
     </Step>
   )
