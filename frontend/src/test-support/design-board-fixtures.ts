@@ -67,8 +67,8 @@ export function board(cards: DesignTaskCard[] = [], counts: Partial<Record<Desig
 
 export const options = (extra: Partial<DesignBoardOptions> = {}): DesignBoardOptions => ({
   stores: [
-    { name: 'E2EDS', label: 'Demo design store', status: 'live', default_designer: null },
-    { name: 'E2EOLD', label: 'Old Lark store', status: 'legacy', default_designer: null },
+    { name: 'E2EDS', label: 'Demo design store', status: 'live', default_designer: null, may_ask: true },
+    { name: 'E2EOLD', label: 'Old Lark store', status: 'legacy', default_designer: null, may_ask: true },
   ],
   categories: [
     { name: 'CAT-WRAP', category_name: 'Mug wrap', product: 'MUG', points: 2, group_name: null },

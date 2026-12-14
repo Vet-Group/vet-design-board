@@ -420,8 +420,8 @@ describe('the keys of the board', () => {
 
   it('starts "Tạo task" on the store the board is narrowed to', async () => {
     const stores = [
-      { name: 'E2EDS', label: 'Demo design store', status: 'live' as const, default_designer: null },
-      { name: 'E2EB', label: 'Second design store', status: 'live' as const, default_designer: null },
+      { name: 'E2EDS', label: 'Demo design store', status: 'live' as const, default_designer: null, may_ask: true },
+      { name: 'E2EB', label: 'Second design store', status: 'live' as const, default_designer: null, may_ask: true },
     ]
     state.options = query(options({ stores }))
     const { unmount } = renderBoard(LEAD, ['design.task.create'], '?store=E2EB')
