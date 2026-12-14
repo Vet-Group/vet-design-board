@@ -1,10 +1,11 @@
 """The design overview: per designer and store, the tasks in each column of the board, done in the month and overdue,
 counted under the person's store scope; the Lark rows apart, as on the board; a partner sees its own stores, and the
 people by name only. The performance of each designer in a month is for `design.points.read` only, under the same
-store scope."""
+store scope. The Creative Lead's dashboard (`lead_stats`) reads the same people, under the board's store scope."""
 
 import json
 from datetime import datetime, timedelta
+from unittest.mock import patch
 
 import frappe
 from frappe.utils import add_months, getdate, now_datetime
@@ -12,7 +13,7 @@ from vet_erp.contract import testing
 from vet_erp.contract.testing import PARTNER_ROLE
 
 from vet_design_board import design_task
-from vet_design_board.design_board_setup import CREATIVE_LEAD, TASK
+from vet_design_board.design_board_setup import CATEGORY, CREATIVE_LEAD, ROUND, TASK
 from vet_design_board.screens import design_overview
 from vet_design_board.tests.design_board_testing import (
 	CHANNEL_A,
@@ -267,3 +268,208 @@ class TestDesignerStats(BoardCase):
 		self.assertRaises(
 			frappe.FrappeTypeError, self.as_user, LEAD, design_overview.designer_stats, design_store=["ABC"]
 		)
+
+
+LIMITED_LEAD_2 = testing.email("desboard-ov-limited-lead-2")
+
+
+class TestLeadStats(BoardCase):
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		# A Creative Lead who sees one store only.
+		testing.make_user(LIMITED_LEAD_2, (CREATIVE_LEAD,))
+		frappe.get_doc(
+			{
+				"doctype": "User Permission",
+				"user": LIMITED_LEAD_2,
+				"allow": "VET Channel Store",
+				"for_value": CHANNEL_A,
+			}
+		).insert(ignore_permissions=True)
+
+	def decided(
+		self, *, designer=DRAWER, store="ABC", wait=2.0, decision="approved", at_=None, category=None
+	) -> str:
+		"""A task whose one round `designer` handed in `wait` hours before it was decided at `at_` (March 3 at noon),
+		with the moments set to the made-up ones: the flow stamps the clock, which a month of March cannot use."""
+		decided_at = at_ or at(3, 12)
+		task = self.new(user=LEAD_SELLER, design_store=store, category=category or self.mug)["task"]
+		self.as_user(designer, design_task.claim, task, "todo")
+		self.as_user(designer, design_task.submit, task, "in_progress", result_links=LINK)
+		if decision == "approved":
+			self.as_user(LEAD_SELLER, design_task.approve, task, 1)
+			frappe.db.set_value(TASK, task, {"done_at": decided_at, "done_day": decided_at.date()})
+		else:
+			self.as_user(LEAD_SELLER, design_task.return_, task, 1, "Chữ chưa rõ")
+		frappe.db.set_value(
+			ROUND,
+			{"parent": task},
+			{"submitted_at": decided_at - timedelta(hours=wait), "decided_at": decided_at},
+		)
+		return task
+
+	def lead(self, user=LEAD, **kwargs) -> dict:
+		kwargs.setdefault("month", MARCH)
+		answer = self.as_user(user, design_overview.lead_stats, **kwargs)
+		self.assertEqual(answer["month"], kwargs["month"])
+		return answer
+
+	def test_only_a_person_with_the_points_right_reads_it(self):
+		for user in (SELLER_A, DRAWER, OUTSIDER):
+			with self.subTest(user=user):
+				self.assertRaises(frappe.PermissionError, self.as_user, user, design_overview.lead_stats)
+		for user in (LEAD, HR_USER, "Administrator"):
+			with self.subTest(user=user):
+				self.lead(user)
+		# HR reads the board's own stores, of which none is granted to it: the answer is empty, not refused.
+		self.decided()
+		self.assertEqual(self.lead(HR_USER)["review"]["decided"], 0)
+
+	def test_the_wait_for_a_decision_is_the_mean_of_the_decided_rounds_of_the_month(self):
+		for wait in (2, 10, 30):
+			self.decided(wait=wait)
+		review = self.lead()["review"]
+		self.assertEqual(review["decided"], 3)
+		self.assertEqual(review["avg_hours"], 14.0)
+		self.assertEqual(review["buckets"], {"le4h": 1, "le24h": 1, "over24h": 1})
+
+	def test_the_groups_are_cut_at_four_and_twenty_four_hours_and_the_month_at_its_edges(self):
+		self.decided(wait=4, at_=at(1))  # the first moment of the month; four hours is in the first group
+		self.decided(
+			wait=24, at_=datetime(2026, 3, 31, 23, 59, 59)
+		)  # the last second; 24 hours is in the second
+		self.decided(wait=4.5, at_=datetime(2026, 4, 1))  # April
+		self.decided(wait=4.5, at_=datetime(2026, 2, 28, 23, 59, 59))  # February
+		review = self.lead()["review"]
+		self.assertEqual((review["decided"], review["avg_hours"]), (2, 14.0))
+		self.assertEqual(review["buckets"], {"le4h": 1, "le24h": 1, "over24h": 0})
+
+	def test_a_round_not_decided_a_void_task_and_a_lark_row_count_nowhere(self):
+		self.decided(wait=2)
+		voided = self.decided(wait=2)
+		frappe.db.set_value(TASK, voided, "status", "void")
+		# A round handed in but not decided, and one that the clock says was decided before it was handed in.
+		open_round = self.decided(wait=2)
+		frappe.db.set_value(ROUND, {"parent": open_round}, "decided_at", None)
+		self.decided(wait=-3)
+		legacy = self.legacy_task("done")
+		frappe.db.set_value(TASK, legacy, {"done_at": at(3), "done_day": at(3).date()})
+		frappe.get_doc(
+			{
+				"doctype": ROUND,
+				"parent": legacy,
+				"parenttype": TASK,
+				"parentfield": "rounds",
+				"idx": 1,
+				"designer": DRAWER,
+				"submitted_at": at(3, 6),
+				"decided_at": at(3, 12),
+				"decision": "returned",
+			}
+		).db_insert()
+		answer = self.lead()
+		self.assertEqual(answer["review"]["decided"], 1)
+		self.assertEqual(answer["returns"]["total"], {"decided": 1, "returned": 0, "rate": 0.0})
+		# Done tasks count by their approval day, whatever their rounds say; the void task and the Lark row do not.
+		done = {row["day"]: row["n"] for row in answer["throughput"]["days"]}
+		self.assertEqual(done["2026-03-03"], 3)
+
+	def test_returns_by_design_kind_and_by_the_designer_who_handed_the_round_in(self):
+		frappe.db.set_value(CATEGORY, self.mug, "design_kind", "Mug")
+		frappe.db.set_value(CATEGORY, self.tee, "design_kind", "  ")
+		self.decided(decision="returned")
+		self.decided()
+		self.decided()
+		self.decided(designer=DRAWER_2, category=self.tee, decision="returned")
+		moved = self.decided(decision="returned")
+		# The task is now another designer's: the return stays with the one who handed the round in.
+		frappe.db.set_value(TASK, moved, "designer", DRAWER_2)
+		returns = self.lead()["returns"]
+		self.assertEqual(returns["total"], {"decided": 5, "returned": 3, "rate": 0.6})
+		self.assertEqual(
+			[(row["kind"], row["decided"], row["returned"], row["rate"]) for row in returns["by_kind"]],
+			[(None, 1, 1, 1.0), ("Mug", 4, 2, 0.5)],
+		)
+		self.assertEqual(
+			[(row["designer"], row["decided"], row["returned"]) for row in returns["by_designer"]],
+			[(DRAWER_2, 1, 1), (DRAWER, 4, 2)],
+		)
+		self.assertEqual(
+			returns["by_designer"][0]["designer_name"], frappe.db.get_value("User", DRAWER_2, "full_name")
+		)
+
+	def test_the_waiting_tasks_are_the_submitted_column_of_the_board_for_the_same_person(self):
+		self.submitted()
+		self.submitted(user=LEAD_SELLER, design_store="XYZ")
+		for user in (LEAD, LIMITED_LEAD_2):
+			with self.subTest(user=user):
+				self.assertEqual(self.lead(user)["pending"]["count"], len(self.cards(user)["submitted"]))
+		self.assertGreater(self.lead(LEAD)["pending"]["count"], self.lead(LIMITED_LEAD_2)["pending"]["count"])
+		# The months do not matter: what waits, waits now.
+		self.assertEqual(self.lead(month="2020-01")["pending"]["count"], self.lead()["pending"]["count"])
+
+	def test_the_oldest_waiting_task_is_told_in_clock_hours(self):
+		frappe.db.set_value(TASK, self.handed_in, "last_submitted_at", datetime(2026, 3, 1, 8))
+		with patch.object(design_overview, "now_datetime", return_value=datetime(2026, 3, 2, 10)):
+			pending = self.lead()["pending"]
+		self.assertEqual(pending["oldest_at"], datetime(2026, 3, 1, 8))
+		self.assertEqual(pending["oldest_hours"], 26.0)
+		# Nothing waits: no oldest.
+		for name in frappe.get_all(TASK, filters={"status": "submitted"}, pluck="name"):
+			frappe.db.set_value(TASK, name, "status", "todo")
+		pending = self.lead()["pending"]
+		self.assertEqual((pending["count"], pending["oldest_at"], pending["oldest_hours"]), (0, None, None))
+
+	def test_the_done_tasks_per_day_and_per_week_of_the_month(self):
+		for day in (1, 2, 2, 31):
+			self.decided(at_=at(day, 9))
+		self.decided(at_=datetime(2026, 2, 28, 9))
+		self.decided(at_=datetime(2026, 4, 1, 9))
+		with patch.object(design_overview, "now_datetime", return_value=datetime(2026, 4, 10)):
+			shown = self.lead()["throughput"]
+		days = {row["day"]: row["n"] for row in shown["days"]}
+		self.assertEqual(
+			(len(days), days["2026-03-01"], days["2026-03-02"], days["2026-03-31"]), (31, 1, 2, 1)
+		)
+		self.assertEqual(shown["total"], 4)
+		# March 1 is a Sunday, March 31 a Tuesday: the month cuts the first and the last week.
+		self.assertEqual(
+			[(w["week_start"], w["n"], w["partial"]) for w in shown["weeks"]],
+			[
+				("2026-02-23", 1, True),
+				("2026-03-02", 2, False),
+				("2026-03-09", 0, False),
+				("2026-03-16", 0, False),
+				("2026-03-23", 0, False),
+				("2026-03-30", 1, True),
+			],
+		)
+		self.assertEqual(shown["per_day"], round(4 / 31, 1))
+
+	def test_a_person_who_sees_some_stores_counts_only_those(self):
+		self.decided()
+		self.decided(store="XYZ", wait=30, decision="returned")
+		self.assertEqual(self.lead(LEAD)["review"]["decided"], 2)
+		self.assertEqual(self.lead(LIMITED_LEAD_2)["review"]["decided"], 1)
+		self.assertEqual(self.lead(LEAD, design_store="XYZ")["review"]["decided"], 1)
+		self.assertEqual(self.lead(LIMITED_LEAD_2, design_store="XYZ")["review"]["decided"], 0)
+
+	def test_the_filters_narrow_the_figures_and_a_wrong_one_is_refused(self):
+		self.decided()
+		self.assertEqual(self.lead(work_type="video")["review"]["decided"], 0)
+		self.assertEqual(self.lead(work_type="design")["review"]["decided"], 1)
+		for bad in ({"month": "2026-13"}, {"work_type": "x"}):
+			with self.subTest(bad=bad):
+				self.assertRaises(
+					frappe.ValidationError, self.as_user, LEAD, design_overview.lead_stats, **bad
+				)
+		self.assertRaises(
+			frappe.FrappeTypeError, self.as_user, LEAD, design_overview.lead_stats, design_store=["ABC"]
+		)
+		# A month with nothing decided answers zeros and no rate, not an error.
+		empty = self.lead(month="2020-01")
+		self.assertEqual(empty["review"]["decided"], 0)
+		self.assertIsNone(empty["review"]["avg_hours"])
+		self.assertIsNone(empty["returns"]["total"]["rate"])
+		self.assertEqual(empty["returns"]["by_kind"], [])

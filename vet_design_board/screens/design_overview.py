@@ -11,16 +11,22 @@ the board (`design_board._people`): a partner reads their names, never a user id
 `designer_stats(month, work_type, design_store, legacy)` is the performance of each designer in `month`, for a person
 with `design.points.read` (Creative Lead, HR, System Manager): it judges people, so the overview's own gate is not
 enough. Nothing here writes.
+
+`lead_stats(month, work_type, design_store)` is the Creative Lead's dashboard, for the same people as `designer_stats`:
+the waiting time for approval and the share of returned rounds in `month`, the tasks waiting for approval now, and the
+tasks done per day and per week. It reads the board's own tasks only (the Lark rows have no rounds) and, unlike
+`designer_stats`, under the board's store scope, so a count here is the number of rows the board lists for it.
 """
 
 import frappe
 from frappe import _
-from frappe.utils import cint, now_datetime
+from frappe.utils import cint, getdate, now_datetime
 from vet_erp.contract import access
 
 from vet_design_board import design_points
+from vet_design_board.core import design_lead_stats
 from vet_design_board.core import design_task_flow as flow
-from vet_design_board.design_board_setup import TASK
+from vet_design_board.design_board_setup import ROUND, TASK
 from vet_design_board.screens import design_board
 
 OPEN = (flow.TODO, flow.IN_PROGRESS, flow.SUBMITTED, flow.RETURNED, flow.PAUSED)
@@ -157,3 +163,120 @@ def designer_stats(
 	]
 	rows.sort(key=lambda row: (-row["done"], row["designer"]))
 	return {"month": month, "rows": design_board._people(rows)}
+
+
+# A round's wait for the decision, in seconds, and the limits of the three groups the dashboard shows.
+WAIT = "timestampdiff(second, r.submitted_at, r.decided_at)"
+FOUR_HOURS, ONE_DAY = 4 * 3600, 24 * 3600
+
+
+def _scoped(narrow: list, values: dict) -> str:
+	"""The `and ...` conditions of the board's own tasks (alias `t`) under the `work_type` / `design_store` that were
+	given and the board's store scope (not `outside_audience`), with the values of the placeholders added to `values`."""
+	values.update({field: value for field, _op, value in narrow})
+	conditions = ["t.is_legacy = 0", *(f"t.`{field}` = %({field})s" for field, _op, _value in narrow)]
+	if scope := access.store_condition(TASK, alias="t"):
+		conditions.append(scope)
+	return "".join(f" and {condition}" for condition in conditions)
+
+
+def _rates(rows: list, key: str) -> list:
+	"""`rows` (decided, returned) grouped by `key`: each with its returned share, the highest first."""
+	grouped: dict = {}
+	for row in rows:
+		group = grouped.setdefault(row[key], {key: row[key], "decided": 0, "returned": 0})
+		group["decided"] += row["decided"]
+		group["returned"] += row["returned"]
+	out = [{**group, "rate": _rate(group["returned"], group["decided"])} for group in grouped.values()]
+	return sorted(out, key=lambda row: (-(row["rate"] or 0), -row["decided"], row[key] or ""))
+
+
+@frappe.whitelist(methods=["GET"])
+def lead_stats(
+	month: str | None = None,
+	work_type: str | None = None,
+	design_store: str | None = None,
+) -> dict:
+	"""The figures of `month` for the Creative Lead.
+
+	`review`: the rounds decided in the month (approved or returned) with the mean wait from submission to decision in
+	clock hours, and how many waited up to 4 hours, up to 24 and longer. `pending`: the tasks waiting for approval now,
+	whatever the month, and how long the oldest has waited. `returns`: the share of decided rounds that were returned,
+	in all, by the design kind of the task's category (None: no kind) and by the designer who handed the round in (not
+	the task's current designer). `throughput`: the tasks done per day and per ISO week, by their approval day.
+
+	Raw SQL grouped in the database, one month at most: three reads. A void task counts nowhere; a round without a
+	submission moment, or decided before it, has no wait and is left out of `review` and `returns`."""
+	access.require(STATS)
+	month = month or now_datetime().strftime("%Y-%m")
+	first, last = design_points.bounds(month)
+	start, end = design_points.times(month)
+	now = now_datetime()
+	values = {"start": start, "end": end, "first": first, "last": last}
+	extra = _scoped(_narrow(work_type, design_store), values)
+	# nosemgrep: frappe-sql-format-injection  # constants, %(name)s placeholders and the store condition (escaped) are formatted in
+	decided_query = f"""select r.designer, nullif(trim(c.design_kind), '') as kind, count(*) as decided,
+			sum(r.decision = 'returned') as returned, sum({WAIT}) as wait_sum,
+			sum({WAIT} <= {FOUR_HOURS}) as le4h,
+			sum({WAIT} > {FOUR_HOURS} and {WAIT} <= {ONE_DAY}) as le24h,
+			sum({WAIT} > {ONE_DAY}) as over24h
+		from `tab{ROUND}` r
+		join `tab{TASK}` t on t.name = r.parent and r.parenttype = '{TASK}'
+		left join `tabVET Design Category` c on c.name = t.category
+		where r.decided_at >= %(start)s and r.decided_at < %(end)s
+			and r.submitted_at is not null and r.submitted_at <= r.decided_at
+			and t.status != 'void'{extra}
+		group by r.designer, kind"""
+	decided = [
+		{
+			"designer": row.designer,
+			"kind": row.kind,
+			**{key: int(row[key]) for key in ("decided", "returned", "le4h", "le24h", "over24h")},
+			"wait_sum": int(row.wait_sum),
+		}
+		for row in frappe.db.sql(decided_query, values, as_dict=True)
+	]
+	total = sum(row["decided"] for row in decided)
+	returned = sum(row["returned"] for row in decided)
+	wait_sum = sum(row["wait_sum"] for row in decided)
+
+	# nosemgrep: frappe-sql-format-injection  # constants and the store condition (escaped) are formatted in
+	[waiting] = frappe.db.sql(
+		f"""select count(*) as n, min(t.last_submitted_at) as oldest from `tab{TASK}` t
+		where t.status = 'submitted'{extra}""",
+		values,
+		as_dict=True,
+	)
+	oldest = waiting.oldest
+	# nosemgrep: frappe-sql-format-injection  # constants and the store condition (escaped) are formatted in
+	done = frappe.db.sql(
+		f"""select t.done_day, count(*) as n from `tab{TASK}` t
+		where t.status = 'done' and t.done_day between %(first)s and %(last)s{extra} group by t.done_day""",
+		values,
+		as_dict=True,
+	)
+	shown = design_lead_stats.throughput(
+		{getdate(row.done_day): int(row.n) for row in done}, first, last, getdate(now)
+	)
+
+	return {
+		"month": month,
+		"review": {
+			"decided": total,
+			"avg_hours": round(wait_sum / total / 3600, 1) if total else None,
+			"buckets": {key: sum(row[key] for row in decided) for key in ("le4h", "le24h", "over24h")},
+		},
+		"pending": {
+			"count": int(waiting.n),
+			"oldest_at": oldest,
+			"oldest_hours": round(max((now - oldest).total_seconds(), 0) / 3600, 1) if oldest else None,
+		},
+		"returns": {
+			"total": {"decided": total, "returned": returned, "rate": _rate(returned, total)},
+			"by_kind": _rates(decided, "kind"),
+			"by_designer": design_board._people(
+				[row for row in _rates(decided, "designer") if row["designer"]]
+			),
+		},
+		"throughput": {**shown, "total": sum(row["n"] for row in shown["days"])},
+	}

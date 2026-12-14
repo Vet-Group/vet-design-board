@@ -50,6 +50,7 @@ MATRIX = {
 	"screens.design_board.task": (RECORD, {"name": "@dtask"}),
 	"screens.design_board.duplicates": (LIST, {"design_store": "@dstore", "category": "TEST"}),
 	"screens.design_overview.overview": (LIST, {}),
+	"screens.design_overview.lead_stats": (LIST, {}),
 }
 
 NO_STORE = {
