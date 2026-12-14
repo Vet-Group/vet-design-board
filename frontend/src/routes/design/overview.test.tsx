@@ -317,7 +317,7 @@ describe('DesignOverview', () => {
     })
 
     it('opens the board lists on its own tasks under the filters, and clears them from an empty block', async () => {
-      state.lead = query(leadStats({ review: { decided: 0, avg_hours: null, buckets: { le4h: 0, le24h: 0, over24h: 0 } } }))
+      state.lead = query(leadStats({ review: { decided: 0, avg_hours: null, buckets: { le4h: 0, h4_24: 0, over24h: 0 } } }))
       renderOverview('/design/overview?tab=lead&type=video&store=E2EDS&legacy=1', LEAD)
       expect(within(screen.getByText(/^Chờ duyệt · bây giờ$/).parentElement as HTMLElement).getByRole('link', { name: '4' }).getAttribute('href')).toBe(
         '/design/board?view=list&status=submitted&legacy=0&store=E2EDS&type=video',

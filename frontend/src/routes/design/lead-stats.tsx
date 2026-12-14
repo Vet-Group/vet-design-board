@@ -230,7 +230,7 @@ export function LeadStatsView({
         {(data) => {
           const { review, pending, returns, throughput } = data
           const decided = review.decided
-          const within = decided ? (review.buckets.le4h + review.buckets.le24h) / decided : null
+          const within = decided ? (review.buckets.le4h + review.buckets.h4_24) / decided : null
           return (
             <>
               <div className="grid grid-cols-5 gap-3 mobile:grid-cols-2">
@@ -295,18 +295,18 @@ export function LeadStatsView({
                   ) : (
                     <>
                       <StackedBar
-                        label={`Chờ duyệt ${period}: ${review.buckets.le4h} vòng đến 4 giờ, ${review.buckets.le24h} vòng từ 4 đến 24 giờ, ${review.buckets.over24h} vòng trên 24 giờ`}
+                        label={`Chờ duyệt ${period}: ${review.buckets.le4h} vòng đến 4 giờ, ${review.buckets.h4_24} vòng từ 4 đến 24 giờ, ${review.buckets.over24h} vòng trên 24 giờ`}
                         unit="vòng"
                         segments={[
                           { key: 'le4h', label: 'Đến 4 giờ', value: review.buckets.le4h, series: 1 },
-                          { key: 'le24h', label: '4–24 giờ', value: review.buckets.le24h, series: 2 },
+                          { key: 'h4_24', label: '4–24 giờ', value: review.buckets.h4_24, series: 2 },
                           { key: 'over24h', label: 'Trên 24 giờ', value: review.buckets.over24h, series: 3 },
                         ]}
                       />
                       <ChartLegend
                         items={[
                           { label: `Đến 4 giờ: ${formatNumber(review.buckets.le4h)}`, series: 1 },
-                          { label: `4–24 giờ: ${formatNumber(review.buckets.le24h)}`, series: 2 },
+                          { label: `4–24 giờ: ${formatNumber(review.buckets.h4_24)}`, series: 2 },
                           { label: `Trên 24 giờ: ${formatNumber(review.buckets.over24h)}`, series: 3 },
                         ]}
                       />

@@ -169,7 +169,7 @@ export const sheet = (extra: Partial<DesignTaskSheet> = {}): DesignTaskSheet => 
  */
 export const leadStats = (extra: Partial<LeadStats> = {}): LeadStats => ({
   month: '2026-12',
-  review: { decided: 12, avg_hours: 14.5, buckets: { le4h: 3, le24h: 6, over24h: 3 } },
+  review: { decided: 12, avg_hours: 14.5, buckets: { le4h: 3, h4_24: 6, over24h: 3 } },
   pending: { count: 4, oldest_at: '2026-12-13 08:00:00', oldest_hours: 26.5 },
   returns: {
     total: { decided: 12, returned: 5, rate: 0.4167 },

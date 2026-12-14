@@ -490,7 +490,7 @@ export interface LeadReturnGroup {
 export interface LeadStats {
   month: string
   /** The rounds decided in the month: how many, the mean wait from submission to decision in clock hours, and in three groups. */
-  review: { decided: number; avg_hours: number | null; buckets: { le4h: number; le24h: number; over24h: number } }
+  review: { decided: number; avg_hours: number | null; buckets: { le4h: number; h4_24: number; over24h: number } }
   /** The tasks waiting for approval now, whatever the month, and how long the oldest has waited (hours, server clock). */
   pending: { count: number; oldest_at: string | null; oldest_hours: number | null }
   returns: {

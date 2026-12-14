@@ -119,7 +119,7 @@ describe('LeadStatsView', () => {
   it('shows a dash and says there is nothing yet for a month without decided rounds or done tasks', async () => {
     const onClear = vi.fn()
     const nothing = leadStats({
-      review: { decided: 0, avg_hours: null, buckets: { le4h: 0, le24h: 0, over24h: 0 } },
+      review: { decided: 0, avg_hours: null, buckets: { le4h: 0, h4_24: 0, over24h: 0 } },
       pending: { count: 0, oldest_at: null, oldest_hours: null },
       returns: { total: { decided: 0, returned: 0, rate: null }, by_kind: [], by_designer: [] },
       throughput: { days: [{ day: '2026-12-01', n: 0 }], weeks: [], per_day: 0, total: 0 },
