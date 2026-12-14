@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mockViewport } from '@vet/ui/test-support'
 import { DESIGNER, OTHER_DESIGNER, options, row } from '../../test-support/design-board-fixtures'
 import type { DesignTaskRow } from '../../types/design-board'
-import { BoardGrid, type GridGroup } from './board-grid'
+import { BoardGrid, type GridGroup, type GridSetup } from './board-grid'
 import type { GridEdit } from './board-grid-edit'
 
 afterEach(cleanup)
@@ -20,30 +21,60 @@ const ROWS: DesignTaskRow[] = [
   row({ name: 'DT-3', sku: 'MUG-C3', status: 'done', designer: OTHER_DESIGNER, designer_name: 'Designer Two', rounds_count: 1, points: 1.5 }),
 ]
 
-function renderGrid(extra: { rows?: DesignTaskRow[] | null; total?: number; group?: GridGroup | null; withSales?: boolean; user?: string } = {}) {
+const NO_SETUP: GridSetup = { cols: null, csize: null, rowh: null }
+
+/** The grid under a page that keeps its sort and setup in the address, as `board` does. */
+function Page({ props, sort, setup, onSortChange, onSetupChange }: { props: Omit<Parameters<typeof BoardGrid>[0], 'sort' | 'setup' | 'onSort' | 'onSetup'>; sort: string; setup: GridSetup; onSortChange: (sort: string) => void; onSetupChange: (setup: GridSetup) => void }) {
+  const [address, setAddress] = useState({ sort, setup })
+  return (
+    <BoardGrid
+      {...props}
+      sort={address.sort}
+      setup={address.setup}
+      onSort={(next) => {
+        onSortChange(next)
+        setAddress((now) => ({ ...now, sort: next }))
+      }}
+      onSetup={(next) => {
+        onSetupChange(next)
+        setAddress((now) => ({ ...now, setup: next }))
+      }}
+    />
+  )
+}
+
+function renderGrid(extra: { rows?: DesignTaskRow[] | null; total?: number; group?: GridGroup | null; withSales?: boolean; user?: string; sort?: string; setup?: GridSetup } = {}) {
   const onOpen = vi.fn()
   const onGroup = vi.fn()
+  const onSort = vi.fn<(sort: string) => void>()
+  const onSetup = vi.fn<(setup: GridSetup) => void>()
   const save = vi.fn<GridEdit['save']>(() => Promise.resolve())
   const reload = vi.fn()
   const tree = (rows: DesignTaskRow[] | null) => (
-    <BoardGrid
-      user={extra.user ?? 'seller@example.test'}
-      rows={rows}
-      total={extra.total ?? rows?.length ?? 0}
-      options={options()}
-      withSales={extra.withSales ?? true}
-      group={extra.group ?? null}
-      openRow={null}
-      empty={<p>Không có task</p>}
-      edit={{ save, reload }}
-      onGroup={onGroup}
-      onOpen={onOpen}
+    <Page
+      props={{
+        user: extra.user ?? 'seller@example.test',
+        rows,
+        total: extra.total ?? rows?.length ?? 0,
+        options: options(),
+        withSales: extra.withSales ?? true,
+        group: extra.group ?? null,
+        openRow: null,
+        empty: <p>Không có task</p>,
+        edit: { save, reload },
+        onGroup,
+        onOpen,
+      }}
+      sort={extra.sort ?? ''}
+      setup={extra.setup ?? NO_SETUP}
+      onSortChange={onSort}
+      onSetupChange={onSetup}
     />
   )
   const view = render(tree(extra.rows === undefined ? ROWS : extra.rows))
   // The same grid with other rows, as when the rows were read again.
   const again = (rows: DesignTaskRow[]) => view.rerender(tree(rows))
-  return { ...view, onOpen, onGroup, save, reload, again }
+  return { ...view, onOpen, onGroup, onSort, onSetup, save, reload, again }
 }
 
 const grid = () => screen.getByRole('table', { name: 'Lưới task thiết kế' })
@@ -187,6 +218,75 @@ describe('BoardGrid', () => {
     expect(onGroup).toHaveBeenCalledWith('designer')
   })
 
+  it('keeps the sort in the address: it hands a click to the address, and draws the sort the address names', async () => {
+    const { onSort, unmount } = renderGrid()
+    const points = () => within(grid()).getByRole('columnheader', { name: /Điểm/ })
+    await userEvent.click(within(points()).getByRole('button'))
+    expect(onSort).toHaveBeenLastCalledWith('points desc')
+    await userEvent.click(within(points()).getByRole('button'))
+    expect(onSort).toHaveBeenLastCalledWith('points asc')
+    await userEvent.click(within(points()).getByRole('button'))
+    expect(onSort).toHaveBeenLastCalledWith('')
+    unmount()
+    renderGrid({ sort: 'points desc' })
+    expect(points().getAttribute('aria-sort')).toBe('descending')
+    expect(skus()).toEqual(['MUG-A1', 'MUG-C3', 'MUG-B2'])
+    cleanup()
+    // The list's own sorts are columns of the grid; a name that is none, or no direction, still reads.
+    renderGrid({ sort: 'priority' })
+    expect(within(grid()).getByRole('columnheader', { name: /Ưu tiên/ }).getAttribute('aria-sort')).toBe('ascending')
+    cleanup()
+    renderGrid({ sort: 'nowhere desc' })
+    expect(within(grid()).getAllByRole('columnheader').filter((cell) => cell.getAttribute('aria-sort'))).toHaveLength(0)
+  })
+
+  it('shows when a task entered its status as a column that waits in "Cột", and sorts by it with the empty ones last', async () => {
+    const rows = [
+      row({ name: 'DT-1', sku: 'MUG-1', status_since: '2026-12-03 09:30:00' }),
+      row({ name: 'DT-2', sku: 'MUG-2', status_since: null }),
+      row({ name: 'DT-3', sku: 'MUG-3', status_since: '2026-12-01 08:00:00' }),
+    ]
+    renderGrid({ rows })
+    expect(headers()).not.toContain('Lần cập nhật cuối')
+    cleanup()
+    renderGrid({ rows, setup: { cols: ['sku', 'status_since'], csize: null, rowh: null }, sort: 'status_since asc' })
+    expect(headers().slice(1)).toEqual(['SKU', 'Lần cập nhật cuối'])
+    expect(skus()).toEqual(['MUG-3', 'MUG-1', 'MUG-2'])
+    expect(within(grid()).getAllByRole('row')[1]?.textContent).toContain('01/12 08:00')
+    cleanup()
+    renderGrid({ rows, setup: { cols: ['sku', 'status_since'], csize: null, rowh: null }, sort: 'status_since desc' })
+    expect(skus()).toEqual(['MUG-1', 'MUG-3', 'MUG-2'])
+  })
+
+  it('writes the setup it draws to the address, and draws the setup an address names before the person\'s own', async () => {
+    const { onSetup, unmount } = renderGrid()
+    // An address with none gets the grid as it first comes.
+    expect(onSetup).toHaveBeenCalledTimes(1)
+    expect(onSetup.mock.calls[0]?.[0]).toEqual({ cols: ['sku', 'theme', 'status', 'designer', 'deadline', 'priority', 'design_store', 'category', 'rounds_count', 'sales', 'points'], csize: null, rowh: null })
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Cao hàng' }), 'tall')
+    expect(onSetup).toHaveBeenLastCalledWith(expect.objectContaining({ rowh: 'tall' }))
+    await userEvent.click(screen.getByRole('button', { name: /^Cột/ }))
+    await userEvent.click(within(screen.getByRole('dialog', { name: 'Cột của lưới' })).getByRole('checkbox', { name: 'Chủ đề' }))
+    expect(onSetup.mock.lastCall?.[0].cols).not.toContain('theme')
+    expect(onSetup.mock.lastCall?.[0].rowh).toBe('tall')
+    unmount()
+    // The person's own choices on this browser (tall rows, no theme) stand when the address has none; an address that has one wins.
+    renderGrid({ setup: { cols: ['sku', 'rounds_count', 'status'], csize: ['status:200', 'theme:300', 'nowhere:50', 'sku:wide'], rowh: 'short' } })
+    expect(headers().slice(1)).toEqual(['SKU', 'Lần nộp', 'Trạng thái'])
+    expect((screen.getByRole('combobox', { name: 'Cao hàng' }) as HTMLSelectElement).value).toBe('short')
+    expect(grid().querySelectorAll('col')[3]?.style.width).toBe('200px')
+  })
+
+  it('writes the widths of the shown columns to the address, and puts the setup back to the first one', async () => {
+    const { onSetup } = renderGrid({ setup: { cols: ['sku', 'status'], csize: ['status:200'], rowh: 'extra' } })
+    await userEvent.click(screen.getByRole('button', { name: /^Cột/ }))
+    await userEvent.click(within(screen.getByRole('dialog', { name: 'Cột của lưới' })).getByRole('checkbox', { name: 'Hạn' }))
+    expect(onSetup).toHaveBeenLastCalledWith({ cols: ['sku', 'status', 'deadline'], csize: ['status:200'], rowh: 'extra' })
+    await userEvent.click(screen.getByRole('button', { name: 'Về mặc định' }))
+    expect(onSetup.mock.lastCall?.[0].cols).toHaveLength(11)
+    expect(onSetup.mock.lastCall?.[0]).toMatchObject({ csize: null, rowh: null })
+  })
+
   it('hides, shows and moves columns, keeps the choice for the next visit of this person, and puts it back', async () => {
     const { unmount } = renderGrid()
     await userEvent.click(screen.getByRole('button', { name: /^Cột/ }))
@@ -196,7 +296,7 @@ describe('BoardGrid', () => {
     await userEvent.click(within(menu).getByRole('button', { name: 'Đưa Designer lên' }))
     expect(headers().slice(1, 5)).toEqual(['SKU', 'Designer', 'Trạng thái', 'Hạn'])
     expect(headers()).toContain('Sản phẩm')
-    expect(screen.getByRole('button', { name: 'Cột · ẩn 5' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Cột · ẩn 6' })).toBeTruthy()
     unmount()
     renderGrid()
     expect(headers().slice(1, 3)).toEqual(['SKU', 'Designer'])

@@ -103,13 +103,18 @@ NOTICE_SUBJECTS = {TASK: ("design.board.read", "vet_design_board.design_board_ho
 PERSONALIZED_SKUS = ("vet_design_board.design_sku.personalized",)
 
 # The saved filter views of the board (`saved_views`): the parameters of its address that a view keeps. Left out: the
-# search `q`, the page and the task open in the sheet.
+# search `q`, the page and the task open in the sheet. The grid's own are kept too: its group, its columns (`cols`, their
+# widths `csize`) and its row height (`rowh`).
 SAVED_VIEW_LISTS = (
 	{
 		"key": "design_board",
 		"params": [
 			"view",
 			"lanes",
+			"group",
+			"cols",
+			"csize",
+			"rowh",
 			"store",
 			"designer",
 			"unassigned",

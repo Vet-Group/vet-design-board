@@ -1,6 +1,6 @@
 import type { ColumnDef } from '@tanstack/react-table'
 import { ChevronDown, ChevronsLeft, ChevronsRight, Columns3, Images, List, Plus, Table2 } from 'lucide-react'
-import { parseAsInteger, parseAsString, parseAsStringLiteral, useQueryStates } from 'nuqs'
+import { parseAsArrayOf, parseAsInteger, parseAsString, parseAsStringLiteral, useQueryStates } from 'nuqs'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ActionToast,
@@ -44,7 +44,7 @@ import { presetFor, readPresetChoice, REVIEW_ROLE, writePresetChoice, type Board
 import { useCollapsedColumns } from './board-collapse'
 import { BoardCard, CardBody, DueText, SkuText, storeLabel, useCardDensity, type CardDensity } from './board-card'
 import { BoardGallery, GALLERY_DEFAULT_SORT } from './board-gallery'
-import { BoardGrid, GRID_GROUPS } from './board-grid'
+import { BoardGrid, GRID_GROUPS, GRID_HEIGHT_KEYS } from './board-grid'
 import type { GridEdit } from './board-grid-edit'
 import { ListCoverPreview } from './board-list-preview'
 import { hiddenByFilters } from './board-created-hidden'
@@ -97,11 +97,14 @@ const PARTNER_ROLE = 'VET Design Partner'
  * and `from=&to=` for the days the task was asked for, `category=`, `product=`, `by=` for its requester, `theme=`, `cond=` for the free filter): a link from the
  * bell, Web Push or a Lark card opens the same board, list and sheet for whoever receives it. `done=all` lifts the 30
  * days of "Xong" on the board; `status`, `page` and `sort` belong to the list; `step` opens the sheet at the step a card
- * dropped on a column asks for. `view=grid` lays the list's rows out as a Lark Base grid, grouped by `group=`. `lanes=designer` splits each column of the board into one lane per designer (a computer only; the list, the gallery and a phone ignore it).
+ * dropped on a column asks for. `view=grid` lays the list's rows out as a Lark Base grid, grouped by `group=`, sorted by `sort=`, and set up by `cols=` (the columns shown, in order), `csize=` (their widths) and `rowh=` (the row height). `lanes=designer` splits each column of the board into one lane per designer (a computer only; the list, the gallery and a phone ignore it).
  */
 const urlParsers = {
   view: parseAsStringLiteral(['list', 'board', 'gallery', 'grid'] as const),
   group: parseAsStringLiteral(GRID_GROUPS),
+  cols: parseAsArrayOf(parseAsString),
+  csize: parseAsArrayOf(parseAsString),
+  rowh: parseAsStringLiteral(GRID_HEIGHT_KEYS),
   lanes: parseAsStringLiteral(['designer'] as const),
   store: parseAsString,
   designer: parseAsString,
@@ -1331,10 +1334,14 @@ function BoardScreen({ mayCreate, mayManage, mayWork }: { mayCreate: boolean; ma
             options={options.data}
             withSales={withSales}
             group={url.group}
+            sort={url.sort ?? ''}
+            setup={{ cols: url.cols, csize: url.csize, rowh: url.rowh }}
             openRow={url.task}
             empty={empty}
             edit={gridEdit}
             onGroup={(next) => void setUrl({ group: next })}
+            onSort={(next) => void setUrl({ sort: next || null })}
+            onSetup={(next) => void setUrl(next, { history: 'replace' })}
             onOpen={open}
           />
         ) : gallery ? (
