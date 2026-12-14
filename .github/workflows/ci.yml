@@ -218,9 +218,10 @@ jobs:
           token: ${{ steps.token.outputs.token }}
           persist-credentials: false
           path: erp-main
+          sparse-checkout-cone-mode: false
           sparse-checkout: |
-            frontend/e2e
-            vet_erp/vet_governance/tests
+            frontend/e2e/design-board.spec.ts
+            vet_erp/vet_governance/tests/test_partner_access.py
 
       - uses: actions/setup-node@v6
         with:

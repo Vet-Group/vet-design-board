@@ -19,36 +19,55 @@ const ALLOWED_FILE = 'vet_erp/vet_governance/tests/test_partner_access.py'
 const CONTRACT_FILE = resolve(fileURLToPath(import.meta.url), '../../../vet_design_board/vet_contract.py')
 const read = (path: string) => readFileSync(path, 'utf8').replaceAll('\r\n', '\n')
 
-// The Python files are read as text: a Python comment line is dropped, a string of either file is what is left.
-const code = (text: string) => text.replace(/^\s*#.*$/gm, '')
+// The Python files are read as text: a Python comment (a line of its own, or the end of a line) is dropped, a string of
+// either file is what is left.
+const code = (text: string) => text.replace(/^\s*#.*$/gm, '').replace(/#[^"\n]*$/gm, '')
 const strings = (text: string) => [...text.matchAll(/"([^"\n]+)"/g)].map((m) => m[1] as string)
 
-// A literal passed to a call of the spec. A template literal counts up to its first `${`; a regular expression is
-// not a literal here and is left out.
+// Texts of the spec that no source of the board holds, so they are not looked for: the quick search dialog is the
+// command palette of erp's shell, and the design type is data of the e2e fixture. Compared without diacritics.
+const NOT_BOARD = ['Tim nhanh', 'Mug thuong']
+const plain = (text: string) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\u0111/g, 'd').replace(/\u0110/g, 'D')
+
+// A literal passed to a call of the spec: a string, or a regular expression of the form `/^literal/` that has no other
+// regular expression syntax. A template literal counts up to its first `${`, and a trailing code of data (`MUG-` of a
+// SKU) is cut off; any other regular expression is not a literal and is left out.
 const QUOTED = String.raw`(['"` + '`' + String.raw`])((?:\\.|(?!\1)[^\\])*)\1`
+const PREFIX = String.raw`\/\^([^\\^$.*+?()[\]{}|/]+)\/[a-z]*`
+const ARG = String.raw`(?:${QUOTED}|${PREFIX})`
 const CALLS: [string, RegExp][] = [
-  ['getByRole name', new RegExp(String.raw`\bgetByRole\(\s*['"][^'"]+['"]\s*,\s*\{[^}]*?\bname:\s*` + QUOTED, 'g')],
-  ['text', new RegExp(String.raw`\b(?:getByText|toContainText|getByLabel|getByPlaceholder)\(\s*` + QUOTED, 'g')],
+  ['getByRole name', new RegExp(String.raw`\bgetByRole\(\s*['"][^'"]+['"]\s*,\s*\{[^}]*?\bname:\s*` + ARG, 'g')],
+  [
+    'text',
+    new RegExp(
+      String.raw`\b(?:(?:getByText|getByLabel|getByPlaceholder|getByTitle|getByAltText|toContainText|toHaveText)\(|hasText:)\s*` + ARG,
+      'g',
+    ),
+  ],
 ]
 
 function specLiterals(spec: string): { kind: string; text: string }[] {
   const found = new Map<string, string>()
   for (const [kind, re] of CALLS) {
     for (const m of spec.matchAll(re)) {
-      const text = (m[2] as string).replace(/\$\{.*$/s, '').replace(/\\(.)/g, '$1')
-      if (text.trim()) found.set(text, kind)
+      const text = ((m[2] ?? m[3]) as string)
+        .replace(/\$\{.*$/s, '')
+        .replace(/\\(.)/g, '$1')
+        .replace(/\b[A-Z]{2,}-\S*$/, '')
+      if (text.trim() && !NOT_BOARD.includes(plain(text))) found.set(text, kind)
     }
   }
   return [...found].map(([text, kind]) => ({ kind, text }))
 }
 
-// shortcut: the board source is searched as one text, so a literal that occurs anywhere in it counts, and a literal
-// of several words also counts without its last word, which a template of the board may fill (`Created task MUG-`
-// in the spec, `Created task ${sku}` in the source); tighten it when a drift slips through.
+// shortcut: the board source is searched as one text, so a literal counts when it occurs anywhere in it. A label that
+// moves to another control while its text stays somewhere else (the note field label that another dialog still has) is
+// not caught, nor is a drift that another text of the board hides. The match is case-sensitive, unlike getByText and
+// getByRole of Playwright. Tighten it, per screen or per component, when a drift slips through.
 function sourceText(): string {
   const root = resolve(fileURLToPath(import.meta.url), '..')
   return readdirSync(root, { recursive: true, encoding: 'utf8' })
-    .filter((name) => /\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name))
+    .filter((name) => /\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name) && !/(^|[\\/])test-support[\\/]/.test(name))
     .map((name) => read(resolve(root, name)))
     .join('\n')
 }
@@ -64,10 +83,8 @@ describe('the texts that the persona e2e of erp looks for', () => {
 
   it.each(literals.map((l) => [l.text, l] as const))('%s is still shown by the board', (_text, { kind, text }) => {
     if (PENDING_PIN.includes(text)) return
-    const words = text.trimEnd().split(/\s+/)
-    const withoutLast = words.length > 1 ? text.slice(0, text.trimEnd().lastIndexOf(words.at(-1) as string)) : text
     expect(
-      source.includes(text) || source.includes(withoutLast),
+      source.includes(text),
       `erp's e2e (${SPEC}) looks for the ${kind} "${text}", which no source of the board shows any more. ` +
         `Update erp's e2e in the pin PR of this release, and list "${text}" in PENDING_PIN of this test until that PR is merged.`,
     ).toBe(true)
