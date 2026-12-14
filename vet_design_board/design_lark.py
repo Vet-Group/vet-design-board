@@ -13,6 +13,12 @@ revision stay on the ERP (bell and Web Push, `design_task_notice`).
   at most one a task in `COMMENT_WINDOW` seconds, taken as a claim in the cache just before the card goes (`_claim_comment`),
   so the kill switch or a missing bot never uses up the window. The card names the SKU and who wrote, never the text of
   the comment (`design_lark_card.commented`), and goes through `send_to_chat` like every card of the designers group.
+- `queue_designer` and `send_designer` are the message to a designer when a task is given to them (`assigned`) or sent
+  back for fixes (`fix`): one job a task, event, round and designer (`job_id`, after the commit), through `send_to_chat`.
+  The site decides where it goes (`_designer_chats`): unless site config `LIVE_KEY` is on, only to the chats of
+  `TEST_CHATS_KEY`, as a trial card that names the designer it is meant for, and nothing when none is set; live, to the
+  designers group of the task's store (`new_task_chat_id`), naming the designer: there is no Lark id per designer to
+  message one person. Default: not live. The task's free text never reaches the card (`design_lark_card.for_designer`).
 - `send_digests` is the daily job (hooks.py, 09:00): to the store group of each live store, one card of the ERP tasks
   that need a look, through the same `_post`: past their deadline (the board's `due=overdue`), without work for
   `STALE_DAYS` days, or returned `RETURNED_ROUNDS` times or more. A store with none gets no card; a store that fails
@@ -47,6 +53,8 @@ SECRET_REF_KEY = "vet_design_lark_secret_ref"
 TEST_CHATS_KEY = "vet_design_lark_test_chats"
 JOB = "vet_design_board.design_lark.send"
 COMMENT_JOB = "vet_design_board.design_lark.send_comment"
+DESIGNER_JOB = "vet_design_board.design_lark.send_designer"
+LIVE_KEY = "vet_design_lark_designer_live"
 COMMENT_CLAIM_PREFIX = "design_comment_card:"
 COMMENT_WINDOW = 15 * 60
 # What the card calls a person who has no name: never the e-mail address that is their user id.
@@ -89,6 +97,80 @@ def queue_comment(name: str, commenter: str) -> None:
 	except (RedisError, OSError, frappe.exceptions.QueueOverloaded):
 		# As a push, a card never fails the comment.
 		log_error_without_locals(f"design lark comment card {name} not queued")
+
+
+def _designer_chats(store: str) -> list[str]:
+	"""Where a message to a designer of `store` goes: the designers group when the site is live for designers, else the
+	test chats; an empty list when that place is not set."""
+	if cint(frappe.conf.get(LIVE_KEY)):
+		chat = frappe.db.get_value(STORE, store, "new_task_chat_id")
+		return [chat] if chat else []
+	chats = frappe.conf.get(TEST_CHATS_KEY)
+	return list(chats) if isinstance(chats, list | tuple) else []
+
+
+def queue_designer(name: str, event: str, round_no: int = 0) -> None:
+	"""Queue the message to the designer of task `name` for `event` (`design_lark_card.ASSIGNED` or `FIX`), after the
+	commit; nothing without a designer, the bot or a place to send to. Two calls for one task, event, round and designer
+	queue one job."""
+	designer, store = frappe.db.get_value(TASK, name, ["designer", "design_store"]) or (None, None)
+	if not designer or not store or _missing_bot() or not _designer_chats(store):
+		return
+	try:
+		frappe.enqueue(
+			DESIGNER_JOB,
+			queue="short",
+			task=name,
+			kind=event,
+			designer=designer,
+			round_no=round_no,
+			job_id=f"design_lark_designer:{name}:{event}:{round_no}:{designer}",
+			deduplicate=True,
+			enqueue_after_commit=True,
+		)
+	except (RedisError, OSError, frappe.exceptions.QueueOverloaded):
+		# As a push, a message never fails the move.
+		log_error_without_locals(f"design lark designer message {name} {event} not queued")
+
+
+def send_designer(task: str, kind: str, designer: str, round_no: int = 0) -> None:
+	"""The job of `queue_designer`: the card to `_designer_chats`, nothing while the kill switch is on or when the task
+	has moved to another designer since."""
+	title = f"design lark designer message {task} {kind}"
+	if egress.kill_switch_on():
+		frappe.logger("vet_design").warning(f"{title} not sent: kill switch")
+		return
+	row = frappe.db.get_value(
+		TASK,
+		task,
+		["design_store", "sku", "work_type", "category", "deadline", "designer"],
+		as_dict=True,
+	)
+	person = frappe.db.get_value("User", designer, ["name", "full_name", "email"], as_dict=True)
+	if not row or row.designer != designer or not person:
+		return
+	chats = _designer_chats(row.design_store)
+	if not chats:
+		return
+	try:
+		content = design_lark_card.for_designer(
+			kind,
+			sku=row.sku,
+			store_code=frappe.db.get_value(STORE, row.design_store, "store_code"),
+			work_type=row.work_type,
+			category=frappe.db.get_value(CATEGORY, row.category, "category_name") if row.category else "",
+			deadline=getdate(row.deadline).strftime("%d/%m/%Y") if row.deadline else "",
+			round_no=cint(round_no),
+			designer=name_of(person),
+			trial=not cint(frappe.conf.get(LIVE_KEY)),
+			link=get_url(f"/workspace{design_board_hooks.task_link(task)}"),
+		)
+	except (frappe.ValidationError, ValueError) as e:
+		_error(f"{title} not sent: {type(e).__name__}")
+		return
+	tokens: dict = {}
+	for chat in chats:
+		send_to_chat(title, chat, content, tokens)
 
 
 def _claim_comment(task: str) -> bool:

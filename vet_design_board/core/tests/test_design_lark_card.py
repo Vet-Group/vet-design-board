@@ -362,3 +362,54 @@ def test_a_comment_card_names_the_task_and_who_wrote_and_has_a_link_to_the_task(
 def test_a_comment_card_needs_a_name_and_a_link_to_a_task_of_the_board(commenter, link):
 	with pytest.raises(ValueError):
 		lc.commented(sku="MUG-ABC61", store_code="ABC", commenter=commenter, link=link)
+
+
+DESIGNER_INPUTS = {**INPUTS, "designer": "Trần An", "trial": False, "link": LINK}
+
+
+def test_a_designer_card_holds_the_task_fields_the_name_and_a_link_and_no_free_text():
+	card = lc.for_designer("assigned", **DESIGNER_INPUTS)
+	assert card["header"]["title"]["content"] == "Bạn được giao task thiết kế"
+	assert fields(card) == [
+		"Designer: Trần An",
+		"SKU: MUG-ABC61",
+		"Store: ABC",
+		"Loại việc: Thiết kế",
+		"Loại thiết kế: Cốc in",
+		"Hạn: 09/12/2026",
+	]
+	assert [set(element) for element in card["body"]["elements"][:-1]] == [{"tag", "text"}] * 6
+	button = card["body"]["elements"][-1]
+	assert button["behaviors"] == [{"type": "open_url", "default_url": LINK}]
+	words = {lc.DESIGNER_TITLES["assigned"], lc.DESIGNER_BUTTON, *fields(card), LINK}
+	assert set(texts(card)) - STRUCTURE <= words
+
+
+def test_a_designer_card_for_fixes_names_the_round_and_a_trial_card_says_so_first():
+	card = lc.for_designer("fix", **{**DESIGNER_INPUTS, "trial": True})
+	assert card["header"]["title"]["content"] == "Task thiết kế cần sửa"
+	assert card["header"]["template"] == "orange"
+	assert fields(card)[0] == lc.TRIAL_LINE
+	assert "Lần: 2" in fields(card)
+	assert "Lần: 2" not in fields(lc.for_designer("assigned", **DESIGNER_INPUTS))
+
+
+def test_a_designer_card_without_a_deadline_says_so():
+	card = lc.for_designer("assigned", **{**DESIGNER_INPUTS, "deadline": ""})
+	assert f"Hạn: {lc.NO_DEADLINE}" in fields(card)
+
+
+@pytest.mark.parametrize(
+	("change"),
+	[
+		{"event": "created"},
+		{"designer": ""},
+		{"work_type": "other"},
+		{"link": "http://erp.example.test/workspace/design/board?task=a1b2c3d4e5"},
+		{"link": LINK + "&decide=1"},
+	],
+)
+def test_a_designer_card_needs_a_known_event_a_name_and_a_link_to_a_task(change):
+	inputs = {"event": "assigned", **DESIGNER_INPUTS, **change}
+	with pytest.raises(ValueError):
+		lc.for_designer(inputs.pop("event"), **inputs)
