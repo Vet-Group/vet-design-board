@@ -525,6 +525,130 @@ class TestOptions(BoardCase):
 		self.assertFalse(self.as_user(LEAD, design_board.options)["has_tasks"])
 
 
+class TestQueue(BoardCase):
+	"""A designer's queue: the tasks given to the person that are not done or void (`assigned` and `open`), by deadline with
+	the tasks waiting for review last (the sort `queue`)."""
+
+	def listed(self, user, filters=None, order_by="deadline") -> list:
+		return self.as_user(user, design_board.rows, filters, 0, 100, order_by)["rows"]
+
+	def names_of(self, rows) -> list[str]:
+		return [row.name for row in rows]
+
+	def test_open_leaves_out_the_done_tasks_in_the_columns_and_the_list(self):
+		every = self.cards(SELLER_A)
+		self.assertEqual(self.cards(SELLER_A, {"open": 1}), every | {"done": []})
+		self.assertNotIn(self.done, self.names_of(self.listed(SELLER_A, {"open": 1})))
+		self.assertNotIn(self.voided, self.names_of(self.listed(SELLER_A, {"open": 1})))
+		self.assertIn(self.done, self.names_of(self.listed(SELLER_A)))
+
+	def test_assigned_me_is_the_tasks_given_to_the_person_who_reads_and_needs_no_email(self):
+		own = self.cards(DRAWER, {"designer": DRAWER})
+		self.assertTrue(own["todo"])
+		self.assertEqual(self.cards(DRAWER, {"assigned": "me"}), own)
+		# Another person is asked for their own tasks, not the first one's.
+		self.assertEqual(
+			self.cards(LEAD, {"assigned": "me"}), {status: [] for status in design_board.COLUMNS}
+		)
+		for wrong in (DRAWER, "you", 1):
+			with self.subTest(assigned=wrong):
+				self.assertRaises(
+					frappe.ValidationError, self.as_user, DRAWER, design_board.board, {"assigned": wrong}
+				)
+
+	def test_the_queue_is_what_the_designer_has_to_work_on_and_the_free_filter_narrows_it(self):
+		queue = {"assigned": "me", "open": 1}
+		expected = {
+			row.name
+			for row in self.listed(DRAWER, {"designer": DRAWER})
+			if row.status not in ("done", "void")
+		}
+		self.assertTrue(expected)
+		self.assertEqual({row.name for row in self.listed(DRAWER, queue)}, expected)
+		cond = {"match": "all", "rows": [{"field": "status", "op": "is", "value": "todo"}]}
+		self.assertEqual(
+			self.names_of(self.listed(DRAWER, {**queue, "cond": cond})),
+			[row.name for row in self.listed(DRAWER, queue) if row.status == "todo"],
+		)
+
+	def test_the_queue_sort_puts_the_tasks_waiting_for_review_last_and_each_part_by_deadline(self):
+		now = now_datetime()
+		for name, days in ((self.todo, 3), (self.working, 1), (self.returned, 2), (self.handed_in, 0)):
+			frappe.db.set_value(TASK, name, "deadline", now + timedelta(days=days))
+		frappe.db.set_value(TASK, self.paused, "deadline", None)
+		queue = {"assigned": "me", "open": 1}
+		rows = self.listed(DRAWER, queue, "queue")
+		names = self.names_of(rows)
+		waiting = [row.name for row in rows if row.status == "submitted"]
+		self.assertEqual(names[-len(waiting) :], waiting)
+		self.assertEqual(waiting, [self.handed_in])
+		rest = [row for row in rows if row.status != "submitted"]
+		dated = [row.name for row in rest if row.deadline]
+		self.assertEqual(dated, [self.working, self.returned, self.todo])
+		# A task with no deadline comes after the dated ones of its part, not before them.
+		self.assertEqual(self.names_of(rest)[: len(dated)], dated)
+		self.assertEqual(set(names), set(self.names_of(self.listed(DRAWER, queue))))
+
+	def test_the_queue_sort_pages_the_same_order_and_keeps_the_total_and_the_scope(self):
+		queue = {"assigned": "me", "open": 1}
+		whole = self.names_of(self.listed(DRAWER, queue, "queue"))
+		self.assertNotIn(self.other, whole)
+		self.assertEqual(sorted(whole), sorted(self.names_of(self.listed(DRAWER, queue))))
+		# A direction changes nothing: the queue has one order.
+		self.assertEqual(self.names_of(self.listed(DRAWER, queue, "queue desc")), whole)
+		first = self.as_user(DRAWER, design_board.rows, queue, 1, 2, "queue")
+		self.assertEqual(self.names_of(first["rows"]), whole[1:3])
+		self.assertEqual((first["total"], first["truncated"]), (len(whole), False))
+		with patch.object(design_board, "GRID_LEAN_MAX", 2):
+			cut = self.as_user(DRAWER, design_board.rows, queue, 0, 100, "queue")
+		self.assertEqual((len(cut["rows"]), cut["total"], cut["truncated"]), (2, len(whole), True))
+
+	def test_the_queue_sort_is_for_a_designers_own_queue_and_reads_as_the_default_order_elsewhere(self):
+		frappe.db.set_value(TASK, self.todo, "deadline", now_datetime() + timedelta(days=2))
+		plain = self.names_of(self.listed(SELLER_A, None, "deadline"))
+		for order in ("queue", "queue desc"):
+			with self.subTest(order=order):
+				self.assertEqual(self.names_of(self.listed(SELLER_A, None, order)), plain)
+				self.assertEqual(
+					self.names_of(self.listed(SELLER_A, {"open": 1}, order)),
+					self.names_of(self.listed(SELLER_A, {"open": 1}, "deadline")),
+				)
+		grid = self.as_user(SELLER_A, design_board.grid, None, sort="queue")
+		self.assertEqual(self.names_of(grid["rows"]), plain)
+
+	def test_the_grid_takes_the_queue_as_a_sort_too_and_agrees_with_the_list(self):
+		frappe.db.set_value(TASK, self.todo, "deadline", now_datetime() + timedelta(days=2))
+		queue = {"assigned": "me", "open": 1}
+		listed = self.names_of(self.listed(DRAWER, queue, "queue"))
+		grid = self.as_user(DRAWER, design_board.grid, queue, sort="queue")
+		self.assertEqual(self.names_of(grid["rows"]), listed)
+
+	def test_open_takes_only_zero_and_one(self):
+		self.assertEqual(self.cards(SELLER_A, {"open": "0"}), self.cards(SELLER_A))
+		self.assertEqual(self.cards(SELLER_A, {"open": "1"}), self.cards(SELLER_A, {"open": 1}))
+		for wrong in (2, "yes", "-1", [1]):
+			with self.subTest(open=wrong):
+				self.assertRaises(
+					frappe.ValidationError, self.as_user, SELLER_A, design_board.board, {"open": wrong}
+				)
+
+	def test_asked_me_is_the_tasks_the_reader_asked_for_and_nothing_given_to_them(self):
+		self.assertEqual(self.cards(SELLER_A, {"asked": "me"}), self.cards(SELLER_A))
+		# A designer given tasks asked for none of them, and a person who sees a task of another store did not ask for it.
+		self.assertEqual(self.cards(DRAWER, {"asked": "me"}), {s: [] for s in design_board.COLUMNS})
+		self.assertEqual(self.cards(SELLER_B, {"asked": "me"}), {s: [] for s in design_board.COLUMNS})
+		self.assertEqual(self.cards(LEAD_SELLER, {"asked": "me"})["todo"], [self.other])
+		for wrong in (SELLER_A, "you", 1):
+			with self.subTest(asked=wrong):
+				self.assertRaises(
+					frappe.ValidationError, self.as_user, SELLER_A, design_board.board, {"asked": wrong}
+				)
+
+	def test_a_designer_who_is_not_the_person_sees_nothing_through_assigned_me(self):
+		self.assertEqual(self.listed(SELLER_A, {"assigned": "me"}), [])
+		self.assertEqual(self.as_user(SELLER_A, design_board.grid, {"assigned": "me"})["total"], 0)
+
+
 class TestOtherStore(BoardCase):
 	def test_a_task_of_another_store_is_in_no_list_and_answers_as_missing(self):
 		listed = self.as_user(SELLER_A, design_board.rows, None, 0, 100)

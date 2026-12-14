@@ -185,6 +185,26 @@ class TestPartnerScope(TaskCase):
 			self.assertEqual(self.as_user(PARTNER_A, design_board.rows, given, 0, 100)["rows"], [], store)
 			self.assertEqual(self.as_user(PARTNER_A, design_board.column, "todo", given)["cards"], [], store)
 
+	def test_the_queue_filters_and_sort_only_narrow_what_a_partner_reads(self):
+		mine = self.new(user=PARTNER_A, design_store="PTA")["task"]
+		every = {row.name for row in self.as_user(PARTNER_A, design_board.rows, None, 0, 100)["rows"]}
+		self.assertIn(mine, every)
+		for given in ({"open": 1}, {"assigned": "me"}, {"open": 1, "assigned": "me"}):
+			with self.subTest(given=given):
+				for order in ("deadline", "queue"):
+					found = {
+						row.name
+						for row in self.as_user(PARTNER_A, design_board.rows, given, 0, 100, order)["rows"]
+					}
+					self.assertLessEqual(found, every)
+					self.assertFalse(found & {self.theirs, self.vets})
+		queue = self.as_user(PARTNER_A, design_board.rows, {"open": 1}, 0, 100, "queue")
+		self.assertEqual({row.name for row in queue["rows"]} & {mine, self.theirs, self.vets}, {mine})
+		self.assertNotIn("@", json.dumps(queue, default=str))
+		# What the partner asked for is theirs alone: "me" is the session, whoever else asked for the other stores' tasks.
+		asked = self.as_user(PARTNER_A, design_board.rows, {"asked": "me"}, 0, 100)["rows"]
+		self.assertEqual({row.name for row in asked} & {mine, self.theirs, self.vets}, {mine})
+
 	def test_a_partner_takes_nothing_of_another_store_into_a_task(self):
 		file = self.as_user(PARTNER_B, self.private_file)
 		sku = frappe.db.get_value(TASK, self.theirs, "sku_ref")

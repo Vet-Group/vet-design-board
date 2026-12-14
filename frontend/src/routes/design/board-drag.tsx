@@ -72,9 +72,8 @@ const errorText = (error: UiError): string => error.detail || error.title
 /** The lane of a card on a board of lanes by designer: its designer's id, empty for one nobody holds. */
 export const laneKey = (card: DesignTaskCard): string => card.designer ?? ''
 
-/** A ring that fades round the card a drop moved, once it is in its new column; WAAPI ignores the CSS reduced-motion rules, so it asks itself. */
+/** A ring that fades round the card a drop moved, once it is in its new column. */
 function flashLanded(task: string, to: DesignColumnStatus) {
-  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
   requestAnimationFrame(() => {
     const cards = document.querySelectorAll<HTMLElement>(`[data-column="${to}"] [data-task]`)
     const card = [...cards].find((element) => element.dataset.task === task)
@@ -245,7 +244,7 @@ const SKIPPED = {
 } as const
 
 /** A card of the board that can be dragged to another column; a task taken over from Lark only shows. */
-export function DragCard({ card, drag, density, moved = false, children }: { card: DesignTaskCard; drag: BoardDrag; density: CardDensity; moved?: boolean; children: ReactNode }) {
+export function DragCard({ card, drag, density, children }: { card: DesignTaskCard; drag: BoardDrag; density: CardDensity; children: ReactNode }) {
   const ref = useRef<HTMLLIElement>(null)
   useEffect(() => {
     const element = ref.current
@@ -262,7 +261,7 @@ export function DragCard({ card, drag, density, moved = false, children }: { car
     })
   }, [card])
   return (
-    <li ref={ref} data-moved={moved || undefined} className={cn('-m-1 p-1 mobile:mx-0', drag.dragging === card.name ? 'opacity-50' : SKIPPED[density === 'wide' && !card.cover ? 'plain' : density], moved && 'animate-fade-in')}>
+    <li ref={ref} data-flip={card.name} className={cn('-m-1 p-1 mobile:mx-0', drag.dragging === card.name ? 'opacity-50' : SKIPPED[density === 'wide' && !card.cover ? 'plain' : density])}>
       {children}
     </li>
   )
@@ -315,7 +314,7 @@ export function DropColumn({
             lane === undefined ? 'top-9' : 'top-1.5',
             '[[data-collapsed]_&]:hidden',
             // The check usually answers within a blink: "checking" fades in only if it takes longer, so a quick drag does not flicker.
-            state.reason === CHECKING && 'transition-opacity delay-200 duration-150 starting:opacity-0 motion-reduce:transition-none',
+            state.reason === CHECKING && 'transition-opacity delay-200 duration-150 starting:opacity-0',
           )}
         >
           {state.reason}

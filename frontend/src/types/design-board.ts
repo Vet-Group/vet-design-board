@@ -125,6 +125,8 @@ export interface DesignBoardChanges {
 export interface DesignTaskRows {
   rows: DesignTaskRow[]
   total: number
+  /** The queue's order was worked out over the first rows only (`design_board.GRID_LEAN_MAX`); `total` stays true. */
+  truncated?: boolean
 }
 
 /** One group of the grid: its key (`""` for the tasks with none of the field), the name the server has for it (a designer, a category), its tasks and the points of its done ones. */
@@ -155,6 +157,12 @@ export interface DesignBoardFilters {
   mine?: 1
   /** Tasks with no designer yet. */
   unassigned?: 1
+  /** The tasks given to the person who reads (the server knows who). */
+  assigned?: 'me'
+  /** The tasks asked for by the person who reads. */
+  asked?: 'me'
+  /** Tasks that are not done or void. */
+  open?: 1
   /** Absent: every task, the board's own first; 0: the board's own tasks only; 1: only the rows taken over from Lark. */
   legacy?: 0 | 1
   q?: string
@@ -195,6 +203,8 @@ export interface DesignStoreOption {
   status: 'live' | 'legacy'
   /** The designer a new task of the store starts with: a user id, or for a design partner the key `designers` lists. */
   default_designer: string | null
+  /** Whether the person may ask for a design in the store: the create picker offers these alone. */
+  may_ask: boolean
 }
 
 export interface DesignCategoryOption {

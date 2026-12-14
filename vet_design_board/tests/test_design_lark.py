@@ -3,6 +3,7 @@
 `requests.request` is replaced by a recorder, below `http.request`, so the guard, the headers and the logging all run.
 """
 
+import hashlib
 import json
 from unittest.mock import patch
 
@@ -17,12 +18,13 @@ from vet_erp.contract.testing import set_conf
 from vet_design_board import design_board_setup, design_lark, design_task
 from vet_design_board.core import design_lark_card
 from vet_design_board.design_board_setup import CATEGORY, EVENT, STORE, TASK
-from vet_design_board.tests.design_board_testing import DRAWER, SELLER_A
-from vet_design_board.tests.test_design_task_flow import LINK, TaskCase
+from vet_design_board.tests.design_board_testing import DRAWER, LEAD, SELLER_A
+from vet_design_board.tests.test_design_task_flow import DRAWER_2, LINK, TaskCase
 
 REF = "design_lark_bot"
 APP_ID, SECRET_APP, TENANT_TOKEN = "cli_test_app", "app-secret-value", "t-tenant-token-value"
 NEW_CHAT, RETURN_CHAT = "oc_newtasks", "oc_returns"
+TRIAL_CHAT = "oc_trial"
 HOST = "https://erp.example.test"
 
 
@@ -567,3 +569,217 @@ class TestDigest(LarkCase):
 	def test_the_hook_runs_the_digest_every_morning_at_nine(self):
 		cron = frappe.get_hooks("scheduler_events")["cron"]
 		self.assertIn("vet_design_board.design_lark.send_digests", cron["0 9 * * *"])
+
+
+class TestDesignerMessage(LarkCase):
+	"""The message to a designer who is given a task or gets it back: where it goes until the site is live."""
+
+	def configure(self, test_chats=(TRIAL_CHAT,), live=False, env="staging"):
+		super().configure(test_chats)
+		set_conf(self, "vet_env", env)
+		set_conf(self, design_lark.LIVE_KEY, 1 if live else 0)
+
+	def jobs(self, run) -> list[dict]:
+		with patch.object(frappe, "enqueue") as enqueue:
+			run()
+		return [call.kwargs for call in enqueue.call_args_list if call.args == (design_lark.DESIGNER_JOB,)]
+
+	def job_id(self, task: str, event: str, round_no: int, designer: str) -> str:
+		return f"design_lark_designer:{task}:{event}:{round_no}:{hashlib.sha1(designer.encode()).hexdigest()[:12]}"
+
+	def sent_to(self) -> list[str]:
+		return [json.loads(kw["data"])["receive_id"] for _m, url, kw in self.calls if "messages" in url]
+
+	def card(self, index: int = 0) -> dict:
+		messages = [kw for _m, url, kw in self.calls if "messages" in url]
+		return json.loads(json.loads(messages[index]["data"])["content"])
+
+	def test_a_designer_given_a_task_or_sent_a_round_back_gets_one_job_each(self):
+		self.configure()
+		created = []
+		jobs = self.jobs(lambda: created.append(self.new(designer=DRAWER)["task"]))
+		task = created[0]
+		self.assertEqual(
+			jobs,
+			[
+				{
+					"queue": "short",
+					"task": task,
+					"kind": "assigned",
+					"designer": DRAWER,
+					"round_no": 0,
+					"job_id": self.job_id(task, "assigned", 0, DRAWER),
+					"deduplicate": True,
+					"enqueue_after_commit": True,
+				}
+			],
+		)
+		jobs = self.jobs(lambda: self.as_user(LEAD, design_task.assign, task, DRAWER_2, "todo"))
+		self.assertEqual([(j["kind"], j["designer"]) for j in jobs], [("assigned", DRAWER_2)])
+		self.assertEqual(
+			self.jobs(lambda: self.as_user(LEAD, design_task.assign, task, DRAWER_2, "todo")), []
+		)
+
+		def to_the_return():
+			self.as_user(DRAWER_2, design_task.claim, task, "todo")
+			self.as_user(DRAWER_2, design_task.submit, task, "in_progress", result_links=LINK)
+
+		self.assertEqual(self.jobs(to_the_return), [])  # taking and handing in tell the designer nothing
+		jobs = self.jobs(lambda: self.as_user(SELLER_A, design_task.return_, task, 1, "Sửa màu"))
+		self.assertEqual(
+			[(j["kind"], j["designer"], j["round_no"], j["job_id"]) for j in jobs],
+			[("fix", DRAWER_2, 1, self.job_id(task, "fix", 1, DRAWER_2))],
+		)
+		self.as_user(DRAWER_2, design_task.submit, task, "returned", result_links=LINK)
+		self.assertEqual(self.jobs(lambda: self.as_user(SELLER_A, design_task.approve, task, 2)), [])
+
+	def test_a_queued_message_reaches_the_job_through_the_real_enqueue(self):
+		# Frappe's enqueue keeps some argument names for itself; run the job now to see what reaches it.
+		self.configure()
+		enqueue = frappe.enqueue
+
+		def now(method, **kwargs):
+			if method == design_lark.DESIGNER_JOB:  # other jobs of the moves (pushes) are dropped
+				return enqueue(method, **{**kwargs, "now": True, "enqueue_after_commit": False})
+
+		with patch.object(frappe, "enqueue", side_effect=now):
+			task = self.new(designer=DRAWER)["task"]
+		self.assertEqual(self.sent_to(), [TRIAL_CHAT])
+		self.assertEqual(self.errors, [], task)
+
+	def test_the_job_id_never_holds_the_address_of_the_designer(self):
+		self.configure()
+		jobs = self.jobs(lambda: self.new(designer=DRAWER))
+		self.assertNotIn(DRAWER, jobs[0]["job_id"])
+		self.assertNotIn("@", jobs[0]["job_id"])
+
+	def test_a_revision_of_a_task_with_a_designer_queues_the_message(self):
+		self.configure()
+		task = self.done_task(designer=DRAWER)
+		jobs = self.jobs(
+			lambda: self.as_user(SELLER_A, design_task.revise, task, "Thêm chữ", designer=DRAWER)
+		)
+		self.assertEqual([(j["kind"], j["designer"]) for j in jobs], [("assigned", DRAWER)])
+		self.assertEqual(
+			self.jobs(lambda: self.as_user(SELLER_A, design_task.revise, task, "Thêm chữ nữa")), []
+		)
+
+	def test_a_task_the_designer_took_for_themselves_queues_nothing(self):
+		self.configure()
+		task = self.new(designer=DRAWER)["task"]
+		self.assertEqual(
+			self.jobs(lambda: self.as_user(DRAWER, design_lark.queue_designer, task, "assigned")), []
+		)
+
+	def test_a_task_nobody_holds_queues_nothing(self):
+		self.configure()
+		self.assertEqual(self.jobs(lambda: self.new()), [])
+
+	def test_nothing_is_queued_without_the_bot_or_a_place_to_send_to(self):
+		self.configure(test_chats=())
+		self.assertEqual(self.jobs(lambda: self.new(designer=DRAWER)), [])
+		self.configure(env="production")  # production, not live, no test chat
+		set_conf(self, design_lark.TEST_CHATS_KEY, [])
+		self.assertEqual(self.jobs(lambda: self.new(designer=DRAWER)), [])
+		set_conf(self, design_lark.LIVE_KEY, 1)
+		frappe.db.set_value(STORE, "ABC", "new_task_chat_id", None)
+		self.assertEqual(self.jobs(lambda: self.new(designer=DRAWER)), [])
+		set_conf(self, design_lark.SECRET_REF_KEY, None)
+		frappe.db.set_value(STORE, "ABC", "new_task_chat_id", NEW_CHAT)
+		self.assertEqual(self.jobs(lambda: self.new(designer=DRAWER)), [])
+
+	def test_not_live_the_message_goes_only_to_the_test_chat_and_names_who_it_is_for(self):
+		self.configure()
+		task = self.new(designer=DRAWER)["task"]
+		design_lark.send_designer(task, "assigned", DRAWER)
+		self.assertEqual(self.sent_to(), [TRIAL_CHAT])
+		card = self.card()
+		self.assertEqual(card["header"]["title"]["content"], "Bạn được giao task thiết kế")
+		shown = lines(card)[:-1]
+		self.assertEqual(shown[0], design_lark_card.TRIAL_LINE)
+		self.assertIn(f"Designer: {design_lark.name_of(frappe.get_doc('User', DRAWER))}", shown)
+		self.assertIn(f"SKU: {frappe.db.get_value(TASK, task, 'sku')}", shown)
+		self.assertEqual(
+			card["body"]["elements"][-1]["behaviors"][0]["default_url"],
+			f"{HOST}/workspace/design/board?task={task}",
+		)
+		self.assertNotIn(DRAWER, self.calls[-1][2]["data"])  # never the address
+		self.assertEqual(self.errors, [])
+		self.no_secret_logged()
+
+	def test_not_live_every_test_chat_gets_the_message_once_with_one_token(self):
+		self.configure(test_chats=(TRIAL_CHAT, "oc_trial_2"))
+		self.replies.append(answer(200, {"code": 0}))
+		task = self.new(designer=DRAWER)["task"]
+		design_lark.send_designer(task, "assigned", DRAWER)
+		self.assertEqual(self.sent_to(), [TRIAL_CHAT, "oc_trial_2"])
+		self.assertEqual(sum("tenant_access_token" in url for _m, url, _kw in self.calls), 1)
+
+	def test_in_production_not_live_only_the_test_chat_gets_anything_never_the_store_group(self):
+		self.configure(env="production")
+		self.assertEqual(frappe.db.get_value(STORE, "ABC", "new_task_chat_id"), NEW_CHAT)
+		task = self.new(designer=DRAWER)["task"]
+		design_lark.send_designer(task, "assigned", DRAWER)
+		self.assertEqual(self.sent_to(), [TRIAL_CHAT])
+		self.assertEqual(lines(self.card())[0], design_lark_card.TRIAL_LINE)
+		self.assertNotIn(NEW_CHAT, [kw["data"] for _m, _u, kw in self.calls])
+		self.assertEqual(self.errors, [])
+
+	def test_a_returned_round_card_says_which_round(self):
+		self.configure()
+		task = self.submitted(designer=DRAWER)
+		self.as_user(SELLER_A, design_task.return_, task, 1, "Sửa màu")
+		design_lark.send_designer(task, "fix", DRAWER, 1)
+		self.assertEqual(self.card()["header"]["title"]["content"], "Task thiết kế cần sửa")
+		self.assertIn("Trả sửa lần: 1", lines(self.card()))
+
+	def test_live_the_message_goes_to_the_designers_group_without_the_trial_line(self):
+		self.configure(test_chats=(TRIAL_CHAT, NEW_CHAT), live=True)
+		task = self.new(designer=DRAWER)["task"]
+		design_lark.send_designer(task, "assigned", DRAWER)
+		self.assertEqual(self.sent_to(), [NEW_CHAT])
+		self.assertNotIn(design_lark_card.TRIAL_LINE, lines(self.card()))
+
+	def test_live_outside_production_a_group_off_the_test_list_is_still_refused(self):
+		self.configure(live=True)
+		task = self.new(designer=DRAWER)["task"]
+		design_lark.send_designer(task, "assigned", DRAWER)
+		self.assertEqual(self.calls, [])
+		self.assertEqual(
+			[e["title"] for e in self.errors],
+			[f"design lark designer message {task} assigned not sent: EgressDenied"],
+		)
+
+	def test_the_kill_switch_sends_nothing(self):
+		self.configure(live=True, test_chats=(TRIAL_CHAT, NEW_CHAT))
+		task = self.new(designer=DRAWER)["task"]
+		with patch.object(egress, "kill_switch_on", return_value=True):
+			design_lark.send_designer(task, "assigned", DRAWER)
+		self.assertEqual(self.calls, [])
+
+	def test_a_task_given_to_someone_else_since_sends_nothing(self):
+		self.configure()
+		task = self.new(designer=DRAWER)["task"]
+		self.as_user(LEAD, design_task.assign, task, DRAWER_2, "todo")
+		design_lark.send_designer(task, "assigned", DRAWER)
+		self.assertEqual(self.calls, [])
+
+	def test_no_place_to_send_to_sends_nothing(self):
+		self.configure(test_chats=())
+		task = self.new(designer=DRAWER)["task"]
+		design_lark.send_designer(task, "assigned", DRAWER)
+		self.assertEqual(self.calls, [])
+
+	def test_a_message_that_cannot_be_queued_is_logged_and_the_move_stands(self):
+		self.configure()
+
+		def refuse(method, **kwargs):
+			if method == design_lark.DESIGNER_JOB:
+				raise redis.exceptions.ConnectionError
+
+		with patch.object(frappe, "enqueue", side_effect=refuse):
+			task = self.new(designer=DRAWER)["task"]
+		self.assertTrue(frappe.db.exists(TASK, task))
+		self.assertEqual(
+			[e["title"] for e in self.errors], [f"design lark designer message {task} assigned not queued"]
+		)

@@ -2,14 +2,21 @@
 one button to the task on the ERP. `digest` is the daily card of one store: up to three sections of tasks that need a
 look (late, still, returned often), a line per task and a button to the board. `reminder` is the card of the designers
 group: for each designer who has work due, their name, how many tasks are late and how many are due today, and a few
-of them. `commented` is the card of a comment on a task: its SKU, store and who wrote, never what they wrote. Only the
-inputs below reach a card, as plain text: no free text of the task, no customer data."""
+of them. `commented` is the card of a comment on a task: its SKU, store and who wrote, never what they wrote.
+`for_designer` is the card of a task given or sent back to a designer: the task's fields and the designer's name, and
+while the site is not live for designers a line saying it is a trial. Only the inputs below reach a card, as plain
+text: no free text of the task, no customer data."""
 
 import math
 import re
 from datetime import datetime
 
 CREATED, SUBMITTED = "created", "submitted"
+# What a designer is told: the task was given to them, or sent back for fixes.
+ASSIGNED, FIX = "assigned", "fix"
+DESIGNER_TITLES = {ASSIGNED: "Bạn được giao task thiết kế", FIX: "Task thiết kế cần sửa"}
+DESIGNER_BUTTON = "Mở task"
+TRIAL_LINE = "Bản gửi thử, chưa gửi cho designer."
 OVERDUE, STILL, RETURNED = "overdue", "still", "returned"
 DIGEST_TITLE = "Task thiết kế cần chú ý"
 DIGEST_BUTTONS = {OVERDUE: "Mở task quá hạn", STILL: "Mở bảng của store"}
@@ -183,6 +190,58 @@ def commented(*, sku: str, store_code: str, commenter: str, link: str) -> dict:
 				{
 					"tag": "button",
 					"text": {"tag": "plain_text", "content": COMMENT_BUTTON},
+					"type": "primary_filled",
+					"width": "fill",
+					"behaviors": [{"type": "open_url", "default_url": link}],
+				},
+			]
+		},
+	}
+
+
+def for_designer(
+	event: str,
+	*,
+	sku: str,
+	store_code: str,
+	work_type: str,
+	category: str,
+	deadline: str,
+	round_no: int,
+	designer: str,
+	trial: bool,
+	link: str,
+) -> dict:
+	"""The card of a task given (`ASSIGNED`) or sent back (`FIX`) to `designer`, a name and never an address. A `trial`
+	card says so and names the person it is meant for; the task's free text never reaches it."""
+	if event not in DESIGNER_TITLES or work_type not in WORK_TYPES:
+		raise ValueError(f"no designer card for {event} of {work_type}")
+	if not designer or not LINK.fullmatch(link):
+		raise ValueError("no designer, or not a link to a task of the design board")
+	lines = [
+		f"Designer: {designer}",
+		f"SKU: {sku or '-'}",
+		f"Store: {store_code or '-'}",
+		f"Loại việc: {WORK_TYPES[work_type]}",
+		f"Loại thiết kế: {category or '-'}",
+		f"Hạn: {deadline or NO_DEADLINE}",
+	]
+	if event == FIX:
+		lines.append(f"Trả sửa lần: {round_no}")
+	if trial:
+		lines.insert(0, TRIAL_LINE)
+	return {
+		"schema": "2.0",
+		"header": {
+			"title": {"tag": "plain_text", "content": DESIGNER_TITLES[event]},
+			"template": "orange" if event == FIX else "blue",
+		},
+		"body": {
+			"elements": [
+				*({"tag": "div", "text": {"tag": "plain_text", "content": line}} for line in lines),
+				{
+					"tag": "button",
+					"text": {"tag": "plain_text", "content": DESIGNER_BUTTON},
 					"type": "primary_filled",
 					"width": "fill",
 					"behaviors": [{"type": "open_url", "default_url": link}],

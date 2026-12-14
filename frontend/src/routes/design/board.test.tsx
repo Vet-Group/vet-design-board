@@ -140,7 +140,10 @@ vi.mock('../../lib/design-board-api', async (importOriginal) => ({
 const READ = 'design.board.read'
 const SELLER = [READ, 'design.task.create', 'design.task.decide']
 
-const PRESET_KEY = 'vet.design.board.preset:seller@example.test'
+const USER = 'seller@example.test'
+const PRESET_KEY = `vet.design.board.preset:${USER}`
+/** What a designer's queue asks the server: their tasks that are not done or void. */
+const QUEUE = { assigned: 'me', open: 1 } as const
 
 /** Opens the row "Bộ lọc khác" of a computer, unless the address already opened it. */
 async function openMoreFilters() {
@@ -254,20 +257,33 @@ describe('DesignBoard access and states', () => {
     expect(busy?.className).toContain('opacity-60')
   })
 
-  it('fades in a card that moved to another column, and no card of the first board', () => {
-    state.board = query(board([card({ name: 'a', status: 'todo' }), card({ name: 'b', status: 'todo' })]))
-    const view = renderBoard('/design/board')
-    expect(document.querySelector('[data-moved]')).toBeNull()
-    state.board = query(board([card({ name: 'a', status: 'in_progress' }), card({ name: 'b', status: 'todo' })]))
-    view.again()
-    const moved = Array.from(document.querySelectorAll<HTMLElement>('[data-moved]'))
-    expect(moved).toHaveLength(1)
-    expect(moved[0]!.className).toContain('animate-fade-in')
-    expect(column(/Đang thiết kế/).contains(moved[0]!)).toBe(true)
-    // A card the board did not hold before (a new page of a column) is not a move: nothing fades.
-    state.board = query(board([card({ name: 'a', status: 'in_progress' }), card({ name: 'b', status: 'todo' }), card({ name: 'c', status: 'todo' })]))
-    view.again()
-    expect(document.querySelector('[data-moved]')).toBeNull()
+  it('glides a card that moved to another column from its old place, and no card of the first board', () => {
+    const glide = vi.fn()
+    Element.prototype.animate = glide
+    document.getAnimations = () => []
+    // jsdom lays nothing out: each column is a strip 200px wide, and a card's box is where its column is.
+    const strip: Record<string, number> = { todo: 0, in_progress: 200 }
+    const box = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      return { left: strip[this.closest<HTMLElement>('[data-column]')?.dataset.column ?? ''] ?? 0, top: 0, width: 100, height: 50 } as DOMRect
+    })
+    try {
+      state.board = query(board([card({ name: 'a', status: 'todo' }), card({ name: 'b', status: 'todo' })]))
+      const view = renderBoard('/design/board')
+      expect(glide).not.toHaveBeenCalled()
+      state.board = query(board([card({ name: 'a', status: 'in_progress' }), card({ name: 'b', status: 'todo' })]))
+      view.again()
+      expect(glide).toHaveBeenCalledTimes(1)
+      expect(glide.mock.instances[0]).toBe(column(/Đang thiết kế/).querySelector('[data-flip="a"]'))
+      expect(glide.mock.calls[0]![0][0].transform).toBe('translate(-200px, 0px)')
+      // A card the board did not hold before (a new page of a column) is not a move: nothing glides.
+      state.board = query(board([card({ name: 'a', status: 'in_progress' }), card({ name: 'b', status: 'todo' }), card({ name: 'c', status: 'todo' })]))
+      view.again()
+      expect(glide).toHaveBeenCalledTimes(1)
+    } finally {
+      box.mockRestore()
+      Reflect.deleteProperty(Element.prototype, 'animate')
+      Reflect.deleteProperty(document, 'getAnimations')
+    }
   })
 
   it('says an empty column has no task yet, on a computer and on a phone', () => {
@@ -913,12 +929,12 @@ describe('DesignBoard on a phone', () => {
   it('clears every filter but the role preset with "Xoá lọc", and gives the focus to "Bộ lọc khác"', async () => {
     window.localStorage.removeItem(PRESET_KEY)
     renderBoard('/design/board', [READ, 'design.task.work'], ['VET Designer'])
-    await waitFor(() => expect(lastBoardFilters()).toEqual({ mine: 1 }))
+    await waitFor(() => expect(lastBoardFilters()).toEqual(QUEUE))
     // The preset alone is the person's default view: nothing to clear.
     expect(screen.queryByRole('button', { name: 'Xoá lọc' })).toBeNull()
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Store' }), 'E2EDS')
     await userEvent.click(await screen.findByRole('button', { name: 'Xoá lọc' }))
-    await waitFor(() => expect(lastBoardFilters()).toEqual({ mine: 1 }))
+    await waitFor(() => expect(lastBoardFilters()).toEqual(QUEUE))
     expect(screen.queryByRole('button', { name: 'Xoá lọc' })).toBeNull()
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Bộ lọc khác' }))
   })
@@ -1681,12 +1697,11 @@ describe('DesignBoard drag and drop', () => {
       expect(animate.mock.instances[0]).toBe(column(/^Đang thiết kế/).querySelector('[data-task="DT-0001"]'))
     })
 
-    it('stays still for a person who asked for less motion', async () => {
+    it('rings the card even for a person who asked for less motion', async () => {
       const viewport = window.matchMedia
       vi.stubGlobal('matchMedia', (q: string) => ({ ...viewport(q), matches: q.includes('prefers-reduced-motion') || viewport(q).matches }))
       await land()
-      await new Promise((resolve) => requestAnimationFrame(resolve))
-      expect(animate).not.toHaveBeenCalled()
+      await waitFor(() => expect(animate).toHaveBeenCalledTimes(1))
     })
   })
 
@@ -1778,10 +1793,174 @@ describe('DesignBoard first view by role', () => {
     expect(screen.getByRole('button', { name: 'Tôi yêu cầu' })).toBeTruthy()
   })
 
-  it('opens a Designer on their queue', () => {
+  it('opens a Designer on their queue: the tasks given to them that are not finished, with no email in the address', async () => {
     renderBoard('/design/board', [READ, 'design.task.work'], ['VET Designer'])
-    expect(lastBoardFilters()).toEqual({ mine: 1 })
+    await waitFor(() => expect(lastBoardFilters()).toEqual(QUEUE))
+    expect(window.location.search).not.toContain('@')
+    expect(window.location.search).not.toContain('cond')
     expect(screen.getByRole('button', { name: 'Việc của tôi' }).getAttribute('aria-pressed')).toBe('true')
+  })
+
+  describe('a Designer\'s queue', () => {
+    const DESIGNER_ROLES = [READ, 'design.task.work']
+    const params = () => new URLSearchParams(window.location.search)
+
+    it('is offered only to a Designer', () => {
+      renderBoard('/design/board')
+      expect(screen.queryByRole('button', { name: 'Việc của tôi' })).toBeNull()
+      cleanup()
+      renderBoard('/design/board', SELLER, ['VET Operations Lead'])
+      expect(screen.queryByRole('button', { name: 'Việc của tôi' })).toBeNull()
+      cleanup()
+      renderBoard('/design/board', DESIGNER_ROLES, ['VET Designer'])
+      expect(screen.getByRole('button', { name: 'Việc của tôi' })).toBeTruthy()
+    })
+
+    it('sets the queue and its sort on one click, in any view, and takes them off with "Tất cả"', async () => {
+      window.localStorage.setItem(PRESET_KEY, 'all')
+      renderBoard('/design/board', DESIGNER_ROLES, ['VET Designer'])
+      expect(lastBoardFilters()).toEqual({})
+      await userEvent.click(screen.getByRole('button', { name: 'Việc của tôi' }))
+      await waitFor(() => expect(lastBoardFilters()).toEqual(QUEUE))
+      await waitFor(() => expect([params().get('assigned'), params().get('open'), params().get('sort')]).toEqual(['me', '1', 'queue']))
+      // The queue is the person's view, not a filter to clear.
+      expect(screen.queryByRole('button', { name: 'Xoá lọc' })).toBeNull()
+      // In the list the server reads the queue's order, and in the gallery too.
+      await userEvent.click(screen.getByRole('button', { name: 'Danh sách' }))
+      await waitFor(() => expect(state.rowsAsked.at(-1)).toEqual({ filters: QUEUE, page: 1, sort: 'queue' }))
+      await userEvent.click(screen.getByRole('button', { name: 'Ảnh' }))
+      await waitFor(() => expect(state.rowsAsked.at(-1)).toEqual({ filters: QUEUE, page: 1, sort: 'queue' }))
+      await userEvent.click(screen.getByRole('button', { name: 'Tất cả' }))
+      await waitFor(() => expect(state.rowsAsked.at(-1)?.filters).toEqual({}))
+      // The address is written after the state, on the router's own schedule.
+      await waitFor(() => expect([params().get('assigned'), params().get('open'), params().get('sort')]).toEqual([null, null, null]))
+    })
+
+    it('keeps the queue out of the advanced filter, and keeps it on when the person adds a condition there', async () => {
+      renderBoard('/design/board', DESIGNER_ROLES, ['VET Designer'])
+      await waitFor(() => expect(lastBoardFilters()).toEqual(QUEUE))
+      await openMoreFilters()
+      // No condition is set, so the button counts none and no chip is drawn.
+      expect(screen.getByRole('button', { name: 'Lọc nâng cao' })).toBeTruthy()
+      expect(screen.queryByRole('group', { name: 'Điều kiện lọc nâng cao' })).toBeNull()
+      await userEvent.click(screen.getByRole('button', { name: 'Lọc nâng cao' }))
+      expect(screen.queryByRole('textbox', { name: 'Giá trị' })?.getAttribute('value') ?? '').toBe('')
+      await userEvent.type(screen.getByRole('textbox', { name: 'Giá trị' }), 'Cats')
+      await userEvent.click(screen.getByRole('button', { name: 'Áp dụng' }))
+      await waitFor(() => expect(lastBoardFilters()).toEqual({ ...QUEUE, cond: { match: 'all', rows: [{ field: 'theme', op: 'contains', value: 'Cats' }] } }))
+      expect(screen.getByRole('button', { name: 'Việc của tôi' }).getAttribute('aria-pressed')).toBe('true')
+    })
+
+    it('"Xoá lọc" drops what the person added and keeps the queue', async () => {
+      renderBoard('/design/board', DESIGNER_ROLES, ['VET Designer'])
+      await waitFor(() => expect(lastBoardFilters()).toEqual(QUEUE))
+      await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Store' }), 'E2EDS')
+      await waitFor(() => expect(lastBoardFilters()).toEqual({ ...QUEUE, design_store: 'E2EDS' }))
+      await userEvent.click(await screen.findByRole('button', { name: 'Xoá lọc' }))
+      await waitFor(() => expect(lastBoardFilters()).toEqual(QUEUE))
+      expect(screen.queryByRole('button', { name: 'Xoá lọc' })).toBeNull()
+      expect(screen.getByRole('button', { name: 'Việc của tôi' }).getAttribute('aria-pressed')).toBe('true')
+    })
+
+    it('opens an old link with "mine" on the queue instead, as the first render does', async () => {
+      renderBoard('/design/board?mine=1&store=E2EDS', DESIGNER_ROLES, ['VET Designer'])
+      await waitFor(() => expect(lastBoardFilters()).toEqual({ ...QUEUE, design_store: 'E2EDS' }))
+      expect(params().get('mine')).toBeNull()
+    })
+
+    it('offers the tasks they asked for as a toggle of its own, only to a Designer who may create tasks', async () => {
+      renderBoard('/design/board', DESIGNER_ROLES, ['VET Designer'])
+      expect(screen.queryByRole('button', { name: 'Tôi yêu cầu' })).toBeNull()
+      cleanup()
+      renderBoard('/design/board', [...DESIGNER_ROLES, 'design.task.create'], ['VET Designer'])
+      const asked = await screen.findByRole('button', { name: 'Tôi yêu cầu' })
+      expect(asked.getAttribute('aria-pressed')).toBe('false')
+      await userEvent.click(asked)
+      // The tasks they asked for, as the server reads "asked", never `mine` (given or asked); the two do not hold together.
+      await waitFor(() => expect(lastBoardFilters()).toEqual({ asked: 'me' }))
+      expect(screen.getByRole('button', { name: 'Việc của tôi' }).getAttribute('aria-pressed')).toBe('false')
+      // The address is written after the state, on the router's own schedule.
+      await waitFor(() => expect(params().get('sort')).toBeNull())
+      await userEvent.click(screen.getByRole('button', { name: 'Việc của tôi' }))
+      await waitFor(() => expect(lastBoardFilters()).toEqual(QUEUE))
+      expect(screen.getByRole('button', { name: 'Tôi yêu cầu' }).getAttribute('aria-pressed')).toBe('false')
+    })
+
+    it('keeps the toggle of the tasks they asked for on after a reload, and does not read it as an old link', async () => {
+      renderBoard('/design/board?asked=me', [...DESIGNER_ROLES, 'design.task.create'], ['VET Designer'])
+      await waitFor(() => expect(lastBoardFilters()).toEqual({ asked: 'me' }))
+      expect(screen.getByRole('button', { name: 'Tôi yêu cầu' }).getAttribute('aria-pressed')).toBe('true')
+      expect(screen.getByRole('button', { name: 'Việc của tôi' }).getAttribute('aria-pressed')).toBe('false')
+      await Promise.resolve()
+      expect(params().get('asked')).toBe('me')
+      expect(params().get('assigned')).toBeNull()
+    })
+
+    it('shows a chip for a filter of the address that the queue button does not hold, and drops it', async () => {
+      renderBoard('/design/board?assigned=me&store=E2EDS', DESIGNER_ROLES, ['VET Designer'])
+      await waitFor(() => expect(lastBoardFilters()).toEqual({ design_store: 'E2EDS', assigned: 'me' }))
+      const chips = screen.getByRole('group', { name: 'Lọc thêm đang bật' })
+      await userEvent.click(within(chips).getByRole('button', { name: /Giao cho tôi/ }))
+      await waitFor(() => expect(lastBoardFilters()).toEqual({ design_store: 'E2EDS' }))
+    })
+
+    it('keeps the sort the person chose when "Xoá lọc" gives the queue back', async () => {
+      state.rows = query({ rows: [row({ name: 'DT-0001', sku: 'MUG-ABC61' })], total: 1 })
+      renderBoard('/design/board?view=list', DESIGNER_ROLES, ['VET Designer'])
+      await userEvent.click(screen.getByRole('button', { name: 'Việc của tôi' }))
+      await waitFor(() => expect(state.rowsAsked.at(-1)?.sort).toBe('queue'))
+      await userEvent.click(screen.getByRole('button', { name: /^Hạn/ }))
+      await waitFor(() => expect(state.rowsAsked.at(-1)?.sort).toBe('deadline asc'))
+      await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Store' }), 'E2EDS')
+      await userEvent.click(await screen.findByRole('button', { name: 'Xoá lọc' }))
+      await waitFor(() => expect(state.rowsAsked.at(-1)?.filters).toEqual(QUEUE))
+      expect(state.rowsAsked.at(-1)?.sort).toBe('deadline asc')
+    })
+
+    it('puts the queue sort back when "Ưu tiên trước" is turned off on the board', async () => {
+      renderBoard('/design/board', DESIGNER_ROLES, ['VET Designer'])
+      await waitFor(() => expect(lastBoardFilters()).toEqual(QUEUE))
+      await openMoreFilters()
+      await userEvent.click(screen.getByRole('button', { name: 'Ưu tiên trước' }))
+      await waitFor(() => expect(params().get('sort')).toBe('priority desc'))
+      await userEvent.click(screen.getByRole('button', { name: 'Ưu tiên trước' }))
+      await waitFor(() => expect(params().get('sort')).toBe('queue'))
+    })
+
+    it('says in the list that the queue was ordered over the first rows only when the server says it was cut', async () => {
+      state.rows = query({ rows: [row({ name: 'DT-0001', sku: 'MUG-ABC61' })], total: 9000, truncated: true })
+      renderBoard('/design/board?view=list', DESIGNER_ROLES, ['VET Designer'])
+      expect(await screen.findByText('Có quá nhiều task để xếp thứ tự hàng đợi')).toBeTruthy()
+    })
+
+    it('hides "Xong 30 ngày" on the board while the queue is on, as the done column is empty', async () => {
+      renderBoard('/design/board', DESIGNER_ROLES, ['VET Designer'])
+      await waitFor(() => expect(lastBoardFilters()).toEqual(QUEUE))
+      await openMoreFilters()
+      expect(screen.queryByRole('button', { name: 'Xong 30 ngày' })).toBeNull()
+      await userEvent.click(screen.getByRole('button', { name: 'Tất cả' }))
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Xong 30 ngày' })).toBeTruthy())
+    })
+
+    it('is the one "mine" button of a Designer, with the Q key', () => {
+      renderBoard('/design/board', DESIGNER_ROLES, ['VET Designer'])
+      expect(screen.getByRole('button', { name: 'Việc của tôi' }).getAttribute('aria-keyshortcuts')).toBe('Q')
+      expect(screen.queryByRole('button', { name: 'Của tôi' })).toBeNull()
+    })
+
+    it('says in a short line that nothing is open, and offers every task', async () => {
+      renderBoard('/design/board', DESIGNER_ROLES, ['VET Designer'])
+      expect(await screen.findByText('Bạn không còn việc nào đang mở. Task mới giao cho bạn sẽ hiện ở đây.')).toBeTruthy()
+      expect(screen.queryByText('Không có task khớp bộ lọc.')).toBeNull()
+      await userEvent.click(screen.getByRole('button', { name: 'Xem tất cả task' }))
+      await waitFor(() => expect(lastBoardFilters()).toEqual({}))
+    })
+
+    it('keeps the plain "no match" line once the person adds a filter of their own', async () => {
+      renderBoard('/design/board', DESIGNER_ROLES, ['VET Designer'])
+      await userEvent.selectOptions(await screen.findByRole('combobox', { name: 'Store' }), 'E2EDS')
+      expect(await screen.findByText('Không có task khớp bộ lọc.')).toBeTruthy()
+    })
   })
 
   it('opens a Creative Lead on the list of tasks waiting for a decision', async () => {
