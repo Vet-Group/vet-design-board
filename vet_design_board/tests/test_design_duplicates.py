@@ -9,7 +9,7 @@ from frappe.utils import now_datetime
 from vet_design_board import design_task
 from vet_design_board.design_board_setup import TASK
 from vet_design_board.screens import design_board
-from vet_design_board.tests.design_board_testing import CHANNEL_B, DRAWER, LEAD, SELLER_A, SELLER_B
+from vet_design_board.tests.design_board_testing import CHANNEL_B, DRAWER, LEAD_SELLER, SELLER_A, SELLER_B
 from vet_design_board.tests.test_design_task_flow import TaskCase
 
 
@@ -75,7 +75,7 @@ class TestDuplicates(TaskCase):
 
 	def test_a_task_of_another_store_or_category_is_not_found(self):
 		self.store("XYZ", CHANNEL_B)
-		other = self.new(theme="Cats", user=LEAD, design_store="XYZ")["task"]
+		other = self.new(theme="Cats", user=LEAD_SELLER, design_store="XYZ")["task"]
 		self.new(theme="Cats", category=self.tee)
 		self.assertEqual(self.names("Cats"), [])
 		self.assertEqual(self.names("Cats", store="XYZ", user=SELLER_B), [other])
