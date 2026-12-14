@@ -34,11 +34,13 @@ def refuser(feature: str, user: str | None = None):
 	if feature not in OWN_ONLY:
 		return lambda store, requested_by: False
 	user = user or frappe.session.user
-	internal = set(frappe.get_all(STORE, filters={"internal": 1}, pluck="name"))
+	# Compared without case, as the database compared a store's name when each task read its own store.
+	internal = {name.casefold() for name in frappe.get_all(STORE, filters={"internal": 1}, pluck="name")}
 	staff = staff_only(feature, user)
 	opens = bool(set(frappe.get_roles(user)) & set(DESIGN_OPEN_ROLES))
 
 	def refused(store: str, requested_by: str) -> bool:
+		store = (store or "").casefold()
 		if staff:
 			return store not in internal or requested_by != user
 		return store in internal and not opens and requested_by != user

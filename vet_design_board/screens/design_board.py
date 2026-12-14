@@ -722,7 +722,8 @@ def grid(filters: dict | str | None = None) -> dict:
 		order_by="deadline asc, name asc",
 		limit_page_length=GRID_MAX,
 	)
-	return {"rows": _editable(_cards(found)), "total": _count(where, either)}
+	# The flags are worked out before `_cards` hides a requester from a design partner, on the names the moves compare.
+	return {"rows": _cards(_editable(found)), "total": _count(where, either)}
 
 
 def _editable(rows: list[dict]) -> list[dict]:
@@ -731,6 +732,7 @@ def _editable(rows: list[dict]) -> list[dict]:
 	enforce, so the grid offers an edit only where the server takes it. Roles and internal stores are read once."""
 	user = frappe.session.user
 	manage = access.allows(FEATURE_OF["assign"], user) and access.allows(FEATURE_OF["update"], user)
+	# `assign` and `update` share one feature (`design.task.manage`), so one refuser answers for both.
 	refused = design_requester.refuser(FEATURE_OF["assign"], user) if manage else None
 	for row in rows:
 		own = bool(refused) and not row.is_legacy and not refused(row.design_store, row.requested_by)

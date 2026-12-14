@@ -345,6 +345,12 @@ class TestPartnerScope(TaskCase):
 				self.new(user=PARTNER_A, design_store="PTA", reference_links=links)
 		self.new(user=PARTNER_A, design_store="PTA", reference_links="https://ok.test\n\nHTTP://b.test")
 
+	def test_the_grid_lets_a_partner_rank_what_it_asked_for(self):
+		task = self.new(user=PARTNER_A, design_store="PTA")["task"]
+		rows = {row.name: row for row in self.as_user(PARTNER_A, design_board.grid, None)["rows"]}
+		self.assertTrue(rows[task].editable["priority"])
+		self.assertNotEqual(rows[task].requested_by, PARTNER_A)
+
 	def test_a_partner_may_change_the_priority_of_and_withdraw_what_it_asked_for(self):
 		allowed = testing.allowed_methods()
 		for method in (
