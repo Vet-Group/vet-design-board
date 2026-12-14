@@ -1803,7 +1803,7 @@ describe('DesignBoard first view by role', () => {
       expect(lastBoardFilters()).toEqual({})
       await userEvent.click(screen.getByRole('button', { name: 'Việc của tôi' }))
       await waitFor(() => expect(lastBoardFilters()).toEqual(QUEUE))
-      expect([params().get('assigned'), params().get('open'), params().get('sort')]).toEqual(['me', '1', 'queue'])
+      await waitFor(() => expect([params().get('assigned'), params().get('open'), params().get('sort')]).toEqual(['me', '1', 'queue']))
       // The queue is the person's view, not a filter to clear.
       expect(screen.queryByRole('button', { name: 'Xoá lọc' })).toBeNull()
       // In the list the server reads the queue's order, and in the gallery too.
@@ -1813,7 +1813,8 @@ describe('DesignBoard first view by role', () => {
       await waitFor(() => expect(state.rowsAsked.at(-1)).toEqual({ filters: QUEUE, page: 1, sort: 'queue' }))
       await userEvent.click(screen.getByRole('button', { name: 'Tất cả' }))
       await waitFor(() => expect(state.rowsAsked.at(-1)?.filters).toEqual({}))
-      expect([params().get('assigned'), params().get('open'), params().get('sort')]).toEqual([null, null, null])
+      // The address is written after the state, on the router's own schedule.
+      await waitFor(() => expect([params().get('assigned'), params().get('open'), params().get('sort')]).toEqual([null, null, null]))
     })
 
     it('keeps the queue out of the advanced filter, and keeps it on when the person adds a condition there', async () => {
