@@ -1,10 +1,10 @@
 import { flexRender, getCoreRowModel, useReactTable, type ColumnDef, type ColumnSizingState, type Row, type SortingState, type Table } from '@tanstack/react-table'
 import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual'
-import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Columns3, Maximize2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, Barcode, Calendar, ChevronDown, ChevronRight, CircleChevronDown, CircleDot, Columns3, Flag, Hash, Maximize2, Package, Store, TrendingUp, Type, User, type LucideIcon } from 'lucide-react'
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
-import { Badge, Button, Checkbox, MOBILE_QUERY, Notice, Popover, PopoverContent, PopoverTrigger, Select, Skeleton, cn, formatDate, formatNumber, formatServerDatetime, personColours, useMediaQuery, type UiError } from '@vet/ui'
+import { Badge, Button, Checkbox, MOBILE_QUERY, Popover, PopoverContent, PopoverTrigger, Select, Skeleton, cn, formatDate, formatNumber, formatServerDatetime, personColours, storeTone, useMediaQuery, type UiError } from '@vet/ui'
 import { PriorityChip, SalesChip, STATUS_TONE } from '../../components/design-task-sheet'
-import { DESIGN_COLUMNS, DESIGN_GRID_SORT_LIMIT, DESIGN_PRIORITY_LABEL, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, skuLabel, type DesignGrid } from '../../lib/design-board-api'
+import { DESIGN_COLUMNS, DESIGN_PRIORITY_LABEL, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, skuLabel, type DesignGrid } from '../../lib/design-board-api'
 import type { DesignBoardOptions, DesignGridGroup, DesignGridTotals, DesignPriority, DesignTaskRow } from '../../types/design-board'
 import { DueText, nameInitials, SkuText, storeLabel } from './board-card'
 import { EditableCell, mayEdit, type EditField, type GridEdit } from './board-grid-edit'
@@ -206,6 +206,27 @@ const orNothing = <T,>(value: T | null | undefined): T | undefined => (value ===
 /** The columns the bar at the bottom adds up (`DesignGridTotals.sums`). */
 const END = new Set(['rounds_count', 'sales', 'points'])
 
+/** What kind of value a column holds, shown as a small icon before its name, the way a Lark Base grid marks its fields. */
+const KIND_ICON: Record<string, LucideIcon> = {
+  sku: Barcode,
+  theme: Type,
+  status: CircleDot,
+  designer: User,
+  requested_by: User,
+  deadline: Calendar,
+  requested_at: Calendar,
+  done_day: Calendar,
+  status_since: Calendar,
+  priority: Flag,
+  design_store: Store,
+  work_type: CircleChevronDown,
+  category: CircleChevronDown,
+  product: Package,
+  rounds_count: Hash,
+  points: Hash,
+  sales: TrendingUp,
+}
+
 function gridColumns(options: DesignBoardOptions | null, withSales: boolean, lines: string, cover: number, onOpen: (name: string) => void, phone = false): ColumnDef<DesignTaskRow>[] {
   const text = (value: string | null | undefined) => (value ? <span className={lines}>{value}</span> : DASH)
   const sales: ColumnDef<DesignTaskRow> = {
@@ -295,7 +316,18 @@ function gridColumns(options: DesignBoardOptions | null, withSales: boolean, lin
       size: 150,
       accessorFn: (row) => orNothing(row.design_store && storeLabel(options, row.design_store)),
       sortUndefined: 'last',
-      cell: ({ row }) => text(row.original.design_store && storeLabel(options, row.original.design_store)),
+      // A store reads as a tag in its own colour, as the stores do everywhere else.
+      cell: ({ row }) =>
+        row.original.design_store ? (
+          <span
+            style={{ color: `var(--vet-store-${storeTone(row.original.design_store)})`, background: `var(--vet-store-${storeTone(row.original.design_store)}-bg)` }}
+            className="inline-block max-w-full truncate rounded-pill px-2 py-px align-top text-[12px] font-medium"
+          >
+            {storeLabel(options, row.original.design_store)}
+          </span>
+        ) : (
+          DASH
+        ),
     },
     { id: 'work_type', header: 'Loại việc', size: 110, accessorFn: (row) => DESIGN_WORK_TYPE_LABEL[row.work_type], cell: ({ row }) => DESIGN_WORK_TYPE_LABEL[row.original.work_type] },
     { id: 'category', header: 'Loại thiết kế', size: 170, accessorFn: (row) => orNothing(row.category_name), sortUndefined: 'last', cell: ({ row }) => text(row.original.category_name) },
@@ -432,7 +464,7 @@ const GridRow = memo(function GridRow({ row, itemKey, number, index, at, measure
       // The margin keeps a row that comes into view clear of the pinned header and footer.
       className="group cursor-pointer scroll-my-10 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-fg"
     >
-      <td className={cn('sticky left-0 z-[1] border-b border-divider px-2 py-1.5 text-right align-top text-[12px] tabular-nums text-muted', tint)}>
+      <td className={cn('sticky left-0 z-[1] border-b border-r border-divider px-2 py-1.5 text-right align-top text-[12px] tabular-nums text-muted', tint)}>
         <span className="group-hover:hidden">{formatNumber(number)}</span>
         <Maximize2 aria-hidden className="ml-auto hidden size-3.5 group-hover:block" />
       </td>
@@ -442,7 +474,7 @@ const GridRow = memo(function GridRow({ row, itemKey, number, index, at, measure
         return (
           <td
             key={cell.id}
-            className={cn('border-b border-divider px-2 py-1.5 align-top text-[13px]', tint, END.has(cell.column.id) && 'text-right', cell.column.id === 'sku' && 'sticky z-[1] border-r')}
+            className={cn('border-b border-r border-divider px-2 py-1.5 align-top text-[13px]', tint, END.has(cell.column.id) && 'text-right', cell.column.id === 'sku' && 'sticky z-[1]')}
             style={pinned(cell.column.id)}
           >
             {edit && EDIT_FIELDS.has(field) && mayEdit(field, row.original, options) ? (
@@ -819,11 +851,6 @@ export function BoardGrid({
           </Button>
         ) : null}
       </div>
-      {totals.truncated ? (
-        <Notice tone="info" title="Có quá nhiều task để sắp xếp, nhóm và cộng hết">
-          Quá {formatNumber(DESIGN_GRID_SORT_LIMIT)} task thì lưới đã sắp xếp hoặc đã nhóm chỉ thấy {formatNumber(DESIGN_GRID_SORT_LIMIT)} task đầu theo hạn, và tổng chỉ cộng trên số đó. Lọc thêm để thấy hết.
-        </Notice>
-      ) : null}
       <div ref={scroller} className="max-h-[calc(100dvh-240px)] min-h-[240px] overflow-auto rounded-card border border-divider bg-surface">
         <table ref={tableRef} aria-label="Lưới task thiết kế" aria-rowcount={rowCount + 1} onKeyDown={walkRows} onFocus={holdFocus} onBlur={releaseFocus} className="table-fixed border-separate border-spacing-0" style={{ width: table.getTotalSize() + INDEX_WIDTH }}>
           <colgroup>
@@ -834,22 +861,24 @@ export function BoardGrid({
           </colgroup>
           <thead>
             <tr aria-rowindex={1}>
-              <th scope="col" className="sticky left-0 top-0 z-[3] border-b border-divider bg-app px-2 py-2 text-right text-[12px] font-medium text-muted">
+              <th scope="col" className="sticky left-0 top-0 z-[3] border-b border-r border-divider bg-app px-2 py-2 text-right text-[12px] font-medium text-muted">
                 <span aria-hidden>#</span>
                 <span className="sr-only">Số thứ tự</span>
               </th>
               {table.getLeafHeaders().filter((header) => header.column.getIsVisible()).map((header) => {
                 const sort = header.column.getIsSorted()
                 const label = String(header.column.columnDef.header)
+                const Kind = KIND_ICON[header.column.id]
                 return (
                   <th
                     key={header.id}
                     scope="col"
                     aria-sort={sort === 'asc' ? 'ascending' : sort === 'desc' ? 'descending' : undefined}
-                    className={cn('sticky top-0 border-b border-divider bg-app px-2 py-2 text-left text-[12.5px] font-medium', header.column.id === 'sku' ? 'z-[3] border-r' : 'z-[2]', END.has(header.column.id) && 'text-right')}
+                    className={cn('sticky top-0 border-b border-r border-divider bg-app px-2 py-2 text-left text-[12.5px] font-medium', header.column.id === 'sku' ? 'z-[3]' : 'z-[2]', END.has(header.column.id) && 'text-right')}
                     style={pinned(header.column.id)}
                   >
                     <button type="button" onClick={header.column.getToggleSortingHandler()} className={cn('inline-flex max-w-full items-center gap-1', END.has(header.column.id) && 'flex-row-reverse')}>
+                      {Kind ? <Kind aria-hidden className="size-3.5 flex-none text-muted" /> : null}
                       <span className="truncate">{label}</span>
                       {sort === 'asc' ? <ArrowUp aria-hidden className="size-3.5 flex-none" /> : sort === 'desc' ? <ArrowDown aria-hidden className="size-3.5 flex-none" /> : null}
                     </button>
@@ -870,14 +899,14 @@ export function BoardGrid({
           <tbody>{drawn}</tbody>
           <tfoot>
             <tr aria-rowindex={rowCount + 1}>
-              <td className="sticky bottom-0 left-0 z-[3] border-t border-divider bg-app px-2 py-1.5" />
+              <td className="sticky bottom-0 left-0 z-[3] border-r border-t border-divider bg-app px-2 py-1.5" />
               {visible.map((column) => {
                 const sum = totals.sums[column.id as keyof DesignGridTotals['sums']]
                 const content = column.id === 'sku' ? `${formatNumber(totals.total)} task` : sum === undefined ? null : `Tổng ${formatNumber(sum)}`
                 return (
                   <td
                     key={column.id}
-                    className={cn('sticky bottom-0 border-t border-divider bg-app px-2 py-1.5 text-[12.5px] tabular-nums text-muted', column.id === 'sku' ? 'z-[3] border-r font-medium text-ink' : 'z-[2]', END.has(column.id) && 'text-right')}
+                    className={cn('sticky bottom-0 border-r border-t border-divider bg-app px-2 py-1.5 text-[12.5px] tabular-nums text-muted', column.id === 'sku' ? 'z-[3] font-medium text-ink' : 'z-[2]', END.has(column.id) && 'text-right')}
                     style={pinned(column.id)}
                   >
                     {content}

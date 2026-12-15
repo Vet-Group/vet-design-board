@@ -189,10 +189,10 @@ describe('BoardGrid', () => {
     expect(grid().textContent).not.toContain('điểm đã xong')
   })
 
-  it('says when the sums and groups are of the first rows only', () => {
+  it('shows no notice when the sorted read is cut, and still counts every task in its bar', () => {
     renderGrid({ total: 9000, truncated: true })
-    expect(screen.getByText(/Có quá nhiều task/)).toBeTruthy()
-    expect(screen.getByText(/Quá 5\.000 task/).textContent).toContain('5.000 task đầu theo hạn')
+    expect(screen.queryByRole('status', { name: /5\.000/ })).toBeNull()
+    expect(document.body.textContent).not.toContain('5.000 task')
     expect(footer('SKU')).toBe('9.000 task')
     expect(grid().getAttribute('aria-rowcount')).toBe('9002')
   })
