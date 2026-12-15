@@ -2,7 +2,7 @@ import { combine } from '@atlaskit/pragmatic-drag-and-drop/combine'
 import { draggable, dropTargetForElements, monitorForElements } from '@atlaskit/pragmatic-drag-and-drop/element/adapter'
 import { pointerOutsideOfPreview } from '@atlaskit/pragmatic-drag-and-drop/element/pointer-outside-of-preview'
 import { setCustomNativeDragPreview } from '@atlaskit/pragmatic-drag-and-drop/element/set-custom-native-drag-preview'
-import { autoScrollWindowForElements } from '@atlaskit/pragmatic-drag-and-drop-auto-scroll/element'
+import { autoScrollForElements, autoScrollWindowForElements } from '@atlaskit/pragmatic-drag-and-drop-auto-scroll/element'
 import { useCallback, useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { cn, type UiError } from '@vet/ui'
 import type { CardDensity } from './board-card'
@@ -241,6 +241,8 @@ const SKIPPED = {
   // A wide card with no picture is about as tall as a compact one with its chips.
   plain: '[content-visibility:auto] [contain-intrinsic-block-size:auto_190px]',
   compact: '[content-visibility:auto] [contain-intrinsic-block-size:auto_150px]',
+  // A task taken over from Lark: two lines (`SlimBody`).
+  slim: '[content-visibility:auto] [contain-intrinsic-block-size:auto_52px]',
 } as const
 
 /** A card of the board that can be dragged to another column; a task taken over from Lark only shows. */
@@ -261,7 +263,7 @@ export function DragCard({ card, drag, density, children }: { card: DesignTaskCa
     })
   }, [card])
   return (
-    <li ref={ref} data-flip={card.name} className={cn('-m-1 p-1 mobile:mx-0', drag.dragging === card.name ? 'opacity-50' : SKIPPED[density === 'wide' && !card.cover ? 'plain' : density])}>
+    <li ref={ref} data-flip={card.name} className={cn('-m-1 p-1 mobile:mx-0', drag.dragging === card.name ? 'opacity-50' : SKIPPED[card.is_legacy ? 'slim' : density === 'wide' && !card.cover ? 'plain' : density])}>
       {children}
     </li>
   )
@@ -321,5 +323,31 @@ export function DropColumn({
         </p>
       ) : null}
     </section>
+  )
+}
+
+/**
+ * Scrolls `element` while a card is held near its edge. Registered on a column's scroll box and on the box that holds
+ * the columns, the library walks from the innermost to the outer one, so the column and the board scroll one after the
+ * other as the card is held in the same corner.
+ */
+export const scrollWhileHeld = (element: HTMLElement) => autoScrollForElements({ element, canScroll: ({ source }) => cardOf(source.data) !== null })
+
+/**
+ * The cards of a column, in the part of it that scrolls on a computer (the head stays above it, and the reason a drop is
+ * refused stays over the column). A card held near its top or bottom edge scrolls it, as the page scrolls near the
+ * window's edge. On a phone (`scrolls` false) the page scrolls and this is a plain box.
+ */
+export function ColumnScroll({ scrolls, className, children, ...props }: { scrolls: boolean } & ComponentProps<'div'>) {
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const element = ref.current
+    return element && scrolls ? scrollWhileHeld(element) : undefined
+  }, [scrolls])
+  return (
+    // `-m-2 p-2`: the box spreads over the column's own padding, so the ring and the shadow of a card (and of a hovered one) have room before the box clips them.
+    <div ref={ref} data-column-scroll={scrolls || undefined} className={cn('flex flex-col gap-2', scrolls && '-m-2 min-h-0 flex-1 overflow-y-auto overscroll-contain p-2 [[data-selecting]_&]:pb-24', className)} {...props}>
+      {children}
+    </div>
   )
 }

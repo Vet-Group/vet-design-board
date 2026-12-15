@@ -73,12 +73,13 @@ describe('BoardCard', () => {
     expect(opener.getAttribute('aria-keyshortcuts')).toBe('Space')
   })
 
-  it('shows a short strip with the start of the SKU without a cover, and drops the quick look when the cover fails', () => {
-    const { container, unmount } = renderCard()
+  it('draws no strip repeating the start of the SKU without a cover, and drops the quick look when the cover fails', () => {
+    const { container, opener, unmount } = renderCard()
     expect(container.querySelector('img')).toBeNull()
-    const strip = screen.getByText('MUG').parentElement as HTMLElement
-    expect(strip.className).toContain('h-7')
-    expect(strip.className).not.toContain('aspect-[16/10]')
+    // The SKU is on the card once, whole: no band above it carries its first part again.
+    expect(screen.queryByText('MUG')).toBeNull()
+    expect(opener.querySelector('[aria-hidden]')).toBeNull()
+    expect(opener.textContent).toContain('MUG-ABC61')
     expect(screen.queryByRole('button', { name: /Xem nhanh/ })).toBeNull()
     unmount()
 
@@ -86,9 +87,47 @@ describe('BoardCard', () => {
     expect(screen.getByRole('button', { name: /Xem nhanh/ })).toBeTruthy()
     fireEvent.error(failed.container.querySelector('img') as HTMLImageElement)
     expect(failed.container.querySelector('img')).toBeNull()
-    expect(screen.getByText('MUG').parentElement?.className).toContain('h-7')
+    expect(screen.queryByText('MUG')).toBeNull()
     expect(screen.queryByRole('button', { name: /Xem nhanh/ })).toBeNull()
     expect(failed.opener.getAttribute('aria-keyshortcuts')).toBeNull()
+  })
+
+  it('keeps the frame of a picture, with the start of the SKU in it, for a gallery tile without one', () => {
+    render(<BoardCard card={card()} options={options()} density="wide" onOpen={vi.fn()} gallery />)
+    expect(screen.getByText('MUG').closest('[aria-hidden]')?.className).toContain('aspect-[4/3]')
+  })
+
+  it('draws a Lark task as two muted lines: the SKU, then where, who and the origin, with no frame and no chips', () => {
+    const { container, opener } = renderCard({ is_legacy: 1, designer: 'phuong@example.test', designer_name: 'Trần Thị Bích Phượng', deadline: '2026-11-01 10:00:00', overdue: true, status: 'todo', cover: COVER, cover_full: FULL })
+    expect(opener.children).toHaveLength(1)
+    const lines = (opener.firstElementChild as HTMLElement).children
+    expect(lines).toHaveLength(2)
+    expect(lines[0]?.textContent).toBe('MUG-ABC61')
+    // The initials are for the eye; a screen reader gets the whole name beside them.
+    expect(lines[1]?.textContent).toBe('Demo design store · BPTrần Thị Bích Phượng · Lark')
+    expect(screen.getByText('Trần Thị Bích Phượng').className).toContain('sr-only')
+    // The SKU line ends in an ellipsis rather than wrap: two lines is the whole card.
+    expect(lines[0]?.className).toContain('truncate')
+    // No picture frame (the quick look stays), and no overdue chip on a task that is finished on Lark.
+    expect(container.querySelector('img')).toBeNull()
+    expect(screen.getByRole('button', { name: /Xem nhanh/ })).toBeTruthy()
+    expect(screen.queryByText(/Quá hạn/)).toBeNull()
+    expect(screen.queryByText('Chưa giao')).toBeNull()
+  })
+
+  it('keeps a gallery tile to the picture, the SKU, the status and the initials of the designer', () => {
+    const { container } = render(
+      <BoardCard card={card({ cover: COVER, cover_full: FULL, designer: 'phuong@example.test', designer_name: 'Trần Thị Bích Phượng', deadline: '2026-11-01 10:00:00', overdue: true, rounds_count: 2, is_legacy: 1, status: 'submitted' })} options={options()} density="wide" onOpen={vi.fn()} gallery />,
+    )
+    const tile = container.querySelector('button[data-task]') as HTMLElement
+    expect(tile.querySelector('img')).toBeTruthy()
+    expect(screen.getByText('Chờ duyệt')).toBeTruthy()
+    expect(screen.getByText('BP').getAttribute('aria-hidden')).toBe('true')
+    // The words of the avatar are for a screen reader; the store, the theme, the type and the other chips are not on the tile.
+    expect(screen.getByText('Trần Thị Bích Phượng').className).toContain('sr-only')
+    expect(screen.getByText('Lark').className).toContain('text-[11px]')
+    expect(screen.queryByText('Demo design store')).toBeNull()
+    expect(screen.queryByText(/Quá hạn|Lần 2/)).toBeNull()
   })
 
   it('draws a task taken over from Lark without a SKU, with or without a cover', () => {
@@ -114,7 +153,7 @@ describe('BoardCard', () => {
     expect(screen.getByText(/· Video$/)).toBeTruthy()
     cleanup()
     render(<BoardCard card={card({ work_type: 'order', design_store: '', is_legacy: 1 })} options={options()} density="wide" onOpen={vi.fn()} />)
-    expect(screen.getByText('Trả đơn')).toBeTruthy()
+    expect(screen.getByText(/^Trả đơn/)).toBeTruthy()
     cleanup()
     renderCard()
     expect(screen.queryByText(/Thiết kế/)).toBeNull()
@@ -192,10 +231,9 @@ describe('BoardCard', () => {
     const soon = renderCard({ deadline: `${today} 23:59:00`, status: 'in_progress' })
     expect(screen.getByText('Hạn hôm nay 23:59').className).toContain('text-warn')
     soon.unmount()
-    renderCard({ deadline: '2099-12-24 17:00:00', rounds_count: 2, is_legacy: 1 })
+    renderCard({ deadline: '2099-12-24 17:00:00', rounds_count: 2 })
     expect(screen.getByText('Hạn 24/12').className).toContain('text-neutral')
     expect(screen.getByText('Lần 2')).toBeTruthy()
-    expect(screen.getByText('Lark').className).toContain('text-[11px]')
   })
 
   it('marks a high or urgent task in words beside the deadline, and a normal task not at all', () => {
@@ -360,31 +398,45 @@ describe('BoardCard claim button', () => {
     expect(buttons.indexOf('Nhận việc MUG-ABC61')).toBeGreaterThan(buttons.indexOf('Xem nhanh ảnh MUG-ABC61'))
   })
 
-  it('adds no strip under the card: only its last row keeps clear of the button', () => {
+  it('adds no strip under the card: its last row ends in a gap the button stands over, so no chip is covered', () => {
     const opener = () => screen.getByRole('button', { name: /^MUG-ABC61/ })
+    const gaps = () => opener().querySelectorAll('span[aria-hidden].ml-auto')
     renderClaimable()
     expect(opener().className).not.toMatch(/\bpb-/)
     // Nobody holds it and no chip: the designer line is the last row.
-    expect(screen.getByText('Chưa giao').className).toContain('pr-28')
+    expect(screen.getByText('Chưa giao').querySelector('span[aria-hidden].ml-auto')).toBeTruthy()
+    expect(gaps()).toHaveLength(1)
     cleanup()
     renderClaimable({ priority: 2, deadline: '2099-12-24 17:00:00' })
     expect(opener().className).not.toMatch(/\bpb-/)
-    expect(screen.getByText('Chưa giao').className).not.toContain('pr-28')
-    expect(screen.getByText('Hạn 24/12').parentElement?.className).toContain('pr-28')
+    expect(screen.getByText('Chưa giao').querySelector('span[aria-hidden]')).toBeNull()
+    // The gap is the last item of the chips' own row, which wraps before it: a chip never goes under the button.
+    const row = screen.getByText('Hạn 24/12').parentElement as HTMLElement
+    expect(row.className).toContain('flex-wrap')
+    expect(row.lastElementChild?.className).toContain('ml-auto')
+    expect(gaps()).toHaveLength(1)
     cleanup()
     renderClaimable({}, undefined, 'compact')
-    expect(screen.getByText('Chưa giao').className).toContain('pr-28')
+    expect(screen.getByText('Chưa giao').querySelector('span[aria-hidden].ml-auto')).toBeTruthy()
     cleanup()
     renderClaimable({ priority: 2 }, undefined, 'compact')
-    expect(screen.getByText('Chưa giao').className).not.toContain('pr-28')
+    expect(screen.getByText('Chưa giao').querySelector('span[aria-hidden]')).toBeNull()
+    expect(gaps()).toHaveLength(1)
     cleanup()
     renderCard()
-    expect(screen.getByText('Chưa giao').className).not.toContain('pr-28')
+    expect(gaps()).toHaveLength(0)
   })
 
-  it('is the touch-sized button of the Workspace', () => {
+  it('is 30px high on a desk and the touch size of the Workspace on a phone, over the gap at the foot of the card', () => {
     renderClaimable()
-    expect((claimButton() as HTMLElement).className).toContain('mobile:h-11')
+    const className = (claimButton() as HTMLElement).className
+    expect(className).toContain('h-[30px]')
+    expect(className).toContain('mobile:h-11')
+    // Inside the card's 1px border and its padding (10px; 8px compact), so the button's edge meets the text's.
+    expect(className).toContain('bottom-[11px]')
+    cleanup()
+    renderClaimable({}, undefined, 'compact')
+    expect((claimButton() as HTMLElement).className).toContain('bottom-[9px]')
   })
 })
 

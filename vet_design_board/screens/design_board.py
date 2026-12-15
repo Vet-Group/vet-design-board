@@ -23,7 +23,7 @@ another store is counted nowhere and answers as one that does not exist. Filters
 `work_type`, `status`, `due` (`overdue`, `today`, `week`), `mine` (given to me or asked by me), `assigned` (`me`: given to me, as the session says who), `asked` (`me`: asked by me), `open` (not done and not
 void: with `assigned`, a designer's queue), `unassigned` (no designer yet), `legacy` (absent: every task, the board's own first in a column; 0: the board's own tasks; 1: only the
 rows taken over from Lark), `q` (start of the SKU),
-`all_done`, `priority` (1: high and urgent, 2: urgent only), `sort` (`priority`: the urgent ones first in each
+`all_done`, `cover` (1: only tasks with a picture), `priority` (1: high and urgent, 2: urgent only), `sort` (`priority`: the urgent ones first in each
 column), `from` and `to` (the day the task was asked for, both included), `category`, `product`, `requested_by` (not for
 a partner, who reads no requester), `theme` (a part of the theme) and `cond`, the free filter: up to
 `free_filter.MAX_ROWS` conditions "field, operator, value" joined by all or any of them, on the allow-list of
@@ -92,6 +92,7 @@ FILTERS = frozenset(
 		"legacy",
 		"q",
 		"all_done",
+		"cover",
 		"priority",
 		"sort",
 		"from",
@@ -275,6 +276,8 @@ def _where(given: dict) -> tuple[list, list]:
 		where.append(["priority", ">=", cint(priority)])
 	if cint(given.get("unassigned")):
 		where.append(["designer", "is", "not set"])
+	if cint(given.get("cover")):
+		where.append(["cover_thumb", "is", "set"])
 	opened = given.get("open")
 	if opened not in (None, ""):
 		if opened not in (0, 1, "0", "1"):

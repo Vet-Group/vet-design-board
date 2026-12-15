@@ -1128,6 +1128,20 @@ class TestCover(BoardCase):
 		card = next(card for card in cards if card.name == self.todo)
 		self.assertEqual((card["cover"], card["cover_full"]), (None, None))
 
+	def test_the_cover_filter_keeps_only_the_tasks_with_a_picture_in_the_rows_and_their_total(self):
+		design_task.set_cover(self.todo, "/private/files/result.png", "site/abc/cover/1.webp")
+		everything = self.as_user(SELLER_A, design_board.rows, None, 0, 100)
+		with patch.object(thumbs, "public_base", return_value="https://thumb.example.test"):
+			covered = self.as_user(SELLER_A, design_board.rows, {"cover": 1}, 0, 100)
+		self.assertGreater(everything["total"], 1)
+		self.assertEqual([row.name for row in covered["rows"]], [self.todo])
+		self.assertEqual(covered["total"], 1)
+		# A task whose picture was taken away (an empty key) is not a task with a picture.
+		frappe.db.set_value(TASK, self.todo, "cover_thumb", "")
+		self.assertEqual(
+			self.as_user(SELLER_A, design_board.rows, {"cover": 1}, 0, 100), {"rows": [], "total": 0}
+		)
+
 	def test_the_sheet_names_the_thumbnail_of_each_result_image_by_the_digest_of_its_file(self):
 		result = self.as_user(DRAWER, self.private_file, b"result")
 		task = self.new()["task"]

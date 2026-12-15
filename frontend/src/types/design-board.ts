@@ -167,6 +167,8 @@ export interface DesignBoardFilters {
   legacy?: 0 | 1
   q?: string
   all_done?: 1
+  /** Only the tasks with a picture on their card. */
+  cover?: 1
   /** 1: high and urgent, 2: urgent only. */
   priority?: 1 | 2
   /** The urgent ones first in each column of the board. */

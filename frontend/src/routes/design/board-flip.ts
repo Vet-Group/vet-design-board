@@ -47,12 +47,44 @@ export function playFlight(from: ReadonlyMap<string, Box>): void {
     if (!before || !width || !height) return []
     const after = { left, top, width, height }
     const { x, y } = invert(before, after)
-    return (x || y) && (onScreen(before) || onScreen(after)) ? [{ card, x, y }] : []
+    return (x || y) && (onScreen(before) || onScreen(after)) ? [{ card, x, y, after }] : []
   })
-  for (const { card, x, y } of moves) {
+  for (const { card, x, y, after } of moves) {
+    const options = { id: FLIGHT, duration: FLIGHT_MS, easing: EASE_OUT }
+    // A card that crosses to another column would be cut off by the box its column scrolls in.
+    if (x && card.closest('[data-column-scroll]')) {
+      ghostFlight(card, after, x, y, options)
+      continue
+    }
     // Over the columns it crosses (their backgrounds are positioned), and under the sticky heads.
-    card.animate([{ transform: `translate(${x}px, ${y}px)`, zIndex: 1 }, { transform: 'translate(0, 0)', zIndex: 1 }], { id: FLIGHT, duration: FLIGHT_MS, easing: EASE_OUT })
+    card.animate([{ transform: `translate(${x}px, ${y}px)`, zIndex: 1 }, { transform: 'translate(0, 0)', zIndex: 1 }], options)
   }
+}
+
+/** A copy of the card flies over the page, free of every scrolling box, while the real one waits hidden at its new place. */
+function ghostFlight(card: HTMLElement, after: Box, x: number, y: number, options: KeyframeAnimationOptions): void {
+  const ghost = card.cloneNode(true) as HTMLElement
+  ghost.removeAttribute('data-flip')
+  ghost.dataset.flipGhost = card.dataset.flip
+  ghost.querySelectorAll('[id]').forEach((inside) => inside.removeAttribute('id'))
+  ghost.setAttribute('aria-hidden', 'true')
+  Object.assign(ghost.style, {
+    position: 'fixed',
+    left: `${after.left}px`,
+    top: `${after.top}px`,
+    width: `${after.width}px`,
+    height: `${after.height}px`,
+    margin: '0',
+    boxSizing: 'border-box',
+    pointerEvents: 'none',
+    zIndex: '40',
+  })
+  document.body.append(ghost)
+  const gone = () => ghost.remove()
+  const flight = ghost.animate([{ transform: `translate(${x}px, ${y}px)` }, { transform: 'translate(0, 0)' }], options)
+  flight.addEventListener('finish', gone)
+  flight.addEventListener('cancel', gone)
+  card.animate([{ visibility: 'hidden' }, { visibility: 'hidden' }], options)
 }
 
 /**

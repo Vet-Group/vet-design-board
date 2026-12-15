@@ -1,7 +1,7 @@
 import type { ColumnDef } from '@tanstack/react-table'
 import { ChevronDown, ChevronsLeft, ChevronsRight, Columns3, Images, List, Plus, Table2 } from 'lucide-react'
 import { parseAsArrayOf, parseAsInteger, parseAsString, parseAsStringLiteral, useQueryStates } from 'nuqs'
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   ActionToast,
   type Toast,
@@ -52,7 +52,7 @@ import { hiddenByFilters } from './board-created-hidden'
 import { CreatedDaysFilter, createdText } from './board-created-filter'
 import { SuggestSearch } from './board-suggest'
 import { condFilter, condToUrl, FilterChip, FreeFilter, FreeFilterChips, parseCond } from './board-free-filter'
-import { DragCard, DropColumn, laneKey, useBoardDrag, type BoardDrag } from './board-drag'
+import { ColumnScroll, DragCard, DropColumn, laneKey, scrollWhileHeld, useBoardDrag, type BoardDrag } from './board-drag'
 import { useCardFlight } from './board-flip'
 import { groupLanes, LaneHeader, LANES_HINT } from './board-lanes'
 import { cardElement, errorText, nextInColumn, ShortcutHint, useBoardKeys } from './board-keys'
@@ -92,9 +92,14 @@ const LIST_SORTS = ['deadline', 'requested_at', 'done_day', 'sku', 'priority', Q
 const EMPTY = 'Chưa có task nào.'
 /** The width a folded column keeps in the grid: its count and its label turned on end. */
 const COLLAPSED_TRACK = '2.75rem'
+/** The narrowest an open column goes: under it the board scrolls sideways rather than squeeze the SKU into wrapped lines. */
+const COLUMN_TRACK = 'minmax(224px, 1fr)'
+/** The least height of the board on a computer, however short the window or tall the head above it. */
+const BOARD_MIN_HEIGHT = 420
 /** A filter of the head: as wide as its words on a computer, two to a line on a phone so none is cut. */
 const FILTER_SELECT = 'w-auto max-w-[220px] mobile:w-[calc(50%-4px)] mobile:max-w-none'
 const NO_MATCH = 'Không có task khớp bộ lọc.'
+const NO_PICTURE = 'Chưa có task nào có ảnh.'
 const QUEUE_EMPTY = 'Bạn không còn việc nào đang mở. Task mới giao cho bạn sẽ hiện ở đây.'
 /** A design partner keeps no saved view: the Workspace's views may name staff (`partner_access`). */
 const PARTNER_ROLE = 'VET Design Partner'
@@ -103,7 +108,7 @@ const PARTNER_ROLE = 'VET Design Partner'
  * What the address carries (`?store=&designer=&unassigned=1&type=&due=&priority=1|2&mine=1&legacy=0|1&q=&view=list|board&lanes=designer&task=&decide=1`,
  * and `from=&to=` for the days the task was asked for, `category=`, `product=`, `by=` for its requester, `theme=`, `cond=` for the free filter): a link from the
  * bell, Web Push or a Lark card opens the same board, list and sheet for whoever receives it. `done=all` lifts the 30
- * days of "Xong" on the board; `status`, `page` and `sort` belong to the list; `step` opens the sheet at the step a card
+ * days of "Xong" on the board, and `cover=all` the gallery's pictures only; `status`, `page` and `sort` belong to the list; `step` opens the sheet at the step a card
  * dropped on a column asks for. `view=grid` lays the list's rows out as a Lark Base grid, grouped by `group=`, sorted by `sort=`, and set up by `cols=` (the columns shown, in order), `csize=` (their widths) and `rowh=` (the row height). `lanes=designer` splits each column of the board into one lane per designer (a computer only; the list, the gallery and a phone ignore it).
  */
 const urlParsers = {
@@ -126,6 +131,7 @@ const urlParsers = {
   legacy: parseAsInteger,
   q: parseAsString,
   done: parseAsStringLiteral(['all'] as const),
+  cover: parseAsStringLiteral(['all'] as const),
   status: parseAsStringLiteral(STATUSES),
   page: parseAsInteger.withDefault(1),
   sort: parseAsString,
@@ -156,6 +162,7 @@ interface FilterValues {
   q: string | null
   status: DesignTaskStatus | null
   done: 'all' | null
+  cover: 'all' | null
   from: string | null
   to: string | null
   category: string | null
@@ -190,7 +197,7 @@ const PRESETS: Record<BoardPresetId, Preset> = {
   requested: { label: 'Tôi yêu cầu', on: { mine: 1 }, off: { mine: null }, active: (url) => Boolean(url.mine), counted: 1, keyed: true },
 }
 
-const CLEARED: FilterValues = { store: null, designer: null, unassigned: null, assigned: null, asked: null, open: null, type: null, due: null, priority: null, mine: null, legacy: null, q: null, status: null, done: null, from: null, to: null, category: null, product: null, by: null, theme: null, cond: null }
+const CLEARED: FilterValues = { store: null, designer: null, unassigned: null, assigned: null, asked: null, open: null, type: null, due: null, priority: null, mine: null, legacy: null, q: null, status: null, done: null, cover: null, from: null, to: null, category: null, product: null, by: null, theme: null, cond: null }
 
 interface ColumnView {
   status: DesignColumnStatus
@@ -216,13 +223,15 @@ function MoreButton({ loads, loading, busy, halted, shown, total, onMore }: { lo
   useEffect(() => {
     const element = ref.current
     if (!element || busy || halted || typeof IntersectionObserver === 'undefined') return undefined
+    // The box that scrolls the column (or the board in lanes) is the root, so its 200px margin counts; on a phone the page scrolls and the root stays the screen.
+    const root = element.closest('[data-column-scroll], [data-board-fit]')
     const observer = new IntersectionObserver(
       (entries) => {
         if (!entries.some((entry) => entry.isIntersecting)) return
         observer.disconnect()
         latest.current()
       },
-      { rootMargin: '200px 0px' },
+      { root, rootMargin: '200px 0px' },
     )
     observer.observe(element)
     return () => observer.disconnect()
@@ -241,9 +250,47 @@ function MoreButton({ loads, loading, busy, halted, shown, total, onMore }: { lo
 }
 
 /**
+ * Makes the element as high as the screen below it, so the board never makes the page taller and each column scrolls on
+ * its own. Measured, not a constant: the head above it (filters, chips, a notice) changes height. Not on a phone, where
+ * the page scrolls and one column shows at a time.
+ */
+function useFitScreen(active: boolean) {
+  const ref = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const element = ref.current
+    if (!element || !active) return undefined
+    const fit = () => {
+      const top = element.getBoundingClientRect().top + window.scrollY
+      const below = parseFloat(getComputedStyle(element.closest('main') ?? document.body).paddingBottom) || 0
+      element.style.height = `${Math.max(BOARD_MIN_HEIGHT, Math.round(window.innerHeight - top - below))}px`
+    }
+    fit()
+    // Measured again a frame later, so a change of the head above does not measure in the middle of a layout.
+    let frame = 0
+    const later = () => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(fit)
+    }
+    window.addEventListener('resize', later)
+    const watcher = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(later)
+    // What sits above the board may grow or shrink without the wide box around it changing size, so the page's own boxes are watched too.
+    for (const target of [element.closest('.vet-board-wide'), element.closest('main'), document.body]) if (target) watcher?.observe(target)
+    return () => {
+      cancelAnimationFrame(frame)
+      window.removeEventListener('resize', later)
+      watcher?.disconnect()
+      element.style.height = ''
+    }
+  }, [active])
+  return ref
+}
+
+/**
  * The six columns, or on a phone one at a time behind a tab of its label and count. Each column says how many tasks it
  * holds under the filters and offers "Xem thêm" while it shows fewer. A card can be dragged to another column. On a
- * computer a column folds to a narrow strip of its label and count, which still takes a drop.
+ * computer a column folds to a narrow strip of its label and count, which still takes a drop, and so does a column with
+ * no task (until a card is dragged: then every column is open to drop on). The board is as high as the screen: each
+ * column scrolls on its own and the board scrolls sideways when the columns do not fit.
  */
 function Board({
   columns,
@@ -292,10 +339,18 @@ function Board({
   onClaim?: (card: DesignTaskCard) => Promise<void>
 }) {
   const [tab, setTab] = useState<DesignColumnStatus>('todo')
+  const fit = useFitScreen(!phone)
+  // The board's box scrolls too (sideways, and both ways in lanes): registered beside each column's, a held card at a corner scrolls the column first and then the board.
+  useEffect(() => {
+    const element = fit.current
+    return element && !phone ? scrollWhileHeld(element) : undefined
+  }, [fit, phone])
   // A card that turns up in another column or place (a drag, a decision, another person's move) glides there from where it was.
   useCardFlight(columns.map((column) => `${column.status}:${column.cards.map((card) => (lanes ? `${card.name}@${laneKey(card)}` : card.name)).join(',')}`).join(';'), drag.dragging)
   // A phone shows one column behind its tab: nothing folds there.
   const folded = (status: DesignColumnStatus) => !phone && collapsed.has(status)
+  // A column with no task draws as the strip too, so the others keep their room; the strip opens while a card is dragged.
+  const bare = (column: ColumnView) => !phone && !lanes && column.count === 0 && drag.dragging === null
   // Folding swaps the strip and the header button: keep the keyboard on the button that took its place.
   const fold = (status: DesignColumnStatus) => {
     onToggle(status)
@@ -303,7 +358,7 @@ function Board({
   }
   // A lane layout (computer only) groups the loaded cards by designer; no read of its own.
   const laneList = useMemo(() => (lanes ? groupLanes(columns, options?.designers ?? []) : null), [lanes, columns, options?.designers])
-  const template = columns.map((column) => (folded(column.status) ? COLLAPSED_TRACK : 'minmax(0, 1fr)')).join(' ')
+  const template = columns.map((column) => (folded(column.status) || bare(column) ? COLLAPSED_TRACK : COLUMN_TRACK)).join(' ')
   // The row of each lane's bar; its cells take the next one, and a shut lane has none, so it leaves no empty row (and no double gap).
   const laneRow = (laneList ?? []).map((_lane, at, all) => 2 + all.slice(0, at).reduce((rows, before) => rows + (shut.has(before.key) ? 1 : 2), 0))
   const footRow = 2 + (laneList ?? []).reduce((rows, lane) => rows + (shut.has(lane.key) ? 1 : 2), 0)
@@ -314,24 +369,36 @@ function Board({
     </p>
   )
   // The pieces of a column, shared by the plain layout and the lanes.
-  const strip = (column: ColumnView) => (
-    <h2 className="m-0 w-full text-[13px] font-semibold">
-      <button
-        type="button"
-        id={`design-fold-${column.status}`}
-        aria-expanded={false}
-        aria-label={`Mở cột ${DESIGN_STATUS_LABEL[column.status]}${column.late ? `, ${formatNumber(column.late)} quá hạn` : ''}`}
-        onClick={() => fold(column.status)}
-        className="flex w-full flex-col items-center gap-2 rounded-control py-1 hover:bg-selected"
-      >
+  const strip = (column: ColumnView) => {
+    const inside = (
+      <>
         <Badge tone={STATUS_TONE[column.status]} className="font-mono tabular-nums">
           {formatNumber(column.count)}
         </Badge>
         <span className="[writing-mode:vertical-rl]">{DESIGN_STATUS_LABEL[column.status]}</span>
         {column.late ? <span className="text-[11.5px] font-medium text-danger-strong [writing-mode:vertical-rl]">{formatNumber(column.late)} quá hạn</span> : null}
-      </button>
-    </h2>
-  )
+      </>
+    )
+    return (
+      <h2 className="m-0 w-full text-[13px] font-semibold">
+        {bare(column) ? (
+          // Nothing in it to open: a label, not a button (one that took the focus would drop it as the column opens).
+          <span className="flex w-full flex-col items-center gap-2 py-1 text-muted">{inside}</span>
+        ) : (
+          <button
+            type="button"
+            id={`design-fold-${column.status}`}
+            aria-expanded={false}
+            aria-label={`Mở cột ${DESIGN_STATUS_LABEL[column.status]}${column.late ? `, ${formatNumber(column.late)} quá hạn` : ''}`}
+            onClick={() => fold(column.status)}
+            className="flex w-full flex-col items-center gap-2 rounded-control py-1 hover:bg-selected"
+          >
+            {inside}
+          </button>
+        )}
+      </h2>
+    )
+  }
   // A folded column's head over the lanes: its count and the button that opens it, short enough to keep the head row as high as the others.
   const stripHead = (column: ColumnView) => (
     <h2 className="m-0 flex flex-col items-center gap-1 text-[13px] font-semibold">
@@ -424,7 +491,7 @@ function Board({
             role="tab"
             id={`design-tab-${column.status}`}
             aria-selected={tab === column.status}
-            aria-controls={`design-column-${column.status}`}
+            aria-controls={tab === column.status ? `design-column-${column.status}` : undefined}
             // One stop in the Tab order; the arrow keys, Home and End walk the tabs (the ARIA tabs pattern).
             tabIndex={tab === column.status ? 0 : -1}
             onClick={() => setTab(column.status)}
@@ -445,11 +512,12 @@ function Board({
           </button>
         ))}
       </div>
+      {laneList ? <p className="m-0 text-[12.5px] text-muted">{LANES_HINT}</p> : null}
+      {/* As high as the screen on a computer: the columns scroll inside it, and the lanes as one grid, sideways too. */}
+      <div ref={fit} data-board-fit={phone ? undefined : true} className={cn('min-w-0', !phone && (laneList ? 'overflow-auto overscroll-contain' : 'overflow-x-auto overflow-y-hidden overscroll-x-contain'))}>
       {laneList ? (
-        <>
-          <p className="m-0 text-[12.5px] text-muted">{LANES_HINT}</p>
-          {/* One grid, placed by hand: the heads on top, each lane a bar over a row of cells, "Xem thêm" under the last lane. The cards sit column by column in the page, so J and K walk them in the order of the columns, lane by lane. */}
-          <div className="grid min-w-0 gap-3" style={{ gridTemplateColumns: template }}>
+          // One grid, placed by hand: the heads on top, each lane a bar over a row of cells, "Xem thêm" under the last lane. The cards sit column by column in the page, so J and K walk them in the order of the columns, lane by lane.
+          <div className="grid min-w-0 gap-3 [[data-selecting]_&]:pb-24" style={{ gridTemplateColumns: template }}>
             {columns.map((column, at) => (
               <div
                 key={column.status}
@@ -497,11 +565,10 @@ function Board({
               </Fragment>
             ))}
           </div>
-        </>
       ) : (
-        <div className="grid min-w-0 grid-cols-6 gap-3 mobile:grid-cols-1" style={phone ? undefined : { gridTemplateColumns: template }}>
-          {columns.map((column) =>
-            folded(column.status) ? (
+        <div className={cn('grid min-w-0 grid-cols-6 gap-3 mobile:grid-cols-1', !phone && 'h-full')} style={phone ? undefined : { gridTemplateColumns: template, gridTemplateRows: 'minmax(0, 1fr)' }}>
+          {(phone ? columns.filter((column) => column.status === tab) : columns).map((column) =>
+            folded(column.status) || bare(column) ? (
               <DropColumn
                 key={column.status}
                 status={column.status}
@@ -509,7 +576,7 @@ function Board({
                 id={`design-column-${column.status}`}
                 aria-label={`${DESIGN_STATUS_LABEL[column.status]}, ${column.count}`}
                 data-collapsed
-                className="flex min-w-0 flex-col items-center rounded-card border border-divider p-1"
+                className="flex min-h-0 min-w-0 flex-col items-center rounded-card border border-divider p-1"
               >
                 {strip(column)}
               </DropColumn>
@@ -523,16 +590,19 @@ function Board({
                 role={phone ? 'tabpanel' : undefined}
                 // A panel of the tabs pattern is a stop of its own: an empty column holds nothing else to focus.
                 tabIndex={phone ? 0 : undefined}
-                className={cn('flex min-w-0 flex-col gap-2 rounded-card border border-divider p-2 mobile:border-0 mobile:p-0', tab === column.status ? null : 'mobile:hidden')}
+                className="flex min-h-0 min-w-0 flex-col gap-2 rounded-card border border-divider p-2 mobile:border-0 mobile:p-0"
               >
                 {heading(column)}
-                {column.cards.length ? cardList(column.cards) : emptyColumn}
-                {foot(column)}
+                <ColumnScroll scrolls={!phone} role={phone ? undefined : 'group'} aria-label={phone ? undefined : `Task cột ${DESIGN_STATUS_LABEL[column.status]}`}>
+                  {column.cards.length ? cardList(column.cards) : emptyColumn}
+                  {foot(column)}
+                </ColumnScroll>
               </DropColumn>
             ),
           )}
         </div>
       )}
+      </div>
     </>
   )
 }
@@ -728,13 +798,16 @@ function BoardScreen({ mayCreate, mayManage, mayWork, mayDecide }: { mayCreate: 
   }
   const listFilters: DesignBoardFilters = { ...shared, ...(url.status ? { status: url.status } : {}) }
   const filtered = Object.keys(list ? listFilters : shared).length > 0
+  // The gallery shows the tasks that have a picture, unless the person turns "Có ảnh" off.
+  const coverOnly = gallery && url.cover !== 'all'
+  const rowFilters: DesignBoardFilters = coverOnly ? { ...listFilters, cover: 1 } : listFilters
 
   const options = useDesignBoardOptions()
   const filterKey = boardKey(boardFilters)
   const counts = shown?.key === filterKey ? shown.counts : {}
   const halted = stopped?.key === filterKey ? stopped.by : {}
   const board = useDesignBoard(boardFilters, !list, counts)
-  const pageRows = useDesignRows(listFilters, url.page, sort, list && !grid)
+  const pageRows = useDesignRows(rowFilters, url.page, sort, list && !grid)
   const gridRead = useDesignGrid(listFilters, url.sort ?? '', url.group ?? '', grid)
   // The grid keeps its rows by group, and reads its totals apart from them; the other views read a page.
   const rows = grid ? { data: gridRead.totals && { rows: Object.values(gridRead.rows).flat(), total: gridRead.totals.total }, loading: gridRead.totals === null && !gridRead.error, error: gridRead.error, offline: gridRead.offline, reload: gridRead.reload } : pageRows
@@ -748,7 +821,7 @@ function BoardScreen({ mayCreate, mayManage, mayWork, mayDecide }: { mayCreate: 
   // What the search boxes offer under them, read only for the box in use and with the filters of the view, so a theme's
   // count is the cards a pick shows (the list holds every done task). Rows of an older text are never offered.
   const [suggesting, setSuggesting] = useState<'theme' | 'q' | null>(null)
-  const suggestFilters: DesignBoardFilters = list ? { ...listFilters, all_done: 1 } : boardFilters
+  const suggestFilters: DesignBoardFilters = list ? { ...rowFilters, all_done: 1 } : boardFilters
   const themeSuggest = useDesignSuggest('theme', suggestFilters, suggesting === 'theme')
   const skuSuggest = useDesignSuggest('q', suggestFilters, suggesting === 'q')
   const suggestFocus = (field: 'theme' | 'q') => (focused: boolean) => setSuggesting((now) => (focused ? field : now === field ? null : now))
@@ -973,7 +1046,7 @@ function BoardScreen({ mayCreate, mayManage, mayWork, mayDecide }: { mayCreate: 
   const nextReview = submitted?.find((entry) => entry.name !== url.task)?.name ?? null
   const withSales = grid ? gridRead.totals?.sums.sales !== undefined : (rows.data?.rows.some((row) => row.sales !== undefined) ?? false)
   const tableColumns = useMemo(() => listColumns(options.data, open, withSales), [options.data, open, withSales])
-  const activeFilters = [url.store, url.designer, url.unassigned, url.assigned, url.asked, url.open, url.type, url.due, url.priority, url.mine, url.legacy != null, list ? url.status : null, list ? null : url.done, url.from || url.to, url.category, url.product, url.by, url.theme, free].filter(Boolean).length
+  const activeFilters = [url.store, url.designer, url.unassigned, url.assigned, url.asked, url.open, url.type, url.due, url.priority, url.mine, url.legacy != null, list ? url.status : null, list ? null : url.done, gallery ? url.cover : null, url.from || url.to, url.category, url.product, url.by, url.theme, free].filter(Boolean).length
   // The role preset's own filters (a status for the lead, the designer and the open statuses for a designer, mine for a
   // seller) are the person's default view, not filters to count or clear.
   const reviewPreset = presetOn && presetId === 'review'
@@ -996,6 +1069,13 @@ function BoardScreen({ mayCreate, mayManage, mayWork, mayDecide }: { mayCreate: 
         Xem tất cả task
       </Button>
     </span>
+  ) : coverOnly ? (
+    <span className="flex flex-col items-start gap-2">
+      {filtered ? NO_MATCH : NO_PICTURE}
+      <Button size="sm" className="mobile:h-11" onClick={() => setFilter({ cover: 'all' })}>
+        Hiện cả task chưa có ảnh
+      </Button>
+    </span>
   ) : filtered ? (
     <span className="flex flex-col items-start gap-2">
       {NO_MATCH}
@@ -1006,13 +1086,15 @@ function BoardScreen({ mayCreate, mayManage, mayWork, mayDecide }: { mayCreate: 
   ) : (
     EMPTY
   )
-  const [moreOpen, setMoreOpen] = useState(() => moreActive > 0)
+  // The lanes are a layout, not a filter: not counted, but they open the row too, as it holds their toggle.
+  const moreOn = moreActive > 0 || (lanes && !list)
+  const [moreOpen, setMoreOpen] = useState(() => moreOn)
   // A filter of the row set from outside it (a saved view, the company default, Back) opens the row: with the row shut
   // nobody can set one from inside it.
-  const [hadMore, setHadMore] = useState(moreActive > 0)
-  if (moreActive > 0 !== hadMore) {
-    setHadMore(moreActive > 0)
-    if (moreActive > 0) setMoreOpen(true)
+  const [hadMore, setHadMore] = useState(moreOn)
+  if (moreOn !== hadMore) {
+    setHadMore(moreOn)
+    if (moreOn) setMoreOpen(true)
   }
   // Keeps the role preset, and gives the focus back to the row: the button pressed leaves with the filters.
   // The preset's sort is only a default: the sort the person chose stays.
@@ -1106,17 +1188,18 @@ function BoardScreen({ mayCreate, mayManage, mayWork, mayDecide }: { mayCreate: 
           Của tôi
         </Toggle>
       )}
+      {gallery ? (
+        // On by default: a gallery of frames with no picture shows nothing to look at.
+        <Toggle pressed={coverOnly} onChange={(next) => setFilter({ cover: next ? null : 'all' })}>
+          Có ảnh
+        </Toggle>
+      ) : null}
       {presetId === 'mine' && mayCreate ? (
         // A designer who also asks for designs: the tasks they asked for, apart from their queue.
         <Toggle pressed={url.asked === 'me'} onChange={(next) => go({ ...(next ? { asked: 'me' as const, assigned: null, open: null, ...(url.sort === QUEUE_SORT ? { sort: null } : {}) } : { asked: null }), page: 1 })}>
           Tôi yêu cầu
         </Toggle>
       ) : null}
-      {list || phone ? null : (
-        <Toggle pressed={url.lanes === 'designer'} onChange={(next) => go({ lanes: next ? 'designer' : null })}>
-          Làn theo designer
-        </Toggle>
-      )}
     </>
   )
   // Filters few people reach for: in the panel "Lọc nâng cao" on a computer, so the open row stays short; each one
@@ -1240,6 +1323,11 @@ function BoardScreen({ mayCreate, mayManage, mayWork, mayDecide }: { mayCreate: 
         quick={phone ? undefined : rare}
         quickCount={phone ? 0 : rareChips.length}
       />
+      {list || phone ? null : (
+        <Toggle pressed={url.lanes === 'designer'} onChange={(next) => go({ lanes: next ? 'designer' : null })}>
+          Làn theo designer
+        </Toggle>
+      )}
       {list ? null : (
         <Toggle pressed={url.sort === PRIORITY_FIRST} onChange={(next) => go({ sort: next ? PRIORITY_FIRST : queueOn ? QUEUE_SORT : null })}>
           Ưu tiên trước
@@ -1264,6 +1352,13 @@ function BoardScreen({ mayCreate, mayManage, mayWork, mayDecide }: { mayCreate: 
       {secondary}
     </>
   )
+  // On a phone it is the 44px "+" beside the SKU search, not a button of the header's row.
+  const createButton = mayCreate ? (
+    <Button variant="primary" size="touch" aria-keyshortcuts="N" disabled={!options.data} onClick={() => create()} className="mobile:w-11 mobile:px-0">
+      <Plus className="size-4" aria-hidden />
+      <span className="mobile:sr-only">Tạo task</span>
+    </Button>
+  ) : null
   return (
     <div className="vet-board-wide grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       {/* The shell's top bar already names the page on a phone: the title stays for screen readers only, so the actions fit one row. */}
@@ -1298,12 +1393,7 @@ function BoardScreen({ mayCreate, mayManage, mayWork, mayDecide }: { mayCreate: 
             </div>
             {partner ? null : <SavedViewsMenu list="design_board" skipDefault={Boolean(url.task || presetId)} />}
             {list ? null : <ShortcutHint open={keys.help} onOpenChange={keys.setHelp} mayDecide={mayDecide} mayCreate={mayCreate} maySelect={mayManage} mineLabel={preset?.keyed ? preset.label : 'Của tôi'} />}
-            {mayCreate ? (
-              <Button variant="primary" size="touch" aria-keyshortcuts="N" disabled={!options.data} onClick={() => create()} className="mobile:w-11 mobile:px-0">
-                <Plus className="size-4" aria-hidden />
-                <span className="mobile:sr-only">Tạo task</span>
-              </Button>
-            ) : null}
+            {phone ? null : createButton}
           </>
         }
       />
@@ -1311,6 +1401,7 @@ function BoardScreen({ mayCreate, mayManage, mayWork, mayDecide }: { mayCreate: 
       {phone ? (
         <div className="flex min-w-0 items-center gap-2">
           <div className="flex min-w-0 flex-1">{search}</div>
+          {createButton}
           <Dialog>
             <DialogTrigger asChild>
               <Button size="touch">{activeFilters ? `Bộ lọc (${activeFilters})` : 'Bộ lọc'}</Button>
@@ -1415,6 +1506,7 @@ function BoardScreen({ mayCreate, mayManage, mayWork, mayDecide }: { mayCreate: 
             loading={rows.loading}
             options={options.data}
             empty={empty}
+            withPicture={coverOnly}
             onOpen={open}
             onPage={(next) => withViewTransition(() => void setUrl({ page: next }))}
             onSort={(next) => go({ sort: next === GALLERY_DEFAULT_SORT ? null : next, page: 1 })}
@@ -1459,7 +1551,7 @@ function BoardScreen({ mayCreate, mayManage, mayWork, mayDecide }: { mayCreate: 
         // Another filter is being read: the cards of the last one stay, dimmed, until the new ones arrive (not for a page of
         // "Xem thêm": its button says it is loading).
         // While the bulk bar shows, room under the last card and "Xem thêm" keeps them out from under it.
-        <div aria-busy={board.loading || undefined} data-selecting={selecting || undefined} className={cn('grid min-w-0 gap-4 transition-opacity duration-150 ease-out', board.loading && !(awaiting && shown?.key === filterKey) && 'opacity-60', selecting && 'pb-24 mobile:pb-40')}>
+        <div aria-busy={board.loading || undefined} data-selecting={selecting || undefined} className={cn('grid min-w-0 gap-4 transition-opacity duration-150 ease-out', board.loading && !(awaiting && shown?.key === filterKey) && 'opacity-60', selecting && phone && 'pb-40')}>
           <p aria-live="polite" className="sr-only">
             {loadSaid}
           </p>
@@ -1511,7 +1603,7 @@ function BoardScreen({ mayCreate, mayManage, mayWork, mayDecide }: { mayCreate: 
         onClose={() => setCreating(null)}
         onCreated={(created, _prefill, brief) => {
           setCreating(null)
-          if (hiddenByFilters(list ? listFilters : shared, brief, created.sku, todayInVietnam(), list, session.user)) {
+          if (hiddenByFilters(list ? rowFilters : shared, brief, created.sku, todayInVietnam(), list, session.user)) {
             setToast({ id: Date.now(), text: `Đã tạo task ${created.sku}. Bộ lọc đang ẩn task này.`, next: 'Mở task', task: created.task, filters: filtersNow })
           } else say(`Đã tạo task ${created.sku}`)
           reload()
