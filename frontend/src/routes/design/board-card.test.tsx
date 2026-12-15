@@ -113,11 +113,19 @@ describe('BoardCard', () => {
     expect(screen.queryByText('Chưa giao')).toBeNull()
   })
 
-  it('keeps the chips of a Lark task on a gallery tile, but never the overdue one', () => {
-    render(<BoardCard card={card({ deadline: '2026-11-01 10:00:00', overdue: true, rounds_count: 2, is_legacy: 1 })} options={options()} density="wide" onOpen={vi.fn()} gallery />)
-    expect(screen.getByText('Lần 2')).toBeTruthy()
+  it('keeps a gallery tile to the picture, the SKU, the status and the initials of the designer', () => {
+    const { container } = render(
+      <BoardCard card={card({ cover: COVER, cover_full: FULL, designer: 'phuong@example.test', designer_name: 'Trần Thị Bích Phượng', deadline: '2026-11-01 10:00:00', overdue: true, rounds_count: 2, is_legacy: 1, status: 'submitted' })} options={options()} density="wide" onOpen={vi.fn()} gallery />,
+    )
+    const tile = container.querySelector('button[data-task]') as HTMLElement
+    expect(tile.querySelector('img')).toBeTruthy()
+    expect(screen.getByText('Chờ duyệt')).toBeTruthy()
+    expect(screen.getByText('BP').getAttribute('aria-hidden')).toBe('true')
+    // The words of the avatar are for a screen reader; the store, the theme, the type and the other chips are not on the tile.
+    expect(screen.getByText('Trần Thị Bích Phượng').className).toContain('sr-only')
     expect(screen.getByText('Lark').className).toContain('text-[11px]')
-    expect(screen.queryByText(/Quá hạn/)).toBeNull()
+    expect(screen.queryByText('Demo design store')).toBeNull()
+    expect(screen.queryByText(/Quá hạn|Lần 2/)).toBeNull()
   })
 
   it('draws a task taken over from Lark without a SKU, with or without a cover', () => {

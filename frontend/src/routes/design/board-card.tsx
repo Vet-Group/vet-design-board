@@ -329,6 +329,27 @@ function Cover({ card, compact, frame, onFail }: { card: DesignTaskCard; compact
   )
 }
 
+/** A tile of the gallery: the picture is the tile, so the words are the SKU, the status and the designer's initials. */
+function GalleryBody({ card }: { card: DesignTaskCard }) {
+  const designer = card.designer_name || card.designer
+  const tone = card.designer ? personColours(card.designer) : null
+  return (
+    <span className="flex min-w-0 flex-col gap-1 text-left text-[12.5px]">
+      <SkuLine card={card} />
+      <span className="flex min-w-0 items-center gap-1.5">
+        <Badge tone={STATUS_TONE[card.status]}>{DESIGN_STATUS_LABEL[card.status]}</Badge>
+        {tone && designer ? (
+          <span style={{ color: tone.color, background: tone.background }} title={designer} className="grid size-5 flex-none place-items-center rounded-full text-[9.5px] font-semibold">
+            <span aria-hidden>{nameInitials(designer)}</span>
+            <span className="sr-only">{designer}</span>
+          </span>
+        ) : null}
+        {card.is_legacy ? <span className="text-[11px] text-muted">Lark</span> : null}
+      </span>
+    </span>
+  )
+}
+
 /**
  * A task taken over from Lark is history, not work to chase: its SKU, then where, who and its origin in one muted line.
  * No picture frame and no chips (the column header counts the Lark tasks that are late, apart from the board's own).
@@ -410,6 +431,13 @@ export const BoardCard = memo(function BoardCard({
         {selected ? <span className="sr-only">Đã chọn: </span> : null}
         {slim ? (
           <SlimBody card={card} options={options} room={Boolean(full)} />
+        ) : gallery ? (
+          <>
+            {cover}
+            <span className="min-w-0 p-2">
+              <GalleryBody card={card} />
+            </span>
+          </>
         ) : compact ? (
           <>
             {/* The SKU across the card, beside the quick look button and as tall as it; the rest beside the picture, under both. */}

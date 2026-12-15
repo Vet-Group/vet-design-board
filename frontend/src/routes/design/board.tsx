@@ -99,6 +99,7 @@ const BOARD_MIN_HEIGHT = 420
 /** A filter of the head: as wide as its words on a computer, two to a line on a phone so none is cut. */
 const FILTER_SELECT = 'w-auto max-w-[220px] mobile:w-[calc(50%-4px)] mobile:max-w-none'
 const NO_MATCH = 'Không có task khớp bộ lọc.'
+const NO_PICTURE = 'Chưa có task nào có ảnh.'
 const QUEUE_EMPTY = 'Bạn không còn việc nào đang mở. Task mới giao cho bạn sẽ hiện ở đây.'
 /** A design partner keeps no saved view: the Workspace's views may name staff (`partner_access`). */
 const PARTNER_ROLE = 'VET Design Partner'
@@ -107,7 +108,7 @@ const PARTNER_ROLE = 'VET Design Partner'
  * What the address carries (`?store=&designer=&unassigned=1&type=&due=&priority=1|2&mine=1&legacy=0|1&q=&view=list|board&lanes=designer&task=&decide=1`,
  * and `from=&to=` for the days the task was asked for, `category=`, `product=`, `by=` for its requester, `theme=`, `cond=` for the free filter): a link from the
  * bell, Web Push or a Lark card opens the same board, list and sheet for whoever receives it. `done=all` lifts the 30
- * days of "Xong" on the board; `status`, `page` and `sort` belong to the list; `step` opens the sheet at the step a card
+ * days of "Xong" on the board, and `cover=all` the gallery's pictures only; `status`, `page` and `sort` belong to the list; `step` opens the sheet at the step a card
  * dropped on a column asks for. `view=grid` lays the list's rows out as a Lark Base grid, grouped by `group=`, sorted by `sort=`, and set up by `cols=` (the columns shown, in order), `csize=` (their widths) and `rowh=` (the row height). `lanes=designer` splits each column of the board into one lane per designer (a computer only; the list, the gallery and a phone ignore it).
  */
 const urlParsers = {
@@ -130,6 +131,7 @@ const urlParsers = {
   legacy: parseAsInteger,
   q: parseAsString,
   done: parseAsStringLiteral(['all'] as const),
+  cover: parseAsStringLiteral(['all'] as const),
   status: parseAsStringLiteral(STATUSES),
   page: parseAsInteger.withDefault(1),
   sort: parseAsString,
@@ -160,6 +162,7 @@ interface FilterValues {
   q: string | null
   status: DesignTaskStatus | null
   done: 'all' | null
+  cover: 'all' | null
   from: string | null
   to: string | null
   category: string | null
@@ -194,7 +197,7 @@ const PRESETS: Record<BoardPresetId, Preset> = {
   requested: { label: 'Tôi yêu cầu', on: { mine: 1 }, off: { mine: null }, active: (url) => Boolean(url.mine), counted: 1, keyed: true },
 }
 
-const CLEARED: FilterValues = { store: null, designer: null, unassigned: null, assigned: null, asked: null, open: null, type: null, due: null, priority: null, mine: null, legacy: null, q: null, status: null, done: null, from: null, to: null, category: null, product: null, by: null, theme: null, cond: null }
+const CLEARED: FilterValues = { store: null, designer: null, unassigned: null, assigned: null, asked: null, open: null, type: null, due: null, priority: null, mine: null, legacy: null, q: null, status: null, done: null, cover: null, from: null, to: null, category: null, product: null, by: null, theme: null, cond: null }
 
 interface ColumnView {
   status: DesignColumnStatus
@@ -787,13 +790,16 @@ function BoardScreen({ mayCreate, mayManage, mayWork, mayDecide }: { mayCreate: 
   }
   const listFilters: DesignBoardFilters = { ...shared, ...(url.status ? { status: url.status } : {}) }
   const filtered = Object.keys(list ? listFilters : shared).length > 0
+  // The gallery shows the tasks that have a picture, unless the person turns "Có ảnh" off.
+  const coverOnly = gallery && url.cover !== 'all'
+  const rowFilters: DesignBoardFilters = coverOnly ? { ...listFilters, cover: 1 } : listFilters
 
   const options = useDesignBoardOptions()
   const filterKey = boardKey(boardFilters)
   const counts = shown?.key === filterKey ? shown.counts : {}
   const halted = stopped?.key === filterKey ? stopped.by : {}
   const board = useDesignBoard(boardFilters, !list, counts)
-  const pageRows = useDesignRows(listFilters, url.page, sort, list && !grid)
+  const pageRows = useDesignRows(rowFilters, url.page, sort, list && !grid)
   const gridRead = useDesignGrid(listFilters, url.sort ?? '', url.group ?? '', grid)
   // The grid keeps its rows by group, and reads its totals apart from them; the other views read a page.
   const rows = grid ? { data: gridRead.totals && { rows: Object.values(gridRead.rows).flat(), total: gridRead.totals.total }, loading: gridRead.totals === null && !gridRead.error, error: gridRead.error, offline: gridRead.offline, reload: gridRead.reload } : pageRows
@@ -807,7 +813,7 @@ function BoardScreen({ mayCreate, mayManage, mayWork, mayDecide }: { mayCreate: 
   // What the search boxes offer under them, read only for the box in use and with the filters of the view, so a theme's
   // count is the cards a pick shows (the list holds every done task). Rows of an older text are never offered.
   const [suggesting, setSuggesting] = useState<'theme' | 'q' | null>(null)
-  const suggestFilters: DesignBoardFilters = list ? { ...listFilters, all_done: 1 } : boardFilters
+  const suggestFilters: DesignBoardFilters = list ? { ...rowFilters, all_done: 1 } : boardFilters
   const themeSuggest = useDesignSuggest('theme', suggestFilters, suggesting === 'theme')
   const skuSuggest = useDesignSuggest('q', suggestFilters, suggesting === 'q')
   const suggestFocus = (field: 'theme' | 'q') => (focused: boolean) => setSuggesting((now) => (focused ? field : now === field ? null : now))
@@ -1032,7 +1038,7 @@ function BoardScreen({ mayCreate, mayManage, mayWork, mayDecide }: { mayCreate: 
   const nextReview = submitted?.find((entry) => entry.name !== url.task)?.name ?? null
   const withSales = grid ? gridRead.totals?.sums.sales !== undefined : (rows.data?.rows.some((row) => row.sales !== undefined) ?? false)
   const tableColumns = useMemo(() => listColumns(options.data, open, withSales), [options.data, open, withSales])
-  const activeFilters = [url.store, url.designer, url.unassigned, url.assigned, url.asked, url.open, url.type, url.due, url.priority, url.mine, url.legacy != null, list ? url.status : null, list ? null : url.done, url.from || url.to, url.category, url.product, url.by, url.theme, free].filter(Boolean).length
+  const activeFilters = [url.store, url.designer, url.unassigned, url.assigned, url.asked, url.open, url.type, url.due, url.priority, url.mine, url.legacy != null, list ? url.status : null, list ? null : url.done, gallery ? url.cover : null, url.from || url.to, url.category, url.product, url.by, url.theme, free].filter(Boolean).length
   // The role preset's own filters (a status for the lead, the designer and the open statuses for a designer, mine for a
   // seller) are the person's default view, not filters to count or clear.
   const reviewPreset = presetOn && presetId === 'review'
@@ -1053,6 +1059,13 @@ function BoardScreen({ mayCreate, mayManage, mayWork, mayDecide }: { mayCreate: 
       {QUEUE_EMPTY}
       <Button size="sm" className="mobile:h-11" onClick={() => choosePreset(false)}>
         Xem tất cả task
+      </Button>
+    </span>
+  ) : coverOnly ? (
+    <span className="flex flex-col items-start gap-2">
+      {filtered ? NO_MATCH : NO_PICTURE}
+      <Button size="sm" className="mobile:h-11" onClick={() => setFilter({ cover: 'all' })}>
+        Hiện cả task chưa có ảnh
       </Button>
     </span>
   ) : filtered ? (
@@ -1165,6 +1178,12 @@ function BoardScreen({ mayCreate, mayManage, mayWork, mayDecide }: { mayCreate: 
           Của tôi
         </Toggle>
       )}
+      {gallery ? (
+        // On by default: a gallery of frames with no picture shows nothing to look at.
+        <Toggle pressed={coverOnly} onChange={(next) => setFilter({ cover: next ? null : 'all' })}>
+          Có ảnh
+        </Toggle>
+      ) : null}
       {presetId === 'mine' && mayCreate ? (
         // A designer who also asks for designs: the tasks they asked for, apart from their queue.
         <Toggle pressed={url.asked === 'me'} onChange={(next) => go({ ...(next ? { asked: 'me' as const, assigned: null, open: null, ...(url.sort === QUEUE_SORT ? { sort: null } : {}) } : { asked: null }), page: 1 })}>
@@ -1477,6 +1496,7 @@ function BoardScreen({ mayCreate, mayManage, mayWork, mayDecide }: { mayCreate: 
             loading={rows.loading}
             options={options.data}
             empty={empty}
+            withPicture={coverOnly}
             onOpen={open}
             onPage={(next) => withViewTransition(() => void setUrl({ page: next }))}
             onSort={(next) => go({ sort: next === GALLERY_DEFAULT_SORT ? null : next, page: 1 })}
