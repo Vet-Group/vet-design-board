@@ -4,7 +4,7 @@ import { ArrowDown, ArrowUp, Barcode, Calendar, ChevronDown, ChevronRight, Circl
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { Badge, Button, Checkbox, MOBILE_QUERY, Popover, PopoverContent, PopoverTrigger, Select, Skeleton, cn, formatDate, formatNumber, formatServerDatetime, personColours, storeTone, useMediaQuery, type UiError } from '@vet/ui'
 import { PriorityChip, SalesChip, STATUS_TONE } from '../../components/design-task-sheet'
-import { DESIGN_COLUMNS, DESIGN_PRIORITY_LABEL, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, skuLabel, type DesignGrid } from '../../lib/design-board-api'
+import { DESIGN_COLUMNS, DESIGN_GRID_SORT_LIMIT, DESIGN_PRIORITY_LABEL, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, skuLabel, type DesignGrid } from '../../lib/design-board-api'
 import type { DesignBoardOptions, DesignGridGroup, DesignGridTotals, DesignPriority, DesignTaskRow } from '../../types/design-board'
 import { DueText, nameInitials, SkuText, storeLabel } from './board-card'
 import { EditableCell, mayEdit, type EditField, type GridEdit } from './board-grid-edit'
@@ -474,7 +474,7 @@ const GridRow = memo(function GridRow({ row, itemKey, number, index, at, measure
         return (
           <td
             key={cell.id}
-            className={cn('border-b border-r border-divider px-2 py-1.5 align-top text-[13px]', tint, END.has(cell.column.id) && 'text-right', cell.column.id === 'sku' && 'sticky z-[1]')}
+            className={cn('border-b border-r border-divider px-2 py-1.5 align-top text-[13px] last:border-r-0', tint, END.has(cell.column.id) && 'text-right', cell.column.id === 'sku' && 'sticky z-[1]')}
             style={pinned(cell.column.id)}
           >
             {edit && EDIT_FIELDS.has(field) && mayEdit(field, row.original, options) ? (
@@ -874,11 +874,12 @@ export function BoardGrid({
                     key={header.id}
                     scope="col"
                     aria-sort={sort === 'asc' ? 'ascending' : sort === 'desc' ? 'descending' : undefined}
-                    className={cn('sticky top-0 border-b border-r border-divider bg-app px-2 py-2 text-left text-[12.5px] font-medium', header.column.id === 'sku' ? 'z-[3]' : 'z-[2]', END.has(header.column.id) && 'text-right')}
+                    className={cn('sticky top-0 border-b border-r border-divider bg-app px-2 py-2 text-left text-[12.5px] font-medium last:border-r-0', header.column.id === 'sku' ? 'z-[3]' : 'z-[2]', END.has(header.column.id) && 'text-right')}
                     style={pinned(header.column.id)}
                   >
                     <button type="button" onClick={header.column.getToggleSortingHandler()} className={cn('inline-flex max-w-full items-center gap-1', END.has(header.column.id) && 'flex-row-reverse')}>
-                      {Kind ? <Kind aria-hidden className="size-3.5 flex-none text-muted" /> : null}
+                      {/* The icon stays before the name, also where a number column lays its header out from the right. */}
+                      {Kind ? <Kind aria-hidden className={cn('size-3.5 flex-none text-muted', END.has(header.column.id) && 'order-1')} /> : null}
                       <span className="truncate">{label}</span>
                       {sort === 'asc' ? <ArrowUp aria-hidden className="size-3.5 flex-none" /> : sort === 'desc' ? <ArrowDown aria-hidden className="size-3.5 flex-none" /> : null}
                     </button>
@@ -906,10 +907,17 @@ export function BoardGrid({
                 return (
                   <td
                     key={column.id}
-                    className={cn('sticky bottom-0 border-r border-t border-divider bg-app px-2 py-1.5 text-[12.5px] tabular-nums text-muted', column.id === 'sku' ? 'z-[3] font-medium text-ink' : 'z-[2]', END.has(column.id) && 'text-right')}
+                    className={cn('sticky bottom-0 border-r border-t border-divider bg-app px-2 py-1.5 text-[12.5px] tabular-nums text-muted last:border-r-0', column.id === 'sku' ? 'z-[3] font-medium text-ink' : 'z-[2]', END.has(column.id) && 'text-right')}
                     style={pinned(column.id)}
                   >
-                    {content}
+                    {sum !== undefined && totals.truncated ? (
+                      <span title={`Cộng trên ${formatNumber(DESIGN_GRID_SORT_LIMIT)} task đầu theo hạn`}>
+                        {content}
+                        <span className="sr-only"> (cộng trên {formatNumber(DESIGN_GRID_SORT_LIMIT)} task đầu theo hạn)</span>
+                      </span>
+                    ) : (
+                      content
+                    )}
                   </td>
                 )
               })}
