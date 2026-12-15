@@ -388,7 +388,10 @@ def change_category(task: str, category: str, reason: str) -> str:
 	if doc.status != flow.DONE or not doc.done_day:
 		frappe.throw(_(MOVED))
 	open_month(month_of(doc.done_day))
-	points = core.task_points(str(cat.points or 0), cint(doc.quantity))
+	# Lark paid the points of a task whose approval was withdrawn in a Lark month (`design_task.withdraw_approval`).
+	points = (
+		0 if cint(doc.points_paid_elsewhere) else core.task_points(str(cat.points or 0), cint(doc.quantity))
+	)
 	moved = design_task.write(
 		doc.name,
 		(flow.DONE,),

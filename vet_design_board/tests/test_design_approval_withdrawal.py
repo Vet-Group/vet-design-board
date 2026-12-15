@@ -7,7 +7,7 @@ import frappe
 from vet_erp.contract.testing import SENSITIVE_LOG
 
 from vet_design_board import design_points, design_task
-from vet_design_board.design_board_setup import MONTH, ROUND, SETTINGS, TASK
+from vet_design_board.design_board_setup import CATEGORY, MONTH, ROUND, SETTINGS, TASK
 from vet_design_board.screens import design_board
 from vet_design_board.tests.design_board_testing import DRAWER, LEAD, OUTSIDER, SELLER_A, SELLER_B
 from vet_design_board.tests.test_design_task_flow import LINK, TaskCase
@@ -163,6 +163,49 @@ class TestWithdraw(WithdrawCase):
 		self.assertEqual(self.withdraw(task), "returned")
 		self.assertEqual(self.field(task, "status"), "returned")
 		self.assertFalse(frappe.db.exists(MONTH, frappe.utils.getdate().strftime("%Y-%m")))
+
+	def approve_again(self, task: str) -> None:
+		self.as_user(DRAWER, design_task.submit, task, "returned", result_links=LINK)
+		self.as_user(SELLER_A, design_task.approve, task, 2)
+
+	def test_a_withdrawal_in_a_lark_month_earns_no_erp_points_on_re_approval(self):
+		task = self.done_task()
+		frappe.db.set_value(TASK, task, "done_day", "2026-04-10", update_modified=False)
+		self.withdraw(task)
+		self.assertEqual(self.field(task, "points_paid_elsewhere"), 1)
+		self.approve_again(task)  # today, in an ERP month
+		row = frappe.db.get_value(TASK, task, ["status", "points", "done_day"], as_dict=True)
+		self.assertEqual((row.status, row.points), ("done", 0))
+		self.assertIsNotNone(row.done_day)
+		self.assertEqual(self.points(), [])
+
+	def test_a_withdrawal_without_a_last_lark_month_is_treated_as_lark_paid(self):
+		task = self.done_task()
+		set_fence(None)
+		self.withdraw(task)
+		set_fence("2026-05")  # a later fence does not make the points the ERP's
+		self.approve_again(task)
+		self.assertEqual((self.field(task, "points"), self.field(task, "points_paid_elsewhere")), (0, 1))
+		self.assertEqual(self.points(), [])
+
+	def test_a_category_change_keeps_the_points_of_a_lark_paid_task_at_zero(self):
+		task = self.done_task()
+		set_fence(None)
+		self.withdraw(task)
+		set_fence("2026-05")
+		self.approve_again(task)
+		premium = frappe.get_doc(
+			{"doctype": CATEGORY, "category_name": "Mug cao cấp rút duyệt", "product": "MUG", "points": 5}
+		).insert(ignore_permissions=True)
+		self.as_user(LEAD, design_points.change_category, task, premium.name, "Đúng loại")
+		self.assertEqual(self.field(task, "points"), 0)
+
+	def test_a_withdrawal_in_an_erp_month_pays_once_on_re_approval(self):
+		task = self.done_task()
+		self.withdraw(task)
+		self.assertEqual(self.field(task, "points_paid_elsewhere"), 0)
+		self.approve_again(task)
+		self.assertEqual(self.points()[0][2], Decimal("2.00"))
 
 	def test_an_order_task_is_refused(self):
 		task = self.done_task()

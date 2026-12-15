@@ -731,12 +731,17 @@ def _decide(name: str, round_no: int, decision: str, reason: str | None = None, 
 
 @frappe.whitelist(methods=["POST"])
 def approve(task: str, seen_round: int) -> str:
-	"""The seller takes the round the person saw: the task is done and its points count on today."""
+	"""The seller takes the round the person saw: the task is done and its points count on today, unless Lark paid them
+	(`points_paid_elsewhere`, set when an approval of a Lark-paid month was withdrawn)."""
 	doc = _task(task, "design.task.decide")
 	seen_round = _decision_check(doc, seen_round)
 	category_points = frappe.db.get_value(CATEGORY, doc.category, "points") if doc.category else 0
 	# A Float field: its text is the number the person typed, so no float arithmetic reaches the points.
-	points = design_points.task_points(str(category_points or 0), cint(doc.quantity))
+	points = (
+		0
+		if cint(doc.points_paid_elsewhere)
+		else design_points.task_points(str(category_points or 0), cint(doc.quantity))
+	)
 	now = now_datetime()
 	moved = write(
 		doc.name,
@@ -811,9 +816,11 @@ def withdraw_approval(task: str, seen_round: int, reason: str) -> str:
 	if frappe.db.get_value(SKU, doc.sku_ref, "status") != "active":
 		frappe.throw(_("SKU của task này đã huỷ."))
 	month = design_points.month_of(doc.done_day)
-	# A month Lark paid (or any month while no Lark month is set) has no ERP points to protect: it goes through. An ERP
-	# month takes its row first, as every write of a month does, and is refused once closed.
-	if not design_points.fence(month) and design_points.lock_month(month).status == "closed":
+	# A month Lark paid (or any month while no Lark month is set) has no ERP points to protect: it goes through, and the
+	# task never earns ERP points again (`approve`), whatever the fence becomes. An ERP month takes its row first, as
+	# every write of a month does, and is refused once closed.
+	lark_paid = bool(design_points.fence(month))
+	if not lark_paid and design_points.lock_month(month).status == "closed":
 		frappe.throw(_(MONTH_CLOSED).format(month))
 	if doc.points_status == "locked" and not access.allows("design.points.manage"):
 		frappe.throw(_(POINTS_LOCKED))
@@ -827,6 +834,7 @@ def withdraw_approval(task: str, seen_round: int, reason: str) -> str:
 		done_day=None,
 		points=0,
 		points_status="open",
+		points_paid_elsewhere=1 if lark_paid else doc.points_paid_elsewhere,
 	)
 	if not moved:
 		_refuse_moved(doc.name)
