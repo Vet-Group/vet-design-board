@@ -52,11 +52,16 @@ class TestNoTodo(NoticeCase):
 				self.as_user(user, move, task, *args)
 				self.assert_no_todo(task)
 
-
 	def test_a_hand_made_todo_still_lists_as_design_work(self):
 		task = self.new(designer=DRAWER)["task"]
 		frappe.get_doc(
-			{"doctype": "ToDo", "reference_type": TASK, "reference_name": task, "allocated_to": DRAWER, "description": "x"}
+			{
+				"doctype": "ToDo",
+				"reference_type": TASK,
+				"reference_name": task,
+				"allocated_to": DRAWER,
+				"description": "x",
+			}
 		).insert(ignore_permissions=True)
 		rows = [r for r in self.as_user(DRAWER, testing.get_my_work)["tasks"] if r["reference_name"] == task]
 		self.assertEqual([r["kind"] for r in rows], ["design_task"])

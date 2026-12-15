@@ -13,7 +13,9 @@ from vet_design_board.design_board_setup import TASK
 
 def execute() -> int:
 	"""How many ToDos were closed."""
-	todos = frappe.get_all("ToDo", filters={"reference_type": TASK, "status": "Open"}, fields=["name", "reference_name"])
+	todos = frappe.get_all(
+		"ToDo", filters={"reference_type": TASK, "status": "Open"}, fields=["name", "reference_name"]
+	)
 	for todo in todos:
 		if frappe.db.exists(TASK, todo.reference_name):
 			doc = frappe.get_doc("ToDo", todo.name)
