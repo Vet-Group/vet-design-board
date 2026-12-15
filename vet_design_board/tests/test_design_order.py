@@ -208,8 +208,8 @@ class TestSubmitting(OrderTaskCase):
 			filters={"for_user": APPROVER, "document_type": "VET Order Line", "document_name": self.line},
 			pluck="subject",
 		)
-		self.assertEqual(len(told), 1)
-		self.assertIn("File đã vào đơn", told[0])
+		# the claim is told too ("Đã nhận việc"); the submit tells the take-in once
+		self.assertEqual([s for s in told if s.startswith("File đã vào đơn")], [f"File đã vào đơn: {DESIGN}"])
 		self.assertFalse(
 			frappe.get_all("Notification Log", filters={"for_user": APPROVER, "document_type": TASK})
 		)
