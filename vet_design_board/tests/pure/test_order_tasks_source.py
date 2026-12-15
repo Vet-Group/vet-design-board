@@ -59,3 +59,30 @@ def test_the_file_is_taken_in_before_the_task_is_done_and_by_this_module_alone()
 		and "take_in_board_file" in path.read_text(encoding="utf-8")
 	]
 	assert callers == ["design_order.py"]
+
+
+def test_the_functions_vet_erp_writes_through_check_the_fulfillment_feature_themselves():
+	for name in ("open_for_line", "request_fix"):
+		assert "access.require(FULFILLMENT)" in ast.unparse(function(name)), name
+
+
+def test_the_same_bytes_do_not_close_a_fix_round():
+	text = ast.unparse(function("submit_order"))
+	assert "fix and state == 'duplicate'" in text and "SAME_FILE" in text
+
+
+def test_the_bell_of_the_order_item_is_registered_with_a_route_of_the_module():
+	tree = ast.parse((APP / "vet_contract.py").read_text(encoding="utf-8"))
+	subjects = next(
+		node.value
+		for node in tree.body
+		if isinstance(node, ast.Assign)
+		and any(getattr(t, "id", None) == "NOTICE_SUBJECTS" for t in node.targets)
+	)
+	routes = {
+		ast.unparse(k).strip("'\""): ast.literal_eval(v)[1]
+		for k, v in zip(subjects.keys, subjects.values, strict=True)
+		if isinstance(k, ast.Constant)
+	}
+	assert routes == {"VET Order Line": "vet_design_board.design_order.line_route"}
+	function("line_route")

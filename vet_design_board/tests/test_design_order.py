@@ -9,7 +9,7 @@ import frappe
 from frappe.utils import getdate, now_datetime
 from vet_erp.contract import testing
 
-from vet_design_board import design_order, design_task
+from vet_design_board import design_order, design_task, design_withdraw
 from vet_design_board.design_board_setup import CATEGORY, PRODUCT, SKU, STORE, TASK
 from vet_design_board.screens import design_board
 
@@ -20,6 +20,8 @@ DRAWER, APPROVER, OUTSIDER, DESIGN = (
 	testing.REQUEST_SKU,
 )
 DESIGNER_B = testing.email("order-designer-b")
+# A Fulfillment person who also has the board's own read role: the board may not let them read the task by its store rule.
+STAFF_COORDINATOR = testing.email("order-staff-coordinator")
 GIF = b"GIF89a" + bytes(40)
 KEY = f"{DESIGN}|front"
 TASK_FIELDS = [
@@ -28,6 +30,7 @@ TASK_FIELDS = [
 	"fix_note",
 	"designer",
 	"points",
+	"points_status",
 	"done_day",
 	"rounds_count",
 	"order_key",
@@ -45,6 +48,7 @@ class OrderTaskCase(testing.OrderDesignCase):
 	def setUpClass(cls):
 		super().setUpClass()
 		testing.make_user(DESIGNER_B, ("VET Designer",))
+		testing.make_user(STAFF_COORDINATOR, ("VET Coordinator", "VET Staff"))
 
 	def setUp(self):
 		super().setUp()
@@ -164,7 +168,7 @@ class TestSubmitting(OrderTaskCase):
 		task = self.claimed()
 		frappe.db.set_value(TASK, task, "category", self.category)
 		data = self.master()
-		self.assertEqual(self.hand_in(task, data), "done")
+		self.assertEqual(self.hand_in(task, data), {"status": "done", "state": "taken_in"})
 		row = self.row(task)
 		self.assertEqual(
 			(row.status, row.points, row.done_day, row.rounds_count, row.order_key, row.fix_requested),
@@ -178,10 +182,34 @@ class TestSubmitting(OrderTaskCase):
 	def test_a_file_that_a_person_put_in_use_is_kept_and_the_task_is_still_done(self):
 		self.send(self.master(), user=testing.DUAL)
 		task = self.claimed()
-		self.hand_in(task, self.master(pixel=(1, 2, 3, 255)))
+		answer = self.hand_in(task, self.master(pixel=(1, 2, 3, 255)))
+		self.assertEqual(answer, {"status": "done", "state": "kept_existing"})
 		self.assertEqual(self.row(task).status, "done")
 		self.assertEqual(self.events(task)[-1], "file_kept")
 		self.assertEqual(self.artwork(DESIGN).source, "upload")
+
+	def test_the_same_bytes_in_use_already_are_done_and_kept_and_the_requester_is_told_so(self):
+		self.send(self.master(), user=testing.DUAL)
+		task = self.claimed()
+		answer = self.hand_in(task, self.master())
+		self.assertEqual(answer, {"status": "done", "state": "duplicate"})
+		self.assertEqual(self.events(task)[-1], "file_kept")
+		self.assertEqual(self.row(task).status, "done")
+
+	def test_the_requester_who_cannot_read_the_board_is_told_in_the_bell_through_the_order_item(self):
+		task = self.claimed()
+		self.hand_in(task)
+		told = frappe.get_all(
+			"Notification Log",
+			filters={"for_user": APPROVER, "document_type": "VET Order Line", "document_name": self.line},
+			pluck="subject",
+		)
+		self.assertEqual(len(told), 1)
+		self.assertIn("File đã vào đơn", told[0])
+		self.assertFalse(
+			frappe.get_all("Notification Log", filters={"for_user": APPROVER, "document_type": TASK})
+		)
+		self.assertTrue(design_order.line_route(self.line).startswith("/fulfillment/orders/"))
 
 	def test_a_refusal_of_the_take_in_rolls_the_submit_back(self):
 		task = self.claimed()
@@ -263,6 +291,48 @@ class TestFixing(OrderTaskCase):
 		self.assertEqual((row.points, row.done_day), (done.points, done.done_day))
 		self.assertEqual(self.artwork(DESIGN).checksum, hashlib.sha256(second).hexdigest())
 
+	def test_the_same_file_does_not_answer_a_fix(self):
+		task = self.done_task()
+		self.as_user(APPROVER, design_order.request_fix, DESIGN, "front", "Cạnh bị cắt")
+		before = self.row(task)
+		with self.assertRaisesRegex(frappe.ValidationError, "giống hệt"):
+			self.hand_in(task, self.master())
+		self.assertEqual(self.row(task), before)
+		self.assertEqual(frappe.db.count("VET Design Task Round", {"parent": task}), 1)
+
+	def test_a_fix_resubmit_changes_nothing_of_a_task_whose_points_are_locked(self):
+		task = self.done_task()
+		frappe.db.set_value(TASK, task, "points_status", "locked")
+		locked = self.row(task)
+		self.as_user(APPROVER, design_order.request_fix, DESIGN, "front", "Cạnh bị cắt")
+		self.hand_in(task, self.master(pixel=(1, 2, 3, 255)))
+		row = self.row(task)
+		self.assertEqual(
+			(row.points, row.points_status, row.done_day), (locked.points, "locked", locked.done_day)
+		)
+		self.assertEqual((row.status, row.fix_requested), ("done", 0))
+
+	def test_fulfillment_takes_a_fix_back_and_the_task_stays_done_with_its_points(self):
+		task = self.done_task()
+		done = self.row(task)
+		with self.assertRaises(frappe.ValidationError):
+			self.as_user(APPROVER, design_task.cancel_fix, task, "done")  # nothing is asked yet
+		self.as_user(APPROVER, design_order.request_fix, DESIGN, "front", "Cạnh bị cắt")
+		for user in (DRAWER, OUTSIDER):
+			with self.subTest(user=user), self.assertRaises(frappe.PermissionError):
+				self.as_user(user, design_task.cancel_fix, task, "done")
+		self.assertEqual(self.as_user(APPROVER, design_task.cancel_fix, task, "done"), "done")
+		row = self.row(task)
+		self.assertEqual(
+			(row.status, row.fix_requested, row.fix_note, row.order_key, row.points, row.done_day),
+			("done", 0, None, None, done.points, done.done_day),
+		)
+		self.assertEqual(self.events(task)[-1], "fix_cancelled")
+		# The key is free again: the next ask is a new task, and the designer has nothing to fix.
+		self.assertTrue(self.open()["created"])
+		with self.assertRaises(frappe.ValidationError):
+			self.hand_in(task, self.master(pixel=(9, 9, 9, 255)))
+
 	def test_no_fix_without_a_done_task_and_none_over_a_newer_open_one(self):
 		with self.assertRaisesRegex(frappe.ValidationError, "Chưa có file"):
 			self.as_user(APPROVER, design_order.request_fix, DESIGN, "front", "Fix")
@@ -324,6 +394,46 @@ class TestWatching(OrderTaskCase):
 		with self.assertRaises(frappe.PermissionError):
 			self.as_user(OUTSIDER, design_board.task, task)
 		self.assertNotIn("brief", frappe.get_doc(TASK, task).as_dict())
+
+	def test_a_person_who_reads_the_task_only_as_fulfillment_is_told_no_points_comments_or_names(self):
+		task = self.claimed()
+		self.hand_in(task, user=DRAWER, note="Một ghi chú")
+		self.as_user(APPROVER, design_order.request_fix, DESIGN, "front", "Cạnh bị cắt")
+		sheet = self.as_user(APPROVER, design_board.task, task)
+		self.assertEqual((sheet["task"]["points"], sheet["task"]["points_status"]), (None, None))
+		self.assertNotIn("sales", sheet["task"])
+		self.assertEqual((sheet["comments"], sheet["related"]["siblings"]), ([], []))
+		self.assertEqual(sheet["task"]["fix_note"], "Cạnh bị cắt")
+		self.assertEqual([r["designer"] for r in sheet["rounds"]], [DRAWER])
+		self.assertTrue(all(not r["pins"] and r["decision"] is None for r in sheet["rounds"]))
+		self.assertTrue(all(e["note"] is None for e in sheet["events"]))
+		self.assertTrue(all(e["by_user"] in (None, DRAWER) for e in sheet["events"]))
+		self.assertTrue(sheet["actions"]["cancel_fix"]["allowed"])
+
+	def test_a_fulfillment_person_who_also_has_the_board_role_reads_and_voids_the_task(self):
+		task = self.open()["task"]
+		sheet = self.as_user(STAFF_COORDINATOR, design_board.task, task)
+		self.assertEqual(sheet["task"]["work_type"], "order")
+		self.assertEqual(
+			self.as_user(STAFF_COORDINATOR, design_task.void, task, "todo", "not needed"), "void"
+		)
+		self.assertIsNone(self.row(task).order_key)
+
+	def test_fulfillment_voids_an_order_task_of_a_line_it_reads_and_nobody_else_does(self):
+		task = self.open()["task"]
+		with self.assertRaises(frappe.PermissionError):
+			self.as_user(OUTSIDER, design_task.void, task, "todo", "not needed")
+		self.assertEqual(self.as_user(APPROVER, design_task.void, task, "todo", "not needed"), "void")
+		self.assertIsNone(self.row(task).order_key)
+		self.assertEqual(self.events(task)[-1], "voided")
+
+	def test_the_requester_withdrawing_a_task_frees_its_key(self):
+		task = self.open(user=testing.LEAD)["task"]
+		self.assertEqual(
+			self.as_user(testing.LEAD, design_withdraw.withdraw, task, "todo", "taken back"), "void"
+		)
+		self.assertIsNone(self.row(task).order_key)
+		self.assertTrue(self.open()["created"])
 
 	def test_an_order_task_is_voided_only_before_it_is_done_and_frees_its_key(self):
 		task = self.open()["task"]

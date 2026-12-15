@@ -100,6 +100,7 @@ ADDED_AFTER_MOVE = {
 	"vet_design_board.screens.design_board.palette",
 	"vet_design_board.screens.design_board.suggest",
 	"vet_design_board.design_task.unclaim",
+	"vet_design_board.design_task.cancel_fix",
 	"vet_design_board.screens.design_board.changed",
 	"vet_design_board.screens.design_board.grid",
 	"vet_design_board.screens.design_overview.lead_stats",

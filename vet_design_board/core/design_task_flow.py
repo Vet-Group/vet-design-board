@@ -47,6 +47,8 @@ MOVES: dict[str, tuple[frozenset[str], str | None]] = {
 	# the task done; Fulfillment may ask for a fix of a done one, and the designer's next submit is a move from done to done.
 	"submit_order": (frozenset({IN_PROGRESS, RETURNED, DONE}), DONE),
 	"request_fix": (frozenset({DONE}), None),
+	# Fulfillment (or a manager) takes the fix back: the task stays done as it was.
+	"cancel_fix": (frozenset({DONE}), None),
 }
 REASON_REQUIRED = frozenset({"return", "pause", "void", "withdraw", "void_sku", "change_category"})
 MAX_REASON = 1000

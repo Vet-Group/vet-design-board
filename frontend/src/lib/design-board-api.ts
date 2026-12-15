@@ -11,6 +11,7 @@ import type {
   DesignBoardOptions,
   DesignColumnStatus,
   DesignerStats,
+  DesignOrderTakeIn,
   DesignOverview,
   DesignOverviewQuery,
   DesignDuplicate,
@@ -56,6 +57,7 @@ export const DESIGN_BOARD_METHOD = {
   pause: `${TASK}.pause`,
   resume: `${TASK}.resume`,
   void: `${TASK}.void`,
+  cancelFix: `${TASK}.cancel_fix`,
   voidSku: `${TASK}.void_sku`,
   withdraw: 'vet_design_board.design_withdraw.withdraw',
   revise: `${TASK}.revise`,
@@ -85,6 +87,8 @@ export const DESIGN_FEATURE = {
   manage: 'design.task.manage',
   work: 'design.task.work',
   decide: 'design.task.decide',
+  /** The Fulfillment people who ask the board for the print file of an order item: they open that task's sheet. */
+  fulfillment: 'fulfillment.design_task',
   pointsRead: 'design.points.read',
   pointsManage: 'design.points.manage',
   catalogManage: 'design.catalog.manage',
@@ -148,6 +152,7 @@ export const DESIGN_EVENT_LABEL: Record<DesignTaskEventKind, string> = {
   file_taken_in: 'File đã vào đơn',
   file_kept: 'File đã có sẵn, giữ nguyên',
   fix_requested: 'Yêu cầu sửa file',
+  fix_cancelled: 'Huỷ yêu cầu sửa file',
 }
 
 /** The words of the fields a task's own moves name in their history notes. */
@@ -497,8 +502,11 @@ export const useUnclaimDesignTask = (): Mutation<{ task: string; seen_status: st
   useMutation(DESIGN_BOARD_METHOD.unclaim)
 export const useSubmitDesignTask = (): Mutation<
   { task: string; seen_status: string; result_links?: string; result_files?: string; note?: string },
-  DesignTaskStatus
+  DesignTaskStatus | { status: DesignTaskStatus; state: DesignOrderTakeIn }
 > => useMutation(DESIGN_BOARD_METHOD.submit)
+
+/** "Huỷ yêu cầu sửa": Fulfillment takes back the fix asked of an order task, which stays done. */
+export const useCancelDesignFix = (): Mutation<{ task: string; seen_status: string }, DesignTaskStatus> => useMutation(DESIGN_BOARD_METHOD.cancelFix)
 export const useApproveDesignTask = (): Mutation<{ task: string; seen_round: number }, DesignTaskStatus> =>
   useMutation(DESIGN_BOARD_METHOD.approve)
 export const useReturnDesignTask = (): Mutation<{ task: string; seen_round: number; reason: string }, DesignTaskStatus> =>

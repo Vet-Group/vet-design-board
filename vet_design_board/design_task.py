@@ -809,11 +809,19 @@ def void(task: str, seen_status: str, reason: str) -> str:
 	"""Cancel a task before approval ("Huỷ task"): its number is never given again, and the SKU given for it is void."""
 	from vet_design_board import design_order
 
-	doc = design_order.void_doc(task)
+	doc = design_order.manage_doc(task)
 	reason = _reason("void", reason)
 	to = _move(doc, "void", seen_status, void_reason=reason)
 	_finish_void(doc, reason)
 	return to
+
+
+@frappe.whitelist(methods=["POST"])
+def cancel_fix(task: str, seen_status: str) -> str:
+	"""Take back the fix asked of an order task ("Huỷ yêu cầu sửa"): it stays done with its file and its points."""
+	from vet_design_board import design_order
+
+	return design_order.cancel_fix(design_order.manage_doc(task), seen_status)
 
 
 def _finish_void(doc: Document, reason: str) -> None:

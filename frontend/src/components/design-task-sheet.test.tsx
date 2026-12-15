@@ -29,6 +29,7 @@ vi.mock('../lib/design-board-api', async (importOriginal) => ({
   useClaimDesignTask: () => idle(runs.claim),
   useUnclaimDesignTask: () => idle(runs.unclaim),
   useResumeDesignTask: () => idle(runs.resume),
+  useCancelDesignFix: () => idle(),
   useLockDesignPoints: () => idle(runs.lock),
   useApproveDesignTask: () => idle(runs.approve),
   useReturnDesignTask: () => idle(runs.giveBack),

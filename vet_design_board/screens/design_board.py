@@ -152,6 +152,7 @@ FEATURE_OF = {
 	"annotate": "design.task.manage",
 	"void_sku": "design.points.manage",
 	"revise": "design.task.create",
+	"cancel_fix": "design.task.manage",
 	"change_category": "design.points.manage",
 	"lock_points": "design.points.manage",
 	"sibling": "design.task.create",
@@ -1120,9 +1121,11 @@ def _actions(doc, facts: dict | None = None) -> dict:
 	features say."""
 	user = frappe.session.user
 	order = doc.work_type == "order" and not doc.is_legacy
-	fulfillment = order and design_order.holds(doc, facts)
+	fulfillment = order and design_order.holds(facts)
 
 	def not_now(action: str) -> bool:
+		if action == "cancel_fix":
+			return not (order and doc.status == flow.DONE and cint(doc.fix_requested))
 		if order and action == "submit":
 			# The designer of an order task submits from in progress, and again from done while a fix is asked.
 			return doc.status not in flow.MOVES["submit_order"][0] or (doc.status == flow.DONE) != bool(
@@ -1140,7 +1143,9 @@ def _actions(doc, facts: dict | None = None) -> dict:
 	found = {}
 	for action, feature in FEATURE_OF.items():
 		reason = None
-		via_fulfillment = fulfillment and action == "void" and not access.allows(feature, user)
+		via_fulfillment = (
+			fulfillment and action in ("void", "cancel_fix") and not access.allows(feature, user)
+		)
 		if order and action in design_order.REFUSED:
 			reason = design_order.NOT_FOR_ORDER
 		elif not via_fulfillment and not access.allows(feature, user):
@@ -1175,26 +1180,42 @@ def _actions(doc, facts: dict | None = None) -> dict:
 	return found
 
 
-@frappe.whitelist()
+# What a person who reads an order task only as a Fulfillment person is not told (`task`): the points and the sales of a task
+# are the board's.
+LEAN_FIELDS = {
+	"points": None,
+	"points_status": None,
+	"has_sales": 0,
+	"has_sales_at": None,
+	"has_sales_by": None,
+	"note": None,
+}
+
+
+# A read, but the drag of a card reads it as a POST (`useMutation`), like `changed`.
+@frappe.whitelist(methods=["GET", "POST"])
 def task(name: str) -> dict:
-	reads = access.allows(READ)
 	if not isinstance(name, str) or not frappe.db.exists(TASK, name):
 		raise frappe.PermissionError
 	doc = frappe.get_doc(TASK, name)
+	reads = access.allows(READ) and frappe.has_permission(TASK, "read", doc=doc)
 	# The order item of an order task, read live from vet_erp for the person who may see it (the brief is the customer's
 	# and is never stored on the task).
 	facts = design_order.line_facts(doc)
-	# A Fulfillment person without the board's read opens the order tasks of the lines they read, and no other.
-	if not reads and not design_order.holds(doc, facts):
-		raise frappe.PermissionError
-	if reads and not frappe.has_permission(TASK, "read", doc=doc):
+	# A person the board does not let read the task, with the Fulfillment feature and the line of an order task, is
+	# shown that task and no other, with no more of it than they asked the board for (`lean`).
+	lean = not reads
+	if lean and not design_order.holds(facts):
 		raise frappe.PermissionError
 	doc.apply_fieldlevel_read_permissions()
 	# The cover is the board card's (`_cards`): never its object key here.
 	hidden = ("rounds", "events", "cover_thumb", "cover_source", "order_key")
 	fields = {k: v for k, v in doc.as_dict(no_default_fields=True).items() if k not in hidden}
 	fields["name"] = doc.name
-	_with_sales([fields])
+	if lean:
+		fields.update(LEAN_FIELDS)
+	else:
+		_with_sales([fields])
 	# Files on the task are the brief's images, the rounds' results and the files copied from Lark (by column); the
 	# brief's are the rest.
 	results = {url for r in doc.rounds for url in (r.result_files or "").split("\n")}
@@ -1221,15 +1242,40 @@ def task(name: str) -> dict:
 			if lark[field]
 		],
 		# `file_check` stays None until the job of `file_check` has read the round's images.
-		"rounds": _rounds(doc),
-		"comments": _comments(doc),
+		"rounds": _lean_rounds(doc) if lean else _rounds(doc),
+		"comments": [] if lean else _comments(doc),
 		"events": _people(
-			[{k: e.get(k) for k in ("idx", "event", "by_user", "at", "note")} for e in doc.events]
+			[
+				{
+					"idx": e.idx,
+					"event": e.event,
+					"at": e.at,
+					# A person who sees only the file of the task sees no one else's name or words in its history.
+					"by_user": e.by_user if not lean or e.by_user == doc.designer else None,
+					"note": None if lean else e.note,
+				}
+				for e in doc.events
+			]
 		),
-		"related": _related(doc) if reads else {key: [] for key in RELATED},
+		"related": {key: [] for key in RELATED} if lean else _related(doc),
 		"actions": _actions(doc, facts),
 		"order": facts,
 	}
+
+
+def _lean_rounds(doc) -> list[dict]:
+	"""The rounds of the task as its file: who handed it in, when, and the files; no decision, check or pin."""
+	return _people(
+		[
+			{
+				**dict.fromkeys(ROUND_FIELDS),
+				**{k: r.get(k) for k in ("round_no", "designer", "submitted_at", "result_files")},
+				"pins": [],
+				"thumbs": {},
+			}
+			for r in doc.rounds
+		]
+	)
 
 
 def _rounds(doc) -> list[dict]:

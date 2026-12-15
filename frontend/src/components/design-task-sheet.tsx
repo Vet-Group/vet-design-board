@@ -32,7 +32,7 @@ import {
   MOBILE_QUERY,
   useMediaQuery,
 } from '@vet/ui'
-import { AMAZON_LISTING_LABEL, CREATIVE_RATIO_LABEL, DESIGN_EVENT_LABEL, DESIGN_PRIORITIES, DESIGN_PRIORITY_LABEL, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, claimWithUndo, historyNote, isOrderTask, type MoveRunner, ORDER_REFUSED, skuLabel, type Undoable, unclaimWithUndo, type UndoMove, useApproveDesignTask, useClaimDesignTask, useDesignTask, useLockDesignPoints, useResumeDesignTask, useSetDesignPriority, useUnclaimDesignTask, VIDEO_REVIEW_LABEL } from '../lib/design-board-api'
+import { AMAZON_LISTING_LABEL, CREATIVE_RATIO_LABEL, DESIGN_EVENT_LABEL, DESIGN_PRIORITIES, DESIGN_PRIORITY_LABEL, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, claimWithUndo, historyNote, isOrderTask, type MoveRunner, ORDER_REFUSED, skuLabel, type Undoable, unclaimWithUndo, type UndoMove, useApproveDesignTask, useCancelDesignFix, useClaimDesignTask, useDesignTask, useLockDesignPoints, useResumeDesignTask, useSetDesignPriority, useUnclaimDesignTask, VIDEO_REVIEW_LABEL } from '../lib/design-board-api'
 import { useDesignTaskChanged } from '../lib/design-board-realtime'
 import type { DesignActionState, DesignBoardOptions, DesignOrderSheet, DesignPriority, DesignPrintSpec, DesignTaskFields, DesignTaskLink, DesignTaskSheet as SheetData, DesignTaskStatus } from '../types/design-board'
 
@@ -83,7 +83,7 @@ const MOVED = 'Task đã đổi trạng thái, tải lại để xem.'
 const QUIET_REASONS = new Set(['Bạn không có quyền này.', 'Không làm được ở trạng thái này.', 'Task nhập từ Lark chỉ để xem.', 'Điểm đã chốt.', ORDER_REFUSED])
 
 type Step = 'decide' | 'submit' | 'assign' | 'update' | 'annotate' | 'revise' | 'category' | 'withdraw' | ReasonAction
-type ButtonKey = Step | 'claim' | 'unclaim' | 'resume' | 'sibling' | 'lock'
+type ButtonKey = Step | 'claim' | 'unclaim' | 'resume' | 'sibling' | 'lock' | 'cancel_fix'
 /** The steps a link may open the sheet at besides the decision (`?step=`): a card dropped on "Chờ duyệt" or "Tạm ngưng". */
 export type OpenStep = 'submit' | 'pause'
 
@@ -102,6 +102,7 @@ const BUTTONS: readonly { key: ButtonKey; label: string; variant?: 'primary' | '
   { key: 'annotate', label: 'Cập nhật kết quả' },
   { key: 'category', label: 'Đổi loại thiết kế' },
   { key: 'lock', label: 'Chốt điểm' },
+  { key: 'cancel_fix', label: 'Huỷ yêu cầu sửa' },
   { key: 'void', label: 'Huỷ task', variant: 'danger' },
   { key: 'void_sku', label: 'Huỷ SKU', variant: 'danger' },
 ]
@@ -138,6 +139,7 @@ export function buttonStates(data: SheetData): Record<ButtonKey, DesignActionSta
     annotate: shown(actions.annotate),
     category: shown(actions.change_category),
     lock: shown(actions.lock_points),
+    cancel_fix: shown(actions.cancel_fix),
     void_sku: shown(actions.void_sku),
   }
 }
@@ -385,6 +387,7 @@ function SheetBody({
   const claim = useClaimDesignTask()
   const unclaim = useUnclaimDesignTask()
   const resume = useResumeDesignTask()
+  const cancelFix = useCancelDesignFix()
   const lock = useLockDesignPoints()
   const setPriority = useSetDesignPriority()
   const phone = useMediaQuery(MOBILE_QUERY)
@@ -507,6 +510,11 @@ function SheetBody({
         await resume.run({ task: task.name })
         return `Đã tiếp tục ${skuLabel(task.sku)}`
       })
+    } else if (key === 'cancel_fix') {
+      void direct(async () => {
+        await cancelFix.run({ task: task.name, seen_status: task.status })
+        return `Đã huỷ yêu cầu sửa file ${skuLabel(task.sku)}`
+      })
     } else if (key === 'lock') {
       void direct(async () => {
         const answer = await lock.run({ tasks: JSON.stringify([task.name]) })
@@ -616,7 +624,6 @@ function FixBanner({ task }: { task: DesignTaskFields }) {
   return (
     <Notice tone="warn" title="Cần sửa file">
       <p className="m-0 whitespace-pre-wrap font-medium">{task.fix_note ?? '—'}</p>
-      <p className="m-0 mt-1">Nộp lại một file mới: file này thay file đang dùng, điểm không đổi.</p>
     </Notice>
   )
 }
@@ -630,22 +637,22 @@ function specText(spec: DesignPrintSpec): string {
 }
 
 /**
- * "Đơn hàng": the item an order task draws the print file of, as the order shows it (read live, never copied onto the
+ * "Mặt hàng": the item an order task draws the print file of, as the order shows it (read live, never copied onto the
  * task): the picture, what it is, the placement and the Print Specs. The customer's brief shows only to the person the
  * server gives it to (the designer who claimed the task, or whoever reads the customer's words on the line).
  */
 function OrderBlock({ task, order }: { task: DesignTaskFields; order: DesignOrderSheet | null }) {
   if (!order) {
     return (
-      <Block title="Đơn hàng">
+      <Block title="Mặt hàng">
         <FieldRow label="Vị trí in">{dash(task.placement)}</FieldRow>
-        <Notice tone="info" title="Bạn không xem được dòng đơn hàng của task này." />
+        <Notice tone="info" title="Bạn không xem được mặt hàng của task này." />
       </Block>
     )
   }
   const brief = order.brief.filter((property) => !property.hidden)
   return (
-    <Block title="Đơn hàng">
+    <Block title="Mặt hàng">
       {order.picture ? <img src={order.picture} alt={`Ảnh sản phẩm ${skuLabel(order.sku)}`} loading="lazy" referrerPolicy="no-referrer" className="max-h-48 w-fit max-w-full rounded-control border border-line object-contain" /> : null}
       <FieldRow label="SKU">{dash(order.sku)}</FieldRow>
       <FieldRow label="Sản phẩm">{dash([order.variant, order.colour, order.size].filter(Boolean).join(' · '))}</FieldRow>
@@ -825,7 +832,7 @@ export function foldActions(
 }
 
 /** The moves of the main flow: on a computer only those the person may make stand as buttons, the others wait in the menu. */
-const MAIN_MOVES = new Set<ButtonKey>(['claim', 'submit', 'unclaim', 'decide', 'assign', 'update'])
+const MAIN_MOVES = new Set<ButtonKey>(['claim', 'submit', 'unclaim', 'decide', 'assign', 'update', 'cancel_fix'])
 const MAIN_MAX = 3
 
 /**

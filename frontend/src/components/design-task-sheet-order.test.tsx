@@ -8,7 +8,7 @@ import { ORDER_REFUSED } from '../lib/design-board-api'
 import type { DesignOrderSheet, DesignTaskSheet as SheetData } from '../types/design-board'
 import { DesignTaskSheet } from './design-task-sheet'
 
-const runs = { submit: vi.fn(), approve: vi.fn() }
+const runs = { submit: vi.fn(), approve: vi.fn(), cancelFix: vi.fn() }
 const state: { sheet: SheetData | null } = { sheet: null }
 const idle = (run: () => unknown = vi.fn()) => ({ run, busy: false })
 
@@ -20,6 +20,7 @@ vi.mock('../lib/design-board-api', async (importOriginal) => ({
   useClaimDesignTask: () => idle(),
   useUnclaimDesignTask: () => idle(),
   useResumeDesignTask: () => idle(),
+  useCancelDesignFix: () => idle(runs.cancelFix),
   useLockDesignPoints: () => idle(),
   useApproveDesignTask: () => idle(runs.approve),
   useReturnDesignTask: () => idle(),
@@ -70,13 +71,14 @@ beforeEach(() => {
   mockViewport(1440)
   runs.submit.mockReset()
   runs.approve.mockReset()
+  runs.cancelFix.mockReset()
 })
 afterEach(cleanup)
 
 describe('the sheet of an order task', () => {
   it('shows the item, its placement and print size, and the brief the server sent', () => {
     renderSheet(orderSheet({ actions: actions(['submit'], REFUSED, NOT_NOW) }))
-    const block = screen.getByRole('region', { name: 'Đơn hàng' })
+    const block = screen.getByRole('region', { name: 'Mặt hàng' })
     expect(within(block).getByText('TEE-ABC61')).toBeTruthy()
     expect(within(block).getByText('Classic Tee · Red · Medium')).toBeTruthy()
     expect(within(block).getByText('front')).toBeTruthy()
@@ -88,7 +90,7 @@ describe('the sheet of an order task', () => {
 
   it('says so when the person may not read the line, and shows no brief then', () => {
     renderSheet(orderSheet({ order: null, actions: actions([], REFUSED, NOT_NOW) }))
-    expect(screen.getByText('Bạn không xem được dòng đơn hàng của task này.')).toBeTruthy()
+    expect(screen.getByText('Bạn không xem được mặt hàng của task này.')).toBeTruthy()
     expect(screen.queryByText('Yêu cầu của khách')).toBeNull()
   })
 
@@ -103,18 +105,33 @@ describe('the sheet of an order task', () => {
     expect(screen.getAllByText('Cần sửa file').length).toBeGreaterThan(0)
     expect(screen.getByText('Cạnh bị cắt')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Nộp bài' })).toBeTruthy()
+    expect(screen.queryByText(/điểm không đổi/)).toBeNull()
+  })
+
+  it('lets Fulfillment take a fix back, which says so and leaves the task done', async () => {
+    const props = renderSheet(orderSheet({ task: orderTask({ status: 'done', fix_requested: 1, fix_note: 'Cạnh bị cắt', rounds_count: 1 }), rounds: [round()], actions: actions(['cancel_fix', 'void'], REFUSED, NOT_NOW) }))
+    runs.cancelFix.mockResolvedValue('done')
+    await userEvent.click(screen.getByRole('button', { name: 'Huỷ yêu cầu sửa' }))
+    expect(runs.cancelFix).toHaveBeenCalledWith({ task: 'DT-0001', seen_status: 'done' })
+    await waitFor(() => expect(props.onDone).toHaveBeenCalledWith('Đã huỷ yêu cầu sửa file TEE-ABC61'))
+  })
+
+  it('offers no way to take a fix back when none is asked', () => {
+    renderSheet(orderSheet({ task: orderTask({ status: 'done', rounds_count: 1 }), rounds: [round()], actions: actions(['void'], { ...REFUSED, cancel_fix: { allowed: false, reason: NOT_NOW } }, NOT_NOW) }))
+    expect(buttons()).not.toContain('Huỷ yêu cầu sửa')
   })
 
   it('takes exactly one image for the submit, with no link, and sends it as a move to done', async () => {
     const props = renderSheet(orderSheet({ task: orderTask({ status: 'in_progress' }), actions: actions(['submit'], REFUSED, NOT_NOW) }))
-    runs.submit.mockResolvedValue('done')
+    runs.submit.mockResolvedValue({ status: 'done', state: 'taken_in' })
     await userEvent.click(screen.getByRole('button', { name: 'Nộp bài' }))
     expect(screen.getByText('Nộp file in')).toBeTruthy()
     expect(screen.queryByLabelText('Link kết quả')).toBeNull()
     const send = screen.getByRole('button', { name: 'Nộp bài' }) as HTMLButtonElement
     expect(send.disabled).toBe(true)
-    const input = screen.getByLabelText('File in: Chọn ảnh') as HTMLInputElement
+    const input = screen.getByLabelText('File in: Chọn file') as HTMLInputElement
     expect(input.multiple).toBe(false)
+    expect(input.accept).toBe('image/png,image/jpeg,application/pdf')
     await userEvent.upload(input, new File(['x'], 'front.png', { type: 'image/png' }))
     expect(input.disabled).toBe(true)
     expect(send.disabled).toBe(false)
@@ -123,5 +140,36 @@ describe('the sheet of an order task', () => {
     expect(runs.submit).toHaveBeenCalledWith({ task: 'DT-0001', seen_status: 'in_progress', result_links: undefined, result_files: JSON.stringify(['FILE-front.png']), note: undefined })
     expect(props.move.mock.calls[0]?.slice(0, 2)).toEqual(['DT-0001', 'done'])
     await waitFor(() => expect(props.onDone).toHaveBeenCalledWith('Đã nộp file TEE-ABC61, file đã vào đơn'))
+  })
+})
+
+describe('the submit of an order task', () => {
+  const submitWith = async (file: File, answer: unknown) => {
+    const props = renderSheet(orderSheet({ task: orderTask({ status: 'in_progress' }), actions: actions(['submit'], REFUSED, NOT_NOW) }))
+    runs.submit.mockResolvedValue(answer)
+    await userEvent.click(screen.getByRole('button', { name: 'Nộp bài' }))
+    await userEvent.upload(screen.getByLabelText('File in: Chọn file'), file)
+    await userEvent.click(screen.getByRole('button', { name: 'Nộp bài' }))
+    return props
+  }
+
+  it('takes a PDF and leaves out any other kind of file', async () => {
+    renderSheet(orderSheet({ task: orderTask({ status: 'in_progress' }), actions: actions(['submit'], REFUSED, NOT_NOW) }))
+    await userEvent.click(screen.getByRole('button', { name: 'Nộp bài' }))
+    const input = screen.getByLabelText('File in: Chọn file') as HTMLInputElement
+    await userEvent.upload(input, new File(['x'], 'front.gif', { type: 'image/gif' }), { applyAccept: false })
+    expect(screen.getByText(/chỉ nhận PNG, JPG hoặc PDF/)).toBeTruthy()
+    expect((screen.getByRole('button', { name: 'Nộp bài' }) as HTMLButtonElement).disabled).toBe(true)
+    await userEvent.upload(input, new File(['x'], 'front.pdf', { type: 'application/pdf' }))
+    expect((screen.getByRole('button', { name: 'Nộp bài' }) as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it.each([
+    ['taken_in', 'Đã nộp file TEE-ABC61, file đã vào đơn'],
+    ['duplicate', 'Đã nộp file TEE-ABC61: file này giống file đang dùng trong đơn, đơn không đổi'],
+    ['kept_existing', 'Đã nộp file TEE-ABC61: đơn đang dùng một file khác nên file này chưa được thay vào'],
+  ])('says what the order did with the file: %s', async (state, said) => {
+    const props = await submitWith(new File(['x'], 'front.png', { type: 'image/png' }), { status: 'done', state })
+    await waitFor(() => expect(props.onDone).toHaveBeenCalledWith(said))
   })
 })

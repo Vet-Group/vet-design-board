@@ -25,6 +25,7 @@ ALLOWED = {
 	"priority": {"todo", "in_progress", "submitted", "returned", "paused"},
 	"submit_order": {"in_progress", "returned", "done"},
 	"request_fix": {"done"},
+	"cancel_fix": {"done"},
 }
 TARGET = {
 	"claim": "in_progress",

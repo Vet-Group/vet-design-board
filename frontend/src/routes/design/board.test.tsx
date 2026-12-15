@@ -131,6 +131,7 @@ vi.mock('../../lib/design-board-api', async (importOriginal) => ({
   useClaimDesignTask: () => ({ run: claimRun, busy: false }),
   useUnclaimDesignTask: () => ({ run: unclaimRun, busy: false }),
   useResumeDesignTask: () => ({ run: resumeRun, busy: false }),
+  useCancelDesignFix: () => ({ run: vi.fn(), busy: false }),
   usePauseDesignTask: () => ({ run: pauseRun, busy: false }),
   useAssignDesignTask: () => ({ run: assignRun, busy: false }),
   useSetDesignPriority: () => ({ run: priorityRun, busy: false }),
@@ -218,6 +219,19 @@ afterEach(settleThenCleanup)
 describe('DesignBoard access and states', () => {
   it('is the not-found page for a person without the board', () => {
     renderBoard('/design/board', [])
+    expect(screen.getByText('Không tìm thấy màn này')).toBeTruthy()
+  })
+
+  it('shows only the sheet of the task in the address to a Fulfillment person without the board, and reads no board', async () => {
+    state.sheet = sheet({ task: fields({ work_type: 'order', placement: 'front' }) })
+    renderBoard('/design/board?task=DT-0001', ['fulfillment.design_task'], ['VET Coordinator'])
+    expect(await screen.findByRole('dialog')).toBeTruthy()
+    expect(screen.queryByText('Không tìm thấy màn này')).toBeNull()
+    expect(state.boardAsked).toEqual([])
+  })
+
+  it('has nothing to show a Fulfillment person without the board when no task is in the address', () => {
+    renderBoard('/design/board', ['fulfillment.design_task'], ['VET Coordinator'])
     expect(screen.getByText('Không tìm thấy màn này')).toBeTruthy()
   })
 

@@ -31,12 +31,14 @@ import {
   useDebounced,
 } from '@vet/ui'
 import { AMAZON_LISTING_LABEL, type BriefChanges, type CreateArgs, CREATIVE_RATIO_LABEL, DESIGN_WORK_TYPE_LABEL, isOrderTask, type MoveRunner, skuLabel, uploadImages, useAnnotateDesignTask, useAssignDesignTask, newRequestKey, useCreateDesignTask, useSkuLookup, useSubmitDesignTask, useUpdateDesignTask, VIDEO_REVIEW_LABEL } from '../lib/design-board-api'
-import type { DesignBoardOptions, DesignCategoryOption, DesignPriority, DesignSkuMatch, DesignTaskCreated, DesignTaskFields } from '../types/design-board'
+import type { DesignBoardOptions, DesignCategoryOption, DesignOrderTakeIn, DesignPriority, DesignSkuMatch, DesignTaskCreated, DesignTaskFields } from '../types/design-board'
 
 /** The longest theme the server keeps (`design_task.THEME_LENGTH`) and the most a brief may ask for. */
 const THEME_LENGTH = 140
 const MAX_QUANTITY = 1000
 const MAX_IMAGES = 10
+/** What the print file of an order task may be (`take_in_board_file` reads a PNG, a JPG or a PDF). */
+const PRINT_FILE_TYPES = ['image/png', 'image/jpeg', 'application/pdf'] as const
 /** The longest note that goes with a submission: a comment of the task (`design_comment.MAX_BODY`). */
 const MAX_NOTE = 2000
 export const PAST_DEADLINE = 'Hạn đã qua. Chọn một thời điểm sau bây giờ, hoặc để trống.'
@@ -184,16 +186,18 @@ function usePickedImages() {
 function PickedImage({ file, progress, onRemove }: { file: File; progress?: number; onRemove?: () => void }) {
   // The preview's address lives as long as the row shows this file, so it is set on the image rather than kept in state.
   const image = useRef<HTMLImageElement>(null)
+  const picture = file.type.startsWith('image/')
   useEffect(() => {
+    if (!picture) return
     const made = URL.createObjectURL(file)
     if (image.current) image.current.src = made
     return () => URL.revokeObjectURL(made)
-  }, [file])
+  }, [file, picture])
   const percent = progress === undefined ? null : Math.round(progress * 100)
   return (
     <li className="flex items-center gap-2 text-[13px]">
       <span className="grid size-10 shrink-0 place-items-center overflow-hidden rounded-[8px] border border-line bg-app">
-        <img ref={image} alt="" width={40} height={40} decoding="async" className="size-full object-cover" />
+        {picture ? <img ref={image} alt="" width={40} height={40} decoding="async" className="size-full object-cover" /> : <span className="text-[11px] font-medium text-muted">PDF</span>}
       </span>
       <span className="flex min-w-0 flex-1 flex-col gap-1">
         <span className="truncate" title={file.name}>
@@ -212,11 +216,11 @@ function PickedImage({ file, progress, onRemove }: { file: File; progress?: numb
 
 /**
  * `incoming` (dropped or pasted) after the picked `files`, checked as the picker checks them: images only (its
- * `accept="image/*"`), at most `max` (`MAX_IMAGES`). `skipped` counts what was left out.
+ * `accept="image/*"`), or only the `types` given, at most `max` (`MAX_IMAGES`). `skipped` counts what was left out.
  */
-export function addImages(files: File[], incoming: Iterable<File>, max = MAX_IMAGES): { files: File[]; skipped: number } {
+export function addImages(files: File[], incoming: Iterable<File>, max = MAX_IMAGES, types?: readonly string[]): { files: File[]; skipped: number } {
   const all = Array.from(incoming)
-  const next = [...files, ...all.filter((file) => file.type.startsWith('image/'))].slice(0, max)
+  const next = [...files, ...all.filter((file) => (types ? types.includes(file.type) : file.type.startsWith('image/')))].slice(0, max)
   return { files: next, skipped: all.length - (next.length - files.length) }
 }
 
@@ -225,7 +229,9 @@ export function addImages(files: File[], incoming: Iterable<File>, max = MAX_IMA
  * "Bỏ" before then, and its progress while it is sent. Images dropped on the field, or pasted (Ctrl+V) while it is
  * open, join the picked ones.
  */
-export function ImagesField({ label, files, onChange, progress = null, max = MAX_IMAGES }: { label: string; files: File[]; onChange: (files: File[]) => void; progress?: number[] | null; max?: number }) {
+export function ImagesField({ label, files, onChange, progress = null, max = MAX_IMAGES, types }: { label: string; files: File[]; onChange: (files: File[]) => void; progress?: number[] | null; max?: number; types?: readonly string[] }) {
+  // The words of the field: pictures by default, "file" when other kinds are taken (the print file of an order task).
+  const noun = types ? 'file' : 'ảnh'
   const sending = progress !== null
   const [over, setOver] = useState(false)
   const [skipped, setSkipped] = useState(0)
@@ -234,10 +240,10 @@ export function ImagesField({ label, files, onChange, progress = null, max = MAX
     latest.current = { files, onChange }
   })
   const add = useCallback((incoming: Iterable<File>) => {
-    const result = addImages(latest.current.files, incoming, max)
+    const result = addImages(latest.current.files, incoming, max, types)
     setSkipped(result.skipped)
     latest.current.onChange(result.files)
-  }, [max])
+  }, [max, types])
   useEffect(() => {
     const onPaste = (event: ClipboardEvent) => {
       const pasted = Array.from(event.clipboardData?.files ?? [])
@@ -255,8 +261,8 @@ export function ImagesField({ label, files, onChange, progress = null, max = MAX
     <div className="flex flex-col gap-1.5">
       <Field
         label={label}
-        hint={max === 1 ? 'Kéo thả hoặc dán một ảnh.' : `Kéo thả hoặc dán ảnh, tối đa ${max}.`}
-        error={skipped ? `Đã bỏ qua ${skipped} tệp: chỉ nhận ảnh, tối đa ${max} ảnh.` : undefined}
+        hint={max === 1 ? `Kéo thả hoặc dán một ${noun}.` : `Kéo thả hoặc dán ảnh, tối đa ${max}.`}
+        error={skipped ? `Đã bỏ qua ${skipped} tệp: ${types ? 'chỉ nhận PNG, JPG hoặc PDF' : 'chỉ nhận ảnh'}, tối đa ${max} ${noun}.` : undefined}
       >
         <span
           data-dropzone
@@ -281,14 +287,14 @@ export function ImagesField({ label, files, onChange, progress = null, max = MAX
               emptied so the same file may be picked again after "Bỏ", and the picked images are listed below. */}
           <span className="flex flex-wrap items-center gap-2 text-[13px]">
             <label className="inline-flex cursor-pointer items-center rounded-control border border-line bg-surface px-2.5 py-1.5 text-fg hover:bg-selected has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50 has-[:disabled]:hover:bg-surface has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-fg">
-              Chọn ảnh
+              Chọn {noun}
               <input
                 type="file"
-                accept="image/*"
+                accept={types ? types.join(',') : 'image/*'}
                 multiple={max > 1}
                 // The drop zone sits between the label and the input, so the field's label is not tied to it; the
                 // name also holds the button's own words, for whoever names it by what it shows.
-                aria-label={`${label}: Chọn ảnh`}
+                aria-label={`${label}: Chọn ${noun}`}
                 disabled={sending || files.length >= max}
                 onChange={(event) => {
                   add(Array.from(event.target.files ?? []))
@@ -297,7 +303,7 @@ export function ImagesField({ label, files, onChange, progress = null, max = MAX
                 className="sr-only"
               />
             </label>
-            <span className="text-muted">{files.length ? `Đã chọn ${files.length}/${max} ảnh` : ''}</span>
+            <span className="text-muted">{files.length ? `Đã chọn ${files.length}/${max} ${noun}` : ''}</span>
           </span>
         </span>
       </Field>
@@ -746,6 +752,13 @@ export function EditBriefStep({ task, options, onBack, onDone }: { task: DesignT
   )
 }
 
+/** What the toast of an order task's submit says for what vet_erp did with the file. */
+const TAKE_IN_SAID: Record<DesignOrderTakeIn, (sku: string) => string> = {
+  taken_in: (sku) => `Đã nộp file ${sku}, file đã vào đơn`,
+  duplicate: (sku) => `Đã nộp file ${sku}: file này giống file đang dùng trong đơn, đơn không đổi`,
+  kept_existing: (sku) => `Đã nộp file ${sku}: đơn đang dùng một file khác nên file này chưa được thay vào`,
+}
+
 /**
  * "Nộp bài": the round's links, images, or both; one of them is needed, as the server asks. The note is optional. An order
  * task takes exactly one image, the print file: the server puts it in the order and the task is done, so there are no links
@@ -762,10 +775,12 @@ export function SubmitStep({ task, move, onBack, onDone }: { task: DesignTaskFie
   const send = () =>
     void step.run(async () => {
       const resultFiles = await images.upload()
-      await move(task.name, order ? 'done' : 'submitted', () =>
+      const answer = await move(task.name, order ? 'done' : 'submitted', () =>
         submit.run({ task: task.name, seen_status: task.status, result_links: links.trim() || undefined, result_files: resultFiles, note: note.trim() || undefined }),
       )
-      return order ? `Đã nộp file ${skuLabel(task.sku)}, file đã vào đơn` : `Đã nộp bài ${skuLabel(task.sku)}`
+      if (!order) return `Đã nộp bài ${skuLabel(task.sku)}`
+      const state = typeof answer === 'string' ? 'taken_in' : answer.state
+      return TAKE_IN_SAID[state](skuLabel(task.sku))
     })
   return (
     <Step
@@ -787,7 +802,7 @@ export function SubmitStep({ task, move, onBack, onDone }: { task: DesignTaskFie
           <Textarea rows={3} value={links} onChange={(event) => setLinks(event.target.value)} spellCheck={false} />
         </Field>
       )}
-      <ImagesField label={order ? 'File in' : 'Ảnh kết quả'} files={images.files} onChange={images.setFiles} progress={images.progress} max={order ? 1 : undefined} />
+      <ImagesField label={order ? 'File in' : 'Ảnh kết quả'} files={images.files} onChange={images.setFiles} progress={images.progress} max={order ? 1 : undefined} types={order ? PRINT_FILE_TYPES : undefined} />
       <Field label="Ghi chú (không bắt buộc)" hint="Hiện thành bình luận.">
         <Textarea rows={3} maxLength={MAX_NOTE} value={note} onChange={(event) => setNote(event.target.value)} />
       </Field>

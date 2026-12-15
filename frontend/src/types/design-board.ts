@@ -31,6 +31,7 @@ export type DesignTaskAction =
   | 'lock_points'
   | 'sibling'
   | 'priority'
+  | 'cancel_fix'
 
 export interface DesignActionState {
   allowed: boolean
@@ -317,6 +318,7 @@ export type DesignTaskEventKind =
   | 'file_taken_in'
   | 'file_kept'
   | 'fix_requested'
+  | 'fix_cancelled'
 
 export interface DesignTaskEvent {
   idx: number
@@ -415,6 +417,9 @@ export interface DesignPrintSpec {
  * stored: what it is, its picture and the Print Specs. `brief` is the customer's words of a Customize item, only for the
  * designer who claimed the task and for people who read them on the line; empty for anyone else.
  */
+/** What vet_erp did with the print file an order task's designer submitted: put it in use, found it in use already, or left the file in use there. */
+export type DesignOrderTakeIn = 'taken_in' | 'duplicate' | 'kept_existing'
+
 export interface DesignOrderSheet {
   sku: string | null
   variant: string | null

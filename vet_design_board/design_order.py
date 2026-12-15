@@ -11,9 +11,12 @@ a designer submits one file, and vet_erp puts it in use in the same transaction.
 - `submit_order` is the designer's submit: `take_in_board_file` of vet_erp runs first, since vet_erp asks `of_designs`
   for an open task of the session user, and the task is made done after it, in one savepoint, so a refusal of vet_erp
   rolls the whole submit back. The points are written once, by the first submit that is taken in; a fix round
-  (`request_fix`, which keeps the task done with `fix_requested` and puts its key back) changes no points.
+  (`request_fix`, which keeps the task done with `fix_requested` and puts its key back) changes no points; `cancel_fix`
+  takes a pending fix back, again with no change of points.
 - `of_designs` only reads. Nobody approves an order task: there is no `submitted` state.
 """
+
+from urllib.parse import quote
 
 import frappe
 from frappe import _
@@ -25,15 +28,17 @@ from vet_design_board import design_board_hooks, design_task, design_task_notice
 from vet_design_board.core import design_order as rules
 from vet_design_board.core import design_points
 from vet_design_board.core import design_task_flow as flow
-from vet_design_board.design_board_setup import CATEGORY, STORE, TASK
+from vet_design_board.design_board_setup import CATEGORY, FULFILLMENT, ORDER_LINE, STORE, TASK
 
 ORDER = "order"
-FULFILLMENT = "fulfillment.design_task"
 SAVEPOINT = "order_task_submit"
 # What no order task does: nobody decides it, it has no SKU of its own and is not a base for a sibling.
 REFUSED = ("approve", "return", "revise", "void_sku", "sibling")
 NOT_FOR_ORDER = "Task trả đơn không dùng thao tác này."
 NO_FILE = "Task trả đơn nhận đúng một file in (PNG, JPG hoặc PDF)."
+SAME_FILE = "File này giống hệt file đang dùng trong đơn, hãy nộp file đã sửa."
+# What the bell of the requester says for each answer of `take_in_board_file` (`design_task_notice.TOLD`).
+BELL_OF = {"taken_in": "submit_order", "duplicate": "submit_order_same", "kept_existing": "submit_order_kept"}
 
 
 def _route(name: str) -> str:
@@ -49,6 +54,12 @@ def _held(key: str):
 	return rows[0] if rows else None
 
 
+def line_route(line: str) -> str:
+	"""Where the bell opens an order item (`NOTICE_SUBJECTS`): the page of its order in Fulfillment."""
+	order = frappe.db.get_value(ORDER_LINE, line, "order")
+	return f"/fulfillment/orders/{quote(order, safe='')}" if order else "/fulfillment/orders"
+
+
 def _answer(row, created: bool) -> dict:
 	return {"task": row.name, "route": _route(row.name), "status": row.status, "created": created}
 
@@ -61,6 +72,7 @@ def open_for_line(
 ) -> dict:
 	"""The open task of `design` at `placement`, or a new one in the design store of the item's channel store. See
 	`ORDER_DESIGN_OPEN` in vet_erp: `{"task", "route", "status", "created"}`, `{"stores": [...]}` or `{"no_store": ...}`."""
+	access.require(FULFILLMENT)
 	key = rules.order_key(design, placement)
 	if held := _held(key):
 		return _answer(held, False)
@@ -158,6 +170,7 @@ def of_designs(pairs) -> list[dict]:
 
 def request_fix(design, placement, note) -> dict:
 	"""Send the latest done order task of `design` at `placement` back to its designer with `note`; its points stay."""
+	access.require(FULFILLMENT)
 	rows = frappe.db.sql(
 		"select name, events_count, fix_requested from `tabVET Design Task` where work_type = %s and is_legacy = 0 "
 		"and order_design = %s and placement = %s and status = %s order by done_at desc limit 1 for update",
@@ -192,9 +205,10 @@ def request_fix(design, placement, note) -> dict:
 # ---------------------------------------------------------------- the designer's submit
 
 
-def submit_order(doc, seen_status: str, links, files: list[tuple[str, str]], note) -> str:
+def submit_order(doc, seen_status: str, links, files: list[tuple[str, str]], note) -> dict:
 	"""The designer of order task `doc` hands in the one print file: vet_erp takes it in, then the task is done (and
-	paid, the first time). Any refusal rolls every write of the submit back."""
+	paid, the first time). Any refusal rolls every write of the submit back. Answers the status and what vet_erp did with
+	the file (`taken_in`, `duplicate` or `kept_existing`)."""
 	from vet_design_board import design_comment, file_check, task_cover
 
 	user = frappe.session.user
@@ -221,6 +235,9 @@ def submit_order(doc, seen_status: str, links, files: list[tuple[str, str]], not
 	try:
 		design_task._attach(doc.name, files)
 		taken = erp_design.take_in_board_file(doc.order_line, doc.order_design, doc.placement, file, doc.name)
+		state = taken.get("state")
+		if fix and state == "duplicate":
+			frappe.throw(_(SAME_FILE))  # the same bytes do not answer the fix that was asked
 		if not fix:
 			category_points = frappe.db.get_value(CATEGORY, doc.category, "points") if doc.category else 0
 			points = design_points.task_points(str(category_points or 0), 1)
@@ -229,7 +246,7 @@ def submit_order(doc, seen_status: str, links, files: list[tuple[str, str]], not
 			doc.name,
 			(seen_status,),
 			flow.DONE,
-			event={"event": "file_kept" if taken.get("state") == "kept_existing" else "file_taken_in"},
+			event={"event": "file_taken_in" if state == "taken_in" else "file_kept"},
 			where={"designer": (user,), "fix_requested": (int(fix),), "events_count": (doc.events_count,)},
 			new_round={"result_links": None, "result_files": url},
 			**values,
@@ -244,8 +261,8 @@ def submit_order(doc, seen_status: str, links, files: list[tuple[str, str]], not
 	task_cover.queue(doc.name, tell=True)  # the UPDATE of `_attach` runs no File event
 	task_cover.queue_thumbs(doc.name, [url])
 	file_check.queue(doc.name)
-	design_task_notice.after_move(doc.name, "submit_order")
-	return flow.DONE
+	design_task_notice.after_move(doc.name, BELL_OF.get(state, "submit_order_kept"))
+	return {"status": flow.DONE, "state": state}
 
 
 # ---------------------------------------------------------------- reading an order task
@@ -259,23 +276,53 @@ def line_facts(doc) -> dict | None:
 		return None
 	try:
 		return erp_design.order_line_sheet(doc.order_line, doc.placement)
-	except (frappe.PermissionError, frappe.DoesNotExistError):
+	except (frappe.PermissionError, frappe.DoesNotExistError, frappe.ValidationError):
 		return None
 
 
-def holds(doc, facts: dict | None) -> bool:
-	"""A person with the Fulfillment feature who reads the line of the task (`facts` of `line_facts`)."""
+def holds(facts: dict | None) -> bool:
+	"""A person with the Fulfillment feature who reads the line of an order task (`facts` of `line_facts`)."""
 	return facts is not None and access.allows(FULFILLMENT)
 
 
-def void_doc(name):
-	"""The task `void` works on: for a person who manages tasks, as any task; otherwise an order task that a Fulfillment
-	person reads the line of."""
+def manage_doc(name):
+	"""The task `void` and `cancel_fix` work on: for a person who manages tasks and may read it on the board, as any task;
+	otherwise an order task that a Fulfillment person reads the line of."""
 	if access.allows("design.task.manage"):
-		return design_task._task(name, "design.task.manage")
+		try:
+			return design_task._task(name, "design.task.manage")
+		except frappe.PermissionError:
+			pass  # the store register or the requester rule: a Fulfillment person may still hold the line
 	if not isinstance(name, str) or not frappe.db.exists(TASK, name):
 		raise frappe.PermissionError
 	doc = frappe.get_doc(TASK, name)
-	if not holds(doc, line_facts(doc)):
+	if not holds(line_facts(doc)):
 		raise frappe.PermissionError
 	return doc
+
+
+def cancel_fix(doc, seen_status: str) -> str:
+	"""Take back the fix asked of an order task: it stays done as it was, with its file and its points, and no longer
+	holds its key."""
+	if doc.work_type != ORDER or doc.is_legacy or not cint(doc.fix_requested):
+		frappe.throw(_("Task này không chờ sửa file."))
+	if seen_status != doc.status:
+		design_task._refuse_moved(doc.name, "cancel_fix")
+	try:
+		flow.move("cancel_fix", seen_status)
+	except flow.FlowError:
+		design_task._refuse_moved(doc.name, "cancel_fix")
+	moved = design_task.write(
+		doc.name,
+		(flow.DONE,),
+		flow.DONE,
+		event={"event": "fix_cancelled"},
+		where={"events_count": (doc.events_count,), "fix_requested": (1,)},
+		fix_requested=0,
+		fix_note=None,
+		order_key=None,
+	)
+	if not moved:
+		design_task._refuse_moved(doc.name, "cancel_fix")
+	design_task_notice.after_move(doc.name, "cancel_fix")
+	return flow.DONE

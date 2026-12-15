@@ -14,6 +14,8 @@
   designers group again, at most one a task in 15 minutes. A fix asked of an order task sends the designer the card of
   a task sent back. An order task has no submission to decide, so no card goes to the store group. No other move
   sends one.
+- The bell of an order task opens the order item, not the board, for a person who asked for its file and does not read
+  the board (`_tell`).
 """
 
 import frappe
@@ -25,7 +27,7 @@ from vet_erp.contract.notices import push as push_to
 
 from vet_design_board import design_board_hooks, design_lark
 from vet_design_board.core import design_lark_card
-from vet_design_board.design_board_setup import CREATIVE_LEAD, TASK
+from vet_design_board.design_board_setup import CREATIVE_LEAD, FULFILLMENT, ORDER_LINE, TASK
 
 REALTIME = "vet_design_task"
 NEW, FIX, CHECK = "Task thiết kế mới", "Sửa thiết kế", "Duyệt thiết kế"
@@ -47,6 +49,10 @@ TOLD = {
 	# An order task (`design_order`): the file the designer submitted is in the order; Fulfillment asks for a fix.
 	"submit_order": ("requested_by", "File đã vào đơn", None),
 	"request_fix": ("designer", "Trả sửa", FIX),
+	"cancel_fix": ("designer", "Yêu cầu sửa đã huỷ", None),
+	# The file was in use at the item already, or another file is: the task is done, the order is as it was.
+	"submit_order_same": ("requested_by", "File giống file đang dùng trong đơn", None),
+	"submit_order_kept": ("requested_by", "Đơn đang dùng một file khác", None),
 	"comment": (OTHER_PARTY, "Bình luận mới", None),
 }
 
@@ -55,7 +61,7 @@ def after_move(name: str, action: str) -> None:
 	task = frappe.db.get_value(
 		TASK,
 		name,
-		["name", "status", "sku", "designer", "requested_by", "rounds_count"],
+		["name", "status", "sku", "designer", "requested_by", "rounds_count", "order_line"],
 		as_dict=True,
 	)
 	if action in TOLD:
@@ -108,11 +114,13 @@ def _tell(task, action: str, field: str, bell: str | None, push: str | None) -> 
 		# The designer's comment is for the person who asked, anyone else's for the designer; never for its author.
 		field = "requested_by" if frappe.session.user == task.designer else "designer"
 	user = task.get(field)
-	if (
-		not user
-		or user == frappe.session.user
-		or not frappe.has_permission(TASK, "read", task.name, user=user)
-	):
+	if not user or user == frappe.session.user:
+		return
+	if not frappe.has_permission(TASK, "read", task.name, user=user):
+		# A Fulfillment person who asked for an order file may not read the board: the bell opens the order item (the
+		# line is a subject of the bell, `NOTICE_SUBJECTS`), which `notify_record` gives only to who reads it.
+		if bell and task.order_line and access.allows(FULFILLMENT, user):
+			notices.notify_record(ORDER_LINE, user, task.order_line, f"{_(bell)}: {task.sku}")
 		return
 	if bell:
 		notices.notify_record(TASK, user, task.name, f"{_(bell)}: {task.sku}")

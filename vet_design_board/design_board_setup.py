@@ -22,6 +22,9 @@ STORE, COUNTER, PRODUCT, CATEGORY, SKU = (
 TASK, ROUND, EVENT = "VET Design Task", "VET Design Task Round", "VET Design Task Event"
 SETTINGS, MONTH = "VET Design Board Settings", "VET Design Month"
 REQUEST = "VET Design Request"
+ORDER_LINE = "VET Order Line"
+# The feature of the Fulfillment people who ask the board for the print file of an order item (`design_order`).
+FULFILLMENT = "fulfillment.design_task"
 PIN = "VET Design Pin"
 COMMENT = "VET Design Task Comment"
 CREATIVE_LEAD, HR = "VET Creative Lead", "VET HR"

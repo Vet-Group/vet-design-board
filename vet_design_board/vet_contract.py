@@ -99,7 +99,11 @@ KEPT_FILES = frozenset({TASK, CATEGORY})
 # registered so a ToDo someone adds by hand still lists as design work.
 MY_WORK_KINDS = {TASK: "design_task"}
 # Notices in the bell (`notifications`): the feature that hears of them, and the route of the record in the SPA.
-NOTICE_SUBJECTS = {TASK: ("design.board.read", "vet_design_board.design_board_hooks.task_link")}
+NOTICE_SUBJECTS = {
+	TASK: ("design.board.read", "vet_design_board.design_board_hooks.task_link"),
+	# The order item of an order task, for a Fulfillment person who asked for its file and may not read the board.
+	"VET Order Line": ("fulfillment.design_task", "vet_design_board.design_order.line_route"),
+}
 # The SKUs the board made personalized, which turn an item Customize (`custom_design`).
 PERSONALIZED_SKUS = ("vet_design_board.design_sku.personalized",)
 
