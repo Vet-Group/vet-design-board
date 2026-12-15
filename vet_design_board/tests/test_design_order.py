@@ -3,6 +3,7 @@ tests, a designer's file as the board holds it, and the real `take_in_board_file
 are the ones this app registers, so vet_erp asks `of_designs` for the designer, as it does in production."""
 
 import hashlib
+import re
 from datetime import timedelta
 
 import frappe
@@ -255,6 +256,9 @@ class TestSubmitting(OrderTaskCase):
 				self.assertRaises((frappe.ValidationError, frappe.PermissionError)),
 			):
 				self.as_user("Administrator", fn, *args)
+		# the order refusal itself, not the older "design or video tasks only" guard behind it
+		with self.assertRaisesRegex(frappe.ValidationError, re.escape(design_order.NOT_FOR_ORDER)):
+			self.as_user("Administrator", design_task.withdraw_approval, task, 1, "wrong file")
 		self.assertEqual(self.row(task).status, "done")
 		sheet = self.as_user("Administrator", design_board.task, task)
 		self.assertEqual(

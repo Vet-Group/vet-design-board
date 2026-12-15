@@ -53,7 +53,7 @@ const ORDER: DesignOrderSheet = {
   print_specs: [{ offering: 'OFF-1', placement: 'front', min_width_px: 4500, min_height_px: 5400, dpi: 300, aspect_ratio: null, background: 'Trong suốt', formats: 'PNG' }],
   brief: [{ name: 'Tên', value: 'Zebulon' }],
 }
-const REFUSED = { approve: { allowed: false, reason: ORDER_REFUSED }, return: { allowed: false, reason: ORDER_REFUSED }, revise: { allowed: false, reason: ORDER_REFUSED }, void_sku: { allowed: false, reason: ORDER_REFUSED }, sibling: { allowed: false, reason: ORDER_REFUSED } }
+const REFUSED = { approve: { allowed: false, reason: ORDER_REFUSED }, return: { allowed: false, reason: ORDER_REFUSED }, revise: { allowed: false, reason: ORDER_REFUSED }, void_sku: { allowed: false, reason: ORDER_REFUSED }, sibling: { allowed: false, reason: ORDER_REFUSED }, withdraw_approval: { allowed: false, reason: ORDER_REFUSED } }
 
 const orderTask = (extra = {}) => fields({ work_type: 'order', sku: 'TEE-ABC61', sku_ref: null, placement: 'front', order_line: 'LINE-1', order_design: 'TEE-ABC61', designer: DESIGNER, first_designer: DESIGNER, ...extra })
 const orderSheet = (extra: Partial<SheetData> = {}) => sheet({ task: orderTask(), order: ORDER, ...extra })
@@ -96,7 +96,7 @@ describe('the sheet of an order task', () => {
 
   it('has no decision of a seller: nothing to approve, return, revise or add a SKU to', () => {
     renderSheet(orderSheet({ task: orderTask({ status: 'done', done_day: '2026-12-15', rounds_count: 1 }), rounds: [round()], actions: actions([], REFUSED, NOT_NOW) }))
-    expect(buttons().filter((name) => /Duyệt|sửa thêm|SKU/.test(name ?? ''))).toEqual([])
+    expect(buttons().filter((name) => /duyệt|sửa thêm|SKU/i.test(name ?? ''))).toEqual([])
     expect(screen.queryByText(ORDER_REFUSED)).toBeNull()
   })
 
