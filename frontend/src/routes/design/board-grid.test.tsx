@@ -263,12 +263,13 @@ describe('BoardGrid', () => {
     window.localStorage.setItem('vet.design.grid:seller@example.test', JSON.stringify({ hidden: ['sku', 'theme'], order: ['status', 'sku'], sizes: { sku: 'wide', status: -5 }, height: 'toString' }))
     renderGrid()
     expect(headers().slice(1, 3)).toEqual(['SKU', 'Trạng thái'])
-    expect((screen.getByRole('combobox', { name: 'Cao hàng' }) as HTMLSelectElement).value).toBe('medium')
+    expect(screen.getByRole('button', { name: /^Cao hàng/ }).textContent).toBe('Cao hàng: vừa')
   })
 
   it('hands the chosen group to the address', async () => {
     const { onGroup } = renderGrid()
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Nhóm theo' }), 'designer')
+    await userEvent.click(screen.getByRole('button', { name: /^Nhóm/ }))
+    await userEvent.click(screen.getByRole('radio', { name: 'Designer' }))
     expect(onGroup).toHaveBeenCalledWith('designer')
   })
 
@@ -306,7 +307,8 @@ describe('BoardGrid', () => {
     // An address with none gets the grid as it first comes.
     expect(onSetup).toHaveBeenCalledTimes(1)
     expect(onSetup.mock.calls[0]?.[0]).toEqual({ cols: ['sku', 'theme', 'status', 'designer', 'deadline', 'priority', 'design_store', 'category', 'rounds_count', 'sales', 'points'], csize: null, rowh: null })
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Cao hàng' }), 'tall')
+    await userEvent.click(screen.getByRole('button', { name: /^Cao hàng/ }))
+    await userEvent.click(screen.getByRole('radio', { name: 'cao' }))
     expect(onSetup).toHaveBeenLastCalledWith(expect.objectContaining({ rowh: 'tall' }))
     await userEvent.click(screen.getByRole('button', { name: /^Cột/ }))
     await userEvent.click(within(screen.getByRole('dialog', { name: 'Cột của lưới' })).getByRole('checkbox', { name: 'Chủ đề' }))
@@ -316,7 +318,7 @@ describe('BoardGrid', () => {
     // The person's own choices on this browser (tall rows, no theme) stand when the address has none; an address that has one wins.
     renderGrid({ setup: { cols: ['sku', 'rounds_count', 'status'], csize: ['status:200', 'theme:300', 'nowhere:50', 'sku:wide'], rowh: 'short' } })
     expect(headers().slice(1)).toEqual(['SKU', 'Lần nộp', 'Trạng thái'])
-    expect((screen.getByRole('combobox', { name: 'Cao hàng' }) as HTMLSelectElement).value).toBe('short')
+    expect(screen.getByRole('button', { name: /^Cao hàng/ }).textContent).toBe('Cao hàng: thấp')
     expect(grid().querySelectorAll('col')[3]?.style.width).toBe('200px')
   })
 
@@ -374,7 +376,8 @@ describe('BoardGrid', () => {
     renderGrid({ rows: [row({ cover: 'https://thumb.example.test/c.webp' })] })
     const cover = () => grid().querySelector('img') as HTMLImageElement
     expect(cover().style.width).toBe('40px')
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Cao hàng' }), 'extra')
+    await userEvent.click(screen.getByRole('button', { name: /^Cao hàng/ }))
+    await userEvent.click(screen.getByRole('radio', { name: 'rất cao' }))
     expect(cover().style.width).toBe('112px')
   })
 
@@ -392,7 +395,7 @@ describe('BoardGrid', () => {
     unmount()
     renderGrid({ rows: [] })
     expect(screen.getByText('Không có task')).toBeTruthy()
-    expect(screen.getByRole('combobox', { name: 'Nhóm theo' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /^Nhóm/ })).toBeTruthy()
   })
 
   describe('editing in place', () => {

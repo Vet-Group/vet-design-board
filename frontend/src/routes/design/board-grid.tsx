@@ -1,8 +1,8 @@
 import { flexRender, getCoreRowModel, useReactTable, type ColumnDef, type ColumnSizingState, type Row, type SortingState, type Table } from '@tanstack/react-table'
 import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual'
-import { ArrowDown, ArrowUp, Barcode, Calendar, ChevronDown, ChevronRight, CircleChevronDown, CircleDot, Columns3, Flag, Hash, Maximize2, Package, Store, TrendingUp, Type, User, type LucideIcon } from 'lucide-react'
+import { ArrowDown, ArrowUp, ArrowUpDown, Barcode, Calendar, Check, ChevronDown, ChevronRight, CircleChevronDown, CircleDot, Columns3, Flag, Hash, ListTree, Maximize2, Package, Rows3, Store, TrendingUp, Type, User, type LucideIcon } from 'lucide-react'
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
-import { Badge, Button, Checkbox, MOBILE_QUERY, Popover, PopoverContent, PopoverTrigger, Select, Skeleton, cn, formatDate, formatNumber, formatServerDatetime, personColours, storeTone, useMediaQuery, type UiError } from '@vet/ui'
+import { Badge, Button, Checkbox, MOBILE_QUERY, Popover, PopoverContent, PopoverTrigger, Skeleton, cn, formatDate, formatNumber, formatServerDatetime, personColours, storeTone, useMediaQuery, type UiError } from '@vet/ui'
 import { PriorityChip, SalesChip, STATUS_TONE } from '../../components/design-task-sheet'
 import { DESIGN_COLUMNS, DESIGN_GRID_SORT_LIMIT, DESIGN_PRIORITY_LABEL, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, skuLabel, type DesignGrid } from '../../lib/design-board-api'
 import type { DesignBoardOptions, DesignGridGroup, DesignGridTotals, DesignPriority, DesignTaskRow } from '../../types/design-board'
@@ -709,23 +709,56 @@ export function BoardGrid({
     virtual.scrollToIndex(place, { align: 'auto' })
   }
 
+  const sorted = sorting[0]
+  const sortable = table.getAllLeafColumns().filter((column) => column.getCanSort() && column.getIsVisible())
+  const sortName = (id: string) => String(table.getColumn(id)?.columnDef.header ?? id)
+  // One row of plain buttons, as a Lark Base grid has above its table: a button that holds a choice is tinted and says it.
   const tools = (
-    <div className="flex flex-wrap items-center gap-2">
-      <Select aria-label="Nhóm theo" className="w-auto" value={group ?? ''} onChange={(event) => onGroup((event.target.value || null) as GridGroup | null)}>
-        <option value="">Không nhóm</option>
-        {GRID_GROUPS.map((key) => (
-          <option key={key} value={key}>
-            Nhóm: {GROUP_LABEL[key]}
-          </option>
-        ))}
-      </Select>
-      <Select aria-label="Cao hàng" className="w-auto" value={prefs.height} onChange={(event) => setPrefs({ height: event.target.value as Height })}>
-        {(Object.keys(HEIGHTS) as Height[]).map((key) => (
-          <option key={key} value={key}>
-            Hàng {HEIGHTS[key].label}
-          </option>
-        ))}
-      </Select>
+    <div role="toolbar" aria-label="Công cụ của lưới" className="flex flex-wrap items-center gap-1">
+      <ToolMenu
+        icon={ListTree}
+        label={group ? `Nhóm: ${GROUP_LABEL[group]}` : 'Nhóm'}
+        active={group !== null}
+        title="Nhóm dòng theo"
+        choices={[{ key: '', label: 'Không nhóm' }, ...GRID_GROUPS.map((key) => ({ key, label: GROUP_LABEL[key] }))]}
+        chosen={group ?? ''}
+        onChoose={(key) => onGroup((key || null) as GridGroup | null)}
+      />
+      <ToolMenu
+        icon={ArrowUpDown}
+        label={sorted ? `Sắp xếp: ${sortName(sorted.id)} ${sorted.desc ? '↓' : '↑'}` : 'Sắp xếp'}
+        active={sorted !== undefined}
+        title="Sắp xếp theo"
+        choices={[{ key: '', label: 'Mặc định' }, ...sortable.map((column) => ({ key: column.id, label: sortName(column.id) }))]}
+        chosen={sorted?.id ?? ''}
+        onChoose={(key) => onSort(key ? `${key} ${sorted?.id === key && sorted.desc ? 'desc' : 'asc'}` : '')}
+      >
+        {sorted ? (
+          <div role="radiogroup" aria-label="Chiều sắp xếp" className="mt-1 grid grid-cols-2 gap-1 border-t border-divider pt-1.5">
+            {[false, true].map((desc) => (
+              <button
+                key={String(desc)}
+                type="button"
+                role="radio"
+                aria-checked={sorted.desc === desc}
+                onClick={() => onSort(`${sorted.id} ${desc ? 'desc' : 'asc'}`)}
+                className="rounded-control px-2 py-1 text-[13px] hover:bg-app aria-checked:bg-selected aria-checked:font-medium"
+              >
+                {desc ? 'Giảm dần' : 'Tăng dần'}
+              </button>
+            ))}
+          </div>
+        ) : null}
+      </ToolMenu>
+      <ToolMenu
+        icon={Rows3}
+        label={`Cao hàng: ${HEIGHTS[prefs.height].label}`}
+        active={false}
+        title="Chiều cao hàng"
+        choices={(Object.keys(HEIGHTS) as Height[]).map((key) => ({ key, label: HEIGHTS[key].label }))}
+        chosen={prefs.height}
+        onChoose={(key) => setPrefs({ height: key as Height })}
+      />
       <ColumnsMenu
         table={table}
         prefs={prefs}
@@ -846,7 +879,7 @@ export function BoardGrid({
       <div className="flex flex-wrap items-center gap-2">
         {tools}
         {groups && groups.length > 1 ? (
-          <Button size="sm" variant="secondary" onClick={() => setShut(allShut ? new Set() : new Set(groups.map((entry) => foldKey(group, entry.key))))}>
+          <Button size="sm" variant="ghost" onClick={() => setShut(allShut ? new Set() : new Set(groups.map((entry) => foldKey(group, entry.key))))}>
             {allShut ? 'Mở hết nhóm' : 'Thu hết nhóm'}
           </Button>
         ) : null}
@@ -977,6 +1010,46 @@ function GridMore({ columns, shown, total, loading, error, itemKey, index, measu
 }
 
 /** "Cột": which columns show, and in what order; SKU always leads. */
+type Choice = { key: string; label: string }
+
+/** A button of the grid's toolbar that opens a short list to pick one of; what is under the list (`children`) adds to it. */
+function ToolMenu({ icon: Icon, label, active, title, choices, chosen, onChoose, children }: { icon: LucideIcon; label: string; active: boolean; title: string; choices: Choice[]; chosen: string; onChoose: (key: string) => void; children?: ReactNode }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button size="sm" variant="ghost" className={cn('gap-1.5', active && 'bg-selected text-ink')}>
+          <Icon aria-hidden className="size-4" />
+          {label}
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent aria-label={title} className="w-[240px] p-1.5">
+        <p className="px-2 pb-1 pt-0.5 text-[12px] font-medium text-muted">{title}</p>
+        <div role="radiogroup" aria-label={title} className="flex max-h-[320px] flex-col overflow-y-auto">
+          {choices.map((choice) => (
+            <button
+              key={choice.key}
+              type="button"
+              role="radio"
+              aria-checked={choice.key === chosen}
+              onClick={() => {
+                onChoose(choice.key)
+                // The direction under a sort stays open to pick; any other pick closes the list.
+                if (!children || !choice.key) setOpen(false)
+              }}
+              className="flex items-center justify-between gap-2 rounded-control px-2 py-1.5 text-left text-[13px] hover:bg-app aria-checked:font-medium"
+            >
+              <span className="truncate">{choice.label}</span>
+              {choice.key === chosen ? <Check aria-hidden className="size-3.5 flex-none" /> : null}
+            </button>
+          ))}
+        </div>
+        {children}
+      </PopoverContent>
+    </Popover>
+  )
+}
+
 function ColumnsMenu({ table, prefs, onChange }: { table: Table<DesignTaskRow>; prefs: Prefs; onChange: (next: Partial<Prefs> | null) => void }) {
   const byId = new Map(table.getAllLeafColumns().map((column) => [column.id, column]))
   const ids = prefs.order.filter((id) => id !== 'sku' && byId.has(id))
@@ -994,7 +1067,7 @@ function ColumnsMenu({ table, prefs, onChange }: { table: Table<DesignTaskRow>; 
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <Button size="sm" variant="secondary">
+        <Button size="sm" variant="ghost" className={cn('gap-1.5', hiddenCount > 0 && 'bg-selected text-ink')}>
           <Columns3 aria-hidden className="size-4" />
           {hiddenCount ? `Cột · ẩn ${formatNumber(hiddenCount)}` : 'Cột'}
         </Button>
