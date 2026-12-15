@@ -15,7 +15,17 @@ from vet_design_board.tests.test_design_task_flow import LINK, TaskCase
 REASON = "Sai file, ảnh nhầm"
 
 
+def set_fence(last_lark_month: str | None) -> None:
+	settings = frappe.get_single(SETTINGS)
+	settings.last_lark_month = last_lark_month
+	settings.save(ignore_permissions=True)
+
+
 class WithdrawCase(TaskCase):
+	def setUp(self):
+		super().setUp()
+		set_fence("2026-05")  # the months from June on are the ERP's; the test site sets none
+
 	def withdraw(self, task: str, user=SELLER_A, round_no: int = 1, reason: str = REASON):
 		return self.as_user(user, design_task.withdraw_approval, task, round_no, reason)
 
@@ -63,10 +73,18 @@ class TestWithdraw(WithdrawCase):
 			["submitted", "approved", "approval_withdrawn", "submitted", "approved"],
 		)
 
-	def test_the_lock_of_points_goes_with_the_points(self):
+	def test_locked_points_are_taken_back_by_the_points_manager_only(self):
 		task = self.done_task()
 		self.as_user(LEAD, design_points.lock_points, [task])
-		self.withdraw(task)
+		with self.assertRaisesRegex(frappe.ValidationError, "Điểm đã chốt"):
+			self.withdraw(task)
+		frappe.set_user(SELLER_A)
+		try:
+			state = design_board.task(task)["actions"]["withdraw_approval"]
+		finally:
+			frappe.set_user("Administrator")
+		self.assertEqual((state["allowed"], state["reason"]), (False, design_task.POINTS_LOCKED))
+		self.withdraw(task, LEAD)
 		self.assertEqual(self.field(task, "points_status"), "open")
 
 	def test_the_creative_lead_may_and_the_designer_is_told(self):
@@ -112,18 +130,54 @@ class TestWithdraw(WithdrawCase):
 		self.assertEqual(self.field(task, "status"), "done")
 
 	def test_a_closed_month_is_refused_until_it_is_reopened(self):
-		settings = frappe.get_single(SETTINGS)
-		settings.last_lark_month = "2026-05"
-		settings.save(ignore_permissions=True)
 		task = self.done_task()
 		frappe.db.set_value(TASK, task, "done_day", "2026-06-10", update_modified=False)
 		design_points.close_month("2026-06")
-		with self.assertRaisesRegex(frappe.ValidationError, "Tháng đã chốt điểm, cần mở lại tháng trước."):
+		with self.assertRaisesRegex(
+			frappe.ValidationError, "Tháng 2026-06 đã chốt điểm, cần mở lại tháng đó."
+		):
 			self.withdraw(task)
 		self.assertEqual(self.field(task, "status"), "done")
 		self.assertEqual(frappe.db.get_value(MONTH, "2026-06", "status"), "closed")
 		design_points.reopen_month("2026-06", "Duyệt nhầm")
 		self.assertEqual(self.withdraw(task), "returned")
+
+	def test_an_open_erp_month_is_locked_and_allowed(self):
+		task = self.done_task()
+		frappe.db.set_value(TASK, task, "done_day", "2026-06-10", update_modified=False)
+		self.assertFalse(frappe.db.exists(MONTH, "2026-06"))
+		self.assertEqual(self.withdraw(task), "returned")
+		self.assertEqual(frappe.db.get_value(MONTH, "2026-06", "status"), "open")
+
+	def test_a_month_lark_paid_goes_through_without_a_month_row(self):
+		task = self.done_task()
+		frappe.db.set_value(TASK, task, "done_day", "2026-04-10", update_modified=False)
+		self.assertEqual(self.withdraw(task), "returned")
+		self.assertFalse(frappe.db.exists(MONTH, "2026-04"))
+		row = frappe.db.get_value(TASK, task, ["points", "done_day", "done_at"], as_dict=True)
+		self.assertEqual((row.points, row.done_day, row.done_at), (0, None, None))
+
+	def test_without_a_last_lark_month_it_goes_through_too(self):
+		task = self.done_task()
+		set_fence(None)
+		self.assertEqual(self.withdraw(task), "returned")
+		self.assertEqual(self.field(task, "status"), "returned")
+		self.assertFalse(frappe.db.exists(MONTH, frappe.utils.getdate().strftime("%Y-%m")))
+
+	def test_an_order_task_is_refused(self):
+		task = self.done_task()
+		frappe.db.set_value(TASK, task, "work_type", "order", update_modified=False)
+		with self.assertRaisesRegex(frappe.ValidationError, "thiết kế hoặc video"):
+			self.withdraw(task)
+		self.assertEqual(self.field(task, "status"), "done")
+
+	def test_two_withdrawals_in_a_row_the_second_is_refused(self):
+		task = self.done_task()
+		self.withdraw(task)
+		with self.assertRaisesRegex(frappe.ValidationError, "đổi trạng thái"):
+			self.withdraw(task, LEAD)
+		self.assertEqual(self.decisions(task), ["withdrawn"])
+		self.assertEqual([e.event for e in frappe.get_doc(TASK, task).events].count("approval_withdrawn"), 1)
 
 	def test_the_sheet_offers_the_move_by_the_same_rules(self):
 		task = self.done_task()

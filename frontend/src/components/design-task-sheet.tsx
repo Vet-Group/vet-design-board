@@ -140,8 +140,7 @@ export function buttonStates(data: SheetData): Record<ButtonKey, DesignActionSta
     category: shown(actions.change_category),
     lock: shown(actions.lock_points),
     void_sku: shown(actions.void_sku),
-    // Only when the server allows it: a closed month or a void SKU leaves no button, as the move would be refused anyway.
-    withdraw_approval: actions.withdraw_approval.allowed ? ALLOWED : null,
+    withdraw_approval: shown(actions.withdraw_approval),
   }
 }
 

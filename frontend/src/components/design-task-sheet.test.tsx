@@ -280,7 +280,7 @@ describe('DesignTaskSheet per person', () => {
       sheet({
         task: fields({ status: 'done', designer: DESIGNER, done_day: '2026-12-03', rounds_count: 1 }),
         rounds: [round({ decision: 'approved' })],
-        actions: actions(['revise'], { withdraw_approval: allowed ? { allowed: true, reason: null } : { allowed: false, reason: 'Tháng đã chốt điểm, cần mở lại tháng trước.' } }, NOT_NOW),
+        actions: actions(['revise'], { withdraw_approval: allowed ? { allowed: true, reason: null } : { allowed: false, reason: 'Tháng 2026-06 đã chốt điểm, cần mở lại tháng đó.' } }, NOT_NOW),
       })
     const props = renderSheet(done(true))
     await openMore()
@@ -294,8 +294,14 @@ describe('DesignTaskSheet per person', () => {
     expect(runs.withdraw).toHaveBeenCalledWith({ task: 'DT-0001', seen_round: 1, reason: 'Sai file' })
     expect(props.move.mock.calls[0]?.slice(0, 2)).toEqual(['DT-0001', 'returned'])
     cleanup()
-    // Refused (closed month, void SKU, no right): no button, the server's reason is not shown as a disabled one.
+    // Refused for a reason the person can act on (a closed month): shown disabled with that reason beside it.
     renderSheet(done(false))
+    await openMore()
+    expect(screen.getByRole('menuitem', { name: /^Rút duyệt/ }).getAttribute('aria-disabled')).toBe('true')
+    expect(within(screen.getByRole('menu')).getByText('Tháng 2026-06 đã chốt điểm, cần mở lại tháng đó.')).toBeTruthy()
+    cleanup()
+    // No right or wrong status: left out quietly.
+    renderSheet(sheet({ task: fields({ status: 'done' }), actions: actions(['revise'], {}, NOT_NOW) }))
     expect(barButtons()).toEqual(['Yêu cầu sửa thêm'])
   })
 

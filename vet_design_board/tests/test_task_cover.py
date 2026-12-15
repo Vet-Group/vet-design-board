@@ -79,6 +79,9 @@ class TestPick(CoverCase):
 		self.assertEqual(task_cover.pick(self.task), second)
 
 	def test_a_withdrawn_approval_is_no_longer_the_cover(self):
+		settings = frappe.get_single("VET Design Board Settings")
+		settings.last_lark_month = "2026-05"  # the test site sets none, and a withdrawal needs the fence
+		settings.save(ignore_permissions=True)
 		first = self.hand_in(image(color=(10, 11, 12)))
 		self.as_user(SELLER_A, design_task.approve, self.task, 1)
 		self.assertEqual(task_cover.pick(self.task), first)

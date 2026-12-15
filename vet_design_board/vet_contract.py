@@ -56,6 +56,7 @@ _PARTNER = frozenset(
 				"pause",
 				"resume",
 				"void",
+				"withdraw_approval",
 				"revise",
 				"annotate",
 				# The priority of a task the partner asked for, as for the people of VET who ask.

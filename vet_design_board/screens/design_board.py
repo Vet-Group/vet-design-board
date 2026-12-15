@@ -1120,9 +1120,12 @@ def _withdrawal_problem(doc, sku_active: bool) -> str | None:
 	if not sku_active:
 		return SKU_VOID
 	month = design_points.month_of(doc.done_day)
-	if frappe.db.get_value(MONTH, month, "status") == "closed":
-		return design_task.MONTH_CLOSED
-	return design_points.fence(month)
+	# A month Lark paid has no ERP points (`design_task.withdraw_approval`); an ERP month refuses once closed.
+	if not design_points.fence(month) and frappe.db.get_value(MONTH, month, "status") == "closed":
+		return design_task.MONTH_CLOSED.format(month)
+	if doc.points_status == "locked" and not access.allows("design.points.manage"):
+		return design_task.POINTS_LOCKED
+	return None
 
 
 def _sibling_problem(doc, sku) -> str | None:

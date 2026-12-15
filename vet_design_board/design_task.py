@@ -83,7 +83,8 @@ CHILD = {ROUND: ("rounds", "rounds_count"), EVENT: ("events", "events_count")}
 
 # Who may take an approval back: the person who may decide the task, or the one who manages the board.
 WITHDRAW_FEATURES = ("design.task.decide", "design.task.manage")
-MONTH_CLOSED = "Tháng đã chốt điểm, cần mở lại tháng trước."
+MONTH_CLOSED = "Tháng {0} đã chốt điểm, cần mở lại tháng đó."
+POINTS_LOCKED = "Điểm đã chốt, chỉ người quản lý điểm rút duyệt được."
 OTHER_PRODUCT = "Loại thiết kế này dùng mã sản phẩm khác SKU; huỷ task rồi tạo task mới."
 READ_ONLY = "Task nhập từ Lark chỉ để xem."
 # Besides the person who asked for a task, who may change how soon it is wanted.
@@ -809,15 +810,19 @@ def withdraw_approval(task: str, seen_round: int, reason: str) -> str:
 		_refuse_moved(doc.name)
 	if frappe.db.get_value(SKU, doc.sku_ref, "status") != "active":
 		frappe.throw(_("SKU của task này đã huỷ."))
-	# The month row first, as every write of a month does; a closed month was paid from these points.
-	if design_points.lock_month(design_points.month_of(doc.done_day)).status == "closed":
-		frappe.throw(_(MONTH_CLOSED))
+	month = design_points.month_of(doc.done_day)
+	# A month Lark paid (or any month while no Lark month is set) has no ERP points to protect: it goes through. An ERP
+	# month takes its row first, as every write of a month does, and is refused once closed.
+	if not design_points.fence(month) and design_points.lock_month(month).status == "closed":
+		frappe.throw(_(MONTH_CLOSED).format(month))
+	if doc.points_status == "locked" and not access.allows("design.points.manage"):
+		frappe.throw(_(POINTS_LOCKED))
 	moved = write(
 		doc.name,
 		(flow.DONE,),
 		flow.RETURNED,
 		event={"event": "approval_withdrawn", "note": f"Lần {seen_round}"},
-		where={"rounds_count": (seen_round,)},
+		where={"rounds_count": (seen_round,), "events_count": (doc.events_count,)},
 		done_at=None,
 		done_day=None,
 		points=0,
