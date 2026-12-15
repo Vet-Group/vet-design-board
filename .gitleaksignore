@@ -1,0 +1,2 @@
+# False positive: an SQL placeholder `order_key = %s` read as a generic API key.
+b138ad102873aa3f0cde936a30260435dc356f9c:vet_design_board/design_order.py:generic-api-key:47

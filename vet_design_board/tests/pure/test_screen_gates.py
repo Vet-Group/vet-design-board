@@ -38,6 +38,9 @@ OWN_GATE_ENDPOINTS = {
 	("design_overview.py", "lead_stats"),
 }
 OWN_GATE_MARKERS = ("require_reader(", "access.require(", "_require_reader(")
+# `design_order.holds(` is the gate of the sheet of an order task for a Fulfillment person who reads its line, beside the
+# board's own read: for that sheet only (`design_board.task`).
+FULFILLMENT_GATE = ("design_board.py", "task")
 
 
 def whitelisted_endpoints():
@@ -62,4 +65,5 @@ def test_an_endpoint_listed_as_exempt_exists_and_has_a_gate_of_its_own():
 	for key in OWN_GATE_ENDPOINTS:
 		source = ast.unparse(by_key[key])
 		assert "require_fulfillment" not in source, key
-		assert any(marker in source for marker in OWN_GATE_MARKERS), key
+		markers = (*OWN_GATE_MARKERS, "design_order.holds(") if key == FULFILLMENT_GATE else OWN_GATE_MARKERS
+		assert any(marker in source for marker in markers), key

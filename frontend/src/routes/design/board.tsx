@@ -45,6 +45,7 @@ import { presetFor, readPresetChoice, writePresetChoice, type BoardPresetId } fr
 import { useCollapsedColumns, useLarkFolds } from './board-collapse'
 import { BoardCard, CardBody, DueText, SkuText, storeLabel, useCardDensity, type CardDensity } from './board-card'
 import { BoardGallery, GALLERY_DEFAULT_SORT } from './board-gallery'
+import { OrderTaskOnly } from './board-order-task'
 import { BoardGrid, GRID_GROUPS, GRID_HEIGHT_KEYS } from './board-grid'
 import type { GridEdit } from './board-grid-edit'
 import { ListCoverPreview } from './board-list-preview'
@@ -755,7 +756,7 @@ export function DesignBoard() {
   const boot = useBoot()
   const allowed = hasFeature(boot.data, DESIGN_FEATURE.read)
   if (!boot.data) return boot.error ? <ErrorNotice error={boot.error} /> : boot.offline ? <OfflineNotice onRetry={boot.reload} /> : <BoardSkeleton />
-  if (!allowed) return <NotFound />
+  if (!allowed) return hasFeature(boot.data, DESIGN_FEATURE.fulfillment) ? <OrderTaskOnly /> : <NotFound />
   return <BoardScreen mayCreate={hasFeature(boot.data, DESIGN_FEATURE.create)} mayManage={hasFeature(boot.data, DESIGN_FEATURE.manage)} mayWork={hasFeature(boot.data, DESIGN_FEATURE.work)} mayDecide={hasFeature(boot.data, DESIGN_FEATURE.decide)} />
 }
 

@@ -194,6 +194,8 @@ def _move(
 		to = flow.move(action, seen, doc.paused_from)
 	except flow.FlowError:
 		_refuse_moved(doc.name, action)
+	if to == flow.VOID:
+		values["order_key"] = None  # a voided order task no longer holds the key of its placement
 	moved = write(
 		doc.name,
 		(seen,),
@@ -676,6 +678,10 @@ def submit(
 	if doc.designer != user:
 		frappe.throw(_("Chỉ designer của task mới nộp bài được."), frappe.PermissionError)
 	links, files = _text(result_links), _own_files(result_files)
+	if doc.work_type == "order" and not doc.is_legacy:
+		from vet_design_board import design_order
+
+		return design_order.submit_order(doc, seen_status, links, files, note)
 	if not links and not files:
 		frappe.throw(_("Cần ít nhất một link hoặc ảnh kết quả."))
 	note = design_comment.note_of(note)
@@ -698,6 +704,14 @@ def submit(
 		task_cover.queue_thumbs(doc.name, [url for _name, url in files])
 		file_check.queue(doc.name)
 	return to
+
+
+def _refuse_for_order(doc: Document) -> None:
+	"""A move an order task does not have: nobody decides it, and it has no SKU of its own (`design_order`)."""
+	if doc.work_type == "order" and not doc.is_legacy:
+		from vet_design_board import design_order
+
+		frappe.throw(_(design_order.NOT_FOR_ORDER))
 
 
 def _decision_check(doc: Document, seen_round) -> int:
@@ -734,6 +748,7 @@ def approve(task: str, seen_round: int) -> str:
 	"""The seller takes the round the person saw: the task is done and its points count on today, unless Lark paid them
 	(`points_paid_elsewhere`, set when an approval of a Lark-paid month was withdrawn)."""
 	doc = _task(task, "design.task.decide")
+	_refuse_for_order(doc)
 	seen_round = _decision_check(doc, seen_round)
 	category_points = frappe.db.get_value(CATEGORY, doc.category, "points") if doc.category else 0
 	# A Float field: its text is the number the person typed, so no float arithmetic reaches the points.
@@ -767,6 +782,7 @@ def approve(task: str, seen_round: int) -> str:
 def return_(task: str, seen_round: int, reason: str) -> str:
 	"""The seller sends the round back to the designer with a reason."""
 	doc = _task(task, "design.task.decide")
+	_refuse_for_order(doc)
 	reason = _reason("return", reason)
 	seen_round = _decision_check(doc, seen_round)
 	moved = write(
@@ -805,6 +821,7 @@ def withdraw_approval(task: str, seen_round: int, reason: str) -> str:
 		doc = _task(task, WITHDRAW_FEATURES[0])
 	except frappe.PermissionError:
 		doc = _task(task, WITHDRAW_FEATURES[1])
+	_refuse_for_order(doc)  # the file an order task took into its order is not taken back by this move
 	reason = _reason("withdraw_approval", reason)
 	if doc.is_legacy:
 		frappe.throw(_(READ_ONLY))
@@ -862,11 +879,21 @@ def resume(task: str) -> str:
 @frappe.whitelist(methods=["POST"])
 def void(task: str, seen_status: str, reason: str) -> str:
 	"""Cancel a task before approval ("Huỷ task"): its number is never given again, and the SKU given for it is void."""
-	doc = _task(task, "design.task.manage")
+	from vet_design_board import design_order
+
+	doc = design_order.manage_doc(task)
 	reason = _reason("void", reason)
 	to = _move(doc, "void", seen_status, void_reason=reason)
 	_finish_void(doc, reason)
 	return to
+
+
+@frappe.whitelist(methods=["POST"])
+def cancel_fix(task: str, seen_status: str) -> str:
+	"""Take back the fix asked of an order task ("Huỷ yêu cầu sửa"): it stays done with its file and its points."""
+	from vet_design_board import design_order
+
+	return design_order.cancel_fix(design_order.manage_doc(task), seen_status)
 
 
 def _finish_void(doc: Document, reason: str) -> None:
@@ -883,6 +910,7 @@ def _finish_void(doc: Document, reason: str) -> None:
 def void_sku(task: str, reason: str) -> str:
 	"""Cancel the SKU of a done task ("Huỷ SKU"): the task stays done with its points."""
 	doc = _task(task, "design.points.manage")
+	_refuse_for_order(doc)
 	reason = _reason("void_sku", reason)
 	to = _move(doc, "void_sku", flow.DONE)
 	design_sku.void(doc.sku_ref, reason)
@@ -900,6 +928,7 @@ def revise(
 ) -> dict:
 	"""A revision of a done task: a new task with the same SKU and its own points. `request_key` as for `create`."""
 	parent = _task(task, "design.task.create")
+	_refuse_for_order(parent)
 	if parent.is_legacy:
 		frappe.throw(_(READ_ONLY))
 	if parent.status != flow.DONE:

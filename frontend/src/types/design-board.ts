@@ -6,7 +6,7 @@ export type DesignTaskStatus = 'todo' | 'in_progress' | 'submitted' | 'returned'
 /** The columns of the board, in the server's order (`design_board.COLUMNS`). */
 export type DesignColumnStatus = Exclude<DesignTaskStatus, 'void'>
 
-/** `order` is only on rows taken over from Lark's order-return table. */
+/** `order` is a task Fulfillment gave from an order item ("Trả đơn"), and the rows taken over from Lark's order-return table. */
 export type DesignWorkType = 'design' | 'video' | 'order'
 
 /** How soon a task is wanted, as `vet_design_board/core/design_task_flow.py` numbers it: 0 normal, 1 high, 2 urgent. */
@@ -32,6 +32,7 @@ export type DesignTaskAction =
   | 'lock_points'
   | 'sibling'
   | 'priority'
+  | 'cancel_fix'
 
 export interface DesignActionState {
   allowed: boolean
@@ -65,6 +66,8 @@ export interface DesignTaskCard {
   /** Orders with an item of this SKU, cancelled items not counted; the server leaves it out for a design partner. */
   sales?: number
   is_legacy: 0 | 1
+  /** An order task whose file Fulfillment asked to fix: the designer submits again. */
+  fix_requested?: 0 | 1
   category_name: string | null
   designer_name: string | null
   overdue: boolean
@@ -316,6 +319,10 @@ export type DesignTaskEventKind =
   | 'prioritized'
   | 'withdrawn'
   | 'imported'
+  | 'file_taken_in'
+  | 'file_kept'
+  | 'fix_requested'
+  | 'fix_cancelled'
 
 export interface DesignTaskEvent {
   idx: number
@@ -377,6 +384,13 @@ export interface DesignTaskFields {
   replaces: string | null
   void_reason: string | null
   is_legacy: 0 | 1
+  /** Work type `order`: the item, design and placement the task draws the print file of (`order_line` is the item it was made from). */
+  order_line?: string | null
+  order_design?: string | null
+  placement?: string | null
+  /** Work type `order`: Fulfillment asked to fix the file taken in, with this note; the designer submits again. */
+  fix_requested?: 0 | 1
+  fix_note?: string | null
   legacy_url: string | null
   designer_name?: string | null
   first_designer_name?: string | null
@@ -388,6 +402,38 @@ export interface DesignTaskLarkFiles {
   field: string
   label: string
   files: { url: string; name: string }[]
+}
+
+/** The Print Spec of the placement of an order item: the size and format to draw at. */
+export interface DesignPrintSpec {
+  offering: string
+  placement: string
+  min_width_px: number | null
+  min_height_px: number | null
+  dpi: number | null
+  aspect_ratio: string | null
+  background: string | null
+  formats: string | null
+}
+
+/**
+ * The order item of an order task as vet_erp shows it to this person (`design_order.line_facts`), read live and never
+ * stored: what it is, its picture and the Print Specs. `brief` is the customer's words of a Customize item, only for the
+ * designer who claimed the task and for people who read them on the line; empty for anyone else.
+ */
+/** What vet_erp did with the print file an order task's designer submitted: put it in use, found it in use already, or left the file in use there. */
+export type DesignOrderTakeIn = 'taken_in' | 'duplicate' | 'kept_existing'
+
+export interface DesignOrderSheet {
+  sku: string | null
+  variant: string | null
+  blank_variant: string | null
+  colour: string | null
+  size: string | null
+  store: string | null
+  picture: string | null
+  print_specs: DesignPrintSpec[]
+  brief: { name: string; value: string; hidden?: boolean }[]
 }
 
 /**
@@ -412,6 +458,8 @@ export interface DesignTaskSheet {
     replaced_by: DesignTaskLink[]
   }
   actions: Record<DesignTaskAction, DesignActionState>
+  /** The order item of an order task, for a person who may read its line; null for any other task. */
+  order: DesignOrderSheet | null
 }
 
 /** A recent task that may be the same work as a brief being filled in (`design_board.duplicates`). */

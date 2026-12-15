@@ -32,9 +32,9 @@ import {
   MOBILE_QUERY,
   useMediaQuery,
 } from '@vet/ui'
-import { AMAZON_LISTING_LABEL, CREATIVE_RATIO_LABEL, DESIGN_EVENT_LABEL, DESIGN_PRIORITIES, DESIGN_PRIORITY_LABEL, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, claimWithUndo, historyNote, type MoveRunner, skuLabel, type Undoable, unclaimWithUndo, type UndoMove, useApproveDesignTask, useClaimDesignTask, useDesignTask, useLockDesignPoints, useResumeDesignTask, useSetDesignPriority, useUnclaimDesignTask, VIDEO_REVIEW_LABEL } from '../lib/design-board-api'
+import { AMAZON_LISTING_LABEL, CREATIVE_RATIO_LABEL, DESIGN_EVENT_LABEL, DESIGN_PRIORITIES, DESIGN_PRIORITY_LABEL, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, claimWithUndo, historyNote, isOrderTask, type MoveRunner, ORDER_REFUSED, skuLabel, type Undoable, unclaimWithUndo, type UndoMove, useApproveDesignTask, useCancelDesignFix, useClaimDesignTask, useDesignTask, useLockDesignPoints, useResumeDesignTask, useSetDesignPriority, useUnclaimDesignTask, VIDEO_REVIEW_LABEL } from '../lib/design-board-api'
 import { useDesignTaskChanged } from '../lib/design-board-realtime'
-import type { DesignActionState, DesignBoardOptions, DesignPriority, DesignTaskLink, DesignTaskSheet as SheetData, DesignTaskStatus } from '../types/design-board'
+import type { DesignActionState, DesignBoardOptions, DesignOrderSheet, DesignPriority, DesignPrintSpec, DesignTaskFields, DesignTaskLink, DesignTaskSheet as SheetData, DesignTaskStatus } from '../types/design-board'
 
 export const STATUS_TONE: Record<DesignTaskStatus, Tone> = {
   todo: 'info',
@@ -80,10 +80,10 @@ const MOVED = 'Task đã đổi trạng thái, tải lại để xem.'
  * button is left out rather than shown disabled. Any other reason (given to someone else, not your own round) stands
  * beside its disabled button.
  */
-const QUIET_REASONS = new Set(['Bạn không có quyền này.', 'Không làm được ở trạng thái này.', 'Task nhập từ Lark chỉ để xem.', 'Điểm đã chốt.'])
+const QUIET_REASONS = new Set(['Bạn không có quyền này.', 'Không làm được ở trạng thái này.', 'Task nhập từ Lark chỉ để xem.', 'Điểm đã chốt.', ORDER_REFUSED])
 
 type Step = 'decide' | 'submit' | 'assign' | 'update' | 'annotate' | 'revise' | 'category' | 'withdraw' | ReasonAction
-type ButtonKey = Step | 'claim' | 'unclaim' | 'resume' | 'sibling' | 'lock'
+type ButtonKey = Step | 'claim' | 'unclaim' | 'resume' | 'sibling' | 'lock' | 'cancel_fix'
 /** The steps a link may open the sheet at besides the decision (`?step=`): a card dropped on "Chờ duyệt" or "Tạm ngưng". */
 export type OpenStep = 'submit' | 'pause'
 
@@ -103,6 +103,7 @@ const BUTTONS: readonly { key: ButtonKey; label: string; variant?: 'primary' | '
   { key: 'withdraw_approval', label: 'Rút duyệt' },
   { key: 'category', label: 'Đổi loại thiết kế' },
   { key: 'lock', label: 'Chốt điểm' },
+  { key: 'cancel_fix', label: 'Huỷ yêu cầu sửa' },
   { key: 'void', label: 'Huỷ task', variant: 'danger' },
   { key: 'void_sku', label: 'Huỷ SKU', variant: 'danger' },
 ]
@@ -139,6 +140,7 @@ export function buttonStates(data: SheetData): Record<ButtonKey, DesignActionSta
     annotate: shown(actions.annotate),
     category: shown(actions.change_category),
     lock: shown(actions.lock_points),
+    cancel_fix: shown(actions.cancel_fix),
     void_sku: shown(actions.void_sku),
     withdraw_approval: shown(actions.withdraw_approval),
   }
@@ -387,6 +389,7 @@ function SheetBody({
   const claim = useClaimDesignTask()
   const unclaim = useUnclaimDesignTask()
   const resume = useResumeDesignTask()
+  const cancelFix = useCancelDesignFix()
   const lock = useLockDesignPoints()
   const setPriority = useSetDesignPriority()
   const phone = useMediaQuery(MOBILE_QUERY)
@@ -509,6 +512,11 @@ function SheetBody({
         await resume.run({ task: task.name })
         return `Đã tiếp tục ${skuLabel(task.sku)}`
       })
+    } else if (key === 'cancel_fix') {
+      void direct(async () => {
+        await cancelFix.run({ task: task.name, seen_status: task.status })
+        return `Đã huỷ yêu cầu sửa file ${skuLabel(task.sku)}`
+      })
     } else if (key === 'lock') {
       void direct(async () => {
         const answer = await lock.run({ tasks: JSON.stringify([task.name]) })
@@ -536,6 +544,8 @@ function SheetBody({
         <PriorityChip priority={task.priority} />
         <SalesChip task={task} />
         {task.is_legacy ? <Badge tone="line">Lark</Badge> : null}
+        {isOrderTask(task) ? <Badge tone="neutral">Trả đơn</Badge> : null}
+        {task.fix_requested ? <Badge tone="warn">Cần sửa file</Badge> : null}
       </div>
       {task.is_legacy ? (
         <Notice
@@ -553,6 +563,7 @@ function SheetBody({
         />
       ) : null}
       <ReturnBanner data={data} nameOf={nameOf} />
+      <FixBanner task={task} />
       {task.status === 'void' ? (
         <Notice tone="warn" title={`${data.events.some((event) => event.event === 'withdrawn') ? 'Đã rút yêu cầu' : 'Đã huỷ task'}: ${task.void_reason ?? ''}`} />
       ) : null}
@@ -576,6 +587,7 @@ function SheetBody({
       )}
       {/* A task waiting on its Creative Lead puts the hand-ins first, so the work shows without a scroll; DOM order = visual order. */}
       {reviewing ? roundsBlock : null}
+      {isOrderTask(task) ? <OrderBlock task={task} order={data.order} /> : null}
       <BriefBlock data={data} options={options} nameOf={nameOf} onPriority={changePriority} />
       <LarkFilesBlock groups={data.lark_files} />
       {reviewing ? null : roundsBlock}
@@ -605,6 +617,65 @@ function ReturnBanner({ data, nameOf }: { data: SheetData; nameOf: NameOf }) {
       </p>
       <p className="m-0 mt-1 whitespace-pre-wrap font-medium">{round.return_reason ?? '—'}</p>
     </Notice>
+  )
+}
+
+/** "Cần sửa file", at the top of an order task Fulfillment sent back: what to fix, which the designer's next submit replaces. */
+function FixBanner({ task }: { task: DesignTaskFields }) {
+  if (!task.fix_requested) return null
+  return (
+    <Notice tone="warn" title="Cần sửa file">
+      <p className="m-0 whitespace-pre-wrap font-medium">{task.fix_note ?? '—'}</p>
+    </Notice>
+  )
+}
+
+/** A Print Spec as a line: the size, the density, the background and the formats to draw at. */
+function specText(spec: DesignPrintSpec): string {
+  const size = spec.min_width_px && spec.min_height_px ? `tối thiểu ${formatNumber(spec.min_width_px)}×${formatNumber(spec.min_height_px)} px` : null
+  const dpi = spec.dpi ? `${formatNumber(spec.dpi)} DPI` : null
+  const ratio = spec.aspect_ratio ? `tỷ lệ ${spec.aspect_ratio}` : null
+  return [size, dpi, ratio, spec.background, spec.formats].filter(Boolean).join(' · ') || '—'
+}
+
+/**
+ * "Mặt hàng": the item an order task draws the print file of, as the order shows it (read live, never copied onto the
+ * task): the picture, what it is, the placement and the Print Specs. The customer's brief shows only to the person the
+ * server gives it to (the designer who claimed the task, or whoever reads the customer's words on the line).
+ */
+function OrderBlock({ task, order }: { task: DesignTaskFields; order: DesignOrderSheet | null }) {
+  if (!order) {
+    return (
+      <Block title="Mặt hàng">
+        <FieldRow label="Vị trí in">{dash(task.placement)}</FieldRow>
+        <Notice tone="info" title="Bạn không xem được mặt hàng của task này." />
+      </Block>
+    )
+  }
+  const brief = order.brief.filter((property) => !property.hidden)
+  return (
+    <Block title="Mặt hàng">
+      {order.picture ? <img src={order.picture} alt={`Ảnh sản phẩm ${skuLabel(order.sku)}`} loading="lazy" referrerPolicy="no-referrer" className="max-h-48 w-fit max-w-full rounded-control border border-line object-contain" /> : null}
+      <FieldRow label="SKU">{dash(order.sku)}</FieldRow>
+      <FieldRow label="Sản phẩm">{dash([order.variant, order.colour, order.size].filter(Boolean).join(' · '))}</FieldRow>
+      <FieldRow label="Vị trí in">{dash(task.placement)}</FieldRow>
+      {order.print_specs.map((spec) => (
+        <FieldRow key={spec.offering} label="Kích thước in">
+          {specText(spec)}
+        </FieldRow>
+      ))}
+      {brief.length ? (
+        <FieldRow label="Yêu cầu của khách">
+          <span className="flex flex-col gap-0.5">
+            {brief.map((property) => (
+              <span key={property.name} className="[overflow-wrap:anywhere]">
+                {property.name}: <span className="font-medium">{property.value}</span>
+              </span>
+            ))}
+          </span>
+        </FieldRow>
+      ) : null}
+    </Block>
   )
 }
 
@@ -763,7 +834,7 @@ export function foldActions(
 }
 
 /** The moves of the main flow: on a computer only those the person may make stand as buttons, the others wait in the menu. */
-const MAIN_MOVES = new Set<ButtonKey>(['claim', 'submit', 'unclaim', 'decide', 'assign', 'update'])
+const MAIN_MOVES = new Set<ButtonKey>(['claim', 'submit', 'unclaim', 'decide', 'assign', 'update', 'cancel_fix'])
 const MAIN_MAX = 3
 
 /**

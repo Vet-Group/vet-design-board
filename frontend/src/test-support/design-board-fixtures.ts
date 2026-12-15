@@ -138,7 +138,7 @@ export const round = (extra: Partial<DesignTaskRound> = {}): DesignTaskRound => 
   ...extra,
 })
 
-const ACTIONS: DesignTaskAction[] = ['claim', 'unclaim', 'submit', 'approve', 'return', 'assign', 'update', 'pause', 'resume', 'void', 'annotate', 'void_sku', 'withdraw_approval', 'revise', 'change_category', 'lock_points', 'sibling', 'priority']
+const ACTIONS: DesignTaskAction[] = ['claim', 'unclaim', 'submit', 'approve', 'return', 'assign', 'update', 'pause', 'resume', 'void', 'annotate', 'void_sku', 'withdraw_approval', 'revise', 'change_category', 'lock_points', 'sibling', 'priority', 'cancel_fix']
 
 /** Every move refused with `reason`, except those `allowed` lists or `given` states. */
 export function actions(
@@ -160,6 +160,7 @@ export const sheet = (extra: Partial<DesignTaskSheet> = {}): DesignTaskSheet => 
   lark_files: [],
   related: { parent: [], revisions: [], siblings: [], replaces: [], replaced_by: [] },
   actions: actions(),
+  order: null,
   ...extra,
 })
 

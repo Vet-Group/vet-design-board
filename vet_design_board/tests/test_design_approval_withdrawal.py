@@ -6,7 +6,7 @@ from decimal import Decimal
 import frappe
 from vet_erp.contract.testing import SENSITIVE_LOG
 
-from vet_design_board import design_points, design_task
+from vet_design_board import design_order, design_points, design_task
 from vet_design_board.design_board_setup import CATEGORY, MONTH, ROUND, SETTINGS, TASK
 from vet_design_board.screens import design_board
 from vet_design_board.tests.design_board_testing import DRAWER, LEAD, OUTSIDER, SELLER_A, SELLER_B
@@ -212,7 +212,7 @@ class TestWithdraw(WithdrawCase):
 	def test_an_order_task_is_refused(self):
 		task = self.done_task()
 		frappe.db.set_value(TASK, task, "work_type", "order", update_modified=False)
-		with self.assertRaisesRegex(frappe.ValidationError, "thiết kế hoặc video"):
+		with self.assertRaisesRegex(frappe.ValidationError, design_order.NOT_FOR_ORDER):
 			self.withdraw(task)
 		self.assertEqual(self.field(task, "status"), "done")
 

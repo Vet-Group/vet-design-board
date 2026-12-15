@@ -18,7 +18,7 @@ from vet_design_board.design_board_hooks import (
 from vet_design_board.old_paths import OLD_PATHS
 
 # The lowest version of the vet_erp contract this app needs.
-CONTRACT = "1.10"
+CONTRACT = "1.11"
 
 _BOARD = "vet_design_board.screens.design_board."
 _TASK = "vet_design_board.design_task."
@@ -100,7 +100,11 @@ KEPT_FILES = frozenset({TASK, CATEGORY})
 # registered so a ToDo someone adds by hand still lists as design work.
 MY_WORK_KINDS = {TASK: "design_task"}
 # Notices in the bell (`notifications`): the feature that hears of them, and the route of the record in the SPA.
-NOTICE_SUBJECTS = {TASK: ("design.board.read", "vet_design_board.design_board_hooks.task_link")}
+NOTICE_SUBJECTS = {
+	TASK: ("design.board.read", "vet_design_board.design_board_hooks.task_link"),
+	# The order item of an order task, for a Fulfillment person who asked for its file and may not read the board.
+	"VET Order Line": ("fulfillment.design_task", "vet_design_board.design_order.line_route"),
+}
 # The SKUs the board made personalized, which turn an item Customize (`custom_design`).
 PERSONALIZED_SKUS = ("vet_design_board.design_sku.personalized",)
 
@@ -145,3 +149,9 @@ SAVED_VIEW_LISTS = (
 		"default_roles": ["VET Creative Lead"],
 	},
 )
+
+# The tasks of order items, kept by this app for the order page of vet_erp (`vet_design.order_design`): make or find the
+# task of a design and placement, read the tasks (only reads), and send the latest done one back to its designer.
+ORDER_DESIGN_OPEN = ("vet_design_board.design_order.open_for_line",)
+ORDER_DESIGN_TASKS = ("vet_design_board.design_order.of_designs",)
+ORDER_DESIGN_FIX = ("vet_design_board.design_order.request_fix",)

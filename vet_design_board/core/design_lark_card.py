@@ -37,10 +37,11 @@ STATUS_LABELS = {
 TITLES = {
 	(CREATED, "design"): "Task thiết kế mới",
 	(CREATED, "video"): "Task video mới",
+	(CREATED, "order"): "Task trả đơn mới",
 	(SUBMITTED, "design"): "Đã trả bài, chờ Seller duyệt",
 	(SUBMITTED, "video"): "Đã trả bài, chờ Seller duyệt",
 }
-WORK_TYPES = {"design": "Thiết kế", "video": "Video"}
+WORK_TYPES = {"design": "Thiết kế", "video": "Video", "order": "Trả đơn"}
 BUTTONS = {CREATED: "Mở trên ERP", SUBMITTED: "Duyệt trên ERP"}
 NO_DEADLINE = "Không có hạn"
 # A link opens the task's sheet on the board of this site; a submission opens its decision box too.

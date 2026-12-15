@@ -44,6 +44,12 @@
   "revision_of",
   "replaces",
   "request_key",
+  "order_line",
+  "order_design",
+  "placement",
+  "order_key",
+  "fix_requested",
+  "fix_note",
   "void_reason",
   "note",
   "is_legacy",
@@ -300,6 +306,57 @@
    "no_copy": 1,
    "read_only": 1,
    "unique": 1
+  },
+  {
+   "description": "Work type `order`: the order item the task was made from. One task serves every order of the design and placement.",
+   "fieldname": "order_line",
+   "fieldtype": "Link",
+   "label": "Dòng đơn",
+   "options": "VET Order Line",
+   "read_only": 1,
+   "set_only_once": 1
+  },
+  {
+   "description": "Work type `order`: the design whose print file the task draws.",
+   "fieldname": "order_design",
+   "fieldtype": "Link",
+   "label": "Design của đơn",
+   "options": "VET Design",
+   "read_only": 1,
+   "set_only_once": 1
+  },
+  {
+   "description": "Work type `order`: the placement whose print file the task draws.",
+   "fieldname": "placement",
+   "fieldtype": "Data",
+   "label": "Vị trí in",
+   "read_only": 1,
+   "set_only_once": 1
+  },
+  {
+   "description": "design|placement while an order task waits for its file or for a fix, empty once it is done or voided: the unique key is what keeps one open task per placement of a design (`design_order`).",
+   "fieldname": "order_key",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Khoá task trả đơn",
+   "no_copy": 1,
+   "read_only": 1,
+   "unique": 1
+  },
+  {
+   "default": "0",
+   "description": "Work type `order`: Fulfillment asked for a fix of the file taken in; the designer submits again.",
+   "fieldname": "fix_requested",
+   "fieldtype": "Check",
+   "label": "Cần sửa file",
+   "read_only": 1
+  },
+  {
+   "description": "What Fulfillment asked to fix, while `fix_requested` is set.",
+   "fieldname": "fix_note",
+   "fieldtype": "Small Text",
+   "label": "Ghi chú sửa file",
+   "read_only": 1
   },
   {
    "fieldname": "void_reason",
