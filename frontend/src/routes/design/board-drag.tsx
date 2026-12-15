@@ -2,7 +2,7 @@ import { combine } from '@atlaskit/pragmatic-drag-and-drop/combine'
 import { draggable, dropTargetForElements, monitorForElements } from '@atlaskit/pragmatic-drag-and-drop/element/adapter'
 import { pointerOutsideOfPreview } from '@atlaskit/pragmatic-drag-and-drop/element/pointer-outside-of-preview'
 import { setCustomNativeDragPreview } from '@atlaskit/pragmatic-drag-and-drop/element/set-custom-native-drag-preview'
-import { autoScrollWindowForElements } from '@atlaskit/pragmatic-drag-and-drop-auto-scroll/element'
+import { autoScrollForElements, autoScrollWindowForElements } from '@atlaskit/pragmatic-drag-and-drop-auto-scroll/element'
 import { useCallback, useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { cn, type UiError } from '@vet/ui'
 import type { CardDensity } from './board-card'
@@ -323,5 +323,24 @@ export function DropColumn({
         </p>
       ) : null}
     </section>
+  )
+}
+
+/**
+ * The cards of a column, in the part of it that scrolls on a computer (the head stays above it, and the reason a drop is
+ * refused stays over the column). A card held near its top or bottom edge scrolls it, as the page scrolls near the
+ * window's edge. On a phone (`scrolls` false) the page scrolls and this is a plain box.
+ */
+export function ColumnScroll({ scrolls, className, children, ...props }: { scrolls: boolean } & ComponentProps<'div'>) {
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const element = ref.current
+    return element && scrolls ? autoScrollForElements({ element, canScroll: ({ source }) => cardOf(source.data) !== null }) : undefined
+  }, [scrolls])
+  return (
+    // `-m-1 p-1`: a card's ring and shadow, which its list item gives 4px of room for, are not clipped by the scrolling box.
+    <div ref={ref} data-column-scroll={scrolls || undefined} className={cn('flex flex-col gap-2', scrolls && '-m-1 min-h-0 flex-1 overflow-y-auto overscroll-contain p-1', className)} {...props}>
+      {children}
+    </div>
   )
 }

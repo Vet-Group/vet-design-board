@@ -1,7 +1,7 @@
 import type { ColumnDef } from '@tanstack/react-table'
 import { ChevronDown, ChevronsLeft, ChevronsRight, Columns3, Images, List, Plus, Table2 } from 'lucide-react'
 import { parseAsArrayOf, parseAsInteger, parseAsString, parseAsStringLiteral, useQueryStates } from 'nuqs'
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   ActionToast,
   type Toast,
@@ -52,7 +52,7 @@ import { hiddenByFilters } from './board-created-hidden'
 import { CreatedDaysFilter, createdText } from './board-created-filter'
 import { SuggestSearch } from './board-suggest'
 import { condFilter, condToUrl, FilterChip, FreeFilter, FreeFilterChips, parseCond } from './board-free-filter'
-import { DragCard, DropColumn, laneKey, useBoardDrag, type BoardDrag } from './board-drag'
+import { ColumnScroll, DragCard, DropColumn, laneKey, useBoardDrag, type BoardDrag } from './board-drag'
 import { useCardFlight } from './board-flip'
 import { groupLanes, LaneHeader, LANES_HINT } from './board-lanes'
 import { cardElement, errorText, nextInColumn, ShortcutHint, useBoardKeys } from './board-keys'
@@ -92,6 +92,10 @@ const LIST_SORTS = ['deadline', 'requested_at', 'done_day', 'sku', 'priority', Q
 const EMPTY = 'Chưa có task nào.'
 /** The width a folded column keeps in the grid: its count and its label turned on end. */
 const COLLAPSED_TRACK = '2.75rem'
+/** The narrowest an open column goes: under it the board scrolls sideways rather than squeeze the SKU into wrapped lines. */
+const COLUMN_TRACK = 'minmax(224px, 1fr)'
+/** The least height of the board on a computer, however short the window or tall the head above it. */
+const BOARD_MIN_HEIGHT = 420
 /** A filter of the head: as wide as its words on a computer, two to a line on a phone so none is cut. */
 const FILTER_SELECT = 'w-auto max-w-[220px] mobile:w-[calc(50%-4px)] mobile:max-w-none'
 const NO_MATCH = 'Không có task khớp bộ lọc.'
@@ -241,9 +245,46 @@ function MoreButton({ loads, loading, busy, halted, shown, total, onMore }: { lo
 }
 
 /**
+ * Makes the element as high as the screen below it, so the board never makes the page taller and each column scrolls on
+ * its own. Measured, not a constant: the head above it (filters, chips, a notice) changes height. Not on a phone, where
+ * the page scrolls and one column shows at a time.
+ */
+function useFitScreen(active: boolean) {
+  const ref = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const element = ref.current
+    if (!element || !active) return undefined
+    const fit = () => {
+      const top = element.getBoundingClientRect().top + window.scrollY
+      const below = parseFloat(getComputedStyle(element.closest('main') ?? document.body).paddingBottom) || 0
+      element.style.height = `${Math.max(BOARD_MIN_HEIGHT, Math.round(window.innerHeight - top - below))}px`
+    }
+    fit()
+    // Measured again a frame later, so a change of the head above does not measure in the middle of a layout.
+    let frame = 0
+    const later = () => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(fit)
+    }
+    window.addEventListener('resize', later)
+    const watcher = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(later)
+    watcher?.observe(element.closest('.vet-board-wide') ?? document.body)
+    return () => {
+      cancelAnimationFrame(frame)
+      window.removeEventListener('resize', later)
+      watcher?.disconnect()
+      element.style.height = ''
+    }
+  }, [active])
+  return ref
+}
+
+/**
  * The six columns, or on a phone one at a time behind a tab of its label and count. Each column says how many tasks it
  * holds under the filters and offers "Xem thêm" while it shows fewer. A card can be dragged to another column. On a
- * computer a column folds to a narrow strip of its label and count, which still takes a drop.
+ * computer a column folds to a narrow strip of its label and count, which still takes a drop, and so does a column with
+ * no task (until a card is dragged: then every column is open to drop on). The board is as high as the screen: each
+ * column scrolls on its own and the board scrolls sideways when the columns do not fit.
  */
 function Board({
   columns,
@@ -292,10 +333,13 @@ function Board({
   onClaim?: (card: DesignTaskCard) => Promise<void>
 }) {
   const [tab, setTab] = useState<DesignColumnStatus>('todo')
+  const fit = useFitScreen(!phone)
   // A card that turns up in another column or place (a drag, a decision, another person's move) glides there from where it was.
   useCardFlight(columns.map((column) => `${column.status}:${column.cards.map((card) => (lanes ? `${card.name}@${laneKey(card)}` : card.name)).join(',')}`).join(';'), drag.dragging)
   // A phone shows one column behind its tab: nothing folds there.
   const folded = (status: DesignColumnStatus) => !phone && collapsed.has(status)
+  // A column with no task draws as the strip too, so the others keep their room; the strip opens while a card is dragged.
+  const bare = (column: ColumnView) => !phone && !lanes && column.count === 0 && drag.dragging === null
   // Folding swaps the strip and the header button: keep the keyboard on the button that took its place.
   const fold = (status: DesignColumnStatus) => {
     onToggle(status)
@@ -303,7 +347,7 @@ function Board({
   }
   // A lane layout (computer only) groups the loaded cards by designer; no read of its own.
   const laneList = useMemo(() => (lanes ? groupLanes(columns, options?.designers ?? []) : null), [lanes, columns, options?.designers])
-  const template = columns.map((column) => (folded(column.status) ? COLLAPSED_TRACK : 'minmax(0, 1fr)')).join(' ')
+  const template = columns.map((column) => (folded(column.status) || bare(column) ? COLLAPSED_TRACK : COLUMN_TRACK)).join(' ')
   // The row of each lane's bar; its cells take the next one, and a shut lane has none, so it leaves no empty row (and no double gap).
   const laneRow = (laneList ?? []).map((_lane, at, all) => 2 + all.slice(0, at).reduce((rows, before) => rows + (shut.has(before.key) ? 1 : 2), 0))
   const footRow = 2 + (laneList ?? []).reduce((rows, lane) => rows + (shut.has(lane.key) ? 1 : 2), 0)
@@ -314,24 +358,36 @@ function Board({
     </p>
   )
   // The pieces of a column, shared by the plain layout and the lanes.
-  const strip = (column: ColumnView) => (
-    <h2 className="m-0 w-full text-[13px] font-semibold">
-      <button
-        type="button"
-        id={`design-fold-${column.status}`}
-        aria-expanded={false}
-        aria-label={`Mở cột ${DESIGN_STATUS_LABEL[column.status]}${column.late ? `, ${formatNumber(column.late)} quá hạn` : ''}`}
-        onClick={() => fold(column.status)}
-        className="flex w-full flex-col items-center gap-2 rounded-control py-1 hover:bg-selected"
-      >
+  const strip = (column: ColumnView) => {
+    const inside = (
+      <>
         <Badge tone={STATUS_TONE[column.status]} className="font-mono tabular-nums">
           {formatNumber(column.count)}
         </Badge>
         <span className="[writing-mode:vertical-rl]">{DESIGN_STATUS_LABEL[column.status]}</span>
         {column.late ? <span className="text-[11.5px] font-medium text-danger-strong [writing-mode:vertical-rl]">{formatNumber(column.late)} quá hạn</span> : null}
-      </button>
-    </h2>
-  )
+      </>
+    )
+    return (
+      <h2 className="m-0 w-full text-[13px] font-semibold">
+        {bare(column) && !collapsed.has(column.status) ? (
+          // Nothing in it to open: a label, not a button that would fold a column the person left open.
+          <span className="flex w-full flex-col items-center gap-2 py-1 text-muted">{inside}</span>
+        ) : (
+          <button
+            type="button"
+            id={`design-fold-${column.status}`}
+            aria-expanded={false}
+            aria-label={`Mở cột ${DESIGN_STATUS_LABEL[column.status]}${column.late ? `, ${formatNumber(column.late)} quá hạn` : ''}`}
+            onClick={() => fold(column.status)}
+            className="flex w-full flex-col items-center gap-2 rounded-control py-1 hover:bg-selected"
+          >
+            {inside}
+          </button>
+        )}
+      </h2>
+    )
+  }
   // A folded column's head over the lanes: its count and the button that opens it, short enough to keep the head row as high as the others.
   const stripHead = (column: ColumnView) => (
     <h2 className="m-0 flex flex-col items-center gap-1 text-[13px] font-semibold">
@@ -445,10 +501,11 @@ function Board({
           </button>
         ))}
       </div>
+      {laneList ? <p className="m-0 text-[12.5px] text-muted">{LANES_HINT}</p> : null}
+      {/* As high as the screen on a computer: the columns scroll inside it, and the lanes as one grid, sideways too. */}
+      <div ref={fit} className={cn('min-w-0', !phone && (laneList ? 'overflow-auto overscroll-contain' : 'overflow-x-auto overflow-y-hidden overscroll-x-contain'))}>
       {laneList ? (
-        <>
-          <p className="m-0 text-[12.5px] text-muted">{LANES_HINT}</p>
-          {/* One grid, placed by hand: the heads on top, each lane a bar over a row of cells, "Xem thêm" under the last lane. The cards sit column by column in the page, so J and K walk them in the order of the columns, lane by lane. */}
+          // One grid, placed by hand: the heads on top, each lane a bar over a row of cells, "Xem thêm" under the last lane. The cards sit column by column in the page, so J and K walk them in the order of the columns, lane by lane.
           <div className="grid min-w-0 gap-3" style={{ gridTemplateColumns: template }}>
             {columns.map((column, at) => (
               <div
@@ -497,11 +554,10 @@ function Board({
               </Fragment>
             ))}
           </div>
-        </>
       ) : (
-        <div className="grid min-w-0 grid-cols-6 gap-3 mobile:grid-cols-1" style={phone ? undefined : { gridTemplateColumns: template }}>
-          {columns.map((column) =>
-            folded(column.status) ? (
+        <div className={cn('grid min-w-0 grid-cols-6 gap-3 mobile:grid-cols-1', !phone && 'h-full')} style={phone ? undefined : { gridTemplateColumns: template, gridTemplateRows: 'minmax(0, 1fr)' }}>
+          {(phone ? columns.filter((column) => column.status === tab) : columns).map((column) =>
+            folded(column.status) || bare(column) ? (
               <DropColumn
                 key={column.status}
                 status={column.status}
@@ -509,7 +565,7 @@ function Board({
                 id={`design-column-${column.status}`}
                 aria-label={`${DESIGN_STATUS_LABEL[column.status]}, ${column.count}`}
                 data-collapsed
-                className="flex min-w-0 flex-col items-center rounded-card border border-divider p-1"
+                className="flex min-h-0 min-w-0 flex-col items-center rounded-card border border-divider p-1"
               >
                 {strip(column)}
               </DropColumn>
@@ -523,16 +579,19 @@ function Board({
                 role={phone ? 'tabpanel' : undefined}
                 // A panel of the tabs pattern is a stop of its own: an empty column holds nothing else to focus.
                 tabIndex={phone ? 0 : undefined}
-                className={cn('flex min-w-0 flex-col gap-2 rounded-card border border-divider p-2 mobile:border-0 mobile:p-0', tab === column.status ? null : 'mobile:hidden')}
+                className="flex min-h-0 min-w-0 flex-col gap-2 rounded-card border border-divider p-2 mobile:border-0 mobile:p-0"
               >
                 {heading(column)}
-                {column.cards.length ? cardList(column.cards) : emptyColumn}
-                {foot(column)}
+                <ColumnScroll scrolls={!phone}>
+                  {column.cards.length ? cardList(column.cards) : emptyColumn}
+                  {foot(column)}
+                </ColumnScroll>
               </DropColumn>
             ),
           )}
         </div>
       )}
+      </div>
     </>
   )
 }
@@ -977,7 +1036,7 @@ function BoardScreen({ mayCreate, mayManage, mayWork, mayDecide }: { mayCreate: 
   // The role preset's own filters (a status for the lead, the designer and the open statuses for a designer, mine for a
   // seller) are the person's default view, not filters to count or clear.
   const reviewPreset = presetOn && presetId === 'review'
-  const moreActive = [url.legacy != null, url.unassigned, url.type, url.due, url.priority, list && !reviewPreset ? url.status : null, list ? null : url.done, url.from || url.to, url.category, url.product, url.by, url.theme, free].filter(Boolean).length
+  const moreActive = [list || phone ? null : url.lanes, url.legacy != null, url.unassigned, url.type, url.due, url.priority, list && !reviewPreset ? url.status : null, list ? null : url.done, url.from || url.to, url.category, url.product, url.by, url.theme, free].filter(Boolean).length
   const ownFilters = activeFilters - (presetOn && preset ? preset.counted : 0)
   // No task at all (a first run): not a filter to clear, but a first task to create for a person who may.
   const empty = options.data?.has_tasks === false ? (
@@ -1112,11 +1171,6 @@ function BoardScreen({ mayCreate, mayManage, mayWork, mayDecide }: { mayCreate: 
           Tôi yêu cầu
         </Toggle>
       ) : null}
-      {list || phone ? null : (
-        <Toggle pressed={url.lanes === 'designer'} onChange={(next) => go({ lanes: next ? 'designer' : null })}>
-          Làn theo designer
-        </Toggle>
-      )}
     </>
   )
   // Filters few people reach for: in the panel "Lọc nâng cao" on a computer, so the open row stays short; each one
@@ -1240,6 +1294,11 @@ function BoardScreen({ mayCreate, mayManage, mayWork, mayDecide }: { mayCreate: 
         quick={phone ? undefined : rare}
         quickCount={phone ? 0 : rareChips.length}
       />
+      {list || phone ? null : (
+        <Toggle pressed={url.lanes === 'designer'} onChange={(next) => go({ lanes: next ? 'designer' : null })}>
+          Làn theo designer
+        </Toggle>
+      )}
       {list ? null : (
         <Toggle pressed={url.sort === PRIORITY_FIRST} onChange={(next) => go({ sort: next ? PRIORITY_FIRST : queueOn ? QUEUE_SORT : null })}>
           Ưu tiên trước
@@ -1264,6 +1323,13 @@ function BoardScreen({ mayCreate, mayManage, mayWork, mayDecide }: { mayCreate: 
       {secondary}
     </>
   )
+  // On a phone it is the 44px "+" beside the SKU search, not a button of the header's row.
+  const createButton = mayCreate ? (
+    <Button variant="primary" size="touch" aria-keyshortcuts="N" disabled={!options.data} onClick={() => create()} className="mobile:w-11 mobile:px-0">
+      <Plus className="size-4" aria-hidden />
+      <span className="mobile:sr-only">Tạo task</span>
+    </Button>
+  ) : null
   return (
     <div className="vet-board-wide grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       {/* The shell's top bar already names the page on a phone: the title stays for screen readers only, so the actions fit one row. */}
@@ -1298,12 +1364,7 @@ function BoardScreen({ mayCreate, mayManage, mayWork, mayDecide }: { mayCreate: 
             </div>
             {partner ? null : <SavedViewsMenu list="design_board" skipDefault={Boolean(url.task || presetId)} />}
             {list ? null : <ShortcutHint open={keys.help} onOpenChange={keys.setHelp} mayDecide={mayDecide} mayCreate={mayCreate} maySelect={mayManage} mineLabel={preset?.keyed ? preset.label : 'Của tôi'} />}
-            {mayCreate ? (
-              <Button variant="primary" size="touch" aria-keyshortcuts="N" disabled={!options.data} onClick={() => create()} className="mobile:w-11 mobile:px-0">
-                <Plus className="size-4" aria-hidden />
-                <span className="mobile:sr-only">Tạo task</span>
-              </Button>
-            ) : null}
+            {phone ? null : createButton}
           </>
         }
       />
@@ -1311,6 +1372,7 @@ function BoardScreen({ mayCreate, mayManage, mayWork, mayDecide }: { mayCreate: 
       {phone ? (
         <div className="flex min-w-0 items-center gap-2">
           <div className="flex min-w-0 flex-1">{search}</div>
+          {createButton}
           <Dialog>
             <DialogTrigger asChild>
               <Button size="touch">{activeFilters ? `Bộ lọc (${activeFilters})` : 'Bộ lọc'}</Button>
