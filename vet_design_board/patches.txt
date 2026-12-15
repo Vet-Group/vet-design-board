@@ -7,3 +7,4 @@ vet_design_board.patches.module_def
 vet_design_board.patches.defuse_stored_html
 vet_design_board.patches.fill_legacy_design_product
 vet_design_board.patches.replace_lark_lookup_product
+vet_design_board.patches.close_design_task_todos
