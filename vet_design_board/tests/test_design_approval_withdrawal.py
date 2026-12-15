@@ -177,7 +177,8 @@ class TestWithdraw(WithdrawCase):
 		row = frappe.db.get_value(TASK, task, ["status", "points", "done_day"], as_dict=True)
 		self.assertEqual((row.status, row.points), ("done", 0))
 		self.assertIsNotNone(row.done_day)
-		self.assertEqual(self.points(), [])
+		# The done day is set, so the day has a row; it carries no points.
+		self.assertEqual(self.points(), [(DRAWER, frappe.utils.getdate(), Decimal("0.00"))])
 
 	def test_a_withdrawal_without_a_last_lark_month_is_treated_as_lark_paid(self):
 		task = self.done_task()
@@ -186,7 +187,8 @@ class TestWithdraw(WithdrawCase):
 		set_fence("2026-05")  # a later fence does not make the points the ERP's
 		self.approve_again(task)
 		self.assertEqual((self.field(task, "points"), self.field(task, "points_paid_elsewhere")), (0, 1))
-		self.assertEqual(self.points(), [])
+		# The done day is set, so the day has a row; it carries no points.
+		self.assertEqual(self.points(), [(DRAWER, frappe.utils.getdate(), Decimal("0.00"))])
 
 	def test_a_category_change_keeps_the_points_of_a_lark_paid_task_at_zero(self):
 		task = self.done_task()
