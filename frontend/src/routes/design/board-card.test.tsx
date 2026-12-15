@@ -28,6 +28,15 @@ describe('nameInitials', () => {
 })
 
 describe('BoardCard', () => {
+  it('names an order task by its kind and says "Cần sửa file" while Fulfillment waits for a fix', () => {
+    renderCard({ work_type: 'order', status: 'done', fix_requested: 1 })
+    expect(screen.getByText(/Trả đơn/)).toBeTruthy()
+    expect(screen.getByText('Cần sửa file')).toBeTruthy()
+    cleanup()
+    renderCard({ work_type: 'order', status: 'done', fix_requested: 0 })
+    expect(screen.queryByText('Cần sửa file')).toBeNull()
+  })
+
   it('fetches the large picture once when a mouse reaches the quick look, not on a touch or on focus of the card', () => {
     const fetched: { src: string; referrerPolicy: string }[] = []
     vi.stubGlobal(

@@ -42,7 +42,7 @@ from frappe.query_builder.functions import Count
 from frappe.utils import cint, get_datetime, now_datetime
 from vet_erp.contract import access, orders, screens, thumbs
 
-from vet_design_board import design_points, design_requester, design_task, task_cover
+from vet_design_board import design_order, design_points, design_requester, design_task, task_cover
 from vet_design_board.core import board_free_filter as free_filter
 from vet_design_board.core import board_grid
 from vet_design_board.core import design_task_flow as flow
@@ -120,6 +120,7 @@ CARD_FIELDS = [
 	"rounds_count",
 	"has_sales",
 	"is_legacy",
+	"fix_requested",
 	"cover_thumb",
 	"cover_source",
 ]
@@ -1054,6 +1055,9 @@ def _palette_rows(found: list[tuple[str, dict]]) -> list[dict]:
 	return rows
 
 
+RELATED = ("parent", "revisions", "siblings", "replaces", "replaced_by")
+
+
 def _related(doc) -> dict:
 	"""The tasks around this one that the person sees: its parent and revisions, the tasks of the SKUs that share its
 	design code, the task it replaces and the one that replaced it."""
@@ -1110,9 +1114,22 @@ def _sibling_problem(doc, sku) -> str | None:
 	return None
 
 
-def _actions(doc) -> dict:
-	"""Each move with whether the person may take it now, and the reason when not."""
+def _actions(doc, facts: dict | None = None) -> dict:
+	"""Each move with whether the person may take it now, and the reason when not. `facts` are the order item of an
+	order task (`design_order.line_facts`): a Fulfillment person who reads its line may void it, whatever the board's
+	features say."""
 	user = frappe.session.user
+	order = doc.work_type == "order" and not doc.is_legacy
+	fulfillment = order and design_order.holds(doc, facts)
+
+	def not_now(action: str) -> bool:
+		if order and action == "submit":
+			# The designer of an order task submits from in progress, and again from done while a fix is asked.
+			return doc.status not in flow.MOVES["submit_order"][0] or (doc.status == flow.DONE) != bool(
+				cint(doc.fix_requested)
+			)
+		return action in flow.MOVES and doc.status not in flow.MOVES[action][0]
+
 	last = doc.rounds[-1].designer if doc.rounds else None
 	sku = (
 		frappe.db.get_value(SKU, doc.sku_ref, ["status", "design_code"], as_dict=True)
@@ -1123,13 +1140,16 @@ def _actions(doc) -> dict:
 	found = {}
 	for action, feature in FEATURE_OF.items():
 		reason = None
-		if not access.allows(feature, user):
+		via_fulfillment = fulfillment and action == "void" and not access.allows(feature, user)
+		if order and action in design_order.REFUSED:
+			reason = design_order.NOT_FOR_ORDER
+		elif not via_fulfillment and not access.allows(feature, user):
 			reason = NO_RIGHT
-		elif design_requester.not_theirs(feature, doc, user):
+		elif not via_fulfillment and design_requester.not_theirs(feature, doc, user):
 			reason = "Chỉ người yêu cầu task này làm được."
 		elif doc.is_legacy and not (action == "annotate" and doc.status == flow.DONE):
 			reason = READ_ONLY
-		elif action in flow.MOVES and doc.status not in flow.MOVES[action][0]:
+		elif not_now(action):
 			reason = NOT_NOW
 		elif action == "resume" and doc.paused_from not in flow.MOVES["pause"][0]:
 			reason = NOT_NOW
@@ -1157,15 +1177,21 @@ def _actions(doc) -> dict:
 
 @frappe.whitelist()
 def task(name: str) -> dict:
-	access.require(READ)
+	reads = access.allows(READ)
 	if not isinstance(name, str) or not frappe.db.exists(TASK, name):
 		raise frappe.PermissionError
 	doc = frappe.get_doc(TASK, name)
-	if not frappe.has_permission(TASK, "read", doc=doc):
+	# The order item of an order task, read live from vet_erp for the person who may see it (the brief is the customer's
+	# and is never stored on the task).
+	facts = design_order.line_facts(doc)
+	# A Fulfillment person without the board's read opens the order tasks of the lines they read, and no other.
+	if not reads and not design_order.holds(doc, facts):
+		raise frappe.PermissionError
+	if reads and not frappe.has_permission(TASK, "read", doc=doc):
 		raise frappe.PermissionError
 	doc.apply_fieldlevel_read_permissions()
 	# The cover is the board card's (`_cards`): never its object key here.
-	hidden = ("rounds", "events", "cover_thumb", "cover_source")
+	hidden = ("rounds", "events", "cover_thumb", "cover_source", "order_key")
 	fields = {k: v for k, v in doc.as_dict(no_default_fields=True).items() if k not in hidden}
 	fields["name"] = doc.name
 	_with_sales([fields])
@@ -1200,8 +1226,9 @@ def task(name: str) -> dict:
 		"events": _people(
 			[{k: e.get(k) for k in ("idx", "event", "by_user", "at", "note")} for e in doc.events]
 		),
-		"related": _related(doc),
-		"actions": _actions(doc),
+		"related": _related(doc) if reads else {key: [] for key in RELATED},
+		"actions": _actions(doc, facts),
+		"order": facts,
 	}
 
 

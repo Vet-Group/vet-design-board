@@ -112,6 +112,15 @@ export const DESIGN_WORK_TYPE_LABEL: Record<DesignWorkType, string> = {
   order: 'Trả đơn',
 }
 
+/**
+ * A task Fulfillment gave from an order item ("Trả đơn"): one file, taken into the order when the designer submits it, with
+ * no decision of a seller. Not a row taken over from Lark, which carries the same work type and only reads.
+ */
+export const isOrderTask = (task: { work_type: DesignWorkType; is_legacy: 0 | 1 }): boolean => task.work_type === 'order' && !task.is_legacy
+
+/** What the server says of a move an order task does not have (`design_order.NOT_FOR_ORDER`): the sheet leaves its button out. */
+export const ORDER_REFUSED = 'Task trả đơn không dùng thao tác này.'
+
 /** The three levels in the order of their number; the words of the card, the sheet and the filter. */
 export const DESIGN_PRIORITY_LABEL: Record<DesignPriority, string> = { 0: 'Bình thường', 1: 'Cao', 2: 'Khẩn' }
 export const DESIGN_PRIORITIES: readonly DesignPriority[] = [0, 1, 2]
@@ -136,6 +145,9 @@ export const DESIGN_EVENT_LABEL: Record<DesignTaskEventKind, string> = {
   prioritized: 'Đổi mức ưu tiên',
   withdrawn: 'Rút yêu cầu',
   imported: 'Nhập từ Lark',
+  file_taken_in: 'File đã vào đơn',
+  file_kept: 'File đã có sẵn, giữ nguyên',
+  fix_requested: 'Yêu cầu sửa file',
 }
 
 /** The words of the fields a task's own moves name in their history notes. */

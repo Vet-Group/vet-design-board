@@ -23,6 +23,8 @@ ALLOWED = {
 	"lock_points": {"done"},
 	"annotate": {"done"},
 	"priority": {"todo", "in_progress", "submitted", "returned", "paused"},
+	"submit_order": {"in_progress", "returned", "done"},
+	"request_fix": {"done"},
 }
 TARGET = {
 	"claim": "in_progress",
@@ -33,6 +35,7 @@ TARGET = {
 	"pause": "paused",
 	"void": "void",
 	"withdraw": "void",
+	"submit_order": "done",
 }
 CASES = [(a, s) for a in ALLOWED for s in flow.STATUSES]
 

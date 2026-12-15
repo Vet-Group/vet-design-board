@@ -18,7 +18,7 @@ from vet_design_board.design_board_hooks import (
 from vet_design_board.old_paths import OLD_PATHS
 
 # The lowest version of the vet_erp contract this app needs.
-CONTRACT = "1.10"
+CONTRACT = "1.11"
 
 _BOARD = "vet_design_board.screens.design_board."
 _TASK = "vet_design_board.design_task."
@@ -143,3 +143,9 @@ SAVED_VIEW_LISTS = (
 		"default_roles": ["VET Creative Lead"],
 	},
 )
+
+# The tasks of order items, kept by this app for the order page of vet_erp (`vet_design.order_design`): make or find the
+# task of a design and placement, read the tasks (only reads), and send the latest done one back to its designer.
+ORDER_DESIGN_OPEN = ("vet_design_board.design_order.open_for_line",)
+ORDER_DESIGN_TASKS = ("vet_design_board.design_order.of_designs",)
+ORDER_DESIGN_FIX = ("vet_design_board.design_order.request_fix",)

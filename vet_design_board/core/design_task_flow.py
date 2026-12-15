@@ -3,7 +3,8 @@
 A store brief starts `todo`; a designer claims it (`in_progress`) and submits it (`submitted`); the seller approves it
 (`done`) or returns it with a reason (`returned`, to be submitted again). A task can be paused with a reason and resumed
 to the state it was paused from, or voided with a reason before it is done. A done task only takes the moves that keep
-it done: voiding its SKU, changing its category, locking its points, a note.
+it done: voiding its SKU, changing its category, locking its points, a note. A task of work type `order` goes from
+`in_progress` to `done` at its designer's submit, with no `submitted` state.
 
 Pure functions, no Frappe.
 """
@@ -42,6 +43,10 @@ MOVES: dict[str, tuple[frozenset[str], str | None]] = {
 	"lock_points": (frozenset({DONE}), None),
 	"annotate": (frozenset({DONE}), None),
 	"priority": (frozenset({TODO, IN_PROGRESS, SUBMITTED, RETURNED, PAUSED}), None),
+	# An order task (`design_order`) has no seller to decide: the designer's file is taken in by the submit, which makes
+	# the task done; Fulfillment may ask for a fix of a done one, and the designer's next submit is a move from done to done.
+	"submit_order": (frozenset({IN_PROGRESS, RETURNED, DONE}), DONE),
+	"request_fix": (frozenset({DONE}), None),
 }
 REASON_REQUIRED = frozenset({"return", "pause", "void", "withdraw", "void_sku", "change_category"})
 MAX_REASON = 1000

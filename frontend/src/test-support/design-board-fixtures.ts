@@ -160,6 +160,7 @@ export const sheet = (extra: Partial<DesignTaskSheet> = {}): DesignTaskSheet => 
   lark_files: [],
   related: { parent: [], revisions: [], siblings: [], replaces: [], replaced_by: [] },
   actions: actions(),
+  order: null,
   ...extra,
 })
 

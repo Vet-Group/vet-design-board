@@ -11,7 +11,9 @@
   people of other stores too). Each board reads again through the read rules.
 - A card to the store's Lark groups (`design_lark`): to the designers group when a task is made (a sibling, a revision
   and a replacement too), to the store group at every submission with that round's number, and for a comment to the
-  designers group again, at most one a task in 15 minutes. No other move sends one.
+  designers group again, at most one a task in 15 minutes. A fix asked of an order task sends the designer the card of
+  a task sent back. An order task has no submission to decide, so no card goes to the store group. No other move
+  sends one.
 """
 
 import frappe
@@ -42,6 +44,9 @@ TOLD = {
 	"pause": ("designer", "Task tạm ngưng", None),
 	"void": ("designer", "Task đã huỷ", None),
 	"withdraw": ("designer", "Yêu cầu đã được rút", None),
+	# An order task (`design_order`): the file the designer submitted is in the order; Fulfillment asks for a fix.
+	"submit_order": ("requested_by", "File đã vào đơn", None),
+	"request_fix": ("designer", "Trả sửa", FIX),
 	"comment": (OTHER_PARTY, "Bình luận mới", None),
 }
 
@@ -67,7 +72,7 @@ def after_move(name: str, action: str) -> None:
 		design_lark.queue_comment(name, frappe.session.user)
 	if action in ("create", "revise", "assign"):
 		design_lark.queue_designer(name, design_lark_card.ASSIGNED, cint(task.rounds_count))
-	elif action == "return":
+	elif action in ("return", "request_fix"):
 		design_lark.queue_designer(name, design_lark_card.FIX, cint(task.rounds_count))
 	tell_board(name)
 

@@ -63,6 +63,25 @@ def test_a_video_task_and_a_task_without_deadline_or_category():
 	assert not [field for field in fields(card) if field.startswith("Lần")]
 
 
+def test_an_order_task_card_has_its_title_and_the_same_plain_fields_and_no_submission_card():
+	card = lc.card("created", **{**INPUTS, "work_type": "order", "category": ""}, link=LINK)
+	assert card["header"]["title"]["content"] == "Task trả đơn mới"
+	assert fields(card) == [
+		"SKU: MUG-ABC61",
+		"Store: ABC",
+		"Loại việc: Trả đơn",
+		"Loại thiết kế: -",
+		"Hạn: 09/12/2026",
+	]
+	assert {element["text"]["tag"] for element in card["body"]["elements"]} == {"plain_text"}
+	# Nobody decides an order task, so no submission card exists for it.
+	with pytest.raises(ValueError):
+		lc.card("submitted", **{**INPUTS, "work_type": "order"}, link=LINK + "&decide=1")
+	# A fix asked of it sends the designer the card of a task sent back.
+	fix = lc.for_designer(lc.FIX, **{**INPUTS, "work_type": "order"}, designer="An", trial=False, link=LINK)
+	assert "Loại việc: Trả đơn" in fields(fix) and "Trả sửa lần: 2" in fields(fix)
+
+
 def test_the_card_serializes_and_keeps_the_inputs_as_plain_text():
 	card = lc.card("created", **{**INPUTS, "sku": "MUG-*AB*[x](y)"}, link=LINK)
 	assert "SKU: MUG-*AB*[x](y)" in fields(card)

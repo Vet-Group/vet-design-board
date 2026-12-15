@@ -130,7 +130,7 @@ function chipsOf(card: DesignTaskCard, status: boolean) {
   const priority = card.status === 'done' ? 0 : card.priority
   const wait = card.status === 'submitted' && card.last_submitted_at ? waiting(card.last_submitted_at) : null
   const age = columnAge(card)
-  if (!status && !due && !wait && !age && priority < 1 && card.rounds_count <= 1 && !card.has_sales && !card.sales && !card.is_legacy) return null
+  if (!status && !due && !wait && !age && priority < 1 && card.rounds_count <= 1 && !card.has_sales && !card.sales && !card.is_legacy && !card.fix_requested) return null
   return { priority, wait, age }
 }
 
@@ -139,7 +139,8 @@ const RESERVE = 'min-h-7 pr-28 mobile:min-h-9'
 
 /**
  * The chips of a card: its status where no column says it (`status`, the gallery), the priority (only high and urgent),
- * the deadline (none once done), the days in its column, the wait for review, the round, sales and the Lark origin.
+ * the deadline (none once done), the days in its column, the wait for review, the round, sales, "Cần sửa file" on an
+ * order task Fulfillment sent back, and the Lark origin.
  */
 function CardChips({ card, status = false, reserve = false }: { card: DesignTaskCard; status?: boolean; reserve?: boolean }) {
   const chips = chipsOf(card, status)
@@ -154,6 +155,7 @@ function CardChips({ card, status = false, reserve = false }: { card: DesignTask
       {wait ? <Badge tone={wait.late ? 'warn' : 'neutral'}>{wait.text}</Badge> : null}
       {card.rounds_count > 1 ? <Badge tone="neutral">Lần {formatNumber(card.rounds_count)}</Badge> : null}
       <SalesChip task={card} />
+      {card.fix_requested ? <Badge tone="warn">Cần sửa file</Badge> : null}
       {card.is_legacy ? (
         <Badge tone="line" className="px-1.5 text-[11px] text-muted">
           Lark

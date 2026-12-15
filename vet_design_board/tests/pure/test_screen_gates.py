@@ -37,7 +37,9 @@ OWN_GATE_ENDPOINTS = {
 	("design_overview.py", "designer_stats"),
 	("design_overview.py", "lead_stats"),
 }
-OWN_GATE_MARKERS = ("require_reader(", "access.require(", "_require_reader(")
+# `design_order.holds(` is the gate of the sheet of an order task for a Fulfillment person who reads its line, beside the
+# board's own read (`design_board.task`).
+OWN_GATE_MARKERS = ("require_reader(", "access.require(", "_require_reader(", "design_order.holds(")
 
 
 def whitelisted_endpoints():

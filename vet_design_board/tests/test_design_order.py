@@ -1,0 +1,337 @@
+"""The design tasks of order items, through vet_erp's own case for them (`testing.OrderDesignCase`): a line of the upload
+tests, a designer's file as the board holds it, and the real `take_in_board_file` the submit calls. The board's tasks
+are the ones this app registers, so vet_erp asks `of_designs` for the designer, as it does in production."""
+
+import hashlib
+from datetime import timedelta
+
+import frappe
+from frappe.utils import getdate, now_datetime
+from vet_erp.contract import testing
+
+from vet_design_board import design_order, design_task
+from vet_design_board.design_board_setup import CATEGORY, PRODUCT, SKU, STORE, TASK
+from vet_design_board.screens import design_board
+
+DRAWER, APPROVER, OUTSIDER, DESIGN = (
+	testing.DRAWER,
+	testing.APPROVER,
+	testing.OUTSIDER,
+	testing.REQUEST_SKU,
+)
+DESIGNER_B = testing.email("order-designer-b")
+GIF = b"GIF89a" + bytes(40)
+KEY = f"{DESIGN}|front"
+TASK_FIELDS = [
+	"status",
+	"fix_requested",
+	"fix_note",
+	"designer",
+	"points",
+	"done_day",
+	"rounds_count",
+	"order_key",
+	"order_line",
+	"order_design",
+	"placement",
+	"work_type",
+	"sku_ref",
+	"design_store",
+]
+
+
+class OrderTaskCase(testing.OrderDesignCase):
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		testing.make_user(DESIGNER_B, ("VET Designer",))
+
+	def setUp(self):
+		super().setUp()
+		if not frappe.db.exists(PRODUCT, "MUG"):
+			frappe.get_doc({"doctype": PRODUCT, "product_code": "MUG", "label": "Mug"}).insert(
+				ignore_permissions=True
+			)
+		self.category = frappe.db.get_value(CATEGORY, {"category_name": "Order mug"}) or (
+			frappe.get_doc({"doctype": CATEGORY, "category_name": "Order mug", "product": "MUG", "points": 2})
+			.insert(ignore_permissions=True)
+			.name
+		)
+		self.board_store = self.make_store("ORD")
+
+	def make_store(self, code: str, **values) -> str:
+		found = frappe.db.get_value(STORE, {"store_code": code})
+		if found:
+			frappe.db.set_value(STORE, found, {"channel_store": self.store(), **values})
+			return found
+		return (
+			frappe.get_doc(
+				{
+					"doctype": STORE,
+					"store_code": code,
+					"label": f"Store {code}",
+					"channel_store": self.store(),
+					"status": "live",
+					"no_lark_history": 1,
+					**values,
+				}
+			)
+			.insert(ignore_permissions=True)
+			.name
+		)
+
+	def open(self, user=APPROVER, placement="front", files=None, **kwargs) -> dict:
+		"""What vet_erp passes the board once the person's ask is checked."""
+		return self.as_user(
+			user,
+			design_order.open_for_line,
+			self.line,
+			DESIGN,
+			placement,
+			self.store(),
+			"Missing file",
+			kwargs.pop("note", "Logo to hơn"),
+			files or [],
+			now_datetime() + timedelta(hours=24),
+			**kwargs,
+		)
+
+	def claimed(self, user=DRAWER) -> str:
+		task = self.open()["task"]
+		self.as_user(user, design_task.claim, task, "todo")
+		return task
+
+	def hand_in(self, task: str, data: bytes | None = None, user=DRAWER, name="front.png", **kwargs):
+		file = self.board_file(data or self.master(), name, user)
+		seen = frappe.db.get_value(TASK, task, "status")
+		return self.as_user(user, design_task.submit, task, seen, result_files=[file.name], **kwargs)
+
+	def row(self, task: str) -> frappe._dict:
+		return frappe.db.get_value(TASK, task, TASK_FIELDS, as_dict=True)
+
+	def events(self, task: str) -> list[str]:
+		return frappe.get_all(
+			"VET Design Task Event", filters={"parent": task}, pluck="event", order_by="idx asc"
+		)
+
+
+class TestOpening(OrderTaskCase):
+	def test_opening_twice_gives_one_task_and_no_sku(self):
+		skus = frappe.db.count(SKU)
+		mine = self.board_file(b"reference one", "reference.png", APPROVER)
+		first = self.open(files=[(mine.name, mine.file_url)])
+		second = self.open(user=testing.LEAD)
+		self.assertEqual((first["created"], second["created"]), (True, False))
+		self.assertEqual(first["task"], second["task"])
+		self.assertEqual(frappe.db.count(TASK, {"order_key": KEY}), 1)
+		self.assertEqual(frappe.db.count(SKU), skus)
+		row = self.row(first["task"])
+		self.assertEqual(
+			(row.work_type, row.status, row.sku_ref, row.design_store, row.order_key),
+			("order", "todo", None, self.board_store, KEY),
+		)
+		self.assertEqual((row.order_line, row.order_design, row.placement), (self.line, DESIGN, "front"))
+		task = frappe.get_doc(TASK, first["task"])
+		self.assertEqual((task.requested_by, task.quantity), (APPROVER, 1))
+		self.assertIn("Logo to hơn", task.request_text)
+		self.assertEqual(
+			frappe.db.get_value("File", mine.name, ["attached_to_doctype", "attached_to_name"]),
+			(TASK, first["task"]),
+		)
+		self.assertEqual(first["route"], f"/design/board?task={first['task']}")
+
+	def test_a_done_task_does_not_hold_the_key_so_the_next_ask_makes_a_new_task(self):
+		task = self.claimed()
+		self.hand_in(task)
+		again = self.open()
+		self.assertTrue(again["created"])
+		self.assertNotEqual(again["task"], task)
+
+	def test_no_store_and_several_stores_make_no_task(self):
+		frappe.db.set_value(STORE, self.board_store, "status", "closed")
+		self.assertEqual(self.open(), {"no_store": self.store()})
+		frappe.db.set_value(STORE, self.board_store, "status", "live")
+		other = self.make_store("ORE")
+		asked = self.open()
+		self.assertEqual({row["name"] for row in asked["stores"]}, {self.board_store, other})
+		self.assertEqual(frappe.db.count(TASK, {"order_key": KEY}), 0)
+		made = self.open(design_store=other)
+		self.assertEqual(frappe.db.get_value(TASK, made["task"], "design_store"), other)
+
+
+class TestSubmitting(OrderTaskCase):
+	def test_a_submit_takes_the_file_in_and_pays_once(self):
+		task = self.claimed()
+		frappe.db.set_value(TASK, task, "category", self.category)
+		data = self.master()
+		self.assertEqual(self.hand_in(task, data), "done")
+		row = self.row(task)
+		self.assertEqual(
+			(row.status, row.points, row.done_day, row.rounds_count, row.order_key, row.fix_requested),
+			("done", 2, getdate(), 1, None, 0),
+		)
+		artwork = self.artwork(DESIGN)
+		self.assertEqual((artwork.status, artwork.source, artwork.drawn_by), ("Approved", "board", DRAWER))
+		self.assertEqual(artwork.checksum, hashlib.sha256(data).hexdigest())
+		self.assertEqual(self.events(task)[-1], "file_taken_in")
+
+	def test_a_file_that_a_person_put_in_use_is_kept_and_the_task_is_still_done(self):
+		self.send(self.master(), user=testing.DUAL)
+		task = self.claimed()
+		self.hand_in(task, self.master(pixel=(1, 2, 3, 255)))
+		self.assertEqual(self.row(task).status, "done")
+		self.assertEqual(self.events(task)[-1], "file_kept")
+		self.assertEqual(self.artwork(DESIGN).source, "upload")
+
+	def test_a_refusal_of_the_take_in_rolls_the_submit_back(self):
+		task = self.claimed()
+		before = self.row(task)
+		file = self.board_file(GIF, "front.png", DRAWER)
+		with self.assertRaisesRegex(frappe.ValidationError, "not the PNG or JPG"):
+			self.as_user(DRAWER, design_task.submit, task, "in_progress", result_files=[file.name])
+		self.assertEqual(self.row(task), before)
+		self.assertEqual(self.events(task), ["created", "claimed"])
+		self.assertEqual(frappe.db.count("VET Design Task Round", {"parent": task}), 0)
+		self.assertFalse(frappe.db.get_value("File", file.name, "attached_to_name"))
+		self.assertEqual(frappe.get_all("VET Artwork", filters={"parent": DESIGN}), [])
+
+	def test_only_the_designer_of_the_task_submits_and_only_a_file(self):
+		task = self.claimed()
+		file = self.board_file(self.master(), "front.png", DESIGNER_B)
+		for user in (DESIGNER_B, OUTSIDER):
+			with self.subTest(user=user), self.assertRaises(frappe.PermissionError):
+				self.as_user(user, design_task.submit, task, "in_progress", result_files=[file.name])
+		mine = self.board_file(self.master(), "front.png", DRAWER)
+		for kwargs in (
+			{"result_links": "https://example.test/x"},
+			{"result_files": [mine.name, self.board_file(self.master(), "b.png", DRAWER).name]},
+			{},
+		):
+			with self.subTest(kwargs), self.assertRaisesRegex(frappe.ValidationError, "(một file|ít nhất)"):
+				self.as_user(DRAWER, design_task.submit, task, "in_progress", **kwargs)
+		self.assertEqual(self.row(task).status, "in_progress")
+		self.assertEqual(frappe.get_all("VET Artwork", filters={"parent": DESIGN}), [])
+
+	def test_nobody_approves_or_returns_an_order_task(self):
+		task = self.claimed()
+		self.hand_in(task)
+		for fn, args in (
+			(design_task.approve, (task, 1)),
+			(design_task.return_, (task, 1, "again")),
+			(design_task.revise, (task, "again")),
+			(design_task.void_sku, (task, "no")),
+		):
+			with (
+				self.subTest(fn.__name__),
+				self.assertRaises((frappe.ValidationError, frappe.PermissionError)),
+			):
+				self.as_user("Administrator", fn, *args)
+		self.assertEqual(self.row(task).status, "done")
+
+
+class TestFixing(OrderTaskCase):
+	def done_task(self) -> str:
+		task = self.claimed()
+		frappe.db.set_value(TASK, task, "category", self.category)
+		self.hand_in(task)
+		return task
+
+	def test_a_fix_returns_the_task_and_the_next_submit_replaces_the_file_without_paying_again(self):
+		task = self.done_task()
+		done = self.row(task)
+		# Not before Fulfillment asks.
+		with self.assertRaisesRegex(frappe.ValidationError, "(đổi trạng thái)"):
+			self.hand_in(task, self.master(pixel=(9, 9, 9, 255)))
+		out = self.as_user(APPROVER, design_order.request_fix, DESIGN, "front", "Cạnh bị cắt")
+		self.assertEqual(out, {"task": task, "status": "done"})
+		row = self.row(task)
+		self.assertEqual(
+			(row.status, row.fix_requested, row.fix_note, row.order_key), ("done", 1, "Cạnh bị cắt", KEY)
+		)
+		self.assertEqual(self.events(task)[-1], "fix_requested")
+		again = self.open()
+		self.assertEqual((again["task"], again["created"]), (task, False))
+		with self.assertRaisesRegex(frappe.ValidationError, "đang chờ"):
+			self.as_user(APPROVER, design_order.request_fix, DESIGN, "front", "Again")
+		second = self.master(pixel=(1, 2, 3, 255))
+		self.hand_in(task, second)
+		row = self.row(task)
+		self.assertEqual(
+			(row.status, row.fix_requested, row.fix_note, row.order_key, row.rounds_count),
+			("done", 0, None, None, 2),
+		)
+		self.assertEqual((row.points, row.done_day), (done.points, done.done_day))
+		self.assertEqual(self.artwork(DESIGN).checksum, hashlib.sha256(second).hexdigest())
+
+	def test_no_fix_without_a_done_task_and_none_over_a_newer_open_one(self):
+		with self.assertRaisesRegex(frappe.ValidationError, "Chưa có file"):
+			self.as_user(APPROVER, design_order.request_fix, DESIGN, "front", "Fix")
+		task = self.done_task()
+		newer = self.open()["task"]
+		self.assertNotEqual(newer, task)
+		with self.assertRaisesRegex(frappe.ValidationError, "task mới"):
+			self.as_user(APPROVER, design_order.request_fix, DESIGN, "front", "Fix")
+
+
+class TestWatching(OrderTaskCase):
+	def test_the_tasks_are_read_without_a_write_and_without_free_text(self):
+		done = self.claimed()
+		self.hand_in(done)
+		open_ = self.open()["task"]
+		before = frappe.db.sql("select name, modified, events_count from `tabVET Design Task` order by name")
+		rows = design_order.of_designs([(DESIGN, "front"), (DESIGN, "back")])
+		self.assertEqual(
+			frappe.db.sql("select name, modified, events_count from `tabVET Design Task` order by name"),
+			before,
+		)
+		self.assertEqual({row["task"] for row in rows}, {done, open_})
+		by_task = {row["task"]: row for row in rows}
+		self.assertEqual(
+			(by_task[done]["status"], by_task[done]["designer"], by_task[done]["rounds"]), ("done", DRAWER, 1)
+		)
+		self.assertEqual((by_task[open_]["status"], by_task[open_]["line"]), ("todo", self.line))
+		allowed = {
+			"task",
+			"design",
+			"placement",
+			"line",
+			"status",
+			"fix_requested",
+			"designer",
+			"rounds",
+			"route",
+		}
+		self.assertTrue(all(set(row) == allowed for row in rows))
+		self.assertEqual(design_order.of_designs([]), [])
+
+	def test_a_done_task_waiting_for_a_fix_is_open_and_a_voided_one_is_not_listed(self):
+		task = self.claimed()
+		self.hand_in(task)
+		self.as_user(APPROVER, design_order.request_fix, DESIGN, "front", "Fix")
+		(row,) = design_order.of_designs([(DESIGN, "front")])
+		self.assertEqual((row["task"], row["status"], row["fix_requested"]), (task, "done", True))
+		frappe.db.set_value(TASK, task, "status", "void")
+		self.assertEqual(design_order.of_designs([(DESIGN, "front")]), [])
+
+	def test_the_sheet_shows_the_line_to_the_designer_and_to_fulfillment_and_to_no_one_else(self):
+		task = self.claimed()
+		for user in (DRAWER, APPROVER):
+			sheet = self.as_user(user, design_board.task, task)
+			self.assertIn("print_specs", sheet["order"], user)
+			self.assertIn("brief", sheet["order"])
+			self.assertEqual(sheet["task"]["work_type"], "order")
+			self.assertNotIn("order_key", sheet["task"])
+		with self.assertRaises(frappe.PermissionError):
+			self.as_user(OUTSIDER, design_board.task, task)
+		self.assertNotIn("brief", frappe.get_doc(TASK, task).as_dict())
+
+	def test_an_order_task_is_voided_only_before_it_is_done_and_frees_its_key(self):
+		task = self.open()["task"]
+		self.assertEqual(self.as_user("Administrator", design_task.void, task, "todo", "not needed"), "void")
+		self.assertIsNone(self.row(task).order_key)
+		again = self.open()
+		self.assertTrue(again["created"])
+		self.as_user(DRAWER, design_task.claim, again["task"], "todo")
+		self.hand_in(again["task"])
+		with self.assertRaises(frappe.ValidationError):
+			self.as_user("Administrator", design_task.void, again["task"], "done", "late")

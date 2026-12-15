@@ -1,0 +1,61 @@
+"""What keeps the order tasks narrow, read from the source alone (no site, no Frappe), by pytest: the three functions
+vet_erp calls are registered, not whitelisted, and `of_designs` only reads; the file of a designer is put in use by one
+call, made before the task is done; no other module of the app makes that call."""
+
+import ast
+from pathlib import Path
+
+APP = Path(__file__).resolve().parents[2]  # the vet_design_board package
+REGISTERED = {
+	"ORDER_DESIGN_OPEN": "open_for_line",
+	"ORDER_DESIGN_TASKS": "of_designs",
+	"ORDER_DESIGN_FIX": "request_fix",
+}
+WRITES = ("write(", "set_value", ".insert(", ".save(", "db_set", "delete", "_attach(", "sql(")
+
+
+def source() -> ast.Module:
+	return ast.parse((APP / "design_order.py").read_text(encoding="utf-8"))
+
+
+def function(name: str) -> ast.FunctionDef:
+	return next(n for n in source().body if isinstance(n, ast.FunctionDef) and n.name == name)
+
+
+def test_the_contract_registers_the_three_functions_of_the_module():
+	tree = ast.parse((APP / "vet_contract.py").read_text(encoding="utf-8"))
+	found = {
+		t.id: ast.literal_eval(node.value)
+		for node in tree.body
+		if isinstance(node, ast.Assign)
+		for t in node.targets
+		if isinstance(t, ast.Name) and t.id in REGISTERED
+	}
+	assert found == {key: (f"vet_design_board.design_order.{name}",) for key, name in REGISTERED.items()}
+	for name in REGISTERED.values():
+		function(name)
+
+
+def test_no_function_of_the_module_is_whitelisted():
+	"""vet_erp checked the feature and the line before it calls; a whitelisted copy would be a way around that."""
+	for node in source().body:
+		if isinstance(node, ast.FunctionDef):
+			assert not any("whitelist" in ast.unparse(d) for d in node.decorator_list), node.name
+
+
+def test_the_task_reader_only_reads():
+	text = ast.unparse(function("of_designs"))
+	assert not [word for word in WRITES if word in text]
+
+
+def test_the_file_is_taken_in_before_the_task_is_done_and_by_this_module_alone():
+	text = ast.unparse(function("submit_order"))
+	assert 0 < text.index("take_in_board_file(") < text.index("design_task.write(")
+	assert "rollback(save_point" in text
+	callers = [
+		path.name
+		for path in sorted(APP.rglob("*.py"))
+		if "tests" not in path.relative_to(APP).parts
+		and "take_in_board_file" in path.read_text(encoding="utf-8")
+	]
+	assert callers == ["design_order.py"]
