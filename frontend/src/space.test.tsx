@@ -9,6 +9,7 @@ import { SPACE } from './space-data'
 
 vi.mock('./routes/design/board', () => ({ DesignBoard: () => <h1>screen board</h1> }))
 vi.mock('./routes/design/points', () => ({ DesignPoints: () => <h1>screen points</h1> }))
+vi.mock('./routes/design/requests', () => ({ DesignRequests: () => <h1>screen requests</h1> }))
 vi.mock('./routes/design/overview', () => ({ DesignOverview: () => <h1>screen overview</h1> }))
 vi.mock('./routes/design/catalog', () => ({ DesignCatalog: () => <h1>screen catalog</h1> }))
 // The frame listens on the socket of the Workspace's provider, which a test has none of.

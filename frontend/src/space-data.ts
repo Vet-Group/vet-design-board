@@ -15,6 +15,7 @@ export const SPACE = {
   order: 10,
   sub: [
     { id: 'design-board', label: 'Bảng thiết kế', path: '/design/board', features: ['design.board.read'] },
+    { id: 'design-requests', label: 'Yêu cầu thiết kế', path: '/design/requests', features: ['design.task.work'] },
     { id: 'design-overview', label: 'Tổng quan thiết kế', path: '/design/overview', features: ['design.board.read', 'design.points.read'] },
     { id: 'design-points', label: 'Điểm thiết kế', path: '/design/points', features: ['design.points.read', 'design.task.work'] },
     { id: 'design-catalog', label: 'Danh mục thiết kế', path: '/design/catalog', features: ['design.catalog.manage', 'design.product.manage'] },
