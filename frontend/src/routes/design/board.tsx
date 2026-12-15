@@ -468,16 +468,16 @@ function Board({
   // The board's own cards, then the read-only Lark cards under a group that folds. A folded group draws none of them, so the keyboard walks past them and their pictures are not loaded. `more`: the column can still load cards, so the group's count is a floor.
   const cardList = (cards: DesignTaskCard[], status: DesignColumnStatus, more: boolean, suffix = '') => {
     const lark = cards.filter((card) => card.is_legacy)
-    if (!lark.length) return cardItems(cards)
     const own = cards.filter((card) => !card.is_legacy)
     const open = !larkFolded(status)
     const id = `design-lark-${status}${suffix}`
     return (
       <>
         {own.length ? cardItems(own) : null}
+        {lark.length ? (
         <div className="flex flex-col gap-2">
           <div className="text-[12.5px] font-semibold">
-            <button type="button" aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => onToggleLark(status)} className="inline-flex min-h-8 w-full items-center gap-1.5 rounded-control px-1 text-muted hover:bg-selected mobile:min-h-11">
+            <button type="button" aria-expanded={open} aria-controls={open ? id : undefined} title={open ? 'Gập nhóm task Lark' : 'Mở nhóm task Lark'} onClick={() => onToggleLark(status)} className="inline-flex min-h-8 w-full items-center gap-1.5 rounded-control px-1 text-muted hover:bg-selected mobile:min-h-11">
               <ChevronDown aria-hidden className={cn('size-4 flex-none transition-transform duration-150 ease-out', !open && '-rotate-90')} />
               <span className="tabular-nums">
                 Lark · {formatNumber(lark.length)}
@@ -487,6 +487,7 @@ function Board({
           </div>
           {open ? <div id={id}>{cardItems(lark)}</div> : null}
         </div>
+        ) : null}
       </>
     )
   }
@@ -501,8 +502,8 @@ function Board({
           loads={loads}
           loading={loadingMore === column.status}
           busy={loadingMore !== null}
-          // A folded Lark group asks for nothing by itself: the button stays for whoever wants the rest.
-          halted={halted[column.status] !== undefined || (larkFolded(column.status) && column.cards.some((card) => card.is_legacy))}
+          // A folded Lark group asks for nothing by itself (Lark rows sort last, except in Xong, which sorts by date): the button stays.
+          halted={halted[column.status] !== undefined || (column.status !== 'done' && larkFolded(column.status) && column.cards.some((card) => card.is_legacy))}
           shown={column.cards.length}
           total={column.count}
           onMore={() => onMore(column.status, column.cards.length)}
@@ -584,7 +585,7 @@ function Board({
                   ) : (
                     // An empty cell is quiet (no border, no fill) until a card is dragged and it takes a drop.
                     <DropColumn key={lane.key} {...cellProps} className={cn('flex min-h-10 min-w-0 flex-col gap-2 rounded-card border p-2', cards.length ? 'border-divider' : 'border-transparent bg-transparent')}>
-                      {cards.length ? cardList(cards, column.status, false, `-${row}`) : null}
+                      {cards.length ? cardList(cards, column.status, column.cards.length < column.count, `-${row}`) : null}
                     </DropColumn>
                   )
                 })}
@@ -763,8 +764,10 @@ function BoardScreen({ mayCreate, mayManage, mayWork, mayDecide }: { mayCreate: 
   const [density] = useDensity(session.user, session.roles)
   const [cardDensity, setCardDensity] = useCardDensity(session.user)
   const [collapsed, toggleColumn] = useCollapsedColumns(session.user)
-  const [larkFolded, toggleLark] = useLarkFolds(session.user)
+  const [larkFoldedStored, toggleLark] = useLarkFolds(session.user)
   const [url, setUrl] = useQueryStates(urlParsers, { history: 'push' })
+  // Lark is all the person asked to see: its group stays open.
+  const larkFolded = (status: DesignColumnStatus) => url.legacy !== 1 && larkFoldedStored(status)
   const [toast, setToast] = useState<(Toast & { task?: string; filters?: string; undo?: UndoMove; undoKey?: string }) | null>(null)
   const [creating, setCreating] = useState<{ prefill: TaskPrefill | null } | null>(null)
   // The cards "Xem thêm" loaded, per column, for the filters in force: the board is read with them (`shown`), so a read
