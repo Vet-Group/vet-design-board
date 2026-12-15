@@ -63,6 +63,9 @@ class OrderTaskCase(testing.OrderDesignCase):
 			.name
 		)
 		self.board_store = self.make_store("ORD")
+		# vet_erp makes the design of the line before it opens a task (`order_design.open_task`); these tests open directly
+		if not frappe.db.exists("VET Design", DESIGN):
+			frappe.get_doc({"doctype": "VET Design", "design_code": DESIGN}).insert(ignore_permissions=True)
 
 	def make_store(self, code: str, **values) -> str:
 		found = frappe.db.get_value(STORE, {"store_code": code})
