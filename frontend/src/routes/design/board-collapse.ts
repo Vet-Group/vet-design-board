@@ -27,3 +27,35 @@ export function useCollapsedColumns(user: string): [ReadonlySet<DesignColumnStat
   }
   return [new Set(collapsed), toggle]
 }
+
+const LARK_KEY = 'vet.design-lark-folded:'
+/** The columns whose Lark group starts folded: the ones people work in, where the read-only history only gets in the way. */
+const LARK_FOLDED_BY_DEFAULT: readonly DesignColumnStatus[] = ['todo', 'in_progress']
+
+function readLarkChoices(user: string): Partial<Record<DesignColumnStatus, boolean>> {
+  try {
+    const stored: unknown = JSON.parse(window.localStorage.getItem(LARK_KEY + user) ?? '{}')
+    if (typeof stored !== 'object' || stored === null) return {}
+    // Only the columns of the board, each with a plain yes or no: anything else is not ours and falls back to the default.
+    const choices = stored as Record<string, unknown>
+    return Object.fromEntries(DESIGN_COLUMNS.flatMap((status) => (typeof choices[status] === 'boolean' ? [[status, choices[status]]] : [])))
+  } catch {
+    return {} // storage blocked or not ours: the defaults, for as long as the page is open
+  }
+}
+
+/** Whether the Lark group of a column is folded, and the toggle: the default per column until the person chooses, then their choice, remembered on this browser. */
+export function useLarkFolds(user: string): [(status: DesignColumnStatus) => boolean, (status: DesignColumnStatus) => void] {
+  const [choices, setChoices] = useState(() => readLarkChoices(user))
+  const folded = (status: DesignColumnStatus) => choices[status] ?? LARK_FOLDED_BY_DEFAULT.includes(status)
+  const toggle = (status: DesignColumnStatus) => {
+    const next = { ...choices, [status]: !folded(status) }
+    setChoices(next)
+    try {
+      window.localStorage.setItem(LARK_KEY + user, JSON.stringify(next))
+    } catch {
+      // A preference that cannot be saved is not worth an error message.
+    }
+  }
+  return [folded, toggle]
+}

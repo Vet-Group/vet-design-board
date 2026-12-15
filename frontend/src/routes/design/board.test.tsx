@@ -11,7 +11,7 @@ import { mockListSizes } from '../../test-support/list-sizes'
 import { choose } from '../../test-support/combobox'
 import { actions, board, card, fields, options, round, row, sheet, DESIGNER, NOT_NOW, NO_RIGHT, OTHER_DESIGNER } from '../../test-support/design-board-fixtures'
 import type { DesignGrid } from '../../lib/design-board-api'
-import type { DesignBoardColumns, DesignBoardFilters, DesignBoardOptions, DesignDuplicate, DesignSkuSuggestion, DesignTaskRow, DesignTaskRows, DesignTaskSheet, DesignThemeSuggestion } from '../../types/design-board'
+import type { DesignBoardColumns, DesignBoardFilters, DesignTaskCard, DesignBoardOptions, DesignDuplicate, DesignSkuSuggestion, DesignTaskRow, DesignTaskRows, DesignTaskSheet, DesignThemeSuggestion } from '../../types/design-board'
 import { DesignBoard } from './board'
 import { CHECKING, NO_MOVE } from './board-drag'
 
@@ -148,6 +148,10 @@ const SELLER = [READ, 'design.task.create', 'design.task.decide']
 
 const USER = 'seller@example.test'
 const PRESET_KEY = `vet.design.board.preset:${USER}`
+/** Where the board remembers which Lark groups the person opened or folded. */
+const LARK_KEY = `vet.design-lark-folded:${USER}`
+/** Every Lark group open, as a person who opened them all has it. */
+const openLark = () => window.localStorage.setItem(LARK_KEY, JSON.stringify({ todo: false, in_progress: false }))
 /** What a designer's queue asks the server: their tasks that are not done or void. */
 const QUEUE = { assigned: 'me', open: 1 } as const
 
@@ -983,6 +987,159 @@ describe('DesignBoard collapsible columns', () => {
   })
 })
 
+describe('DesignBoard Lark group', () => {
+  const lark = (name: string, status: DesignTaskCard['status']) => card({ name, sku: `LARK-${name}`, status, is_legacy: 1 })
+  const own = (name: string, status: DesignTaskCard['status']) => card({ name, sku: `OWN-${name}`, status, is_legacy: 0 })
+  const every = [
+    own('T1', 'todo'), lark('T2', 'todo'), lark('T3', 'todo'),
+    own('P1', 'in_progress'), lark('P2', 'in_progress'),
+    lark('S1', 'submitted'), lark('R1', 'returned'), lark('D1', 'done'), lark('Z1', 'paused'),
+  ]
+
+  it('folds the Lark cards of "Chờ làm" and "Đang thiết kế" by default and opens them in the other columns', () => {
+    state.board = query(board(every))
+    renderBoard('/design/board')
+    for (const [label, expanded] of [['Chờ làm', 'false'], ['Đang thiết kế', 'false'], ['Chờ duyệt', 'true'], ['Cần sửa', 'true'], ['Xong', 'true'], ['Tạm ngưng', 'true']] as const) {
+      expect(within(column(new RegExp(`^${label}`))).getByRole('button', { name: /^Lark · / }).getAttribute('aria-expanded')).toBe(expanded)
+    }
+    expect(screen.queryByText('LARK-T2')).toBeNull()
+    expect(screen.queryByText('LARK-P2')).toBeNull()
+    expect(screen.getByText('LARK-S1')).toBeTruthy()
+    expect(screen.getByText('LARK-D1')).toBeTruthy()
+    // The board's own cards stay where they were, before the group.
+    expect(screen.getByText('OWN-T1')).toBeTruthy()
+  })
+
+  it('counts the Lark cards of the column, with a plus while more can load, and leaves the column count alone', () => {
+    state.board = query(board([own('T1', 'todo'), lark('T2', 'todo'), lark('T3', 'todo')], { todo: 31 }))
+    renderBoard('/design/board')
+    expect(within(column(/^Chờ làm/)).getByRole('button', { name: 'Lark · 2+' })).toBeTruthy()
+    expect(within(column(/^Chờ làm/)).getByText('31')).toBeTruthy()
+    cleanup()
+    state.board = query(board([own('T1', 'todo'), lark('T2', 'todo'), lark('T3', 'todo')]))
+    renderBoard('/design/board')
+    expect(within(column(/^Chờ làm/)).getByRole('button', { name: 'Lark · 2' })).toBeTruthy()
+  })
+
+  it('shows as many cards as it counts when opened, and none while folded', async () => {
+    state.board = query(board(every))
+    renderBoard('/design/board')
+    const group = () => within(column(/^Chờ làm/)).getByRole('button', { name: 'Lark · 2' })
+    expect(group().getAttribute('aria-controls')).toBeNull()
+    await userEvent.click(group())
+    expect(group().getAttribute('aria-expanded')).toBe('true')
+    const shown = document.getElementById(group().getAttribute('aria-controls')!)!
+    expect(within(shown).getAllByText(/^LARK-/)).toHaveLength(2)
+    await userEvent.click(group())
+    expect(screen.queryByText('LARK-T2')).toBeNull()
+  })
+
+  it('is a real button the keyboard reaches, and a folded group leaves its cards out of the walk of J and K', async () => {
+    state.board = query(board([own('T1', 'todo'), lark('T2', 'todo')]))
+    renderBoard('/design/board')
+    const group = within(column(/^Chờ làm/)).getByRole('button', { name: 'Lark · 1' })
+    expect(group.tagName).toBe('BUTTON')
+    expect(group.getAttribute('type')).toBe('button')
+    await userEvent.keyboard('j')
+    expect(document.activeElement?.textContent).toContain('OWN-T1')
+    await userEvent.keyboard('j')
+    expect(document.activeElement?.textContent ?? '').not.toContain('LARK-T2')
+    group.focus()
+    await userEvent.keyboard('{Enter}')
+    expect(group.getAttribute('aria-expanded')).toBe('true')
+    expect(screen.getByText('LARK-T2')).toBeTruthy()
+  })
+
+  it('remembers the choice of each column for the person, folded or open', async () => {
+    state.board = query(board(every))
+    const first = renderBoard('/design/board')
+    await userEvent.click(within(column(/^Chờ làm/)).getByRole('button', { name: /^Lark · / }))
+    await userEvent.click(within(column(/^Xong/)).getByRole('button', { name: /^Lark · / }))
+    expect(JSON.parse(window.localStorage.getItem(LARK_KEY)!)).toEqual({ todo: false, done: true })
+    first.unmount()
+    renderBoard('/design/board')
+    expect(within(column(/^Chờ làm/)).getByRole('button', { name: /^Lark · / }).getAttribute('aria-expanded')).toBe('true')
+    expect(within(column(/^Đang thiết kế/)).getByRole('button', { name: /^Lark · / }).getAttribute('aria-expanded')).toBe('false')
+    expect(within(column(/^Xong/)).getByRole('button', { name: /^Lark · / }).getAttribute('aria-expanded')).toBe('false')
+    expect(within(column(/^Chờ duyệt/)).getByRole('button', { name: /^Lark · / }).getAttribute('aria-expanded')).toBe('true')
+  })
+
+  it('falls back to the defaults when the stored choice is not ours', () => {
+    state.board = query(board(every))
+    for (const stored of ['not json', '[1,2]', 'null', '{"todo":"no","bogus":true,"done":1}']) {
+      window.localStorage.setItem(LARK_KEY, stored)
+      const view = renderBoard('/design/board')
+      expect(within(column(/^Chờ làm/)).getByRole('button', { name: /^Lark · / }).getAttribute('aria-expanded')).toBe('false')
+      expect(within(column(/^Xong/)).getByRole('button', { name: /^Lark · / }).getAttribute('aria-expanded')).toBe('true')
+      view.unmount()
+    }
+  })
+
+  it('does not load more pages by itself while its group is folded, and does once it is open', async () => {
+    const watchers: { live: boolean }[] = []
+    const original = globalThis.IntersectionObserver
+    class Watcher {
+      live = true
+      constructor() {
+        watchers.push(this)
+      }
+      observe() {}
+      unobserve() {}
+      takeRecords() {
+        return []
+      }
+      disconnect() {
+        this.live = false
+      }
+    }
+    globalThis.IntersectionObserver = Watcher as unknown as typeof IntersectionObserver
+    try {
+      state.board = query(board([own('T1', 'todo'), lark('T2', 'todo')], { todo: 31 }))
+      renderBoard('/design/board')
+      expect(watchers.filter((watcher) => watcher.live)).toHaveLength(0)
+      // The button stays for whoever wants the rest.
+      expect(within(column(/^Chờ làm/)).getByRole('button', { name: 'Xem thêm' })).toBeTruthy()
+      await userEvent.click(within(column(/^Chờ làm/)).getByRole('button', { name: /^Lark · / }))
+      await waitFor(() => expect(watchers.filter((watcher) => watcher.live)).toHaveLength(1))
+    } finally {
+      globalThis.IntersectionObserver = original
+    }
+  })
+
+  it('draws no group for a column without Lark cards, and keeps the Lark cards unmovable', () => {
+    state.board = query(board([own('T1', 'todo'), lark('D1', 'done')]))
+    renderBoard('/design/board')
+    expect(within(column(/^Chờ làm/)).queryByRole('button', { name: /^Lark · / })).toBeNull()
+    expect(screen.getByText('OWN-T1').closest('li')?.getAttribute('draggable')).toBe('true')
+    expect(screen.getByText('LARK-D1').closest('li')?.getAttribute('draggable')).not.toBe('true')
+  })
+})
+
+describe('DesignBoard views of a computer and of a phone', () => {
+  it('offers no "Danh sách" on a computer, where the grid is the table', () => {
+    renderBoard('/design/board')
+    expect(screen.queryByRole('button', { name: 'Danh sách' })).toBeNull()
+    expect(['Bảng', 'Lưới', 'Ảnh'].every((label) => screen.getByRole('button', { name: label }))).toBe(true)
+  })
+
+  it('opens the grid for ?view=list on a computer, with the filters of the address', async () => {
+    state.rows = query({ rows: [row()], total: 1 })
+    renderBoard('/design/board?view=list&status=todo')
+    expect(await screen.findByRole('table', { name: 'Lưới task thiết kế' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Lưới' }).getAttribute('aria-pressed')).toBe('true')
+    expect(state.rowsAsked.at(-1)?.filters).toEqual({ status: 'todo' })
+  })
+
+  it('keeps the list of a phone, with its switcher as it was', () => {
+    mockViewport(375)
+    state.rows = query({ rows: [row()], total: 1 })
+    renderBoard('/design/board?view=list')
+    expect(screen.getByRole('button', { name: 'Danh sách' }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.queryByRole('table', { name: 'Lưới task thiết kế' })).toBeNull()
+    expect(['Bảng', 'Lưới', 'Ảnh'].every((label) => screen.getByRole('button', { name: label }))).toBe(true)
+  })
+})
+
 describe('DesignBoard on a phone', () => {
   it('folds the toolbar into a search row and a "Bộ lọc" sheet, with the touch size on the controls', async () => {
     mockViewport(375)
@@ -1083,7 +1240,7 @@ describe('DesignBoard views and filters in a view transition', () => {
     await openMoreFilters()
     await userEvent.click(screen.getByRole('button', { name: 'Chưa giao' }))
     expect(start).toHaveBeenCalledTimes(1)
-    await userEvent.click(screen.getByRole('button', { name: 'Danh sách' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Lưới' }))
     expect(start).toHaveBeenCalledTimes(2)
   })
 
@@ -1330,44 +1487,34 @@ describe('DesignBoard address', () => {
 })
 
 describe('DesignBoard list', () => {
-  it('lists the tasks with the columns of the list and filters by status, "Đã huỷ" included', async () => {
+  it('lists the tasks of a phone as cards and filters by status, "Đã huỷ" included', async () => {
+    // The list is the phone's view: a computer opens the grid for it.
+    mockViewport(375)
     state.rows = query({ rows: [row({ status: 'void' })], total: 1 })
     renderBoard('/design/board?view=list')
-    await openMoreFilters()
-    const table = screen.getByRole('table')
-    expect(within(table).getAllByRole('columnheader').map((header) => header.textContent)).toEqual([
-      'SKU',
-      'Store',
-      'Loại việc',
-      'Loại thiết kế',
-      'Designer',
-      'Trạng thái',
-      'Ưu tiên',
-      'Hạn',
-      'Lần nộp',
-      'Điểm',
-    ])
-    expect(within(table).getByText('Đã huỷ')).toBeTruthy()
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Trạng thái' }), 'void')
+    await userEvent.click(screen.getByRole('button', { name: 'Bộ lọc' }))
+    const sheet = await screen.findByRole('dialog', { name: 'Bộ lọc' })
+    await userEvent.selectOptions(within(sheet).getByRole('combobox', { name: 'Trạng thái' }), 'void')
     await waitFor(() => expect(state.rowsAsked.at(-1)?.filters).toEqual({ status: 'void' }))
     expect(screen.queryByRole('button', { name: 'Xong 30 ngày' })).toBeNull()
   })
 })
 
 describe('DesignBoard list sales', () => {
-  it('adds a Sales column when the server sends the count, and leaves it out for a partner', () => {
+  it('says how many sales a card has when the server sends the count, and says nothing without it', () => {
+    mockViewport(375)
     state.rows = query({ rows: [row({ sales: 3 }), row({ name: 'DT-2', sku: 'MUG-ABC62', sales: 0 })], total: 2 })
     const sold = renderBoard('/design/board?view=list')
-    const table = screen.getByRole('table')
-    expect(within(table).getAllByRole('columnheader').map((header) => header.textContent)).toContain('Sales')
-    expect(within(table).getByText('Có sales · 3')).toBeTruthy()
+    expect(screen.getByText('Có sales · 3')).toBeTruthy()
     sold.unmount()
     state.rows = query({ rows: [row()], total: 1 })
     renderBoard('/design/board?view=list')
-    expect(within(screen.getByRole('table')).getAllByRole('columnheader').map((header) => header.textContent)).not.toContain('Sales')
+    expect(screen.queryByText(/Có sales/)).toBeNull()
   })
 
   it('goes to the last page there is when the page asked for is past it', async () => {
+    // The list is the phone's view.
+    mockViewport(375)
     state.rows = query({ rows: [], total: 51 })
     renderBoard('/design/board?view=list&page=3')
     await waitFor(() => expect(new URLSearchParams(window.location.search).get('page')).toBe('2'))
@@ -1375,15 +1522,16 @@ describe('DesignBoard list sales', () => {
 })
 
 describe('DesignBoard SKU wrapping and list pictures', () => {
-  it('breaks a long SKU only after its separators and shows the cover beside it in the list', () => {
+  it('breaks a long SKU only after its separators in the list of a phone', () => {
+    // The list is the phone's view.
+    mockViewport(375)
     state.rows = query({ rows: [row({ sku: 'HANDBAG-AMZ-VETA-057-NG-#4264316307-LNN', cover: 'https://cdn.example.test/a.webp' })], total: 1 })
     renderBoard('/design/board?view=list')
-    const sku = screen.getByRole('table').querySelector<HTMLElement>('button[data-task]')!
+    const sku = screen.getByRole('button', { name: /^HANDBAG/ }).querySelector<HTMLElement>('.font-mono')!
     expect(sku.textContent).toBe('HANDBAG-AMZ-VETA-057-NG-#4264316307-LNN')
     // One break point after each of the six hyphens, none inside a part.
     expect(sku.querySelectorAll('wbr')).toHaveLength(6)
     expect(sku.className).not.toContain('break-all')
-    expect(sku.parentElement?.querySelector('img')?.getAttribute('src')).toBe('https://cdn.example.test/a.webp')
   })
 
   it('draws one button for the SKU of a row, never a button inside a button', () => {
@@ -1442,6 +1590,8 @@ describe('DesignBoard grid', () => {
   })
 
   it('leaves a sort only the grid knows, and the grid\'s setup, in the grid when the view changes', async () => {
+    // The list is the phone's view.
+    mockViewport(375)
     state.rows = query({ rows: [row({ status: 'submitted' })], total: 1 })
     renderBoard('/design/board?view=grid&sort=points%20desc&cols=sku,points&csize=points:200&rowh=tall')
     const params = () => new URLSearchParams(window.location.search)
@@ -1542,6 +1692,8 @@ describe('DesignBoard gallery', () => {
   })
 
   it('orders the gallery by the newest requests unless the address names an order, and the list by deadline', async () => {
+    // The list is the phone's view.
+    mockViewport(375)
     state.rows = query({ rows: [row()], total: 1 })
     renderBoard('/design/board?view=gallery')
     const order = screen.getByRole('combobox', { name: 'Sắp xếp ảnh' }) as HTMLSelectElement
@@ -1836,8 +1988,8 @@ describe('DesignBoard drag and drop', () => {
 
     it('drops the undo when the view changes', async () => {
       await claimed()
-      await userEvent.click(screen.getByRole('button', { name: 'Danh sách' }))
-      await waitFor(() => expect(window.location.search).toContain('view=list'))
+      await userEvent.click(screen.getByRole('button', { name: 'Lưới' }))
+      await waitFor(() => expect(window.location.search).toContain('view=grid'))
       expect(screen.queryByRole('button', { name: 'Hoàn tác' })).toBeNull()
     })
   })
@@ -1991,9 +2143,9 @@ describe('DesignBoard first view by role', () => {
       await waitFor(() => expect([params().get('assigned'), params().get('open'), params().get('sort')]).toEqual(['me', '1', 'queue']))
       // The queue is the person's view, not a filter to clear.
       expect(screen.queryByRole('button', { name: 'Xoá lọc' })).toBeNull()
-      // In the list the server reads the queue's order, and in the gallery too.
-      await userEvent.click(screen.getByRole('button', { name: 'Danh sách' }))
-      await waitFor(() => expect(state.rowsAsked.at(-1)).toEqual({ filters: QUEUE, page: 1, sort: 'queue' }))
+      // In the grid the server reads the queue's filters, and in the gallery the queue's order too.
+      await userEvent.click(screen.getByRole('button', { name: 'Lưới' }))
+      await waitFor(() => expect(state.rowsAsked.at(-1)).toEqual({ filters: QUEUE, page: 0, sort: 'grid' }))
       await userEvent.click(screen.getByRole('button', { name: 'Ảnh' }))
       await waitFor(() => expect(state.rowsAsked.at(-1)).toEqual({ filters: { ...QUEUE, cover: 1 }, page: 1, sort: 'queue' }))
       await userEvent.click(screen.getByRole('button', { name: 'Tất cả' }))
@@ -2073,15 +2225,16 @@ describe('DesignBoard first view by role', () => {
 
     it('keeps the sort the person chose when "Xoá lọc" gives the queue back', async () => {
       state.rows = query({ rows: [row({ name: 'DT-0001', sku: 'MUG-ABC61' })], total: 1 })
-      renderBoard('/design/board?view=list', DESIGNER_ROLES, ['VET Designer'])
+      renderBoard('/design/board?view=grid', DESIGNER_ROLES, ['VET Designer'])
       await userEvent.click(screen.getByRole('button', { name: 'Việc của tôi' }))
-      await waitFor(() => expect(state.rowsAsked.at(-1)?.sort).toBe('queue'))
-      await userEvent.click(screen.getByRole('button', { name: /^Hạn/ }))
-      await waitFor(() => expect(state.rowsAsked.at(-1)?.sort).toBe('deadline asc'))
+      await waitFor(() => expect(params().get('sort')).toBe('queue'))
+      await userEvent.click(await screen.findByRole('button', { name: /^Hạn/ }))
+      await waitFor(() => expect(params().get('sort')).toMatch(/^deadline /))
+      const chosen = params().get('sort')
       await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Store' }), 'E2EDS')
       await userEvent.click(await screen.findByRole('button', { name: 'Xoá lọc' }))
       await waitFor(() => expect(state.rowsAsked.at(-1)?.filters).toEqual(QUEUE))
-      expect(state.rowsAsked.at(-1)?.sort).toBe('deadline asc')
+      expect(params().get('sort')).toBe(chosen)
     })
 
     it('puts the queue sort back when "Ưu tiên trước" is turned off on the board', async () => {
@@ -2095,6 +2248,8 @@ describe('DesignBoard first view by role', () => {
     })
 
     it('says in the list that the queue was ordered over the first rows only when the server says it was cut', async () => {
+      // The list is the phone's view.
+      mockViewport(375)
       state.rows = query({ rows: [row({ name: 'DT-0001', sku: 'MUG-ABC61' })], total: 9000, truncated: true })
       renderBoard('/design/board?view=list', DESIGNER_ROLES, ['VET Designer'])
       expect(await screen.findByText('Có quá nhiều task để xếp thứ tự hàng đợi')).toBeTruthy()
@@ -2275,6 +2430,7 @@ describe('DesignBoard bulk actions', () => {
   })
 
   it('assigns each task that can take it, skips the others and the Lark ones, and clears the selection', async () => {
+    openLark()
     state.board = query(board([todo, working, waiting, finished, paused, card({ name: 'DT-0006', sku: 'MUG-ABC66', status: 'todo', is_legacy: 1 })]))
     renderBoard('/design/board', MANAGER)
     pick('MUG-ABC61', 'MUG-ABC62', 'MUG-ABC63', 'MUG-ABC64', 'MUG-ABC65', 'MUG-ABC66')
@@ -2321,6 +2477,7 @@ describe('DesignBoard bulk actions', () => {
   })
 
   it('skips the Lark tasks of a priority change too', async () => {
+    openLark()
     state.board = query(board([todo, card({ name: 'DT-0006', sku: 'MUG-ABC66', status: 'in_progress', is_legacy: 1 })]))
     renderBoard('/design/board', MANAGER)
     pick('MUG-ABC61', 'MUG-ABC66')
@@ -2459,11 +2616,14 @@ describe('DesignBoard bulk actions', () => {
 
   it('has no selection in the list, nor in the gallery, where Ctrl+click opens the task', async () => {
     state.rows = query({ rows: [row({ name: 'DT-0001', sku: 'MUG-ABC61' })], total: 1 })
+    // The list is the phone's view.
+    mockViewport(375)
     const list = renderBoard('/design/board?view=list', MANAGER)
-    fireEvent.click(screen.getByRole('table').querySelector<HTMLElement>('button[data-task]')!, { ctrlKey: true })
+    fireEvent.click(screen.getByRole('button', { name: /^MUG-ABC61/ }), { ctrlKey: true })
     await waitFor(() => expect(openedTask()).toBe('DT-0001'))
     noBar()
     list.unmount()
+    mockViewport(1440)
     renderBoard('/design/board?view=gallery', MANAGER)
     fireEvent.click(document.querySelector<HTMLElement>('button[data-task="DT-0001"]')!, { ctrlKey: true })
     await waitFor(() => expect(openedTask()).toBe('DT-0001'))
@@ -2608,6 +2768,7 @@ describe('DesignBoard lanes by designer', () => {
   })
 
   it('walks the cards with J and K column by column, lane by lane inside a column', async () => {
+    openLark()
     renderBoard('/design/board?lanes=designer')
     const order = ['MUG-ABC66', 'MUG-ABC65', 'MUG-ABC61', 'MUG-ABC63', 'MUG-ABC62', 'MUG-ABC64']
     for (const sku of order) {
