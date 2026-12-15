@@ -71,6 +71,24 @@ describe('useCardFlight', () => {
     expect(options.easing).toContain('cubic-bezier')
   })
 
+  it('flies a copy of a card that leaves a scrolling column, over the page, and keeps the real one hidden meanwhile', () => {
+    const finishers: Record<string, () => void> = {}
+    animate.mockImplementation(() => ({ addEventListener: (event: string, done: () => void) => void (finishers[event] = done) }) as never)
+    const view = render(<Columns left={['a']} right={[]} />)
+    for (const list of document.querySelectorAll('ul')) list.setAttribute('data-column-scroll', '')
+    view.rerender(<Columns left={[]} right={['a']} />)
+    const ghost = document.body.querySelector<HTMLElement>(':scope > [data-flip-ghost="a"]')
+    expect(ghost?.style.position).toBe('fixed')
+    expect(ghost?.hasAttribute('data-flip')).toBe(false)
+    const [copy, real] = flown()
+    expect(copy).toBe(ghost)
+    expect(real?.dataset.flip).toBe('a')
+    expect(animate.mock.calls[1]![0].map((frame) => (frame as unknown as { visibility: string }).visibility)).toEqual(['hidden', 'hidden'])
+    // The copy goes when its flight ends or is cut off.
+    finishers.finish?.()
+    expect(document.body.querySelector('[data-flip-ghost]')).toBeNull()
+  })
+
   it('leaves alone a card that did not move, a card new to the board, and the card being dragged', () => {
     const view = render(<Columns left={['a', 'b']} right={[]} />)
     view.rerender(<Columns left={['a', 'b', 'c']} right={[]} />)

@@ -14,7 +14,7 @@ import {
 import { DeadlineField } from './deadline-picker'
 import { Pictures, RoundFileCheck, roundPictures } from './design-round-images'
 import { CategoryPicker, DesignerSelect, isPast, PAST_DEADLINE, Step, useStepRun, type StepDone, type TaskPrefill } from './design-task-dialogs'
-import { DESIGN_STATUS_LABEL, type MoveRunner, newRequestKey, skuLabel, useApproveDesignTask, useChangeDesignCategory, usePauseDesignTask, useReturnDesignTask, useReviseDesignTask, useVoidDesignSku, useVoidDesignTask } from '../lib/design-board-api'
+import { DESIGN_STATUS_LABEL, type MoveRunner, newRequestKey, skuLabel, useApproveDesignTask, useChangeDesignCategory, usePauseDesignTask, useReturnDesignTask, useReviseDesignTask, useVoidDesignSku, useVoidDesignTask, useWithdrawDesignApproval } from '../lib/design-board-api'
 import type { DesignBoardOptions, DesignTaskFields, DesignTaskRound } from '../types/design-board'
 
 /** A person's name from the designers the board knows, else their user id. */
@@ -104,13 +104,13 @@ export function DecisionStep({
   )
 }
 
-export type ReasonAction = 'pause' | 'void' | 'void_sku'
+export type ReasonAction = 'pause' | 'void' | 'void_sku' | 'withdraw_approval'
 
-const REASON_TITLE: Record<ReasonAction, string> = { pause: 'Tạm ngưng', void: 'Huỷ task', void_sku: 'Huỷ SKU' }
+const REASON_TITLE: Record<ReasonAction, string> = { pause: 'Tạm ngưng', void: 'Huỷ task', void_sku: 'Huỷ SKU', withdraw_approval: 'Rút duyệt' }
 
 /**
- * "Tạm ngưng", "Huỷ task" (before approval: the task and its number), "Huỷ SKU" (a done task keeps its points): a
- * reason, required. "Huỷ task" may go on to "Tạo task" with a new number for the same
+ * "Tạm ngưng", "Huỷ task" (before approval: the task and its number), "Huỷ SKU" (a done task keeps its points),
+ * "Rút duyệt" (a done task goes back to "Cần sửa", its points gone until it is approved again): a reason, required. "Huỷ task" may go on to "Tạo task" with a new number for the same
  * brief ("Tạo task mới với số mới"), which takes over the voided task.
  */
 export function ReasonStep({
@@ -133,6 +133,7 @@ export function ReasonStep({
   const pause = usePauseDesignTask()
   const voidTask = useVoidDesignTask()
   const voidSku = useVoidDesignSku()
+  const withdrawApproval = useWithdrawDesignApproval()
   const step = useStepRun(onDone)
   const title = REASON_TITLE[action]
   const confirm = () =>
@@ -141,6 +142,10 @@ export function ReasonStep({
       if (action === 'pause') {
         await move(task.name, 'paused', () => pause.run({ task: task.name, seen_status: task.status, reason: text }))
         return `Đã tạm ngưng ${skuLabel(task.sku)}`
+      }
+      if (action === 'withdraw_approval') {
+        await move(task.name, 'returned', () => withdrawApproval.run({ task: task.name, seen_round: task.rounds_count, reason: text }))
+        return `Đã rút duyệt ${skuLabel(task.sku)}`
       }
       if (action === 'void_sku') {
         await voidSku.run({ task: task.name, reason: text })
@@ -165,6 +170,15 @@ export function ReasonStep({
         </>
       }
     >
+      {action === 'withdraw_approval' ? (
+        <>
+          <ChangeBlock
+            title="Thay đổi"
+            fields={[{ field: 'status', label: 'Trạng thái', state: 'changed', before: DESIGN_STATUS_LABEL.done, value: DESIGN_STATUS_LABEL.returned }]}
+          />
+          <p className="m-0 text-[13px]">Task về Cần sửa, điểm lần duyệt này bị gỡ cho tới khi duyệt lại.</p>
+        </>
+      ) : null}
       <ReasonField value={reason} onChange={setReason} label="Lý do" />
       {action === 'void' ? (
         <label className="flex items-center gap-2 text-[13px] font-medium">

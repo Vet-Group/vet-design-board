@@ -26,6 +26,7 @@ export type DesignTaskAction =
   | 'void'
   | 'annotate'
   | 'void_sku'
+  | 'withdraw_approval'
   | 'revise'
   | 'change_category'
   | 'lock_points'
@@ -170,6 +171,8 @@ export interface DesignBoardFilters {
   legacy?: 0 | 1
   q?: string
   all_done?: 1
+  /** Only the tasks with a picture on their card. */
+  cover?: 1
   /** 1: high and urgent, 2: urgent only. */
   priority?: 1 | 2
   /** The urgent ones first in each column of the board. */
@@ -240,7 +243,7 @@ export interface DesignTaskRound {
   result_links: string | null
   /** Private file URLs, one a line. */
   result_files: string | null
-  decision: 'approved' | 'returned' | null
+  decision: 'approved' | 'returned' | 'withdrawn' | null
   decided_by: string | null
   decided_at: string | null
   return_reason: string | null
@@ -303,6 +306,7 @@ export type DesignTaskEventKind =
   | 'unclaimed'
   | 'submitted'
   | 'approved'
+  | 'approval_withdrawn'
   | 'returned'
   | 'paused'
   | 'resumed'

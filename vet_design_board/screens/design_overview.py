@@ -225,7 +225,7 @@ def lead_stats(
 		left join `tabVET Design Category` c on c.name = t.category
 		where r.decided_at >= %(start)s and r.decided_at < %(end)s
 			and r.submitted_at is not null and r.submitted_at <= r.decided_at
-			and t.status != 'void'{extra}
+			and ifnull(r.decision, '') != 'withdrawn' and t.status != 'void'{extra}
 		group by r.designer, kind"""
 	decided = [
 		{

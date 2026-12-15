@@ -120,6 +120,24 @@ const footer = (header: string) => {
 const skus = () => within(grid()).getAllByRole('button').map((button) => button.textContent).filter((text) => text?.startsWith('MUG-'))
 
 describe('BoardGrid', () => {
+  it('fits the store, type, theme, designer, status and deadline beside the SKU in the 1,116px a 1400px window leaves, so "Hạn" is not cut', () => {
+    renderGrid({ setup: { cols: ['sku', 'design_store', 'category', 'theme', 'designer', 'status', 'deadline'], csize: null, rowh: null } })
+    const widths = [...grid().querySelectorAll('col')].map((col) => Number.parseInt((col as HTMLElement).style.width, 10))
+    expect(widths).toHaveLength(8)
+    // The window less the sidebar (236px) and the page's padding on both sides.
+    expect(widths.reduce((sum, width) => sum + width, 0)).toBeLessThanOrEqual(1400 - 236 - 48)
+    expect(headers()).toContain('Hạn')
+  })
+
+  it('clips a long designer name inside its cell, with the avatar before it', () => {
+    renderGrid({ rows: [row({ name: 'DT-1', sku: 'MUG-A1', designer: DESIGNER, designer_name: 'A designer with a very long name that cannot fit its cell' })] })
+    const name = within(grid()).getByText('A designer with a very long name that cannot fit its cell')
+    expect(name.className).toContain('truncate')
+    // A block that stops at its cell's edge: an inline box would be as wide as the whole name.
+    expect(name.parentElement?.className).toContain('max-w-full')
+    expect(name.parentElement?.className).not.toContain('inline-flex')
+  })
+
   it('numbers the rows, shows the columns a Lark user saw first, and totals the rows, rounds, sales and points of done tasks', () => {
     renderGrid()
     expect(headers()).toEqual(['#Số thứ tự', 'SKU', 'Chủ đề', 'Trạng thái', 'Designer', 'Hạn', 'Ưu tiên', 'Store', 'Loại thiết kế', 'Lần nộp', 'Sales', 'Điểm'])

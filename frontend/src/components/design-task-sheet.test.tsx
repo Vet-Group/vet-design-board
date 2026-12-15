@@ -18,6 +18,7 @@ const runs = {
   giveBack: vi.fn(),
   assign: vi.fn(),
   priority: vi.fn(),
+  withdraw: vi.fn(),
 }
 const state: { sheet: SheetData | null; error: UiError | null } = { sheet: null, error: null }
 const idle = (run: () => unknown = vi.fn()) => ({ run, busy: false })
@@ -40,6 +41,7 @@ vi.mock('../lib/design-board-api', async (importOriginal) => ({
   usePauseDesignTask: () => idle(runs.pause),
   useVoidDesignTask: () => idle(),
   useVoidDesignSku: () => idle(),
+  useWithdrawDesignApproval: () => idle(runs.withdraw),
   useReviseDesignTask: () => idle(),
   useAnnotateDesignTask: () => idle(),
   useChangeDesignCategory: () => idle(),
@@ -271,6 +273,53 @@ describe('DesignTaskSheet per person', () => {
     await userEvent.click(screen.getByRole('menuitem', { name: 'Chốt điểm' }))
     expect(runs.lock).toHaveBeenCalledWith({ tasks: '["DT-0001"]' })
     expect(await screen.findByText('Task đã đổi trạng thái, tải lại để xem.')).toBeTruthy()
+  })
+
+  it('offers "Rút duyệt" in the menu of a done task only when the server allows it', async () => {
+    runs.withdraw.mockResolvedValue('returned')
+    const done = (allowed: boolean) =>
+      sheet({
+        task: fields({ status: 'done', designer: DESIGNER, done_day: '2026-12-03', rounds_count: 1 }),
+        rounds: [round({ decision: 'approved' })],
+        actions: actions(['revise'], { withdraw_approval: allowed ? { allowed: true, reason: null } : { allowed: false, reason: 'Tháng 2026-06 đã chốt điểm, cần mở lại tháng đó.' } }, NOT_NOW),
+      })
+    const props = renderSheet(done(true))
+    await openMore()
+    expect(menuLabels()).toEqual(['Yêu cầu sửa thêm', 'Rút duyệt'])
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Rút duyệt' }))
+    const step = screen.getByRole('region', { name: 'Rút duyệt' })
+    expect(step.textContent).toContain('Task về Cần sửa, điểm lần duyệt này bị gỡ cho tới khi duyệt lại.')
+    await userEvent.type(within(step).getByRole('textbox', { name: 'Lý do' }), 'Sai file')
+    await userEvent.click(within(step).getByRole('button', { name: 'Rút duyệt' }))
+    await waitFor(() => expect(props.onDone).toHaveBeenCalledWith('Đã rút duyệt MUG-ABC61'))
+    expect(runs.withdraw).toHaveBeenCalledWith({ task: 'DT-0001', seen_round: 1, reason: 'Sai file' })
+    expect(props.move.mock.calls[0]?.slice(0, 2)).toEqual(['DT-0001', 'returned'])
+    cleanup()
+    // Refused for a reason the person can act on (a closed month): shown disabled with that reason beside it.
+    renderSheet(done(false))
+    await openMore()
+    expect(screen.getByRole('menuitem', { name: /^Rút duyệt/ }).getAttribute('aria-disabled')).toBe('true')
+    expect(within(screen.getByRole('menu')).getByText('Tháng 2026-06 đã chốt điểm, cần mở lại tháng đó.')).toBeTruthy()
+    cleanup()
+    // No right or wrong status: left out quietly.
+    renderSheet(sheet({ task: fields({ status: 'done' }), actions: actions(['revise'], {}, NOT_NOW) }))
+    expect(barButtons()).toEqual(['Yêu cầu sửa thêm'])
+  })
+
+  it('labels a withdrawn round with who withdrew it, when and why, and never as approved', () => {
+    const withdrawn = round({ decision: 'withdrawn', decided_by: DESIGNER, decided_at: '2026-12-04 08:00:00', return_reason: 'Sai file' })
+    renderSheet(sheet({ task: fields({ status: 'done', designer: DESIGNER }), rounds: [withdrawn, round({ round_no: 2, decision: 'approved', decided_by: DESIGNER, decided_at: '2026-12-05 08:00:00' })], actions: actions() }))
+    const rounds = screen.getByRole('region', { name: 'Bài nộp' })
+    expect(rounds.textContent).toMatch(/Đã rút duyệt · /)
+    expect(within(rounds).getByRole('region', { name: 'Lý do rút duyệt lần 1' }).textContent).toContain('Sai file')
+    expect(rounds.textContent?.match(/Đã duyệt · /g)).toHaveLength(1)
+  })
+
+  it('tells a designer whose approval was withdrawn why, on top of the returned task', () => {
+    renderSheet(sheet({ task: fields({ status: 'returned', designer: DESIGNER }), rounds: [round({ decision: 'withdrawn', decided_by: SELLER, decided_at: '2026-12-04 08:00:00', return_reason: 'Sai file' })], actions: actions(['submit']) }))
+    const notice = screen.getByRole('alert')
+    expect(notice.textContent).toContain('Rút duyệt lần 1')
+    expect(notice.textContent).toContain('Sai file')
   })
 
   it('locks the points of a done task for a Creative Lead', async () => {

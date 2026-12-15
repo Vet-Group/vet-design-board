@@ -254,6 +254,22 @@ class TestPartnerScope(TaskCase):
 		self.as_user(PARTNER_B, design_task.approve, handed_in, 1)
 		self.assertEqual(frappe.db.get_value(TASK, handed_in, "status"), "done")
 
+	def test_a_partner_who_may_approve_may_take_the_approval_back_in_its_stores_only(self):
+		from vet_design_board.vet_contract import PARTNER_METHODS
+
+		self.assertIn("vet_design_board.design_task.withdraw_approval", PARTNER_METHODS)
+		settings = frappe.get_single("VET Design Board Settings")
+		settings.last_lark_month = "2026-05"
+		settings.save(ignore_permissions=True)
+		done = self.submitted(user=PARTNER_B, design_store="PTB")
+		self.as_user(PARTNER_B, design_task.approve, done, 1)
+		with self.assertRaises(frappe.PermissionError):
+			self.as_user(PARTNER_A, design_task.withdraw_approval, done, 1, "Sai file")
+		self.assertEqual(
+			self.as_user(PARTNER_B, design_task.withdraw_approval, done, 1, "Sai file"), "returned"
+		)
+		self.assertEqual(frappe.db.get_value(TASK, done, "status"), "returned")
+
 	def test_a_partner_reads_designers_by_name_and_never_an_email(self):
 		offered = self.as_user(PARTNER_A, design_board.options)["designers"]
 		key, key_2 = (access.person_key(user) for user in (DRAWER, DRAWER_2))

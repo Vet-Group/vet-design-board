@@ -23,7 +23,7 @@ another store is counted nowhere and answers as one that does not exist. Filters
 `work_type`, `status`, `due` (`overdue`, `today`, `week`), `mine` (given to me or asked by me), `assigned` (`me`: given to me, as the session says who), `asked` (`me`: asked by me), `open` (not done and not
 void: with `assigned`, a designer's queue), `unassigned` (no designer yet), `legacy` (absent: every task, the board's own first in a column; 0: the board's own tasks; 1: only the
 rows taken over from Lark), `q` (start of the SKU),
-`all_done`, `priority` (1: high and urgent, 2: urgent only), `sort` (`priority`: the urgent ones first in each
+`all_done`, `cover` (1: only tasks with a picture), `priority` (1: high and urgent, 2: urgent only), `sort` (`priority`: the urgent ones first in each
 column), `from` and `to` (the day the task was asked for, both included), `category`, `product`, `requested_by` (not for
 a partner, who reads no requester), `theme` (a part of the theme) and `cond`, the free filter: up to
 `free_filter.MAX_ROWS` conditions "field, operator, value" joined by all or any of them, on the allow-list of
@@ -46,7 +46,17 @@ from vet_design_board import design_order, design_points, design_requester, desi
 from vet_design_board.core import board_free_filter as free_filter
 from vet_design_board.core import board_grid
 from vet_design_board.core import design_task_flow as flow
-from vet_design_board.design_board_setup import CATEGORY, COMMENT, EVENT, PIN, PRODUCT, SKU, STORE, TASK
+from vet_design_board.design_board_setup import (
+	CATEGORY,
+	COMMENT,
+	EVENT,
+	MONTH,
+	PIN,
+	PRODUCT,
+	SKU,
+	STORE,
+	TASK,
+)
 from vet_design_board.design_lark import NO_NAME, name_of
 from vet_design_board.lark_board_attachments import LABELS as LARK_LABELS
 
@@ -73,6 +83,7 @@ STATUS_EVENTS = (
 	"unclaimed",
 	"submitted",
 	"approved",
+	"approval_withdrawn",
 	"returned",
 	"paused",
 	"resumed",
@@ -92,6 +103,7 @@ FILTERS = frozenset(
 		"legacy",
 		"q",
 		"all_done",
+		"cover",
 		"priority",
 		"sort",
 		"from",
@@ -151,6 +163,8 @@ FEATURE_OF = {
 	"void": "design.task.manage",
 	"annotate": "design.task.manage",
 	"void_sku": "design.points.manage",
+	# Either right allows it (`design_task.withdraw_feature`): this is the one the person is told they lack.
+	"withdraw_approval": "design.task.decide",
 	"revise": "design.task.create",
 	"cancel_fix": "design.task.manage",
 	"change_category": "design.points.manage",
@@ -277,6 +291,8 @@ def _where(given: dict) -> tuple[list, list]:
 		where.append(["priority", ">=", cint(priority)])
 	if cint(given.get("unassigned")):
 		where.append(["designer", "is", "not set"])
+	if cint(given.get("cover")):
+		where.append(["cover_thumb", "is", "set"])
 	opened = given.get("open")
 	if opened not in (None, ""):
 		if opened not in (0, 1, "0", "1"):
@@ -1102,6 +1118,21 @@ def _points_problem(doc) -> str | None:
 	return design_points.fence(design_points.month_of(doc.done_day))
 
 
+def _withdrawal_problem(doc, sku_active: bool) -> str | None:
+	"""Why the approval of this done task may not be taken back, as `design_task.withdraw_approval` refuses it."""
+	if doc.work_type not in design_task.WORK_TYPES or not doc.done_day:
+		return NOT_NOW
+	if not sku_active:
+		return SKU_VOID
+	month = design_points.month_of(doc.done_day)
+	# A month Lark paid has no ERP points (`design_task.withdraw_approval`); an ERP month refuses once closed.
+	if not design_points.fence(month) and frappe.db.get_value(MONTH, month, "status") == "closed":
+		return design_task.MONTH_CLOSED.format(month)
+	if doc.points_status == "locked" and not access.allows("design.points.manage"):
+		return design_task.POINTS_LOCKED
+	return None
+
+
 def _sibling_problem(doc, sku) -> str | None:
 	"""Why no task of another product may take the design code of this one, as `design_task.create` refuses it."""
 	if doc.status == flow.VOID or not sku:
@@ -1143,6 +1174,8 @@ def _actions(doc, facts: dict | None = None) -> dict:
 	found = {}
 	for action, feature in FEATURE_OF.items():
 		reason = None
+		if action == "withdraw_approval":
+			feature = design_task.withdraw_feature(doc, user) or feature
 		via_fulfillment = (
 			fulfillment and action in ("void", "cancel_fix") and not access.allows(feature, user)
 		)
@@ -1170,6 +1203,8 @@ def _actions(doc, facts: dict | None = None) -> dict:
 			reason = "Không tự duyệt bài mình nộp."
 		elif action == "priority" and not design_task.may_set_priority(doc, user):
 			reason = NOT_REQUESTER
+		elif action == "withdraw_approval":
+			reason = _withdrawal_problem(doc, sku_active)
 		elif action == "revise" and (doc.status != flow.DONE or not sku_active):
 			reason = NOT_NOW if doc.status != flow.DONE else SKU_VOID
 		elif action in ("change_category", "lock_points"):

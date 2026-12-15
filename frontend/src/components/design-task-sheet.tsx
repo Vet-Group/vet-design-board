@@ -100,6 +100,7 @@ const BUTTONS: readonly { key: ButtonKey; label: string; variant?: 'primary' | '
   { key: 'revise', label: 'Yêu cầu sửa thêm' },
   { key: 'sibling', label: 'Thêm SKU khác' },
   { key: 'annotate', label: 'Cập nhật kết quả' },
+  { key: 'withdraw_approval', label: 'Rút duyệt' },
   { key: 'category', label: 'Đổi loại thiết kế' },
   { key: 'lock', label: 'Chốt điểm' },
   { key: 'cancel_fix', label: 'Huỷ yêu cầu sửa' },
@@ -141,6 +142,7 @@ export function buttonStates(data: SheetData): Record<ButtonKey, DesignActionSta
     lock: shown(actions.lock_points),
     cancel_fix: shown(actions.cancel_fix),
     void_sku: shown(actions.void_sku),
+    withdraw_approval: shown(actions.withdraw_approval),
   }
 }
 
@@ -606,11 +608,11 @@ function SheetBody({
  */
 function ReturnBanner({ data, nameOf }: { data: SheetData; nameOf: NameOf }) {
   const round = data.rounds.at(-1)
-  if (data.task.status !== 'returned' || round?.decision !== 'returned') return null
+  if (data.task.status !== 'returned' || (round?.decision !== 'returned' && round?.decision !== 'withdrawn')) return null
   return (
     <Notice tone="warn" title="Cần sửa">
       <p className="m-0">
-        Trả sửa lần {round.round_no} · {nameOf(round.decided_by)}
+        {round.decision === 'withdrawn' ? 'Rút duyệt' : 'Trả sửa'} lần {round.round_no} · {nameOf(round.decided_by)}
         {round.decided_at ? ` · ${formatServerDatetime(round.decided_at)}` : ''}
       </p>
       <p className="m-0 mt-1 whitespace-pre-wrap font-medium">{round.return_reason ?? '—'}</p>
@@ -1044,13 +1046,13 @@ function RoundsBlock({ data, nameOf, review, onPinned }: { data: SheetData; name
                   Đã duyệt · {nameOf(round.decided_by)} · {round.decided_at ? formatServerDatetime(round.decided_at) : '—'}
                 </p>
               ) : null}
-              {round.decision === 'returned' ? (
+              {round.decision === 'returned' || round.decision === 'withdrawn' ? (
                 <>
                   <p className="m-0 text-[13px]">
-                    Trả sửa · {nameOf(round.decided_by)} · {round.decided_at ? formatServerDatetime(round.decided_at) : '—'}
+                    {round.decision === 'withdrawn' ? 'Đã rút duyệt' : 'Trả sửa'} · {nameOf(round.decided_by)} · {round.decided_at ? formatServerDatetime(round.decided_at) : '—'}
                   </p>
                   {data.task.status === 'returned' && round === data.rounds.at(-1) ? null : (
-                    <FieldRow as="section" aria-label={`Lý do trả sửa lần ${round.round_no}`} tone="info" label="Lý do">
+                    <FieldRow as="section" aria-label={`Lý do ${round.decision === 'withdrawn' ? 'rút duyệt' : 'trả sửa'} lần ${round.round_no}`} tone="info" label="Lý do">
                       <span className="whitespace-pre-wrap">{round.return_reason ?? '—'}</span>
                     </FieldRow>
                   )}

@@ -248,6 +248,7 @@ class TestSubmitting(OrderTaskCase):
 			(design_task.return_, (task, 1, "again")),
 			(design_task.revise, (task, "again")),
 			(design_task.void_sku, (task, "no")),
+			(design_task.withdraw_approval, (task, 1, "wrong file")),
 		):
 			with (
 				self.subTest(fn.__name__),
@@ -255,6 +256,10 @@ class TestSubmitting(OrderTaskCase):
 			):
 				self.as_user("Administrator", fn, *args)
 		self.assertEqual(self.row(task).status, "done")
+		sheet = self.as_user("Administrator", design_board.task, task)
+		self.assertEqual(
+			sheet["actions"]["withdraw_approval"], {"allowed": False, "reason": design_order.NOT_FOR_ORDER}
+		)
 
 
 class TestFixing(OrderTaskCase):

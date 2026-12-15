@@ -190,7 +190,8 @@ function groupOf(by: GridGroup, found: DesignGridGroup, options: DesignBoardOpti
 function Person({ user, name }: { user: string; name: string }) {
   const { color, background } = personColours(user)
   return (
-    <span className="inline-flex min-w-0 items-center gap-1.5">
+    // A block, not an inline box: an inline one is as wide as the whole name, which then spills into the next cell.
+    <span className="flex min-w-0 max-w-full items-center gap-1.5">
       <span aria-hidden className="grid size-5 flex-none place-items-center rounded-full text-[10px] font-semibold" style={{ color, background }}>
         {nameInitials(name)}
       </span>
@@ -271,18 +272,18 @@ function gridColumns(options: DesignBoardOptions | null, withSales: boolean, lin
         </ListCoverPreview>
       ),
     },
-    { id: 'theme', header: 'Chủ đề', size: 200, accessorFn: (row) => orNothing(row.theme), sortUndefined: 'last', cell: ({ row }) => text(row.original.theme) },
+    { id: 'theme', header: 'Chủ đề', size: 160, accessorFn: (row) => orNothing(row.theme), sortUndefined: 'last', cell: ({ row }) => text(row.original.theme) },
     {
       id: 'status',
       header: 'Trạng thái',
-      size: 130,
+      size: 120,
       accessorFn: (row) => STATUS_RANK.indexOf(row.status),
       cell: ({ row }) => <Badge tone={STATUS_TONE[row.original.status]}>{DESIGN_STATUS_LABEL[row.original.status]}</Badge>,
     },
     {
       id: 'designer',
       header: 'Designer',
-      size: 170,
+      size: 140,
       accessorFn: (row) => orNothing(row.designer_name || row.designer),
       sortUndefined: 'last',
       cell: ({ row }) => (row.original.designer ? <Person user={row.original.designer} name={row.original.designer_name || row.original.designer} /> : <span className="text-muted">Chưa giao</span>),
@@ -313,7 +314,7 @@ function gridColumns(options: DesignBoardOptions | null, withSales: boolean, lin
     {
       id: 'design_store',
       header: 'Store',
-      size: 150,
+      size: 130,
       accessorFn: (row) => orNothing(row.design_store && storeLabel(options, row.design_store)),
       sortUndefined: 'last',
       // A store reads as a tag in its own colour, as the stores do everywhere else.
@@ -330,7 +331,7 @@ function gridColumns(options: DesignBoardOptions | null, withSales: boolean, lin
         ),
     },
     { id: 'work_type', header: 'Loại việc', size: 110, accessorFn: (row) => DESIGN_WORK_TYPE_LABEL[row.work_type], cell: ({ row }) => DESIGN_WORK_TYPE_LABEL[row.original.work_type] },
-    { id: 'category', header: 'Loại thiết kế', size: 170, accessorFn: (row) => orNothing(row.category_name), sortUndefined: 'last', cell: ({ row }) => text(row.original.category_name) },
+    { id: 'category', header: 'Loại thiết kế', size: 150, accessorFn: (row) => orNothing(row.category_name), sortUndefined: 'last', cell: ({ row }) => text(row.original.category_name) },
     { id: 'product', header: 'Sản phẩm', size: 130, accessorFn: (row) => orNothing(row.product), sortUndefined: 'last', cell: ({ row }) => text(row.original.product) },
     {
       id: 'requested_by',

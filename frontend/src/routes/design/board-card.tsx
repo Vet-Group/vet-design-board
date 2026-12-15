@@ -85,7 +85,8 @@ export const storeLabel = (options: DesignBoardOptions | null, store: string): s
 /** The deadline of a task still to finish: late in red with how late, due today in amber, else the day. Colour is never the only sign. */
 function DueChip({ card }: { card: DesignTaskCard }) {
   if (!card.deadline || card.status === 'done') return null
-  if (card.overdue) return <Badge tone="danger">Quá hạn {lateDays(card.deadline)} ngày</Badge>
+  // A Lark row is finished on Lark: the column header counts it apart, the card does not nag.
+  if (card.overdue) return card.is_legacy ? null : <Badge tone="danger">Quá hạn {lateDays(card.deadline)} ngày</Badge>
   const when = formatServerDatetime(card.deadline)
   if (card.deadline.slice(0, 10) === todayInVietnam() && !RESTING.has(card.status)) return <Badge tone="warn">Hạn hôm nay {when.slice(6, 11)}</Badge>
   return <Badge tone="neutral">Hạn {when.slice(0, 5)}</Badge>
@@ -134,8 +135,13 @@ function chipsOf(card: DesignTaskCard, status: boolean) {
   return { priority, wait, age }
 }
 
-/** The last row of a card that carries the claim button keeps clear of it, and is as tall as the button stands over. */
-const RESERVE = 'min-h-7 pr-28 mobile:min-h-9'
+/**
+ * Room for the claim button at the end of a card's last row. The button itself stands over this gap, so a chip or a name
+ * wraps to a line before it, never under it, at any width of the card.
+ */
+function ClaimGap() {
+  return <span aria-hidden className="ml-auto h-[30px] w-[6.5rem] flex-none mobile:h-11" />
+}
 
 /**
  * The chips of a card: its status where no column says it (`status`, the gallery), the priority (only high and urgent),
@@ -147,7 +153,7 @@ function CardChips({ card, status = false, reserve = false }: { card: DesignTask
   if (!chips) return null
   const { priority, wait, age } = chips
   return (
-    <span className={cn('mt-0.5 flex flex-wrap gap-1 text-left text-[12.5px] tabular-nums', reserve && RESERVE)}>
+    <span className="mt-0.5 flex flex-wrap items-center gap-1 text-left text-[12.5px] tabular-nums">
       {status ? <Badge tone={STATUS_TONE[card.status]}>{DESIGN_STATUS_LABEL[card.status]}</Badge> : null}
       <PriorityChip priority={priority} />
       <DueChip card={card} />
@@ -161,6 +167,7 @@ function CardChips({ card, status = false, reserve = false }: { card: DesignTask
           Lark
         </Badge>
       ) : null}
+      {reserve ? <ClaimGap /> : null}
     </span>
   )
 }
@@ -211,7 +218,7 @@ export function CardBody({
   sku?: boolean
   /** The status among the chips, where no column says it (the gallery). */
   status?: boolean
-  /** The claim button stands over the card's foot: its last row keeps clear of it (the chips' row when they follow, else the designer's). */
+  /** The claim button stands over the card's foot: its last row ends in a gap for it (the chips' row when they follow, else the designer's). */
   reserve?: boolean
 }) {
   const designer = card.designer_name || card.designer
@@ -247,7 +254,7 @@ export function CardBody({
         </span>
       ) : null}
       {tone && designer ? (
-        <span className={cn('flex min-w-0 items-center gap-1.5', designerRow && RESERVE)}>
+        <span className="flex min-w-0 items-center gap-1.5">
           <span
             aria-hidden
             style={{ color: tone.color, background: tone.background }}
@@ -258,9 +265,13 @@ export function CardBody({
           <span className="min-w-0 truncate" title={designer}>
             {designer}
           </span>
+          {designerRow ? <ClaimGap /> : null}
         </span>
       ) : (
-        <span className={cn('text-muted', designerRow && cn('flex items-center', RESERVE))}>Chưa giao</span>
+        <span className={cn('text-muted', designerRow && 'flex items-center')}>
+          Chưa giao
+          {designerRow ? <ClaimGap /> : null}
+        </span>
       )}
       {chips ? <CardChips card={card} status={status} reserve={reserve} /> : null}
     </span>
@@ -270,23 +281,20 @@ export function CardBody({
 /**
  * The picture of a card, whole inside its frame (4:3 on a wide card, a square in "Gọn") and never cropped: a design
  * is checked to its edges, so a square mockup or two shirts side by side keep every part, the frame's colour filling the
- * rest. It fades in once loaded. Without one, or when it fails to load: on a wide card the start of the SKU on a quiet
- * strip, so the cards with real pictures stand out, or nothing when there is no SKU either; in "Gọn" an image sign, the
- * whole SKU being on the line above. Never a broken image.
+ * rest. It fades in once loaded. Without one, or when it fails to load: on a wide card nothing (the SKU below says it
+ * all, so no strip repeats it); in "Gọn" an image sign, the whole SKU being on the line above; a tile of the gallery keeps
+ * the frame of a picture. Never a broken image.
  */
 function Cover({ card, compact, frame, onFail }: { card: DesignTaskCard; compact: boolean; frame: boolean; onFail: () => void }) {
   const [shown, setShown] = useState<'loading' | 'loaded' | 'failed'>('loading')
   const picture = shown === 'failed' ? null : card.cover
   const prefix = card.sku?.split('-')[0]
-  // Nothing to show on a wide card (no picture, no SKU yet): no empty strip above the text.
-  if (!compact && !frame && !picture && !prefix) return null
+  // Nothing to show on a wide card without a picture: no empty strip above the text.
+  if (!compact && !frame && !picture) return null
   return (
     <span
       aria-hidden
-      className={cn(
-        'relative grid flex-none place-items-center overflow-hidden bg-app text-muted',
-        compact ? 'size-12 rounded-[8px]' : picture || frame ? 'aspect-[4/3] w-full' : 'h-7 w-full border-b border-divider',
-      )}
+      className={cn('relative grid flex-none place-items-center overflow-hidden bg-app text-muted', compact ? 'size-12 rounded-[8px]' : 'aspect-[4/3] w-full')}
     >
       {frame && !picture ? (
         // A tile of the gallery keeps the frame of a picture, so the grid stays even: the sign and the SKU's start in it.
@@ -294,8 +302,6 @@ function Cover({ card, compact, frame, onFail }: { card: DesignTaskCard; compact
           <ImageIcon className="size-6" />
           {prefix ? <span className="max-w-full truncate px-1 font-mono text-[12px] font-semibold">{prefix}</span> : null}
         </span>
-      ) : prefix && !compact ? (
-        <span className="max-w-full truncate px-1 font-mono text-[12px] font-semibold">{prefix}</span>
       ) : (
         <ImageIcon className="size-4" />
       )}
@@ -321,6 +327,60 @@ function Cover({ card, compact, frame, onFail }: { card: DesignTaskCard; compact
           )}
         />
       ) : null}
+    </span>
+  )
+}
+
+/** A tile of the gallery: the picture is the tile, so the words are the SKU, the status and the designer's initials. */
+function GalleryBody({ card }: { card: DesignTaskCard }) {
+  const designer = card.designer_name || card.designer
+  const tone = card.designer ? personColours(card.designer) : null
+  return (
+    <span className="flex min-w-0 flex-col gap-1 text-left text-[12.5px]">
+      <SkuLine card={card} />
+      <span className="flex min-w-0 items-center gap-1.5">
+        <Badge tone={STATUS_TONE[card.status]}>{DESIGN_STATUS_LABEL[card.status]}</Badge>
+        {tone && designer ? (
+          <span style={{ color: tone.color, background: tone.background }} title={designer} className="grid size-5 flex-none place-items-center rounded-full text-[9.5px] font-semibold">
+            <span aria-hidden>{nameInitials(designer)}</span>
+            <span className="sr-only">{designer}</span>
+          </span>
+        ) : null}
+        {card.is_legacy ? <span className="text-[11px] text-muted">Lark</span> : null}
+      </span>
+    </span>
+  )
+}
+
+/**
+ * A task taken over from Lark is history, not work to chase: its SKU, then where, who and its origin in one muted line.
+ * No picture frame and no chips (the column header counts the Lark tasks that are late, apart from the board's own).
+ */
+function SlimBody({ card, options, room }: { card: DesignTaskCard; options: DesignBoardOptions | null; room: boolean }) {
+  const designer = card.designer_name || card.designer
+  const where = [storeLabel(options, card.design_store), card.work_type === 'design' ? null : DESIGN_WORK_TYPE_LABEL[card.work_type]].filter(Boolean)
+  return (
+    <span className={cn('flex min-w-0 flex-col text-left text-[12.5px] leading-4', room && 'pr-8 mobile:pr-11')} title={[skuLabel(card.sku), ...where, designer, 'Lark'].filter(Boolean).join(' · ')}>
+      <SkuLine card={card} className="truncate leading-4" />
+      <span className="truncate text-muted">
+        {[
+          ...where,
+          designer ? (
+            <Fragment key="designer">
+              <span aria-hidden>{nameInitials(designer)}</span>
+              <span className="sr-only">{designer}</span>
+            </Fragment>
+          ) : null,
+          'Lark',
+        ]
+          .filter(Boolean)
+          .map((part, at) => (
+            <Fragment key={at}>
+              {at ? ' · ' : null}
+              {part}
+            </Fragment>
+          ))}
+      </span>
     </span>
   )
 }
@@ -360,6 +420,7 @@ export const BoardCard = memo(function BoardCard({
   // The cover that failed to load: no quick look on an image that is not there.
   const [failed, setFailed] = useState<string | null>(null)
   const compact = density === 'compact'
+  const slim = Boolean(card.is_legacy) && !gallery
   const full = card.cover && card.cover !== failed ? card.cover_full : null
   const claimable = Boolean(onClaim) && card.status === 'todo' && !card.is_legacy && (!card.designer || card.designer === viewer)
   const cover = <Cover key={card.cover ?? ''} card={card} compact={compact} frame={gallery} onFail={() => setFailed(card.cover)} />
@@ -382,13 +443,22 @@ export const BoardCard = memo(function BoardCard({
         aria-keyshortcuts={[full && 'Space', onSelect && 'X'].filter(Boolean).join(' ') || undefined}
         className={cn(
           'flex w-full flex-col overflow-hidden rounded-card border border-line bg-surface text-left transition-[box-shadow,border-color] duration-150 ease-out hover:border-line-strong group-hover:shadow-raised data-selected:border-ink data-selected:bg-selected data-selected:ring-2 data-selected:ring-ink data-selected:hover:border-ink',
-          compact && 'gap-1 p-2',
+          (compact || slim) && 'gap-1 p-2',
           gallery && 'h-full',
         )}
       >
         {/* A selected card says so in its name: a screen reader hears the state the ring shows. */}
         {selected ? <span className="sr-only">Đã chọn: </span> : null}
-        {compact ? (
+        {slim ? (
+          <SlimBody card={card} options={options} room={Boolean(full)} />
+        ) : gallery ? (
+          <>
+            {cover}
+            <span className="min-w-0 p-2">
+              <GalleryBody card={card} />
+            </span>
+          </>
+        ) : compact ? (
           <>
             {/* The SKU across the card, beside the quick look button and as tall as it; the rest beside the picture, under both. */}
             <SkuLine card={card} className={cn(full && 'min-h-7 pr-8 mobile:min-h-11 mobile:pr-11')} />
@@ -421,7 +491,7 @@ export const BoardCard = memo(function BoardCard({
           className={cn(
             'absolute grid place-items-center rounded-control border border-line bg-surface/90 text-fg shadow-card hover:bg-selected',
             // At the top right corner of the card; 44px to touch on a phone, where the words of "Gọn" leave it room.
-            compact ? 'right-1 top-1 size-7 mobile:size-11' : 'right-1.5 top-1.5 size-8 mobile:size-11',
+            compact || slim ? 'right-1 top-1 size-7 mobile:size-11' : 'right-1.5 top-1.5 size-8 mobile:size-11',
           )}
         >
           <Maximize2 className="size-3.5" aria-hidden />
@@ -431,7 +501,7 @@ export const BoardCard = memo(function BoardCard({
         // A sibling of the card's button, not inside it: a button never holds a button. Pending, it stays focusable
         // (`aria-disabled`, not `disabled`), so the keyboard keeps its place until the card moves.
         <Button
-          size="touch"
+          size="sm"
           aria-label={`${claiming ? 'Đang nhận việc' : 'Nhận việc'} ${skuLabel(card.sku)}`}
           aria-disabled={claiming || undefined}
           aria-busy={claiming || undefined}
@@ -440,7 +510,8 @@ export const BoardCard = memo(function BoardCard({
             setClaiming(true)
             void onClaim?.(card).finally(() => setClaiming(false))
           }}
-          className="absolute bottom-1 right-1 min-w-[6.5rem] aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+          // Over the gap `ClaimGap` leaves at the end of the card's last row: 30px high on a desk, 44px to touch on a phone.
+          className={cn('absolute min-w-[6.5rem] mobile:h-11 aria-disabled:cursor-not-allowed aria-disabled:opacity-50', compact ? 'bottom-[9px] right-[9px]' : 'bottom-[11px] right-[11px]')}
         >
           {claiming ? 'Đang nhận…' : 'Nhận việc'}
         </Button>

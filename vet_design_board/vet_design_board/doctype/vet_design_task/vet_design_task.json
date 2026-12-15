@@ -32,6 +32,7 @@
   "done_day",
   "points",
   "points_status",
+  "points_paid_elsewhere",
   "rounds_count",
   "events_count",
   "has_sales",
@@ -227,6 +228,14 @@
    "fieldtype": "Select",
    "label": "Trạng thái điểm",
    "options": "open\nlocked"
+  },
+  {
+   "default": "0",
+   "description": "Điểm của task đã được Lark trả: duyệt lại không tính điểm ERP.",
+   "fieldname": "points_paid_elsewhere",
+   "fieldtype": "Check",
+   "label": "Điểm đã trả bên Lark",
+   "read_only": 1
   },
   {
    "default": "0",
@@ -437,7 +446,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-15 15:30:00.000000",
+ "modified": "2026-12-15 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "VET Design Board",
  "name": "VET Design Task",

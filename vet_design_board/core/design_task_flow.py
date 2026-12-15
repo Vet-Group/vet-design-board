@@ -3,7 +3,8 @@
 A store brief starts `todo`; a designer claims it (`in_progress`) and submits it (`submitted`); the seller approves it
 (`done`) or returns it with a reason (`returned`, to be submitted again). A task can be paused with a reason and resumed
 to the state it was paused from, or voided with a reason before it is done. A done task only takes the moves that keep
-it done: voiding its SKU, changing its category, locking its points, a note. A task of work type `order` goes from
+it done: voiding its SKU, changing its category, locking its points, a note; or `withdraw_approval`, which takes the
+approval back with a reason and returns the task to its designer. A task of work type `order` goes from
 `in_progress` to `done` at its designer's submit, with no `submitted` state.
 
 Pure functions, no Frappe.
@@ -39,6 +40,8 @@ MOVES: dict[str, tuple[frozenset[str], str | None]] = {
 	# The requester takes a brief back before any round is handed in; a returned task has had one.
 	"withdraw": (frozenset({TODO, IN_PROGRESS, PAUSED}), VOID),
 	"void_sku": (frozenset({DONE}), None),
+	# The approver takes an approval back (the wrong file was approved): the task goes back to its designer.
+	"withdraw_approval": (frozenset({DONE}), RETURNED),
 	"change_category": (frozenset({DONE}), None),
 	"lock_points": (frozenset({DONE}), None),
 	"annotate": (frozenset({DONE}), None),
@@ -50,7 +53,9 @@ MOVES: dict[str, tuple[frozenset[str], str | None]] = {
 	# Fulfillment (or a manager) takes the fix back: the task stays done as it was.
 	"cancel_fix": (frozenset({DONE}), None),
 }
-REASON_REQUIRED = frozenset({"return", "pause", "void", "withdraw", "void_sku", "change_category"})
+REASON_REQUIRED = frozenset(
+	{"return", "pause", "void", "withdraw", "void_sku", "change_category", "withdraw_approval"}
+)
 MAX_REASON = 1000
 NOT_ACTIVE = frozenset({DONE, VOID, PAUSED})
 # How soon a task is wanted, stored as a number so that a sort by it puts the urgent ones first.

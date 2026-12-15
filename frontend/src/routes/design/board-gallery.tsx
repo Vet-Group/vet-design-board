@@ -32,6 +32,7 @@ export function BoardGallery({
   loading,
   options,
   empty,
+  withPicture = false,
   onOpen,
   onPage,
   onSort,
@@ -44,6 +45,8 @@ export function BoardGallery({
   loading: boolean
   options: DesignBoardOptions | null
   empty: ReactNode
+  /** The rows are only the tasks that have a picture: the total says so. */
+  withPicture?: boolean
   onOpen: (name: string) => void
   onPage: (page: number) => void
   onSort: (sort: string) => void
@@ -60,7 +63,7 @@ export function BoardGallery({
   const pager = (label: string, under = false) => (
     <nav aria-label={label} className="flex items-center gap-2 whitespace-nowrap text-[12.5px] text-muted">
       <span className="tabular-nums">
-        Trang {formatNumber(page)}/{formatNumber(pages)} · {formatNumber(total)} task
+        Trang {formatNumber(page)}/{formatNumber(pages)} · {formatNumber(total)} task{withPicture ? ' có ảnh' : ''}
       </span>
       <Button size="sm" variant="secondary" className="mobile:size-11 mobile:px-0" aria-label="Trang trước" disabled={page <= 1} onClick={() => turn(page - 1, under)}>
         <ChevronLeft className="size-4" aria-hidden />
