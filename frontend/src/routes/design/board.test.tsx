@@ -1280,7 +1280,8 @@ describe('DesignBoard grid', () => {
     await waitFor(() => expect(new URLSearchParams(window.location.search).get('view')).toBe('grid'))
     expect(state.rowsAsked.at(-1)?.sort).toBe('grid')
     const grid = () => screen.getByRole('table', { name: 'Lưới task thiết kế' })
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Nhóm theo' }), 'status')
+    await userEvent.click(screen.getByRole('button', { name: /^Nhóm/ }))
+    await userEvent.click(screen.getByRole('menuitemradio', { name: 'Trạng thái' }))
     await waitFor(() => expect(new URLSearchParams(window.location.search).get('group')).toBe('status'))
     expect(within(grid()).getByRole('button', { name: /Chờ duyệt/, expanded: true })).toBeTruthy()
     // Looked up again right before the click: the grid was drawn again for the group.
@@ -1295,7 +1296,8 @@ describe('DesignBoard grid', () => {
     // The setup the grid is drawn with is written at once, without a page of history of its own.
     await waitFor(() => expect(params().get('cols')).toContain('sku,theme,status'))
     expect(params().get('rowh')).toBeNull()
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Cao hàng' }), 'tall')
+    await userEvent.click(screen.getByRole('button', { name: /^Cao hàng/ }))
+    await userEvent.click(screen.getByRole('menuitemradio', { name: 'cao' }))
     await waitFor(() => expect(params().get('rowh')).toBe('tall'))
     await userEvent.click(within(screen.getByRole('table', { name: 'Lưới task thiết kế' })).getByRole('button', { name: 'Lần nộp' }))
     await waitFor(() => expect(params().get('sort')).toBe('rounds_count desc'))
@@ -1305,7 +1307,7 @@ describe('DesignBoard grid', () => {
     const grid = await screen.findByRole('table', { name: 'Lưới task thiết kế' })
     expect(within(grid).getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual(['#Số thứ tự', 'SKU', 'Lần nộp'])
     expect(within(grid).getByRole('columnheader', { name: /Lần nộp/ }).getAttribute('aria-sort')).toBe('descending')
-    expect((screen.getByRole('combobox', { name: 'Cao hàng' }) as HTMLSelectElement).value).toBe('short')
+    expect(screen.getByRole('button', { name: /^Cao hàng/ }).textContent).toBe('Cao hàng: thấp')
     expect(params().get('cols')).toBe('sku,rounds_count')
   })
 
