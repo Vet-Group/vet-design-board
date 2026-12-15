@@ -42,7 +42,7 @@ import { DesignTaskSheet, PriorityChip, STATUS_TONE, SalesChip } from '../../com
 import { boardKey, claimWithUndo, DESIGN_COLUMNS, DESIGN_FEATURE, DESIGN_GRID_SORT_LIMIT, DESIGN_PRIORITY_LABEL, DESIGN_ROWS_PAGE, DESIGN_SHOWN_MAX, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, skuLabel, useAssignDesignTask, useBoardPatch, useDesignBoard, useDesignBoardOptions, useDesignColumnPage, useClaimDesignTask, useDesignGrid, useDesignRows, useDesignSuggest, useOptimisticMove, useSetDesignPriority, useUnclaimDesignTask, useUpdateDesignTask, type ShownCards, type UndoMove } from '../../lib/design-board-api'
 import { useDesignTaskMoves } from '../../lib/design-board-realtime'
 import { presetFor, readPresetChoice, writePresetChoice, type BoardPresetId } from '../../lib/remembered-design-board'
-import { useCollapsedColumns } from './board-collapse'
+import { useCollapsedColumns, useLarkFolds } from './board-collapse'
 import { BoardCard, CardBody, DueText, SkuText, storeLabel, useCardDensity, type CardDensity } from './board-card'
 import { BoardGallery, GALLERY_DEFAULT_SORT } from './board-gallery'
 import { BoardGrid, GRID_GROUPS, GRID_HEIGHT_KEYS } from './board-grid'
@@ -109,7 +109,7 @@ const PARTNER_ROLE = 'VET Design Partner'
  * and `from=&to=` for the days the task was asked for, `category=`, `product=`, `by=` for its requester, `theme=`, `cond=` for the free filter): a link from the
  * bell, Web Push or a Lark card opens the same board, list and sheet for whoever receives it. `done=all` lifts the 30
  * days of "Xong" on the board, and `cover=all` the gallery's pictures only; `status`, `page` and `sort` belong to the list; `step` opens the sheet at the step a card
- * dropped on a column asks for. `view=grid` lays the list's rows out as a Lark Base grid, grouped by `group=`, sorted by `sort=`, and set up by `cols=` (the columns shown, in order), `csize=` (their widths) and `rowh=` (the row height). `lanes=designer` splits each column of the board into one lane per designer (a computer only; the list, the gallery and a phone ignore it).
+ * dropped on a column asks for. `view=list` is the phone's; on a computer it opens the grid. `view=grid` lays the list's rows out as a Lark Base grid, grouped by `group=`, sorted by `sort=`, and set up by `cols=` (the columns shown, in order), `csize=` (their widths) and `rowh=` (the row height). `lanes=designer` splits each column of the board into one lane per designer (a computer only; the list, the gallery and a phone ignore it).
  */
 const urlParsers = {
   view: parseAsStringLiteral(['list', 'board', 'gallery', 'grid'] as const),
@@ -303,6 +303,8 @@ function Board({
   halted,
   drag,
   onToggle,
+  larkFolded,
+  onToggleLark,
   onMore,
   onOpen,
   selected,
@@ -325,6 +327,9 @@ function Board({
   halted: Partial<Record<DesignColumnStatus, UiError | true>>
   drag: BoardDrag
   onToggle: (status: DesignColumnStatus) => void
+  /** Whether the group of read-only Lark cards of a column is folded, and its toggle. */
+  larkFolded: (status: DesignColumnStatus) => boolean
+  onToggleLark: (status: DesignColumnStatus) => void
   onMore: (status: DesignColumnStatus, start: number) => void
   onOpen: (name: string) => void
   /** The cards picked for a bulk action (`useBoardSelection`); no `onSelect` for a person who may not select: Ctrl+click then opens the card. */
@@ -451,7 +456,7 @@ function Board({
       ) : null}
     </h2>
   )
-  const cardList = (cards: DesignTaskCard[]) => (
+  const cardItems = (cards: DesignTaskCard[]) => (
     <ul className="m-0 flex list-none flex-col gap-2 p-0">
       {cards.map((card) => (
         <DragCard key={card.name} card={card} drag={drag} density={density}>
@@ -460,6 +465,32 @@ function Board({
       ))}
     </ul>
   )
+  // The board's own cards, then the read-only Lark cards under a group that folds. A folded group draws none of them, so the keyboard walks past them and their pictures are not loaded. `more`: the column can still load cards, so the group's count is a floor.
+  const cardList = (cards: DesignTaskCard[], status: DesignColumnStatus, more: boolean, suffix = '') => {
+    const lark = cards.filter((card) => card.is_legacy)
+    const own = cards.filter((card) => !card.is_legacy)
+    const open = !larkFolded(status)
+    const id = `design-lark-${status}${suffix}`
+    return (
+      <>
+        {own.length ? cardItems(own) : null}
+        {lark.length ? (
+        <div className="flex flex-col gap-2">
+          <div className="text-[12.5px] font-semibold">
+            <button type="button" aria-expanded={open} aria-controls={open ? id : undefined} title={open ? 'Gập nhóm task Lark' : 'Mở nhóm task Lark'} onClick={() => onToggleLark(status)} className="inline-flex min-h-8 w-full items-center gap-1.5 rounded-control px-1 text-muted hover:bg-selected mobile:min-h-11">
+              <ChevronDown aria-hidden className={cn('size-4 flex-none transition-transform duration-150 ease-out', !open && '-rotate-90')} />
+              <span className="tabular-nums">
+                Lark · {formatNumber(lark.length)}
+                {more ? '+' : ''}
+              </span>
+            </button>
+          </div>
+          {open ? <div id={id}>{cardItems(lark)}</div> : null}
+        </div>
+        ) : null}
+      </>
+    )
+  }
   const foot = (column: ColumnView) => (
     <>
       {column.cards.length >= DESIGN_SHOWN_MAX && column.cards.length < column.count ? (
@@ -471,7 +502,8 @@ function Board({
           loads={loads}
           loading={loadingMore === column.status}
           busy={loadingMore !== null}
-          halted={halted[column.status] !== undefined}
+          // A folded Lark group asks for nothing by itself (Lark rows sort last, except in Xong, which sorts by date): the button stays.
+          halted={halted[column.status] !== undefined || (column.status !== 'done' && larkFolded(column.status) && column.cards.some((card) => card.is_legacy))}
           shown={column.cards.length}
           total={column.count}
           onMore={() => onMore(column.status, column.cards.length)}
@@ -553,7 +585,7 @@ function Board({
                   ) : (
                     // An empty cell is quiet (no border, no fill) until a card is dragged and it takes a drop.
                     <DropColumn key={lane.key} {...cellProps} className={cn('flex min-h-10 min-w-0 flex-col gap-2 rounded-card border p-2', cards.length ? 'border-divider' : 'border-transparent bg-transparent')}>
-                      {cards.length ? cardList(cards) : null}
+                      {cards.length ? cardList(cards, column.status, column.cards.length < column.count, `-${row}`) : null}
                     </DropColumn>
                   )
                 })}
@@ -594,7 +626,7 @@ function Board({
               >
                 {heading(column)}
                 <ColumnScroll scrolls={!phone} role={phone ? undefined : 'group'} aria-label={phone ? undefined : `Task cột ${DESIGN_STATUS_LABEL[column.status]}`}>
-                  {column.cards.length ? cardList(column.cards) : emptyColumn}
+                  {column.cards.length ? cardList(column.cards, column.status, column.cards.length < column.count) : emptyColumn}
                   {foot(column)}
                 </ColumnScroll>
               </DropColumn>
@@ -732,7 +764,10 @@ function BoardScreen({ mayCreate, mayManage, mayWork, mayDecide }: { mayCreate: 
   const [density] = useDensity(session.user, session.roles)
   const [cardDensity, setCardDensity] = useCardDensity(session.user)
   const [collapsed, toggleColumn] = useCollapsedColumns(session.user)
+  const [larkFoldedStored, toggleLark] = useLarkFolds(session.user)
   const [url, setUrl] = useQueryStates(urlParsers, { history: 'push' })
+  // Lark is all the person asked to see: its group stays open.
+  const larkFolded = (status: DesignColumnStatus) => url.legacy !== 1 && larkFoldedStored(status)
   const [toast, setToast] = useState<(Toast & { task?: string; filters?: string; undo?: UndoMove; undoKey?: string }) | null>(null)
   const [creating, setCreating] = useState<{ prefill: TaskPrefill | null } | null>(null)
   // The cards "Xem thêm" loaded, per column, for the filters in force: the board is read with them (`shown`), so a read
@@ -754,16 +789,18 @@ function BoardScreen({ mayCreate, mayManage, mayWork, mayDecide }: { mayCreate: 
   const lanes = url.lanes === 'designer' && !phone
   const [shutLanes, setShutLanes] = useState<ReadonlySet<string>>(new Set())
   // The gallery shows the list's rows as pictures: it reads, filters and pages them as the list does.
-  const gallery = url.view === 'gallery'
+  // The grid is the table of a computer: a link or a saved view of the list opens it there, and the phone keeps the list.
+  const view = !phone && url.view === 'list' ? 'grid' : url.view
+  const gallery = view === 'gallery'
   // The grid reads the list's rows too, several pages at once, and lays them out as a Lark Base grid.
-  const grid = url.view === 'grid'
-  const list = url.view === 'list' || gallery || grid
+  const grid = view === 'grid'
+  const list = view === 'list' || gallery || grid
   // The grid sorts by columns the list's server read does not know: the list and the gallery fall back to their default.
   const listSort = LIST_SORTS.includes((url.sort ?? '').split(' ')[0] ?? '') ? (url.sort as string) : ''
   const sort = listSort || (gallery ? GALLERY_DEFAULT_SORT : '')
   const presetId = presetFor(session.roles)
   const preset = presetId ? PRESETS[presetId] : null
-  const presetOn = preset?.active(url) ?? false
+  const presetOn = preset?.active({ ...url, view }) ?? false
   const queueOn = presetOn && presetId === 'mine'
   const free = parseCond(url.cond)
   const partner = session.roles.includes(PARTNER_ROLE)
@@ -1375,14 +1412,17 @@ function BoardScreen({ mayCreate, mayManage, mayWork, mayDecide }: { mayCreate: 
                   { view: 'list', label: 'Danh sách', Icon: List },
                   { view: 'gallery', label: 'Ảnh', Icon: Images },
                 ] as const
-              ).map((entry) => (
+              )
+                // The list is for the phone; a computer has the grid.
+                .filter((entry) => phone || entry.view !== 'list')
+                .map((entry) => (
                 // On a phone each view is its sign alone, 44px square, so the three fit the bar beside the other actions.
                 <Button
                   key={entry.label}
                   size="sm"
                   className="mobile:size-11 mobile:px-0"
-                  variant={(url.view ?? 'board') === entry.view ? 'ink' : 'secondary'}
-                  aria-pressed={(url.view ?? 'board') === entry.view}
+                  variant={(view ?? 'board') === entry.view ? 'ink' : 'secondary'}
+                  aria-pressed={(view ?? 'board') === entry.view}
                   // The grid's setup belongs to the grid: other views keep it out of their address, so a saved view of theirs stays current.
                   onClick={() => go({ view: entry.view, page: 1, ...(entry.view === 'grid' ? {} : { cols: null, csize: null, rowh: null }) })}
                 >
@@ -1566,6 +1606,8 @@ function BoardScreen({ mayCreate, mayManage, mayWork, mayDecide }: { mayCreate: 
             halted={halted}
             drag={drag}
             onToggle={toggleColumn}
+            larkFolded={larkFolded}
+            onToggleLark={toggleLark}
             onMore={(status, start) => void loadMore(status, start)}
             onOpen={open}
             selected={selection.names}
