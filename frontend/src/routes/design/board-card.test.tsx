@@ -103,7 +103,9 @@ describe('BoardCard', () => {
     const lines = (opener.firstElementChild as HTMLElement).children
     expect(lines).toHaveLength(2)
     expect(lines[0]?.textContent).toBe('MUG-ABC61')
-    expect(lines[1]?.textContent).toBe('Demo design store · BP · Lark')
+    // The initials are for the eye; a screen reader gets the whole name beside them.
+    expect(lines[1]?.textContent).toBe('Demo design store · BPTrần Thị Bích Phượng · Lark')
+    expect(screen.getByText('Trần Thị Bích Phượng').className).toContain('sr-only')
     // The SKU line ends in an ellipsis rather than wrap: two lines is the whole card.
     expect(lines[0]?.className).toContain('truncate')
     // No picture frame (the quick look stays), and no overdue chip on a task that is finished on Lark.
@@ -430,10 +432,11 @@ describe('BoardCard claim button', () => {
     const className = (claimButton() as HTMLElement).className
     expect(className).toContain('h-[30px]')
     expect(className).toContain('mobile:h-11')
-    expect(className).toContain('bottom-2.5')
+    // Inside the card's 1px border and its padding (10px; 8px compact), so the button's edge meets the text's.
+    expect(className).toContain('bottom-[11px]')
     cleanup()
     renderClaimable({}, undefined, 'compact')
-    expect((claimButton() as HTMLElement).className).toContain('bottom-2')
+    expect((claimButton() as HTMLElement).className).toContain('bottom-[9px]')
   })
 })
 

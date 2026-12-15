@@ -52,7 +52,7 @@ import { hiddenByFilters } from './board-created-hidden'
 import { CreatedDaysFilter, createdText } from './board-created-filter'
 import { SuggestSearch } from './board-suggest'
 import { condFilter, condToUrl, FilterChip, FreeFilter, FreeFilterChips, parseCond } from './board-free-filter'
-import { ColumnScroll, DragCard, DropColumn, laneKey, useBoardDrag, type BoardDrag } from './board-drag'
+import { ColumnScroll, DragCard, DropColumn, laneKey, scrollWhileHeld, useBoardDrag, type BoardDrag } from './board-drag'
 import { useCardFlight } from './board-flip'
 import { groupLanes, LaneHeader, LANES_HINT } from './board-lanes'
 import { cardElement, errorText, nextInColumn, ShortcutHint, useBoardKeys } from './board-keys'
@@ -223,13 +223,15 @@ function MoreButton({ loads, loading, busy, halted, shown, total, onMore }: { lo
   useEffect(() => {
     const element = ref.current
     if (!element || busy || halted || typeof IntersectionObserver === 'undefined') return undefined
+    // The box that scrolls the column (or the board in lanes) is the root, so its 200px margin counts; on a phone the page scrolls and the root stays the screen.
+    const root = element.closest('[data-column-scroll], [data-board-fit]')
     const observer = new IntersectionObserver(
       (entries) => {
         if (!entries.some((entry) => entry.isIntersecting)) return
         observer.disconnect()
         latest.current()
       },
-      { rootMargin: '200px 0px' },
+      { root, rootMargin: '200px 0px' },
     )
     observer.observe(element)
     return () => observer.disconnect()
@@ -271,7 +273,8 @@ function useFitScreen(active: boolean) {
     }
     window.addEventListener('resize', later)
     const watcher = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(later)
-    watcher?.observe(element.closest('.vet-board-wide') ?? document.body)
+    // What sits above the board may grow or shrink without the wide box around it changing size, so the page's own boxes are watched too.
+    for (const target of [element.closest('.vet-board-wide'), element.closest('main'), document.body]) if (target) watcher?.observe(target)
     return () => {
       cancelAnimationFrame(frame)
       window.removeEventListener('resize', later)
@@ -337,6 +340,11 @@ function Board({
 }) {
   const [tab, setTab] = useState<DesignColumnStatus>('todo')
   const fit = useFitScreen(!phone)
+  // The board's box scrolls too (sideways, and both ways in lanes): registered beside each column's, a held card at a corner scrolls the column first and then the board.
+  useEffect(() => {
+    const element = fit.current
+    return element && !phone ? scrollWhileHeld(element) : undefined
+  }, [fit, phone])
   // A card that turns up in another column or place (a drag, a decision, another person's move) glides there from where it was.
   useCardFlight(columns.map((column) => `${column.status}:${column.cards.map((card) => (lanes ? `${card.name}@${laneKey(card)}` : card.name)).join(',')}`).join(';'), drag.dragging)
   // A phone shows one column behind its tab: nothing folds there.
@@ -373,8 +381,8 @@ function Board({
     )
     return (
       <h2 className="m-0 w-full text-[13px] font-semibold">
-        {bare(column) && !collapsed.has(column.status) ? (
-          // Nothing in it to open: a label, not a button that would fold a column the person left open.
+        {bare(column) ? (
+          // Nothing in it to open: a label, not a button (one that took the focus would drop it as the column opens).
           <span className="flex w-full flex-col items-center gap-2 py-1 text-muted">{inside}</span>
         ) : (
           <button
@@ -483,7 +491,7 @@ function Board({
             role="tab"
             id={`design-tab-${column.status}`}
             aria-selected={tab === column.status}
-            aria-controls={`design-column-${column.status}`}
+            aria-controls={tab === column.status ? `design-column-${column.status}` : undefined}
             // One stop in the Tab order; the arrow keys, Home and End walk the tabs (the ARIA tabs pattern).
             tabIndex={tab === column.status ? 0 : -1}
             onClick={() => setTab(column.status)}
@@ -506,10 +514,10 @@ function Board({
       </div>
       {laneList ? <p className="m-0 text-[12.5px] text-muted">{LANES_HINT}</p> : null}
       {/* As high as the screen on a computer: the columns scroll inside it, and the lanes as one grid, sideways too. */}
-      <div ref={fit} className={cn('min-w-0', !phone && (laneList ? 'overflow-auto overscroll-contain' : 'overflow-x-auto overflow-y-hidden overscroll-x-contain'))}>
+      <div ref={fit} data-board-fit={phone ? undefined : true} className={cn('min-w-0', !phone && (laneList ? 'overflow-auto overscroll-contain' : 'overflow-x-auto overflow-y-hidden overscroll-x-contain'))}>
       {laneList ? (
           // One grid, placed by hand: the heads on top, each lane a bar over a row of cells, "Xem thêm" under the last lane. The cards sit column by column in the page, so J and K walk them in the order of the columns, lane by lane.
-          <div className="grid min-w-0 gap-3" style={{ gridTemplateColumns: template }}>
+          <div className="grid min-w-0 gap-3 [[data-selecting]_&]:pb-24" style={{ gridTemplateColumns: template }}>
             {columns.map((column, at) => (
               <div
                 key={column.status}
@@ -585,7 +593,7 @@ function Board({
                 className="flex min-h-0 min-w-0 flex-col gap-2 rounded-card border border-divider p-2 mobile:border-0 mobile:p-0"
               >
                 {heading(column)}
-                <ColumnScroll scrolls={!phone}>
+                <ColumnScroll scrolls={!phone} role={phone ? undefined : 'group'} aria-label={phone ? undefined : `Task cột ${DESIGN_STATUS_LABEL[column.status]}`}>
                   {column.cards.length ? cardList(column.cards) : emptyColumn}
                   {foot(column)}
                 </ColumnScroll>
@@ -1042,7 +1050,7 @@ function BoardScreen({ mayCreate, mayManage, mayWork, mayDecide }: { mayCreate: 
   // The role preset's own filters (a status for the lead, the designer and the open statuses for a designer, mine for a
   // seller) are the person's default view, not filters to count or clear.
   const reviewPreset = presetOn && presetId === 'review'
-  const moreActive = [list || phone ? null : url.lanes, url.legacy != null, url.unassigned, url.type, url.due, url.priority, list && !reviewPreset ? url.status : null, list ? null : url.done, url.from || url.to, url.category, url.product, url.by, url.theme, free].filter(Boolean).length
+  const moreActive = [url.legacy != null, url.unassigned, url.type, url.due, url.priority, list && !reviewPreset ? url.status : null, list ? null : url.done, url.from || url.to, url.category, url.product, url.by, url.theme, free].filter(Boolean).length
   const ownFilters = activeFilters - (presetOn && preset ? preset.counted : 0)
   // No task at all (a first run): not a filter to clear, but a first task to create for a person who may.
   const empty = options.data?.has_tasks === false ? (
@@ -1078,13 +1086,15 @@ function BoardScreen({ mayCreate, mayManage, mayWork, mayDecide }: { mayCreate: 
   ) : (
     EMPTY
   )
-  const [moreOpen, setMoreOpen] = useState(() => moreActive > 0)
+  // The lanes are a layout, not a filter: not counted, but they open the row too, as it holds their toggle.
+  const moreOn = moreActive > 0 || (lanes && !list)
+  const [moreOpen, setMoreOpen] = useState(() => moreOn)
   // A filter of the row set from outside it (a saved view, the company default, Back) opens the row: with the row shut
   // nobody can set one from inside it.
-  const [hadMore, setHadMore] = useState(moreActive > 0)
-  if (moreActive > 0 !== hadMore) {
-    setHadMore(moreActive > 0)
-    if (moreActive > 0) setMoreOpen(true)
+  const [hadMore, setHadMore] = useState(moreOn)
+  if (moreOn !== hadMore) {
+    setHadMore(moreOn)
+    if (moreOn) setMoreOpen(true)
   }
   // Keeps the role preset, and gives the focus back to the row: the button pressed leaves with the filters.
   // The preset's sort is only a default: the sort the person chose stays.
@@ -1541,7 +1551,7 @@ function BoardScreen({ mayCreate, mayManage, mayWork, mayDecide }: { mayCreate: 
         // Another filter is being read: the cards of the last one stay, dimmed, until the new ones arrive (not for a page of
         // "Xem thêm": its button says it is loading).
         // While the bulk bar shows, room under the last card and "Xem thêm" keeps them out from under it.
-        <div aria-busy={board.loading || undefined} data-selecting={selecting || undefined} className={cn('grid min-w-0 gap-4 transition-opacity duration-150 ease-out', board.loading && !(awaiting && shown?.key === filterKey) && 'opacity-60', selecting && 'pb-24 mobile:pb-40')}>
+        <div aria-busy={board.loading || undefined} data-selecting={selecting || undefined} className={cn('grid min-w-0 gap-4 transition-opacity duration-150 ease-out', board.loading && !(awaiting && shown?.key === filterKey) && 'opacity-60', selecting && phone && 'pb-40')}>
           <p aria-live="polite" className="sr-only">
             {loadSaid}
           </p>
@@ -1593,7 +1603,7 @@ function BoardScreen({ mayCreate, mayManage, mayWork, mayDecide }: { mayCreate: 
         onClose={() => setCreating(null)}
         onCreated={(created, _prefill, brief) => {
           setCreating(null)
-          if (hiddenByFilters(list ? listFilters : shared, brief, created.sku, todayInVietnam(), list, session.user)) {
+          if (hiddenByFilters(list ? rowFilters : shared, brief, created.sku, todayInVietnam(), list, session.user)) {
             setToast({ id: Date.now(), text: `Đã tạo task ${created.sku}. Bộ lọc đang ẩn task này.`, next: 'Mở task', task: created.task, filters: filtersNow })
           } else say(`Đã tạo task ${created.sku}`)
           reload()

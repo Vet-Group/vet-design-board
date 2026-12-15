@@ -33,6 +33,11 @@ describe('hiddenByFilters', () => {
     expect(hidden({ assigned: 'me', open: 1 }, { designer: 'me@example.test' })).toBe(false)
   })
 
+  it('hides a task from a view that keeps only the tasks with a picture, which a new one has not', () => {
+    expect(hidden({ cover: 1 })).toBe(true)
+    expect(hidden({})).toBe(false)
+  })
+
   it('hides a task a status other than the new one asks for, in the list only', () => {
     expect(hidden({ status: 'submitted' }, {}, true)).toBe(true)
     expect(hidden({ status: 'submitted' }, {}, false)).toBe(false)

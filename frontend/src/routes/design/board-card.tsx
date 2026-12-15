@@ -360,7 +360,25 @@ function SlimBody({ card, options, room }: { card: DesignTaskCard; options: Desi
   return (
     <span className={cn('flex min-w-0 flex-col text-left text-[12.5px] leading-4', room && 'pr-8 mobile:pr-11')} title={[skuLabel(card.sku), ...where, designer, 'Lark'].filter(Boolean).join(' · ')}>
       <SkuLine card={card} className="truncate leading-4" />
-      <span className="truncate text-muted">{[...where, designer ? nameInitials(designer) : null, 'Lark'].filter(Boolean).join(' · ')}</span>
+      <span className="truncate text-muted">
+        {[
+          ...where,
+          designer ? (
+            <Fragment key="designer">
+              <span aria-hidden>{nameInitials(designer)}</span>
+              <span className="sr-only">{designer}</span>
+            </Fragment>
+          ) : null,
+          'Lark',
+        ]
+          .filter(Boolean)
+          .map((part, at) => (
+            <Fragment key={at}>
+              {at ? ' · ' : null}
+              {part}
+            </Fragment>
+          ))}
+      </span>
     </span>
   )
 }
@@ -491,7 +509,7 @@ export const BoardCard = memo(function BoardCard({
             void onClaim?.(card).finally(() => setClaiming(false))
           }}
           // Over the gap `ClaimGap` leaves at the end of the card's last row: 30px high on a desk, 44px to touch on a phone.
-          className={cn('absolute min-w-[6.5rem] mobile:h-11 aria-disabled:cursor-not-allowed aria-disabled:opacity-50', compact ? 'bottom-2 right-2' : 'bottom-2.5 right-2.5')}
+          className={cn('absolute min-w-[6.5rem] mobile:h-11 aria-disabled:cursor-not-allowed aria-disabled:opacity-50', compact ? 'bottom-[9px] right-[9px]' : 'bottom-[11px] right-[11px]')}
         >
           {claiming ? 'Đang nhận…' : 'Nhận việc'}
         </Button>

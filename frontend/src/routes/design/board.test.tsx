@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { autoScrollForElements } from '@atlaskit/pragmatic-drag-and-drop-auto-scroll/element'
 import userEvent from '@testing-library/user-event'
 import { NuqsAdapter } from 'nuqs/adapters/react-router/v7'
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
@@ -49,6 +50,11 @@ const gridAnswers = new WeakMap<object, { group: string; answer: DesignGrid }>()
 const updateRun = vi.fn()
 
 vi.mock('frappe-react-sdk', () => ({ useFrappeEventListener: () => undefined }))
+// The real auto-scroll, watched: which boxes were registered to scroll while a card is held.
+vi.mock('@atlaskit/pragmatic-drag-and-drop-auto-scroll/element', async (original) => {
+  const real = await original<typeof import('@atlaskit/pragmatic-drag-and-drop-auto-scroll/element')>()
+  return { ...real, autoScrollForElements: vi.fn(real.autoScrollForElements) }
+})
 vi.mock('../../lib/design-board-realtime', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../lib/design-board-realtime')>()),
   useDesignTaskMoves: (onMoves: (names: string[] | null) => void, gap: number) => {
@@ -251,9 +257,9 @@ describe('DesignBoard access and states', () => {
     expect(busy?.className).toContain('opacity-60')
   })
 
-  it('glides a card that moved to another column from its old place, and no card of the first board', () => {
-    const glide = vi.fn()
-    Element.prototype.animate = glide
+  it('glides a copy of a card that moved to another column from its old place, over the column that scrolls, and no card of the first board', () => {
+    const glide = vi.fn<(frames: { transform?: string; visibility?: string }[]) => unknown>(() => ({ addEventListener: vi.fn() }))
+    Element.prototype.animate = glide as unknown as Element['animate']
     document.getAnimations = () => []
     // jsdom lays nothing out: each column is a strip 200px wide, and a card's box is where its column is.
     const strip: Record<string, number> = { todo: 0, in_progress: 200 }
@@ -266,14 +272,21 @@ describe('DesignBoard access and states', () => {
       expect(glide).not.toHaveBeenCalled()
       state.board = query(board([card({ name: 'a', status: 'in_progress' }), card({ name: 'b', status: 'todo' })]))
       view.again()
-      expect(glide).toHaveBeenCalledTimes(1)
-      expect(glide.mock.instances[0]).toBe(column(/Đang thiết kế/).querySelector('[data-flip="a"]'))
-      expect(glide.mock.calls[0]![0][0].transform).toBe('translate(-200px, 0px)')
+      // A copy flies free of the column's scrolling box (a fixed box on the page) while the real card waits hidden in its new column.
+      expect(glide).toHaveBeenCalledTimes(2)
+      const ghost = document.body.querySelector<HTMLElement>(':scope > [data-flip-ghost="a"]')
+      expect(ghost?.style.position).toBe('fixed')
+      expect(ghost?.hasAttribute('data-flip')).toBe(false)
+      expect(glide.mock.instances[0]).toBe(ghost)
+      expect(glide.mock.calls[0]![0][0]!.transform).toBe('translate(-200px, 0px)')
+      expect(glide.mock.instances[1]).toBe(column(/Đang thiết kế/).querySelector('[data-flip="a"]'))
+      expect(glide.mock.calls[1]![0][0]!.visibility).toBe('hidden')
       // A card the board did not hold before (a new page of a column) is not a move: nothing glides.
       state.board = query(board([card({ name: 'a', status: 'in_progress' }), card({ name: 'b', status: 'todo' }), card({ name: 'c', status: 'todo' })]))
       view.again()
-      expect(glide).toHaveBeenCalledTimes(1)
+      expect(glide).toHaveBeenCalledTimes(2)
     } finally {
+      document.querySelectorAll('[data-flip-ghost]').forEach((ghost) => ghost.remove())
       box.mockRestore()
       Reflect.deleteProperty(Element.prototype, 'animate')
       Reflect.deleteProperty(document, 'getAnimations')
@@ -366,15 +379,32 @@ describe('DesignBoard access and states', () => {
     expect(await screen.findByRole('dialog', { name: 'Tạo task' })).toBeTruthy()
   })
 
-  it('keeps each column header on top of its cards while the column scrolls', () => {
+  it('keeps each column header above the box its cards scroll in, and names that box', () => {
     state.board = query(board([card({ name: 'DT-0001', status: 'in_progress' })]))
     renderBoard('/design/board')
     // The first column holds no task: it is a strip with no head to keep.
-    const header = within(column(/^Đang thiết kế/)).getByRole('heading', { level: 2 })
-    expect(header.className).toContain('sticky')
-    expect(header.className).toContain('top-0')
-    expect(header.className).toContain('bg-inherit')
-    expect(header.closest('section')!.className).toContain('bg-app')
+    const todo = column(/^Đang thiết kế/)
+    const header = within(todo).getByRole('heading', { level: 2 })
+    const scroll = within(todo).getByRole('group', { name: 'Task cột Đang thiết kế' })
+    expect(scroll.hasAttribute('data-column-scroll')).toBe(true)
+    expect(scroll.contains(header)).toBe(false)
+    expect(header.compareDocumentPosition(scroll) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('registers the box that holds the columns for auto-scroll beside each column, on a computer only', () => {
+    const registered = () => vi.mocked(autoScrollForElements).mock.calls.map(([args]) => args.element)
+    state.board = query(board([card({ name: 'DT-0001', status: 'in_progress' })]))
+    vi.mocked(autoScrollForElements).mockClear()
+    const wide = renderBoard('/design/board')
+    const fit = document.querySelector('[data-board-fit]') as HTMLElement
+    expect(registered()).toContain(fit)
+    expect(registered()).toContain(column(/^Đang thiết kế/).querySelector('[data-column-scroll]'))
+    wide.unmount()
+    vi.mocked(autoScrollForElements).mockClear()
+    mockViewport(390)
+    renderBoard('/design/board')
+    expect(document.querySelector('[data-board-fit]')).toBeNull()
+    expect(registered()).toHaveLength(0)
   })
 
   it('gives the first-task button a phone-sized height', () => {
@@ -591,7 +621,10 @@ describe('DesignBoard columns and cards', () => {
     class Watcher {
       static all: Watcher[] = []
       live = true
-      constructor(private callback: IntersectionObserverCallback) {
+      constructor(
+        private callback: IntersectionObserverCallback,
+        readonly options?: IntersectionObserverInit,
+      ) {
         Watcher.all.push(this)
       }
       observe() {}
@@ -632,6 +665,18 @@ describe('DesignBoard columns and cards', () => {
       expect(columnRun).toHaveBeenCalledWith({ status: 'todo', filters: JSON.stringify({}), start: 1 })
       await waitFor(() => expect(watching()).toHaveLength(1))
       expect(columnRun).toHaveBeenCalledTimes(1)
+    })
+
+    it('measures the end of a column against the box the column scrolls in, and against the screen on a phone', () => {
+      state.board = query(board([cards[0]!], { todo: 31 }))
+      const wide = renderBoard('/design/board')
+      expect(watching()[0]!.options?.root).toBe(column(/^Chờ làm/).querySelector('[data-column-scroll]'))
+      expect(watching()[0]!.options?.rootMargin).toBe('200px 0px')
+      wide.unmount()
+      Watcher.all = []
+      mockViewport(390)
+      renderBoard('/design/board')
+      expect(watching()[0]!.options?.root).toBeNull()
     })
 
     it('loads two columns that reach their ends together one after the other, and keeps the cards of both', async () => {
@@ -857,8 +902,11 @@ describe('DesignBoard columns and cards', () => {
     const tabs = within(screen.getByRole('tablist', { name: 'Cột trạng thái' })).getAllByRole('tab')
     expect(tabs.map((tab) => tab.textContent)).toEqual(['Chờ làm2· 1 quá hạn', 'Đang thiết kế0', 'Chờ duyệt0', 'Cần sửa0', 'Xong1', 'Tạm ngưng0'])
     expect(tabs[0]?.getAttribute('aria-selected')).toBe('true')
+    // Only the shown column is a panel to point at.
+    expect(tabs.map((tab) => tab.getAttribute('aria-controls'))).toEqual(['design-column-todo', null, null, null, null, null])
     await userEvent.click(tabs[4]!)
     expect(tabs[4]?.getAttribute('aria-selected')).toBe('true')
+    expect(tabs[4]?.getAttribute('aria-controls')).toBe('design-column-done')
     // Only the open tab's column is built: one column's cards, not the six.
     expect(column(/^Xong/)).toBeTruthy()
     expect(screen.queryByRole('region', { name: /^Chờ làm/ })).toBeNull()
@@ -2387,7 +2435,15 @@ describe('DesignBoard bulk actions', () => {
     renderBoard('/design/board', MANAGER)
     expect(document.querySelector('[data-selecting]')).toBeNull()
     pick('MUG-ABC61')
-    expect(document.querySelector('[data-selecting]')?.className).toContain('pb-24')
+    // The room is inside each column's box on a computer, so the board still fits the screen; the page pads itself on a phone.
+    const marked = document.querySelector('[data-selecting]') as HTMLElement
+    expect(marked.className).not.toContain('pb-')
+    expect(marked.querySelector('[data-column-scroll]')?.className).toContain('[[data-selecting]_&]:pb-24')
+    cleanup()
+    mockViewport(390)
+    renderBoard('/design/board', MANAGER)
+    pick('MUG-ABC61')
+    expect((document.querySelector('[data-selecting]') as HTMLElement).className).toContain('pb-40')
   })
 
   it('keeps the selection when Escape closes the sheet that was open over the board', async () => {
@@ -2458,6 +2514,14 @@ describe('DesignBoard lanes by designer', () => {
     expect(toggle().getAttribute('aria-pressed')).toBe('true')
     expect(bars()).toHaveLength(4)
     expect(screen.getByText('Số trong làn tính trên các thẻ đang hiện')).toBeTruthy()
+  })
+
+  it('opens "Bộ lọc khác" for the lanes without counting them as a filter', () => {
+    renderBoard('/design/board?lanes=designer')
+    // A layout is not a filter: no count on the button, nothing to clear; the row is open so the toggle shows.
+    const more = screen.getByRole('button', { name: 'Bộ lọc khác' })
+    expect(more.getAttribute('aria-expanded')).toBe('true')
+    expect(screen.queryByRole('button', { name: 'Xoá lọc' })).toBeNull()
   })
 
   it('orders the lanes by the designer name, with "Chưa giao" last', () => {

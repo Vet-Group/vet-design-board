@@ -327,6 +327,13 @@ export function DropColumn({
 }
 
 /**
+ * Scrolls `element` while a card is held near its edge. Registered on a column's scroll box and on the box that holds
+ * the columns, the library walks from the innermost to the outer one, so the column and the board scroll one after the
+ * other as the card is held in the same corner.
+ */
+export const scrollWhileHeld = (element: HTMLElement) => autoScrollForElements({ element, canScroll: ({ source }) => cardOf(source.data) !== null })
+
+/**
  * The cards of a column, in the part of it that scrolls on a computer (the head stays above it, and the reason a drop is
  * refused stays over the column). A card held near its top or bottom edge scrolls it, as the page scrolls near the
  * window's edge. On a phone (`scrolls` false) the page scrolls and this is a plain box.
@@ -335,11 +342,11 @@ export function ColumnScroll({ scrolls, className, children, ...props }: { scrol
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const element = ref.current
-    return element && scrolls ? autoScrollForElements({ element, canScroll: ({ source }) => cardOf(source.data) !== null }) : undefined
+    return element && scrolls ? scrollWhileHeld(element) : undefined
   }, [scrolls])
   return (
-    // `-m-1 p-1`: a card's ring and shadow, which its list item gives 4px of room for, are not clipped by the scrolling box.
-    <div ref={ref} data-column-scroll={scrolls || undefined} className={cn('flex flex-col gap-2', scrolls && '-m-1 min-h-0 flex-1 overflow-y-auto overscroll-contain p-1', className)} {...props}>
+    // `-m-2 p-2`: the box spreads over the column's own padding, so the ring and the shadow of a card (and of a hovered one) have room before the box clips them.
+    <div ref={ref} data-column-scroll={scrolls || undefined} className={cn('flex flex-col gap-2', scrolls && '-m-2 min-h-0 flex-1 overflow-y-auto overscroll-contain p-2 [[data-selecting]_&]:pb-24', className)} {...props}>
       {children}
     </div>
   )

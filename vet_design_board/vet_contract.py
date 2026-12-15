@@ -128,6 +128,7 @@ SAVED_VIEW_LISTS = (
 			"mine",
 			"legacy",
 			"done",
+			"cover",
 			"status",
 			"sort",
 			"theme",
