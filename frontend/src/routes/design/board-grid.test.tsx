@@ -163,6 +163,38 @@ describe('BoardGrid', () => {
     expect(skus()).toEqual(['MUG-A1', 'MUG-B2', 'MUG-C3'])
   })
 
+  it('sorts from the toolbar the way a header does: a new field starts its own way, the list stays open for the direction', async () => {
+    const { onSort } = renderGrid()
+    // An open menu hides the rest of the page from the accessibility tree.
+    const sortButton = () => screen.getByRole('button', { name: /^Sắp xếp/, hidden: true })
+    expect(sortButton().textContent).toBe('Sắp xếp')
+    await userEvent.click(sortButton())
+    // Points start high first, as a click on their header does; the list stays open to pick the direction.
+    await userEvent.click(screen.getByRole('menuitemradio', { name: 'Điểm' }))
+    expect(onSort).toHaveBeenLastCalledWith('points desc')
+    expect(sortButton().textContent).toBe('Sắp xếp: Điểm ↓')
+    expect(screen.getByRole('menuitemradio', { name: 'Điểm' }).getAttribute('aria-checked')).toBe('true')
+    await userEvent.click(screen.getByRole('menuitemradio', { name: 'Tăng dần' }))
+    expect(onSort).toHaveBeenLastCalledWith('points asc')
+    // The direction closes the list. The same field again keeps the direction picked; another starts its own way.
+    expect(screen.queryByRole('menu')).toBeNull()
+    await userEvent.click(sortButton())
+    await userEvent.click(screen.getByRole('menuitemradio', { name: 'Điểm' }))
+    expect(onSort).toHaveBeenLastCalledWith('points asc')
+    await userEvent.click(screen.getByRole('menuitemradio', { name: 'Ưu tiên' }))
+    expect(onSort).toHaveBeenLastCalledWith('priority desc')
+    await userEvent.click(screen.getByRole('menuitemradio', { name: 'Mặc định' }))
+    expect(onSort).toHaveBeenLastCalledWith('')
+    expect(screen.queryByRole('menu')).toBeNull()
+  })
+
+  it('offers no sales to sort by for a partner, even when their address names it', async () => {
+    renderGrid({ withSales: false, sort: 'sales desc' })
+    expect(screen.getByRole('button', { name: /^Sắp xếp/ }).textContent).toBe('Sắp xếp')
+    await userEvent.click(screen.getByRole('button', { name: /^Sắp xếp/ }))
+    expect(screen.queryByRole('menuitemradio', { name: 'Sales' })).toBeNull()
+  })
+
   it('groups by status in the order of the board, nobody first by designer, with counts, and folds a group or all of them', async () => {
     const { unmount } = renderGrid({ group: 'status' })
     const groups = () => within(grid()).getAllByRole('button', { expanded: true }).map((button) => button.textContent)
@@ -269,7 +301,7 @@ describe('BoardGrid', () => {
   it('hands the chosen group to the address', async () => {
     const { onGroup } = renderGrid()
     await userEvent.click(screen.getByRole('button', { name: /^Nhóm/ }))
-    await userEvent.click(screen.getByRole('radio', { name: 'Designer' }))
+    await userEvent.click(screen.getByRole('menuitemradio', { name: 'Designer' }))
     expect(onGroup).toHaveBeenCalledWith('designer')
   })
 
@@ -308,7 +340,7 @@ describe('BoardGrid', () => {
     expect(onSetup).toHaveBeenCalledTimes(1)
     expect(onSetup.mock.calls[0]?.[0]).toEqual({ cols: ['sku', 'theme', 'status', 'designer', 'deadline', 'priority', 'design_store', 'category', 'rounds_count', 'sales', 'points'], csize: null, rowh: null })
     await userEvent.click(screen.getByRole('button', { name: /^Cao hàng/ }))
-    await userEvent.click(screen.getByRole('radio', { name: 'cao' }))
+    await userEvent.click(screen.getByRole('menuitemradio', { name: 'cao' }))
     expect(onSetup).toHaveBeenLastCalledWith(expect.objectContaining({ rowh: 'tall' }))
     await userEvent.click(screen.getByRole('button', { name: /^Cột/ }))
     await userEvent.click(within(screen.getByRole('dialog', { name: 'Cột của lưới' })).getByRole('checkbox', { name: 'Chủ đề' }))
@@ -377,7 +409,7 @@ describe('BoardGrid', () => {
     const cover = () => grid().querySelector('img') as HTMLImageElement
     expect(cover().style.width).toBe('40px')
     await userEvent.click(screen.getByRole('button', { name: /^Cao hàng/ }))
-    await userEvent.click(screen.getByRole('radio', { name: 'rất cao' }))
+    await userEvent.click(screen.getByRole('menuitemradio', { name: 'rất cao' }))
     expect(cover().style.width).toBe('112px')
   })
 

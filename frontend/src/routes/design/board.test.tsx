@@ -1281,7 +1281,7 @@ describe('DesignBoard grid', () => {
     expect(state.rowsAsked.at(-1)?.sort).toBe('grid')
     const grid = () => screen.getByRole('table', { name: 'Lưới task thiết kế' })
     await userEvent.click(screen.getByRole('button', { name: /^Nhóm/ }))
-    await userEvent.click(screen.getByRole('radio', { name: 'Trạng thái' }))
+    await userEvent.click(screen.getByRole('menuitemradio', { name: 'Trạng thái' }))
     await waitFor(() => expect(new URLSearchParams(window.location.search).get('group')).toBe('status'))
     expect(within(grid()).getByRole('button', { name: /Chờ duyệt/, expanded: true })).toBeTruthy()
     // Looked up again right before the click: the grid was drawn again for the group.
@@ -1297,7 +1297,7 @@ describe('DesignBoard grid', () => {
     await waitFor(() => expect(params().get('cols')).toContain('sku,theme,status'))
     expect(params().get('rowh')).toBeNull()
     await userEvent.click(screen.getByRole('button', { name: /^Cao hàng/ }))
-    await userEvent.click(screen.getByRole('radio', { name: 'cao' }))
+    await userEvent.click(screen.getByRole('menuitemradio', { name: 'cao' }))
     await waitFor(() => expect(params().get('rowh')).toBe('tall'))
     await userEvent.click(within(screen.getByRole('table', { name: 'Lưới task thiết kế' })).getByRole('button', { name: 'Lần nộp' }))
     await waitFor(() => expect(params().get('sort')).toBe('rounds_count desc'))
