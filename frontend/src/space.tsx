@@ -4,6 +4,7 @@ import { DesignBoard } from './routes/design/board'
 import { DesignCatalog } from './routes/design/catalog'
 import { DesignOverview } from './routes/design/overview'
 import { DesignPoints } from './routes/design/points'
+import { DesignRequests } from './routes/design/requests'
 import { DesignSpace } from './routes/design/space'
 
 /**
@@ -17,6 +18,7 @@ export default function BoardSpace() {
       {/* No path of its own: /design alone is not found. */}
       <Route element={<DesignSpace />}>
         <Route path="board" element={<DesignBoard />} />
+        <Route path="requests" element={<DesignRequests />} />
         <Route path="points" element={<DesignPoints />} />
         <Route path="overview" element={<DesignOverview />} />
         <Route path="catalog" element={<DesignCatalog />} />
