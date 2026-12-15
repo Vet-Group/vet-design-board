@@ -680,11 +680,11 @@ describe('DesignBoard columns and cards', () => {
     expect(screen.getAllByText('Lỗi đọc cột.')).toHaveLength(1)
   })
 
-  it('shows tasks from Lark with their chip by default, and narrows to one source under "Nguồn"', async () => {
+  it('shows tasks from Lark with their origin by default, and narrows to one source under "Nguồn"', async () => {
     state.board = query(board([card({ is_legacy: 1, status: 'done' })]))
     renderBoard('/design/board')
     await waitFor(() => expect(lastBoardFilters()).toEqual({}))
-    expect(within(column(/^Xong/)).getByText('Lark')).toBeTruthy()
+    expect(within(column(/^Xong/)).getByText(/· Lark$/)).toBeTruthy()
     // Old history few people ask for: behind "Bộ lọc khác", not in the first row.
     expect(screen.queryByRole('combobox', { name: 'Nguồn' })).toBeNull()
     await openMoreFilters()

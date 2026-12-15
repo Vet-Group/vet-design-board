@@ -241,6 +241,8 @@ const SKIPPED = {
   // A wide card with no picture is about as tall as a compact one with its chips.
   plain: '[content-visibility:auto] [contain-intrinsic-block-size:auto_190px]',
   compact: '[content-visibility:auto] [contain-intrinsic-block-size:auto_150px]',
+  // A task taken over from Lark: two lines (`SlimBody`).
+  slim: '[content-visibility:auto] [contain-intrinsic-block-size:auto_52px]',
 } as const
 
 /** A card of the board that can be dragged to another column; a task taken over from Lark only shows. */
@@ -261,7 +263,7 @@ export function DragCard({ card, drag, density, children }: { card: DesignTaskCa
     })
   }, [card])
   return (
-    <li ref={ref} data-flip={card.name} className={cn('-m-1 p-1 mobile:mx-0', drag.dragging === card.name ? 'opacity-50' : SKIPPED[density === 'wide' && !card.cover ? 'plain' : density])}>
+    <li ref={ref} data-flip={card.name} className={cn('-m-1 p-1 mobile:mx-0', drag.dragging === card.name ? 'opacity-50' : SKIPPED[card.is_legacy ? 'slim' : density === 'wide' && !card.cover ? 'plain' : density])}>
       {children}
     </li>
   )
