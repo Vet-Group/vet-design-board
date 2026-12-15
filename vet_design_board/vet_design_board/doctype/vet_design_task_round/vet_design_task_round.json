@@ -60,7 +60,7 @@
    "fieldtype": "Select",
    "in_list_view": 1,
    "label": "Quyết định",
-   "options": "\napproved\nreturned"
+   "options": "\napproved\nreturned\nwithdrawn"
   },
   {
    "fieldname": "decided_by",

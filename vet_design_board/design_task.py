@@ -81,6 +81,9 @@ NOBODY_BEFORE = "designer:  →"
 # child DocType -> (table field of the task, the task's counter that numbers its rows)
 CHILD = {ROUND: ("rounds", "rounds_count"), EVENT: ("events", "events_count")}
 
+# Who may take an approval back: the person who may decide the task, or the one who manages the board.
+WITHDRAW_FEATURES = ("design.task.decide", "design.task.manage")
+MONTH_CLOSED = "Tháng đã chốt điểm, cần mở lại tháng trước."
 OTHER_PRODUCT = "Loại thiết kế này dùng mã sản phẩm khác SKU; huỷ task rồi tạo task mới."
 READ_ONLY = "Task nhập từ Lark chỉ để xem."
 # Besides the person who asked for a task, who may change how soon it is wanted.
@@ -712,14 +715,14 @@ def _decision_check(doc: Document, seen_round) -> int:
 	return seen_round
 
 
-def _decide(name: str, round_no: int, decision: str, reason: str | None = None) -> None:
-	"""Write the decision on the round, by its primary key: an UPDATE through the `parent` index would also lock the
-	gap before the next task's rounds."""
+def _decide(name: str, round_no: int, decision: str, reason: str | None = None, *, was: str = "") -> None:
+	"""Write the decision on the round that holds decision `was` (none yet by default), by its primary key: an UPDATE
+	through the `parent` index would also lock the gap before the next task's rounds."""
 	row = frappe.db.get_value(ROUND, {"parent": name, "parenttype": TASK, "round_no": round_no})
 	frappe.db.sql(
 		"update `tabVET Design Task Round` set decision = %s, decided_by = %s, decided_at = %s, return_reason = %s "
-		"where name = %s and ifnull(decision, '') = ''",
-		(decision, frappe.session.user, now_datetime(), reason, row),
+		"where name = %s and ifnull(decision, '') = %s",
+		(decision, frappe.session.user, now_datetime(), reason, row, was),
 	)
 	if frappe.db._cursor.rowcount != 1:
 		_refuse_moved(name)
@@ -771,6 +774,61 @@ def return_(task: str, seen_round: int, reason: str) -> str:
 		_refuse_moved(doc.name)
 	_decide(doc.name, seen_round, "returned", reason)
 	design_task_notice.after_move(doc.name, "return")
+	return flow.RETURNED
+
+
+def withdraw_feature(doc: Document, user: str | None = None) -> str | None:
+	"""The right by which the person may take back an approval of the task, None when they hold none for it."""
+	return next(
+		(
+			feature
+			for feature in WITHDRAW_FEATURES
+			if access.allows(feature, user) and not design_requester.not_theirs(feature, doc, user)
+		),
+		None,
+	)
+
+
+@frappe.whitelist(methods=["POST"])
+def withdraw_approval(task: str, seen_round: int, reason: str) -> str:
+	"""Take back the approval of a design or video task whose approved round was the wrong one: the task goes back to
+	its designer, its points are gone until it is approved again, and the round stays in the history as withdrawn."""
+	from vet_design_board import design_points, task_cover
+
+	try:
+		doc = _task(task, WITHDRAW_FEATURES[0])
+	except frappe.PermissionError:
+		doc = _task(task, WITHDRAW_FEATURES[1])
+	reason = _reason("withdraw_approval", reason)
+	if doc.is_legacy:
+		frappe.throw(_(READ_ONLY))
+	if doc.work_type not in WORK_TYPES:
+		frappe.throw(_("Chỉ rút duyệt được task thiết kế hoặc video."))
+	seen_round = cint(seen_round)
+	if doc.status != flow.DONE or not doc.done_day or cint(doc.rounds_count) != seen_round:
+		_refuse_moved(doc.name)
+	if frappe.db.get_value(SKU, doc.sku_ref, "status") != "active":
+		frappe.throw(_("SKU của task này đã huỷ."))
+	# The month row first, as every write of a month does; a closed month was paid from these points.
+	if design_points.lock_month(design_points.month_of(doc.done_day)).status == "closed":
+		frappe.throw(_(MONTH_CLOSED))
+	moved = write(
+		doc.name,
+		(flow.DONE,),
+		flow.RETURNED,
+		event={"event": "approval_withdrawn", "note": f"Lần {seen_round}"},
+		where={"rounds_count": (seen_round,)},
+		done_at=None,
+		done_day=None,
+		points=0,
+		points_status="open",
+	)
+	if not moved:
+		_refuse_moved(doc.name)
+	_decide(doc.name, seen_round, "withdrawn", reason, was="approved")
+	log_sensitive_action("design_approval_withdrawn", f"{TASK}/{doc.name}", reason)
+	task_cover.queue(doc.name, tell=True)  # the withdrawn round is no longer where the cover comes from
+	design_task_notice.after_move(doc.name, "withdraw_approval")
 	return flow.RETURNED
 
 

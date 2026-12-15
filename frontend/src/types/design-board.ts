@@ -26,6 +26,7 @@ export type DesignTaskAction =
   | 'void'
   | 'annotate'
   | 'void_sku'
+  | 'withdraw_approval'
   | 'revise'
   | 'change_category'
   | 'lock_points'
@@ -239,7 +240,7 @@ export interface DesignTaskRound {
   result_links: string | null
   /** Private file URLs, one a line. */
   result_files: string | null
-  decision: 'approved' | 'returned' | null
+  decision: 'approved' | 'returned' | 'withdrawn' | null
   decided_by: string | null
   decided_at: string | null
   return_reason: string | null
@@ -302,6 +303,7 @@ export type DesignTaskEventKind =
   | 'unclaimed'
   | 'submitted'
   | 'approved'
+  | 'approval_withdrawn'
   | 'returned'
   | 'paused'
   | 'resumed'

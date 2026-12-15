@@ -91,10 +91,12 @@ def _source(task: str) -> frappe._dict | None:
 	rounds = frappe.get_all(
 		ROUND,
 		filters={"parent": task, "parenttype": TASK},
-		fields=["result_files"],
+		fields=["result_files", "decision"],
 		order_by="round_no desc",
 	)
 	for found in rounds:
+		if found.decision == "withdrawn":  # approved by mistake: not the picture of the card
+			continue
 		for url in (found.result_files or "").split("\n"):
 			if url in by_url:
 				return by_url[url]

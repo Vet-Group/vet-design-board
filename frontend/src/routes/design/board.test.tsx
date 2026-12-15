@@ -131,7 +131,7 @@ vi.mock('../../lib/design-board-api', async (importOriginal) => ({
   ...Object.fromEntries(
     ['Claim', 'Resume', 'Approve', 'Return', 'Assign', 'Update', 'Submit', 'Pause', 'Void', 'Revise', 'Annotate']
       .map((move) => `use${move}DesignTask`)
-      .concat(['useVoidDesignSku', 'useLockDesignPoints', 'useChangeDesignCategory', 'useAddDesignPin', 'useAddDesignComment', 'useRemoveDesignPin', 'useSetDesignPriority'])
+      .concat(['useVoidDesignSku', 'useWithdrawDesignApproval', 'useLockDesignPoints', 'useChangeDesignCategory', 'useAddDesignPin', 'useAddDesignComment', 'useRemoveDesignPin', 'useSetDesignPriority'])
       .map((hook) => [hook, () => ({ run: vi.fn(), busy: false })]),
   ),
   useClaimDesignTask: () => ({ run: claimRun, busy: false }),
