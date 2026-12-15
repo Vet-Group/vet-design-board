@@ -1,5 +1,5 @@
-"""What each move of a design task tells people: the ToDo of the person it waits on (and My Work), the bell, the Web
-Push and the board's realtime event; and that nothing of a task of another store reaches a seller."""
+"""What each move of a design task tells people: the bell, the Web Push and the board's realtime event (and no ToDo, so
+nothing in My Work); and that nothing of a task of another store reaches a seller."""
 
 import json
 from unittest.mock import patch
@@ -15,20 +15,9 @@ from vet_design_board.tests.test_design_task_flow import DRAWER_2, LINK, TaskCas
 NOTICE = "vet_design_board.design_task_notice"
 PUSH = f"{NOTICE}.push_to"
 SKU_1 = "MUG-ABC1"
-NEW, FIX, CHECK = (f"{words}: {SKU_1}" for words in ("Task thiết kế mới", "Sửa thiết kế", "Duyệt thiết kế"))
 
 
 class NoticeCase(TaskCase):
-	def todos(self, task: str) -> list[tuple[str, str]]:
-		return [
-			(t.allocated_to, t.description)
-			for t in frappe.get_all(
-				"ToDo",
-				filters={"reference_type": TASK, "reference_name": task, "status": "Open"},
-				fields=["allocated_to", "description"],
-			)
-		]
-
 	def bells(self, user: str, task: str) -> list[str]:
 		return frappe.get_all(
 			"Notification Log",
@@ -38,51 +27,44 @@ class NoticeCase(TaskCase):
 		)
 
 
-class TestTodos(NoticeCase):
-	def test_each_move_leaves_one_todo_for_the_person_the_task_waits_on(self):
+class TestNoTodo(NoticeCase):
+	def assert_no_todo(self, task: str) -> None:
+		self.assertFalse(frappe.db.exists("ToDo", {"reference_type": TASK, "reference_name": task}))
+		for user in (DRAWER, DRAWER_2, SELLER_A):
+			work = self.as_user(user, testing.get_my_work)["tasks"]
+			self.assertNotIn(task, [r["reference_name"] for r in work])
+
+	def test_no_move_writes_a_todo_or_lists_the_task_in_my_work(self):
 		task = self.new(designer=DRAWER)["task"]
-		self.assertEqual(self.todos(task), [(DRAWER, NEW)])
+		self.assert_no_todo(task)
 		steps = (
-			(DRAWER, design_task.claim, ("todo",), [(DRAWER, NEW)]),
-			(DRAWER, design_task.submit, ("in_progress", LINK), [(SELLER_A, CHECK)]),
-			(SELLER_A, design_task.return_, (1, "Chữ chưa rõ"), [(DRAWER, FIX)]),
-			(LEAD, design_task.assign, (DRAWER_2, "returned"), [(DRAWER_2, FIX)]),
-			(SELLER_A, design_task.pause, ("returned", "Chờ khách"), []),
-			(SELLER_A, design_task.resume, (), [(DRAWER_2, FIX)]),
-			(DRAWER_2, design_task.submit, ("returned", LINK), [(SELLER_A, CHECK)]),
-			(SELLER_A, design_task.approve, (2,), []),
+			(DRAWER, design_task.claim, ("todo",)),
+			(DRAWER, design_task.submit, ("in_progress", LINK)),
+			(SELLER_A, design_task.return_, (1, "Chữ chưa rõ")),
+			(LEAD, design_task.assign, (DRAWER_2, "returned")),
+			(SELLER_A, design_task.pause, ("returned", "Chờ khách")),
+			(SELLER_A, design_task.resume, ()),
+			(DRAWER_2, design_task.submit, ("returned", LINK)),
+			(SELLER_A, design_task.approve, (2,)),
 		)
-		for user, move, args, expected in steps:
+		for user, move, args in steps:
 			with self.subTest(move=move.__name__, user=user):
 				self.as_user(user, move, task, *args)
-				self.assertEqual(self.todos(task), expected)
+				self.assert_no_todo(task)
 
-	def test_a_task_nobody_was_given_waits_on_its_designer_once_claimed_and_on_nobody_once_void(self):
-		task = self.new()["task"]
-		self.assertEqual(self.todos(task), [])
-		self.as_user(DRAWER, design_task.claim, task, "todo")
-		self.assertEqual(self.todos(task), [(DRAWER, NEW)])
-		self.as_user(SELLER_A, design_task.void, task, "in_progress", "Khách huỷ")
-		self.assertEqual(self.todos(task), [])
-
-	def test_a_closed_todo_leaves_the_assignment_of_the_task_and_says_so(self):
+	def test_a_hand_made_todo_still_lists_as_design_work(self):
 		task = self.new(designer=DRAWER)["task"]
-		self.assertEqual(frappe.parse_json(self.field(task, "_assign")), [DRAWER])
-		self.as_user(SELLER_A, design_task.pause, task, "todo", "Chờ khách")
-		self.assertFalse(frappe.parse_json(self.field(task, "_assign") or "[]"))
-		self.assertTrue(
-			frappe.db.exists(
-				"Comment",
-				{"reference_doctype": TASK, "reference_name": task, "comment_type": "Assignment Completed"},
-			)
-		)
-
-	def test_my_work_lists_the_todo_as_design_work(self):
-		task = self.new(designer=DRAWER, deadline="2030-01-02 10:00:00")["task"]
+		frappe.get_doc(
+			{
+				"doctype": "ToDo",
+				"reference_type": TASK,
+				"reference_name": task,
+				"allocated_to": DRAWER,
+				"description": "x",
+			}
+		).insert(ignore_permissions=True)
 		rows = [r for r in self.as_user(DRAWER, testing.get_my_work)["tasks"] if r["reference_name"] == task]
-		self.assertEqual(
-			[(r["kind"], r["title"], str(r["due"])) for r in rows], [("design_task", NEW, "2030-01-02")]
-		)
+		self.assertEqual([r["kind"] for r in rows], ["design_task"])
 
 
 class TestBellAndPush(NoticeCase):

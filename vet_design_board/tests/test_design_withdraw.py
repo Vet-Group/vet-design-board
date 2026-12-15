@@ -84,12 +84,6 @@ class TestWhat(WithdrawCase):
 		self.withdraw(SELLER_A, paused, "paused")
 		self.assertEqual((self.field(claimed, "status"), self.field(paused, "status")), ("void", "void"))
 
-	def test_the_open_todo_of_the_designer_is_closed(self):
-		task = self.new(designer=DRAWER)["task"]
-		self.assertTrue(frappe.db.exists("ToDo", {"reference_name": task, "status": "Open"}))
-		self.withdraw(SELLER_A, task)
-		self.assertFalse(frappe.db.exists("ToDo", {"reference_name": task, "status": "Open"}))
-
 	def test_a_reason_is_required(self):
 		task = self.new()["task"]
 		for reason in (None, "", "   "):

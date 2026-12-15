@@ -95,7 +95,8 @@ PARTNER_FILES = frozenset({TASK})
 # A File attached to a record of these is deleted by no one but an admin (`kept_files`): a round's results, its pins
 # and the cover of a task hold the File by its URL, and so does the picture of a category.
 KEPT_FILES = frozenset({TASK, CATEGORY})
-# A ToDo on a record of these is work of this kind in My Work (`my_work`).
+# A ToDo on a record of these is work of this kind in My Work (`my_work`). The board writes none now; the name stays
+# registered so a ToDo someone adds by hand still lists as design work.
 MY_WORK_KINDS = {TASK: "design_task"}
 # Notices in the bell (`notifications`): the feature that hears of them, and the route of the record in the SPA.
 NOTICE_SUBJECTS = {TASK: ("design.board.read", "vet_design_board.design_board_hooks.task_link")}
