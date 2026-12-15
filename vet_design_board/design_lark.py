@@ -391,7 +391,17 @@ def _send_digest(store: str, names: dict, tokens: dict) -> None:
 # task given back waits for a taker again from then); the creation (or the revision a task starts with) starts the
 # clock of a task nobody has taken. Assigning and editing the brief are
 # the seller's, not work on the task, and a comment is no event of the task. The same rows count the returns.
-WORK_EVENTS = ("created", "revised", "claimed", "unclaimed", "submitted", "returned", "approved", "resumed")
+WORK_EVENTS = (
+	"created",
+	"revised",
+	"claimed",
+	"unclaimed",
+	"submitted",
+	"returned",
+	"approval_withdrawn",
+	"approved",
+	"resumed",
+)
 
 
 def _activity(store: str, cutoff) -> list[tuple]:
@@ -399,7 +409,7 @@ def _activity(store: str, cutoff) -> list[tuple]:
 	or returned `RETURNED_ROUNDS` times: one query for the store, whatever the number of its tasks."""
 	rows = frappe.db.sql(
 		"""select t.name, max(case when e.event in %(work)s then e.`at` end) as last_work,
-			sum(e.event = 'returned') as times_returned
+			sum(e.event in ('returned', 'approval_withdrawn')) as times_returned
 		from `tabVET Design Task` t
 		join `tabVET Design Task Event` e on e.parent = t.name and e.parenttype = %(task)s
 		where t.design_store = %(store)s and t.is_legacy = 0 and t.status not in %(inactive)s

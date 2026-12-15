@@ -39,6 +39,7 @@ TOLD = {
 	"submit": ("requested_by", "Chờ duyệt", CHECK),
 	"approve": ("designer", "Đã duyệt", "Đã duyệt"),
 	"return": ("designer", "Trả sửa", FIX),
+	"withdraw_approval": ("designer", "Rút duyệt", None),
 	"pause": ("designer", "Task tạm ngưng", None),
 	"void": ("designer", "Task đã huỷ", None),
 	"withdraw": ("designer", "Yêu cầu đã được rút", None),

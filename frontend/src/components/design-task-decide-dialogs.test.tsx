@@ -7,7 +7,7 @@ import { choose, listed } from '../test-support/combobox'
 import { DESIGNER, fields, options, round } from '../test-support/design-board-fixtures'
 import { CategoryStep, DecisionStep, ReasonStep, ReviseStep } from './design-task-decide-dialogs'
 
-const runs = { approve: vi.fn(), giveBack: vi.fn(), pause: vi.fn(), voidTask: vi.fn(), voidSku: vi.fn(), revise: vi.fn(), change: vi.fn() }
+const runs = { approve: vi.fn(), giveBack: vi.fn(), pause: vi.fn(), voidTask: vi.fn(), voidSku: vi.fn(), withdrawApproval: vi.fn(), revise: vi.fn(), change: vi.fn() }
 vi.mock('../lib/design-board-api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../lib/design-board-api')>()),
   useApproveDesignTask: () => ({ run: runs.approve, busy: false }),
@@ -15,6 +15,7 @@ vi.mock('../lib/design-board-api', async (importOriginal) => ({
   usePauseDesignTask: () => ({ run: runs.pause, busy: false }),
   useVoidDesignTask: () => ({ run: runs.voidTask, busy: false }),
   useVoidDesignSku: () => ({ run: runs.voidSku, busy: false }),
+  useWithdrawDesignApproval: () => ({ run: runs.withdrawApproval, busy: false }),
   useReviseDesignTask: () => ({ run: runs.revise, busy: false }),
   useChangeDesignCategory: () => ({ run: runs.change, busy: false }),
 }))
@@ -139,6 +140,21 @@ describe('ReasonStep', () => {
     await userEvent.click(button('Huỷ SKU'))
     await waitFor(() => expect(runs.voidSku).toHaveBeenCalledWith({ task: 'DT-0001', reason: 'Không bán nữa' }))
     expect(onReplace).not.toHaveBeenCalled()
+  })
+})
+
+describe('ReasonStep withdraw_approval', () => {
+  it('names the round the person saw, says what happens and needs a reason', async () => {
+    runs.withdrawApproval.mockResolvedValue('returned')
+    const onDone = vi.fn()
+    render(<ReasonStep action="withdraw_approval" task={fields({ status: 'done', rounds_count: 2 })} move={move as never} onBack={vi.fn()} onDone={onDone} onReplace={vi.fn()} />)
+    expect(screen.getByRole('region', { name: 'Rút duyệt' }).textContent).toContain('Task về Cần sửa, điểm lần duyệt này bị gỡ cho tới khi duyệt lại.')
+    expect(button('Rút duyệt').disabled).toBe(true)
+    await userEvent.type(screen.getByRole('textbox', { name: 'Lý do' }), 'Sai file')
+    await userEvent.click(button('Rút duyệt'))
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith('Đã rút duyệt MUG-ABC61'))
+    expect(runs.withdrawApproval).toHaveBeenCalledWith({ task: 'DT-0001', seen_round: 2, reason: 'Sai file' })
+    expect(move.mock.calls[0]?.slice(0, 2)).toEqual(['DT-0001', 'returned'])
   })
 })
 

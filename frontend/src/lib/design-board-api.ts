@@ -57,6 +57,7 @@ export const DESIGN_BOARD_METHOD = {
   resume: `${TASK}.resume`,
   void: `${TASK}.void`,
   voidSku: `${TASK}.void_sku`,
+  withdrawApproval: `${TASK}.withdraw_approval`,
   withdraw: 'vet_design_board.design_withdraw.withdraw',
   revise: `${TASK}.revise`,
   annotate: `${TASK}.annotate`,
@@ -124,6 +125,7 @@ export const DESIGN_EVENT_LABEL: Record<DesignTaskEventKind, string> = {
   unclaimed: 'Trả lại việc',
   submitted: 'Nộp bài',
   approved: 'Duyệt',
+  approval_withdrawn: 'Rút duyệt',
   returned: 'Trả sửa',
   paused: 'Tạm ngưng',
   resumed: 'Tiếp tục',
@@ -498,6 +500,8 @@ export const useVoidDesignTask = (): Mutation<{ task: string; seen_status: strin
   useMutation(DESIGN_BOARD_METHOD.void)
 export const useWithdrawDesignTask = (): Mutation<{ task: string; seen_status: string; reason: string }, DesignTaskStatus> =>
   useMutation(DESIGN_BOARD_METHOD.withdraw)
+export const useWithdrawDesignApproval = (): Mutation<{ task: string; seen_round: number; reason: string }, DesignTaskStatus> =>
+  useMutation(DESIGN_BOARD_METHOD.withdrawApproval)
 export const useVoidDesignSku = (): Mutation<{ task: string; reason: string }, DesignTaskStatus> => useMutation(DESIGN_BOARD_METHOD.voidSku)
 export const useReviseDesignTask = (): Mutation<
   { task: string; request_text: string; category?: string; deadline?: string; designer?: string; request_key?: string },

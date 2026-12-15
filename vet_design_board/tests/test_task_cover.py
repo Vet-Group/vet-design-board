@@ -78,6 +78,18 @@ class TestPick(CoverCase):
 		self.assertNotEqual(first, second)
 		self.assertEqual(task_cover.pick(self.task), second)
 
+	def test_a_withdrawn_approval_is_no_longer_the_cover(self):
+		settings = frappe.get_single("VET Design Board Settings")
+		settings.last_lark_month = "2026-05"  # the test site sets none, and a withdrawal needs the fence
+		settings.save(ignore_permissions=True)
+		first = self.hand_in(image(color=(10, 11, 12)))
+		self.as_user(SELLER_A, design_task.approve, self.task, 1)
+		self.assertEqual(task_cover.pick(self.task), first)
+		self.as_user(SELLER_A, design_task.withdraw_approval, self.task, 1, "Ảnh nhầm")
+		self.assertIsNone(task_cover.pick(self.task))
+		second = self.hand_in(image(color=(13, 14, 15)))
+		self.assertEqual(task_cover.pick(self.task), second)
+
 	def test_never_the_customer_photo_an_image_of_the_brief_a_video_or_a_file_too_large(self):
 		brief = self.as_user(SELLER_A, self.private_file, image(color=(20, 21, 22)))
 		task = self.new(reference_files=[brief.name])["task"]

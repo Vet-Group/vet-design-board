@@ -60,7 +60,7 @@
    "fieldtype": "Select",
    "in_list_view": 1,
    "label": "Quyết định",
-   "options": "\napproved\nreturned"
+   "options": "\napproved\nreturned\nwithdrawn"
   },
   {
    "fieldname": "decided_by",
@@ -83,7 +83,7 @@
  "index_web_pages_for_search": 0,
  "istable": 1,
  "links": [],
- "modified": "2026-12-14 20:00:00.000000",
+ "modified": "2026-12-15 17:00:00.000000",
  "modified_by": "Administrator",
  "module": "VET Design Board",
  "name": "VET Design Task Round",
