@@ -868,7 +868,7 @@ describe('DesignBoard columns and cards', () => {
     await waitFor(() => expect(new URLSearchParams(window.location.search).get('task')).toBe('DT-0009'))
   })
 
-  it('switches the cards to compact with one "Gọn" toggle and remembers the choice of the person', async () => {
+  it('draws compact cards by default, switches to wide with the "Gọn" toggle and remembers the choice of the person', async () => {
     window.localStorage.clear()
     state.board = query(board([card()]))
     const first = renderBoard('/design/board')
@@ -876,28 +876,28 @@ describe('DesignBoard columns and cards', () => {
     const opener = () => screen.getByRole('button', { name: /MUG-ABC61/ })
     const toggle = () => screen.getByRole('button', { name: 'Gọn' })
     expect(screen.queryByRole('group', { name: 'Kiểu thẻ' })).toBeNull()
-    expect(toggle().getAttribute('aria-pressed')).toBe('false')
-    expect(opener().getAttribute('data-density')).toBe('wide')
-    await userEvent.click(toggle())
     expect(toggle().getAttribute('aria-pressed')).toBe('true')
     expect(opener().getAttribute('data-density')).toBe('compact')
-    expect(window.localStorage.getItem('vet.design-card:seller@example.test')).toBe('compact')
+    await userEvent.click(toggle())
+    expect(toggle().getAttribute('aria-pressed')).toBe('false')
+    expect(opener().getAttribute('data-density')).toBe('wide')
+    expect(window.localStorage.getItem('vet.design-card:seller@example.test')).toBe('wide')
     first.unmount()
     renderBoard('/design/board')
     await openMoreFilters()
-    expect(toggle().getAttribute('aria-pressed')).toBe('true')
-    expect(opener().getAttribute('data-density')).toBe('compact')
+    expect(toggle().getAttribute('aria-pressed')).toBe('false')
+    expect(opener().getAttribute('data-density')).toBe('wide')
     await userEvent.click(toggle())
-    expect(window.localStorage.getItem('vet.design-card:seller@example.test')).toBe('wide')
+    expect(window.localStorage.getItem('vet.design-card:seller@example.test')).toBe('compact')
   })
 
-  it('draws wide cards when the browser keeps no preference, and offers the toggle on the board only', () => {
+  it('draws compact cards when the browser keeps no preference, and offers the toggle on the board only', () => {
     const blocked = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
       throw new Error('blocked')
     })
     state.board = query(board([card()]))
     const view = renderBoard('/design/board')
-    expect(screen.getByRole('button', { name: /MUG-ABC61/ }).getAttribute('data-density')).toBe('wide')
+    expect(screen.getByRole('button', { name: /MUG-ABC61/ }).getAttribute('data-density')).toBe('compact')
     blocked.mockRestore()
     view.unmount()
     renderBoard('/design/board?view=list')
