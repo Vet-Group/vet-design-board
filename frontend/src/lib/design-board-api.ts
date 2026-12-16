@@ -520,15 +520,16 @@ export interface EditSubmissionArgs extends Record<string, unknown> {
   note?: string
 }
 
-/** "Sửa kết quả": the designer changes the round waiting for a decision (`design_task.edit_submission`). */
-export const useEditSubmission = (): Mutation<EditSubmissionArgs, DesignTaskStatus> => useMutation(DESIGN_BOARD_METHOD.editSubmission)
+/** "Sửa kết quả": the designer changes the round waiting for a decision (`design_task.edit_submission`); `edits` is the round's count after it, the one sent when nothing changed. */
+export const useEditSubmission = (): Mutation<EditSubmissionArgs, { status: DesignTaskStatus; edits: number }> => useMutation(DESIGN_BOARD_METHOD.editSubmission)
 
 /** The images of a round, one URL a line, as a list. */
 export const roundFiles = (round: { result_files: string | null }): string[] => (round.result_files ?? '').split('\n').filter(Boolean)
 
 /**
  * Sends an edit of the round and gives what to say with the way back: the same call with the round as it was, against the
- * edit it made, so a change of the round meanwhile refuses the undo rather than overwriting it.
+ * edit the server says it made, so a change of the round meanwhile refuses the undo rather than overwriting it. An edit
+ * the server found changed nothing has no way back.
  */
 export async function editWithUndo({
   sku,
@@ -540,10 +541,11 @@ export async function editWithUndo({
   sku: string | null
   before: { result_links: string | null; result_files: string | null }
   args: EditSubmissionArgs
-  edit: (args: EditSubmissionArgs) => Promise<unknown>
+  edit: (args: EditSubmissionArgs) => Promise<{ edits: number }>
   move: MoveRunner
-}): Promise<Undoable> {
-  await move(args.task, null, () => edit(args))
+}): Promise<Undoable | string> {
+  const { edits } = await move(args.task, null, () => edit(args))
+  if (edits === args.seen_edits) return `Kết quả ${skuLabel(sku)} không đổi`
   return {
     message: `Đã sửa kết quả ${skuLabel(sku)}`,
     undo: (again) =>
@@ -551,7 +553,7 @@ export async function editWithUndo({
         edit({
           task: args.task,
           seen_round: args.seen_round,
-          seen_edits: args.seen_edits + 1,
+          seen_edits: edits,
           result_links: before.result_links ?? '',
           result_files: JSON.stringify(roundFiles(before)),
         }),

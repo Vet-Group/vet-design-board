@@ -1036,9 +1036,13 @@ const DECISION: Record<NonNullable<SheetData['rounds'][number]['decision']>, { l
 
 type Round = SheetData['rounds'][number]
 
-/** "Lần 2", the decision chip ("Chờ duyệt" until one is taken, unless the task was voided), who sent it and when, and when it was last changed. */
-function RoundHead({ round, status, nameOf }: { round: Round; status: DesignTaskStatus; nameOf: NameOf }) {
-  const decision = round.decision ? DECISION[round.decision] : status === 'void' ? null : { label: 'Chờ duyệt', tone: 'attention' as Tone }
+/**
+ * "Lần 2", the decision chip, who sent it and when, and when it was last changed. "Chờ duyệt" only on the round a task
+ * waiting for a decision shows; an order task's rounds are never decided, so they carry no chip.
+ */
+function RoundHead({ round, task, latest, nameOf }: { round: Round; task: DesignTaskFields; latest: boolean; nameOf: NameOf }) {
+  const waiting = latest && task.status === 'submitted' ? { label: 'Chờ duyệt', tone: 'attention' as Tone } : null
+  const decision = isOrderTask(task) ? null : round.decision ? DECISION[round.decision] : waiting
   return (
     <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[13px]">
       <span className="rounded-full border border-line-strong px-2 py-px text-[12px] font-semibold tabular-nums">Lần {round.round_no}</span>
@@ -1111,7 +1115,7 @@ function RoundsBlock({
       <ol className="m-0 flex list-none flex-col gap-2 p-0">
         <li className="flex flex-col gap-2 rounded-card border border-line-strong bg-surface p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <RoundHead round={latest} status={data.task.status} nameOf={nameOf} />
+            <RoundHead round={latest} task={data.task} latest nameOf={nameOf} />
             {onEdit ? (
               <Button size="sm" className="mobile:h-11" aria-label={`Sửa kết quả lần ${latest.round_no}`} disabled={busy} onClick={onEdit}>
                 <Pencil className="size-3.5" aria-hidden />
@@ -1126,8 +1130,8 @@ function RoundsBlock({
           <li key={round.round_no}>
             <details className="group rounded-card border border-line">
               <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-card px-2.5 py-2 hover:bg-selected focus-visible:outline focus-visible:outline-2 focus-visible:outline-fg [&::-webkit-details-marker]:hidden">
-                <ChevronRight className="size-4 shrink-0 text-muted transition-transform duration-150 group-open:rotate-90" aria-hidden />
-                <RoundHead round={round} status={data.task.status} nameOf={nameOf} />
+                <ChevronRight className="size-4 shrink-0 text-muted group-open:rotate-90 motion-safe:transition-transform motion-safe:duration-150" aria-hidden />
+                <RoundHead round={round} task={data.task} latest={false} nameOf={nameOf} />
               </summary>
               <div className="flex flex-col gap-1.5 px-2.5 pb-2.5 motion-safe:animate-fade-in">
                 <DecisionLine round={round} nameOf={nameOf} />

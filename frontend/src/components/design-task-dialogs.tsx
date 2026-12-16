@@ -845,7 +845,10 @@ function SlotThumb({ slot }: { slot: Slot }) {
  * a picked file in its place ("Thay"); more come through the drop zone, up to the most a round takes. Saved through
  * `edit_submission` for the round and the edit the designer saw; the toast offers the way back.
  */
-function EditResultStep({ task, round, move, onBack, onDone }: { task: DesignTaskFields; round: DesignTaskRound; move: MoveRunner; onBack: () => void; onDone: StepDone }) {
+function EditResultStep({ task, round: opened, move, onBack, onDone }: { task: DesignTaskFields; round: DesignTaskRound; move: MoveRunner; onBack: () => void; onDone: StepDone }) {
+  // The round as the step opened on it: a reload of the sheet meanwhile (an edit in another tab) never pairs its newer
+  // edit count with the images shown here; the server refuses the stale edit instead.
+  const [round] = useState(opened)
   const before = roundFiles(round)
   const [links, setLinks] = useState(round.result_links ?? '')
   const [slots, setSlots] = useState<Slot[]>(() => before.map((url) => ({ key: url, url })))
@@ -859,7 +862,16 @@ function EditResultStep({ task, round, move, onBack, onDone }: { task: DesignTas
   const changed =
     links.trim() !== (round.result_links ?? '').trim() || added.length > 0 || swapped.length > 0 || kept.map((slot) => slot.url).join('\n') !== before.join('\n')
   const ready = changed && (links.trim() !== '' || kept.length + added.length > 0)
+  const list = useRef<HTMLUListElement>(null)
+  const addZone = useRef<HTMLDivElement>(null)
   const remove = (key: string) => {
+    // The focus goes to the next image's "Gỡ ảnh", else the previous one's, else to adding images: never to the page.
+    const shown = kept.map((slot) => slot.key)
+    const at = shown.indexOf(key)
+    const target = shown[at + 1] ?? shown[at - 1]
+    const button = [...(list.current?.querySelectorAll<HTMLButtonElement>('button[data-remove]') ?? [])].find((element) => element.dataset.remove === target)
+    if (button) button.focus()
+    else addZone.current?.querySelector<HTMLInputElement>('input[type="file"]')?.focus()
     if (instantMotion()) return setSlots((now) => now.filter((slot) => slot.key !== key))
     setSlots((now) => now.map((slot) => (slot.key === key ? { ...slot, leaving: true } : slot)))
     setTimeout(() => setSlots((now) => now.filter((slot) => slot.key !== key)), LEAVE_MS)
@@ -906,13 +918,13 @@ function EditResultStep({ task, round, move, onBack, onDone }: { task: DesignTas
         <Textarea rows={3} value={links} onChange={(event) => setLinks(event.target.value)} spellCheck={false} />
       </Field>
       {slots.length ? (
-        <ul aria-label={`Ảnh kết quả lần ${round.round_no}`} className="m-0 flex list-none flex-col gap-1.5 p-0">
+        <ul ref={list} aria-label={`Ảnh kết quả lần ${round.round_no}`} className="m-0 flex list-none flex-col gap-1.5 p-0">
           {slots.map((slot) => {
             const name = slot.file ? slot.file.name : fileName(slot.url)
             return (
               <li
                 key={slot.key}
-                className={cn('flex items-center gap-2 text-[13px] transition-[opacity,transform] duration-150 motion-safe:animate-fade-in', slot.leaving && 'pointer-events-none scale-95 opacity-0')}
+                className={cn('flex items-center gap-2 text-[13px] motion-safe:animate-fade-in motion-safe:transition-[opacity,transform] motion-safe:duration-150', slot.leaving && 'pointer-events-none scale-95 opacity-0')}
               >
                 <SlotThumb slot={slot} />
                 <span className="flex min-w-0 flex-1 flex-col">
@@ -936,7 +948,12 @@ function EditResultStep({ task, round, move, onBack, onDone }: { task: DesignTas
                     className="sr-only"
                   />
                 </label>
-                <Button size="sm" variant="ghost" className="mobile:size-11" aria-label={`Gỡ ảnh ${name}`} title={`Gỡ ảnh ${name}`} disabled={sending || slot.leaving} onClick={() => remove(slot.key)}>
+                <Button
+                  data-remove={slot.key}
+                  size="sm"
+                  variant="ghost"
+                  className="mobile:size-11"
+                  aria-label={`Gỡ ảnh ${name}`} title={`Gỡ ảnh ${name}`} disabled={sending || slot.leaving} onClick={() => remove(slot.key)}>
                   <X className="size-4" aria-hidden />
                 </Button>
               </li>
@@ -944,7 +961,9 @@ function EditResultStep({ task, round, move, onBack, onDone }: { task: DesignTas
           })}
         </ul>
       ) : null}
-      <ImagesField label="Thêm ảnh" files={added} onChange={setAdded} progress={progress && progress.slice(swapped.length)} max={Math.max(0, MAX_IMAGES - kept.length)} />
+      <div ref={addZone}>
+        <ImagesField label="Thêm ảnh" files={added} onChange={setAdded} progress={progress && progress.slice(swapped.length)} max={Math.max(0, MAX_IMAGES - kept.length)} />
+      </div>
       <Field label="Ghi chú (không bắt buộc)" hint="Hiện thành bình luận.">
         <Textarea rows={3} maxLength={MAX_NOTE} value={note} onChange={(event) => setNote(event.target.value)} />
       </Field>

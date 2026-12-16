@@ -738,12 +738,13 @@ def edit_submission(
 	result_links: str | None = None,
 	result_files: list | str | None = None,
 	note: str | None = None,
-) -> str:
+) -> dict:
 	"""The designer changes the round waiting for a decision, before anyone decided it: its links, and its images as
 	the whole new list (`result_files`), each a URL the round holds, a URL of an image an earlier edit of the task took
 	out (an undo puts it back), or the File name of a fresh upload. Bound to the round and the edit the designer saw
 	(`seen_round`, `seen_edits`); a decision binds to the edit too (`_decide`), so the seller never decides a round
-	that changed after their read. A removed image keeps its File, attached to the task (`REMOVED_RESULT`)."""
+	that changed after their read. A removed image keeps its File, attached to the task (`REMOVED_RESULT`). Answers the
+	status and the round's edit count: unchanged when the edit changed nothing and wrote nothing."""
 	from vet_design_board import design_comment, file_check, task_cover
 
 	doc = _task(task, "design.task.work")
@@ -780,7 +781,7 @@ def edit_submission(
 		frappe.throw(_("Cần ít nhất một link hoặc ảnh kết quả."))
 	changes = _edit_note(row.result_links, links, old, urls)
 	if not changes:
-		return doc.status
+		return {"status": doc.status, "edits": seen_edits}
 	note = design_comment.note_of(note)
 	now = now_datetime()
 	moved = write(
@@ -800,7 +801,7 @@ def edit_submission(
 	if frappe.db._cursor.rowcount != 1:
 		_refuse_moved(doc.name)
 	_mark_removed(
-		doc.name, [url for url in old if url not in urls], [url for url in urls if url in taken_out]
+		doc.name, user, [url for url in old if url not in urls], [url for url in urls if url in taken_out]
 	)
 	_attach(doc.name, [(name, url) for name, url in files if name])
 	if note:
@@ -809,17 +810,18 @@ def edit_submission(
 	task_cover.queue_thumbs(doc.name, [url for url in urls if url not in old])
 	file_check.queue(doc.name)
 	design_task_notice.after_move(doc.name, "edit_submission")
-	return flow.SUBMITTED
+	return {"status": flow.SUBMITTED, "edits": seen_edits + 1}
 
 
-def _mark_removed(task: str, removed: list[str], back: list[str]) -> None:
-	"""Mark the Files of the images an edit took out of the round (`REMOVED_RESULT`), and unmark the ones it put back."""
+def _mark_removed(task: str, owner: str, removed: list[str], back: list[str]) -> None:
+	"""Mark the Files of the images an edit took out of the round (`REMOVED_RESULT`), and unmark the ones it put back:
+	the designer's own, as a brief image of the same content shares the file's URL."""
 	for field, was, urls in ((REMOVED_RESULT, "", removed), (None, REMOVED_RESULT, back)):
 		if urls:
 			frappe.db.sql(
 				"update `tabFile` set attached_to_field = %s where attached_to_doctype = %s and attached_to_name = %s "
-				"and ifnull(attached_to_field, '') = %s and file_url in %s",
-				(field, TASK, task, was, _tuple(urls)),
+				"and ifnull(attached_to_field, '') = %s and owner = %s and file_url in %s",
+				(field, TASK, task, was, owner, _tuple(urls)),
 			)
 
 
@@ -881,7 +883,8 @@ def _decide(
 		},
 	)
 	if frappe.db._cursor.rowcount != 1:
-		if edits is not None and cint(frappe.db.get_value(ROUND, row, "edits")) != edits:
+		# The latest edit, not the snapshot of this transaction: an edit that won the race says so.
+		if edits is not None and cint(frappe.db.get_value(ROUND, row, "edits", for_update=True)) != edits:
 			frappe.throw(_(EDITED))
 		_refuse_moved(name)
 

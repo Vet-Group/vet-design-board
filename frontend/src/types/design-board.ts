@@ -63,6 +63,8 @@ export interface DesignTaskCard {
   /** Server datetime the task entered its status (its newest status event: a resume or a return counts); null for Lark rows. */
   status_since?: string | null
   rounds_count: number
+  /** How many times the designer changed the round a task waiting for a decision shows (0 otherwise): key A approves only that edit. */
+  last_edits?: number
   has_sales: 0 | 1
   /** Orders with an item of this SKU, cancelled items not counted; the server leaves it out for a design partner. */
   sales?: number

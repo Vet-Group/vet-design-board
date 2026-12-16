@@ -75,12 +75,13 @@ describe('DecisionStep', () => {
     expect(onDone).not.toHaveBeenCalled()
   })
 
-  it('says how many pins the round has', () => {
+  it('says how many pins the round has on the images it still holds', () => {
     const pin = { file_url: '/private/files/a.png', x: 0.5, y: 0.5, note: 'x', author: DESIGNER, creation: '2026-12-02 10:00:00', mine: 0 as const }
     render(
       <DecisionStep
         task={task}
-        round={round({ round_no: 2, pins: [{ ...pin, name: 'p1' }, { ...pin, name: 'p2' }] })}
+        // p3 was on an image the designer took out of the round ("Sửa kết quả").
+        round={round({ round_no: 2, result_files: '/private/files/a.png', pins: [{ ...pin, name: 'p1' }, { ...pin, name: 'p2' }, { ...pin, name: 'p3', file_url: '/private/files/gone.png' }] })}
         nameOf={nameOf}
         move={move as never}
         onBack={vi.fn()}

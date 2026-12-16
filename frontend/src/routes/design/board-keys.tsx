@@ -26,6 +26,7 @@ const typedIn = (target: EventTarget | null): boolean =>
 
 export const NO_PICTURE = 'Task chưa có ảnh để xem nhanh.'
 export const NEWER_ROUND = 'Task có lần gửi mới hơn trên bảng. Mở task để xem trước khi duyệt.'
+export const EDITED_ROUND = 'Designer vừa sửa kết quả. Mở task để xem trước khi duyệt.'
 
 type KeyPress = Pick<KeyboardEvent, 'key' | 'altKey' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'target' | 'defaultPrevented'> & Partial<Pick<KeyboardEvent, 'getModifierState'>>
 
@@ -177,6 +178,8 @@ export function useBoardKeys({
       if (!sheet.actions.approve.allowed) return onSay(sheet.actions.approve.reason || 'Bạn không duyệt được task này.')
       // The round the person saw on the board: one handed in since is never decided unseen.
       if (!round || round.round_no !== card.rounds_count) return onSay(NEWER_ROUND)
+      // Nor one its designer changed after the card was drawn: the approval names the edit on the board, not the read's.
+      if (round.edits !== (card.last_edits ?? 0)) return onSay(EDITED_ROUND)
       await approveRound(card, round)
     })
   const claimCard = (card: DesignTaskCard) =>

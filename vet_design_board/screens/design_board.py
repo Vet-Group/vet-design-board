@@ -53,6 +53,7 @@ from vet_design_board.design_board_setup import (
 	MONTH,
 	PIN,
 	PRODUCT,
+	ROUND,
 	SKU,
 	STORE,
 	TASK,
@@ -465,9 +466,28 @@ def _cards(rows: list) -> list[dict]:
 			get_datetime(row.deadline) if row.deadline else None, row.status, now
 		)
 	since = _status_since([row.name for row in rows if not row.get("is_legacy")])
+	edits = _last_edits([row for row in rows if row.status == flow.SUBMITTED and not row.get("is_legacy")])
 	for row in rows:
 		row["status_since"] = since.get(row.name)
+		row["last_edits"] = edits.get(row.name, 0)
 	return _people(_with_sales(rows))
+
+
+def _last_edits(rows: list) -> dict[str, int]:
+	"""How many times the designer changed the round each of `rows` waits on: a decision from the board (key A) names
+	the edit the card showed, not one made after."""
+	if not rows:
+		return {}
+	last = {row.name: cint(row.rounds_count) for row in rows}
+	return {
+		r.parent: cint(r.edits)
+		for r in frappe.get_all(
+			ROUND,
+			filters={"parenttype": TASK, "parent": ["in", sorted(last)]},
+			fields=["parent", "round_no", "edits"],
+		)
+		if r.round_no == last[r.parent]
+	}
 
 
 def _status_since(names: list[str]) -> dict:

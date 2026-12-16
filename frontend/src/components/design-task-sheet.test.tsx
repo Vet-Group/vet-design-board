@@ -635,6 +635,20 @@ describe('DesignTaskSheet states', () => {
     expect(folded.open).toBe(true)
   })
 
+  it('says "Chờ duyệt" only on the round a task waiting for a decision shows, and no decision on an order task', () => {
+    const chips = () => within(screen.getByRole('region', { name: 'Kết quả thiết kế' })).queryAllByText('Chờ duyệt')
+    // An older round left undecided (a reassigned task) and the latest of a task back in progress wait on nobody.
+    renderSheet(sheet({ task: fields({ status: 'in_progress', designer: DESIGNER, rounds_count: 2 }), rounds: [round(), round({ round_no: 2 })], actions: actions([], {}, NOT_NOW) }))
+    expect(chips()).toHaveLength(0)
+    cleanup()
+    renderSheet(submitted({ task: fields({ status: 'submitted', designer: DESIGNER, rounds_count: 2 }), rounds: [round(), round({ round_no: 2 })] }))
+    expect(chips()).toHaveLength(1)
+    cleanup()
+    renderSheet(sheet({ task: fields({ status: 'done', work_type: 'order', designer: DESIGNER, rounds_count: 1 }), rounds: [round()], actions: actions([], {}, NOT_NOW) }))
+    expect(chips()).toHaveLength(0)
+    expect(within(screen.getByRole('region', { name: 'Kết quả thiết kế' })).queryByText('Đã duyệt')).toBeNull()
+  })
+
   it('names the file of each image of a round under it, with its download', () => {
     renderSheet(submitted({ rounds: [round({ result_files: '/private/files/front%20v2.png' })] }))
     const rounds = screen.getByRole('region', { name: 'Kết quả thiết kế' })
@@ -643,7 +657,7 @@ describe('DesignTaskSheet states', () => {
   })
 
   it('lets the designer edit the round waiting for a decision from its card, the toast offering the way back', async () => {
-    runs.edit.mockResolvedValue('submitted')
+    runs.edit.mockImplementation(async (args: { seen_edits: number }) => ({ status: 'submitted', edits: args.seen_edits + 1 }))
     const props = renderSheet(submitted({ actions: actions(['edit_submission'], {}, NOT_NOW) }))
     expect(barButtons()).toEqual(['Sửa kết quả'])
     await userEvent.click(screen.getByRole('button', { name: 'Sửa kết quả lần 1' }))

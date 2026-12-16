@@ -16,8 +16,8 @@ class EditCase(TaskCase):
 	def upload(self, data: bytes, user=DRAWER):
 		return self.as_user(user, self.private_file, data)
 
-	def handed_in(self, *files) -> str:
-		task = self.new()["task"]
+	def handed_in(self, *files, **brief) -> str:
+		task = self.new(**brief)["task"]
 		self.as_user(DRAWER, design_task.claim, task, "todo")
 		self.as_user(
 			DRAWER,
@@ -62,7 +62,8 @@ class TestEdit(EditCase):
 		frappe.db.set_value(ROUND, {"parent": task, "round_no": 1}, "file_check", "[]")
 		# b's slot takes c: one image out, one in, and new links.
 		self.assertEqual(
-			self.edit(task, [self.url(a), c.name], links=OTHER_LINK, note="Đổi nền"), "submitted"
+			self.edit(task, [self.url(a), c.name], links=OTHER_LINK, note="Đổi nền"),
+			{"status": "submitted", "edits": 1},
 		)
 		row = self.round(task)
 		self.assertEqual(row.result_files, f"{self.url(a)}\n{self.url(c)}")
@@ -97,10 +98,36 @@ class TestEdit(EditCase):
 		a = self.upload(b"image a")
 		task = self.handed_in(a)
 		events = frappe.db.get_value(TASK, task, "events_count")
-		self.edit(task, [self.url(a)])
+		# The count it answers is the one sent: nothing to take back.
+		self.assertEqual(self.edit(task, [self.url(a)]), {"status": "submitted", "edits": 0})
 		self.assertEqual(
 			(self.round(task).edits, frappe.db.get_value(TASK, task, "events_count")), (0, events)
 		)
+
+	def test_a_brief_image_of_the_same_content_stays_a_brief_image_when_the_result_leaves(self):
+		brief = self.upload(b"same picture", user=SELLER_A)
+		mine = self.upload(b"same picture")
+		# The File of the same content shares the URL of the first one.
+		self.assertEqual(self.url(brief), self.url(mine))
+		task = self.handed_in(mine, reference_files=[brief.name])
+		self.edit(task, [])
+		self.assertFalse(frappe.db.get_value("File", brief.name, "attached_to_field"))
+		self.assertEqual(
+			frappe.db.get_value("File", mine.name, "attached_to_field"), design_task.REMOVED_RESULT
+		)
+		self.assertEqual(
+			self.as_user(SELLER_A, design_board.task, task)["reference_files"], [self.url(brief)]
+		)
+
+	def test_the_person_who_asked_hears_of_an_edit(self):
+		task = self.handed_in(self.upload(b"image a"))
+		self.edit(task, [], links=OTHER_LINK)
+		subjects = frappe.get_all(
+			"Notification Log",
+			filters={"for_user": SELLER_A, "document_type": TASK, "document_name": task},
+			pluck="subject",
+		)
+		self.assertIn(f"Kết quả đã sửa: {frappe.db.get_value(TASK, task, 'sku')}", subjects)
 
 	def test_an_edit_keeps_a_link_or_an_image_and_the_most_images_of_a_round(self):
 		a = self.upload(b"image a")
@@ -170,6 +197,20 @@ class TestDecisionOnAnEdit(EditCase):
 		)
 		self.assertEqual(self.as_user(SELLER_A, design_task.approve, task, 1, 1), "done")
 		self.assertEqual(self.round(task).decision, "approved")
+
+	def test_a_decision_that_lost_the_race_to_an_edit_says_the_round_was_edited(self):
+		task = self.handed_in(self.upload(b"image a"))
+		# The edit lands between the decision's check and its write.
+		frappe.db.set_value(ROUND, {"parent": task, "round_no": 1}, "edits", 1)
+		with self.assertRaisesRegex(frappe.ValidationError, "Designer vừa sửa kết quả"):
+			self.as_user(SELLER_A, design_task._decide, task, 1, "approved", edits=0)
+		self.assertIsNone(self.round(task).decision)
+
+	def test_the_board_card_carries_the_edit_count_of_the_round_it_waits_on(self):
+		task = self.handed_in(self.upload(b"image a"))
+		self.edit(task, [], links=OTHER_LINK)
+		cards = self.as_user(SELLER_A, design_board.changed, [task])["cards"]
+		self.assertEqual(cards[task]["last_edits"], 1)
 
 	def test_the_sheet_offers_the_edit_to_the_designer_of_a_round_waiting_for_a_decision(self):
 		task = self.handed_in(self.upload(b"image a"))

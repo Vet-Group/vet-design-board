@@ -9,7 +9,7 @@ import { bootOf, bootState, settleThenCleanup, mockViewport, query } from '@vet/
 import { actions, board, card, fields, options, round, sheet } from '../../test-support/design-board-fixtures'
 import type { DesignBoardColumns, DesignBoardOptions, DesignTaskCard } from '../../types/design-board'
 import { DesignBoard } from './board'
-import { boardKey, NEWER_ROUND, NO_PICTURE } from './board-keys'
+import { boardKey, EDITED_ROUND, NEWER_ROUND, NO_PICTURE } from './board-keys'
 
 const state: { board: Query<DesignBoardColumns>; options: Query<DesignBoardOptions> } = { board: query<DesignBoardColumns>(null), options: query<DesignBoardOptions>(null) }
 const readRun = vi.fn()
@@ -68,7 +68,7 @@ function renderBoard(roles: string[] = LEAD, features: string[] = [], search = '
   )
 }
 
-const waiting = card({ name: 'DT-0002', sku: 'MUG-ABC62', status: 'submitted', rounds_count: 2 })
+const waiting = card({ name: 'DT-0002', sku: 'MUG-ABC62', status: 'submitted', rounds_count: 2, last_edits: 1 })
 const cards = [card({ name: 'DT-0001', sku: 'MUG-ABC61' }), waiting, card({ name: 'DT-0003', sku: 'MUG-ABC63', status: 'done' })]
 const cardButton = (sku: string) => screen.getByText(sku).closest<HTMLElement>('[data-task]')!
 const press = (key: string, target: Element = document.activeElement ?? document.body, extra: KeyboardEventInit = {}) => fireEvent.keyDown(target, { key, ...extra })
@@ -258,6 +258,16 @@ describe('the keys of the board', () => {
     expect(approveRun).not.toHaveBeenCalled()
   })
 
+  it('approves nothing on A when the designer edited the round after the card was drawn', async () => {
+    // The card shows the first edit of round 2; the read finds a second one.
+    readRun.mockResolvedValue(reviewSheet({ rounds: [round({ round_no: 1 }), round({ round_no: 2, result_files: '/private/files/r2-a.png', edits: 2 })] }))
+    renderBoard()
+    cardButton('MUG-ABC62').focus()
+    press('a')
+    expect(await screen.findByText(EDITED_ROUND)).toBeTruthy()
+    expect(approveRun).not.toHaveBeenCalled()
+  })
+
   it('sends one approval for a second A pressed while the first is on its way, then moves to the next card of the column', async () => {
     state.board = query(board([...cards, card({ name: 'DT-0004', sku: 'MUG-ABC64', status: 'submitted', rounds_count: 2 })]))
     readRun.mockResolvedValue(reviewSheet())
@@ -276,7 +286,7 @@ describe('the keys of the board', () => {
   })
 
   it('moves the focus to the next card of the column, across the lanes, after A and after T', async () => {
-    const lane = (name: string, sku: string, status: 'todo' | 'submitted', designer: string) => card({ name, sku, status, designer, designer_name: designer, rounds_count: 2 })
+    const lane = (name: string, sku: string, status: 'todo' | 'submitted', designer: string) => card({ name, sku, status, designer, designer_name: designer, rounds_count: 2, last_edits: 1 })
     // Each card is alone in its cell: the next one of the column is in another cell.
     state.board = query(board([lane('DT-0001', 'MUG-ABC61', 'todo', 'Anna'), lane('DT-0005', 'MUG-ABC65', 'todo', 'Binh'), lane('DT-0002', 'MUG-ABC62', 'submitted', 'Anna'), lane('DT-0004', 'MUG-ABC64', 'submitted', 'Binh')]))
     readRun.mockResolvedValue(reviewSheet())

@@ -45,6 +45,8 @@ export function DecisionStep({
   const giveBack = useReturnDesignTask()
   const step = useStepRun(onDone)
   const pictures = roundPictures(round)
+  // A pin stays when its image leaves the round ("Sửa kết quả"): only the pins of the images the round holds count.
+  const pinned = round.pins?.filter((pin) => pictures.some((picture) => picture.url === pin.file_url)).length ?? 0
   return (
     <Step
       title="Duyệt kết quả"
@@ -94,7 +96,7 @@ export function DecisionStep({
         <FieldRow label="Kết quả">
           Lần {formatNumber(round.round_no)} · {nameOf(round.designer)} · {formatServerDatetime(round.submitted_at)}
         </FieldRow>
-        {round.pins?.length ? <FieldRow label="Ghim trên ảnh">{formatNumber(round.pins.length)}</FieldRow> : null}
+        {pinned ? <FieldRow label="Ghim trên ảnh">{formatNumber(pinned)}</FieldRow> : null}
       </div>
       <RoundFileCheck round={round} />
       <Field label="Lý do trả sửa" hint={note.trim() === '' ? 'Gõ lý do để trả sửa.' : undefined}>

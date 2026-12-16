@@ -547,7 +547,7 @@ describe('steps of the sheet', () => {
       vi.stubGlobal('matchMedia', () => ({ matches: true }))
       // The fresh uploads come back as File names, in the order they were given.
       runs.upload.mockImplementation(async (files: File[]) => (files.length ? JSON.stringify(files.map((file) => `F-${file.name}`)) : undefined))
-      runs.edit.mockResolvedValue('submitted')
+      runs.edit.mockImplementation(async (args: { seen_edits: number }) => ({ status: 'submitted', edits: args.seen_edits + 1 }))
     })
     afterEach(() => vi.unstubAllGlobals())
 
@@ -597,6 +597,35 @@ describe('steps of the sheet', () => {
         result_links: 'https://example.test/r2',
         result_files: JSON.stringify(['/private/files/front.png', '/private/files/back.png']),
       })
+    })
+
+    it('moves the focus to the next image to remove, then the previous one, then to adding images', async () => {
+      open()
+      await userEvent.click(screen.getByRole('button', { name: 'Gỡ ảnh front.png' }))
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Gỡ ảnh back.png' }))
+      await userEvent.click(screen.getByRole('button', { name: 'Gỡ ảnh back.png' }))
+      expect(document.activeElement).toBe(screen.getByLabelText('Thêm ảnh: Chọn ảnh'))
+    })
+
+    it('says so and offers no way back when the server found nothing changed', async () => {
+      runs.edit.mockResolvedValue({ status: 'submitted', edits: 1 })
+      const onDone = open()
+      await userEvent.click(screen.getByRole('button', { name: 'Gỡ ảnh back.png' }))
+      await userEvent.click(screen.getByRole('button', { name: 'Lưu' }))
+      await waitFor(() => expect(onDone).toHaveBeenCalledWith('Kết quả MUG-ABC61 không đổi'))
+    })
+
+    it('keeps the round it opened on when the sheet reads a newer edit meanwhile', async () => {
+      const onDone = vi.fn()
+      const view = render(<SubmitStep task={task} round={waiting} move={move as never} onBack={vi.fn()} onDone={onDone} />)
+      // Another tab edited the round: the sheet behind the step reads it again.
+      view.rerender(<SubmitStep task={task} round={{ ...waiting, edits: 2, result_files: '/private/files/other.png' }} move={move as never} onBack={vi.fn()} onDone={onDone} />)
+      expect(screen.getByRole('button', { name: 'Gỡ ảnh front.png' })).toBeTruthy()
+      await userEvent.click(screen.getByRole('button', { name: 'Gỡ ảnh back.png' }))
+      await userEvent.click(screen.getByRole('button', { name: 'Lưu' }))
+      await waitFor(() => expect(onDone).toHaveBeenCalled())
+      // The edit names the round as shown, so the server refuses it rather than pairing a new count with old images.
+      expect(runs.edit.mock.calls[0]?.[0]).toMatchObject({ seen_edits: 1, result_files: JSON.stringify(['/private/files/front.png']) })
     })
 
     it("shows the server's refusal when the round changed meanwhile, word for word", async () => {
