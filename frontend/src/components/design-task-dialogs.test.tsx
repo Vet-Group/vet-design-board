@@ -101,6 +101,37 @@ describe('CreateTaskDialog', () => {
     )
   })
 
+  it('marks the fields it waits for, keeps "Tạo task" grey until it can create, and creates with Ctrl+Enter', async () => {
+    const { onCreated, dialog } = openCreate()
+    // A red mark a screen reader skips: the field keeps its name and says it is required.
+    for (const name of ['Store', 'Loại thiết kế']) expect(within(dialog).getByRole('combobox', { name }).getAttribute('aria-required')).toBe('true')
+    expect(within(dialog).getAllByText('*')).toHaveLength(2)
+    expect(createButton().className).not.toContain('bg-accent')
+    const theme = within(dialog).getByRole('textbox', { name: 'Chủ đề' })
+    await userEvent.type(theme, 'Cats{Control>}{Enter}{/Control}')
+    // Not ready yet: the keys create nothing and take the person to the first field still missing.
+    expect(runs.create).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(within(dialog).getByRole('combobox', { name: 'Loại thiết kế' }))
+    await choose(dialog, 'Loại thiết kế', 'Mug wrap')
+    expect(createButton().className).toContain('bg-accent')
+    await userEvent.type(theme, '{Control>}{Enter}{/Control}')
+    await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1))
+    expect(runs.create).toHaveBeenCalledWith(expect.objectContaining({ category: 'CAT-WRAP', theme: 'Cats' }))
+  })
+
+  it('takes Ctrl+Enter in an open list as picking there, never as creating with the value before it', async () => {
+    const { dialog } = openCreate()
+    await choose(dialog, 'Loại thiết kế', 'Mug wrap')
+    await userEvent.click(within(dialog).getByRole('combobox', { name: 'Loại thiết kế' }))
+    await screen.findByRole('listbox')
+    await userEvent.keyboard('{ArrowDown}{Control>}{Enter}{/Control}')
+    expect(runs.create).not.toHaveBeenCalled()
+    // Nor from a button of the form.
+    within(dialog).getByRole('button', { name: 'Huỷ' }).focus()
+    await userEvent.keyboard('{Control>}{Enter}{/Control}')
+    expect(runs.create).not.toHaveBeenCalled()
+  })
+
   it('creates again with the same key after a lost answer, so the task and its SKU are made once', async () => {
     runs.create.mockRejectedValueOnce(new Error('network'))
     const { onCreated, dialog } = openCreate()
@@ -288,6 +319,23 @@ describe('CreateTaskDialog', () => {
     await waitFor(() => expect(runs.create).toHaveBeenCalledWith(expect.objectContaining({ reuse_sku: 'SKU-0001', category: 'CAT-TEE' })))
   })
 
+  it('waits for a design code typed to reuse to be picked from the list, so it never makes a new SKU instead', async () => {
+    lookup.matches = [match()]
+    const { dialog } = openCreate()
+    await choose(dialog, 'Loại thiết kế', 'Tee front')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Dùng lại mã thiết kế' }))
+    const field = within(dialog).getByRole('textbox', { name: /^Dùng lại mã thiết kế/ })
+    await userEvent.type(field, 'MUG-ABC')
+    expect(createButton().disabled).toBe(true)
+    expect(within(dialog).getByText('Còn thiếu: chọn SKU dùng lại')).toBeTruthy()
+    await userEvent.type(within(dialog).getByRole('textbox', { name: 'Chủ đề' }), 'Cats{Control>}{Enter}{/Control}')
+    expect(runs.create).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(field)
+    // Cleared, the code is no longer asked for: the task makes its own SKU.
+    await userEvent.clear(field)
+    expect(createButton().disabled).toBe(false)
+  })
+
   it('says that no store is open on ERP yet when every store still works on Lark', async () => {
     const legacy = { name: 'E2EOLD', label: 'E2EOLD', status: 'legacy' as const, default_designer: null, may_ask: true }
     const { dialog } = openCreate(null, options({ stores: [legacy] }))
@@ -378,9 +426,11 @@ describe('CreateTaskDialog', () => {
     const { dialog } = openCreate(null, twoStores())
     const open = () => within(dialog).getByRole('button', { name: 'Dùng lại mã thiết kế' }) as HTMLButtonElement
     expect(open().disabled).toBe(true)
-    expect(open().title).toBe('Chọn store trước')
+    // The reason stands beside the disabled button, not only in a tooltip.
+    expect(within(dialog).getByText('Chọn store trước')).toBeTruthy()
     await choose(dialog, 'Store', /^Demo design store/)
     expect(open().disabled).toBe(false)
+    expect(within(dialog).queryByText('Chọn store trước')).toBeNull()
   })
 
   it('shows the design code of a prefill without a button to open it', () => {
@@ -651,6 +701,15 @@ describe('steps of the sheet', () => {
     await waitFor(() => expect(onDone).toHaveBeenCalledWith('Đã lưu yêu cầu'))
     expect(runs.update).toHaveBeenCalledWith({ task: 'DT-0001', seen_status: 'todo', changes: JSON.stringify({ theme: 'Dogs' }) })
     expect(runs.assign).toHaveBeenCalledWith({ task: 'DT-0001', designer: OTHER_DESIGNER, seen_status: 'todo' })
+  })
+
+  it('saves the brief with Ctrl+Enter from a field', async () => {
+    runs.update.mockResolvedValue('todo')
+    const onDone = vi.fn()
+    render(<EditBriefStep task={fields()} options={options()} onBack={vi.fn()} onDone={onDone} />)
+    await userEvent.type(screen.getByRole('textbox', { name: 'Chủ đề' }), ' too{Control>}{Enter}{/Control}')
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith('Đã lưu yêu cầu'))
+    expect(runs.update).toHaveBeenCalledWith({ task: 'DT-0001', seen_status: 'todo', changes: JSON.stringify({ theme: 'Cats too' }) })
   })
 
   it('hands a task to another designer', async () => {

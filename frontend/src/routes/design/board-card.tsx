@@ -1,4 +1,4 @@
-import { ImageIcon, Maximize2 } from 'lucide-react'
+import { ImageIcon, Lock, Maximize2 } from 'lucide-react'
 import { Fragment, lazy, memo, Suspense, useState, type KeyboardEvent } from 'react'
 import { lateDays, PriorityChip, SalesChip, STATUS_TONE } from '../../components/design-task-sheet'
 import {
@@ -39,6 +39,8 @@ function warmQuickLook(full: string) {
 export type CardDensity = 'wide' | 'compact'
 
 const CARD_DENSITY_KEY = 'vet.design-card:'
+/** What the lock beside "Lark" on a card says, as the task's sheet does: such a task only reads, but for the review of a done one. */
+const larkReadOnly = (card: DesignTaskCard) => (card.status === 'done' ? 'Task nhập từ Lark, chỉ xem. Riêng phần đánh giá vẫn cập nhật được.' : 'Task nhập từ Lark, chỉ xem.')
 /** A task that is not being worked on has no deadline to hurry for. */
 const RESTING = new Set(['done', 'paused', 'void'])
 const HOUR_MS = 3_600_000
@@ -163,7 +165,8 @@ function CardChips({ card, status = false, reserve = false }: { card: DesignTask
       <SalesChip task={card} />
       {card.fix_requested ? <Badge tone="warn">Cần sửa file</Badge> : null}
       {card.is_legacy ? (
-        <Badge tone="line" className="px-1.5 text-[11px] text-muted">
+        <Badge tone="line" className="gap-1 px-1.5 text-[11px] text-muted" title={larkReadOnly(card)}>
+          <Lock aria-hidden className="size-2.5" />
           Lark
         </Badge>
       ) : null}
@@ -294,7 +297,12 @@ function Cover({ card, compact, frame, onFail }: { card: DesignTaskCard; compact
   return (
     <span
       aria-hidden
-      className={cn('relative grid flex-none place-items-center overflow-hidden bg-app text-muted', compact ? 'size-12 rounded-[8px]' : 'aspect-[4/3] w-full')}
+      className={cn(
+        'relative grid flex-none place-items-center overflow-hidden bg-app text-muted',
+        compact ? 'size-12 rounded-[8px]' : 'aspect-[4/3] w-full',
+        // A picture on its way: the frame pulses, so it reads as loading rather than as a card without one.
+        picture && shown === 'loading' && 'animate-pulse',
+      )}
     >
       {frame && !picture ? (
         // A tile of the gallery keeps the frame of a picture, so the grid stays even: the sign and the SKU's start in it.
@@ -346,7 +354,12 @@ function GalleryBody({ card }: { card: DesignTaskCard }) {
             <span className="sr-only">{designer}</span>
           </span>
         ) : null}
-        {card.is_legacy ? <span className="text-[11px] text-muted">Lark</span> : null}
+        {card.is_legacy ? (
+          <span className="inline-flex items-center gap-1 text-[11px] text-muted" title={larkReadOnly(card)}>
+            <Lock aria-hidden className="size-2.5" />
+            Lark
+          </span>
+        ) : null}
       </span>
     </span>
   )
@@ -360,7 +373,7 @@ function SlimBody({ card, options, room }: { card: DesignTaskCard; options: Desi
   const designer = card.designer_name || card.designer
   const where = [storeLabel(options, card.design_store), card.work_type === 'design' ? null : DESIGN_WORK_TYPE_LABEL[card.work_type]].filter(Boolean)
   return (
-    <span className={cn('flex min-w-0 flex-col text-left text-[12.5px] leading-4', room && 'pr-8 mobile:pr-11')} title={[skuLabel(card.sku), ...where, designer, 'Lark'].filter(Boolean).join(' · ')}>
+    <span className={cn('flex min-w-0 flex-col text-left text-[12.5px] leading-4', room && 'pr-8 mobile:pr-11')} title={[skuLabel(card.sku), ...where, designer, larkReadOnly(card)].filter(Boolean).join(' · ')}>
       <SkuLine card={card} className="truncate leading-4" />
       <span className="truncate text-muted">
         {[
@@ -371,7 +384,9 @@ function SlimBody({ card, options, room }: { card: DesignTaskCard; options: Desi
               <span className="sr-only">{designer}</span>
             </Fragment>
           ) : null,
-          'Lark',
+          <Fragment key="lark">
+            <Lock aria-hidden className="mr-0.5 inline size-2.5 align-[-1px]" />Lark
+          </Fragment>,
         ]
           .filter(Boolean)
           .map((part, at) => (
@@ -489,7 +504,10 @@ export const BoardCard = memo(function BoardCard({
             if (event.pointerType === 'mouse') warmQuickLook(full)
           }}
           className={cn(
-            'absolute grid place-items-center rounded-control border border-line bg-surface/90 text-fg shadow-card hover:bg-selected',
+            'absolute grid place-items-center rounded-control border border-line bg-surface/90 text-fg shadow-card transition-opacity duration-150 ease-out hover:bg-selected',
+            // With a mouse it shows on the card's hover or its own focus, so it does not sit on the corner of every picture;
+            // a touch screen has no hover, so it stays.
+            '[@media(hover:hover)]:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100',
             // At the top right corner of the card; 44px to touch on a phone, where the words of "Gọn" leave it room.
             compact || slim ? 'right-1 top-1 size-7 mobile:size-11' : 'right-1.5 top-1.5 size-8 mobile:size-11',
           )}

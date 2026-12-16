@@ -176,20 +176,35 @@ const NOTE_FIELD_LABEL: Record<string, string> = {
   amazon_listing: 'Đăng Amazon',
   creative_ratio: 'Mức sáng tạo',
   video_review: 'Đánh giá video',
+  note: 'Ghi chú',
+  requested_by: 'Người yêu cầu',
+  sku: 'SKU',
+  status: 'Trạng thái',
+  points: 'Điểm',
+  done_day: 'Ngày xong',
+  started_at: 'Lúc nhận việc',
+  done_at: 'Lúc xong',
+  customer_confirmation: 'Khách xác nhận',
 }
 
 /** The moves whose note the server writes from field keys and raw values ("priority: 0 → 1", "quantity: 1 → 2, reference_links"). */
-const KEYED_NOTES = new Set<DesignTaskEventKind>(['updated', 'prioritized', 'assigned', 'claimed', 'annotated'])
+const KEYED_NOTES = new Set<DesignTaskEventKind>(['updated', 'prioritized', 'assigned', 'claimed', 'annotated', 'imported'])
 
 /**
  * The note of a history line in words: a keyed note names each field by its label and each value by its words, a
  * person by their name; a category change names categories by id, so it says nothing more than its title. Any other
- * note (a person's reason, a Lark import's) and a keyed note this does not read are shown as written.
+ * note (a person's reason) and a keyed note this does not read are shown as written. A Lark import's note only lists
+ * the Lark columns it brought over: the ones without a label (the Lark designer code, the raw Lark row) are left out,
+ * and a note left with none says nothing more than its title, so a field key never shows.
  */
 export function historyNote(event: DesignTaskEventKind, note: string | null | undefined, nameOf: (user: string) => string): string | null {
   if (!note) return null
   if (event === 'category_changed') return null
   if (!KEYED_NOTES.has(event)) return note
+  if (event === 'imported') {
+    const known = note.split(', ').filter((part) => NOTE_FIELD_LABEL[/^([a-z_]+)/.exec(part)?.[1] ?? ''])
+    return known.length ? historyNote('updated', known.join(', '), nameOf) : null
+  }
   const parts = note.split(', ').map((part) => {
     const [, filesField = '', count] = /^([a-z_]+) (\+\d+)$/.exec(part) ?? []
     if (count) return NOTE_FIELD_LABEL[filesField] ? `${NOTE_FIELD_LABEL[filesField]} ${count}` : null

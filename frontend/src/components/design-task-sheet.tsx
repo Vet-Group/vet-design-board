@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
-import { ChevronRight, Ellipsis, Pencil, Undo2, X } from 'lucide-react'
+import { ChevronRight, Ellipsis, Lock, Pencil, Undo2, X } from 'lucide-react'
 import { CategoryStep, DecisionStep, ReasonStep, ReviseStep, type NameOf, type ReasonAction } from './design-task-decide-dialogs'
 import { addImages, AnnotateStep, AssignStep, EditBriefStep, resultTakes, skippedText, SubmitStep, type TaskPrefill } from './design-task-dialogs'
 import { Pictures, RoundCompare, RoundFileCheck, roundPictures, type Review } from './design-round-images'
@@ -85,7 +85,11 @@ const MOVED = 'Task đã đổi trạng thái, tải lại để xem.'
  * button is left out rather than shown disabled. Any other reason (given to someone else, not your own round) stands
  * beside its disabled button.
  */
-const QUIET_REASONS = new Set(['Bạn không có quyền này.', 'Không làm được ở trạng thái này.', 'Task nhập từ Lark chỉ để xem.', 'Điểm đã chốt.', ORDER_REFUSED])
+/** The server's reason for a move refused in this state (`design_board.NOT_NOW`). */
+const NOT_NOW = 'Không làm được ở trạng thái này.'
+/** The server's refusal of a move the person has no right to (`design_board.NO_RIGHT`). */
+const NO_RIGHT = 'Bạn không có quyền này.'
+const QUIET_REASONS = new Set([NO_RIGHT, NOT_NOW, 'Task nhập từ Lark chỉ để xem.', 'Điểm đã chốt.', ORDER_REFUSED])
 
 type Step = 'decide' | 'submit' | 'edit' | 'recall' | 'assign' | 'update' | 'annotate' | 'revise' | 'category' | 'withdraw' | ReasonAction
 type ButtonKey = Step | 'claim' | 'unclaim' | 'resume' | 'sibling' | 'lock' | 'cancel_fix'
@@ -154,6 +158,21 @@ export function buttonStates(data: SheetData): Record<ButtonKey, DesignActionSta
     void_sku: shown(actions.void_sku),
     withdraw_approval: shown(actions.withdraw_approval),
   }
+}
+
+/**
+ * Why the brief ("Sửa yêu cầu") cannot be changed now, in one line; null when it can. A refusal for the state says the
+ * states the server takes it in (`MOVES["update"]`: Chờ làm, Tạm ngưng), and the pause that opens it when the person
+ * may pause; any other reason is the server's, word for word.
+ */
+export function briefLock(data: SheetData): string | null {
+  const { allowed, reason } = data.actions.update
+  if (allowed) return null
+  const { status } = data.task
+  if (reason !== NOT_NOW) return reason
+  if (status === 'done') return 'Task đã xong, không sửa yêu cầu được.'
+  if (status === 'void') return 'Task đã huỷ, không sửa yêu cầu được.'
+  return `Task đang ${DESIGN_STATUS_LABEL[status]}: chỉ sửa yêu cầu khi Chờ làm hoặc Tạm ngưng.${data.actions.pause.allowed ? ' Tạm ngưng task để sửa.' : ''}`
 }
 
 /**
@@ -412,6 +431,8 @@ function SheetBody({
   const bar = useRef<HTMLDivElement>(null)
   const pinnedBar = useRef<HTMLDivElement>(null)
   const opener = useRef<ButtonKey | null>(null)
+  // The words of the field pencil that opened the step, when one did (`Editable`'s `data-edit`).
+  const pencilOpener = useRef<string | null>(null)
   // After an undo, the button of the move taken back goes back to the bar: the focus goes there once it is drawn.
   const refocus = useRef<ButtonKey | null>(null)
   const states = buttonStates(data)
@@ -438,9 +459,12 @@ function SheetBody({
   useEffect(() => {
     if (step || !opener.current) return
     const target = `[data-action="${opener.current}"]`
+    // A step opened from a field's pencil gives the focus back to that pencil, drawn again once the step closes.
+    const pencil = pencilOpener.current ? document.querySelector<HTMLElement>(`[data-edit="${pencilOpener.current}"]`) : null
     // A move picked from the phone's "Thêm" menu has no button of its own: the focus goes back to that menu's button.
-    ;(find(target) ?? find(`[data-action="${MORE}"]`))?.focus()
+    ;(pencil ?? find(target) ?? find(`[data-action="${MORE}"]`))?.focus()
     opener.current = null
+    pencilOpener.current = null
   }, [step])
 
   const back = () => {
@@ -571,6 +595,14 @@ function SheetBody({
           },
         }
       : null
+  // A field of the brief opens the step of its move, for a person who may take it now (no step open, nothing on its way).
+  const editable = (key: EditKey): EditOpen | undefined =>
+    states[key]?.allowed && !step && !busy && options
+      ? (verb) => {
+          press(key)
+          pencilOpener.current = verb
+        }
+      : undefined
   const roundsBlock = <RoundsBlock data={data} nameOf={nameOf} review={review} onPinned={onPinned} onEdit={states.edit && !step ? () => press('edit') : undefined} onRecall={states.recall && !step ? () => press('recall') : undefined} compare={!step} busy={busy} />
   return (
     <>
@@ -585,7 +617,8 @@ function SheetBody({
       {task.is_legacy ? (
         <Notice
           tone="info"
-          title="Task nhập từ Lark, chỉ xem."
+          // The one move the server leaves a Lark task (`_actions`): its review, once done.
+          title={data.actions.annotate.allowed ? 'Task nhập từ Lark, chỉ xem. Riêng phần đánh giá vẫn cập nhật được.' : 'Task nhập từ Lark, chỉ xem.'}
           action={
             task.legacy_url ? (
               <Button size="sm" className="mobile:h-11" asChild>
@@ -625,10 +658,10 @@ function SheetBody({
       {/* A task waiting on its Creative Lead puts the hand-ins first, so the work shows without a scroll; DOM order = visual order. */}
       {reviewing ? roundsBlock : null}
       {isOrderTask(task) ? <OrderBlock task={task} order={data.order} /> : null}
-      <BriefBlock data={data} options={options} nameOf={nameOf} onPriority={changePriority} />
+      <BriefBlock data={data} options={options} nameOf={nameOf} onPriority={changePriority} onEdit={editable} />
       <LarkFilesBlock groups={data.lark_files} />
       {reviewing ? null : roundsBlock}
-      {task.status === 'done' ? <ResultBlock data={data} /> : null}
+      {task.status === 'done' ? <ResultBlock data={data} onEdit={editable} /> : null}
       <HistoryBlock data={data} nameOf={nameOf} />
       <Block title="Bình luận">
         <TaskComments task={task.name} comments={data.comments} closed={Boolean(task.is_legacy)} onAdded={onCommented} />
@@ -799,21 +832,28 @@ function ActionBar({
         pinned && 'sticky bottom-0 z-10 -mx-[18px] -mb-4 border-t border-divider bg-surface px-[18px] pt-3 pb-[calc(12px+env(safe-area-inset-bottom))]',
       )}
     >
-      {shown.map((entry) => {
+      {shown.map((entry, index) => {
         const state = states[entry.key] as DesignActionState
         return (
           <span key={entry.key} className={cn('inline-flex max-w-full flex-wrap items-center gap-1.5', pinned && 'flex-1')}>
             <Button
               size="sm"
-              className={cn('mobile:min-h-11', pinned && 'w-full')}
+              className={cn(
+                'mobile:min-h-11',
+                pinned && 'w-full',
+                // A refused move reads as one in both themes: no fill, a dashed edge, muted words and a lock, not only
+                // the kit's half opacity, which on the dark surface looks like an enabled button.
+                !state.allowed && 'disabled:border-dashed disabled:border-line-strong disabled:bg-transparent disabled:text-muted disabled:opacity-100',
+              )}
               data-action={entry.key}
               variant={state.allowed ? (entry.variant ?? 'secondary') : 'secondary'}
               disabled={!state.allowed || busy}
               onClick={() => onPress(entry.key)}
             >
+              {state.allowed ? null : <Lock aria-hidden className="size-3" />}
               {entry.label}
             </Button>
-            {state.allowed ? null : <span className="text-[12.5px] text-muted">{state.reason}</span>}
+            {state.allowed || sameReasonNext(shown, states, index) ? null : <span className="text-[12.5px] text-muted">{state.reason}</span>}
           </span>
         )
       })}
@@ -837,13 +877,18 @@ function ActionBar({
                     aria-disabled={!state.allowed}
                     onSelect={(event) => (state.allowed ? onPress(entry.key) : event.preventDefault())}
                   >
-                    {/* A move refused with its reason keeps the reason beside it, as a disabled button does. */}
+                    {/* A move refused with its reason keeps the reason beside it, as a disabled button does; refused moves in
+                        a row for the same reason show it once, under the last. */}
                     {state.allowed ? (
                       entry.label
                     ) : (
                       <span className="flex min-w-0 flex-col">
-                        {entry.label}
-                        <span className="text-[12px] font-normal text-muted">{state.reason}</span>
+                        <span className="inline-flex items-center gap-1.5">
+                          <Lock aria-hidden className="size-3 shrink-0" />
+                          {entry.label}
+                        </span>
+                        {/* Each item is read alone by a screen reader, so one the shared line sits under still speaks it. */}
+                        <span className={sameReasonNext(more, states, index) ? 'sr-only' : 'text-[12px] font-normal text-muted'}>{state.reason}</span>
                       </span>
                     )}
                   </DropdownMenuItem>
@@ -861,19 +906,35 @@ const MORE = 'more'
 /** How many moves a phone keeps as buttons above the sheet before the rest go in its "Thêm" menu. */
 const FOLD_AFTER = 2
 
+/** Whether the next of `entries` is refused for the same reason as the one at `index`: the reason is said once, under the last. */
+function sameReasonNext(entries: typeof BUTTONS, states: Record<ButtonKey, DesignActionState | null>, index: number): boolean {
+  const here = states[entries[index]!.key]
+  const next = entries[index + 1] ? states[entries[index + 1]!.key] : null
+  // Not across the line the menu draws before the moves that end the task.
+  const sameKind = entries[index]!.variant === entries[index + 1]?.variant
+  return Boolean(here && next && sameKind && !here.allowed && !next.allowed && here.reason === next.reason)
+}
+
 /**
- * On a phone: the first moves the person may make stay buttons, and a move refused with its reason too (the reason
- * must stay readable); the others, the ones that end the task last, go in the "Thêm" menu. A single move left over
- * stays a button, a menu of one being a tap more for nothing.
+ * On a phone: the first moves the person may make stay buttons; the others the person may make, then the moves refused
+ * with their reason (it shows under each in the menu, said once for a row of the same), then the ones that end the
+ * task go in the "Thêm" menu, so a refused move never pushes an open one out of sight. A single move left over stays
+ * a button, a menu of one being a tap more for nothing.
  */
 export function foldActions(
   entries: typeof BUTTONS,
   states: Record<ButtonKey, DesignActionState | null>,
 ): { shown: typeof BUTTONS; more: typeof BUTTONS } {
   const open = entries.filter((entry) => states[entry.key]?.allowed)
-  const spare = [...open.filter((entry) => entry.variant !== 'danger').slice(FOLD_AFTER), ...open.filter((entry) => entry.variant === 'danger')]
+  const kept = open.filter((entry) => entry.variant !== 'danger').slice(0, FOLD_AFTER)
+  const refused = entries.filter((entry) => !states[entry.key]?.allowed)
+  const spare = [
+    ...open.filter((entry) => entry.variant !== 'danger' && !kept.includes(entry)),
+    ...refused.filter((entry) => entry.variant !== 'danger'),
+    ...entries.filter((entry) => entry.variant === 'danger'),
+  ]
   if (spare.length < 2) return { shown: entries, more: [] }
-  return { shown: entries.filter((entry) => !spare.includes(entry)), more: spare }
+  return { shown: kept, more: spare }
 }
 
 /** The moves of the main flow: on a computer only those the person may make stand as buttons, the others wait in the menu. */
@@ -896,13 +957,63 @@ export function mainActions(
   return { shown: entries.filter((entry) => !more.includes(entry)), more }
 }
 
-function Block({ title, children }: { title: string; children: ReactNode }) {
+function Block({ title, aside, children }: { title: string; aside?: ReactNode; children: ReactNode }) {
   return (
     // A wider label column than the kit's 88px, so "Designer đầu tiên" and "Yêu cầu thiết kế" stay on one line.
     <section aria-label={title} className="flex flex-col gap-1 [&>[data-tone]]:grid-cols-[120px_minmax(0,1fr)]">
-      <h3 className="m-0 text-[12px] font-semibold text-muted">{title}</h3>
+      {/* The head of a block reads above its field labels: the main text colour, not the muted one of a label. */}
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+        <h3 className="m-0 text-[13.5px] font-semibold text-fg">{title}</h3>
+        {aside}
+      </div>
       {children}
     </section>
+  )
+}
+
+/** Why a block's fields cannot be changed now, once for all of them, beside its title. */
+function LockLine({ reason }: { reason: string }) {
+  return (
+    <p className="m-0 inline-flex min-w-0 items-start gap-1 text-[12.5px] text-muted">
+      <Lock aria-hidden className="mt-[3px] size-3 shrink-0" />
+      <span className="min-w-0">{reason}</span>
+    </p>
+  )
+}
+
+/**
+ * A value of the sheet as the person may treat it now. `onEdit`: a pencil button beside the value (muted at rest, full
+ * colour on hover of the row) that opens the step of its move; the value stays text a person can select and copy. `lock`: the value with a small lock whose title
+ * says why, except a refusal for want of a right, which leaves the value plain; `speak` also gives a screen reader the reason, where no line of the block says it already. Neither: the
+ * value alone.
+ */
+function Editable({ verb, onEdit, lock, speak = false, children }: { verb: string; onEdit?: EditOpen; lock?: string | null; speak?: boolean; children: ReactNode }) {
+  if (onEdit) {
+    return (
+      <span className="group/edit -mx-1.5 -my-0.5 inline-flex max-w-[calc(100%+12px)] items-start gap-1 rounded-control py-0.5 pl-1.5 transition-colors duration-150 ease-out hover:bg-selected mobile:items-center">
+        <span className="min-w-0 [overflow-wrap:anywhere]">{children}</span>
+        <button
+          type="button"
+          aria-label={verb}
+          data-edit={verb}
+          onClick={() => onEdit(verb)}
+          className="-my-1 grid size-6 shrink-0 cursor-pointer place-items-center rounded-control text-muted transition-colors duration-150 hover:text-fg group-hover/edit:text-fg focus-visible:outline focus-visible:outline-2 focus-visible:outline-fg mobile:size-11"
+        >
+          <Pencil aria-hidden className="size-3.5" />
+        </button>
+      </span>
+    )
+  }
+  // A refusal for want of a right is no news to the person (the bar leaves such moves out too): the value reads plain.
+  if (!lock || lock === NO_RIGHT) return <>{children}</>
+  return (
+    <span className="inline-flex max-w-full items-start gap-1.5">
+      <span className="min-w-0">{children}</span>
+      <span title={lock} className="inline-flex shrink-0 pt-[3px] text-muted">
+        <Lock aria-hidden className="size-3" />
+        {speak ? <span className="sr-only">Không sửa được: {lock}</span> : null}
+      </span>
+    </span>
   )
 }
 
@@ -1001,19 +1112,48 @@ function PriorityControl({ value, onSave }: { value: DesignPriority; onSave: (pr
   )
 }
 
-function BriefBlock({ data, options, nameOf, onPriority }: { data: SheetData; options: DesignBoardOptions | null; nameOf: NameOf; onPriority: (priority: DesignPriority) => Promise<boolean> }) {
+type EditKey = 'update' | 'assign' | 'annotate' | 'category'
+/** Opens the step of a field's move; `verb` names the pencil that did, which takes the focus back after. */
+type EditOpen = (verb: string) => void
+
+function BriefBlock({
+  data,
+  options,
+  nameOf,
+  onPriority,
+  onEdit,
+}: {
+  data: SheetData
+  options: DesignBoardOptions | null
+  nameOf: NameOf
+  onPriority: (priority: DesignPriority) => Promise<boolean>
+  /** The way to change a field now, by its move; nothing while it is not open to the person. */
+  onEdit: (key: EditKey) => EditOpen | undefined
+}) {
   const { task } = data
   const category = options?.categories.find((entry) => entry.name === task.category)?.category_name ?? task.category
   const late = task.deadline && ['todo', 'in_progress', 'submitted', 'returned'].includes(task.status) && parseServerDatetime(task.deadline) < new Date()
   const lark = larkData(task.legacy_data)
   const lastDesigner = data.rounds.at(-1)?.designer
+  const edit = onEdit('update')
+  const lock = briefLock(data)
+  // Fields that only show to be filled in: by whether the brief may change at all, not by whether a step is open, so the
+  // rows stay put while one is.
+  const fillable = data.actions.update.allowed
+  // A done task changes its design type through its own move ("Đổi loại thiết kế"), not the brief.
+  const recategorise = data.actions.change_category.allowed
+  // One field of the brief: open to "Sửa yêu cầu" now, or locked for the reason the block's head says once.
+  const brief = (verb: string, value: ReactNode) => (
+    <Editable verb={verb} onEdit={edit} lock={lock}>
+      {value}
+    </Editable>
+  )
   return (
-    <Block title="Yêu cầu">
-      {task.theme ? <FieldRow label="Chủ đề">{task.theme}</FieldRow> : null}
-      {task.request_text ? (
-        <FieldRow label="Yêu cầu thiết kế">
-          <span className="whitespace-pre-wrap">{task.request_text}</span>
-        </FieldRow>
+    // A Lark task says it only reads in the notice at the top of the sheet: no second line here.
+    <Block title="Yêu cầu" aside={lock && lock !== NO_RIGHT && !task.is_legacy ? <LockLine reason={lock} /> : null}>
+      {task.theme || fillable ? <FieldRow label="Chủ đề">{brief('Sửa chủ đề', dash(task.theme))}</FieldRow> : null}
+      {task.request_text || fillable ? (
+        <FieldRow label="Yêu cầu thiết kế">{brief('Sửa yêu cầu thiết kế', <span className="whitespace-pre-wrap">{dash(task.request_text)}</span>)}</FieldRow>
       ) : null}
       {task.reference_links ? (
         <FieldRow label="Link tham khảo">
@@ -1035,24 +1175,52 @@ function BriefBlock({ data, options, nameOf, onPriority }: { data: SheetData; op
           <Links text={lark.result_link} />
         </FieldRow>
       ) : null}
-      <FieldRow label="Loại thiết kế">{dash(category)}</FieldRow>
+      <FieldRow label="Loại thiết kế">
+        {recategorise ? (
+          <Editable verb="Đổi loại thiết kế" onEdit={onEdit('category')}>
+            {dash(category)}
+          </Editable>
+        ) : task.status === 'done' ? (
+          // A done task's type changes only by its own move: its refusal, not the brief's, says why.
+          <Editable verb="Đổi loại thiết kế" lock={data.actions.change_category.reason} speak>
+            {dash(category)}
+          </Editable>
+        ) : (
+          brief('Sửa loại thiết kế', dash(category))
+        )}
+      </FieldRow>
       <FieldRow label="Sản phẩm">{dash(task.product)}</FieldRow>
       {task.personalized ? <FieldRow label="Cá nhân hoá">Có</FieldRow> : null}
-      {task.quantity !== null && task.quantity !== 1 ? <FieldRow label="Số lượng">{formatNumber(task.quantity)}</FieldRow> : null}
-      {task.deadline ? (
+      {task.quantity !== null && (task.quantity !== 1 || fillable) ? <FieldRow label="Số lượng">{brief('Sửa số lượng', formatNumber(task.quantity))}</FieldRow> : null}
+      {task.deadline || fillable ? (
         <FieldRow label="Hạn">
-          {formatServerDatetime(task.deadline)}
-          {late ? <span className="font-medium text-danger-strong"> · Quá hạn {lateDays(task.deadline)} ngày</span> : null}
+          {brief(
+            'Sửa hạn',
+            task.deadline ? (
+              <>
+                {formatServerDatetime(task.deadline)}
+                {late ? <span className="font-medium text-danger-strong"> · Quá hạn {lateDays(task.deadline)} ngày</span> : null}
+              </>
+            ) : (
+              'Chưa có hạn'
+            ),
+          )}
         </FieldRow>
       ) : null}
       <FieldRow label="Mức ưu tiên">
         {data.actions.priority.allowed ? (
           <PriorityControl value={task.priority} onSave={onPriority} />
         ) : (
-          DESIGN_PRIORITY_LABEL[task.priority]
+          <Editable verb="Đổi mức ưu tiên" lock={data.actions.priority.reason} speak>
+            {DESIGN_PRIORITY_LABEL[task.priority]}
+          </Editable>
         )}
       </FieldRow>
-      <FieldRow label="Designer">{task.designer ? nameOf(task.designer) : 'Chưa giao'}</FieldRow>
+      <FieldRow label="Designer">
+        <Editable verb="Đổi designer" onEdit={onEdit('assign')} lock={data.actions.assign.reason} speak>
+          {task.designer ? nameOf(task.designer) : 'Chưa giao'}
+        </Editable>
+      </FieldRow>
       {task.first_designer && task.first_designer !== task.designer ? <FieldRow label="Designer đầu tiên">{nameOf(task.first_designer)}</FieldRow> : null}
       {lastDesigner && lastDesigner !== task.designer ? <FieldRow label="Designer gần nhất">{nameOf(lastDesigner)}</FieldRow> : null}
       <FieldRow label="Người yêu cầu">{[task.requested_by ? nameOf(task.requested_by) : null, task.requested_at ? formatServerDatetime(task.requested_at) : null].filter(Boolean).join(' · ') || '—'}</FieldRow>
@@ -1184,10 +1352,10 @@ function RoundsBlock({
           <li key={round.round_no}>
             <details className="group rounded-card border border-line">
               <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-card px-2.5 py-2 hover:bg-selected focus-visible:outline focus-visible:outline-2 focus-visible:outline-fg [&::-webkit-details-marker]:hidden">
-                <ChevronRight className="size-4 shrink-0 text-muted group-open:rotate-90 motion-safe:transition-transform motion-safe:duration-150" aria-hidden />
+                <ChevronRight className="size-4 shrink-0 text-muted group-open:rotate-90 transition-transform duration-150" aria-hidden />
                 <RoundHead round={round} task={data.task} latest={false} nameOf={nameOf} />
               </summary>
-              <div className="flex flex-col gap-1.5 px-2.5 pb-2.5 motion-safe:animate-fade-in">
+              <div className="flex flex-col gap-1.5 px-2.5 pb-2.5 animate-fade-in">
                 <DecisionLine round={round} nameOf={nameOf} />
                 <RoundBody data={data} round={round} latest={false} onPinned={onPinned} />
               </div>
@@ -1199,15 +1367,24 @@ function RoundsBlock({
   )
 }
 
-function ResultBlock({ data }: { data: SheetData }) {
+function ResultBlock({ data, onEdit }: { data: SheetData; onEdit: (key: EditKey) => EditOpen | undefined }) {
   const { task } = data
+  const edit = onEdit('annotate')
+  const { allowed, reason } = data.actions.annotate
+  // Refused for the state on a done task only when its review is someone else's to write: the reason is the server's.
+  const lock = allowed ? null : reason
+  const field = (verb: string, value: ReactNode) => (
+    <Editable verb={verb} onEdit={edit} lock={lock}>
+      {value}
+    </Editable>
+  )
   return (
-    <Block title="Đánh giá">
-      <FieldRow label="Có Sales">{task.has_sales ? 'Có' : 'Không'}</FieldRow>
-      <FieldRow label="Đăng Amazon">{task.amazon_listing ? AMAZON_LISTING_LABEL[task.amazon_listing] : '—'}</FieldRow>
-      <FieldRow label="Mức sáng tạo">{task.creative_ratio ? CREATIVE_RATIO_LABEL[task.creative_ratio] : '—'}</FieldRow>
+    <Block title="Đánh giá" aside={lock && lock !== NO_RIGHT ? <LockLine reason={lock} /> : null}>
+      <FieldRow label="Có Sales">{field('Sửa Có Sales', task.has_sales ? 'Có' : 'Không')}</FieldRow>
+      <FieldRow label="Đăng Amazon">{field('Sửa Đăng Amazon', task.amazon_listing ? AMAZON_LISTING_LABEL[task.amazon_listing] : '—')}</FieldRow>
+      <FieldRow label="Mức sáng tạo">{field('Sửa mức sáng tạo', task.creative_ratio ? CREATIVE_RATIO_LABEL[task.creative_ratio] : '—')}</FieldRow>
       {task.work_type === 'video' ? (
-        <FieldRow label="Đánh giá video">{task.video_review ? VIDEO_REVIEW_LABEL[task.video_review] : '—'}</FieldRow>
+        <FieldRow label="Đánh giá video">{field('Sửa đánh giá video', task.video_review ? VIDEO_REVIEW_LABEL[task.video_review] : '—')}</FieldRow>
       ) : null}
     </Block>
   )

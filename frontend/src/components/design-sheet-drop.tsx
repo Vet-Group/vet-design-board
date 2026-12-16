@@ -65,7 +65,7 @@ export function SheetDrop({ drop }: { drop: { label: string; onDrop: (files: Fil
       }}
       onDragLeave={() => setOver(false)}
       onDrop={take}
-      className="pointer-events-auto fixed inset-0 z-[60] grid place-items-center bg-surface/85 p-6 motion-safe:animate-fade-in"
+      className="pointer-events-auto fixed inset-0 z-[60] grid place-items-center bg-surface/85 p-6 animate-fade-in"
     >
       <p className="pointer-events-none m-0 flex max-w-[min(420px,100%)] flex-col items-center gap-2 rounded-card border-2 border-dashed border-accent bg-surface px-8 py-10 text-center text-[15px] font-semibold shadow-pop">
         <ImageUp className="size-8 text-accent" aria-hidden />

@@ -153,8 +153,15 @@ describe('BoardCard', () => {
     const { container } = render(<BoardCard card={card({ sku: null, cover: null, design_store: '', is_legacy: 1 })} options={options()} density="wide" onOpen={vi.fn()} />)
     const opener = screen.getByRole('button', { name: /^Chưa có SKU/ })
     expect(opener.firstElementChild?.getAttribute('aria-hidden')).toBeNull()
-    expect(container.querySelector('svg')).toBeNull()
+    // No picture sign: the only drawing is the lock beside "Lark", which says the task only reads.
+    expect(container.querySelectorAll('svg')).toHaveLength(1)
+    expect((opener.firstElementChild as HTMLElement).title).toContain('Task nhập từ Lark, chỉ xem')
     expect(screen.queryByText('Thiết kế')).toBeNull()
+  })
+
+  it('says, as the sheet does, that a done Lark task still takes its review', () => {
+    render(<BoardCard card={card({ status: 'done', is_legacy: 1 })} options={options()} density="wide" onOpen={vi.fn()} />)
+    expect((screen.getByRole('button', { name: /^MUG/ }).firstElementChild as HTMLElement).title).toContain('Task nhập từ Lark, chỉ xem. Riêng phần đánh giá vẫn cập nhật được.')
   })
 
   it('names a video or a returned order beside the store, and a design not at all', () => {
@@ -477,5 +484,21 @@ describe('columnAge', () => {
   it('shows on the card among its chips, amber from a week', () => {
     renderCard({ status: 'todo', requested_at: '2020-01-01 09:00:00' })
     expect(screen.getByText(/^chờ nhận [\d.]+ ngày$/).className).toContain('text-warn')
+  })
+})
+
+describe('BoardCard picture and quick look', () => {
+  it('pulses the frame of a picture on its way, and stops once it is in', () => {
+    const { container } = render(<BoardCard card={card({ cover: COVER, cover_full: FULL })} options={options()} density="wide" onOpen={vi.fn()} />)
+    const image = container.querySelector('img') as HTMLImageElement
+    expect(image.parentElement?.className).toContain('animate-pulse')
+    fireEvent.load(image)
+    expect(image.parentElement?.className).not.toContain('animate-pulse')
+  })
+
+  it('shows the quick look button on hover or focus where a mouse points, and always on a touch screen', () => {
+    render(<BoardCard card={card({ cover: COVER, cover_full: FULL })} options={options()} density="wide" onOpen={vi.fn()} />)
+    const look = screen.getByRole('button', { name: /Xem nhanh/ })
+    for (const name of ['[@media(hover:hover)]:opacity-0', 'group-hover:opacity-100', 'focus-visible:opacity-100']) expect(look.className).toContain(name)
   })
 })

@@ -52,7 +52,7 @@ import { ListCoverPreview } from './board-list-preview'
 import { hiddenByFilters } from './board-created-hidden'
 import { CreatedDaysFilter, createdText } from './board-created-filter'
 import { SuggestSearch } from './board-suggest'
-import { condFilter, condToUrl, FilterChip, FreeFilter, FreeFilterChips, parseCond } from './board-free-filter'
+import { condFilter, condToUrl, FilterChip, FreeFilter, FreeFilterChips, parseCond, type FreeCond } from './board-free-filter'
 import { ColumnScroll, DragCard, DropColumn, laneKey, scrollWhileHeld, useBoardDrag, type BoardDrag } from './board-drag'
 import { useCardFlight } from './board-flip'
 import { groupLanes, LaneHeader, LANES_HINT } from './board-lanes'
@@ -723,6 +723,27 @@ function listColumns(options: DesignBoardOptions | null, onOpen: (name: string) 
       cell: ({ row }) => <span className="tabular-nums">{row.original.points === null || row.original.status !== 'done' ? '—' : formatNumber(row.original.points)}</span>,
     },
   ]
+}
+
+/**
+ * What the count of a list view covers, said above it. The views count different tasks (the board leaves the void and,
+ * by default, the done tasks of past months out; the list, the grid and the pictures count every status and the Lark
+ * history), which otherwise reads as a wrong count. The pictures view's pager already says its tasks have a picture.
+ * "Quá hạn" keeps only the open tasks past their deadline (`design_board._where`); a status in the free filter narrows
+ * the statuses in a way too long to say here.
+ */
+export function countScope(url: { status?: DesignTaskStatus | null; open?: number | null; legacy?: number | null; due?: string | null }, free: FreeCond | null): string {
+  const overdue = url.due === 'overdue'
+  const statuses = url.status
+    ? `chỉ ${DESIGN_STATUS_LABEL[url.status]}${overdue ? ', quá hạn' : ''}`
+    : overdue
+      ? 'chỉ task quá hạn chưa xong'
+      : free?.rows.some((row) => row.field === 'status')
+        ? 'theo bộ lọc trạng thái'
+        : url.open
+          ? 'chưa xong'
+          : 'mọi trạng thái, gồm Xong cũ'
+  return [statuses, url.legacy == null ? 'gồm lịch sử Lark' : url.legacy ? 'chỉ lịch sử Lark' : 'chỉ task ERP'].join(' · ')
 }
 
 export function Toggle({ pressed, onChange, keys, children }: { pressed: boolean; onChange: (next: boolean) => void; keys?: string; children: string }) {
@@ -1515,6 +1536,7 @@ function BoardScreen({ mayCreate, mayManage, mayWork, mayDecide }: { mayCreate: 
           Quá {formatNumber(DESIGN_GRID_SORT_LIMIT)} task thì hàng đợi chỉ xếp {formatNumber(DESIGN_GRID_SORT_LIMIT)} task đầu theo hạn. Lọc thêm để thấy hết.
         </Notice>
       ) : null}
+      {list && !rows.error ? <p className="m-0 text-[12.5px] text-muted">Phạm vi: {countScope(url, free)}</p> : null}
       {list ? (
         rows.error ? (
           <Retry error={rows.error} onRetry={rows.reload} onClear={noFilter ? undefined : clear} />

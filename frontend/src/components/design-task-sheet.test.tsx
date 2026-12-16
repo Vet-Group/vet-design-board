@@ -338,7 +338,8 @@ describe('DesignTaskSheet per person', () => {
     renderSheet(sheet({ task: fields({ status: 'done' }), actions: actions([], { change_category: refused, lock_points: refused }, NOT_NOW) }))
     await openMore()
     for (const name of [/^Đổi loại thiết kế/, /^Chốt điểm/]) expect(screen.getByRole('menuitem', { name }).getAttribute('aria-disabled')).toBe('true')
-    expect(within(screen.getByRole('menu')).getAllByText(refused.reason)).toHaveLength(2)
+    // Two moves refused in a row for the same reason say it once, under the last.
+    expect(within(screen.getByRole('menu')).getAllByText(refused.reason).filter((line) => !line.className.includes('sr-only'))).toHaveLength(1)
     cleanup()
     const locked = { allowed: false, reason: 'Điểm đã chốt.' }
     renderSheet(sheet({ task: fields({ status: 'done', points_status: 'locked' }), actions: actions([], { change_category: locked, lock_points: locked }, NOT_NOW) }))
@@ -456,7 +457,7 @@ describe('DesignTaskSheet priority', () => {
     const props = renderSheet(sheet({ actions: actions(['priority']) }))
     await userEvent.selectOptions(priorityControl() as HTMLSelectElement, 'Cao')
     await userEvent.tab()
-    expect(await screen.findByText('Bạn không có quyền này.')).toBeTruthy()
+    expect(within(await screen.findByRole('alert')).getByText('Bạn không có quyền này.')).toBeTruthy()
     expect(props.onDone).not.toHaveBeenCalled()
     // The control shows the server's level again, not the one that was refused.
     expect((priorityControl() as HTMLSelectElement).value).toBe('0')
