@@ -407,6 +407,8 @@ class TestWatching(OrderTaskCase):
 			"designer",
 			"rounds",
 			"route",
+			# The link on the NAS a designer handed in, never words a person typed.
+			"result_link",
 		}
 		self.assertTrue(all(set(row) == allowed for row in rows))
 		self.assertEqual(design_order.of_designs([]), [])

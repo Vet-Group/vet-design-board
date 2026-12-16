@@ -297,7 +297,9 @@ def submit_order(doc, seen_status: str, links, files: list[tuple[str, str]], not
 	if len(files) != 1 or (by_link and (len(links.splitlines()) != 1 or flow.links_problem(links))):
 		frappe.throw(_(NO_FILE))
 	file, url = files[0]
-	if by_link and mimetypes.guess_type(urlsplit(url).path)[0] not in PREVIEW_TYPES:
+	# As `design_task._own_files`, by the URL and the name both: a File with the bytes of another keeps that one's URL.
+	shown = (urlsplit(url).path, frappe.db.get_value("File", file, "file_name") if file else url)
+	if by_link and any(mimetypes.guess_type(n or "")[0] not in PREVIEW_TYPES for n in shown):
 		frappe.throw(_(NOT_PREVIEW))
 	if seen_status != doc.status or (doc.status == flow.DONE) != fix:
 		design_task._refuse_moved(doc.name, "submit")
