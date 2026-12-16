@@ -1378,9 +1378,9 @@ def _rounds(doc) -> list[dict]:
 	thumb_urls = _thumbs(doc)
 	for row in rounds:
 		row["pins"] = [pin for pin in pins if pin.round_no == row["round_no"]]
-		row["thumbs"] = {
-			url: thumb_urls[url] for url in (row["result_files"] or "").split("\n") if url in thumb_urls
-		}
+		# The images before the latest edit too: the sheet shows them on "Xem bản trước khi sửa".
+		shown = f"{row['result_files'] or ''}\n{row['previous_files'] or ''}".split("\n")
+		row["thumbs"] = {url: thumb_urls[url] for url in shown if url in thumb_urls}
 	return rounds
 
 
@@ -1418,11 +1418,15 @@ def _comments(doc) -> list[dict]:
 
 
 def _thumbs(doc) -> dict[str, str]:
-	"""Result image URL -> the public URL of its thumbnail (`task_cover.make_thumbs`), named from the File's digest. One
-	not made yet answers 404 and the sheet shows the original; none on a site without the preview bucket."""
+	"""Result image URL (of a round now, or before its latest edit) -> the public URL of its thumbnail
+	(`task_cover.make_thumbs`), named from the File's digest. One not made yet answers 404 and the sheet shows the
+	original; none on a site without the preview bucket."""
 	base = thumbs.public_base()
 	urls = [
-		url for r in doc.rounds for url in (r.result_files or "").split("\n") if task_cover._is_image(url)
+		url
+		for r in doc.rounds
+		for url in f"{r.result_files or ''}\n{r.previous_files or ''}".split("\n")
+		if task_cover._is_image(url)
 	]
 	if not base or not urls:
 		return {}

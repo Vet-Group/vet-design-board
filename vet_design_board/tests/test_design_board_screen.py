@@ -1153,3 +1153,9 @@ class TestCover(BoardCase):
 		self.assertEqual(found["thumbs"], {url: f"https://thumb.example.test/{task_cover.thumb_key(digest)}"})
 		with patch.object(thumbs, "public_base", return_value=None):
 			self.assertEqual(self.as_user(SELLER_A, design_board.task, task)["rounds"][0]["thumbs"], {})
+		# An image the latest edit took out keeps its thumbnail, for the round as it was before that edit.
+		self.as_user(DRAWER, design_task.edit_submission, task, 1, 0, result_links=LINK, result_files=[])
+		with patch.object(thumbs, "public_base", return_value="https://thumb.example.test"):
+			(found,) = self.as_user(SELLER_A, design_board.task, task)["rounds"]
+		self.assertEqual((found["result_files"], found["previous_files"]), (None, url))
+		self.assertEqual(found["thumbs"], {url: f"https://thumb.example.test/{task_cover.thumb_key(digest)}"})
