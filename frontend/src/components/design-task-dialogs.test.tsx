@@ -119,6 +119,19 @@ describe('CreateTaskDialog', () => {
     expect(runs.create).toHaveBeenCalledWith(expect.objectContaining({ category: 'CAT-WRAP', theme: 'Cats' }))
   })
 
+  it('takes Ctrl+Enter in an open list as picking there, never as creating with the value before it', async () => {
+    const { dialog } = openCreate()
+    await choose(dialog, 'Loại thiết kế', 'Mug wrap')
+    await userEvent.click(within(dialog).getByRole('combobox', { name: 'Loại thiết kế' }))
+    await screen.findByRole('listbox')
+    await userEvent.keyboard('{ArrowDown}{Control>}{Enter}{/Control}')
+    expect(runs.create).not.toHaveBeenCalled()
+    // Nor from a button of the form.
+    within(dialog).getByRole('button', { name: 'Huỷ' }).focus()
+    await userEvent.keyboard('{Control>}{Enter}{/Control}')
+    expect(runs.create).not.toHaveBeenCalled()
+  })
+
   it('creates again with the same key after a lost answer, so the task and its SKU are made once', async () => {
     runs.create.mockRejectedValueOnce(new Error('network'))
     const { onCreated, dialog } = openCreate()

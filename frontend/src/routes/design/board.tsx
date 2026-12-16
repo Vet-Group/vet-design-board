@@ -730,7 +730,7 @@ function listColumns(options: DesignBoardOptions | null, onOpen: (name: string) 
  * by default, the done tasks of past months out; the list, the grid and the pictures count every status and the Lark
  * history), which otherwise reads as a wrong count.
  */
-export function countScope(url: { status?: DesignTaskStatus | null; open?: unknown; legacy?: number | null }, pictures: boolean): string {
+export function countScope(url: { status?: DesignTaskStatus | null; open?: number | null; legacy?: number | null }, pictures: boolean): string {
   return [
     pictures ? 'chỉ task có ảnh' : null,
     url.status ? `chỉ ${DESIGN_STATUS_LABEL[url.status]}` : url.open ? 'chưa xong' : 'mọi trạng thái, gồm Xong cũ',

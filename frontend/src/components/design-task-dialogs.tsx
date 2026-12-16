@@ -83,14 +83,23 @@ export function Step({
   )
 }
 
-/** Ctrl+Enter or Cmd+Enter: what a form does with its main button, from any of its fields (a text area keeps Enter). */
+/**
+ * Ctrl+Enter or Cmd+Enter: what a form does with its main button, from a text field of the form (a text area keeps
+ * Enter). Not from a button, nor from inside a popover (a combobox's search, a date picker): the key there picks a value
+ * that the form has not taken yet, and a key a field has already used is left alone.
+ */
 export function submitKey(event: KeyboardEvent, submit: () => void) {
-  if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey)) return
+  if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey) || event.defaultPrevented || event.nativeEvent.isComposing) return
+  const target = event.target as HTMLElement
+  if (!target.matches('input, textarea') || target.closest('[data-radix-popper-content-wrapper], [role="dialog"] [role="dialog"], [role="listbox"]')) return
   event.preventDefault()
   submit()
 }
 
-/** The label of a field that must be filled: a red mark after it, drawn by CSS so that its name stays the label alone. */
+/**
+ * The label of a field that must be filled: a red mark after it, drawn by CSS so that the text of the label, which the
+ * tests and erp's e2e look fields up by, stays the label alone ("Còn thiếu" at the foot names what is missing in words).
+ */
 const REQUIRED = "[&>:first-child]:after:ml-0.5 [&>:first-child]:after:text-danger-strong [&>:first-child]:after:content-['*']"
 
 /** Runs `work` with the busy flag and the error of a step: the error stays in the step, in the server's words. */
@@ -601,7 +610,7 @@ function CreateForm({ options, prefill, onClose, onCreated, onOpenTask }: { opti
                 <Option
                   key={type}
                   // A chosen kind of work in the neutral ink, not the accent red, which reads as an error here.
-                  className="has-[:checked]:border-ink has-[:checked]:bg-selected"
+                  className="has-[:checked]:border-ink has-[:checked]:bg-selected [&_input]:accent-ink"
                   name="work_type"
                   label={DESIGN_WORK_TYPE_LABEL[type]}
                   checked={workType === type}

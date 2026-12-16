@@ -85,7 +85,9 @@ const MOVED = 'Task đã đổi trạng thái, tải lại để xem.'
  * button is left out rather than shown disabled. Any other reason (given to someone else, not your own round) stands
  * beside its disabled button.
  */
-const QUIET_REASONS = new Set(['Bạn không có quyền này.', 'Không làm được ở trạng thái này.', 'Task nhập từ Lark chỉ để xem.', 'Điểm đã chốt.', ORDER_REFUSED])
+/** The server's reason for a move refused in this state (`design_board.NOT_NOW`). */
+const NOT_NOW = 'Không làm được ở trạng thái này.'
+const QUIET_REASONS = new Set(['Bạn không có quyền này.', NOT_NOW, 'Task nhập từ Lark chỉ để xem.', 'Điểm đã chốt.', ORDER_REFUSED])
 
 type Step = 'decide' | 'submit' | 'edit' | 'recall' | 'assign' | 'update' | 'annotate' | 'revise' | 'category' | 'withdraw' | ReasonAction
 type ButtonKey = Step | 'claim' | 'unclaim' | 'resume' | 'sibling' | 'lock' | 'cancel_fix'
@@ -155,9 +157,6 @@ export function buttonStates(data: SheetData): Record<ButtonKey, DesignActionSta
     withdraw_approval: shown(actions.withdraw_approval),
   }
 }
-
-/** The server's reason for a move refused in this state (`design_board.NOT_NOW`): the sheet says which states allow it. */
-const NOT_NOW = 'Không làm được ở trạng thái này.'
 
 /**
  * Why the brief ("Sửa yêu cầu") cannot be changed now, in one line; null when it can. A refusal for the state says the
@@ -590,7 +589,7 @@ function SheetBody({
         }
       : null
   // A field of the brief opens the step of its move, for a person who may take it now (no step open, nothing on its way).
-  const editable = (key: 'update' | 'assign' | 'annotate'): (() => void) | undefined =>
+  const editable = (key: EditKey): (() => void) | undefined =>
     states[key]?.allowed && !step && !busy && options ? () => press(key) : undefined
   const roundsBlock = <RoundsBlock data={data} nameOf={nameOf} review={review} onPinned={onPinned} onEdit={states.edit && !step ? () => press('edit') : undefined} onRecall={states.recall && !step ? () => press('recall') : undefined} compare={!step} busy={busy} />
   return (
@@ -898,7 +897,9 @@ const FOLD_AFTER = 2
 function sameReasonNext(entries: typeof BUTTONS, states: Record<ButtonKey, DesignActionState | null>, index: number): boolean {
   const here = states[entries[index]!.key]
   const next = entries[index + 1] ? states[entries[index + 1]!.key] : null
-  return Boolean(here && next && !here.allowed && !next.allowed && here.reason === next.reason)
+  // Not across the line the menu draws before the moves that end the task.
+  const sameKind = entries[index]!.variant === entries[index + 1]?.variant
+  return Boolean(here && next && sameKind && !here.allowed && !next.allowed && here.reason === next.reason)
 }
 
 /**
@@ -968,24 +969,25 @@ function LockLine({ reason }: { reason: string }) {
 }
 
 /**
- * A value of the sheet as the person may treat it now. `onEdit`: a quiet button over the value, a pencil beside it (faint
- * at rest, full on hover and focus), that opens the step of its move. `lock`: the value with a small lock whose title
+ * A value of the sheet as the person may treat it now. `onEdit`: a pencil button beside the value (faint at rest, full
+ * on hover of the row and on focus) that opens the step of its move; the value stays text a person can select and copy. `lock`: the value with a small lock whose title
  * says why; `speak` also gives a screen reader the reason, where no line of the block says it already. Neither: the
  * value alone.
  */
 function Editable({ verb, onEdit, lock, speak = false, children }: { verb: string; onEdit?: () => void; lock?: string | null; speak?: boolean; children: ReactNode }) {
   if (onEdit) {
     return (
-      <button
-        type="button"
-        title={verb}
-        onClick={onEdit}
-        className="group/edit -mx-1.5 -my-0.5 inline-flex max-w-[calc(100%+12px)] cursor-pointer items-start gap-1.5 rounded-control px-1.5 py-0.5 text-left transition-colors duration-150 ease-out hover:bg-selected focus-visible:outline focus-visible:outline-2 focus-visible:outline-fg mobile:min-h-11 mobile:items-center"
-      >
+      <span className="group/edit -mx-1.5 -my-0.5 inline-flex max-w-[calc(100%+12px)] items-start gap-1 rounded-control py-0.5 pl-1.5 transition-colors duration-150 ease-out hover:bg-selected mobile:items-center">
         <span className="min-w-0 [overflow-wrap:anywhere]">{children}</span>
-        <Pencil aria-hidden className="mt-[3px] size-3.5 shrink-0 text-muted opacity-50 transition-opacity duration-150 group-hover/edit:opacity-100 group-focus-visible/edit:opacity-100 mobile:mt-0" />
-        <span className="sr-only">, {verb}</span>
-      </button>
+        <button
+          type="button"
+          aria-label={verb}
+          onClick={onEdit}
+          className="-my-1 grid size-6 shrink-0 cursor-pointer place-items-center rounded-control text-muted opacity-60 transition-opacity duration-150 hover:text-fg group-hover/edit:opacity-100 focus-visible:opacity-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-fg mobile:size-11 mobile:opacity-100"
+        >
+          <Pencil aria-hidden className="size-3.5" />
+        </button>
+      </span>
     )
   }
   if (!lock) return <>{children}</>
@@ -1095,7 +1097,7 @@ function PriorityControl({ value, onSave }: { value: DesignPriority; onSave: (pr
   )
 }
 
-type EditKey = 'update' | 'assign' | 'annotate'
+type EditKey = 'update' | 'assign' | 'annotate' | 'category'
 
 function BriefBlock({
   data,
@@ -1118,6 +1120,11 @@ function BriefBlock({
   const lastDesigner = data.rounds.at(-1)?.designer
   const edit = onEdit('update')
   const lock = briefLock(data)
+  // Fields that only show to be filled in: by whether the brief may change at all, not by whether a step is open, so the
+  // rows stay put while one is.
+  const fillable = data.actions.update.allowed
+  // A done task changes its design type through its own move ("Đổi loại thiết kế"), not the brief.
+  const recategorise = data.actions.change_category.allowed
   // One field of the brief: open to "Sửa yêu cầu" now, or locked for the reason the block's head says once.
   const brief = (verb: string, value: ReactNode) => (
     <Editable verb={verb} onEdit={edit} lock={lock}>
@@ -1127,8 +1134,8 @@ function BriefBlock({
   return (
     // A Lark task says it only reads in the notice at the top of the sheet: no second line here.
     <Block title="Yêu cầu" aside={lock && !task.is_legacy ? <LockLine reason={lock} /> : null}>
-      {task.theme || edit ? <FieldRow label="Chủ đề">{brief('Sửa chủ đề', dash(task.theme))}</FieldRow> : null}
-      {task.request_text || edit ? (
+      {task.theme || fillable ? <FieldRow label="Chủ đề">{brief('Sửa chủ đề', dash(task.theme))}</FieldRow> : null}
+      {task.request_text || fillable ? (
         <FieldRow label="Yêu cầu thiết kế">{brief('Sửa yêu cầu thiết kế', <span className="whitespace-pre-wrap">{dash(task.request_text)}</span>)}</FieldRow>
       ) : null}
       {task.reference_links ? (
@@ -1151,11 +1158,19 @@ function BriefBlock({
           <Links text={lark.result_link} />
         </FieldRow>
       ) : null}
-      <FieldRow label="Loại thiết kế">{brief('Sửa loại thiết kế', dash(category))}</FieldRow>
+      <FieldRow label="Loại thiết kế">
+        {recategorise ? (
+          <Editable verb="Đổi loại thiết kế" onEdit={onEdit('category')}>
+            {dash(category)}
+          </Editable>
+        ) : (
+          brief('Sửa loại thiết kế', dash(category))
+        )}
+      </FieldRow>
       <FieldRow label="Sản phẩm">{dash(task.product)}</FieldRow>
       {task.personalized ? <FieldRow label="Cá nhân hoá">Có</FieldRow> : null}
-      {task.quantity !== null && (task.quantity !== 1 || edit) ? <FieldRow label="Số lượng">{brief('Sửa số lượng', formatNumber(task.quantity))}</FieldRow> : null}
-      {task.deadline || edit ? (
+      {task.quantity !== null && (task.quantity !== 1 || fillable) ? <FieldRow label="Số lượng">{brief('Sửa số lượng', formatNumber(task.quantity))}</FieldRow> : null}
+      {task.deadline || fillable ? (
         <FieldRow label="Hạn">
           {brief(
             'Sửa hạn',

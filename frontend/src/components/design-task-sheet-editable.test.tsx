@@ -66,18 +66,26 @@ const brief = () => screen.getByRole('region', { name: 'Yêu cầu' })
 describe('DesignTaskSheet editable fields', () => {
   it('opens "Sửa yêu cầu" from a field of the brief and "Giao cho" from the designer, when the person may', async () => {
     renderSheet(sheet({ actions: actions(['update', 'assign', 'priority']) }))
-    const theme = within(brief()).getByRole('button', { name: /Sửa chủ đề$/ })
-    expect(theme.textContent).toContain('Cats')
+    const theme = within(brief()).getByRole('button', { name: 'Sửa chủ đề' })
+    // The value stays text beside its pencil, to select and copy.
+    expect(theme.parentElement?.textContent).toBe('Cats')
     await userEvent.click(theme)
     expect(screen.getByRole('region', { name: 'Sửa yêu cầu' })).toBeTruthy()
     await userEvent.click(screen.getByRole('button', { name: 'Quay lại' }))
-    await userEvent.click(within(brief()).getByRole('button', { name: /Đổi designer$/ }))
+    await userEvent.click(within(brief()).getByRole('button', { name: 'Đổi designer' }))
     expect(screen.getByRole('region', { name: 'Giao cho' })).toBeTruthy()
   })
 
   it('offers an empty deadline to set while the brief may change', () => {
     renderSheet(sheet({ actions: actions(['update']) }))
-    expect(within(brief()).getByRole('button', { name: /^Chưa có hạn, Sửa hạn$/ })).toBeTruthy()
+    expect(within(brief()).getByRole('button', { name: 'Sửa hạn' }).parentElement?.textContent).toBe('Chưa có hạn')
+  })
+
+  it('changes the design type of a done task through its own move, not the locked brief', async () => {
+    renderSheet(sheet({ task: fields({ status: 'done', designer: DESIGNER }), actions: actions(['change_category'], {}, NOT_NOW) }))
+    expect(within(brief()).getByText('Task đã xong, không sửa yêu cầu được.')).toBeTruthy()
+    await userEvent.click(within(brief()).getByRole('button', { name: 'Đổi loại thiết kế' }))
+    expect(screen.getByRole('region', { name: 'Đổi loại thiết kế' })).toBeTruthy()
   })
 
   it('says in one line why the brief is locked once someone works on it, and dresses no field as a button', () => {
@@ -113,7 +121,7 @@ describe('DesignTaskSheet Lark task', () => {
     const history = screen.getByRole('region', { name: 'Lịch sử' })
     expect(within(history).getByText('Yêu cầu thiết kế')).toBeTruthy()
     expect(within(history).queryByText(/request_text|legacy_data/)).toBeNull()
-    await userEvent.click(within(screen.getByRole('region', { name: 'Đánh giá' })).getByRole('button', { name: /Sửa Có Sales$/ }))
+    await userEvent.click(within(screen.getByRole('region', { name: 'Đánh giá' })).getByRole('button', { name: 'Sửa Có Sales' }))
     expect(screen.getByRole('region', { name: 'Cập nhật đánh giá' })).toBeTruthy()
   })
 
