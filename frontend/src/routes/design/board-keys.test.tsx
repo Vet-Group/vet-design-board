@@ -247,11 +247,11 @@ describe('the keys of the board', () => {
   })
 
   it('approves nothing when the server refuses it or a newer round came in', async () => {
-    readRun.mockResolvedValue(reviewSheet({ actions: actions(['return'], { approve: { allowed: false, reason: 'Không tự duyệt bài mình nộp.' } }) }))
+    readRun.mockResolvedValue(reviewSheet({ actions: actions(['return'], { approve: { allowed: false, reason: 'Không tự duyệt kết quả mình gửi.' } }) }))
     renderBoard()
     cardButton('MUG-ABC62').focus()
     press('a')
-    expect(await screen.findByText('Không tự duyệt bài mình nộp.')).toBeTruthy()
+    expect(await screen.findByText('Không tự duyệt kết quả mình gửi.')).toBeTruthy()
     readRun.mockResolvedValue(reviewSheet({ rounds: [round({ round_no: 1 }), round({ round_no: 2 }), round({ round_no: 3 })] }))
     press('a')
     expect(await screen.findByText(NEWER_ROUND)).toBeTruthy()
@@ -308,7 +308,7 @@ describe('the keys of the board', () => {
     expect(screen.queryByRole('img', { name: 'Lần 2 · ảnh 1' })).toBeNull()
   })
 
-  it('opens "Duyệt bài nộp" of the sheet on R, where sending back asks for a reason', async () => {
+  it('opens "Duyệt kết quả" of the sheet on R, where sending back asks for a reason', async () => {
     renderBoard()
     cardButton('MUG-ABC62').focus()
     press('r')
@@ -503,7 +503,7 @@ describe('the keys of the board', () => {
     renderBoard(LEAD, MANAGE, '', false)
     press('?')
     const hint = await screen.findByRole('dialog', { name: 'Phím tắt của bảng' })
-    expect(within(hint).queryByText('Duyệt bài đang chờ')).toBeNull()
+    expect(within(hint).queryByText('Duyệt kết quả đang chờ')).toBeNull()
     expect(within(hint).getByText('Bật hoặc tắt "Của tôi"')).toBeTruthy()
   })
 
@@ -511,7 +511,7 @@ describe('the keys of the board', () => {
     renderBoard()
     press('?')
     const hint = await screen.findByRole('dialog', { name: 'Phím tắt của bảng' })
-    expect(within(hint).getByText('Duyệt bài đang chờ')).toBeTruthy()
+    expect(within(hint).getByText('Duyệt kết quả đang chờ')).toBeTruthy()
     for (const text of ['Nhận việc (thẻ Chờ làm)', 'Bật hoặc tắt "Của tôi"', 'Tìm SKU', 'Xoá lọc']) expect(within(hint).getByText(text)).toBeTruthy()
     expect(within(hint).queryByText('Tạo task')).toBeNull()
     expect(within(hint).queryByText(/^Chọn hoặc bỏ chọn thẻ/)).toBeNull()

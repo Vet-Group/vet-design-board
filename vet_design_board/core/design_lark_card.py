@@ -262,7 +262,7 @@ def _digest_line(section: str, task: dict) -> str:
 	head = f"{task['sku']} · {WORK_TYPES[task['work_type']]} · {task['category'] or '-'}"
 	if section == OVERDUE:
 		return (
-			f"{head} · Hạn {task['deadline']} (trễ {task['days_late']} ngày) · Đã nộp {task['round_no']} lần"
+			f"{head} · Hạn {task['deadline']} (trễ {task['days_late']} ngày) · Đã gửi {task['round_no']} lần"
 		)
 	status = STATUS_LABELS[task["status"]]
 	if section == STILL:

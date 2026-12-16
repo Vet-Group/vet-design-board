@@ -968,7 +968,7 @@ class TestSheet(BoardCase):
 		self.assertEqual(drawer["claim"], design_board.NOT_NOW)
 		self.assertEqual(self.allowed(DRAWER_2, self.todo)["claim"], "Task đã giao cho người khác.")
 		self.assertEqual(
-			self.allowed(DRAWER_2, self.returned)["submit"], "Chỉ designer của task mới nộp bài được."
+			self.allowed(DRAWER_2, self.returned)["submit"], "Chỉ designer của task mới gửi kết quả được."
 		)
 		self.assertIsNone(self.allowed(SELLER_A, self.done)["revise"])
 		self.as_user(LEAD, design_task.void_sku, self.done, "Trùng mẫu")
@@ -984,14 +984,14 @@ class TestSheet(BoardCase):
 		)
 		self.assertEqual(self.allowed(SELLER_A, task)["unclaim"], design_board.NO_RIGHT)
 		frappe.db.set_value(TASK, task, "rounds_count", 1)
-		self.assertEqual(self.allowed(DRAWER, task)["unclaim"], "Đã nộp bài, không trả lại việc được.")
+		self.assertEqual(self.allowed(DRAWER, task)["unclaim"], "Đã gửi kết quả, không trả lại việc được.")
 		self.assertEqual(self.allowed(DRAWER, self.handed_in)["unclaim"], design_board.NOT_NOW)
 
 	def test_a_person_who_handed_in_the_round_may_not_decide_it(self):
 		task = self.new(designer=SELLER_DRAWER)["task"]
 		self.as_user(SELLER_DRAWER, design_task.claim, task, "todo")
 		self.as_user(SELLER_DRAWER, design_task.submit, task, "in_progress", LINK)
-		self.assertEqual(self.allowed(SELLER_DRAWER, task)["approve"], "Không tự duyệt bài mình nộp.")
+		self.assertEqual(self.allowed(SELLER_DRAWER, task)["approve"], "Không tự duyệt kết quả mình gửi.")
 		self.assertIsNone(self.allowed(SELLER_A, task)["approve"])
 
 

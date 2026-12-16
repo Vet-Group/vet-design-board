@@ -21,7 +21,7 @@ import type { DesignBoardOptions, DesignTaskFields, DesignTaskRound } from '../t
 export type NameOf = (user: string | null | undefined) => string
 
 /**
- * "Duyệt bài nộp", in the order of a decision box (workspace rule 1): the change, then who handed in what and when,
+ * "Duyệt kết quả", in the order of a decision box (workspace rule 1): the change, then who handed in what and when,
  * then the note and the buttons. The note is needed only to send the work back ("Trả sửa"); the decision names the
  * round the person saw, so a newer round is never decided unseen.
  */
@@ -47,7 +47,7 @@ export function DecisionStep({
   const pictures = roundPictures(round)
   return (
     <Step
-      title="Duyệt bài nộp"
+      title="Duyệt kết quả"
       error={step.error}
       buttons={
         <>
@@ -83,7 +83,7 @@ export function DecisionStep({
       {pictures.length ? (
         <div className="mx-auto flex w-full max-w-[560px] flex-col gap-1">
           <Pictures large pictures={pictures.slice(0, 1)} />
-          {pictures.length > 1 ? <p className="m-0 text-[12.5px] text-muted">Còn {formatNumber(pictures.length - 1)} ảnh khác trong mục Bài nộp.</p> : null}
+          {pictures.length > 1 ? <p className="m-0 text-[12.5px] text-muted">Còn {formatNumber(pictures.length - 1)} ảnh khác trong mục Kết quả thiết kế.</p> : null}
         </div>
       ) : null}
       <ChangeBlock
@@ -91,7 +91,7 @@ export function DecisionStep({
         fields={[{ field: 'status', label: 'Trạng thái', state: 'changed', before: DESIGN_STATUS_LABEL.submitted, value: DESIGN_STATUS_LABEL.done }]}
       />
       <div className="flex flex-col gap-1">
-        <FieldRow label="Bài nộp">
+        <FieldRow label="Kết quả">
           Lần {formatNumber(round.round_no)} · {nameOf(round.designer)} · {formatServerDatetime(round.submitted_at)}
         </FieldRow>
         {round.pins?.length ? <FieldRow label="Ghim trên ảnh">{formatNumber(round.pins.length)}</FieldRow> : null}

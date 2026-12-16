@@ -25,7 +25,7 @@ const typedIn = (target: EventTarget | null): boolean =>
   target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))
 
 export const NO_PICTURE = 'Task chưa có ảnh để xem nhanh.'
-export const NEWER_ROUND = 'Task có lần nộp mới hơn trên bảng. Mở task để xem trước khi duyệt.'
+export const NEWER_ROUND = 'Task có lần gửi mới hơn trên bảng. Mở task để xem trước khi duyệt.'
 
 type KeyPress = Pick<KeyboardEvent, 'key' | 'altKey' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'target' | 'defaultPrevented'> & Partial<Pick<KeyboardEvent, 'getModifierState'>>
 
@@ -110,7 +110,7 @@ const cardElements = (): HTMLElement[] =>
  * The keys of the board, Linear-style: J and K move the focus to the next or the card before (in the order of the
  * columns), Space opens the quick look of the focused card, Enter its sheet. For who may decide on a card waiting for
  * a decision, A approves the round the board shows, through the same call and checks as "Duyệt" in the sheet, and R
- * opens the sheet's "Duyệt bài nộp", where sending the work back asks for its reason. T takes a "Chờ làm" card through
+ * opens the sheet's "Duyệt kết quả", where sending the work back asks for its reason. T takes a "Chờ làm" card through
  * the call of "Nhận việc"; X selects the focused card (`onSelect`); the keys of the head (Q, /, N, Shift+X, Escape) are the screen's to answer (`onAction`).
  */
 export function useBoardKeys({
@@ -282,7 +282,7 @@ const SHORTCUTS: { keys: string[]; text: string; lead?: true; create?: true; min
   { keys: ['J', 'K'], text: 'Thẻ sau, thẻ trước' },
   { keys: ['Space'], text: 'Xem nhanh ảnh' },
   { keys: ['Enter'], text: 'Mở task' },
-  { keys: ['A'], text: 'Duyệt bài đang chờ', lead: true },
+  { keys: ['A'], text: 'Duyệt kết quả đang chờ', lead: true },
   { keys: ['R'], text: 'Trả sửa (cần lý do)', lead: true },
   { keys: ['T'], text: 'Nhận việc (thẻ Chờ làm)' },
   { keys: ['Q'], text: 'Bật hoặc tắt', mine: true },

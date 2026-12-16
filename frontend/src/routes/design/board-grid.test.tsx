@@ -140,9 +140,9 @@ describe('BoardGrid', () => {
 
   it('numbers the rows, shows the columns a Lark user saw first, and totals the rows, rounds, sales and points of done tasks', () => {
     renderGrid()
-    expect(headers()).toEqual(['#Số thứ tự', 'SKU', 'Chủ đề', 'Trạng thái', 'Designer', 'Hạn', 'Ưu tiên', 'Store', 'Loại thiết kế', 'Lần nộp', 'Sales', 'Điểm'])
+    expect(headers()).toEqual(['#Số thứ tự', 'SKU', 'Chủ đề', 'Trạng thái', 'Designer', 'Hạn', 'Ưu tiên', 'Store', 'Loại thiết kế', 'Lần gửi', 'Sales', 'Điểm'])
     expect(footer('SKU')).toBe('3 task')
-    expect(footer('Lần nộp')).toBe('Tổng 3')
+    expect(footer('Lần gửi')).toBe('Tổng 3')
     expect(footer('Sales')).toBe('Tổng 4')
     expect(footer('Điểm')).toBe('Tổng 4,5')
     expect(footer('Chủ đề')).toBe('')
@@ -243,7 +243,7 @@ describe('BoardGrid', () => {
     renderGrid({ total: 9000, truncated: true })
     expect(screen.queryByText(/Có quá nhiều task/)).toBeNull()
     expect(footer('SKU')).toBe('9.000 task')
-    expect(footer('Lần nộp')).toMatch(/^Tổng \d+ \(cộng trên 5\.000 task đầu theo hạn\)$/)
+    expect(footer('Lần gửi')).toMatch(/^Tổng \d+ \(cộng trên 5\.000 task đầu theo hạn\)$/)
     expect(grid().getAttribute('aria-rowcount')).toBe('9002')
   })
 
@@ -367,7 +367,7 @@ describe('BoardGrid', () => {
     unmount()
     // The person's own choices on this browser (tall rows, no theme) stand when the address has none; an address that has one wins.
     renderGrid({ setup: { cols: ['sku', 'rounds_count', 'status'], csize: ['status:200', 'theme:300', 'nowhere:50', 'sku:wide'], rowh: 'short' } })
-    expect(headers().slice(1)).toEqual(['SKU', 'Lần nộp', 'Trạng thái'])
+    expect(headers().slice(1)).toEqual(['SKU', 'Lần gửi', 'Trạng thái'])
     expect(screen.getByRole('button', { name: /^Cao hàng/ }).textContent).toBe('Cao hàng: thấp')
     expect(grid().querySelectorAll('col')[3]?.style.width).toBe('200px')
   })
@@ -436,7 +436,7 @@ describe('BoardGrid', () => {
     expect(headers()).not.toContain('Sales')
     await userEvent.click(screen.getByRole('button', { name: /^Cột/ }))
     await userEvent.click(screen.getByRole('button', { name: 'Đưa Điểm lên' }))
-    expect(headers().at(-1)).toBe('Lần nộp')
+    expect(headers().at(-1)).toBe('Lần gửi')
   })
 
   it('waits with a skeleton, and shows the empty state with its tools when nothing matches', () => {

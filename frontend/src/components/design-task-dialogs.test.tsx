@@ -438,12 +438,12 @@ describe('steps of the sheet', () => {
     runs.submit.mockResolvedValue('submitted')
     const onDone = vi.fn()
     render(<SubmitStep task={fields({ status: 'in_progress', designer: DESIGNER })} move={move as never} onBack={vi.fn()} onDone={onDone} />)
-    const send = screen.getByRole('button', { name: 'Nộp bài' }) as HTMLButtonElement
+    const send = screen.getByRole('button', { name: 'Gửi kết quả' }) as HTMLButtonElement
     expect(send.disabled).toBe(true)
     expect(screen.getByText('Cần link hoặc ảnh.')).toBeTruthy()
     await userEvent.type(screen.getByRole('textbox', { name: /^Link kết quả/ }), 'https://example.test/done-1')
     await userEvent.click(send)
-    await waitFor(() => expect(onDone).toHaveBeenCalledWith('Đã nộp bài MUG-ABC61'))
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith('Đã gửi kết quả MUG-ABC61'))
     expect(move.mock.calls.at(-1)?.slice(0, 2)).toEqual(['DT-0001', 'submitted'])
     expect(runs.submit).toHaveBeenCalledWith({ task: 'DT-0001', seen_status: 'in_progress', result_links: 'https://example.test/done-1', result_files: undefined })
   })
@@ -455,7 +455,7 @@ describe('steps of the sheet', () => {
     expect(screen.getByRole('textbox', { name: 'Ghi chú (không bắt buộc)' })).toBeTruthy()
     await userEvent.type(screen.getByRole('textbox', { name: /^Link kết quả/ }), 'https://example.test/done-2')
     await userEvent.type(note, '  Đã đổi màu theo ý chị  ')
-    await userEvent.click(screen.getByRole('button', { name: 'Nộp bài' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Gửi kết quả' }))
     await waitFor(() => expect(runs.submit).toHaveBeenCalled())
     expect(runs.submit.mock.calls.at(-1)?.[0]).toMatchObject({ result_links: 'https://example.test/done-2', note: 'Đã đổi màu theo ý chị' })
     cleanup()
@@ -463,14 +463,14 @@ describe('steps of the sheet', () => {
     render(<SubmitStep task={fields({ status: 'in_progress', designer: DESIGNER })} move={move as never} onBack={vi.fn()} onDone={vi.fn()} />)
     await userEvent.type(screen.getByRole('textbox', { name: /^Link kết quả/ }), 'https://example.test/done-3')
     await userEvent.type(screen.getByRole('textbox', { name: /^Ghi chú/ }), '   ')
-    await userEvent.click(screen.getByRole('button', { name: 'Nộp bài' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Gửi kết quả' }))
     await waitFor(() => expect(runs.submit).toHaveBeenCalled())
     expect(runs.submit.mock.calls.at(-1)?.[0].note).toBeUndefined()
   })
 
   it('takes images dropped or pasted on the round, checked as the picker checks them', async () => {
     render(<SubmitStep task={fields({ status: 'in_progress', designer: DESIGNER })} move={vi.fn() as never} onBack={vi.fn()} onDone={vi.fn()} />)
-    const send = screen.getByRole('button', { name: 'Nộp bài' }) as HTMLButtonElement
+    const send = screen.getByRole('button', { name: 'Gửi kết quả' }) as HTMLButtonElement
     expect(screen.getByText('Kéo thả hoặc dán ảnh, tối đa 10.')).toBeTruthy()
     const zone = document.querySelector('[data-dropzone]')!
     const art = new File(['a'], 'art.png', { type: 'image/png' })
@@ -588,7 +588,7 @@ describe('steps of the sheet', () => {
     await userEvent.click(screen.getByRole('checkbox', { name: 'Có Sales' }))
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Mức sáng tạo' }), 'original')
     await userEvent.click(save)
-    await waitFor(() => expect(onDone).toHaveBeenCalledWith('Đã cập nhật kết quả'))
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith('Đã cập nhật đánh giá'))
     expect(runs.annotate.mock.calls.map(([args]) => args)).toEqual([
       { task: 'DT-0001', field: 'has_sales', value: 1 },
       { task: 'DT-0001', field: 'creative_ratio', value: 'original' },

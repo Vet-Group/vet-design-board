@@ -365,7 +365,7 @@ function gridColumns(options: DesignBoardOptions | null, withSales: boolean, lin
       sortUndefined: 'last',
       cell: ({ row }) => (row.original.status_since ? <span className="whitespace-nowrap tabular-nums">{formatServerDatetime(row.original.status_since)}</span> : DASH),
     },
-    { id: 'rounds_count', header: 'Lần nộp', size: 90, accessorFn: (row) => row.rounds_count, sortDescFirst: true, cell: ({ row }) => <span className="tabular-nums">{formatNumber(row.original.rounds_count)}</span> },
+    { id: 'rounds_count', header: 'Lần gửi', size: 90, accessorFn: (row) => row.rounds_count, sortDescFirst: true, cell: ({ row }) => <span className="tabular-nums">{formatNumber(row.original.rounds_count)}</span> },
     ...(withSales ? [sales] : []),
     {
       id: 'points',

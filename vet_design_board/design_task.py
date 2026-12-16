@@ -650,7 +650,7 @@ def unclaim(task: str, seen_status: str) -> str:
 	if doc.designer != user:
 		frappe.throw(_("Chỉ designer đang giữ task mới trả lại được."), frappe.PermissionError)
 	if cint(doc.rounds_count):
-		frappe.throw(_("Đã nộp bài, không trả lại việc được."))
+		frappe.throw(_("Đã gửi kết quả, không trả lại việc được."))
 	return _move(
 		doc,
 		"unclaim",
@@ -676,7 +676,7 @@ def submit(
 	doc = _task(task, "design.task.work")
 	user = frappe.session.user
 	if doc.designer != user:
-		frappe.throw(_("Chỉ designer của task mới nộp bài được."), frappe.PermissionError)
+		frappe.throw(_("Chỉ designer của task mới gửi kết quả được."), frappe.PermissionError)
 	links, files = _text(result_links), _own_files(result_files)
 	if doc.work_type == "order" and not doc.is_legacy:
 		from vet_design_board import design_order
@@ -726,7 +726,7 @@ def _decision_check(doc: Document, seen_round) -> int:
 	if not drew:
 		_refuse_moved(doc.name)
 	if drew == frappe.session.user:
-		frappe.throw(_("Không tự duyệt bài mình nộp."))
+		frappe.throw(_("Không tự duyệt kết quả mình gửi."))
 	return seen_round
 
 

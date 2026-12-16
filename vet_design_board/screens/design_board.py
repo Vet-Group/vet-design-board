@@ -1196,11 +1196,11 @@ def _actions(doc, facts: dict | None = None) -> dict:
 		elif action == "unclaim" and doc.designer != user:
 			reason = "Chỉ designer đang giữ task mới trả lại được."
 		elif action == "unclaim" and cint(doc.rounds_count):
-			reason = "Đã nộp bài, không trả lại việc được."
+			reason = "Đã gửi kết quả, không trả lại việc được."
 		elif action == "submit" and doc.designer != user:
-			reason = "Chỉ designer của task mới nộp bài được."
+			reason = "Chỉ designer của task mới gửi kết quả được."
 		elif action in ("approve", "return") and last == user:
-			reason = "Không tự duyệt bài mình nộp."
+			reason = "Không tự duyệt kết quả mình gửi."
 		elif action == "priority" and not design_task.may_set_priority(doc, user):
 			reason = NOT_REQUESTER
 		elif action == "withdraw_approval":

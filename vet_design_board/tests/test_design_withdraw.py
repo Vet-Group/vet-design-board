@@ -104,7 +104,7 @@ class TestUntil(WithdrawCase):
 		self.as_user(SELLER_A, design_task.return_, returned, 1, "Sửa màu")
 		for task, status in ((submitted, "submitted"), (returned, "returned")):
 			with self.subTest(status=status):
-				with self.assertRaisesRegex(frappe.ValidationError, "bài nộp"):
+				with self.assertRaisesRegex(frappe.ValidationError, "kết quả gửi duyệt"):
 					self.withdraw(SELLER_A, task, status)
 				self.assertEqual(self.field(task, "status"), status)
 

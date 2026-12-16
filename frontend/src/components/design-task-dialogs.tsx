@@ -754,13 +754,13 @@ export function EditBriefStep({ task, options, onBack, onDone }: { task: DesignT
 
 /** What the toast of an order task's submit says for what vet_erp did with the file. */
 const TAKE_IN_SAID: Record<DesignOrderTakeIn, (sku: string) => string> = {
-  taken_in: (sku) => `Đã nộp file ${sku}, file đã vào đơn`,
-  duplicate: (sku) => `Đã nộp file ${sku}: file này giống file đang dùng trong đơn, đơn không đổi`,
-  kept_existing: (sku) => `Đã nộp file ${sku}: đơn đang dùng một file khác nên file này chưa được thay vào`,
+  taken_in: (sku) => `Đã gửi file ${sku}, file đã vào đơn`,
+  duplicate: (sku) => `Đã gửi file ${sku}: file này giống file đang dùng trong đơn, đơn không đổi`,
+  kept_existing: (sku) => `Đã gửi file ${sku}: đơn đang dùng một file khác nên file này chưa được thay vào`,
 }
 
 /**
- * "Nộp bài": the round's links, images, or both; one of them is needed, as the server asks. The note is optional. An order
+ * "Gửi kết quả": the round's links, images, or both; one of them is needed, as the server asks. The note is optional. An order
  * task takes exactly one image, the print file: the server puts it in the order and the task is done, so there are no links
  * and no seller to wait for.
  */
@@ -778,13 +778,13 @@ export function SubmitStep({ task, move, onBack, onDone }: { task: DesignTaskFie
       const answer = await move(task.name, order ? 'done' : 'submitted', () =>
         submit.run({ task: task.name, seen_status: task.status, result_links: links.trim() || undefined, result_files: resultFiles, note: note.trim() || undefined }),
       )
-      if (!order) return `Đã nộp bài ${skuLabel(task.sku)}`
+      if (!order) return `Đã gửi kết quả ${skuLabel(task.sku)}`
       const state = typeof answer === 'string' ? 'taken_in' : answer.state
       return TAKE_IN_SAID[state](skuLabel(task.sku))
     })
   return (
     <Step
-      title={order ? 'Nộp file in' : 'Nộp bài'}
+      title={order ? 'Gửi file in' : 'Gửi kết quả'}
       error={step.error}
       buttons={
         <>
@@ -792,7 +792,7 @@ export function SubmitStep({ task, move, onBack, onDone }: { task: DesignTaskFie
             Quay lại
           </Button>
           <Button variant="primary" disabled={!ready || step.busy} onClick={send}>
-            {step.busy ? 'Đang nộp…' : 'Nộp bài'}
+            {step.busy ? 'Đang gửi…' : 'Gửi kết quả'}
           </Button>
         </>
       }
@@ -857,7 +857,7 @@ export function AssignStep({ task, options, onBack, onDone }: { task: DesignTask
 type Notes = { has_sales: 0 | 1; amazon_listing: string; creative_ratio: string; video_review: string }
 
 /**
- * "Cập nhật kết quả": what became of a done task (legacy ones too). Each changed field is one call, as the server
+ * "Cập nhật đánh giá": what became of a done task (legacy ones too). Each changed field is one call, as the server
  * records each note as an event of its own; "Đánh giá video" is only for a video.
  */
 export function AnnotateStep({ task, onBack, onDone }: { task: DesignTaskFields; onBack: () => void; onDone: StepDone }) {
@@ -880,7 +880,7 @@ export function AnnotateStep({ task, onBack, onDone }: { task: DesignTaskFields;
         await annotate.run({ task: task.name, field, value: notes[field] })
         wrote()
       }
-      return 'Đã cập nhật kết quả'
+      return 'Đã cập nhật đánh giá'
     })
   const choice = <K extends 'amazon_listing' | 'creative_ratio' | 'video_review'>(field: K, label: string, words: Record<string, string>) => (
     <Field label={label}>
@@ -896,7 +896,7 @@ export function AnnotateStep({ task, onBack, onDone }: { task: DesignTaskFields;
   )
   return (
     <Step
-      title="Cập nhật kết quả"
+      title="Cập nhật đánh giá"
       error={step.error}
       written={step.written}
       buttons={

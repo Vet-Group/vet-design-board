@@ -164,8 +164,8 @@ def test_a_digest_lists_each_section_with_its_own_fields_and_one_card_for_all():
 	assert fields(card) == [
 		"Store ABC",
 		"Quá hạn: 2 task",
-		"MUG-ABC1 · Thiết kế · Cốc in · Hạn 01/12/2026 (trễ 4 ngày) · Đã nộp 2 lần",
-		"MUG-ABC2 · Video · - · Hạn 01/12/2026 (trễ 1 ngày) · Đã nộp 0 lần",
+		"MUG-ABC1 · Thiết kế · Cốc in · Hạn 01/12/2026 (trễ 4 ngày) · Đã gửi 2 lần",
+		"MUG-ABC2 · Video · - · Hạn 01/12/2026 (trễ 1 ngày) · Đã gửi 0 lần",
 		"Task nằm im từ 3 ngày: 1 task",
 		"MUG-ABC3 · Thiết kế · Cốc in · Chờ nhận · 5 ngày chưa có việc mới",
 		"Trả nhiều lần (từ 3 lần): 1 task",

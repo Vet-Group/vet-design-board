@@ -90,16 +90,16 @@ export type OpenStep = 'submit' | 'pause'
 /** The buttons of the sheet in the order they stand, with their words. */
 const BUTTONS: readonly { key: ButtonKey; label: string; variant?: 'primary' | 'danger' }[] = [
   { key: 'claim', label: 'Nhận việc', variant: 'primary' },
-  { key: 'submit', label: 'Nộp bài', variant: 'primary' },
+  { key: 'submit', label: 'Gửi kết quả', variant: 'primary' },
   { key: 'unclaim', label: 'Trả lại việc' },
-  { key: 'decide', label: 'Duyệt bài nộp', variant: 'primary' },
+  { key: 'decide', label: 'Duyệt kết quả', variant: 'primary' },
   { key: 'assign', label: 'Giao cho' },
   { key: 'update', label: 'Sửa yêu cầu' },
   { key: 'pause', label: 'Tạm ngưng' },
   { key: 'resume', label: 'Tiếp tục' },
   { key: 'revise', label: 'Yêu cầu sửa thêm' },
   { key: 'sibling', label: 'Thêm SKU khác' },
-  { key: 'annotate', label: 'Cập nhật kết quả' },
+  { key: 'annotate', label: 'Cập nhật đánh giá' },
   { key: 'withdraw_approval', label: 'Rút duyệt' },
   { key: 'category', label: 'Đổi loại thiết kế' },
   { key: 'lock', label: 'Chốt điểm' },
@@ -149,8 +149,8 @@ export function buttonStates(data: SheetData): Record<ButtonKey, DesignActionSta
 /**
  * The sheet of one design task over the board (`?task=`), as a dialog: its SKU and state, the moves the server lets the
  * person take (a disabled one says why beside it), the brief, the rounds newest first, the notes of a done task, its
- * history and the tasks around it. A move asks what it needs inside the same dialog. `decide` opens "Duyệt bài nộp"
- * at once when the person may decide, and `step` the step of its move ("Nộp bài", "Tạm ngưng") when the person may
+ * history and the tasks around it. A move asks what it needs inside the same dialog. `decide` opens "Duyệt kết quả"
+ * at once when the person may decide, and `step` the step of its move ("Gửi kết quả", "Tạm ngưng") when the person may
  * take it; otherwise only the sheet.
  */
 export function DesignTaskSheet(props: {
@@ -1023,10 +1023,10 @@ function RoundsBlock({ data, nameOf, review, onPinned }: { data: SheetData; name
   const [comparing, setComparing] = useState(false)
   if (!data.rounds.length) return null
   return (
-    <Block title="Bài nộp">
+    <Block title="Kết quả thiết kế">
       {data.rounds.length > 1 ? (
         <Button size="sm" className="self-start mobile:h-11" aria-pressed={comparing} onClick={() => setComparing(!comparing)}>
-          So sánh các lần nộp
+          So sánh các lần gửi
         </Button>
       ) : null}
       {comparing ? <RoundCompare rounds={data.rounds} /> : null}
@@ -1069,7 +1069,7 @@ function RoundsBlock({ data, nameOf, review, onPinned }: { data: SheetData; name
 function ResultBlock({ data }: { data: SheetData }) {
   const { task } = data
   return (
-    <Block title="Kết quả">
+    <Block title="Đánh giá">
       <FieldRow label="Có Sales">{task.has_sales ? 'Có' : 'Không'}</FieldRow>
       <FieldRow label="Đăng Amazon">{task.amazon_listing ? AMAZON_LISTING_LABEL[task.amazon_listing] : '—'}</FieldRow>
       <FieldRow label="Mức sáng tạo">{task.creative_ratio ? CREATIVE_RATIO_LABEL[task.creative_ratio] : '—'}</FieldRow>
