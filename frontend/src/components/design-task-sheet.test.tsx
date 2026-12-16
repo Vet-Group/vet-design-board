@@ -731,12 +731,24 @@ describe('DesignTaskSheet states', () => {
     expect(screen.queryByRole('region', { name: 'Bản trước khi sửa' })).toBeNull()
     const toggle = screen.getByRole('button', { name: 'Xem bản trước khi sửa' })
     await userEvent.click(toggle)
-    expect(toggle.getAttribute('aria-pressed')).toBe('true')
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
     const before = screen.getByRole('region', { name: 'Bản trước khi sửa' })
+    expect(toggle.getAttribute('aria-controls')).toBe(before.id)
     expect(within(tile('b.png', before)).getByText('Đã gỡ')).toBeTruthy()
     expect(within(tile('a.png', before)).queryByText('Đã gỡ')).toBeNull()
     await userEvent.click(toggle)
     expect(screen.queryByRole('region', { name: 'Bản trước khi sửa' })).toBeNull()
+  })
+
+  it('offers no earlier version and no new marks on an edited round already decided', () => {
+    const [a, b, c] = ['/private/files/a.png', '/private/files/b.png', '/private/files/c.png']
+    const edited = { edits: 1, edited_at: '2026-12-02 10:30:00', result_files: `${a}\n${c}`, previous_files: `${a}\n${b}`, previous_links: 'https://example.test/result-1' }
+    for (const decision of ['approved', 'returned', 'recalled', 'withdrawn'] as const) {
+      renderSheet(sheet({ task: fields({ status: decision === 'approved' ? 'done' : decision === 'recalled' ? 'in_progress' : 'returned', designer: DESIGNER, rounds_count: 1 }), rounds: [round({ ...edited, decision, decided_by: SELLER, decided_at: '2026-12-02 11:00:00' })], actions: actions([], {}, NOT_NOW) }))
+      expect(screen.queryByRole('button', { name: 'Xem bản trước khi sửa' })).toBeNull()
+      expect(screen.queryByText('Mới')).toBeNull()
+      cleanup()
+    }
   })
 
   it('offers no earlier version of a round never edited', () => {

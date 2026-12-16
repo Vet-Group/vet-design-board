@@ -1076,7 +1076,7 @@ function RoundBody({ data, round, latest, review, onPinned }: { data: SheetData;
   return (
     <>
       {round.result_links ? <Links text={round.result_links} /> : null}
-      <Pictures size="medium" pictures={latest ? editedPictures(round) : roundPictures(round)} review={latest ? review : undefined} />
+      <Pictures size="medium" pictures={latest && !round.decision ? editedPictures(round) : roundPictures(round)} review={latest ? review : undefined} />
       <RoundFileCheck round={round} />
       <RoundPins task={data.task.name} round={round} canPin={latest && data.actions.return.allowed} onChanged={onPinned} />
       {(round.decision === 'returned' || round.decision === 'withdrawn') && !(data.task.status === 'returned' && latest) ? (
@@ -1144,7 +1144,7 @@ function RoundsBlock({
             ) : null}
           </div>
           <DecisionLine round={latest} nameOf={nameOf} />
-          <RoundBefore round={latest} />
+          {latest.decision ? null : <RoundBefore round={latest} />}
           <RoundBody data={data} round={latest} latest review={review} onPinned={onPinned} />
         </li>
         {older.map((round) => (

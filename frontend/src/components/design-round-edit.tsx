@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { Button } from '@vet/ui'
 import { fileName, Pictures, roundPictures, type Picture } from './design-round-images'
 import { lastEditDiff } from '../lib/design-round-edit'
@@ -17,6 +17,7 @@ export function editedPictures(round: DesignTaskRound): Picture[] {
  */
 export function RoundBefore({ round }: { round: DesignTaskRound }) {
   const [open, setOpen] = useState(false)
+  const panel = useId()
   const diff = lastEditDiff(round)
   if (!diff) return null
   const removed = new Set(diff.removed)
@@ -29,11 +30,11 @@ export function RoundBefore({ round }: { round: DesignTaskRound }) {
   }))
   return (
     <>
-      <Button size="sm" className="self-start mobile:h-11" aria-pressed={open} onClick={() => setOpen(!open)}>
+      <Button size="sm" className="self-start mobile:h-11" aria-expanded={open} aria-controls={panel} onClick={() => setOpen(!open)}>
         Xem bản trước khi sửa
       </Button>
       {open ? (
-        <section aria-label="Bản trước khi sửa" className="flex flex-col gap-2 rounded-card border border-dashed border-line p-2.5 motion-safe:animate-fade-in">
+        <section id={panel} aria-label="Bản trước khi sửa" className="flex flex-col gap-2 rounded-card border border-dashed border-line p-2.5 motion-safe:animate-fade-in">
           {diff.linksChanged ? <p className="m-0 whitespace-pre-wrap break-all text-[12.5px] text-muted">{diff.previousLinks || 'Không có link'}</p> : null}
           {pictures.length ? <Pictures size="medium" pictures={pictures} /> : <p className="m-0 text-[12.5px] text-muted">Không có ảnh.</p>}
         </section>

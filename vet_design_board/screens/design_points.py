@@ -175,7 +175,8 @@ def designer_month(year_month: str, designer: str) -> dict:
 			CATEGORY, filters={"name": ["in", sorted(used)]}, fields=["name", "category_name"], as_list=True
 		)
 	)
-	# Rows taken over from Lark kept no rounds.
+	# Rows taken over from Lark kept no rounds. A recalled round counts like a withdrawn one, on purpose: recalling a
+	# round to dodge a return must not pay.
 	quality = Counter(
 		flow.approval_bucket(t.rounds_count) for t in tasks if not t.is_legacy and t.rounds_count
 	)
