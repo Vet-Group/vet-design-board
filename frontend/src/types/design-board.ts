@@ -17,6 +17,7 @@ export type DesignTaskAction =
   | 'claim'
   | 'unclaim'
   | 'submit'
+  | 'edit_submission'
   | 'approve'
   | 'return'
   | 'assign'
@@ -243,6 +244,9 @@ export interface DesignTaskRound {
   result_links: string | null
   /** Private file URLs, one a line. */
   result_files: string | null
+  /** How many times the designer changed the round while it waited for a decision, and when last. */
+  edits: number
+  edited_at: string | null
   decision: 'approved' | 'returned' | 'withdrawn' | null
   decided_by: string | null
   decided_at: string | null
@@ -307,6 +311,7 @@ export type DesignTaskEventKind =
   | 'submitted'
   | 'approved'
   | 'approval_withdrawn'
+  | 'submission_edited'
   | 'returned'
   | 'paused'
   | 'resumed'

@@ -5,12 +5,12 @@ import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mockViewport, query } from '@vet/ui/test-support'
 import { choose, listed } from '../test-support/combobox'
-import { DESIGNER, OTHER_DESIGNER, fields, options } from '../test-support/design-board-fixtures'
+import { DESIGNER, OTHER_DESIGNER, fields, options, round } from '../test-support/design-board-fixtures'
 import type { DesignDuplicate, DesignSkuMatch } from '../types/design-board'
 import { replacementOf } from './design-task-decide-dialogs'
 import { addImages, AnnotateStep, AssignStep, CreateTaskDialog, EditBriefStep, SubmitStep, type TaskPrefill } from './design-task-dialogs'
 
-const runs = { create: vi.fn(), update: vi.fn(), assign: vi.fn(), submit: vi.fn(), annotate: vi.fn() }
+const runs = { create: vi.fn(), update: vi.fn(), assign: vi.fn(), submit: vi.fn(), annotate: vi.fn(), edit: vi.fn(), upload: vi.fn() }
 const lookup: { matches: DesignSkuMatch[] } = { matches: [] }
 const duplicates = { found: [] as DesignDuplicate[], ask: vi.fn() }
 vi.mock('../lib/design-board-api', async (importOriginal) => ({
@@ -19,6 +19,8 @@ vi.mock('../lib/design-board-api', async (importOriginal) => ({
   useUpdateDesignTask: () => ({ run: runs.update, busy: false }),
   useAssignDesignTask: () => ({ run: runs.assign, busy: false }),
   useSubmitDesignTask: () => ({ run: runs.submit, busy: false }),
+  useEditSubmission: () => ({ run: runs.edit, busy: false }),
+  uploadImages: (files: File[]) => runs.upload(files),
   useAnnotateDesignTask: () => ({ run: runs.annotate, busy: false }),
   useSkuLookup: (q: string) => query(q ? lookup.matches : null),
   useDesignDuplicates: (...asked: string[]) => {
@@ -530,6 +532,81 @@ describe('steps of the sheet', () => {
     expect(screen.getByText('Đã chọn 2/10 ảnh')).toBeTruthy()
     expect(screen.getByText('Chọn ảnh').tagName).toBe('LABEL')
     vi.unstubAllGlobals()
+  })
+
+  describe('"Sửa kết quả" of the round waiting for a decision', () => {
+    const waiting = round({ round_no: 2, edits: 1, result_links: 'https://example.test/r2', result_files: '/private/files/front.png\n/private/files/back.png' })
+    const task = fields({ status: 'submitted', designer: DESIGNER })
+    const image = (name: string) => new File([name], name, { type: 'image/png' })
+    const open = (onDone = vi.fn()) => {
+      render(<SubmitStep task={task} round={waiting} move={move as never} onBack={vi.fn()} onDone={onDone} />)
+      return onDone
+    }
+    beforeEach(() => {
+      vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:preview'), revokeObjectURL: vi.fn() }))
+      vi.stubGlobal('matchMedia', () => ({ matches: true }))
+      // The fresh uploads come back as File names, in the order they were given.
+      runs.upload.mockImplementation(async (files: File[]) => (files.length ? JSON.stringify(files.map((file) => `F-${file.name}`)) : undefined))
+      runs.edit.mockResolvedValue('submitted')
+    })
+    afterEach(() => vi.unstubAllGlobals())
+
+    it('opens with the round as it is and saves nothing until something changed', () => {
+      open()
+      expect(screen.getByRole('heading', { name: 'Sửa kết quả' })).toBeTruthy()
+      expect((screen.getByRole('textbox', { name: /^Link kết quả/ }) as HTMLTextAreaElement).value).toBe('https://example.test/r2')
+      const images = screen.getByRole('list', { name: 'Ảnh kết quả lần 2' })
+      expect(within(images).getAllByRole('listitem').map((row) => row.textContent)).toEqual(['front.pngThay', 'back.pngThay'])
+      expect((screen.getByRole('button', { name: 'Lưu' }) as HTMLButtonElement).disabled).toBe(true)
+    })
+
+    it('removes one image, puts a picked file in the place of another and adds one, against the edit the designer saw', async () => {
+      const onDone = open()
+      await userEvent.click(screen.getByRole('button', { name: 'Gỡ ảnh front.png' }))
+      await userEvent.upload(screen.getByLabelText('Thay ảnh back.png'), image('back-v2.png'))
+      expect(screen.getByText('Thay cho back.png')).toBeTruthy()
+      await userEvent.upload(screen.getByLabelText('Thêm ảnh: Chọn ảnh'), image('extra.png'))
+      await userEvent.type(screen.getByRole('textbox', { name: /^Ghi chú/ }), ' Đổi màu nền ')
+      await userEvent.click(screen.getByRole('button', { name: 'Lưu' }))
+      await waitFor(() => expect(onDone).toHaveBeenCalledWith('Đã sửa kết quả MUG-ABC61', expect.any(Function)))
+      expect(runs.upload).toHaveBeenCalledWith([expect.objectContaining({ name: 'back-v2.png' }), expect.objectContaining({ name: 'extra.png' })])
+      expect(runs.edit).toHaveBeenCalledWith({
+        task: 'DT-0001',
+        seen_round: 2,
+        seen_edits: 1,
+        result_links: 'https://example.test/r2',
+        result_files: JSON.stringify(['F-back-v2.png', 'F-extra.png']),
+        note: 'Đổi màu nền',
+      })
+    })
+
+    it('takes the edit back with the round as it was, against the edit it made', async () => {
+      const onDone = open()
+      await userEvent.click(screen.getByRole('button', { name: 'Gỡ ảnh back.png' }))
+      await userEvent.click(screen.getByRole('button', { name: 'Lưu' }))
+      await waitFor(() => expect(onDone).toHaveBeenCalled())
+      expect(runs.edit.mock.calls[0]?.[0]).toMatchObject({ result_files: JSON.stringify(['/private/files/front.png']), seen_edits: 1 })
+      const undo = onDone.mock.calls[0]?.[1] as (again: typeof move) => Promise<unknown>
+      move.mockClear()
+      await undo(move)
+      expect(move.mock.calls[0]?.slice(0, 2)).toEqual(['DT-0001', null])
+      expect(runs.edit.mock.calls[1]?.[0]).toEqual({
+        task: 'DT-0001',
+        seen_round: 2,
+        seen_edits: 2,
+        result_links: 'https://example.test/r2',
+        result_files: JSON.stringify(['/private/files/front.png', '/private/files/back.png']),
+      })
+    })
+
+    it("shows the server's refusal when the round changed meanwhile, word for word", async () => {
+      runs.edit.mockRejectedValue({ kind: 'server', status: 417, title: 'Không lưu được', detail: 'Designer vừa sửa kết quả. Xem lại rồi duyệt.' })
+      const onDone = open()
+      await userEvent.click(screen.getByRole('button', { name: 'Gỡ ảnh back.png' }))
+      await userEvent.click(screen.getByRole('button', { name: 'Lưu' }))
+      expect(await screen.findByText('Designer vừa sửa kết quả. Xem lại rồi duyệt.')).toBeTruthy()
+      expect(onDone).not.toHaveBeenCalled()
+    })
   })
 
   it('sends only the changed fields of the brief, then the new designer', async () => {

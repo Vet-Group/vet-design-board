@@ -58,7 +58,7 @@ export function DecisionStep({
             disabled={note.trim() === '' || step.busy}
             onClick={() =>
               void step.run(async () => {
-                await move(task.name, 'returned', () => giveBack.run({ task: task.name, seen_round: round.round_no, reason: note.trim() }))
+                await move(task.name, 'returned', () => giveBack.run({ task: task.name, seen_round: round.round_no, seen_edits: round.edits, reason: note.trim() }))
                 return `Đã trả sửa ${skuLabel(task.sku)}`
               })
             }
@@ -70,7 +70,7 @@ export function DecisionStep({
             disabled={step.busy}
             onClick={() =>
               void step.run(async () => {
-                await move(task.name, 'done', () => approve.run({ task: task.name, seen_round: round.round_no }))
+                await move(task.name, 'done', () => approve.run({ task: task.name, seen_round: round.round_no, seen_edits: round.edits }))
                 return `Đã duyệt ${skuLabel(task.sku)}`
               })
             }
@@ -82,7 +82,7 @@ export function DecisionStep({
     >
       {pictures.length ? (
         <div className="mx-auto flex w-full max-w-[560px] flex-col gap-1">
-          <Pictures large pictures={pictures.slice(0, 1)} />
+          <Pictures size="large" pictures={pictures.slice(0, 1)} />
           {pictures.length > 1 ? <p className="m-0 text-[12.5px] text-muted">Còn {formatNumber(pictures.length - 1)} ảnh khác trong mục Kết quả thiết kế.</p> : null}
         </div>
       ) : null}

@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
-import { Ellipsis, X } from 'lucide-react'
+import { ChevronRight, Ellipsis, Pencil, X } from 'lucide-react'
 import { CategoryStep, DecisionStep, ReasonStep, ReviseStep, type NameOf, type ReasonAction } from './design-task-decide-dialogs'
 import { AnnotateStep, AssignStep, EditBriefStep, SubmitStep, type TaskPrefill } from './design-task-dialogs'
 import { Pictures, RoundCompare, RoundFileCheck, roundPictures, type Review } from './design-round-images'
@@ -26,6 +26,7 @@ import {
   Notice,
   cn,
   type UiError,
+  formatClock,
   formatNumber,
   formatServerDatetime,
   parseServerDatetime,
@@ -82,7 +83,7 @@ const MOVED = 'Task đã đổi trạng thái, tải lại để xem.'
  */
 const QUIET_REASONS = new Set(['Bạn không có quyền này.', 'Không làm được ở trạng thái này.', 'Task nhập từ Lark chỉ để xem.', 'Điểm đã chốt.', ORDER_REFUSED])
 
-type Step = 'decide' | 'submit' | 'assign' | 'update' | 'annotate' | 'revise' | 'category' | 'withdraw' | ReasonAction
+type Step = 'decide' | 'submit' | 'edit' | 'assign' | 'update' | 'annotate' | 'revise' | 'category' | 'withdraw' | ReasonAction
 type ButtonKey = Step | 'claim' | 'unclaim' | 'resume' | 'sibling' | 'lock' | 'cancel_fix'
 /** The steps a link may open the sheet at besides the decision (`?step=`): a card dropped on "Chờ duyệt" or "Tạm ngưng". */
 export type OpenStep = 'submit' | 'pause'
@@ -91,6 +92,7 @@ export type OpenStep = 'submit' | 'pause'
 const BUTTONS: readonly { key: ButtonKey; label: string; variant?: 'primary' | 'danger' }[] = [
   { key: 'claim', label: 'Nhận việc', variant: 'primary' },
   { key: 'submit', label: 'Gửi kết quả', variant: 'primary' },
+  { key: 'edit', label: 'Sửa kết quả' },
   { key: 'unclaim', label: 'Trả lại việc' },
   { key: 'decide', label: 'Duyệt kết quả', variant: 'primary' },
   { key: 'assign', label: 'Giao cho' },
@@ -126,6 +128,8 @@ export function buttonStates(data: SheetData): Record<ButtonKey, DesignActionSta
     // Only the designer who holds the task is offered it: no disabled button beside a reason for anyone else.
     unclaim: actions.unclaim.allowed ? ALLOWED : null,
     submit: shown(actions.submit),
+    // Only the designer of the round waiting for a decision is offered it, as for "Trả lại việc".
+    edit: actions.edit_submission?.allowed ? ALLOWED : null,
     decide: data.rounds.length ? decide : null,
     assign: shown(actions.assign),
     update: shown(actions.update),
@@ -439,7 +443,7 @@ function SheetBody({
           onApprove: data.actions.approve.allowed
             ? () =>
                 void direct(async () => {
-                  await move(task.name, 'done', () => approve.run({ task: task.name, seen_round: lastRound.round_no }))
+                  await move(task.name, 'done', () => approve.run({ task: task.name, seen_round: lastRound.round_no, seen_edits: lastRound.edits }))
                   return `Đã duyệt ${skuLabel(task.sku)}`
                 }, true)
             : undefined,
@@ -451,10 +455,12 @@ function SheetBody({
             : undefined,
         }
       : undefined
-  const done = (message: string) => {
+  const done = (message: string, undo?: UndoMove) => {
     back()
     // A pause is taken back by resuming: the board shows the card back where it was at once, as it showed it paused.
-    onDone(message, step === 'decide', step === 'pause' ? () => takeBack((again) => again(task.name, task.status, () => resume.run({ task: task.name })), 'pause') : undefined)
+    const pauseUndo: UndoMove | undefined = step === 'pause' ? (again) => again(task.name, task.status, () => resume.run({ task: task.name })) : undefined
+    const way = undo ?? pauseUndo
+    onDone(message, step === 'decide', way ? () => takeBack(way, step === 'pause' ? 'pause' : 'edit') : undefined)
   }
   // `reverse`: the button of the move taken back. A refusal replaces the message (and its button) with the server's words.
   const takeBack = async (undo: UndoMove, reverse?: ButtonKey) => {
@@ -536,7 +542,7 @@ function SheetBody({
     }
   }
 
-  const roundsBlock = <RoundsBlock data={data} nameOf={nameOf} review={review} onPinned={onPinned} />
+  const roundsBlock = <RoundsBlock data={data} nameOf={nameOf} review={review} onPinned={onPinned} onEdit={states.edit && !step ? () => press('edit') : undefined} busy={busy} />
   return (
     <>
       <div className="flex flex-wrap items-center gap-2">
@@ -695,7 +701,7 @@ function StepView({
   nameOf: NameOf
   move: MoveRunner
   onBack: () => void
-  onDone: (message: string) => void
+  onDone: (message: string, undo?: UndoMove) => void
   onCreateFrom: (prefill: TaskPrefill) => void
 }) {
   const { task } = data
@@ -705,6 +711,8 @@ function StepView({
       return round ? <DecisionStep task={task} round={round} nameOf={nameOf} move={move} onBack={onBack} onDone={onDone} /> : null
     case 'submit':
       return <SubmitStep task={task} move={move} onBack={onBack} onDone={onDone} />
+    case 'edit':
+      return round ? <SubmitStep task={task} round={round} move={move} onBack={onBack} onDone={onDone} /> : null
     case 'assign':
       return <AssignStep task={task} options={options} onBack={onBack} onDone={onDone} />
     case 'update':
@@ -834,7 +842,7 @@ export function foldActions(
 }
 
 /** The moves of the main flow: on a computer only those the person may make stand as buttons, the others wait in the menu. */
-const MAIN_MOVES = new Set<ButtonKey>(['claim', 'submit', 'unclaim', 'decide', 'assign', 'update', 'cancel_fix'])
+const MAIN_MOVES = new Set<ButtonKey>(['claim', 'submit', 'edit', 'unclaim', 'decide', 'assign', 'update', 'cancel_fix'])
 const MAIN_MAX = 3
 
 /**
@@ -1019,9 +1027,79 @@ function BriefBlock({ data, options, nameOf, onPriority }: { data: SheetData; op
   )
 }
 
-function RoundsBlock({ data, nameOf, review, onPinned }: { data: SheetData; nameOf: NameOf; review?: Review; onPinned: (message: string) => void }) {
+/** The decision on a round in words, with a tone that only helps. */
+const DECISION: Record<NonNullable<SheetData['rounds'][number]['decision']>, { label: string; tone: Tone }> = {
+  approved: { label: 'Đã duyệt', tone: 'success' },
+  returned: { label: 'Trả sửa', tone: 'blocked' },
+  withdrawn: { label: 'Đã rút duyệt', tone: 'warn' },
+}
+
+type Round = SheetData['rounds'][number]
+
+/** "Lần 2", the decision chip ("Chờ duyệt" until one is taken, unless the task was voided), who sent it and when, and when it was last changed. */
+function RoundHead({ round, status, nameOf }: { round: Round; status: DesignTaskStatus; nameOf: NameOf }) {
+  const decision = round.decision ? DECISION[round.decision] : status === 'void' ? null : { label: 'Chờ duyệt', tone: 'attention' as Tone }
+  return (
+    <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[13px]">
+      <span className="rounded-full border border-line-strong px-2 py-px text-[12px] font-semibold tabular-nums">Lần {round.round_no}</span>
+      {decision ? <Badge tone={decision.tone}>{decision.label}</Badge> : null}
+      <span className="text-muted">
+        {nameOf(round.designer)} · {formatServerDatetime(round.submitted_at)}
+        {round.edits > 0 && round.edited_at ? ` · đã sửa ${formatClock(parseServerDatetime(round.edited_at))}` : ''}
+      </span>
+    </span>
+  )
+}
+
+function DecisionLine({ round, nameOf }: { round: Round; nameOf: NameOf }) {
+  if (!round.decision) return null
+  return (
+    <span className={cn('block text-[13px]', round.decision === 'approved' && 'text-success')}>
+      {DECISION[round.decision].label} · {nameOf(round.decided_by)} · {round.decided_at ? formatServerDatetime(round.decided_at) : '—'}
+    </span>
+  )
+}
+
+/** What a round holds: its links, its images with their names, the check of the images, the pins, and the reason it was sent back. */
+function RoundBody({ data, round, latest, review, onPinned }: { data: SheetData; round: Round; latest: boolean; review?: Review; onPinned: (message: string) => void }) {
+  return (
+    <>
+      {round.result_links ? <Links text={round.result_links} /> : null}
+      <Pictures size="medium" pictures={roundPictures(round)} review={latest ? review : undefined} />
+      <RoundFileCheck round={round} />
+      <RoundPins task={data.task.name} round={round} canPin={latest && data.actions.return.allowed} onChanged={onPinned} />
+      {(round.decision === 'returned' || round.decision === 'withdrawn') && !(data.task.status === 'returned' && latest) ? (
+        <FieldRow as="section" aria-label={`Lý do ${round.decision === 'withdrawn' ? 'rút duyệt' : 'trả sửa'} lần ${round.round_no}`} tone="info" label="Lý do">
+          <span className="whitespace-pre-wrap">{round.return_reason ?? '—'}</span>
+        </FieldRow>
+      ) : null}
+    </>
+  )
+}
+
+/**
+ * "Kết quả thiết kế": the latest round open, with "Sửa kết quả" for its designer while it waits for a decision; each older
+ * round folded under it (a native disclosure), its head and its decision in sight.
+ */
+function RoundsBlock({
+  data,
+  nameOf,
+  review,
+  onPinned,
+  onEdit,
+  busy,
+}: {
+  data: SheetData
+  nameOf: NameOf
+  review?: Review
+  onPinned: (message: string) => void
+  onEdit?: () => void
+  busy: boolean
+}) {
   const [comparing, setComparing] = useState(false)
-  if (!data.rounds.length) return null
+  const latest = data.rounds.at(-1)
+  if (!latest) return null
+  const older = data.rounds.slice(0, -1).reverse()
   return (
     <Block title="Kết quả thiết kế">
       {data.rounds.length > 1 ? (
@@ -1030,37 +1108,34 @@ function RoundsBlock({ data, nameOf, review, onPinned }: { data: SheetData; name
         </Button>
       ) : null}
       {comparing ? <RoundCompare rounds={data.rounds} /> : null}
-      <ol className="m-0 flex list-none flex-col gap-3 p-0">
-        {[...data.rounds].reverse().map((round) => {
-          return (
-            <li key={round.round_no} className="flex flex-col gap-1.5 rounded-card border border-line p-2.5">
-              <p className="m-0 text-[13px] font-medium">
-                Lần {round.round_no} · {nameOf(round.designer)} · {formatServerDatetime(round.submitted_at)}
-              </p>
-              {round.result_links ? <Links text={round.result_links} /> : null}
-              <Pictures pictures={roundPictures(round)} review={round === data.rounds.at(-1) ? review : undefined} />
-              <RoundFileCheck round={round} />
-              <RoundPins task={data.task.name} round={round} canPin={round === data.rounds.at(-1) && data.actions.return.allowed} onChanged={onPinned} />
-              {round.decision === 'approved' ? (
-                <p className="m-0 text-[13px] text-success">
-                  Đã duyệt · {nameOf(round.decided_by)} · {round.decided_at ? formatServerDatetime(round.decided_at) : '—'}
-                </p>
-              ) : null}
-              {round.decision === 'returned' || round.decision === 'withdrawn' ? (
-                <>
-                  <p className="m-0 text-[13px]">
-                    {round.decision === 'withdrawn' ? 'Đã rút duyệt' : 'Trả sửa'} · {nameOf(round.decided_by)} · {round.decided_at ? formatServerDatetime(round.decided_at) : '—'}
-                  </p>
-                  {data.task.status === 'returned' && round === data.rounds.at(-1) ? null : (
-                    <FieldRow as="section" aria-label={`Lý do ${round.decision === 'withdrawn' ? 'rút duyệt' : 'trả sửa'} lần ${round.round_no}`} tone="info" label="Lý do">
-                      <span className="whitespace-pre-wrap">{round.return_reason ?? '—'}</span>
-                    </FieldRow>
-                  )}
-                </>
-              ) : null}
-            </li>
-          )
-        })}
+      <ol className="m-0 flex list-none flex-col gap-2 p-0">
+        <li className="flex flex-col gap-2 rounded-card border border-line-strong bg-surface p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <RoundHead round={latest} status={data.task.status} nameOf={nameOf} />
+            {onEdit ? (
+              <Button size="sm" className="mobile:h-11" aria-label={`Sửa kết quả lần ${latest.round_no}`} disabled={busy} onClick={onEdit}>
+                <Pencil className="size-3.5" aria-hidden />
+                Sửa kết quả
+              </Button>
+            ) : null}
+          </div>
+          <DecisionLine round={latest} nameOf={nameOf} />
+          <RoundBody data={data} round={latest} latest review={review} onPinned={onPinned} />
+        </li>
+        {older.map((round) => (
+          <li key={round.round_no}>
+            <details className="group rounded-card border border-line">
+              <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-card px-2.5 py-2 hover:bg-selected focus-visible:outline focus-visible:outline-2 focus-visible:outline-fg [&::-webkit-details-marker]:hidden">
+                <ChevronRight className="size-4 shrink-0 text-muted transition-transform duration-150 group-open:rotate-90" aria-hidden />
+                <RoundHead round={round} status={data.task.status} nameOf={nameOf} />
+              </summary>
+              <div className="flex flex-col gap-1.5 px-2.5 pb-2.5 motion-safe:animate-fade-in">
+                <DecisionLine round={round} nameOf={nameOf} />
+                <RoundBody data={data} round={round} latest={false} onPinned={onPinned} />
+              </div>
+            </details>
+          </li>
+        ))}
       </ol>
     </Block>
   )

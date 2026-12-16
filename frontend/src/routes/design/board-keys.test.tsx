@@ -75,7 +75,7 @@ const press = (key: string, target: Element = document.activeElement ?? document
 const reviewSheet = (extra = {}) =>
   sheet({
     task: fields({ name: 'DT-0002', sku: 'MUG-ABC62', status: 'submitted' }),
-    rounds: [round({ round_no: 1 }), round({ round_no: 2, result_files: '/private/files/r2-a.png\n/private/files/r2-b.png' })],
+    rounds: [round({ round_no: 1 }), round({ round_no: 2, result_files: '/private/files/r2-a.png\n/private/files/r2-b.png', edits: 1 })],
     actions: actions(['approve', 'return']),
     ...extra,
   })
@@ -209,7 +209,7 @@ describe('the keys of the board', () => {
     cardButton('MUG-ABC62').focus()
     press(' ')
     await userEvent.click(await screen.findByRole('button', { name: 'Duyệt' }))
-    await waitFor(() => expect(approveRun).toHaveBeenCalledWith({ task: 'DT-0002', seen_round: 2 }))
+    await waitFor(() => expect(approveRun).toHaveBeenCalledWith({ task: 'DT-0002', seen_round: 2, seen_edits: 1 }))
     expect(await screen.findByText('Đã duyệt MUG-ABC62')).toBeTruthy()
   })
 
@@ -242,7 +242,7 @@ describe('the keys of the board', () => {
     renderBoard()
     cardButton('MUG-ABC62').focus()
     press('a')
-    await waitFor(() => expect(approveRun).toHaveBeenCalledWith({ task: 'DT-0002', seen_round: 2 }))
+    await waitFor(() => expect(approveRun).toHaveBeenCalledWith({ task: 'DT-0002', seen_round: 2, seen_edits: 1 }))
     expect(await screen.findByText('Đã duyệt MUG-ABC62')).toBeTruthy()
   })
 
@@ -331,7 +331,7 @@ describe('the keys of the board', () => {
     renderBoard(['VET Seller'])
     cardButton('MUG-ABC62').focus()
     press('a')
-    await waitFor(() => expect(approveRun).toHaveBeenCalledWith({ task: 'DT-0002', seen_round: 2 }))
+    await waitFor(() => expect(approveRun).toHaveBeenCalledWith({ task: 'DT-0002', seen_round: 2, seen_edits: 1 }))
   })
 
   it('takes the focused "Chờ làm" card on T, through the call of "Nhận việc"', async () => {

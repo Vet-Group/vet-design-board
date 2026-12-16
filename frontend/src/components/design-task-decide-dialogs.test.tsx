@@ -35,7 +35,7 @@ describe('DecisionStep', () => {
   const task = fields({ status: 'submitted', designer: DESIGNER })
   const show = () => {
     const onDone = vi.fn()
-    render(<DecisionStep task={task} round={round({ round_no: 2 })} nameOf={nameOf} move={move as never} onBack={vi.fn()} onDone={onDone} />)
+    render(<DecisionStep task={task} round={round({ round_no: 2, edits: 2 })} nameOf={nameOf} move={move as never} onBack={vi.fn()} onDone={onDone} />)
     return onDone
   }
 
@@ -63,7 +63,16 @@ describe('DecisionStep', () => {
     await userEvent.click(button('Trả sửa'))
     await waitFor(() => expect(onDone).toHaveBeenCalledWith('Đã trả sửa MUG-ABC61'))
     expect(move.mock.calls[0]?.slice(0, 2)).toEqual(['DT-0001', 'returned'])
-    expect(runs.giveBack).toHaveBeenCalledWith({ task: 'DT-0001', seen_round: 2, reason: 'Màu chưa đúng' })
+    expect(runs.giveBack).toHaveBeenCalledWith({ task: 'DT-0001', seen_round: 2, seen_edits: 2, reason: 'Màu chưa đúng' })
+  })
+
+  it("shows the server's refusal when the designer changed the round after it was opened", async () => {
+    runs.approve.mockRejectedValue({ kind: 'server', status: 417, title: 'Không lưu được', detail: 'Designer vừa sửa kết quả. Xem lại rồi duyệt.' })
+    const onDone = show()
+    await userEvent.click(button('Duyệt'))
+    expect(await screen.findByText('Designer vừa sửa kết quả. Xem lại rồi duyệt.')).toBeTruthy()
+    expect(runs.approve).toHaveBeenCalledWith({ task: 'DT-0001', seen_round: 2, seen_edits: 2 })
+    expect(onDone).not.toHaveBeenCalled()
   })
 
   it('says how many pins the round has', () => {

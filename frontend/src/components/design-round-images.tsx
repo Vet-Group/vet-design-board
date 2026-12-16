@@ -1,5 +1,6 @@
 import { lazy, Suspense, useState, type PointerEvent } from 'react'
-import { Thumb, Badge, Button, Select, cn, CHECKER, FIT_IMAGE } from '@vet/ui'
+import { Download } from 'lucide-react'
+import { Thumb, ZoomThumb, Badge, Button, Select, cn, fileLabel, CHECKER, FIT_IMAGE } from '@vet/ui'
 import type { DesignFileCheck, DesignFileWarning, DesignTaskRound } from '../types/design-board'
 
 const DesignLightbox = lazy(() => import('./design-lightbox'))
@@ -34,7 +35,19 @@ export interface Picture {
   /** A small preview for the thumbnail; the original is still what opens and downloads. */
   preview?: string
   label: string
+  /** The file's own name, under a `medium` tile. */
+  name?: string
   pins?: PicturePin[]
+}
+
+/** The name a file was uploaded with, from its URL. */
+export function fileName(url: string): string {
+  const last = url.split('?')[0]!.split('/').pop() || url
+  try {
+    return decodeURIComponent(last)
+  } catch {
+    return last
+  }
 }
 
 /** The images a round sent (one URL a line), named by the round and their place, each with the round's pins on it. */
@@ -46,22 +59,25 @@ export const roundPictures = (round: DesignTaskRound): Picture[] => {
     .map((url, index) => {
       const on = pins.filter((pin) => pin.url === url).map(({ n, x, y, note }) => ({ n, x, y, note }))
       const preview = round.thumbs?.[url]
-      return { url, label: `Lần ${round.round_no} · ảnh ${index + 1}`, ...(preview ? { preview } : {}), ...(on.length ? { pins: on } : {}) }
+      return { url, label: `Lần ${round.round_no} · ảnh ${index + 1}`, name: fileName(url), ...(preview ? { preview } : {}), ...(on.length ? { pins: on } : {}) }
     })
 }
 
 /**
  * The pictures of one round, or of the brief: pressing one opens them all in the lightbox from that one, so the arrow
- * keys move between the pictures of the same round. Small thumbnails with their download, or `large` tiles as wide as
- * their column for the comparison.
+ * keys move between the pictures of the same round. `small` thumbnails with their download, `medium` tiles with the
+ * file's name and its download (the results of a round), or `large` tiles as wide as their column for the comparison.
  */
-export function Pictures({ pictures, large = false, review }: { pictures: Picture[]; large?: boolean; review?: Review }) {
+export function Pictures({ pictures, size = 'small', review }: { pictures: Picture[]; size?: 'small' | 'medium' | 'large'; review?: Review }) {
   const [shown, setShown] = useState<number | null>(null)
+  const large = size === 'large'
   if (!pictures.length) return large ? <p className="m-0 text-[12.5px] text-muted">Lần này không có ảnh.</p> : null
   return (
-    <div className={large ? 'flex flex-col gap-2' : 'flex flex-wrap gap-2'}>
+    <div className={large ? 'flex flex-col gap-2' : cn('flex flex-wrap gap-2', size === 'medium' && 'gap-3 mobile:grid mobile:grid-cols-2')}>
       {pictures.map((picture, index) =>
-        large ? (
+        size === 'medium' ? (
+          <MediumTile key={picture.url} picture={picture} onOpen={() => setShown(index)} />
+        ) : large ? (
           <button
             key={picture.url}
             type="button"
@@ -82,6 +98,32 @@ export function Pictures({ pictures, large = false, review }: { pictures: Pictur
         </Suspense>
       )}
     </div>
+  )
+}
+
+/** A result image about 144px wide (half the row on a phone), its file name under it and the download beside the name. */
+function MediumTile({ picture, onOpen }: { picture: Picture; onOpen: () => void }) {
+  const name = fileLabel(picture.name ?? picture.label)
+  return (
+    <figure className="m-0 flex w-36 flex-none flex-col gap-1 motion-safe:animate-fade-in mobile:w-auto">
+      <ZoomThumb url={picture.url} preview={picture.preview} alt={picture.label} title={picture.label} missing="" onOpen={onOpen} className={cn('size-36 rounded-[8px] mobile:aspect-square mobile:size-auto mobile:w-full', CHECKER)} />
+      <figcaption className="flex min-w-0 items-center justify-between gap-1 text-[12px] text-muted">
+        <span className="truncate" title={name.full}>
+          {name.short}
+        </span>
+        <a
+          href={picture.url}
+          download
+          target="_blank"
+          rel="noreferrer"
+          className="grid size-8 shrink-0 place-items-center rounded-control text-fg-2 hover:bg-selected mobile:size-11"
+          aria-label={`Tải ${name.full}`}
+          title={`Tải ${name.full}`}
+        >
+          <Download className="size-4" aria-hidden />
+        </a>
+      </figcaption>
+    </figure>
   )
 }
 
@@ -168,7 +210,7 @@ export function RoundCompare({ rounds }: { rounds: DesignTaskRound[] }) {
                 </option>
               ))}
             </Select>
-            {mode === 'side' ? <Pictures key={round.round_no} pictures={roundPictures(round)} large /> : null}
+            {mode === 'side' ? <Pictures key={round.round_no} pictures={roundPictures(round)} size="large" /> : null}
           </div>
         ))}
       </div>

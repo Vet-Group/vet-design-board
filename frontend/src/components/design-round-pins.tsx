@@ -161,7 +161,12 @@ export function RoundPins({ task, round, canPin, onChanged }: { task: string; ro
               </span>
               <span className="sr-only">{`Ghim ${index + 1}: `}</span>
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                {many ? <span className="text-[12px] text-muted">ảnh {kOf(pin.file_url)}</span> : null}
+                {/* A pin stays when the designer takes its image out of the round ("Sửa kết quả"). */}
+                {kOf(pin.file_url) === undefined ? (
+                  <span className="text-[12px] text-muted">Ảnh đã gỡ</span>
+                ) : many ? (
+                  <span className="text-[12px] text-muted">ảnh {kOf(pin.file_url)}</span>
+                ) : null}
                 <span className="whitespace-pre-wrap [overflow-wrap:anywhere]">{pin.note}</span>
                 <span className="text-[12px] text-muted">
                   {pin.author_name || pin.author} · {formatServerDatetime(pin.creation)}

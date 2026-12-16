@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { roundPictures, type Picture, type Review } from '../../components/design-round-images'
 import { Button, Kbd, Popover, PopoverContent, PopoverTrigger, type UiError } from '@vet/ui'
 import { claimWithUndo, type MoveRunner, type UndoMove, skuLabel, useApproveDesignTask, useClaimDesignTask, useDesignTaskRead, useUnclaimDesignTask } from '../../lib/design-board-api'
-import type { DesignTaskCard, DesignTaskSheet } from '../../types/design-board'
+import type { DesignTaskCard, DesignTaskRound, DesignTaskSheet } from '../../types/design-board'
 
 const DesignLightbox = lazy(() => import('../../components/design-lightbox'))
 
@@ -85,9 +85,9 @@ function lookPictures(card: DesignTaskCard, sheet: DesignTaskSheet): Picture[] {
 }
 
 /** The round the quick look shows, when it is the last one of a task waiting for a decision: the one "Duyệt" names. */
-function lookedRound(sheet: DesignTaskSheet): number | null {
+function lookedRound(sheet: DesignTaskSheet): DesignTaskRound | null {
   const last = sheet.rounds.at(-1)
-  return sheet.task.status === 'submitted' && last && roundPictures(last).length ? last.round_no : null
+  return sheet.task.status === 'submitted' && last && roundPictures(last).length ? last : null
 }
 
 export const cardElement = (name: string): HTMLElement | undefined => Array.from(document.querySelectorAll<HTMLElement>(CARD)).find((element) => element.dataset.task === name)
@@ -162,9 +162,10 @@ export function useBoardKeys({
       deciding.current = false
     }
   }
-  const approveRound = async (card: DesignTaskCard, seen: number) => {
+  // `seen`: the round and the edit of it the person saw (`approve` refuses a round changed since).
+  const approveRound = async (card: DesignTaskCard, seen: DesignTaskRound) => {
     const next = nextInColumn(card.name)
-    await move(card.name, 'done', () => approve({ task: card.name, seen_round: seen }))
+    await move(card.name, 'done', () => approve({ task: card.name, seen_round: seen.round_no, seen_edits: seen.edits }))
     onDone(`Đã duyệt ${skuLabel(card.sku)}`)
     // The approved card has left the column: the focus stays in it, on the card that took its place.
     if (next) focusCard(cardElement(next))
@@ -176,7 +177,7 @@ export function useBoardKeys({
       if (!sheet.actions.approve.allowed) return onSay(sheet.actions.approve.reason || 'Bạn không duyệt được task này.')
       // The round the person saw on the board: one handed in since is never decided unseen.
       if (!round || round.round_no !== card.rounds_count) return onSay(NEWER_ROUND)
-      await approveRound(card, round.round_no)
+      await approveRound(card, round)
     })
   const claimCard = (card: DesignTaskCard) =>
     once(async () => {

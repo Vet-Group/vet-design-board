@@ -52,6 +52,7 @@ export const DESIGN_BOARD_METHOD = {
   claim: `${TASK}.claim`,
   unclaim: `${TASK}.unclaim`,
   submit: `${TASK}.submit`,
+  editSubmission: `${TASK}.edit_submission`,
   approve: `${TASK}.approve`,
   return: `${TASK}.return_`,
   pause: `${TASK}.pause`,
@@ -139,6 +140,7 @@ export const DESIGN_EVENT_LABEL: Record<DesignTaskEventKind, string> = {
   submitted: 'Gửi kết quả',
   approved: 'Duyệt',
   approval_withdrawn: 'Rút duyệt',
+  submission_edited: 'Sửa kết quả',
   returned: 'Trả sửa',
   paused: 'Tạm ngưng',
   resumed: 'Tiếp tục',
@@ -507,11 +509,62 @@ export const useSubmitDesignTask = (): Mutation<
   DesignTaskStatus | { status: DesignTaskStatus; state: DesignOrderTakeIn }
 > => useMutation(DESIGN_BOARD_METHOD.submit)
 
+/** What "Sửa kết quả" sends: the whole new round, each image a URL it keeps or the File name of a fresh upload, for the round and the edit the designer saw. */
+export interface EditSubmissionArgs extends Record<string, unknown> {
+  task: string
+  seen_round: number
+  seen_edits: number
+  result_links?: string
+  /** A JSON list: URLs of the round's images (or of images an earlier edit took out) and File names of new uploads. */
+  result_files: string
+  note?: string
+}
+
+/** "Sửa kết quả": the designer changes the round waiting for a decision (`design_task.edit_submission`). */
+export const useEditSubmission = (): Mutation<EditSubmissionArgs, DesignTaskStatus> => useMutation(DESIGN_BOARD_METHOD.editSubmission)
+
+/** The images of a round, one URL a line, as a list. */
+export const roundFiles = (round: { result_files: string | null }): string[] => (round.result_files ?? '').split('\n').filter(Boolean)
+
+/**
+ * Sends an edit of the round and gives what to say with the way back: the same call with the round as it was, against the
+ * edit it made, so a change of the round meanwhile refuses the undo rather than overwriting it.
+ */
+export async function editWithUndo({
+  sku,
+  before,
+  args,
+  edit,
+  move,
+}: {
+  sku: string | null
+  before: { result_links: string | null; result_files: string | null }
+  args: EditSubmissionArgs
+  edit: (args: EditSubmissionArgs) => Promise<unknown>
+  move: MoveRunner
+}): Promise<Undoable> {
+  await move(args.task, null, () => edit(args))
+  return {
+    message: `Đã sửa kết quả ${skuLabel(sku)}`,
+    undo: (again) =>
+      again(args.task, null, () =>
+        edit({
+          task: args.task,
+          seen_round: args.seen_round,
+          seen_edits: args.seen_edits + 1,
+          result_links: before.result_links ?? '',
+          result_files: JSON.stringify(roundFiles(before)),
+        }),
+      ),
+  }
+}
+
 /** "Huỷ yêu cầu sửa": Fulfillment takes back the fix asked of an order task, which stays done. */
 export const useCancelDesignFix = (): Mutation<{ task: string; seen_status: string }, DesignTaskStatus> => useMutation(DESIGN_BOARD_METHOD.cancelFix)
-export const useApproveDesignTask = (): Mutation<{ task: string; seen_round: number }, DesignTaskStatus> =>
+/** A decision names the round the person saw and the edit of it (`seen_edits`): a round changed since is never decided unseen. */
+export const useApproveDesignTask = (): Mutation<{ task: string; seen_round: number; seen_edits: number }, DesignTaskStatus> =>
   useMutation(DESIGN_BOARD_METHOD.approve)
-export const useReturnDesignTask = (): Mutation<{ task: string; seen_round: number; reason: string }, DesignTaskStatus> =>
+export const useReturnDesignTask = (): Mutation<{ task: string; seen_round: number; seen_edits: number; reason: string }, DesignTaskStatus> =>
   useMutation(DESIGN_BOARD_METHOD.return)
 export const usePauseDesignTask = (): Mutation<{ task: string; seen_status: string; reason: string }, DesignTaskStatus> =>
   useMutation(DESIGN_BOARD_METHOD.pause)

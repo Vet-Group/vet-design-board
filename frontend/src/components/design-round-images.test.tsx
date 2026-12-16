@@ -61,17 +61,18 @@ describe('roundPictures', () => {
       }),
     )
     expect(pictures).toEqual([
-      { url: '/private/files/a.png', label: 'Lần 3 · ảnh 1', pins: [{ n: 2, x: 0.5, y: 0.25, note: 'two' }] },
+      { url: '/private/files/a.png', label: 'Lần 3 · ảnh 1', name: 'a.png', pins: [{ n: 2, x: 0.5, y: 0.25, note: 'two' }] },
       {
         url: '/private/files/b.png',
         label: 'Lần 3 · ảnh 2',
+        name: 'b.png',
         pins: [
           { n: 1, x: 0.5, y: 0.25, note: 'one' },
           { n: 3, x: 0.5, y: 0.25, note: 'three' },
         ],
       },
     ])
-    expect(roundPictures(round({ result_files: '/private/files/a.png' }))).toEqual([{ url: '/private/files/a.png', label: 'Lần 1 · ảnh 1' }])
+    expect(roundPictures(round({ result_files: '/private/files/a.png' }))).toEqual([{ url: '/private/files/a.png', label: 'Lần 1 · ảnh 1', name: 'a.png' }])
   })
 })
 
