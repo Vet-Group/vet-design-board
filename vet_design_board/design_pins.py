@@ -5,12 +5,17 @@
 - Once a round is approved or returned, or a newer round is handed in, its pins stay as they are.
 - Handing the next round in, the designer of the task ticks the pins they fixed (`mark_fixed`, from
   `design_task.submit`): the pins of the latest earlier round that has any. The reviewer of the new round reads which
-  of them are fixed (`resolved_at`) and which are not.
+  of them are fixed (`resolved_at`) and which are not. A round the designer recalled counts like any other: when the
+  reviewer pinned it before the recall, its pins are the ones the next hand-in answers.
 - Anyone who reads the task reads every pin of every round, through `design_board.task`.
-- Both writes read the task row with a lock first: a decision UPDATEs that row, so a pin and a decision never cross.
+- `add_pin` and `remove_pin` read the task row with a lock first: a decision UPDATEs that row, so a pin and a
+  decision never cross.
   The round rows are read without a lock (a locking read through the `parent` index takes a gap lock). The pins of
   the round are counted with a locking read: a plain one reads the snapshot from before the wait on the task row, and
   misses a pin that a request which held that lock just added.
+- `mark_fixed` takes no lock first: it runs while the task is not `submitted`, and then no pin of a round up to
+  `rounds_count` is added or deleted (both need the latest round to wait for a decision). The move of the same submit
+  checks the state under its own guard and rolls the marks back when it refuses.
 """
 
 import os

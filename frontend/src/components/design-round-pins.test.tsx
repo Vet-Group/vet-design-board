@@ -160,12 +160,17 @@ describe('fixed pins', () => {
     expect(within(items[1]!).queryByText('Đã sửa')).toBeNull()
   })
 
-  it('lists the notes of the earlier round as fixed or not, with the count', () => {
-    render(<FixedChecklist round={round({ round_no: 1, pins: [pin({ resolved_at: '2026-12-03 09:00:00' }), pin({ name: 'p2', note: 'Màu nhạt' })] })} />)
+  it('lists the notes of the earlier round as fixed or not, with the count and the image of each', () => {
+    const pins = [pin({ resolved_at: '2026-12-03 09:00:00' }), pin({ name: 'p2', file_url: B, note: 'Màu nhạt' })]
+    const view = render(<FixedChecklist round={round({ round_no: 1, result_files: `${A}\n${B}`, pins })} />)
     const block = screen.getByRole('region', { name: 'Ý góp ý lần 1' })
     expect(within(block).getByRole('heading').textContent).toBe('Ý góp ý lần 1: đã sửa 1/2')
     const items = within(block).getAllByRole('listitem')
-    expect(items.map((item) => item.textContent)).toEqual(['1Ghim 1: Chữ lệchĐã sửa', '2Ghim 2: Màu nhạtChưa sửa'])
+    expect(items.map((item) => item.textContent)).toEqual(['1Ghim 1: ảnh 1 · Chữ lệchĐã sửa', '2Ghim 2: ảnh 2 · Màu nhạtChưa sửa'])
+    view.unmount()
+    // One image: no number to tell it apart.
+    render(<FixedChecklist round={round({ round_no: 1, result_files: A, pins: [pin({})] })} />)
+    expect(screen.getByRole('listitem').textContent).toBe('1Ghim 1: Chữ lệchChưa sửa')
   })
 
   it('finds the latest earlier round with pins, past a round without any', () => {

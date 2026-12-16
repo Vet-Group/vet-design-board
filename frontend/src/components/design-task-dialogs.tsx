@@ -31,6 +31,7 @@ import {
   useDebounced,
 } from '@vet/ui'
 import { fileName } from './design-round-images'
+import { pinPlace } from './design-round-pins'
 import { AMAZON_LISTING_LABEL, type BriefChanges, type CreateArgs, CREATIVE_RATIO_LABEL, DESIGN_WORK_TYPE_LABEL, editWithUndo, isOrderTask, type MoveRunner, roundFiles, skuLabel, type Undoable, type UndoMove, uploadImages, useAnnotateDesignTask, useAssignDesignTask, newRequestKey, useCreateDesignTask, useEditSubmission, useSkuLookup, useSubmitDesignTask, useUpdateDesignTask, VIDEO_REVIEW_LABEL } from '../lib/design-board-api'
 import type { DesignBoardOptions, DesignCategoryOption, DesignOrderTakeIn, DesignPriority, DesignSkuMatch, DesignTaskCreated, DesignTaskFields, DesignTaskRound } from '../types/design-board'
 
@@ -935,6 +936,7 @@ function SendResultStep({ task, pinned, dropped, move, onBack, onDone }: { task:
   const images = usePickedImages()
   const [note, setNote] = useState('')
   const pins = order ? [] : (pinned?.pins ?? [])
+  const placeOf = pinned ? pinPlace(pinned) : () => null
   const [fixed, setFixed] = useState<string[]>(() => pins.filter((pin) => pin.resolved_at).map((pin) => pin.name))
   const submit = useSubmitDesignTask()
   const step = useStepRun(onDone)
@@ -988,7 +990,11 @@ function SendResultStep({ task, pinned, dropped, move, onBack, onDone }: { task:
                 checked={fixed.includes(pin.name)}
                 onChange={(event) => setFixed(event.target.checked ? [...fixed, pin.name] : fixed.filter((name) => name !== pin.name))}
               />
-              <span className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">{`${index + 1}. ${pin.note}`}</span>
+              <span className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">
+                {`${index + 1}. `}
+                {placeOf(pin) ? <><span className="text-muted">{`${placeOf(pin)} ·`}</span>{' '}</> : null}
+                {pin.note}
+              </span>
             </label>
           ))}
         </fieldset>

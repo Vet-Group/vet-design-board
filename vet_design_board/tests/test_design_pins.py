@@ -5,7 +5,7 @@ import frappe
 from frappe.exceptions import FrappeTypeError
 
 from vet_design_board import design_pins, design_task
-from vet_design_board.design_board_setup import PIN
+from vet_design_board.design_board_setup import PIN, TASK
 from vet_design_board.screens import design_board
 from vet_design_board.tests.design_board_testing import DRAWER, LEAD_SELLER, SELLER_A
 from vet_design_board.tests.test_design_task_flow import LINK, SELLER_DRAWER, TaskCase, file_bytes
@@ -164,6 +164,30 @@ class TestDesignPins(TaskCase):
 		self.as_user(DRAWER, design_task.recall_submission, self.task, 3, 0)
 		self.as_user(DRAWER, design_task.submit, self.task, "in_progress", LINK)
 		self.assertTrue(frappe.db.get_value(PIN, missed, "resolved_at"))
+
+	def test_a_recalled_round_with_pins_is_the_round_the_next_hand_in_answers(self):
+		first = self.pin()
+		self.as_user(SELLER_A, design_task.return_, self.task, 1, "Sửa chữ")
+		again = self.as_user(DRAWER, self.private_file, b"round 2")
+		self.as_user(DRAWER, design_task.submit, self.task, "returned", result_files=[again.name])
+		later = self.pin(round_no=2, file_url=again.file_url, note="Lệch lề")
+		self.as_user(DRAWER, design_task.recall_submission, self.task, 2, 0)
+		# The newest round with pins is the recalled one: a pin of the round before it is no longer on the list.
+		with self.assertRaisesRegex(frappe.ValidationError, "đã đổi"):
+			self.as_user(DRAWER, design_task.submit, self.task, "in_progress", LINK, fixed_pins=[first])
+		self.as_user(DRAWER, design_task.submit, self.task, "in_progress", LINK, fixed_pins=[later])
+		self.assertTrue(frappe.db.get_value(PIN, later, "resolved_at"))
+		self.assertIsNone(frappe.db.get_value(PIN, first, "resolved_at"))
+
+	def test_a_pin_of_another_task_is_refused(self):
+		other, image, _text = self.handed_in()
+		elsewhere = self.pin(task=other, file_url=image)
+		self.pin()
+		self.as_user(SELLER_A, design_task.return_, self.task, 1, "Sửa chữ")
+		with self.assertRaisesRegex(frappe.ValidationError, "đã đổi"):
+			self.as_user(DRAWER, design_task.submit, self.task, "returned", LINK, fixed_pins=[elsewhere])
+		self.assertIsNone(frappe.db.get_value(PIN, elsewhere, "resolved_at"))
+		self.assertEqual(frappe.db.get_value(TASK, self.task, "status"), "returned")
 
 	def test_the_card_counts_the_times_its_task_was_sent_back(self):
 		cards = self.as_user(SELLER_A, design_board.changed, [self.task])["cards"]

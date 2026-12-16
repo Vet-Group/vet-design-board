@@ -41,13 +41,11 @@ export function RoundPins({ task, round, canPin, onChanged }: { task: string; ro
   const on = pinning && canPin
   const open = on ? draft : null
 
-  const pictures = roundPictures(round)
-    .map((picture, index) => ({ ...picture, k: index + 1 }))
-    .filter((picture) => PICTURE.test(picture.url))
+  const pictures = pinnable(round)
   const many = pictures.length > 1
   const shown = on ? pictures : pictures.filter((picture) => pins.some((pin) => pin.file_url === picture.url))
   const itemId = (pin: DesignPin) => `pin-${round.round_no}-${pin.name}`
-  const kOf = (url: string) => pictures.find((picture) => picture.url === url)?.k
+  const placeOf = pinPlace(round)
 
   const run = async (work: () => Promise<unknown>, message: string) => {
     setFailure(null)
@@ -162,12 +160,7 @@ export function RoundPins({ task, round, canPin, onChanged }: { task: string; ro
               </span>
               <span className="sr-only">{`Ghim ${index + 1}: `}</span>
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                {/* A pin stays when the designer takes its image out of the round ("Sửa kết quả"). */}
-                {kOf(pin.file_url) === undefined ? (
-                  <span className="text-[12px] text-muted">Ảnh đã gỡ</span>
-                ) : many ? (
-                  <span className="text-[12px] text-muted">ảnh {kOf(pin.file_url)}</span>
-                ) : null}
+                {placeOf(pin) ? <span className="text-[12px] text-muted">{placeOf(pin)}</span> : null}
                 <span className="whitespace-pre-wrap [overflow-wrap:anywhere]">{pin.note}</span>
                 <span className="flex flex-wrap items-center gap-x-2 text-[12px] text-muted">
                   {pin.author_name || pin.author} · {formatServerDatetime(pin.creation)}
@@ -197,6 +190,25 @@ export function RoundPins({ task, round, canPin, onChanged }: { task: string; ro
 }
 
 /** The latest round before round `before` that has pins: the one whose notes the next hand-in answers. */
+/** The images of `round` that take pins, each with its number among the round's files (the number the large view shows). */
+function pinnable(round: DesignTaskRound) {
+  return roundPictures(round)
+    .map((picture, index) => ({ ...picture, k: index + 1 }))
+    .filter((picture) => PICTURE.test(picture.url))
+}
+
+/**
+ * Where a pin of `round` is, for its line: "ảnh k" when the round has several images, "Ảnh đã gỡ" when the designer took
+ * its image out of the round ("Sửa kết quả"; the pin stays), nothing for the one image of the round.
+ */
+export function pinPlace(round: DesignTaskRound): (pin: DesignPin) => string | null {
+  const pictures = pinnable(round)
+  return (pin) => {
+    const k = pictures.find((picture) => picture.url === pin.file_url)?.k
+    return k === undefined ? 'Ảnh đã gỡ' : pictures.length > 1 ? `ảnh ${k}` : null
+  }
+}
+
 export function pinnedRound(rounds: readonly DesignTaskRound[], before: number): DesignTaskRound | undefined {
   return rounds.filter((round) => round.round_no < before && round.pins?.length).at(-1)
 }
@@ -208,6 +220,7 @@ export function pinnedRound(rounds: readonly DesignTaskRound[], before: number):
 export function FixedChecklist({ round }: { round: DesignTaskRound }) {
   const pins = round.pins ?? []
   const fixed = pins.filter((pin) => pin.resolved_at).length
+  const placeOf = pinPlace(round)
   return (
     <section aria-label={`Ý góp ý lần ${round.round_no}`} className="flex flex-col gap-1.5">
       <h4 className="m-0 text-[13px] font-medium tabular-nums">
@@ -220,7 +233,10 @@ export function FixedChecklist({ round }: { round: DesignTaskRound }) {
               {index + 1}
             </span>
             <span className="sr-only">{`Ghim ${index + 1}: `}</span>
-            <span className="min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere]">{pin.note}</span>
+            <span className="min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere]">
+              {placeOf(pin) ? <><span className="text-muted">{`${placeOf(pin)} ·`}</span>{' '}</> : null}
+              {pin.note}
+            </span>
             {pin.resolved_at ? <Badge tone="success">Đã sửa</Badge> : <Badge tone="warn">Chưa sửa</Badge>}
           </li>
         ))}

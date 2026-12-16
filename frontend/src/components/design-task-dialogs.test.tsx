@@ -503,13 +503,18 @@ describe('steps of the sheet', () => {
   it('hands in the pins of the earlier round the designer ticked as fixed', async () => {
     runs.submit.mockResolvedValue('submitted')
     const note = (name: string, text: string, resolved_at: string | null = null) => ({ name, file_url: '/private/files/a.png', x: 0.5, y: 0.5, note: text, author: 'seller@example.test', creation: '2026-12-02 10:00:00', mine: 0 as const, resolved_at })
-    const pinned = round({ round_no: 1, decision: 'returned', pins: [note('p1', 'Chữ lệch'), note('p2', 'Màu nhạt', '2026-12-02 11:00:00')] })
+    const pinned = round({
+      round_no: 1,
+      decision: 'returned',
+      result_files: '/private/files/a.png\n/private/files/b.png',
+      pins: [note('p1', 'Chữ lệch'), { ...note('p2', 'Màu nhạt', '2026-12-02 11:00:00'), file_url: '/private/files/b.png' }],
+    })
     render(<SubmitStep task={fields({ status: 'returned', designer: DESIGNER })} pinned={pinned} move={move as never} onBack={vi.fn()} onDone={vi.fn()} />)
     const group = screen.getByRole('group', { name: 'Ý góp ý lần 1 đã sửa' })
     const [first, second] = within(group).getAllByRole('checkbox') as HTMLInputElement[]
     expect([first!.checked, second!.checked]).toEqual([false, true])
-    await userEvent.click(within(group).getByRole('checkbox', { name: '1. Chữ lệch' }))
-    await userEvent.click(within(group).getByRole('checkbox', { name: '2. Màu nhạt' }))
+    await userEvent.click(within(group).getByRole('checkbox', { name: '1. ảnh 1 · Chữ lệch' }))
+    await userEvent.click(within(group).getByRole('checkbox', { name: '2. ảnh 2 · Màu nhạt' }))
     await userEvent.type(screen.getByRole('textbox', { name: /^Link kết quả/ }), 'https://example.test/done-2')
     await userEvent.click(screen.getByRole('button', { name: 'Gửi kết quả' }))
     await waitFor(() => expect(runs.submit).toHaveBeenCalled())

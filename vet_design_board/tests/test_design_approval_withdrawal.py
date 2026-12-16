@@ -39,6 +39,12 @@ class WithdrawCase(TaskCase):
 
 
 class TestWithdraw(WithdrawCase):
+	def test_a_withdrawn_approval_counts_as_a_time_sent_back(self):
+		task = self.done_task()
+		self.withdraw(task)
+		cards = self.as_user(SELLER_A, design_board.changed, [task])["cards"]
+		self.assertEqual(cards[task]["returns"], 1)
+
 	def test_the_task_goes_back_to_its_designer_and_the_points_go(self):
 		task = self.done_task(quantity=3)
 		self.assertEqual(self.points()[0][2], Decimal("6.00"))
