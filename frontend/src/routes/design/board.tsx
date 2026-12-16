@@ -138,7 +138,7 @@ const urlParsers = {
   sort: parseAsString,
   task: parseAsString,
   decide: parseAsInteger,
-  step: parseAsStringLiteral(['submit', 'pause'] as const),
+  step: parseAsStringLiteral(['submit', 'pause', 'claim'] as const),
   from: parseAsString,
   to: parseAsString,
   category: parseAsString,
@@ -1175,6 +1175,7 @@ function BoardScreen({ mayCreate, mayManage, mayWork, mayDecide }: { mayCreate: 
     onSay: say,
     onDone: done,
     onDecide: (task) => void setUrl({ task, decide: 1, step: null }),
+    onClaimStep: (task) => void setUrl({ task, decide: null, step: 'claim' }),
     onSelect: mayManage && !selection.busy ? selection.toggle : null,
     onAction: (action) => {
       // Where the role's first view is the person's own work the toggle is that view's button: the key turns it as the button does, and remembers it.

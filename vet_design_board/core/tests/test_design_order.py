@@ -1,5 +1,7 @@
 """The pure rules of the order tasks: one key a placement of a design, the design store of an item, the brief text."""
 
+import unicodedata
+
 import pytest
 
 from vet_design_board.core import design_order as rules
@@ -65,20 +67,42 @@ def test_the_text_is_the_reason_then_the_note_and_is_cut():
 	assert len(rules.request_text("x" * 2000, "y")) == rules.MAX_REQUEST
 
 
-def test_the_shape_of_a_brief_keeps_the_names_of_the_fields_shown_and_no_value():
+def test_the_shape_of_a_brief_keeps_counts_and_no_name_or_value():
 	brief = [
 		{"name": "Name", "value": "Anna Nguyen", "hidden": False},
 		{"name": "Photo", "value": "https://cdn.example.test/a/photo.JPG?v=2", "hidden": False},
 		{"name": "Secret", "value": "x", "hidden": True},
-		{"name": "  ", "value": "y", "hidden": False},
-		{"name": "N" * 60, "value": "", "hidden": False},
+		{"name": "Anna's engraving", "value": "", "hidden": False},
 	]
 	shape = rules.brief_shape(brief)
-	assert shape == {"fields": ["Name", "Photo", "N" * rules.SHAPE_NAME], "photos": 1, "personalized": True}
+	assert shape == {"fields": 3, "photos": 1, "personalized": True}
 	assert "Anna" not in str(shape)
-	assert rules.brief_shape([{"name": f"F{i}", "value": "", "hidden": False} for i in range(20)])[
-		"fields"
-	] == [f"F{i}" for i in range(rules.SHAPE_FIELDS)]
-	assert rules.brief_shape([]) == {"fields": [], "photos": 0, "personalized": False}
-	only_photo = rules.brief_shape([{"name": "Photo", "value": "https://x.test/p.heic", "hidden": False}])
+	assert rules.brief_shape([]) == {"fields": 0, "photos": 0, "personalized": False}
+	only_photo = rules.brief_shape([{"name": "Photo", "value": "https://x.test/p.heic#top", "hidden": False}])
 	assert (only_photo["photos"], only_photo["personalized"]) == (1, False)
+
+
+def test_the_order_kind_is_matched_as_typed():
+	assert rules.is_order_kind(" Trả đơn ")
+	assert rules.is_order_kind(unicodedata.normalize("NFD", "Trả đơn"))
+	assert not rules.is_order_kind("Thiết kế")
+	assert not rules.is_order_kind(None)
+
+
+def test_a_nas_link_is_one_web_or_smb_url_with_a_host_or_a_windows_path():
+	for good in (
+		"https://nas.test/a.png",
+		"smb://nas/prints/a.png",
+		"\\\\nas\\prints\\a.png",
+		"  http://nas.test/x  ",
+	):
+		assert rules.is_nas_link(good), good
+	for bad in (
+		"",
+		"javascript:alert(1)",
+		"https:///a.png",
+		"file:///c/a.png",
+		"https://a.test\nhttps://b.test",
+		"\\\\nas",
+	):
+		assert not rules.is_nas_link(bad), bad

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mockViewport, query, allowForLoadedMachine } from '@vet/ui/test-support'
 import { DESIGNER, NOT_NOW, actions, fields, options, round, sheet } from '../test-support/design-board-fixtures'
 import { ORDER_REFUSED } from '../lib/design-board-api'
-import type { DesignOrderSheet, DesignTaskSheet as SheetData } from '../types/design-board'
+import type { DesignOrderSheet, DesignTaskAction, DesignTaskSheet as SheetData } from '../types/design-board'
 import { DesignTaskSheet } from './design-task-sheet'
 
 const runs = { submit: vi.fn(), approve: vi.fn(), cancelFix: vi.fn(), claim: vi.fn() }
@@ -59,11 +59,12 @@ const orderTask = (extra = {}) => fields({ work_type: 'order', sku: 'TEE-ABC61',
 const orderSheet = (extra: Partial<SheetData> = {}) => sheet({ task: orderTask(), order: ORDER, ...extra })
 
 const MATCHED = 'Đã khớp tên/số/màu với yêu cầu'
+const ORDER_CATEGORIES = [{ name: 'CAT-WRAP', category_name: 'Đổi tên', points: 1, difficulty: null }]
 
 function renderSheet(data: SheetData) {
   state.sheet = data
   const props = { onClose: vi.fn(), onOpenTask: vi.fn(), onSearch: vi.fn(), onCreateFrom: vi.fn(), onDone: vi.fn(), move: vi.fn((_task: string, _to: unknown, run: () => Promise<unknown>) => run()) }
-  render(<DesignTaskSheet task={data.task.name} decide={false} reviewer={false} options={options()} {...props} move={props.move as never} />)
+  render(<DesignTaskSheet task={data.task.name} decide={false} reviewer={false} options={{ ...options(), order_categories: ORDER_CATEGORIES }} {...props} move={props.move as never} />)
   return props
 }
 
@@ -228,8 +229,8 @@ describe('the brief of an order task', () => {
   })
 
   it('shows only the shape of the brief to a person who may not read the line', () => {
-    renderSheet(orderSheet({ order: null, task: orderTask({ brief_shape: { fields: ['Name', 'Size', 'Photo'], photos: 1, personalized: true } }) }))
-    expect(screen.getByText('3 thông tin của khách: Name, Size, Photo · 1 ảnh khách')).toBeTruthy()
+    renderSheet(orderSheet({ order: null, task: orderTask({ brief_shape: { fields: 3, photos: 1, personalized: true } }) }))
+    expect(screen.getByText('3 thông tin của khách · 1 ảnh khách')).toBeTruthy()
   })
 
   it('marks an order task due within hours as urgent', () => {
@@ -253,5 +254,42 @@ describe('the claim of an order task', () => {
     await userEvent.click(await screen.findByRole('option', { name: /Ghép ảnh/ }))
     await userEvent.click(take)
     await waitFor(() => expect(runs.claim).toHaveBeenCalledWith({ task: 'DT-0001', seen_status: 'todo', category: 'CAT-PHOTO' }))
+  })
+})
+
+describe('an order task while no order category exists', () => {
+  it('is claimed and handed in without a category', async () => {
+    runs.claim.mockResolvedValue('in_progress')
+    runs.submit.mockResolvedValue({ status: 'done', state: 'taken_in' })
+    const move = vi.fn((_task: string, _to: unknown, run: () => Promise<unknown>) => run())
+    const sheetOf = (status: 'todo' | 'in_progress', actionsOf: DesignTaskAction[]) => orderSheet({ task: orderTask({ status, designer: status === 'todo' ? null : DESIGNER, category: null }), actions: actions(actionsOf, REFUSED, NOT_NOW) })
+    const view = (data: SheetData) => {
+      state.sheet = data
+      return render(<DesignTaskSheet task="DT-0001" decide={false} reviewer={false} options={options()} onClose={vi.fn()} onOpenTask={vi.fn()} onSearch={vi.fn()} onCreateFrom={vi.fn()} onDone={vi.fn()} move={move as never} />)
+    }
+    const first = view(sheetOf('todo', ['claim']))
+    await userEvent.click(screen.getByRole('button', { name: 'Nhận việc' }))
+    await waitFor(() => expect(runs.claim).toHaveBeenCalledWith({ task: 'DT-0001', seen_status: 'todo' }))
+    first.unmount()
+    view(sheetOf('in_progress', ['submit']))
+    await userEvent.click(screen.getByRole('button', { name: 'Gửi kết quả' }))
+    expect(screen.queryByRole('combobox', { name: /Loại thiết kế/ })).toBeNull()
+    await userEvent.upload(screen.getByLabelText('File in: Chọn file'), new File(['x'], 'front.png', { type: 'image/png' }))
+    await userEvent.click(screen.getByLabelText(MATCHED))
+    await userEvent.click(screen.getByRole('button', { name: 'Gửi kết quả' }))
+    await waitFor(() => expect(runs.submit).toHaveBeenCalledWith(expect.objectContaining({ category: undefined })))
+  })
+})
+
+describe('a round handed in as a path on the NAS', () => {
+  it('shows a Windows path or an smb link as text to copy, never as a link', async () => {
+    const writeText = vi.fn(() => Promise.resolve())
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    const path = '\\\\nas\\prints\\front.png'
+    renderSheet(orderSheet({ task: orderTask({ status: 'done' }), rounds: [round({ result_links: path })] }))
+    expect(screen.getByText(path)).toBeTruthy()
+    expect(screen.queryByRole('link', { name: path })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: `Chép đường dẫn ${path}` }))
+    expect(writeText).toHaveBeenCalledWith(path)
   })
 })

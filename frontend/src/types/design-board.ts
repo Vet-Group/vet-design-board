@@ -238,9 +238,9 @@ export interface DesignCategoryOption {
   group_name: string | null
 }
 
-/** The names of the fields of a customer's brief and how many are pictures (`core.design_order.brief_shape`). */
+/** How many fields a customer's brief shows and how many are pictures (`core.design_order.brief_shape`): counts only. */
 export interface DesignBriefShape {
-  fields: string[]
+  fields: number
   photos: number
   personalized: boolean
 }

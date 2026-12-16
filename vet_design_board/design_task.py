@@ -641,9 +641,11 @@ def claim(task: str, seen_status: str, category: str | None = None) -> str:
 	if doc.work_type == "order" and not doc.is_legacy:
 		from vet_design_board import design_order
 
-		values["category"] = design_order.order_category(category).name
-		if values["category"] != doc.category:
-			notes.append(f"category: {doc.category or ''} → {values['category']}")
+		# None while there is no order category to pick: the task is scored 0 until one is chosen.
+		if cat := design_order.category_needed(category):
+			values["category"] = cat.name
+			if changed := design_order.category_note(doc.category, cat):
+				notes.append(changed)
 	return _move(
 		doc,
 		"claim",

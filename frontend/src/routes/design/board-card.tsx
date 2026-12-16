@@ -106,7 +106,10 @@ function ClaimButton({
   compact: boolean
   onClaim: (category?: string) => void
 }) {
-  const order = isOrderTask(card)
+  const categories = options?.order_categories ?? []
+  // With no order category to pick, an order task is claimed without one (`design_order.category_needed`).
+  const order = isOrderTask(card) && categories.length > 0
+  const [open, setOpen] = useState(false)
   const button = (
     <Button
       size="sm"
@@ -121,16 +124,24 @@ function ClaimButton({
     </Button>
   )
   if (!order) return button
-  const categories = options?.order_categories ?? []
   return (
-    <Popover>
+    // Closed as a category is picked, so a refused claim does not leave it open over the card.
+    <Popover open={open && !claiming} onOpenChange={setOpen}>
       <PopoverTrigger asChild>{button}</PopoverTrigger>
       <PopoverContent align="end" aria-label={`Chọn loại thiết kế ${skuLabel(card.sku)}`} className="w-72 p-1 text-[13px]">
-        <p className="px-2 py-1 text-[12.5px] text-muted">{categories.length ? 'Chọn loại thiết kế để nhận việc' : 'Chưa có loại thiết kế nào cho task trả đơn.'}</p>
+        <p className="px-2 py-1 text-[12.5px] text-muted">Chọn loại thiết kế để nhận việc</p>
         <ul className="flex flex-col">
           {categories.map((category) => (
             <li key={category.name}>
-              <button type="button" className="flex min-h-9 w-full items-center justify-between gap-2 rounded-control px-2 py-1.5 text-left hover:bg-app focus-visible:bg-app" onClick={() => onClaim(category.name)}>
+              <button
+                type="button"
+                disabled={claiming}
+                className="flex min-h-9 w-full items-center justify-between gap-2 rounded-control px-2 py-1.5 text-left hover:bg-app focus-visible:bg-app disabled:opacity-50"
+                onClick={() => {
+                  setOpen(false)
+                  onClaim(category.name)
+                }}
+              >
                 <span>{category.category_name}</span>
                 <span className="tabular-nums text-muted">{formatNumber(category.points)} điểm</span>
               </button>

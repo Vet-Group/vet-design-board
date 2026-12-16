@@ -37,7 +37,7 @@ import {
   MOBILE_QUERY,
   useMediaQuery,
 } from '@vet/ui'
-import { AMAZON_LISTING_LABEL, CREATIVE_RATIO_LABEL, DESIGN_EVENT_LABEL, DESIGN_PRIORITIES, DESIGN_PRIORITY_LABEL, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, claimWithUndo, historyNote, isOrderTask, type MoveRunner, ORDER_REFUSED, skuLabel, type Undoable, unclaimWithUndo, type UndoMove, useApproveDesignTask, useCancelDesignFix, useClaimDesignTask, useDesignTask, useLockDesignPoints, useResumeDesignTask, useSetDesignPriority, useUnclaimDesignTask, VIDEO_REVIEW_LABEL } from '../lib/design-board-api'
+import { AMAZON_LISTING_LABEL, CREATIVE_RATIO_LABEL, DESIGN_EVENT_LABEL, DESIGN_PRIORITIES, DESIGN_PRIORITY_LABEL, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, claimCategory, claimWithUndo, historyNote, isOrderTask, type MoveRunner, ORDER_REFUSED, skuLabel, type Undoable, unclaimWithUndo, type UndoMove, useApproveDesignTask, useCancelDesignFix, useClaimDesignTask, useDesignTask, useLockDesignPoints, useResumeDesignTask, useSetDesignPriority, useUnclaimDesignTask, VIDEO_REVIEW_LABEL } from '../lib/design-board-api'
 import { useDesignTaskChanged } from '../lib/design-board-realtime'
 import type { DesignActionState, DesignBoardOptions, DesignBriefShape, DesignOrderSheet, DesignPriority, DesignPrintSpec, DesignTaskFields, DesignTaskLink, DesignTaskSheet as SheetData, DesignTaskStatus } from '../types/design-board'
 
@@ -94,7 +94,7 @@ const QUIET_REASONS = new Set([NO_RIGHT, NOT_NOW, 'Task nhập từ Lark chỉ �
 type Step = 'decide' | 'claim' | 'submit' | 'edit' | 'recall' | 'assign' | 'update' | 'annotate' | 'revise' | 'category' | 'withdraw' | ReasonAction
 type ButtonKey = Step | 'claim' | 'unclaim' | 'resume' | 'sibling' | 'lock' | 'cancel_fix'
 /** The steps a link may open the sheet at besides the decision (`?step=`): a card dropped on "Chờ duyệt" or "Tạm ngưng". */
-export type OpenStep = 'submit' | 'pause'
+export type OpenStep = 'submit' | 'pause' | 'claim'
 
 /** The buttons of the sheet in the order they stand, with their words. */
 const BUTTONS: readonly { key: ButtonKey; label: string; variant?: 'primary' | 'danger' }[] = [
@@ -545,13 +545,13 @@ function SheetBody({
   }
   const press = (key: ButtonKey) => {
     opener.current = key
-    if (key === 'claim' && isOrderTask(task)) {
+    if (key === 'claim' && isOrderTask(task) && options?.order_categories?.length) {
       setFailure(null)
       setAsking('claim')
     } else if (key === 'claim') {
-      void direct(() => claimWithUndo({ task: task.name, sku: task.sku, seen: task.status, move, claim: claim.run, unclaim: unclaim.run }), false, 'claim')
+      void direct(() => claimWithUndo({ task: task.name, sku: task.sku, seen: task.status, move, claim: claim.run, unclaim: unclaim.run, category: claimCategory(task) }), false, 'claim')
     } else if (key === 'unclaim') {
-      void direct(() => unclaimWithUndo({ task: task.name, sku: task.sku, seen: task.status, move, claim: claim.run, unclaim: unclaim.run, category: isOrderTask(task) ? (task.category ?? undefined) : undefined }), false, 'unclaim')
+      void direct(() => unclaimWithUndo({ task: task.name, sku: task.sku, seen: task.status, move, claim: claim.run, unclaim: unclaim.run, category: claimCategory(task) }), false, 'unclaim')
     } else if (key === 'resume') {
       void direct(async () => {
         await resume.run({ task: task.name })
@@ -722,17 +722,17 @@ export function DueSoonBadge({ task }: { task: { due_soon?: boolean } }) {
   return task.due_soon ? <Badge tone="critical">Gấp</Badge> : null
 }
 
-/** The shape of a customer's brief, without its values: "3 thông tin của khách: Name, Size, Photo · 1 ảnh khách". */
+/** The shape of a customer's brief, in counts only: "3 thông tin của khách · 1 ảnh khách". */
 export function briefShapeText(shape: DesignBriefShape | null | undefined): string | null {
   if (!shape) return null
   const parts = [
-    shape.fields.length ? `${formatNumber(shape.fields.length)} thông tin của khách: ${shape.fields.join(', ')}` : null,
+    shape.fields ? `${formatNumber(shape.fields)} thông tin của khách` : null,
     shape.photos ? `${formatNumber(shape.photos)} ảnh khách` : null,
   ].filter(Boolean)
   return parts.length ? parts.join(' · ') : null
 }
 
-/** A value of the brief that is a link to a picture (`core.design_order.PHOTO`); the browser shows all but HEIC. */
+/** A value of the brief that is a link to a picture, the same pattern as `core.design_order.PHOTO`; the browser shows all but HEIC. */
 const PHOTO = /^https?:\/\/\S+\.(?:jpe?g|png|webp|avif|gif|heic)(?:[?#]\S*)?$/i
 const SHOWN_PHOTO = /\.(?:jpe?g|png|webp|avif|gif)(?:[?#]|$)/i
 
@@ -1095,12 +1095,40 @@ function Links({ text }: { text: string | null }) {
           <a key={`${index}-${part}`} href={part} target="_blank" rel="noreferrer noopener" className="underline [overflow-wrap:anywhere]">
             {part}
           </a>
+        ) : NAS_PATH.test(part) ? (
+          <NasPath key={`${index}-${part}`} path={part} />
         ) : (
           <span key={`${index}-${part}`} className="[overflow-wrap:anywhere]">
             {part}
           </span>
         ),
       )}
+    </span>
+  )
+}
+
+/** A path on the NAS a browser does not open (`core.design_order.is_nas_link`): a Windows path or an smb link. */
+const NAS_PATH = /^(?:\\\\|smb:\/\/)/i
+
+/** A NAS path as text with a button to copy it, never a link. */
+function NasPath({ path }: { path: string }) {
+  const [copied, setCopied] = useState(false)
+  return (
+    <span className="flex flex-wrap items-center gap-2">
+      <span className="font-mono text-[12.5px] [overflow-wrap:anywhere]">{path}</span>
+      <Button
+        size="sm"
+        variant="ghost"
+        aria-label={`Chép đường dẫn ${path}`}
+        onClick={() =>
+          void navigator.clipboard.writeText(path).then(
+            () => setCopied(true),
+            () => setCopied(false),
+          )
+        }
+      >
+        {copied ? 'Đã chép' : 'Chép'}
+      </Button>
     </span>
   )
 }

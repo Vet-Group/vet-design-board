@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { roundPictures, type Picture, type Review } from '../../components/design-round-images'
 import { Button, Kbd, Popover, PopoverContent, PopoverTrigger, type UiError } from '@vet/ui'
-import { claimWithUndo, isOrderTask, type MoveRunner, type UndoMove, skuLabel, useApproveDesignTask, useClaimDesignTask, useDesignTaskRead, useUnclaimDesignTask } from '../../lib/design-board-api'
+import { claimCategory, claimNeedsStep, claimWithUndo, type MoveRunner, type UndoMove, skuLabel, useApproveDesignTask, useClaimDesignTask, useDesignTaskRead, useUnclaimDesignTask } from '../../lib/design-board-api'
 import type { DesignTaskCard, DesignTaskRound, DesignTaskSheet } from '../../types/design-board'
 
 const DesignLightbox = lazy(() => import('../../components/design-lightbox'))
@@ -124,6 +124,7 @@ export function useBoardKeys({
   onSay,
   onDone,
   onDecide,
+  onClaimStep,
   onSelect,
   onAction,
 }: {
@@ -137,6 +138,8 @@ export function useBoardKeys({
   onSay: (text: string) => void
   onDone: (message: string, undo?: UndoMove) => void
   onDecide: (task: string) => void
+  /** Opens the sheet of an order task at its claim step, to pick the category. */
+  onClaimStep: (task: string) => void
   /** Selects the focused card on X; null where the person may not select (or a bulk action runs): X is then no key of the board. */
   onSelect: ((task: string) => void) | null
   onAction: (action: BoardAction) => void
@@ -187,9 +190,9 @@ export function useBoardKeys({
       const sheet = await read({ name: card.name })
       if (!sheet.actions.claim.allowed) return onSay(sheet.actions.claim.reason || 'Bạn không nhận được task này.')
       const next = nextInColumn(card.name)
-      // An order task is claimed with its category (`design_order.order_category`): one it holds already, else the
-      // server asks for one and says so.
-      const said = await claimWithUndo({ task: card.name, sku: card.sku, seen: sheet.task.status, move, claim, unclaim, category: isOrderTask(sheet.task) ? (sheet.task.category ?? undefined) : undefined })
+      // An order task with no category is claimed on its sheet, where the category is picked.
+      if (claimNeedsStep(sheet.task)) return onClaimStep(card.name)
+      const said = await claimWithUndo({ task: card.name, sku: card.sku, seen: sheet.task.status, move, claim, unclaim, category: claimCategory(sheet.task) })
       onDone(said.message, said.undo)
       // The claimed card has left "Chờ làm": the focus stays in it, on the card that took its place.
       if (next) focusCard(cardElement(next))

@@ -189,7 +189,8 @@ const NOTE_FIELD_LABEL: Record<string, string> = {
 }
 
 /** The moves whose note the server writes from field keys and raw values ("priority: 0 → 1", "quantity: 1 → 2, reference_links"). */
-const KEYED_NOTES = new Set<DesignTaskEventKind>(['updated', 'prioritized', 'assigned', 'claimed', 'annotated', 'imported'])
+const KEYED_NOTES = new Set<DesignTaskEventKind>(['updated', 'prioritized', 'assigned', 'claimed', 'annotated', 'imported', 'file_taken_in', 'file_kept', 'file_linked'])
+const NAMED_CATEGORY = new Set<DesignTaskEventKind>(['claimed', 'file_taken_in', 'file_kept', 'file_linked'])
 
 /**
  * The note of a history line in words: a keyed note names each field by its label and each value by its words, a
@@ -213,7 +214,8 @@ export function historyNote(event: DesignTaskEventKind, note: string | null | un
     const [, field = '', from = '', to] = changed ?? []
     const label = NOTE_FIELD_LABEL[field]
     if (!label) return null
-    if (to === undefined || field === 'category') return label
+    // Only the moves of an order task name its categories by their names (`design_order.category_note`).
+    if (to === undefined || (field === 'category' && !NAMED_CATEGORY.has(event))) return label
     return `${label}: ${noteValue(field, from, nameOf)} → ${noteValue(field, to, nameOf)}`
   })
   return parts.every((part) => part !== null) ? parts.join(', ') : note
@@ -877,6 +879,16 @@ type ClaimMoves = {
  * say with the way back: the one place the card's button, the T key, a drop on "Đang thiết kế" and the sheet share.
  * `seen` is the status the person saw; a refusal rejects, and the caller says it.
  */
+/** The category an order task is claimed with (`design_order.order_category`); undefined for any other task. */
+export const claimCategory = (task: { work_type: DesignWorkType; is_legacy: 0 | 1; category: string | null }): string | undefined =>
+  isOrderTask(task) ? (task.category ?? undefined) : undefined
+
+/**
+ * Whether a task is claimed from its sheet: an order task with no category yet, where the step asks for one (and lets
+ * it go without one when there is none to pick, `design_order.category_needed`).
+ */
+export const claimNeedsStep = (task: { work_type: DesignWorkType; is_legacy: 0 | 1; category: string | null }): boolean => isOrderTask(task) && !task.category
+
 export async function claimWithUndo({ task, sku, seen, move, claim, unclaim, category }: ClaimMoves): Promise<Undoable> {
   await move(task, 'in_progress', () => claim({ task, seen_status: seen, ...(category && { category }) }))
   return { message: `Đã nhận việc ${skuLabel(sku)}`, undo: (again) => again(task, 'todo', () => unclaim({ task, seen_status: 'in_progress' })) }

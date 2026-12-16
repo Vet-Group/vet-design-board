@@ -540,7 +540,8 @@ class TestOrderTaskUx(OrderTaskCase):
 		note = frappe.get_all(
 			"VET Design Task Event", filters={"parent": task, "event": "claimed"}, pluck="note"
 		)[0]
-		self.assertIn(f"category:  → {self.harder}", note)
+		# The history names the category, never its id.
+		self.assertIn("category:  → Order mug hard", note)
 		offered = {
 			c["name"]: c["points"] for c in self.as_user(DRAWER, design_board.options)["order_categories"]
 		}
@@ -579,6 +580,7 @@ class TestOrderTaskUx(OrderTaskCase):
 		task = self.claimed()
 		for links, name, words in (
 			("javascript:alert(1)", "preview.png", "một file"),
+			("https:///prints/front.png", "preview.png", "một file"),
 			(f"{self.LINK}\nhttps://nas.example.test/b.png", "preview.png", "một file"),
 			(self.LINK, "print.pdf", "Ảnh xem trước"),
 		):
@@ -607,7 +609,45 @@ class TestOrderTaskUx(OrderTaskCase):
 			task = self.open()["task"]
 		stored = frappe.db.get_value(TASK, task, "brief_shape")
 		self.assertNotIn("Anna", stored)
+		self.assertNotIn("Name", stored)  # a channel may put the customer's words in a field's name
 		self.assertEqual(
-			design_board.task(task)["task"]["brief_shape"],
-			{"fields": ["Name"], "photos": 0, "personalized": True},
+			design_board.task(task)["task"]["brief_shape"], {"fields": 1, "photos": 0, "personalized": True}
 		)
+
+	def test_a_windows_path_or_smb_link_is_taken_as_written_and_a_fix_of_a_link_takes_a_link(self):
+		task = self.claimed()
+		unc, smb = "\\\\nas\\prints\\front.png", "smb://nas/prints/front-2.png"
+		self.assertEqual(self.by_link(task, unc)["state"], "link")
+		self.assertEqual(design_order.of_designs([(DESIGN, "front")])[0]["result_link"], unc)
+		self.as_user(APPROVER, design_order.request_fix, DESIGN, "front", "Cạnh bị cắt")
+		self.assertEqual(self.by_link(task, smb, "preview-2.png")["state"], "link")
+		self.assertEqual(design_order.of_designs([(DESIGN, "front")])[0]["result_link"], smb)
+
+	def test_the_requester_hears_that_the_link_is_ready(self):
+		self.by_link(self.claimed())
+		told = frappe.get_all(
+			"Notification Log",
+			filters={"for_user": APPROVER, "document_type": "VET Order Line", "document_name": self.line},
+			pluck="subject",
+		)
+		self.assertEqual([s for s in told if s.startswith("Đã có link")], [f"Đã có link file in: {DESIGN}"])
+
+	def test_a_fix_of_a_file_in_the_order_needs_a_print_file_and_one_of_a_link_takes_a_link(self):
+		task = self.claimed()
+		self.hand_in(task)
+		self.as_user(APPROVER, design_order.request_fix, DESIGN, "front", "Cạnh bị cắt")
+		with self.assertRaisesRegex(frappe.ValidationError, "đã có file trong đơn"):
+			self.by_link(task)
+		self.assertEqual(self.row(task).fix_requested, 1)
+
+	def test_an_order_task_is_claimed_and_paid_nothing_while_no_order_category_exists(self):
+		frappe.db.set_value(CATEGORY, {"active": 1}, "active", 0)
+		task = self.open()["task"]
+		self.assertEqual(self.as_user(DRAWER, design_task.claim, task, "todo"), "in_progress")
+		self.assertEqual(self.by_link(task), {"status": "done", "state": "link"})
+		self.assertEqual((self.row(task).points, frappe.db.get_value(TASK, task, "category")), (0, None))
+
+	def test_the_order_kind_is_found_however_it_was_typed(self):
+		frappe.db.set_value(CATEGORY, self.harder, "design_kind", " Trả đơn ")
+		task = self.open()["task"]
+		self.assertEqual(self.as_user(DRAWER, design_task.claim, task, "todo", self.harder), "in_progress")

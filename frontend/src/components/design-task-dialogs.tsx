@@ -987,8 +987,9 @@ function SendResultStep({
   const submit = useSubmitDesignTask()
   const step = useStepRun(onDone)
   const matchedId = useId()
-  // The points are set at the first hand-in only: a fix of a done task keeps its category.
-  const scored = order && task.status !== 'done'
+  // The points are set at the first hand-in only: a fix of a done task keeps its category. With no order category to
+  // pick, the task is handed in without one (`design_order.category_needed`).
+  const scored = order && task.status !== 'done' && Boolean(options?.order_categories?.length)
   const byLink = order && delivery === 'link'
   const ready = order
     ? images.files.length === 1 && matched && (!scored || category !== '') && (!byLink || links.trim() !== '')
@@ -1004,7 +1005,7 @@ function SendResultStep({
           result_links: sent,
           result_files: resultFiles,
           note: note.trim() || undefined,
-          category: scored ? category : undefined,
+          category: scored ? category || undefined : undefined,
         }),
       )
       if (!order) return `Đã gửi kết quả ${skuLabel(task.sku)}`
@@ -1045,9 +1046,9 @@ function SendResultStep({
         </Field>
       ) : null}
       {order && !byLink ? null : (
-        <Field label={byLink ? required('Link NAS file in') : 'Link kết quả'} hint={byLink ? 'Một link http(s) tới file in trên NAS.' : ready ? undefined : 'Cần link hoặc ảnh.'}>
+        <Field label={byLink ? required('Link NAS file in') : 'Link kết quả'} hint={byLink ? 'Một link http(s), smb:// hoặc đường dẫn \\\\nas\\… tới file in.' : ready ? undefined : 'Cần link hoặc ảnh.'}>
           {byLink ? (
-            <Input type="url" value={links} onChange={(event) => setLinks(event.target.value)} spellCheck={false} placeholder="https://" />
+            <Input value={links} onChange={(event) => setLinks(event.target.value)} spellCheck={false} placeholder={'https://… hoặc \\\\nas\\…'} />
           ) : (
             <Textarea rows={3} value={links} onChange={(event) => setLinks(event.target.value)} spellCheck={false} />
           )}
@@ -1235,6 +1236,8 @@ function EditResultStep({ task, round: opened, dropped, move, onBack, onDone }: 
 /** "Nhận việc" of an order task: the designer picks the category that scores it (`design_order.order_category`). */
 export function OrderClaimStep({ task, options, move, onBack, onDone }: { task: DesignTaskFields; options: DesignBoardOptions | null; move: MoveRunner; onBack: () => void; onDone: StepDone }) {
   const [category, setCategory] = useState(task.category ?? '')
+  // With no order category to pick, the task is claimed without one (`design_order.category_needed`).
+  const some = Boolean(options?.order_categories?.length)
   const claim = useClaimDesignTask()
   const unclaim = useUnclaimDesignTask()
   const step = useStepRun(onDone)
@@ -1249,15 +1252,15 @@ export function OrderClaimStep({ task, options, move, onBack, onDone }: { task: 
           </Button>
           <Button
             variant="primary"
-            disabled={!category || step.busy}
-            onClick={() => void step.run(() => claimWithUndo({ task: task.name, sku: task.sku, seen: task.status, move, claim: claim.run, unclaim: unclaim.run, category }))}
+            disabled={(some && !category) || step.busy}
+            onClick={() => void step.run(() => claimWithUndo({ task: task.name, sku: task.sku, seen: task.status, move, claim: claim.run, unclaim: unclaim.run, category: category || undefined }))}
           >
             {step.busy ? 'Đang nhận…' : 'Nhận việc'}
           </Button>
         </>
       }
     >
-      <OrderCategoryPicker options={options} value={category} onChange={setCategory} />
+      {some ? <OrderCategoryPicker options={options} value={category} onChange={setCategory} /> : <Notice tone="info" title="Chưa có loại thiết kế nào cho task trả đơn: task nhận không cần chọn loại." />}
     </Step>
   )
 }

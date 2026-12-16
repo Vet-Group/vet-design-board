@@ -519,16 +519,23 @@ describe('BoardCard of an order task', () => {
     expect(onClaim).toHaveBeenCalledWith(expect.objectContaining({ name: 'DT-0001' }), 'CAT-PHOTO')
   })
 
+  it('claims at once, with no category, while no order category exists', async () => {
+    const onClaim = vi.fn().mockResolvedValue(undefined)
+    render(<BoardCard card={card({ work_type: 'order', claimable: true })} options={options()} density="wide" onOpen={vi.fn()} onClaim={onClaim} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Nhận việc MUG-ABC61' }))
+    expect(onClaim).toHaveBeenCalledWith(expect.objectContaining({ name: 'DT-0001' }), undefined)
+  })
+
   it('says "Gấp" when due within hours, and shows the shape of the brief before the claim', () => {
     render(
       <BoardCard
-        card={card({ work_type: 'order', due_soon: true, brief_shape: { fields: ['Name', 'Size'], photos: 0, personalized: true } })}
+        card={card({ work_type: 'order', due_soon: true, brief_shape: { fields: 2, photos: 0, personalized: true } })}
         options={options()}
         density="wide"
         onOpen={vi.fn()}
       />,
     )
     expect(screen.getByText('Gấp')).toBeTruthy()
-    expect(screen.getByText('2 thông tin của khách: Name, Size')).toBeTruthy()
+    expect(screen.getByText('2 thông tin của khách')).toBeTruthy()
   })
 })

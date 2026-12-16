@@ -56,8 +56,8 @@ REFUSED = (
 NOT_FOR_ORDER = "Task trả đơn không dùng thao tác này."
 NO_FILE = "Task trả đơn nhận đúng một file in (PNG, JPG hoặc PDF), hoặc một ảnh xem trước (PNG, JPG, WEBP) kèm một link NAS."
 NOT_PREVIEW = "Ảnh xem trước phải là PNG, JPG hoặc WEBP."
-# The design kind (`VET Design Category.design_kind`) of the categories an order task is scored by.
-ORDER_KIND = "Trả đơn"
+ORDER_KIND = rules.ORDER_KIND
+LINK_ON_FILE = "Task này đã có file trong đơn, hãy gửi file in đã sửa."
 NO_CATEGORY = "Chọn loại thiết kế trước khi nhận."
 NO_CATEGORY_SUBMIT = "Chọn loại thiết kế trước khi gửi kết quả."
 NOT_ORDER_CATEGORY = "Loại thiết kế này không dùng cho task trả đơn."
@@ -94,7 +94,7 @@ def line_route(line: str) -> str:
 
 
 def order_category(name) -> frappe._dict:
-	"""The active category of the order kind (`ORDER_KIND`) named `name`, with its points; refused otherwise."""
+	"""The active category of the order kind (`rules.is_order_kind`) named `name`, with its points; refused otherwise."""
 	if not name:
 		frappe.throw(_(NO_CATEGORY))
 	cat = (
@@ -104,19 +104,41 @@ def order_category(name) -> frappe._dict:
 		if isinstance(name, str)
 		else None
 	)
-	if not cat or not cat.active or (cat.design_kind or "").strip() != ORDER_KIND:
+	if not cat or not cat.active or not rules.is_order_kind(cat.design_kind):
 		frappe.throw(_(NOT_ORDER_CATEGORY))
 	return cat
 
 
-def categories() -> list[dict]:
-	"""The active categories of the order kind, the easiest first: what a designer picks when they claim an order task."""
-	return frappe.get_all(
+def categories(reader: bool = True) -> list[dict]:
+	"""The active categories of the order kind, the easiest first: what a designer picks when they claim an order task.
+	`reader` reads them as the person (`frappe.get_list`); False reads them all, to know whether there are any."""
+	rows = (frappe.get_list if reader else frappe.get_all)(
 		CATEGORY,
-		filters={"active": 1, "design_kind": ORDER_KIND},
-		fields=["name", "category_name", "points", "difficulty"],
+		filters={"active": 1},
+		fields=["name", "category_name", "points", "difficulty", "design_kind"],
 		order_by="points asc, category_name asc",
 	)
+	return [
+		{key: row[key] for key in ("name", "category_name", "points", "difficulty")}
+		for row in rows
+		if rules.is_order_kind(row.design_kind)
+	]
+
+
+def category_needed(category) -> frappe._dict | None:
+	"""The order category of a claim or a first hand-in: the one named, checked; None when none is named and there is
+	none to pick (the task is scored 0 until one is chosen). Refused when there are some and none is named."""
+	if category or categories(reader=False):
+		return order_category(category)
+	return None
+
+
+def category_note(before: str | None, cat) -> str | None:
+	"""The history note of a change of an order task's category, by the categories' names; None when it stays."""
+	if cat.name == before:
+		return None
+	was = frappe.db.get_value(CATEGORY, before, "category_name") if before else ""
+	return f"category: {was or ''} → {cat.category_name or cat.name}"
 
 
 def _last_links(names: list[str]) -> dict[str, str | None]:
@@ -294,7 +316,7 @@ def submit_order(doc, seen_status: str, links, files: list[tuple[str, str]], not
 	user = frappe.session.user
 	fix = bool(cint(doc.fix_requested))
 	by_link = bool(links)
-	if len(files) != 1 or (by_link and (len(links.splitlines()) != 1 or flow.links_problem(links))):
+	if len(files) != 1 or (by_link and not rules.is_nas_link(links)):
 		frappe.throw(_(NO_FILE))
 	file, url = files[0]
 	# As `design_task._own_files`, by the URL and the name both: a File with the bytes of another keeps that one's URL.
@@ -307,11 +329,14 @@ def submit_order(doc, seen_status: str, links, files: list[tuple[str, str]], not
 		flow.move("submit_order", seen_status)
 	except flow.FlowError:
 		design_task._refuse_moved(doc.name, "submit")
+	if fix and by_link and not _last_links([doc.name]).get(doc.name):
+		# The order holds the file of this task: only a print file answers the fix, a link would leave the old one.
+		frappe.throw(_(LINK_ON_FILE))
 	cat = None
 	if not fix:
-		if not (category or doc.category):
+		if not (category or doc.category) and categories(reader=False):
 			frappe.throw(_(NO_CATEGORY_SUBMIT))
-		cat = order_category(category or doc.category)
+		cat = category_needed(category or doc.category)
 	note = design_comment.note_of(note)
 	now = now_datetime()
 	values = {
@@ -322,11 +347,13 @@ def submit_order(doc, seen_status: str, links, files: list[tuple[str, str]], not
 		"order_key": None,
 	}
 	event_note = None
+	if not fix:
+		# Paid the first time, by the category (0 while there is none to pick).
+		points = design_points.task_points(str(cat.points or 0), 1) if cat else 0
+		values.update(done_at=now, done_day=now.date(), points=float(points))
 	if cat:
-		points = design_points.task_points(str(cat.points or 0), 1)
-		values.update(done_at=now, done_day=now.date(), points=float(points), category=cat.name)
-		if cat.name != doc.category:
-			event_note = f"category: {doc.category or ''} → {cat.name}"
+		values["category"] = cat.name
+		event_note = category_note(doc.category, cat)
 	frappe.db.savepoint(SAVEPOINT)
 	try:
 		design_task._attach(doc.name, files)
