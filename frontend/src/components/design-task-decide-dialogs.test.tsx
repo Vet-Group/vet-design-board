@@ -53,13 +53,29 @@ describe('DecisionStep', () => {
     expect(text.indexOf('Kết quả')).toBeLessThan(text.indexOf('Lý do trả sửa'))
   })
 
-  it('says in one line how the designer edited the round, and nothing for a round never edited', () => {
+  describe('the line of an edited round', () => {
     const edited = round({ edits: 2, edited_at: '2026-12-03 14:05:00', result_files: '/private/files/a.png\n/private/files/c.png', previous_files: '/private/files/a.png\n/private/files/b.png', previous_links: 'https://example.test/result-1' })
-    render(<DecisionStep task={task} round={edited} nameOf={nameOf} move={move as never} onBack={vi.fn()} onDone={vi.fn()} />)
-    expect(screen.getByText(`Designer đã sửa 2 lần · lần cuối ${formatServerDatetime('2026-12-03 14:05:00')} · thêm 1 ảnh, gỡ 1 ảnh`)).toBeTruthy()
-    cleanup()
-    render(<DecisionStep task={task} round={round()} nameOf={nameOf} move={move as never} onBack={vi.fn()} onDone={vi.fn()} />)
-    expect(screen.queryByText(/Designer đã sửa/)).toBeNull()
+    const showRound = (shown: typeof edited) => render(<DecisionStep task={task} round={shown} nameOf={nameOf} move={move as never} onBack={vi.fn()} onDone={vi.fn()} />)
+    afterEach(() => vi.useRealTimers())
+
+    it('gives the time alone for an edit made today', () => {
+      vi.useFakeTimers({ toFake: ['Date'] })
+      // 18:00 on Thursday 3 December 2026 in Vietnam, the day of the edit.
+      vi.setSystemTime(new Date('2026-12-03T11:00:00Z'))
+      showRound(edited)
+      expect(screen.getByText('Designer đã sửa 2 lần · lần cuối 14:05 · thêm 1 ảnh, gỡ 1 ảnh')).toBeTruthy()
+    })
+
+    it('gives the day too for an edit made on another day, and nothing for a round never edited', () => {
+      vi.useFakeTimers({ toFake: ['Date'] })
+      // 10:00 on Friday 4 December 2026 in Vietnam, the day after the edit.
+      vi.setSystemTime(new Date('2026-12-04T03:00:00Z'))
+      showRound(edited)
+      expect(screen.getByText(`Designer đã sửa 2 lần · lần cuối ${formatServerDatetime('2026-12-03 14:05:00')} · thêm 1 ảnh, gỡ 1 ảnh`)).toBeTruthy()
+      cleanup()
+      showRound(round())
+      expect(screen.queryByText(/Designer đã sửa/)).toBeNull()
+    })
   })
 
   it('needs a note only to send the work back', async () => {
