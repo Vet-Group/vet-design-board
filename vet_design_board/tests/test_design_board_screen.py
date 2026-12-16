@@ -835,9 +835,7 @@ class TestGridEditable(BoardCase):
 		self.assertEdits(ops, self.done, False, False, False)
 
 	def test_a_designer_changes_nothing_from_the_grid(self):
-		self.assertEqual(
-			{tuple(edits.values()) for edits in self.editable(DRAWER).values()}, {(False, False, False)}
-		)
+		self.assertEqual({tuple(edits.values()) for edits in self.editable(DRAWER).values()}, {(False,) * 7})
 
 	def test_a_row_taken_over_from_lark_is_read_only(self):
 		legacy = self.legacy_task()
