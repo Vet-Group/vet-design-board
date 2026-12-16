@@ -252,7 +252,7 @@ describe('CreateTaskDialog', () => {
 
   it('lists the designers by name only, never by account e-mail (the avatar letters come first)', async () => {
     const { dialog } = openCreate()
-    expect(await listed(dialog, 'Designer')).toEqual(['Chưa giao', 'DODesigner One', 'DTDesigner Two'])
+    expect(await listed(dialog, 'Designer')).toEqual(['Creative Lead giao việc', 'DODesigner One', 'DTDesigner Two'])
   })
 
   it('refuses a quantity outside 1 to 1000', async () => {
@@ -377,19 +377,30 @@ describe('CreateTaskDialog', () => {
     const live = (name: string, default_designer: string | null) => ({ name, label: name, status: 'live' as const, default_designer, may_ask: true })
     const { dialog } = openCreate(null, options({ stores: [live('E2EDS', DESIGNER), live('E2ESECOND', OTHER_DESIGNER), live('E2EBARE', null), live('E2EGHOST', 'ghost@example.test')] }))
     const designer = within(dialog).getByRole('combobox', { name: 'Designer' })
-    expect(designer.textContent).toBe('Chưa giao')
+    expect(designer.textContent).toBe('Creative Lead giao việc')
     await choose(dialog, 'Store', /^E2EDS/)
     expect(designer.textContent).toContain('Designer One')
     // The store's own follows a change of store; one nobody may give the task to is left out.
     await choose(dialog, 'Store', /^E2ESECOND/)
     expect(designer.textContent).toContain('Designer Two')
     await choose(dialog, 'Store', /^E2EGHOST/)
-    expect(designer.textContent).toBe('Chưa giao')
+    expect(designer.textContent).toBe('Creative Lead giao việc')
     await choose(dialog, 'Store', /^E2EDS/)
     // A designer the person picked stays.
     await choose(dialog, 'Designer', /^Designer Two/)
     await choose(dialog, 'Store', /^E2EBARE/)
     expect(designer.textContent).toContain('Designer Two')
+  })
+
+  it('says what an empty designer means: the Creative Lead gives out a design task, any designer takes a video', async () => {
+    const { dialog } = openCreate(null)
+    const designer = within(dialog).getByRole('combobox', { name: 'Designer' })
+    expect(designer.textContent).toBe('Creative Lead giao việc')
+    expect(within(dialog).getByText('Để trống thì task chờ Creative Lead giao.')).toBeTruthy()
+    await userEvent.click(within(dialog).getByRole('radio', { name: 'Video' }))
+    expect(designer.textContent).toBe('Chưa giao')
+    expect(within(dialog).getByText('Để trống: designer nào rảnh sẽ nhận.')).toBeTruthy()
+    expect(within(dialog).queryByText('Để trống thì task chờ Creative Lead giao.')).toBeNull()
   })
 
   const twoStores = () => {

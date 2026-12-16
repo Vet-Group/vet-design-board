@@ -190,19 +190,27 @@ def seed_e2e(run_as, channel_stores: tuple[str, str]) -> dict:
 		.name
 	)
 
-	def new(persona: str | None = "seller", store: str = E2E_STORES["store"]) -> str:
-		brief = {"work_type": "design", "design_store": store, "category": category, "theme": "E2E"}
+	# A general design task is claimed only by the designer it was given to (`flow.claim_problem`).
+	designer = run_as("designer", lambda: frappe.session.user)
+
+	def new(persona: str | None = "seller", store: str = E2E_STORES["store"], **values) -> str:
+		brief = {"work_type": "design", "design_store": store, "category": category, "theme": "E2E", **values}
 		# No persona: the seed's own user (Administrator), who sees every store.
 		made = run_as(persona, design_task.create, **brief) if persona else design_task.create(**brief)
 		return made["task"]
 
 	def handed_in() -> str:
-		task = new()
+		task = new(designer=designer)
 		run_as("designer", design_task.claim, task, "todo")
 		run_as("designer", design_task.submit, task, "in_progress", result_links="https://example.test/e2e")
 		return task
 
-	tasks = {"todo": new(), "in_progress": new(), "submitted": handed_in(), "returned": handed_in()}
+	tasks = {
+		"todo": new(),
+		"in_progress": new(designer=designer),
+		"submitted": handed_in(),
+		"returned": handed_in(),
+	}
 	run_as("designer", design_task.claim, tasks["in_progress"], "todo")
 	run_as("seller", design_task.return_, tasks["returned"], 1, "Đổi màu chữ")
 	tasks["done"] = handed_in()

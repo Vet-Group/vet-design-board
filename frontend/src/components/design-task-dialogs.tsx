@@ -201,11 +201,14 @@ export function DesignerSelect({
   value,
   onChange,
   empty = 'Chưa giao',
+  hint,
 }: {
   designers: DesignBoardOptions['designers']
   value: string
   onChange: (designer: string) => void
   empty?: string | null
+  /** Under the field: what an empty choice means. */
+  hint?: ReactNode
 }) {
   const options: ComboOption[] = [
     ...(empty === null ? [] : [{ value: '', label: empty, leading: <span aria-hidden className="size-5 flex-none rounded-full border border-dashed border-line-strong" /> }]),
@@ -215,7 +218,7 @@ export function DesignerSelect({
     }),
   ]
   return (
-    <PickerField label="Designer">
+    <PickerField label="Designer" hint={hint}>
       {(aria) => <Combobox {...aria} options={options} value={value} onChange={onChange} placeholder="Chọn designer" emptyText="Không có designer khớp." />}
     </PickerField>
   )
@@ -730,6 +733,7 @@ function CreateForm({ options, prefill, onClose, onCreated, onOpenTask }: { opti
         </Section>
         <BriefFields
           wide
+          workType={workType}
           quantity={quantity}
           onQuantity={setQuantity}
           theme={theme}
@@ -767,8 +771,16 @@ function CreateForm({ options, prefill, onClose, onCreated, onOpenTask }: { opti
  * The fields of a brief that "Tạo task" and "Sửa yêu cầu" share, in two groups: who does it and by when (short, so in
  * sight without a scroll), then what is asked. `wide` sets them in two columns (the dialog); `priority` is the dialog's own field.
  */
+/** What leaving the designer empty means, by work type: a general design task waits for the Creative Lead to give it out
+ * (`flow.claim_problem`), a video task is any designer's. */
+const NO_DESIGNER: Record<string, { empty: string; hint: string }> = {
+  design: { empty: 'Creative Lead giao việc', hint: 'Để trống thì task chờ Creative Lead giao.' },
+  video: { empty: 'Chưa giao', hint: 'Để trống: designer nào rảnh sẽ nhận.' },
+}
+
 function BriefFields(props: {
   wide?: boolean
+  workType: string
   quantity: string
   onQuantity: (value: string) => void
   theme: string
@@ -792,7 +804,7 @@ function BriefFields(props: {
   return (
     <>
       <Section title="Ai làm, khi nào" wide={props.wide}>
-        <DesignerSelect designers={props.designers} value={props.designer} onChange={props.onDesigner} />
+        <DesignerSelect designers={props.designers} value={props.designer} onChange={props.onDesigner} {...NO_DESIGNER[props.workType]} />
         {props.priority}
         <DeadlineField value={props.deadline} onChange={props.onDeadline} error={props.deadlineError} />
         <Field label="Số lượng" error={quantityOk(props.quantity) ? undefined : `Từ 1 đến ${MAX_QUANTITY}`}>
@@ -877,6 +889,7 @@ export function EditBriefStep({ task, options, onBack, onDone }: { task: DesignT
     >
       <CategoryPicker categories={options.categories} value={category} onChange={setCategory} product={task.work_type === 'design' ? task.product : null} required />
       <BriefFields
+        workType={task.work_type}
         quantity={quantity}
         onQuantity={setQuantity}
         theme={theme}

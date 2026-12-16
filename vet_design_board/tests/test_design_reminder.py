@@ -123,7 +123,9 @@ class TestSlots(ReminderCase):
 
 	def test_the_scheduler_runs_the_job_at_those_hours_and_never_on_a_sunday(self):
 		crons = [
-			cron for cron, jobs in hooks.scheduler_events["cron"].items() if "design_reminder" in str(jobs)
+			cron
+			for cron, jobs in hooks.scheduler_events["cron"].items()
+			if "design_reminder.run" in str(jobs)
 		]
 		self.assertEqual(crons, ["0 9,14 * * 1-6"])
 		self.assertIn("vet_design_board.design_reminder.run", hooks.scheduler_events["cron"][crons[0]])

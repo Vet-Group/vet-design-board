@@ -17,7 +17,7 @@ class EditCase(TaskCase):
 		return self.as_user(user, self.private_file, data)
 
 	def handed_in(self, *files, **brief) -> str:
-		task = self.new(**brief)["task"]
+		task = self.new(**{"designer": DRAWER, **brief})["task"]
 		self.as_user(DRAWER, design_task.claim, task, "todo")
 		self.as_user(
 			DRAWER,

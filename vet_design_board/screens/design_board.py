@@ -458,9 +458,10 @@ def _category_names(rows: list) -> dict[str, str]:
 
 
 def _cards(rows: list) -> list[dict]:
-	"""Rows with the category's name, the names of the people, whether the task is late, how many orders hold its SKU
-	(`sales`) and the cover: the public URL of its preview (`cover`) and the private URL of the image it was made from
-	(`cover_full`), never the object key. Fills `rows` in place and returns the same list (`board` relies on it)."""
+	"""Rows with the category's name, the names of the people, whether the task is late, whether the reader may claim
+	it (`claimable`, `flow.claim_problem`), how many orders hold its SKU (`sales`) and the cover: the public URL of its
+	preview (`cover`) and the private URL of the image it was made from (`cover_full`), never the object key. Fills
+	`rows` in place and returns the same list (`board` relies on it)."""
 	categories = _category_names(rows)
 	now = now_datetime()
 	base = thumbs.public_base() if any(row.get("cover_thumb") for row in rows) else None
@@ -471,6 +472,16 @@ def _cards(rows: list) -> list[dict]:
 		row["category_name"] = categories.get(row.category)
 		row["overdue"] = flow.is_overdue(
 			get_datetime(row.deadline) if row.deadline else None, row.status, now
+		)
+	user = frappe.session.user
+	works = access.allows(FEATURE_OF["claim"], user)
+	for row in rows:
+		# Whether the card offers "Nhận việc" to the person reading it; `claim` decides again.
+		row["claimable"] = (
+			works
+			and not row.get("is_legacy")
+			and row.status == flow.TODO
+			and flow.claim_problem(row.work_type, row.designer, user) is None
 		)
 	since = _status_since([row.name for row in rows if not row.get("is_legacy")])
 	edits = _last_edits([row for row in rows if row.status == flow.SUBMITTED and not row.get("is_legacy")])
@@ -1273,8 +1284,8 @@ def _actions(doc, facts: dict | None = None) -> dict:
 			reason = NOT_NOW
 		elif action == "resume" and doc.paused_from not in flow.MOVES["pause"][0]:
 			reason = NOT_NOW
-		elif action == "claim" and doc.designer and doc.designer != user:
-			reason = "Task đã giao cho người khác."
+		elif action == "claim" and (problem := flow.claim_problem(doc.work_type, doc.designer, user)):
+			reason = problem
 		elif action == "unclaim" and doc.designer != user:
 			reason = "Chỉ designer đang giữ task mới trả lại được."
 		elif action == "unclaim" and cint(doc.rounds_count):

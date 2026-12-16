@@ -106,7 +106,7 @@ class TestQueue(LarkCase):
 		self.configure()
 		self.assertNotIn("Lark", " ".join(design_board_setup.missing()))
 		created = []
-		jobs = self.queued(lambda: created.append(self.new()["task"]))
+		jobs = self.queued(lambda: created.append(self.new(designer=DRAWER)["task"]))
 		task = created[0]
 		self.assertEqual(
 			jobs,
@@ -130,7 +130,9 @@ class TestQueue(LarkCase):
 		jobs = self.queued(two_rounds)
 		self.assertEqual([(j["kind"], j["round_no"]) for j in jobs], [("submitted", 1), ("submitted", 2)])
 		self.assertEqual(self.queued(lambda: self.as_user(SELLER_A, design_task.approve, task, 2)), [])
-		revised = self.queued(lambda: self.as_user(SELLER_A, design_task.revise, task, "Thêm chữ"))
+		revised = self.queued(
+			lambda: self.as_user(SELLER_A, design_task.revise, task, "Thêm chữ", designer=DRAWER)
+		)
 		self.assertEqual([j["kind"] for j in revised], ["created"])
 
 	def test_a_queued_card_reaches_the_job_through_the_real_enqueue(self):
@@ -269,7 +271,7 @@ class TestDigest(LarkCase):
 
 	def returned(self, times: int) -> str:
 		"""A task of the store `ABC` its seller sent back `times` times; returns its name."""
-		task = self.new()["task"]
+		task = self.new(designer=DRAWER)["task"]
 		with patch.object(frappe, "enqueue"):
 			self.as_user(DRAWER, design_task.claim, task, "todo")
 			seen = "in_progress"
@@ -353,7 +355,7 @@ class TestDigest(LarkCase):
 
 	def test_a_claim_or_a_submission_ends_the_stillness(self):
 		self.configure()
-		task = self.new()["task"]
+		task = self.new(designer=DRAWER)["task"]
 		self.idle(task, 5)
 		with patch.object(frappe, "enqueue"):
 			self.as_user(DRAWER, design_task.claim, task, "todo")
@@ -362,7 +364,7 @@ class TestDigest(LarkCase):
 
 	def test_a_revision_starts_its_clock_when_it_is_asked_for(self):
 		self.configure()
-		task = self.new()["task"]
+		task = self.new(designer=DRAWER)["task"]
 		with patch.object(frappe, "enqueue"):
 			self.as_user(DRAWER, design_task.claim, task, "todo")
 			self.as_user(DRAWER, design_task.submit, task, "in_progress", result_links=LINK)

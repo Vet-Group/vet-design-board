@@ -313,7 +313,6 @@ function Board({
   lanes,
   shut,
   onShutLane,
-  viewer,
   onClaim,
 }: {
   columns: ColumnView[]
@@ -340,8 +339,7 @@ function Board({
   lanes: boolean
   shut: ReadonlySet<string>
   onShutLane: (lane: string) => void
-  /** The signed-in user, and the claim a card's "Nhận việc" runs; none for a person who does not take work. */
-  viewer: string
+  /** The claim a card's "Nhận việc" runs; none for a person who does not take work. */
   onClaim?: (card: DesignTaskCard) => Promise<void>
 }) {
   const [tab, setTab] = useState<DesignColumnStatus>('todo')
@@ -461,7 +459,7 @@ function Board({
     <ul className="m-0 flex list-none flex-col gap-2 p-0">
       {cards.map((card) => (
         <DragCard key={card.name} card={card} drag={drag} density={density}>
-          <BoardCard card={card} options={options} density={density} onOpen={onOpen} selected={selected.has(card.name)} onSelect={onSelect} viewer={viewer} onClaim={onClaim} />
+          <BoardCard card={card} options={options} density={density} onOpen={onOpen} selected={selected.has(card.name)} onSelect={onSelect} onClaim={onClaim} />
         </DragCard>
       ))}
     </ul>
@@ -1636,7 +1634,6 @@ function BoardScreen({ mayCreate, mayManage, mayWork, mayDecide }: { mayCreate: 
             lanes={lanes}
             shut={shutLanes}
             onShutLane={(lane) => setShutLanes((now) => new Set(now.has(lane) ? [...now].filter((entry) => entry !== lane) : [...now, lane]))}
-            viewer={session.user}
             onClaim={mayWork ? claimCard : undefined}
           />
         </div>

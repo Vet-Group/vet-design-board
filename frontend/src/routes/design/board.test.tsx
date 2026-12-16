@@ -2890,17 +2890,22 @@ describe('the claim button on a card', () => {
   const button = () => screen.queryByRole('button', { name: 'Nhận việc MUG-ABC61' })
   const toast = () => screen.getByRole('status', { name: 'Kết quả thao tác' })
 
-  it('is offered only to a person who takes work', () => {
-    state.board = query(board([card()]))
+  it('is offered only to a person who takes work, on a card the server says they may claim', () => {
+    state.board = query(board([card({ claimable: true })]))
     renderBoard('/design/board')
     expect(button()).toBeNull()
     cleanup()
     renderBoard('/design/board', WORKER)
     expect(button()).toBeTruthy()
+    cleanup()
+    // A general design task nobody was given waits for the Creative Lead.
+    state.board = query(board([card({ claimable: false })]))
+    renderBoard('/design/board', WORKER)
+    expect(button()).toBeNull()
   })
 
   it('claims the card through the call of the sheet without opening it, and offers the way back', async () => {
-    state.board = query(board([card()]))
+    state.board = query(board([card({ claimable: true })]))
     claimRun.mockResolvedValue('in_progress')
     unclaimRun.mockResolvedValue('todo')
     renderBoard('/design/board', WORKER)
@@ -2915,7 +2920,7 @@ describe('the claim button on a card', () => {
   })
 
   it("says the server's refusal in the toast of the board and lets the person try again", async () => {
-    state.board = query(board([card()]))
+    state.board = query(board([card({ claimable: true })]))
     claimRun.mockRejectedValue({ kind: 'server', status: 403, title: 'Không thực hiện được', detail: 'Task đã giao cho người khác.' } satisfies UiError)
     renderBoard('/design/board', WORKER)
     await userEvent.click(button() as HTMLElement)
@@ -2924,7 +2929,7 @@ describe('the claim button on a card', () => {
   })
 
   it('gives the focus back to the card a refused claim left, and to the next card after a claim', async () => {
-    state.board = query(board([card(), card({ name: 'DT-0002', sku: 'MUG-ABC62' })]))
+    state.board = query(board([card({ claimable: true }), card({ name: 'DT-0002', sku: 'MUG-ABC62', claimable: true })]))
     // The card the person acted on leaves the focus behind, as the board does when it moves a card.
     const dropFocus = () => (document.activeElement as HTMLElement).blur()
     claimRun.mockImplementationOnce(async () => {
@@ -2943,7 +2948,7 @@ describe('the claim button on a card', () => {
   })
 
   it('leaves the focus where the person put it while a claim is on its way', async () => {
-    state.board = query(board([card(), card({ name: 'DT-0002', sku: 'MUG-ABC62' })]))
+    state.board = query(board([card({ claimable: true }), card({ name: 'DT-0002', sku: 'MUG-ABC62', claimable: true })]))
     claimRun.mockResolvedValue('in_progress')
     renderBoard('/design/board', WORKER)
     await userEvent.click(button() as HTMLElement)

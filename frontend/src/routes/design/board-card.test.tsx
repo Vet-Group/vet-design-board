@@ -353,12 +353,12 @@ describe('BoardCard claim button', () => {
   const ME = 'designer@example.test'
   function renderClaimable(extra: Partial<DesignTaskCard> = {}, onClaim: (card: DesignTaskCard) => Promise<void> = vi.fn().mockResolvedValue(undefined), density: CardDensity = 'wide') {
     const onOpen = vi.fn()
-    render(<BoardCard card={card(extra)} options={options()} density={density} onOpen={onOpen} viewer={ME} onClaim={onClaim} />)
+    render(<BoardCard card={card({ claimable: true, ...extra })} options={options()} density={density} onOpen={onOpen} onClaim={onClaim} />)
     return { onOpen, onClaim }
   }
   const claimButton = () => screen.queryByRole('button', { name: 'Nhận việc MUG-ABC61' })
 
-  it('offers the claim on a waiting card nobody holds or the viewer holds, named by its SKU', () => {
+  it('offers the claim on a waiting card the server says the viewer may claim, named by its SKU', () => {
     renderClaimable()
     expect(claimButton()?.textContent).toBe('Nhận việc')
     cleanup()
@@ -366,14 +366,14 @@ describe('BoardCard claim button', () => {
     expect(claimButton()).toBeTruthy()
   })
 
-  it('offers nothing on another status, a card held by another designer, a Lark row, or without a claim to run', () => {
+  it('offers nothing on a card the server refuses (a design task waiting for the Creative Lead), another status, or without a claim to run', () => {
+    renderClaimable({ claimable: false })
+    expect(claimButton()).toBeNull()
+    cleanup()
+    renderClaimable({ designer: 'drawer@example.test', claimable: false })
+    expect(claimButton()).toBeNull()
+    cleanup()
     renderClaimable({ status: 'in_progress' })
-    expect(claimButton()).toBeNull()
-    cleanup()
-    renderClaimable({ designer: 'drawer@example.test' })
-    expect(claimButton()).toBeNull()
-    cleanup()
-    renderClaimable({ is_legacy: 1 })
     expect(claimButton()).toBeNull()
     cleanup()
     renderCard()

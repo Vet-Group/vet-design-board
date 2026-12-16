@@ -33,7 +33,7 @@ class BoardCase(TaskCase):
 		super().setUp()
 		self.store("XYZ", CHANNEL_B)
 		self.todo = self.new(designer=DRAWER)["task"]
-		self.working = self.new()["task"]
+		self.working = self.new(designer=DRAWER)["task"]
 		self.as_user(DRAWER, design_task.claim, self.working, "todo")
 		self.handed_in = self.submitted()
 		self.done = self.done_task()
@@ -1030,7 +1030,7 @@ class TestSheet(BoardCase):
 
 	def test_the_sheet_shows_the_brief_images_apart_from_the_results(self):
 		brief = self.as_user(SELLER_A, self.private_file)
-		task = self.new(reference_files=[brief.name])["task"]
+		task = self.new(designer=DRAWER, reference_files=[brief.name])["task"]
 		result = self.as_user(DRAWER, self.private_file, b"result")
 		self.as_user(DRAWER, design_task.claim, task, "todo")
 		self.as_user(DRAWER, design_task.submit, task, "in_progress", result_files=[result.name])
@@ -1057,7 +1057,7 @@ class TestSheet(BoardCase):
 		self.assertEqual(self.allowed(SELLER_A, self.done)["revise"], "SKU của task này đã huỷ.")
 
 	def test_the_designer_who_holds_a_task_in_progress_may_give_it_back(self):
-		task = self.new()["task"]
+		task = self.new(designer=DRAWER)["task"]
 		self.assertEqual(self.allowed(DRAWER, task)["unclaim"], design_board.NOT_NOW)
 		self.as_user(DRAWER, design_task.claim, task, "todo")
 		self.assertIsNone(self.allowed(DRAWER, task)["unclaim"])
@@ -1226,7 +1226,7 @@ class TestCover(BoardCase):
 
 	def test_the_sheet_names_the_thumbnail_of_each_result_image_by_the_digest_of_its_file(self):
 		result = self.as_user(DRAWER, self.private_file, b"result")
-		task = self.new()["task"]
+		task = self.new(designer=DRAWER)["task"]
 		self.as_user(DRAWER, design_task.claim, task, "todo")
 		self.as_user(DRAWER, design_task.submit, task, "in_progress", result_files=[result.name])
 		url, digest = frappe.db.get_value("File", result.name, ["file_url", "content_hash"])

@@ -46,6 +46,8 @@ from vet_design_board.tests.design_board_testing import (
 SELLER_DRAWER, DRAWER_2 = (testing.email(f"desboard-{n}") for n in ("seller-drawer", "drawer-2"))
 TEE_CATEGORY = "Áo thun"
 LINK = "https://example.test/result"
+# An open-queue task: any designer claims a video task nobody holds (`flow.claim_problem`).
+VIDEO = {"work_type": "video", "product": "VMUG"}
 
 
 def file_bytes(file_name: str) -> bytes:
@@ -101,7 +103,7 @@ class TaskCase(DesignBoardCase):
 		return self.as_user(user, design_task.create, **values)
 
 	def submitted(self, **values) -> str:
-		task = self.new(**values)["task"]
+		task = self.new(**{"designer": DRAWER, **values})["task"]
 		self.as_user(DRAWER, design_task.claim, task, "todo")
 		self.as_user(DRAWER, design_task.submit, task, "in_progress", result_links=LINK)
 		return task
@@ -142,7 +144,7 @@ class TaskCase(DesignBoardCase):
 
 class TestPath(TaskCase):
 	def test_the_full_path_counts_rounds_designers_history_and_points(self):
-		out = self.new(quantity=3)
+		out = self.new(quantity=3, designer=DRAWER)
 		task = out["task"]
 		self.assertEqual(out["sku"], "MUG-ABC1")
 		self.assertEqual(frappe.db.get_value(SKU, {"sku": "MUG-ABC1"}, "first_task"), task)
@@ -172,7 +174,7 @@ class TestPath(TaskCase):
 		as_json = '["<img src=x onerror=alert(1)>"]'
 		# A tag nothing closes: the sanitizer would drop it with every word after it, so its `<` is made inert.
 		unclosed = "Size S<M, mẫu <img src=x onerror=alert(1)"
-		task = self.new(request_text=as_json, theme="Chữ < 5cm, viền > 2mm")["task"]
+		task = self.new(designer=DRAWER, request_text=as_json, theme="Chữ < 5cm, viền > 2mm")["task"]
 		created = self.field(task, "request_text")
 		self.as_user(SELLER_A, design_task.update, task, "todo", {"request_text": unclosed})
 		self.as_user(DRAWER, design_task.claim, task, "todo")
@@ -231,9 +233,9 @@ class TestPath(TaskCase):
 			with self.subTest(file_name=file_name), self.assertRaisesRegex(frappe.ValidationError, "JPG"):
 				self.new(reference_files=[page.name])
 			self.assertFalse(frappe.db.get_value("File", page.name, "attached_to_name"))
-		task = self.new(reference_files=[upload(SELLER_A, n).name for n in ("a.JPG", "b.webp", "c.pdf")])[
-			"task"
-		]
+		task = self.new(
+			designer=DRAWER, reference_files=[upload(SELLER_A, n).name for n in ("a.JPG", "b.webp", "c.pdf")]
+		)["task"]
 		self.as_user(DRAWER, design_task.claim, task, "todo")
 		with self.assertRaisesRegex(frappe.ValidationError, "JPG"):
 			self.as_user(
@@ -249,7 +251,7 @@ class TestPath(TaskCase):
 		self.assertFalse(frappe.db.exists("VET Design", "VIDEO-VMUG-ABC1"))
 
 	def test_a_stale_status_is_refused_and_writes_nothing(self):
-		task = self.new()["task"]
+		task = self.new(designer=DRAWER)["task"]
 		self.as_user(DRAWER, design_task.claim, task, "todo")
 		events = self.field(task, "events_count")
 		with self.assertRaisesRegex(frappe.ValidationError, "đã đổi trạng thái"):
@@ -273,7 +275,7 @@ class TestPath(TaskCase):
 		self.assertEqual(self.field(task, "designer"), DRAWER)
 
 	def test_pause_and_resume_return_to_where_the_task_was(self):
-		task = self.new()["task"]
+		task = self.new(designer=DRAWER)["task"]
 		self.as_user(DRAWER, design_task.claim, task, "todo")
 		with self.assertRaisesRegex(frappe.ValidationError, "lý do"):
 			self.as_user(SELLER_A, design_task.pause, task, "in_progress", " ")
@@ -296,7 +298,7 @@ class TestPath(TaskCase):
 			self.new(user=LEAD_SELLER, design_store="XYZ", designer=SELLER_DRAWER)
 
 	def test_a_designer_who_took_an_unassigned_task_gives_it_back_unassigned(self):
-		task = self.new()["task"]
+		task = self.new(**VIDEO)["task"]
 		self.as_user(DRAWER, design_task.claim, task, "todo")
 		self.assertEqual(frappe.get_doc(TASK, task).events[-1].note, f"designer:  → {DRAWER}")
 		self.assertEqual(self.as_user(DRAWER, design_task.unclaim, task, "in_progress"), "todo")
@@ -316,14 +318,14 @@ class TestPath(TaskCase):
 			self.as_user(DRAWER_2, design_task.claim, task, "todo")
 
 	def test_a_claim_without_a_note_gives_the_task_back_with_its_designer(self):
-		task = self.new()["task"]
+		task = self.new(**VIDEO)["task"]
 		self.as_user(DRAWER, design_task.claim, task, "todo")
 		frappe.db.set_value(EVENT, {"parent": task, "event": "claimed"}, "note", None)
 		self.as_user(DRAWER, design_task.unclaim, task, "in_progress")
 		self.assertEqual(self.field(task, "designer"), DRAWER)
 
 	def test_a_task_a_lead_gave_back_to_its_claimer_keeps_them_when_given_back(self):
-		task = self.new()["task"]
+		task = self.new(**VIDEO)["task"]
 		self.as_user(DRAWER, design_task.claim, task, "todo")
 		self.as_user(LEAD, design_task.assign, task, DRAWER_2, "in_progress")
 		self.as_user(LEAD, design_task.assign, task, DRAWER, "in_progress")
@@ -331,14 +333,14 @@ class TestPath(TaskCase):
 		self.assertEqual((self.field(task, "status"), self.field(task, "designer")), ("todo", DRAWER))
 
 	def test_a_designer_a_lead_handed_a_claimed_task_to_keeps_it_when_giving_it_back(self):
-		task = self.new()["task"]
+		task = self.new(**VIDEO)["task"]
 		self.as_user(DRAWER, design_task.claim, task, "todo")
 		self.as_user(LEAD, design_task.assign, task, DRAWER_2, "in_progress")
 		self.as_user(DRAWER_2, design_task.unclaim, task, "in_progress")
 		self.assertEqual((self.field(task, "status"), self.field(task, "designer")), ("todo", DRAWER_2))
 
 	def test_only_the_designer_who_holds_a_task_in_progress_gives_it_back(self):
-		task = self.new()["task"]
+		task = self.new(**VIDEO)["task"]
 		with self.assertRaises(frappe.PermissionError):
 			self.as_user(DRAWER, design_task.unclaim, task, "todo")
 		self.as_user(DRAWER, design_task.claim, task, "todo")
@@ -360,7 +362,7 @@ class TestPath(TaskCase):
 		with self.assertRaisesRegex(frappe.ValidationError, "Đã gửi kết quả"):
 			self.as_user(DRAWER, design_task.unclaim, task, "submitted")
 		self.assertEqual(self.field(task, "status"), "submitted")
-		running = self.new()["task"]
+		running = self.new(designer=DRAWER)["task"]
 		self.as_user(DRAWER, design_task.claim, running, "todo")
 		frappe.db.set_value(TASK, running, "rounds_count", 1)
 		with self.assertRaisesRegex(frappe.ValidationError, "Đã gửi kết quả"):
@@ -368,13 +370,13 @@ class TestPath(TaskCase):
 		self.assertEqual(self.field(running, "status"), "in_progress")
 
 	def test_a_submission_needs_a_link_or_an_image(self):
-		task = self.new()["task"]
+		task = self.new(designer=DRAWER)["task"]
 		self.as_user(DRAWER, design_task.claim, task, "todo")
 		with self.assertRaisesRegex(frappe.ValidationError, "ít nhất một link"):
 			self.as_user(DRAWER, design_task.submit, task, "in_progress", result_links="  ")
 
 	def test_nobody_approves_their_own_round(self):
-		task = self.new()["task"]
+		task = self.new(designer=SELLER_DRAWER)["task"]
 		self.as_user(SELLER_DRAWER, design_task.claim, task, "todo")
 		self.as_user(SELLER_DRAWER, design_task.submit, task, "in_progress", result_links=LINK)
 		for decide in (design_task.approve, design_task.return_):
@@ -462,7 +464,7 @@ class TestNumbers(TaskCase):
 		parent = self.done_task(quantity=2)
 		with self.assertRaisesRegex(frappe.ValidationError, "yêu cầu sửa"):
 			self.as_user(SELLER_A, design_task.revise, parent, " ")
-		out = self.as_user(SELLER_A, design_task.revise, parent, "Đổi màu nền")
+		out = self.as_user(SELLER_A, design_task.revise, parent, "Đổi màu nền", designer=DRAWER)
 		child = frappe.get_doc(TASK, out["task"])
 		self.assertEqual(
 			(child.sku, child.revision_of, child.status, child.quantity), ("MUG-ABC1", parent, "todo", 2)
@@ -554,7 +556,7 @@ class TestResentRequests(TaskCase):
 
 class TestBriefAndNotes(TaskCase):
 	def test_the_brief_changes_only_while_nobody_works_on_it(self):
-		task = self.new()["task"]
+		task = self.new(designer=DRAWER)["task"]
 		with self.assertRaisesRegex(frappe.ValidationError, "mã sản phẩm khác"):
 			self.as_user(SELLER_A, design_task.update, task, "todo", {"category": self.tee})
 		with self.assertRaisesRegex(frappe.ValidationError, "Chỉ đổi được"):
@@ -613,7 +615,7 @@ class TestBriefAndNotes(TaskCase):
 		with self.assertRaisesRegex(frappe.ValidationError, "Tải ảnh lên trước"):
 			self.new(reference_files=[theirs.name])
 		mine = self.as_user(SELLER_A, self.private_file)
-		task = self.new(reference_files=json.dumps([mine.name]))["task"]
+		task = self.new(designer=DRAWER, reference_files=json.dumps([mine.name]))["task"]
 		self.assertEqual(
 			frappe.db.get_value("File", mine.name, ["attached_to_doctype", "attached_to_name"]), (TASK, task)
 		)

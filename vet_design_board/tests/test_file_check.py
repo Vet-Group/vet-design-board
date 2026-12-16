@@ -113,7 +113,7 @@ class TestCheckARound(TaskCase):
 		)
 
 	def test_submit_queues_the_check_which_fills_the_round_once(self):
-		task = self.new()["task"]
+		task = self.new(designer=DRAWER)["task"]
 		self.as_user(DRAWER, design_task.claim, task, "todo")
 		files = [
 			self.upload("art.png", half_transparent()),
@@ -156,7 +156,7 @@ class TestCheckARound(TaskCase):
 		self.assertEqual(json.loads(frappe.get_doc(TASK, task).rounds[0].file_check), json.loads(stored))
 
 	def test_a_bucket_down_for_one_round_leaves_it_for_the_next_run_and_checks_the_others(self):
-		task = self.new()["task"]
+		task = self.new(designer=DRAWER)["task"]
 		self.as_user(DRAWER, design_task.claim, task, "todo")
 		old = self.upload("old.png", encoded("PNG", (40, 30), color=(1, 1, 1)))
 		with patch.object(file_check, "queue"):
