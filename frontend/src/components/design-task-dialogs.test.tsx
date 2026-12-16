@@ -252,7 +252,7 @@ describe('CreateTaskDialog', () => {
 
   it('lists the designers by name only, never by account e-mail (the avatar letters come first)', async () => {
     const { dialog } = openCreate()
-    expect(await listed(dialog, 'Designer')).toEqual(['Chưa giao', 'DODesigner One', 'DTDesigner Two'])
+    expect(await listed(dialog, 'Designer')).toEqual(['Creative Lead giao việc', 'DODesigner One', 'DTDesigner Two'])
   })
 
   it('refuses a quantity outside 1 to 1000', async () => {
@@ -373,23 +373,28 @@ describe('CreateTaskDialog', () => {
     expect(within(filtered.dialog).getByText('Còn thiếu: Store, Loại thiết kế')).toBeTruthy()
   })
 
-  it("starts the designer from the store's own until the person picks one", async () => {
+  it("leaves the designer empty whatever the store's own designer", async () => {
+    // Owner decision 2026-12-16: empty is the default, so a design task waits for the Creative Lead to give it out.
     const live = (name: string, default_designer: string | null) => ({ name, label: name, status: 'live' as const, default_designer, may_ask: true })
-    const { dialog } = openCreate(null, options({ stores: [live('E2EDS', DESIGNER), live('E2ESECOND', OTHER_DESIGNER), live('E2EBARE', null), live('E2EGHOST', 'ghost@example.test')] }))
+    const { dialog } = openCreate(null, options({ stores: [live('E2EDS', DESIGNER), live('E2ESECOND', OTHER_DESIGNER)] }))
     const designer = within(dialog).getByRole('combobox', { name: 'Designer' })
-    expect(designer.textContent).toBe('Chưa giao')
     await choose(dialog, 'Store', /^E2EDS/)
-    expect(designer.textContent).toContain('Designer One')
-    // The store's own follows a change of store; one nobody may give the task to is left out.
+    expect(designer.textContent).toBe('Creative Lead giao việc')
+    // A designer the person picked stays when the store changes.
+    await choose(dialog, 'Designer', /^Designer Two/)
     await choose(dialog, 'Store', /^E2ESECOND/)
     expect(designer.textContent).toContain('Designer Two')
-    await choose(dialog, 'Store', /^E2EGHOST/)
+  })
+
+  it('says what an empty designer means: the Creative Lead gives out a design task, any designer takes a video', async () => {
+    const { dialog } = openCreate(null)
+    const designer = within(dialog).getByRole('combobox', { name: 'Designer' })
+    expect(designer.textContent).toBe('Creative Lead giao việc')
+    expect(within(dialog).getByText('Để trống thì task chờ Creative Lead giao.')).toBeTruthy()
+    await userEvent.click(within(dialog).getByRole('radio', { name: 'Video' }))
     expect(designer.textContent).toBe('Chưa giao')
-    await choose(dialog, 'Store', /^E2EDS/)
-    // A designer the person picked stays.
-    await choose(dialog, 'Designer', /^Designer Two/)
-    await choose(dialog, 'Store', /^E2EBARE/)
-    expect(designer.textContent).toContain('Designer Two')
+    expect(within(dialog).getByText('Để trống: designer nào rảnh sẽ nhận.')).toBeTruthy()
+    expect(within(dialog).queryByText('Để trống thì task chờ Creative Lead giao.')).toBeNull()
   })
 
   const twoStores = () => {
@@ -722,6 +727,15 @@ describe('steps of the sheet', () => {
     await waitFor(() => expect(onDone).toHaveBeenCalledWith('Đã lưu yêu cầu'))
     expect(runs.update).toHaveBeenCalledWith({ task: 'DT-0001', seen_status: 'todo', changes: JSON.stringify({ theme: 'Dogs' }) })
     expect(runs.assign).toHaveBeenCalledWith({ task: 'DT-0001', designer: OTHER_DESIGNER, seen_status: 'todo' })
+  })
+
+  it('offers no empty designer for a task already given out, and says what empty means for one that is not', async () => {
+    const { unmount } = render(<EditBriefStep task={fields({ designer: DESIGNER })} options={options()} onBack={vi.fn()} onDone={vi.fn()} />)
+    await userEvent.click(screen.getByRole('combobox', { name: 'Designer' }))
+    expect(screen.queryByRole('option', { name: /Creative Lead giao việc/ })).toBeNull()
+    unmount()
+    render(<EditBriefStep task={fields({ designer: null })} options={options()} onBack={vi.fn()} onDone={vi.fn()} />)
+    expect(screen.getByRole('combobox', { name: 'Designer' }).textContent).toBe('Creative Lead giao việc')
   })
 
   it('saves the brief with Ctrl+Enter from a field', async () => {

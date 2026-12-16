@@ -366,6 +366,15 @@ class TestCard(CommentCase):
 			[{"queue": "short", "task": task, "commenter": SELLER_A, "enqueue_after_commit": True}],
 		)
 
+	def test_a_comment_on_a_design_task_nobody_was_given_queues_no_card(self):
+		# The designers group never heard of it: it waits for the Creative Lead to give it out.
+		task = self.new()["task"]
+		with patch.object(frappe, "enqueue") as enqueue:
+			self.comment(SELLER_A, task)
+		self.assertNotIn(
+			design_lark.COMMENT_JOB, [call.args[0] for call in enqueue.call_args_list if call.args]
+		)
+
 	def test_two_comments_in_a_window_send_one_card_and_the_next_window_a_second(self):
 		task = self.new(designer=DRAWER)["task"]
 		self.replies_for(2)

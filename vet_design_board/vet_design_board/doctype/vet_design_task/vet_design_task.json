@@ -48,6 +48,7 @@
   "order_design",
   "placement",
   "order_key",
+  "brief_shape",
   "fix_requested",
   "fix_note",
   "void_reason",
@@ -344,6 +345,14 @@
    "unique": 1
   },
   {
+   "description": "Work type `order`: the shape of the customer's brief, as JSON, for a designer who has not claimed the task: the names of the fields shown, how many are pictures and whether anything was typed, never a value (`core.design_order.brief_shape`).",
+   "fieldname": "brief_shape",
+   "fieldtype": "Small Text",
+   "label": "Hình dạng brief",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
    "default": "0",
    "description": "Work type `order`: Fulfillment asked for a fix of the file taken in; the designer submits again.",
    "fieldname": "fix_requested",
@@ -446,7 +455,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-15 18:00:00.000000",
+ "modified": "2026-12-16 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "VET Design Board",
  "name": "VET Design Task",

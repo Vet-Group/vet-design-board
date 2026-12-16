@@ -138,7 +138,7 @@ const urlParsers = {
   sort: parseAsString,
   task: parseAsString,
   decide: parseAsInteger,
-  step: parseAsStringLiteral(['submit', 'pause'] as const),
+  step: parseAsStringLiteral(['submit', 'pause', 'claim'] as const),
   from: parseAsString,
   to: parseAsString,
   category: parseAsString,
@@ -313,7 +313,6 @@ function Board({
   lanes,
   shut,
   onShutLane,
-  viewer,
   onClaim,
 }: {
   columns: ColumnView[]
@@ -340,8 +339,7 @@ function Board({
   lanes: boolean
   shut: ReadonlySet<string>
   onShutLane: (lane: string) => void
-  /** The signed-in user, and the claim a card's "Nhận việc" runs; none for a person who does not take work. */
-  viewer: string
+  /** The claim a card's "Nhận việc" runs; none for a person who does not take work. */
   onClaim?: (card: DesignTaskCard) => Promise<void>
 }) {
   const [tab, setTab] = useState<DesignColumnStatus>('todo')
@@ -461,7 +459,7 @@ function Board({
     <ul className="m-0 flex list-none flex-col gap-2 p-0">
       {cards.map((card) => (
         <DragCard key={card.name} card={card} drag={drag} density={density}>
-          <BoardCard card={card} options={options} density={density} onOpen={onOpen} selected={selected.has(card.name)} onSelect={onSelect} viewer={viewer} onClaim={onClaim} />
+          <BoardCard card={card} options={options} density={density} onOpen={onOpen} selected={selected.has(card.name)} onSelect={onSelect} onClaim={onClaim} />
         </DragCard>
       ))}
     </ul>
@@ -969,14 +967,14 @@ function BoardScreen({ mayCreate, mayManage, mayWork, mayDecide }: { mayCreate: 
   const unclaim = useUnclaimDesignTask().run
   // The button on a card ("Nhận việc"): the same call as the sheet's, the server's refusal said in the toast. Bound
   // once, so the memoised cards keep their render; it reads what is current when it is pressed.
-  const claimNow = useRef<(card: DesignTaskCard) => Promise<void>>(async () => undefined)
+  const claimNow = useRef<(card: DesignTaskCard, category?: string) => Promise<void>>(async () => undefined)
   useEffect(() => {
     // The focus is the person's own when it is still somewhere on the page; only a focus the move dropped is given back.
     const lost = () => !document.activeElement || document.activeElement === document.body || !document.activeElement.isConnected
-    claimNow.current = async (card) => {
+    claimNow.current = async (card, category) => {
       const next = nextInColumn(card.name)
       try {
-        const said = await claimWithUndo({ task: card.name, sku: card.sku, seen: card.status, move, claim, unclaim })
+        const said = await claimWithUndo({ task: card.name, sku: card.sku, seen: card.status, move, claim, unclaim, category })
         done(said.message, said.undo)
         // The claimed card has left "Chờ làm": the focus goes to the card that took its place, else to the claimed card.
         requestAnimationFrame(() => lost() && (next ? cardElement(next) : cardElement(card.name))?.focus())
@@ -987,7 +985,7 @@ function BoardScreen({ mayCreate, mayManage, mayWork, mayDecide }: { mayCreate: 
       }
     }
   })
-  const claimCard = useCallback((card: DesignTaskCard) => claimNow.current(card), [])
+  const claimCard = useCallback((card: DesignTaskCard, category?: string) => claimNow.current(card, category), [])
   const drag = useBoardDrag({
     move,
     onSay: say,
@@ -1177,6 +1175,7 @@ function BoardScreen({ mayCreate, mayManage, mayWork, mayDecide }: { mayCreate: 
     onSay: say,
     onDone: done,
     onDecide: (task) => void setUrl({ task, decide: 1, step: null }),
+    onClaimStep: (task) => void setUrl({ task, decide: null, step: 'claim' }),
     onSelect: mayManage && !selection.busy ? selection.toggle : null,
     onAction: (action) => {
       // Where the role's first view is the person's own work the toggle is that view's button: the key turns it as the button does, and remembers it.
@@ -1636,7 +1635,6 @@ function BoardScreen({ mayCreate, mayManage, mayWork, mayDecide }: { mayCreate: 
             lanes={lanes}
             shut={shutLanes}
             onShutLane={(lane) => setShutLanes((now) => new Set(now.has(lane) ? [...now].filter((entry) => entry !== lane) : [...now, lane]))}
-            viewer={session.user}
             onClaim={mayWork ? claimCard : undefined}
           />
         </div>

@@ -60,7 +60,7 @@ class TestRecall(RecallCase):
 		self.assertEqual((self.field(task, "status"), self.full_round(task).decision), ("submitted", None))
 
 	def test_only_a_round_waiting_for_a_decision_is_recalled(self):
-		task = self.new()["task"]
+		task = self.new(designer=DRAWER)["task"]
 		self.as_user(DRAWER, design_task.claim, task, "todo")
 		with self.assertRaisesRegex(frappe.ValidationError, "đổi trạng thái"):
 			self.recall(task, seen_round=0)

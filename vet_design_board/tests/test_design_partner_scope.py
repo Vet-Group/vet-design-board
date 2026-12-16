@@ -365,7 +365,12 @@ class TestPartnerScope(TaskCase):
 
 	def test_a_partner_opens_its_own_files_and_those_of_its_tasks_only(self):
 		mine = self.as_user(PARTNER_A, self.private_file)
-		task = self.new(user=PARTNER_A, design_store="PTA", reference_files=[mine.name])["task"]
+		task = self.new(
+			user=PARTNER_A,
+			design_store="PTA",
+			reference_files=[mine.name],
+			designer=access.person_key(DRAWER),
+		)["task"]
 		result = self.as_user(DRAWER, self.private_file)
 		self.as_user(DRAWER, design_task.claim, task, "todo")
 		self.as_user(DRAWER, design_task.submit, task, "in_progress", result_files=[result.name])
@@ -388,7 +393,7 @@ class TestPartnerScope(TaskCase):
 		self.assertNotEqual(rows[task].requested_by, PARTNER_A)
 
 	def test_the_grid_gives_a_partner_no_orders_and_groups_people_by_the_key_they_read(self):
-		task = self.new(user=PARTNER_A, design_store="PTA")["task"]
+		task = self.new(user=PARTNER_A, design_store="PTA", designer=access.person_key(DRAWER))["task"]
 		self.as_user(DRAWER, design_task.claim, task, "todo")
 		whole = self.as_user(PARTNER_A, design_board.grid, None, group="designer", page_length=0)
 		self.assertNotIn("sales", whole["sums"])

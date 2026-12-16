@@ -354,6 +354,25 @@ describe('the keys of the board', () => {
     expect(await screen.findByText('Đã nhận việc MUG-ABC61')).toBeTruthy()
   })
 
+  it('opens the claim step of an order task with no category on T instead of claiming it', async () => {
+    readRun.mockResolvedValue(sheet({ task: fields({ name: 'DT-0001', status: 'todo', work_type: 'order', category: null }), actions: actions(['claim']) }))
+    renderBoard(['VET Designer'])
+    cardButton('MUG-ABC61').focus()
+    press('t')
+    await waitFor(() => expect(new URLSearchParams(window.location.search).get('step')).toBe('claim'))
+    expect(new URLSearchParams(window.location.search).get('task')).toBe('DT-0001')
+    expect(claimRun).not.toHaveBeenCalled()
+  })
+
+  it('claims an order task that has its category on T with that category', async () => {
+    readRun.mockResolvedValue(sheet({ task: fields({ name: 'DT-0001', status: 'todo', work_type: 'order', category: 'CAT-ORDER' }), actions: actions(['claim']) }))
+    claimRun.mockResolvedValue('in_progress')
+    renderBoard(['VET Designer'])
+    cardButton('MUG-ABC61').focus()
+    press('t')
+    await waitFor(() => expect(claimRun).toHaveBeenCalledWith({ task: 'DT-0001', seen_status: 'todo', category: 'CAT-ORDER' }))
+  })
+
   it('takes back a claim made with T through "Trả lại việc"', async () => {
     readRun.mockResolvedValue(sheet({ task: fields({ name: 'DT-0001', status: 'todo' }), actions: actions(['claim']) }))
     claimRun.mockResolvedValue('in_progress')

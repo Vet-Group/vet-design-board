@@ -12,7 +12,7 @@ Pure functions, no Frappe.
 """
 
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 
 TODO, IN_PROGRESS, SUBMITTED, RETURNED, DONE, PAUSED, VOID = (
 	"todo",
@@ -61,6 +61,8 @@ REASON_REQUIRED = frozenset(
 )
 MAX_REASON = 1000
 NOT_ACTIVE = frozenset({DONE, VOID, PAUSED})
+# How close to its deadline an order task is marked urgent ("Gấp").
+URGENT_WITHIN = timedelta(hours=6)
 # How soon a task is wanted, stored as a number so that a sort by it puts the urgent ones first.
 NORMAL, HIGH, URGENT = 0, 1, 2
 PRIORITIES = (NORMAL, HIGH, URGENT)
@@ -68,6 +70,10 @@ PRIORITIES = (NORMAL, HIGH, URGENT)
 REASON_MISSING = "Cần ghi lý do."
 REASON_TOO_LONG = f"Lý do dài quá {MAX_REASON} ký tự."
 LINKS_NOT_WEB = "Link tham khảo phải bắt đầu bằng http:// hoặc https://, mỗi dòng một link."
+# The work types any designer may claim while nobody holds them; a general design task is given out by the Creative Lead.
+OPEN_QUEUE = frozenset({"order", "video"})
+GIVEN_TO_OTHER = "Task đã giao cho người khác."
+WAITS_FOR_LEAD = "Task thiết kế chờ Creative Lead giao việc."
 
 
 class FlowError(ValueError):
@@ -128,6 +134,23 @@ def approval_bucket(rounds: int) -> str:
 	return "few" if rounds <= 3 else "many"
 
 
+def claim_problem(work_type: str, designer: str | None, user: str) -> str | None:
+	"""None when `user` may claim a task of `work_type` that `designer` holds (None or "" for nobody): the one it was
+	given to always may; a task nobody holds is an open queue for order and video work only, while a general design task
+	waits for the Creative Lead to give it to a designer."""
+	if designer == user:
+		return None
+	if designer:
+		return GIVEN_TO_OTHER
+	return None if work_type in OPEN_QUEUE else WAITS_FOR_LEAD
+
+
 def is_overdue(deadline: datetime | None, status: str, now: datetime) -> bool:
 	"""A task past its deadline that someone still has to work on."""
 	return deadline is not None and now > deadline and status not in NOT_ACTIVE
+
+
+def is_due_soon(deadline: datetime | None, status: str, now: datetime) -> bool:
+	"""A task someone still has to work on whose deadline is within `URGENT_WITHIN` and not past yet (a late one is
+	overdue, `is_overdue`)."""
+	return deadline is not None and now <= deadline <= now + URGENT_WITHIN and status not in NOT_ACTIVE

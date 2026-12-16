@@ -138,6 +138,7 @@ CARD_FIELDS = [
 	"fix_requested",
 	"cover_thumb",
 	"cover_source",
+	"brief_shape",
 ]
 # The decisions of a round that sent its task back to the designer.
 RETURNS = ("returned", "withdrawn")
@@ -460,9 +461,11 @@ def _category_names(rows: list) -> dict[str, str]:
 
 
 def _cards(rows: list) -> list[dict]:
-	"""Rows with the category's name, the names of the people, whether the task is late, how many orders hold its SKU
-	(`sales`) and the cover: the public URL of its preview (`cover`) and the private URL of the image it was made from
-	(`cover_full`), never the object key. Fills `rows` in place and returns the same list (`board` relies on it)."""
+	"""Rows with the category's name, the names of the people, whether the task is late, whether an order task is due
+	within hours (`due_soon`, `flow.is_due_soon`), the shape of its customer's brief (`brief_shape`), whether the reader
+	may claim it (`claimable`, `flow.claim_problem`), how many orders hold its SKU (`sales`) and the cover: the public
+	URL of its preview (`cover`) and the private URL of the image it was made from (`cover_full`), never the object key.
+	Fills `rows` in place and returns the same list (`board` relies on it)."""
 	categories = _category_names(rows)
 	now = now_datetime()
 	base = thumbs.public_base() if any(row.get("cover_thumb") for row in rows) else None
@@ -471,8 +474,19 @@ def _cards(rows: list) -> list[dict]:
 		row["cover"] = thumbs.url_for(base, key) if base and key else None
 		row["cover_full"] = source if row["cover"] else None
 		row["category_name"] = categories.get(row.category)
-		row["overdue"] = flow.is_overdue(
-			get_datetime(row.deadline) if row.deadline else None, row.status, now
+		deadline = get_datetime(row.deadline) if row.deadline else None
+		row["overdue"] = flow.is_overdue(deadline, row.status, now)
+		row["due_soon"] = due_soon(row, deadline, now)
+		row["brief_shape"] = brief_shape(row.get("brief_shape"))
+	user = frappe.session.user
+	works = access.allows(FEATURE_OF["claim"], user)
+	for row in rows:
+		# Whether the card offers "Nhận việc" to the person reading it; `claim` decides again.
+		row["claimable"] = (
+			works
+			and not row.get("is_legacy")
+			and row.status == flow.TODO
+			and flow.claim_problem(row.work_type, row.designer, user) is None
 		)
 	since = _status_since([row.name for row in rows if not row.get("is_legacy")])
 	edits = _last_edits([row for row in rows if row.status == flow.SUBMITTED and not row.get("is_legacy")])
@@ -498,6 +512,22 @@ def _returns(names: list[str]) -> dict[str, int]:
 			group_by="parent",
 		)
 	}
+
+
+def due_soon(row, deadline, now) -> bool:
+	"""Whether the card shows "Gấp": an order task due within hours (`flow.is_due_soon`), a done one too while a fix of
+	it is asked for."""
+	status = flow.RETURNED if row.status == flow.DONE and cint(row.get("fix_requested")) else row.status
+	return row.work_type == "order" and flow.is_due_soon(deadline, status, now)
+
+
+def brief_shape(text: str | None) -> dict | None:
+	"""The shape of an order task's customer brief (`core.design_order.brief_shape`) as stored, or None."""
+	try:
+		shape = json.loads(text) if text else None
+	except ValueError:
+		return None
+	return shape if isinstance(shape, dict) else None
 
 
 def _last_edits(rows: list) -> dict[str, int]:
@@ -599,6 +629,8 @@ def options() -> dict:
 		designers = [{"name": d.name, "full_name": d.full_name} for d in designers]
 	return {
 		"stores": stores,
+		# What a designer picks as they claim an order task, which sets its points (`design_order.order_category`).
+		"order_categories": design_order.categories(),
 		"categories": frappe.get_list(
 			CATEGORY,
 			filters={"active": 1},
@@ -1293,8 +1325,8 @@ def _actions(doc, facts: dict | None = None) -> dict:
 			reason = NOT_NOW
 		elif action == "resume" and doc.paused_from not in flow.MOVES["pause"][0]:
 			reason = NOT_NOW
-		elif action == "claim" and doc.designer and doc.designer != user:
-			reason = "Task đã giao cho người khác."
+		elif action == "claim" and (problem := flow.claim_problem(doc.work_type, doc.designer, user)):
+			reason = problem
 		elif action == "unclaim" and doc.designer != user:
 			reason = "Chỉ designer đang giữ task mới trả lại được."
 		elif action == "unclaim" and cint(doc.rounds_count):
@@ -1353,6 +1385,8 @@ def task(name: str) -> dict:
 	hidden = ("rounds", "events", "cover_thumb", "cover_source", "order_key")
 	fields = {k: v for k, v in doc.as_dict(no_default_fields=True).items() if k not in hidden}
 	fields["name"] = doc.name
+	fields["brief_shape"] = brief_shape(fields.get("brief_shape"))
+	fields["due_soon"] = due_soon(doc, get_datetime(doc.deadline) if doc.deadline else None, now_datetime())
 	if lean:
 		fields.update(LEAN_FIELDS)
 	else:
