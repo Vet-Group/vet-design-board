@@ -814,8 +814,9 @@ GRID_MAX = 500
 # The most rows a sorted, grouped or added-up read of the grid takes into memory. Past it the answer says `truncated`: its
 # order, its groups and its sums are of the first rows by deadline, while `total` stays the true count.
 GRID_LEAN_MAX = 5000
-# The grid's own order, the order of the rows it reads to sort, group and add up, and the list's order by deadline: the
+# The grid's own order, the order of the rows it reads to sort, group and add up, and the list's default order: the
 # board's tasks first, then the tasks taken over from Lark, each part by deadline (MariaDB puts a task with none first).
+# A sort the person picks (deadline desc too) orders every row by that alone.
 GRID_ORDER = "is_legacy asc, deadline asc, name asc"
 # What the grid reads of every row it sorts, groups or adds up: no cover, no brief, no names until a column needs them.
 GRID_LEAN = [
