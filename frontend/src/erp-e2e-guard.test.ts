@@ -10,9 +10,7 @@ import { describe, expect, it } from 'vitest'
 //
 // A board change that has to differ from erp's main (it is fixed in the pin PR, which carries the e2e change too) is
 // listed in PENDING_PIN until that pin PR is merged: a text of the spec, or a method of the partner list.
-// `design_task.withdraw_approval`: erp's ALLOWED lists it after `vet_design_board.design_task.void` once the pin PR lands.
-// The submit and decide words of the e2e: the board names a round "kết quả" now; the pin PR changes the spec to match.
-const PENDING_PIN: string[] = ['vet_design_board.design_task.withdraw_approval', 'Nộp bài', 'Duyệt bài nộp', 'Đã nộp bài ']
+const PENDING_PIN: string[] = []
 
 const erp = process.env.VET_ERP_E2E_DIR ?? process.env.VET_ERP_DIR
 if (!erp) throw new Error('VET_ERP_E2E_DIR or VET_ERP_DIR is not set: it is the root of an erp checkout (see README.md)')
