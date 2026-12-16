@@ -113,5 +113,10 @@ describe('Dropping images on the sheet', () => {
     // Leaving the layer (out of the window) takes it away.
     fireEvent.dragLeave(layer()!)
     expect(layer()).toBeNull()
+    // Nor over the lightbox of a picture.
+    const lightbox = document.body.appendChild(Object.assign(document.createElement('div'), { className: 'yarl__portal' }))
+    dragIn()
+    expect(layer()).toBeNull()
+    lightbox.remove()
   })
 })

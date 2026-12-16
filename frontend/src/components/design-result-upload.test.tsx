@@ -28,6 +28,7 @@ describe('pastedName', () => {
     expect(pastedName(png('image.png'), at).name).toBe('dan-anh-20261216-143005.png')
     expect(pastedName(new File(['x'], 'image.jpeg', { type: 'image/jpeg' }), at, 1).name).toBe('dan-anh-20261216-143005-2.jpg')
     expect(pastedName(new File(['x'], '', { type: 'image/webp' }), at).name).toBe('dan-anh-20261216-143005.webp')
+    expect(pastedName(new File(['x'], '', { type: 'image/svg+xml' }), at).name).toBe('dan-anh-20261216-143005.svg')
   })
 
   it('keeps the name of a copied file', () => {

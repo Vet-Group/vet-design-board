@@ -16,7 +16,8 @@ export function SheetDrop({ label, onDrop }: { label: string; onDrop: (files: Fi
     const start = () => (inPage = true)
     const end = () => (inPage = false)
     const enter = (event: globalThis.DragEvent) => {
-      if (!inPage && withFiles(event.dataTransfer)) setOver(true)
+      // Over the lightbox of a picture, a drop would open a step hidden behind it.
+      if (!inPage && withFiles(event.dataTransfer) && !document.querySelector('.yarl__portal')) setOver(true)
     }
     document.addEventListener('dragstart', start)
     document.addEventListener('dragend', end)

@@ -63,7 +63,7 @@ const waiting = (extra: Partial<SheetData> = {}) =>
 const LARK = [
   { field: 'lark_reference', label: 'Ảnh tham khảo', files: [{ url: 'https://files.test/lark-ref.jpg', name: 'lark-ref.jpg' }, { url: 'https://files.test/customer.jpg', name: 'customer.jpg' }] },
   { field: 'lark_original', label: 'Mẫu gốc', files: [{ url: 'https://files.test/original.png', name: 'original.png' }, { url: 'https://files.test/original.psd', name: 'original.psd' }] },
-  { field: 'lark_customer_photo', label: 'Ảnh khách', files: [{ url: 'https://files.test/customer.jpg', name: 'customer.jpg' }] },
+  { field: 'lark_customer_photo', label: 'Ảnh khách', files: [{ url: 'https://files.test/customer.jpeg', name: 'customer.jpeg' }] },
   { field: 'lark_result', label: 'Ảnh kết quả', files: [{ url: 'https://files.test/old-result.png', name: 'old-result.png' }] },
 ]
 
@@ -119,5 +119,7 @@ describe('So sánh với ảnh tham khảo', () => {
     renderSheet(waiting({ reference_files: ['https://files.test/brief.png'], actions: actions(['approve', 'return'], {}, NOT_NOW) }), true)
     const step = screen.getByRole('region', { name: 'Duyệt kết quả' })
     expect(within(step).getByRole('button', { name: COMPARE })).toBeTruthy()
+    // Only there while the step is open.
+    expect(screen.getAllByRole('button', { name: COMPARE })).toHaveLength(1)
   })
 })

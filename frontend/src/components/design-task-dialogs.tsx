@@ -231,12 +231,13 @@ const pad = (value: number): string => String(value).padStart(2, '0')
 
 /**
  * A picture pasted from the clipboard (a screenshot) comes as "image.png", or without a name: it is named by the time it
- * was pasted, `dan-anh-20261216-143005.png` (`-2`, `-3`... for the next ones of the same paste). A copied file keeps its name.
+ * was pasted, `dan-anh-20261216-143005.png` (`-2`, `-3`... for the next ones of the same paste). A copied file keeps its
+ * name, unless it is itself called "image.png": the clipboard does not tell the two apart.
  */
 export function pastedName(file: File, at: Date = new Date(), index = 0): File {
   const generic = /^(?:image\.([a-z0-9]+))?$/i.exec(file.name)
   if (!generic) return file
-  const extension = (generic[1] ?? file.type.split('/')[1] ?? 'png').toLowerCase().replace('jpeg', 'jpg')
+  const extension = (generic[1] ?? file.type.split('/')[1]?.split('+')[0] ?? 'png').toLowerCase().replace('jpeg', 'jpg')
   const stamp = `${at.getFullYear()}${pad(at.getMonth() + 1)}${pad(at.getDate())}-${pad(at.getHours())}${pad(at.getMinutes())}${pad(at.getSeconds())}`
   return new File([file], `dan-anh-${stamp}${index ? `-${index + 1}` : ''}.${extension}`, { type: file.type, lastModified: file.lastModified })
 }

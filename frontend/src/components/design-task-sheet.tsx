@@ -553,7 +553,7 @@ function SheetBody({
 
   // Files dropped on the sheet hand in the work, or add to the round waiting for a decision, for whoever may do that.
   const dropTo = step || busy || !options ? null : data.actions.submit.allowed ? 'submit' : states.edit && lastRound ? 'edit' : null
-  const roundsBlock = <RoundsBlock data={data} nameOf={nameOf} review={review} onPinned={onPinned} onEdit={states.edit && !step ? () => press('edit') : undefined} onRecall={states.recall && !step ? () => press('recall') : undefined} busy={busy} />
+  const roundsBlock = <RoundsBlock data={data} nameOf={nameOf} review={review} onPinned={onPinned} onEdit={states.edit && !step ? () => press('edit') : undefined} onRecall={states.recall && !step ? () => press('recall') : undefined} compare={!step} busy={busy} />
   return (
     <>
       <div className="flex flex-wrap items-center gap-2">
@@ -1119,6 +1119,7 @@ function RoundsBlock({
   onPinned,
   onEdit,
   onRecall,
+  compare,
   busy,
 }: {
   data: SheetData
@@ -1127,6 +1128,8 @@ function RoundsBlock({
   onPinned: (message: string) => void
   onEdit?: () => void
   onRecall?: () => void
+  /** "So sánh với ảnh tham khảo" on the latest round; not while a step (the decision has its own) is open. */
+  compare: boolean
   busy: boolean
 }) {
   const [comparing, setComparing] = useState(false)
@@ -1165,7 +1168,7 @@ function RoundsBlock({
           <DecisionLine round={latest} nameOf={nameOf} />
           {latest.decision ? null : <RoundBefore round={latest} />}
           <RoundBody data={data} round={latest} latest review={review} onPinned={onPinned} />
-          <ReferenceCompare references={referencePictures(data)} round={latest} />
+          {compare ? <ReferenceCompare references={referencePictures(data)} round={latest} /> : null}
         </li>
         {older.map((round) => (
           <li key={round.round_no}>
