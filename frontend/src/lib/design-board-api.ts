@@ -570,7 +570,8 @@ export const useClaimDesignTask = (): Mutation<{ task: string; seen_status: stri
 export const useUnclaimDesignTask = (): Mutation<{ task: string; seen_status: string }, DesignTaskStatus> =>
   useMutation(DESIGN_BOARD_METHOD.unclaim)
 export const useSubmitDesignTask = (): Mutation<
-  { task: string; seen_status: string; result_links?: string; result_files?: string; note?: string },
+  /** `fixed_pins`: a JSON list of the pins of the earlier round the designer ticked as fixed. */
+  { task: string; seen_status: string; result_links?: string; result_files?: string; note?: string; fixed_pins?: string },
   DesignTaskStatus | { status: DesignTaskStatus; state: DesignOrderTakeIn }
 > => useMutation(DESIGN_BOARD_METHOD.submit)
 

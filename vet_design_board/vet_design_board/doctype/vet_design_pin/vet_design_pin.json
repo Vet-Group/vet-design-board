@@ -13,7 +13,8 @@
   "x",
   "y",
   "note",
-  "author"
+  "author",
+  "resolved_at"
  ],
  "fields": [
   {
@@ -68,11 +69,18 @@
    "label": "Người ghim",
    "options": "User",
    "reqd": 1
+  },
+  {
+   "description": "When the designer marked the note as fixed, handing in the next round; empty while not fixed.",
+   "fieldname": "resolved_at",
+   "fieldtype": "Datetime",
+   "label": "Đã sửa lúc",
+   "read_only": 1
   }
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-06 18:00:00.000000",
+ "modified": "2026-12-16 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "VET Design Board",
  "name": "VET Design Pin",

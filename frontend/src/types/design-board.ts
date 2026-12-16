@@ -66,6 +66,8 @@ export interface DesignTaskCard {
   rounds_count: number
   /** How many times the designer changed the round a task waiting for a decision shows (0 otherwise): key A approves only that edit. */
   last_edits?: number
+  /** How many times the task was sent back for changes: rounds returned, or approved and then withdrawn ("Lần sửa N"). */
+  returns?: number
   has_sales: 0 | 1
   /** Orders with an item of this SKU, cancelled items not counted; the server leaves it out for a design partner. */
   sales?: number
@@ -288,6 +290,8 @@ export interface DesignPin {
   creation: string
   /** 1 when the person reading added it. */
   mine: 0 | 1
+  /** Server datetime the designer marked it fixed, handing in the next round; null while not fixed. */
+  resolved_at?: string | null
 }
 
 /** A comment on a task: plain text, with the round the task was in when it was written. */

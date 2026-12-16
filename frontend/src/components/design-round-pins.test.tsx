@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DESIGNER, SELLER, round } from '../test-support/design-board-fixtures'
 import type { DesignPin } from '../types/design-board'
-import { RoundPins } from './design-round-pins'
+import { FixedChecklist, pinnedRound, RoundPins } from './design-round-pins'
 
 const runs = { add: vi.fn(), remove: vi.fn() }
 vi.mock('../lib/design-board-api', async (importOriginal) => ({
@@ -149,5 +149,29 @@ describe('RoundPins', () => {
     cleanup()
     show({ pins: [pin({ mine: 1 })] })
     expect(screen.queryByRole('button', { name: 'Xoá ghim' })).toBeNull()
+  })
+})
+
+describe('fixed pins', () => {
+  it('marks a pin the designer fixed in the round list', () => {
+    show({ pins: [pin({ resolved_at: '2026-12-03 09:00:00' }), pin({ name: 'p2', note: 'Màu nhạt' })] })
+    const items = within(screen.getByRole('list', { name: 'Ghim lần 2' })).getAllByRole('listitem')
+    expect(within(items[0]!).getByText('Đã sửa')).toBeTruthy()
+    expect(within(items[1]!).queryByText('Đã sửa')).toBeNull()
+  })
+
+  it('lists the notes of the earlier round as fixed or not, with the count', () => {
+    render(<FixedChecklist round={round({ round_no: 1, pins: [pin({ resolved_at: '2026-12-03 09:00:00' }), pin({ name: 'p2', note: 'Màu nhạt' })] })} />)
+    const block = screen.getByRole('region', { name: 'Ý góp ý lần 1' })
+    expect(within(block).getByRole('heading').textContent).toBe('Ý góp ý lần 1: đã sửa 1/2')
+    const items = within(block).getAllByRole('listitem')
+    expect(items.map((item) => item.textContent)).toEqual(['1Ghim 1: Chữ lệchĐã sửa', '2Ghim 2: Màu nhạtChưa sửa'])
+  })
+
+  it('finds the latest earlier round with pins, past a round without any', () => {
+    const rounds = [round({ round_no: 1, pins: [pin({})] }), round({ round_no: 2, pins: [] }), round({ round_no: 3, pins: [pin({ name: 'p3' })] })]
+    expect(pinnedRound(rounds, 3)?.round_no).toBe(1)
+    expect(pinnedRound(rounds, 4)?.round_no).toBe(3)
+    expect(pinnedRound(rounds, 1)).toBeUndefined()
   })
 })

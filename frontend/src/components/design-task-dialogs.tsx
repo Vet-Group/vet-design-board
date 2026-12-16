@@ -909,16 +909,33 @@ const TAKE_IN_SAID: Record<DesignOrderTakeIn, (sku: string) => string> = {
  * task takes exactly one image, the print file: the server puts it in the order and the task is done, so there are no links
  * and no seller to wait for. With `round`, the same step changes that round while it waits for a decision ("Sửa kết quả").
  */
-/** `dropped`: image files dropped on the sheet to open the step, added as if picked. */
-export function SubmitStep({ round, ...props }: { task: DesignTaskFields; round?: DesignTaskRound; dropped?: readonly File[]; move: MoveRunner; onBack: () => void; onDone: StepDone }) {
-  return round ? <EditResultStep {...props} round={round} /> : <SendResultStep {...props} />
+/**
+ * `dropped`: image files dropped on the sheet to open the step, added as if picked. `pinned`: the earlier round whose pins
+ * the new round answers; the designer ticks the ones they fixed.
+ */
+export function SubmitStep({
+  round,
+  pinned,
+  ...props
+}: {
+  task: DesignTaskFields
+  round?: DesignTaskRound
+  pinned?: DesignTaskRound
+  dropped?: readonly File[]
+  move: MoveRunner
+  onBack: () => void
+  onDone: StepDone
+}) {
+  return round ? <EditResultStep {...props} round={round} /> : <SendResultStep {...props} pinned={pinned} />
 }
 
-function SendResultStep({ task, dropped, move, onBack, onDone }: { task: DesignTaskFields; dropped?: readonly File[]; move: MoveRunner; onBack: () => void; onDone: StepDone }) {
+function SendResultStep({ task, pinned, dropped, move, onBack, onDone }: { task: DesignTaskFields; pinned?: DesignTaskRound; dropped?: readonly File[]; move: MoveRunner; onBack: () => void; onDone: StepDone }) {
   const order = isOrderTask(task)
   const [links, setLinks] = useState('')
   const images = usePickedImages()
   const [note, setNote] = useState('')
+  const pins = order ? [] : (pinned?.pins ?? [])
+  const [fixed, setFixed] = useState<string[]>(() => pins.filter((pin) => pin.resolved_at).map((pin) => pin.name))
   const submit = useSubmitDesignTask()
   const step = useStepRun(onDone)
   const ready = order ? images.files.length === 1 : links.trim() !== '' || images.files.length > 0
@@ -926,7 +943,14 @@ function SendResultStep({ task, dropped, move, onBack, onDone }: { task: DesignT
     void step.run(async () => {
       const resultFiles = await images.upload()
       const answer = await move(task.name, order ? 'done' : 'submitted', () =>
-        submit.run({ task: task.name, seen_status: task.status, result_links: links.trim() || undefined, result_files: resultFiles, note: note.trim() || undefined }),
+        submit.run({
+          task: task.name,
+          seen_status: task.status,
+          result_links: links.trim() || undefined,
+          result_files: resultFiles,
+          note: note.trim() || undefined,
+          fixed_pins: pins.length ? JSON.stringify(fixed) : undefined,
+        }),
       )
       if (!order) return `Đã gửi kết quả ${skuLabel(task.sku)}`
       const state = typeof answer === 'string' ? 'taken_in' : answer.state
@@ -953,6 +977,22 @@ function SendResultStep({ task, dropped, move, onBack, onDone }: { task: DesignT
         </Field>
       )}
       <ImagesField label={order ? 'File in' : 'Ảnh kết quả'} files={images.files} onChange={images.setFiles} progress={images.progress} {...resultTakes(task)} seed={dropped} />
+      {pins.length ? (
+        <fieldset className="m-0 flex min-w-0 flex-col gap-1 border-0 p-0">
+          <legend className="mb-1 p-0 text-[13px] font-medium">Ý góp ý lần {pinned?.round_no} đã sửa</legend>
+          {pins.map((pin, index) => (
+            <label key={pin.name} className="flex items-start gap-2 py-1 text-[13px] mobile:min-h-11">
+              <input
+                type="checkbox"
+                className="mt-0.5 size-4 flex-none accent-accent"
+                checked={fixed.includes(pin.name)}
+                onChange={(event) => setFixed(event.target.checked ? [...fixed, pin.name] : fixed.filter((name) => name !== pin.name))}
+              />
+              <span className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">{`${index + 1}. ${pin.note}`}</span>
+            </label>
+          ))}
+        </fieldset>
+      ) : null}
       <Field label="Ghi chú (không bắt buộc)" hint="Hiện thành bình luận.">
         <Textarea rows={3} maxLength={MAX_NOTE} value={note} onChange={(event) => setNote(event.target.value)} />
       </Field>

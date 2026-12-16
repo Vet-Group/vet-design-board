@@ -685,10 +685,11 @@ def submit(
 	result_links: str | None = None,
 	result_files: list | str | None = None,
 	note: str | None = None,
+	fixed_pins: list | str | None = None,
 ) -> str:
-	"""The designer of the task hands in a round: links, private images, or both, and a note that becomes the first
-	comment of the round."""
-	from vet_design_board import design_comment
+	"""The designer of the task hands in a round: links, private images, or both, a note that becomes the first
+	comment of the round, and the pins of the earlier round they fixed (`design_pins.mark_fixed`)."""
+	from vet_design_board import design_comment, design_pins
 
 	doc = _task(task, "design.task.work")
 	user = frappe.session.user
@@ -702,6 +703,8 @@ def submit(
 	if not links and not files:
 		frappe.throw(_("Cần ít nhất một link hoặc ảnh kết quả."))
 	note = design_comment.note_of(note)
+	# Before the move, so a refused list writes nothing; a refused move rolls the marks back with the request.
+	design_pins.mark_fixed(doc.name, cint(doc.rounds_count), fixed_pins)
 	to = _move(
 		doc,
 		"submit",

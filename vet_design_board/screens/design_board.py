@@ -139,6 +139,8 @@ CARD_FIELDS = [
 	"cover_thumb",
 	"cover_source",
 ]
+# The decisions of a round that sent its task back to the designer.
+RETURNS = ("returned", "withdrawn")
 ROW_FIELDS = [*CARD_FIELDS, "product", "quantity", "requested_by", "done_day", "points"]
 ROUND_FIELDS = (
 	"round_no",
@@ -474,10 +476,28 @@ def _cards(rows: list) -> list[dict]:
 		)
 	since = _status_since([row.name for row in rows if not row.get("is_legacy")])
 	edits = _last_edits([row for row in rows if row.status == flow.SUBMITTED and not row.get("is_legacy")])
+	returns = _returns([row.name for row in rows if cint(row.rounds_count)])
 	for row in rows:
 		row["status_since"] = since.get(row.name)
 		row["last_edits"] = edits.get(row.name, 0)
+		row["returns"] = returns.get(row.name, 0)
 	return _people(_with_sales(rows))
+
+
+def _returns(names: list[str]) -> dict[str, int]:
+	"""How many times each task of `names` was sent back for changes: its rounds returned, or approved and then
+	withdrawn ("Lần sửa N" on the card)."""
+	if not names:
+		return {}
+	return {
+		row.parent: cint(row.n)
+		for row in frappe.get_all(
+			ROUND,
+			filters={"parenttype": TASK, "parent": ["in", names], "decision": ["in", RETURNS]},
+			fields=["parent", {"COUNT": "*", "as": "n"}],
+			group_by="parent",
+		)
+	}
 
 
 def _last_edits(rows: list) -> dict[str, int]:
@@ -1413,7 +1433,7 @@ def _rounds(doc) -> list[dict]:
 	pins = frappe.get_all(
 		PIN,
 		filters={"task": doc.name},
-		fields=["name", "round_no", "file_url", "x", "y", "note", "author", "creation"],
+		fields=["name", "round_no", "file_url", "x", "y", "note", "author", "creation", "resolved_at"],
 		order_by="creation asc, name asc",
 	)
 	partner = access.is_partner(frappe.session.user)

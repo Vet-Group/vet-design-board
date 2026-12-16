@@ -130,6 +130,17 @@ describe('DesignTaskSheet decision', () => {
     expect(await screen.findByRole('dialog', { name: 'Xem ảnh lớn' })).toBeTruthy()
   })
 
+  it('counts the returns in the head and lists the notes of the round sent back as fixed or not', () => {
+    const data = inReview()
+    const note = { file_url: '/private/files/old.png', x: 0.5, y: 0.5, author: SELLER, creation: '2026-12-02 10:00:00', mine: 0 as const }
+    data.rounds[0]!.pins = [{ ...note, name: 'p1', note: 'Chữ lệch', resolved_at: '2026-12-03 09:00:00' }, { ...note, name: 'p2', note: 'Màu nhạt' }]
+    renderSheet(data, true)
+    expect(screen.getByText('Lần sửa 1')).toBeTruthy()
+    const checklist = screen.getByRole('region', { name: 'Ý góp ý lần 1' })
+    expect(within(checklist).getByRole('heading').textContent).toBe('Ý góp ý lần 1: đã sửa 1/2')
+    expect(within(checklist).getByText('Chưa sửa')).toBeTruthy()
+  })
+
   it('shows no image box for a round of links only', () => {
     renderSheet(sheet({ task: fields({ status: 'submitted', designer: DESIGNER, rounds_count: 1 }), rounds: [round()], actions: actions(['approve', 'return'], {}, NOT_NOW) }), true)
     expect(within(screen.getByRole('region', { name: 'Duyệt kết quả' })).queryByRole('button', { name: /^Xem lớn/ })).toBeNull()
