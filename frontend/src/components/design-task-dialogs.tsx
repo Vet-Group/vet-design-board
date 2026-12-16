@@ -546,11 +546,6 @@ function CreateForm({ options, prefill, onClose, onCreated, onOpenTask }: { opti
   // A prefilled store (the board's filter, a copied task) counts only when the person may ask in it.
   const prefilledStore = live.some((entry) => entry.name === prefill?.design_store) ? (prefill?.design_store ?? '') : ''
   const [store, setStore] = useState(prefilledStore || (live.length === 1 ? (live[0]?.name ?? '') : ''))
-  // The store's own designer, when the person may give them the task.
-  const defaultDesigner = (name: string): string => {
-    const given = options.stores.find((entry) => entry.name === name)?.default_designer
-    return given && options.designers.some((entry) => entry.name === given) ? given : ''
-  }
   const [category, setCategory] = useState(prefill?.category ?? '')
   const [product, setProduct] = useState(prefill?.product ?? '')
   const [personalized, setPersonalized] = useState(prefill?.personalized === 1)
@@ -561,7 +556,9 @@ function CreateForm({ options, prefill, onClose, onCreated, onOpenTask }: { opti
   const [quantity, setQuantity] = useState(String(prefill?.quantity ?? 1))
   const [theme, setTheme] = useState(prefill?.theme ?? '')
   const [deadline, setDeadline] = useState(localOf(prefill?.deadline))
-  const [designer, setDesigner] = useState(prefill?.designer ?? defaultDesigner(store))
+  // Empty by default (owner decision 2026-12-16): a design task then waits for the Creative Lead, a video task for any
+  // designer. Only a copied task brings its designer.
+  const [designer, setDesigner] = useState(prefill?.designer ?? '')
   const [priority, setPriority] = useState<DesignPriority>(0)
   const [requestText, setRequestText] = useState(prefill?.request_text ?? '')
   const [links, setLinks] = useState(prefill?.reference_links ?? '')
@@ -684,8 +681,6 @@ function CreateForm({ options, prefill, onClose, onCreated, onOpenTask }: { opti
                 placeholder="Chọn store"
                 emptyText="Không có store khớp."
                 onChange={(next) => {
-                  // A designer the person did not pick follows the store: none yet, or the last store's own.
-                  setDesigner((now) => (now === '' || now === defaultDesigner(store) ? defaultDesigner(next) : now))
                   setStore(next)
                   setReuse(null)
                 }}
@@ -791,6 +786,8 @@ function BriefFields(props: {
   designer: string
   onDesigner: (value: string) => void
   designers: DesignBoardOptions['designers']
+  /** False where a task given to a designer is edited: the server takes no designer back, so no empty choice. */
+  unassignable?: boolean
   priority?: ReactNode
   requestText: string
   onRequestText: (value: string) => void
@@ -804,7 +801,7 @@ function BriefFields(props: {
   return (
     <>
       <Section title="Ai làm, khi nào" wide={props.wide}>
-        <DesignerSelect designers={props.designers} value={props.designer} onChange={props.onDesigner} {...NO_DESIGNER[props.workType]} />
+        <DesignerSelect designers={props.designers} value={props.designer} onChange={props.onDesigner} {...(props.unassignable === false ? { empty: null } : NO_DESIGNER[props.workType])} />
         {props.priority}
         <DeadlineField value={props.deadline} onChange={props.onDeadline} error={props.deadlineError} />
         <Field label="Số lượng" error={quantityOk(props.quantity) ? undefined : `Từ 1 đến ${MAX_QUANTITY}`}>
@@ -900,6 +897,7 @@ export function EditBriefStep({ task, options, onBack, onDone }: { task: DesignT
         designer={designer}
         onDesigner={setDesigner}
         designers={options.designers}
+        unassignable={!task.designer}
         requestText={requestText}
         onRequestText={setRequestText}
         links={links}

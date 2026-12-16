@@ -3,13 +3,15 @@ who hears of it in the bell; an order or video task nobody holds is any designer
 hours reaches the bell of the Creative Leads once."""
 
 from datetime import datetime, timedelta
+from unittest.mock import patch
 
 import frappe
+from redis.exceptions import RedisError
 from vet_erp.contract import testing
 
 from vet_design_board import design_reminder, design_task
 from vet_design_board.core import design_task_flow as flow
-from vet_design_board.design_board_setup import CREATIVE_LEAD, TASK
+from vet_design_board.design_board_setup import CREATIVE_LEAD, EVENT, TASK
 from vet_design_board.screens import design_board
 from vet_design_board.tests.design_board_testing import (
 	CHANNEL_A,
@@ -202,12 +204,50 @@ class TestUnclaimedOrders(OrderTaskCase):
 		design_reminder.unclaimed_orders(TUESDAY_10)
 		self.assertEqual(self.nudges(), [])
 		frappe.db.set_value(TASK, task, {"designer": None, "status": "todo"})
-		# Six in the evening, seven in the morning and a Sunday are off the hours; the task is told at the next run inside.
-		for off in (TUESDAY_10.replace(hour=18), TUESDAY_10.replace(hour=7), datetime(2026, 12, 13, 10, 0)):
+		# A quarter past six, seven in the morning and a Sunday are off the hours; the task is told at the next run
+		# inside, six in the evening itself included.
+		for off in (
+			TUESDAY_10.replace(hour=18, minute=15),
+			TUESDAY_10.replace(hour=7),
+			datetime(2026, 12, 13, 10, 0),
+		):
 			design_reminder.unclaimed_orders(off)
 		self.assertEqual(self.nudges(), [])
+		design_reminder.unclaimed_orders(TUESDAY_10.replace(hour=18))
+		self.assertEqual(self.nudges(), [f"{UNCLAIMED}: 1"])
+
+	def test_the_wait_counts_again_from_a_give_back(self):
+		task = self.asked(5)
+		self.as_user(DRAWER, design_task.claim, task, "todo")
+		self.as_user(DRAWER, design_task.unclaim, task, "in_progress")
+		given_back = frappe.get_all(EVENT, filters={"parent": task, "event": "unclaimed"}, pluck="name")[0]
+		frappe.db.set_value(EVENT, given_back, "at", TUESDAY_10 - timedelta(hours=1), update_modified=False)
+		design_reminder.unclaimed_orders(TUESDAY_10)
+		self.assertEqual(self.nudges(), [])
+		design_reminder.unclaimed_orders(TUESDAY_10 + timedelta(hours=3, minutes=15))
+		self.assertEqual(self.nudges(), [f"{UNCLAIMED}: 1"])
+
+	def test_a_task_no_lead_reads_waits_for_one_instead_of_being_counted(self):
+		self.asked(5)
+		with patch.object(design_reminder, "_leads", return_value=[]):
+			design_reminder.unclaimed_orders(TUESDAY_10)
 		design_reminder.unclaimed_orders(TUESDAY_10)
 		self.assertEqual(self.nudges(), [f"{UNCLAIMED}: 1"])
+
+	def test_a_cache_that_cannot_be_reached_stops_the_run_with_one_log(self):
+		task = self.asked(5)
+		# A second waiting task, so that a log per task would show.
+		twin = frappe.copy_doc(frappe.get_doc(TASK, task))
+		twin.order_key = None
+		twin.insert(ignore_permissions=True)
+		self.age(twin.name, 5)
+		with (
+			patch.object(frappe.cache, "set", side_effect=RedisError("down")),
+			patch.object(design_reminder, "log_error_without_locals") as logged,
+		):
+			design_reminder.unclaimed_orders(TUESDAY_10)
+		self.assertEqual(logged.call_count, 1)
+		self.assertEqual(self.nudges(), [])
 
 
 class TestHook(TaskCase):

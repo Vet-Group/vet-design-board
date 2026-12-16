@@ -89,8 +89,17 @@ def name_of(user) -> str:
 
 def queue_comment(name: str, commenter: str) -> None:
 	"""Queue the card of a comment by `commenter` on task `name`, after the commit; nothing when the bot or the group of
-	the task's store is not set."""
-	store = frappe.db.get_value(TASK, name, "design_store")
+	the task's store is not set, nor for a general design task nobody was given (the group never heard of it: it waits
+	for the Creative Lead)."""
+	store, work_type, designer = frappe.db.get_value(
+		TASK, name, ["design_store", "work_type", "designer"]
+	) or (
+		None,
+		None,
+		None,
+	)
+	if work_type == "design" and not designer:
+		return
 	if not store or _missing_bot() or not frappe.db.get_value(STORE, store, "new_task_chat_id"):
 		return
 	try:
