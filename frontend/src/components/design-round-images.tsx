@@ -164,9 +164,9 @@ export function RoundFileCheck({ round }: { round: DesignTaskRound }) {
   )
 }
 
-type CompareMode = 'side' | 'slider' | 'overlay' | 'diff'
+export type CompareMode = 'side' | 'slider' | 'overlay' | 'diff'
 
-const COMPARE_MODES: { key: CompareMode; label: string }[] = [
+export const COMPARE_MODES: { key: CompareMode; label: string }[] = [
   { key: 'side', label: 'Cạnh nhau' },
   { key: 'slider', label: 'Thanh trượt' },
   { key: 'overlay', label: 'Chồng ảnh' },
@@ -192,13 +192,7 @@ export function RoundCompare({ rounds }: { rounds: DesignTaskRound[] }) {
   const shownAt = Math.max(0, Math.min(index, most - 1))
   return (
     <section aria-label="So sánh các lần gửi" className="flex flex-col gap-3">
-      <div role="group" aria-label="Cách so sánh" className="flex flex-wrap gap-1">
-        {COMPARE_MODES.map((entry) => (
-          <Button key={entry.key} size="sm" className="mobile:h-11" variant={mode === entry.key ? 'ink' : 'secondary'} aria-pressed={mode === entry.key} onClick={() => setMode(entry.key)}>
-            {entry.label}
-          </Button>
-        ))}
-      </div>
+      <CompareModes modes={COMPARE_MODES} mode={mode} onMode={setMode} />
       <div className="grid grid-cols-2 gap-3">
         {pair.map((round, side) => (
           <div key={side} className="flex min-w-0 flex-col gap-2">
@@ -228,22 +222,61 @@ export function RoundCompare({ rounds }: { rounds: DesignTaskRound[] }) {
               ))}
             </Select>
           ) : null}
-          <Stacked before={images[0]![shownAt]} after={images[1]![shownAt]} mode={mode} at={at} onAt={setAt} />
-          {mode === 'diff' ? null : (
-            <input
-              type="range"
-              min={0}
-              max={100}
-              value={at}
-              aria-label={mode === 'slider' ? 'Vị trí thanh chia' : 'Độ hiện của lần bên phải'}
-              aria-valuetext={`${at}%`}
-              onChange={(event) => setAt(Number(event.target.value))}
-              className="w-full accent-accent"
-            />
-          )}
+          <StackedView before={images[0]![shownAt]} after={images[1]![shownAt]} mode={mode} at={at} onAt={setAt} />
         </>
       )}
     </section>
+  )
+}
+
+/** The buttons of the ways to compare, the one shown pressed. */
+export function CompareModes({ modes, mode, onMode }: { modes: { key: CompareMode; label: string }[]; mode: CompareMode; onMode: (mode: CompareMode) => void }) {
+  return (
+    <div role="group" aria-label="Cách so sánh" className="flex flex-wrap gap-1">
+      {modes.map((entry) => (
+        <Button key={entry.key} size="sm" className="mobile:h-11" variant={mode === entry.key ? 'ink' : 'secondary'} aria-pressed={mode === entry.key} onClick={() => onMode(entry.key)}>
+          {entry.label}
+        </Button>
+      ))}
+    </div>
+  )
+}
+
+/**
+ * Two pictures in the same frame (`Stacked`) and the range that moves the divider or sets the opacity of the right one,
+ * which `rightName` names ("lần bên phải" for rounds).
+ */
+export function StackedView({
+  before,
+  after,
+  mode,
+  at,
+  onAt,
+  rightName = 'lần bên phải',
+}: {
+  before?: Picture
+  after?: Picture
+  mode: Exclude<CompareMode, 'side'>
+  at: number
+  onAt: (at: number) => void
+  rightName?: string
+}) {
+  return (
+    <>
+      <Stacked before={before} after={after} mode={mode} at={at} onAt={onAt} />
+      {mode === 'diff' ? null : (
+        <input
+          type="range"
+          min={0}
+          max={100}
+          value={at}
+          aria-label={mode === 'slider' ? 'Vị trí thanh chia' : `Độ hiện của ${rightName}`}
+          aria-valuetext={`${at}%`}
+          onChange={(event) => onAt(Number(event.target.value))}
+          className="w-full accent-accent"
+        />
+      )}
+    </>
   )
 }
 

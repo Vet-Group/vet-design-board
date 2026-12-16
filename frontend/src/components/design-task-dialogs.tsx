@@ -227,12 +227,56 @@ export function addImages(files: File[], incoming: Iterable<File>, max = MAX_IMA
   return { files: next, skipped: all.length - (next.length - files.length) }
 }
 
+/** What `addImages` left out, in the words of the field: images, or the PNG, JPG or PDF of `types`; at most `max`. */
+export const skippedText = (skipped: number, max: number, types?: readonly string[]): string =>
+  `Đã bỏ qua ${skipped} tệp: ${types ? 'chỉ nhận PNG, JPG hoặc PDF' : 'chỉ nhận ảnh'}, tối đa ${max} ${types ? 'file' : 'ảnh'}.`
+
+/**
+ * What the step that hands in or edits a result takes: at most `max` files (one print file for an order task, else what
+ * the round leaves room for), of `types` (images when none).
+ */
+export function resultTakes(task: DesignTaskFields, round?: DesignTaskRound): { max: number; types?: readonly string[] } {
+  if (round) return { max: Math.max(0, MAX_IMAGES - roundFiles(round).length) }
+  return isOrderTask(task) ? { max: 1, types: PRINT_FILE_TYPES } : { max: MAX_IMAGES }
+}
+
+const pad = (value: number): string => String(value).padStart(2, '0')
+
+/**
+ * A picture pasted from the clipboard (a screenshot) comes as "image.png", or without a name: it is named by the time it
+ * was pasted, `dan-anh-20261216-143005.png` (`-2`, `-3`... for the next ones of the same paste). A copied file keeps its
+ * name, unless it is itself called "image.png": the clipboard does not tell the two apart.
+ */
+export function pastedName(file: File, at: Date = new Date(), index = 0): File {
+  const generic = /^(?:image\.([a-z0-9]+))?$/i.exec(file.name)
+  if (!generic) return file
+  const extension = (generic[1] ?? file.type.split('/')[1]?.split('+')[0] ?? 'png').toLowerCase().replace('jpeg', 'jpg')
+  const stamp = `${at.getFullYear()}${pad(at.getMonth() + 1)}${pad(at.getDate())}-${pad(at.getHours())}${pad(at.getMinutes())}${pad(at.getSeconds())}`
+  return new File([file], `dan-anh-${stamp}${index ? `-${index + 1}` : ''}.${extension}`, { type: file.type, lastModified: file.lastModified })
+}
+
 /**
  * Picked images, uploaded when the step is saved, at most `max` (`MAX_IMAGES`, as the server takes; one for an order task's file): each with its preview and
  * "Bỏ" before then, and its progress while it is sent. Images dropped on the field, or pasted (Ctrl+V) while it is
- * open, join the picked ones.
+ * open, join the picked ones, as do the `seed` files dropped on the sheet to open the step.
  */
-export function ImagesField({ label, files, onChange, progress = null, max = MAX_IMAGES, types }: { label: string; files: File[]; onChange: (files: File[]) => void; progress?: number[] | null; max?: number; types?: readonly string[] }) {
+export function ImagesField({
+  label,
+  files,
+  onChange,
+  progress = null,
+  max = MAX_IMAGES,
+  types,
+  seed,
+}: {
+  label: string
+  files: File[]
+  onChange: (files: File[]) => void
+  progress?: number[] | null
+  max?: number
+  types?: readonly string[]
+  seed?: readonly File[]
+}) {
   // The words of the field: pictures by default, "file" when other kinds are taken (the print file of an order task).
   const noun = types ? 'file' : 'ảnh'
   const sending = progress !== null
@@ -247,6 +291,12 @@ export function ImagesField({ label, files, onChange, progress = null, max = MAX
     setSkipped(result.skipped)
     latest.current.onChange(result.files)
   }, [max, types])
+  const seeded = useRef(false)
+  useEffect(() => {
+    if (seeded.current || !seed?.length) return
+    seeded.current = true
+    add(seed)
+  }, [seed, add])
   useEffect(() => {
     const onPaste = (event: ClipboardEvent) => {
       const pasted = Array.from(event.clipboardData?.files ?? [])
@@ -254,7 +304,8 @@ export function ImagesField({ label, files, onChange, progress = null, max = MAX
       const intoField = event.target instanceof HTMLElement && (event.target.isContentEditable || ['INPUT', 'TEXTAREA'].includes(event.target.tagName))
       if (event.defaultPrevented || !pasted.length || (intoField && event.clipboardData?.types.includes('text/plain'))) return
       event.preventDefault()
-      add(pasted)
+      const at = new Date()
+      add(pasted.map((file, index) => pastedName(file, at, index)))
     }
     document.addEventListener('paste', onPaste)
     return () => document.removeEventListener('paste', onPaste)
@@ -264,8 +315,8 @@ export function ImagesField({ label, files, onChange, progress = null, max = MAX
     <div className="flex flex-col gap-1.5">
       <Field
         label={label}
-        hint={max === 1 ? `Kéo thả hoặc dán một ${noun}.` : `Kéo thả hoặc dán ảnh, tối đa ${max}.`}
-        error={skipped ? `Đã bỏ qua ${skipped} tệp: ${types ? 'chỉ nhận PNG, JPG hoặc PDF' : 'chỉ nhận ảnh'}, tối đa ${max} ${noun}.` : undefined}
+        hint={max === 1 ? `Kéo thả, chọn hoặc dán một ${noun} (Ctrl+V).` : `Kéo thả, chọn hoặc dán ảnh (Ctrl+V), tối đa ${max}.`}
+        error={skipped ? skippedText(skipped, max, types) : undefined}
       >
         <span
           data-dropzone
@@ -767,11 +818,12 @@ const TAKE_IN_SAID: Record<DesignOrderTakeIn, (sku: string) => string> = {
  * task takes exactly one image, the print file: the server puts it in the order and the task is done, so there are no links
  * and no seller to wait for. With `round`, the same step changes that round while it waits for a decision ("Sửa kết quả").
  */
-export function SubmitStep({ round, ...props }: { task: DesignTaskFields; round?: DesignTaskRound; move: MoveRunner; onBack: () => void; onDone: StepDone }) {
+/** `dropped`: image files dropped on the sheet to open the step, added as if picked. */
+export function SubmitStep({ round, ...props }: { task: DesignTaskFields; round?: DesignTaskRound; dropped?: readonly File[]; move: MoveRunner; onBack: () => void; onDone: StepDone }) {
   return round ? <EditResultStep {...props} round={round} /> : <SendResultStep {...props} />
 }
 
-function SendResultStep({ task, move, onBack, onDone }: { task: DesignTaskFields; move: MoveRunner; onBack: () => void; onDone: StepDone }) {
+function SendResultStep({ task, dropped, move, onBack, onDone }: { task: DesignTaskFields; dropped?: readonly File[]; move: MoveRunner; onBack: () => void; onDone: StepDone }) {
   const order = isOrderTask(task)
   const [links, setLinks] = useState('')
   const images = usePickedImages()
@@ -809,7 +861,7 @@ function SendResultStep({ task, move, onBack, onDone }: { task: DesignTaskFields
           <Textarea rows={3} value={links} onChange={(event) => setLinks(event.target.value)} spellCheck={false} />
         </Field>
       )}
-      <ImagesField label={order ? 'File in' : 'Ảnh kết quả'} files={images.files} onChange={images.setFiles} progress={images.progress} max={order ? 1 : undefined} types={order ? PRINT_FILE_TYPES : undefined} />
+      <ImagesField label={order ? 'File in' : 'Ảnh kết quả'} files={images.files} onChange={images.setFiles} progress={images.progress} {...resultTakes(task)} seed={dropped} />
       <Field label="Ghi chú (không bắt buộc)" hint="Hiện thành bình luận.">
         <Textarea rows={3} maxLength={MAX_NOTE} value={note} onChange={(event) => setNote(event.target.value)} />
       </Field>
@@ -845,7 +897,7 @@ function SlotThumb({ slot }: { slot: Slot }) {
  * a picked file in its place ("Thay"); more come through the drop zone, up to the most a round takes. Saved through
  * `edit_submission` for the round and the edit the designer saw; the toast offers the way back.
  */
-function EditResultStep({ task, round: opened, move, onBack, onDone }: { task: DesignTaskFields; round: DesignTaskRound; move: MoveRunner; onBack: () => void; onDone: StepDone }) {
+function EditResultStep({ task, round: opened, dropped, move, onBack, onDone }: { task: DesignTaskFields; round: DesignTaskRound; dropped?: readonly File[]; move: MoveRunner; onBack: () => void; onDone: StepDone }) {
   // The round as the step opened on it: a reload of the sheet meanwhile (an edit in another tab) never pairs its newer
   // edit count with the images shown here; the server refuses the stale edit instead.
   const [round] = useState(opened)
@@ -932,6 +984,9 @@ function EditResultStep({ task, round: opened, move, onBack, onDone }: { task: D
                     {name}
                   </span>
                   {slot.file ? <span className="text-[12px] text-muted">Thay cho {fileName(slot.url)}</span> : null}
+                  {slot.file && progress ? (
+                    <progress max={100} value={Math.round((progress[swapped.indexOf(slot)] ?? 0) * 100)} aria-label={`Đang tải ${name}`} className="h-1.5 w-full accent-accent" />
+                  ) : null}
                 </span>
                 <label className="inline-flex h-8 cursor-pointer items-center rounded-control border border-line bg-surface px-2.5 text-fg hover:bg-selected has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50 has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-fg mobile:h-11">
                   Thay
@@ -962,7 +1017,7 @@ function EditResultStep({ task, round: opened, move, onBack, onDone }: { task: D
         </ul>
       ) : null}
       <div ref={addZone}>
-        <ImagesField label="Thêm ảnh" files={added} onChange={setAdded} progress={progress && progress.slice(swapped.length)} max={Math.max(0, MAX_IMAGES - kept.length)} />
+        <ImagesField label="Thêm ảnh" files={added} onChange={setAdded} progress={progress && progress.slice(swapped.length)} max={Math.max(0, MAX_IMAGES - kept.length)} seed={dropped} />
       </div>
       <Field label="Ghi chú (không bắt buộc)" hint="Hiện thành bình luận.">
         <Textarea rows={3} maxLength={MAX_NOTE} value={note} onChange={(event) => setNote(event.target.value)} />

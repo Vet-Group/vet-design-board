@@ -473,7 +473,7 @@ describe('steps of the sheet', () => {
   it('takes images dropped or pasted on the round, checked as the picker checks them', async () => {
     render(<SubmitStep task={fields({ status: 'in_progress', designer: DESIGNER })} move={vi.fn() as never} onBack={vi.fn()} onDone={vi.fn()} />)
     const send = screen.getByRole('button', { name: 'Gửi kết quả' }) as HTMLButtonElement
-    expect(screen.getByText('Kéo thả hoặc dán ảnh, tối đa 10.')).toBeTruthy()
+    expect(screen.getByText('Kéo thả, chọn hoặc dán ảnh (Ctrl+V), tối đa 10.')).toBeTruthy()
     const zone = document.querySelector('[data-dropzone]')!
     const art = new File(['a'], 'art.png', { type: 'image/png' })
     const brief = new File(['b'], 'brief.pdf', { type: 'application/pdf' })

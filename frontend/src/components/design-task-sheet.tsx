@@ -1,10 +1,12 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ChevronRight, Ellipsis, Pencil, Undo2, X } from 'lucide-react'
 import { CategoryStep, DecisionStep, ReasonStep, ReviseStep, type NameOf, type ReasonAction } from './design-task-decide-dialogs'
-import { AnnotateStep, AssignStep, EditBriefStep, SubmitStep, type TaskPrefill } from './design-task-dialogs'
+import { addImages, AnnotateStep, AssignStep, EditBriefStep, resultTakes, skippedText, SubmitStep, type TaskPrefill } from './design-task-dialogs'
 import { Pictures, RoundCompare, RoundFileCheck, roundPictures, type Review } from './design-round-images'
 import { editedPictures, RoundBefore } from './design-round-edit'
 import { RoundPins } from './design-round-pins'
+import { ReferenceCompare, referencePictures } from './design-reference-compare'
+import { SheetDrop } from './design-sheet-drop'
 import { TaskComments } from './design-task-comments'
 import { LarkFilesBlock } from './design-task-lark-files'
 import { WithdrawStep } from './design-task-withdraw'
@@ -300,6 +302,7 @@ function OpenSheet({
                   say(message)
                   sheet.reload()
                 }}
+                onSay={say}
               />
             )}
           </QueryState>
@@ -374,6 +377,7 @@ function SheetBody({
   onDone,
   onPinned,
   onCommented,
+  onSay,
 }: {
   data: SheetData
   decide: boolean
@@ -386,11 +390,14 @@ function SheetBody({
   onDone: (message: string, decided?: boolean, takeBack?: () => void) => void
   onPinned: (message: string) => void
   onCommented: (message: string) => void
+  onSay: (message: string) => void
 }) {
   const { task } = data
   const [asking, setAsking] = useState<Step | null>(null)
   const [dismissed, setDismissed] = useState(false)
   const [busy, setBusy] = useState(false)
+  // Image files dropped on the sheet, which the step they opened takes as picked.
+  const [dropped, setDropped] = useState<File[] | null>(null)
   // One undo at a time: a second click while the first is on its way sends nothing.
   const undoing = useRef(false)
   const [failure, setFailure] = useState<UiError | null>(null)
@@ -439,6 +446,7 @@ function SheetBody({
   const back = () => {
     setAsking(null)
     setDismissed(true)
+    setDropped(null)
   }
   // From the lightbox of the last round: "Duyệt" through the call of the decision step, "Trả sửa" opens that step for its reason.
   const review: Review | undefined =
@@ -546,7 +554,24 @@ function SheetBody({
     }
   }
 
-  const roundsBlock = <RoundsBlock data={data} nameOf={nameOf} review={review} onPinned={onPinned} onEdit={states.edit && !step ? () => press('edit') : undefined} onRecall={states.recall && !step ? () => press('recall') : undefined} busy={busy} />
+  // Files dropped on the sheet hand in the work, or add to the round waiting for a decision, for whoever may do that.
+  const dropTo = step || busy || !options ? null : data.actions.submit.allowed ? 'submit' : states.edit && lastRound ? 'edit' : null
+  const takes = dropTo ? resultTakes(task, dropTo === 'edit' ? (lastRound ?? undefined) : undefined) : null
+  // A round that already holds the most images takes no more by a drop.
+  const drop =
+    dropTo && takes && takes.max > 0
+      ? {
+          label: `Thả ${takes.types ? 'file' : 'ảnh'} để ${dropTo === 'submit' ? 'gửi kết quả' : 'thêm vào kết quả'}`,
+          onDrop: (files: File[]) => {
+            // Nothing the step would take: say so, and open nothing.
+            const { skipped } = addImages([], files, takes.max, takes.types)
+            if (skipped === files.length) return onSay(skippedText(skipped, takes.max, takes.types))
+            press(dropTo)
+            setDropped(files)
+          },
+        }
+      : null
+  const roundsBlock = <RoundsBlock data={data} nameOf={nameOf} review={review} onPinned={onPinned} onEdit={states.edit && !step ? () => press('edit') : undefined} onRecall={states.recall && !step ? () => press('recall') : undefined} compare={!step} busy={busy} />
   return (
     <>
       <div className="flex flex-wrap items-center gap-2">
@@ -578,6 +603,7 @@ function SheetBody({
         <Notice tone="warn" title={`${data.events.some((event) => event.event === 'withdrawn') ? 'Đã rút yêu cầu' : 'Đã huỷ task'}: ${task.void_reason ?? ''}`} />
       ) : null}
       {failure ? <ErrorNotice error={failure} /> : null}
+      <SheetDrop drop={drop} />
       {step && options ? (
         // A step takes the place of the buttons: it fades in, so the swap reads as one thing turning into another.
         <div key={step} className="animate-fade-in min-w-0">
@@ -587,6 +613,7 @@ function SheetBody({
           options={options}
           nameOf={nameOf}
           move={move}
+          dropped={dropped}
           onBack={back}
           onDone={done}
           onCreateFrom={onCreateFrom}
@@ -695,6 +722,7 @@ function StepView({
   options,
   nameOf,
   move,
+  dropped,
   onBack,
   onDone,
   onCreateFrom,
@@ -704,6 +732,7 @@ function StepView({
   options: DesignBoardOptions
   nameOf: NameOf
   move: MoveRunner
+  dropped: File[] | null
   onBack: () => void
   onDone: (message: string, undo?: UndoMove) => void
   onCreateFrom: (prefill: TaskPrefill) => void
@@ -712,11 +741,11 @@ function StepView({
   const round = data.rounds.at(-1)
   switch (step) {
     case 'decide':
-      return round ? <DecisionStep task={task} round={round} nameOf={nameOf} move={move} onBack={onBack} onDone={onDone} /> : null
+      return round ? <DecisionStep task={task} round={round} references={referencePictures(data)} nameOf={nameOf} move={move} onBack={onBack} onDone={onDone} /> : null
     case 'submit':
-      return <SubmitStep task={task} move={move} onBack={onBack} onDone={onDone} />
+      return <SubmitStep task={task} dropped={dropped ?? undefined} move={move} onBack={onBack} onDone={onDone} />
     case 'edit':
-      return round ? <SubmitStep task={task} round={round} move={move} onBack={onBack} onDone={onDone} /> : null
+      return round ? <SubmitStep task={task} round={round} dropped={dropped ?? undefined} move={move} onBack={onBack} onDone={onDone} /> : null
     case 'recall':
       return round ? <RecallStep task={task} round={round} move={move} onBack={onBack} onDone={onDone} /> : null
     case 'assign':
@@ -1100,6 +1129,7 @@ function RoundsBlock({
   onPinned,
   onEdit,
   onRecall,
+  compare,
   busy,
 }: {
   data: SheetData
@@ -1108,6 +1138,8 @@ function RoundsBlock({
   onPinned: (message: string) => void
   onEdit?: () => void
   onRecall?: () => void
+  /** "So sánh với ảnh tham khảo" on the latest round; not while a step (the decision has its own) is open. */
+  compare: boolean
   busy: boolean
 }) {
   const [comparing, setComparing] = useState(false)
@@ -1146,6 +1178,7 @@ function RoundsBlock({
           <DecisionLine round={latest} nameOf={nameOf} />
           {latest.decision ? null : <RoundBefore round={latest} />}
           <RoundBody data={data} round={latest} latest review={review} onPinned={onPinned} />
+          {compare ? <ReferenceCompare references={referencePictures(data)} round={latest} /> : null}
         </li>
         {older.map((round) => (
           <li key={round.round_no}>
