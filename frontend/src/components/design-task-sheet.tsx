@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ChevronRight, Ellipsis, Pencil, Undo2, X } from 'lucide-react'
 import { CategoryStep, DecisionStep, ReasonStep, ReviseStep, type NameOf, type ReasonAction } from './design-task-decide-dialogs'
-import { AnnotateStep, AssignStep, EditBriefStep, SubmitStep, type TaskPrefill } from './design-task-dialogs'
+import { addImages, AnnotateStep, AssignStep, EditBriefStep, resultTakes, skippedText, SubmitStep, type TaskPrefill } from './design-task-dialogs'
 import { Pictures, RoundCompare, RoundFileCheck, roundPictures, type Review } from './design-round-images'
 import { editedPictures, RoundBefore } from './design-round-edit'
 import { RoundPins } from './design-round-pins'
@@ -302,6 +302,7 @@ function OpenSheet({
                   say(message)
                   sheet.reload()
                 }}
+                onSay={say}
               />
             )}
           </QueryState>
@@ -376,6 +377,7 @@ function SheetBody({
   onDone,
   onPinned,
   onCommented,
+  onSay,
 }: {
   data: SheetData
   decide: boolean
@@ -388,6 +390,7 @@ function SheetBody({
   onDone: (message: string, decided?: boolean, takeBack?: () => void) => void
   onPinned: (message: string) => void
   onCommented: (message: string) => void
+  onSay: (message: string) => void
 }) {
   const { task } = data
   const [asking, setAsking] = useState<Step | null>(null)
@@ -553,6 +556,21 @@ function SheetBody({
 
   // Files dropped on the sheet hand in the work, or add to the round waiting for a decision, for whoever may do that.
   const dropTo = step || busy || !options ? null : data.actions.submit.allowed ? 'submit' : states.edit && lastRound ? 'edit' : null
+  const takes = dropTo ? resultTakes(task, dropTo === 'edit' ? (lastRound ?? undefined) : undefined) : null
+  // A round that already holds the most images takes no more by a drop.
+  const drop =
+    dropTo && takes && takes.max > 0
+      ? {
+          label: `Thả ${takes.types ? 'file' : 'ảnh'} để ${dropTo === 'submit' ? 'gửi kết quả' : 'thêm vào kết quả'}`,
+          onDrop: (files: File[]) => {
+            // Nothing the step would take: say so, and open nothing.
+            const { skipped } = addImages([], files, takes.max, takes.types)
+            if (skipped === files.length) return onSay(skippedText(skipped, takes.max, takes.types))
+            press(dropTo)
+            setDropped(files)
+          },
+        }
+      : null
   const roundsBlock = <RoundsBlock data={data} nameOf={nameOf} review={review} onPinned={onPinned} onEdit={states.edit && !step ? () => press('edit') : undefined} onRecall={states.recall && !step ? () => press('recall') : undefined} compare={!step} busy={busy} />
   return (
     <>
@@ -585,15 +603,7 @@ function SheetBody({
         <Notice tone="warn" title={`${data.events.some((event) => event.event === 'withdrawn') ? 'Đã rút yêu cầu' : 'Đã huỷ task'}: ${task.void_reason ?? ''}`} />
       ) : null}
       {failure ? <ErrorNotice error={failure} /> : null}
-      {dropTo ? (
-        <SheetDrop
-          label={dropTo === 'submit' ? 'Thả ảnh để gửi kết quả' : 'Thả ảnh để thêm vào kết quả'}
-          onDrop={(files) => {
-            press(dropTo)
-            setDropped(files)
-          }}
-        />
-      ) : null}
+      <SheetDrop drop={drop} />
       {step && options ? (
         // A step takes the place of the buttons: it fades in, so the swap reads as one thing turning into another.
         <div key={step} className="animate-fade-in min-w-0">

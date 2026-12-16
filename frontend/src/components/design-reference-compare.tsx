@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Button, cn, CHECKER } from '@vet/ui'
-import { COMPARE_MODES, CompareModes, Pictures, roundPictures, StackedView, videoType, type CompareMode, type Picture } from './design-round-images'
+import { COMPARE_MODES, CompareModes, Pictures, roundPictures, StackedView, type CompareMode, type Picture } from './design-round-images'
 import { PICTURE } from './design-task-lark-files'
 import type { DesignTaskRound, DesignTaskSheet } from '../types/design-board'
 
@@ -40,7 +40,8 @@ export function ReferenceCompare({ references, round }: { references: Picture[];
   const [mode, setMode] = useState<CompareMode>('side')
   const [at, setAt] = useState(50)
   const [chosen, setChosen] = useState([0, 0])
-  const results = roundPictures(round).filter((picture) => !videoType(picture.url))
+  // Pictures only: a video, or the PDF print file of an order task, is no image to lay over another.
+  const results = roundPictures(round).filter((picture) => PICTURE.test(picture.name ?? picture.url))
   if (!references.length || !results.length) return null
   // The round may lose images while the view is open ("Sửa kết quả").
   const pair = [references[Math.min(chosen[0]!, references.length - 1)]!, results[Math.min(chosen[1]!, results.length - 1)]!]

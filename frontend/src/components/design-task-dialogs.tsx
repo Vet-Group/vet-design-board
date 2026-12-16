@@ -227,6 +227,19 @@ export function addImages(files: File[], incoming: Iterable<File>, max = MAX_IMA
   return { files: next, skipped: all.length - (next.length - files.length) }
 }
 
+/** What `addImages` left out, in the words of the field: images, or the PNG, JPG or PDF of `types`; at most `max`. */
+export const skippedText = (skipped: number, max: number, types?: readonly string[]): string =>
+  `Đã bỏ qua ${skipped} tệp: ${types ? 'chỉ nhận PNG, JPG hoặc PDF' : 'chỉ nhận ảnh'}, tối đa ${max} ${types ? 'file' : 'ảnh'}.`
+
+/**
+ * What the step that hands in or edits a result takes: at most `max` files (one print file for an order task, else what
+ * the round leaves room for), of `types` (images when none).
+ */
+export function resultTakes(task: DesignTaskFields, round?: DesignTaskRound): { max: number; types?: readonly string[] } {
+  if (round) return { max: Math.max(0, MAX_IMAGES - roundFiles(round).length) }
+  return isOrderTask(task) ? { max: 1, types: PRINT_FILE_TYPES } : { max: MAX_IMAGES }
+}
+
 const pad = (value: number): string => String(value).padStart(2, '0')
 
 /**
@@ -303,7 +316,7 @@ export function ImagesField({
       <Field
         label={label}
         hint={max === 1 ? `Kéo thả, chọn hoặc dán một ${noun} (Ctrl+V).` : `Kéo thả, chọn hoặc dán ảnh (Ctrl+V), tối đa ${max}.`}
-        error={skipped ? `Đã bỏ qua ${skipped} tệp: ${types ? 'chỉ nhận PNG, JPG hoặc PDF' : 'chỉ nhận ảnh'}, tối đa ${max} ${noun}.` : undefined}
+        error={skipped ? skippedText(skipped, max, types) : undefined}
       >
         <span
           data-dropzone
@@ -848,7 +861,7 @@ function SendResultStep({ task, dropped, move, onBack, onDone }: { task: DesignT
           <Textarea rows={3} value={links} onChange={(event) => setLinks(event.target.value)} spellCheck={false} />
         </Field>
       )}
-      <ImagesField label={order ? 'File in' : 'Ảnh kết quả'} files={images.files} onChange={images.setFiles} progress={images.progress} max={order ? 1 : undefined} types={order ? PRINT_FILE_TYPES : undefined} seed={dropped} />
+      <ImagesField label={order ? 'File in' : 'Ảnh kết quả'} files={images.files} onChange={images.setFiles} progress={images.progress} {...resultTakes(task)} seed={dropped} />
       <Field label="Ghi chú (không bắt buộc)" hint="Hiện thành bình luận.">
         <Textarea rows={3} maxLength={MAX_NOTE} value={note} onChange={(event) => setNote(event.target.value)} />
       </Field>

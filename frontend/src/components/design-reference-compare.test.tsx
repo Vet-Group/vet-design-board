@@ -87,6 +87,10 @@ describe('So sánh với ảnh tham khảo', () => {
     renderSheet(waiting({ reference_files: ['https://files.test/brief.png'], rounds: [round({ result_files: 'https://files.test/clip.mp4' })] }))
     expect(screen.queryByRole('button', { name: COMPARE })).toBeNull()
     cleanup()
+    // The PDF print file of an order task is no picture.
+    renderSheet(waiting({ reference_files: ['https://files.test/brief.png'], rounds: [round({ result_files: 'https://files.test/print.pdf' })] }))
+    expect(screen.queryByRole('button', { name: COMPARE })).toBeNull()
+    cleanup()
     renderSheet(waiting({ lark_files: LARK.filter((group) => group.field === 'lark_customer_photo') }))
     expect(screen.queryByRole('button', { name: COMPARE })).toBeNull()
   })
@@ -113,6 +117,14 @@ describe('So sánh với ảnh tham khảo', () => {
     await userEvent.click(within(view).getByRole('button', { name: 'Chồng ảnh' }))
     fireEvent.change(within(view).getByRole('slider', { name: 'Độ hiện của ảnh kết quả' }), { target: { value: '30' } })
     expect((within(view).getByRole('img', { name: 'Lần 1 · ảnh 2' }) as HTMLImageElement).style.opacity).toBe('0.3')
+  })
+
+  it('offers only the image results of a round that also holds a PDF', async () => {
+    renderSheet(waiting({ reference_files: ['https://files.test/brief.png'], rounds: [round({ result_files: 'https://files.test/print.pdf\nhttps://files.test/art.png\nhttps://files.test/back.png' })] }))
+    await userEvent.click(screen.getByRole('button', { name: COMPARE }))
+    const view = screen.getByRole('region', { name: COMPARE })
+    expect(within(within(view).getByRole('group', { name: 'Ảnh kết quả' })).getAllByRole('button').map((button) => button.getAttribute('aria-label'))).toEqual(['Lần 1 · ảnh 2', 'Lần 1 · ảnh 3'])
+    expect(within(view).getByRole('button', { name: 'Xem lớn: Lần 1 · ảnh 2' })).toBeTruthy()
   })
 
   it('is in "Duyệt kết quả" too', () => {
