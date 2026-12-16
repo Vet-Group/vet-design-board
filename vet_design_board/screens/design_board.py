@@ -88,6 +88,8 @@ STATUS_EVENTS = (
 	"returned",
 	"paused",
 	"resumed",
+	# The designer took the round back: in progress again (`design_task.recall_submission`).
+	"submission_recalled",
 )
 FILTERS = frozenset(
 	{
