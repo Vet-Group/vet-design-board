@@ -1,17 +1,20 @@
 import { ImageIcon, Lock, Maximize2 } from 'lucide-react'
 import { Fragment, lazy, memo, Suspense, useState, type KeyboardEvent } from 'react'
-import { lateDays, PriorityChip, SalesChip, STATUS_TONE } from '../../components/design-task-sheet'
+import { briefShapeText, DueSoonBadge, lateDays, PriorityChip, SalesChip, STATUS_TONE } from '../../components/design-task-sheet'
 import {
   Badge,
   Button,
   cn,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
   formatNumber,
   formatServerDatetime,
   parseServerDatetime,
   todayInVietnam,
   personColours,
 } from '@vet/ui'
-import { DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, skuLabel } from '../../lib/design-board-api'
+import { DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, isOrderTask, skuLabel } from '../../lib/design-board-api'
 import type { DesignBoardOptions, DesignTaskCard, DesignTaskStatus } from '../../types/design-board'
 
 const loadLightbox = () => import('../../components/design-lightbox')
@@ -78,7 +81,76 @@ export function nameInitials(name: string): string {
 export function DueText({ card }: { card: DesignTaskCard }) {
   if (!card.deadline) return null
   if (card.overdue) return <span className="font-medium text-danger-strong">Quá hạn {lateDays(card.deadline)} ngày</span>
-  return <span>Hạn {formatServerDatetime(card.deadline).slice(0, 5)}</span>
+  return (
+    <span className="inline-flex items-center gap-1">
+      Hạn {formatServerDatetime(card.deadline).slice(0, 5)}
+      <DueSoonBadge task={card} />
+    </span>
+  )
+}
+
+/**
+ * "Nhận việc" of a card. An order task is claimed with the category that scores it: the button opens the list of them,
+ * with their points, and a pick claims the card.
+ */
+function ClaimButton({
+  card,
+  options,
+  claiming,
+  compact,
+  onClaim,
+}: {
+  card: DesignTaskCard
+  options: DesignBoardOptions | null
+  claiming: boolean
+  compact: boolean
+  onClaim: (category?: string) => void
+}) {
+  const categories = options?.order_categories ?? []
+  // With no order category to pick, an order task is claimed without one (`design_order.category_needed`).
+  const order = isOrderTask(card) && categories.length > 0
+  const [open, setOpen] = useState(false)
+  const button = (
+    <Button
+      size="sm"
+      aria-label={`${claiming ? 'Đang nhận việc' : 'Nhận việc'} ${skuLabel(card.sku)}`}
+      aria-disabled={claiming || undefined}
+      aria-busy={claiming || undefined}
+      onClick={order ? undefined : () => onClaim()}
+      // Over the gap `ClaimGap` leaves at the end of the card's last row: 30px high on a desk, 44px to touch on a phone.
+      className={cn('absolute min-w-[6.5rem] mobile:h-11 aria-disabled:cursor-not-allowed aria-disabled:opacity-50', compact ? 'bottom-[9px] right-[9px]' : 'bottom-[11px] right-[11px]')}
+    >
+      {claiming ? 'Đang nhận…' : 'Nhận việc'}
+    </Button>
+  )
+  if (!order) return button
+  return (
+    // Closed as a category is picked, so a refused claim does not leave it open over the card.
+    <Popover open={open && !claiming} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>{button}</PopoverTrigger>
+      <PopoverContent align="end" aria-label={`Chọn loại thiết kế ${skuLabel(card.sku)}`} className="w-72 p-1 text-[13px]">
+        <p className="px-2 py-1 text-[12.5px] text-muted">Chọn loại thiết kế để nhận việc</p>
+        <ul className="flex flex-col">
+          {categories.map((category) => (
+            <li key={category.name}>
+              <button
+                type="button"
+                disabled={claiming}
+                className="flex min-h-9 w-full items-center justify-between gap-2 rounded-control px-2 py-1.5 text-left hover:bg-app focus-visible:bg-app disabled:opacity-50"
+                onClick={() => {
+                  setOpen(false)
+                  onClaim(category.name)
+                }}
+              >
+                <span>{category.category_name}</span>
+                <span className="tabular-nums text-muted">{formatNumber(category.points)} điểm</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </PopoverContent>
+    </Popover>
+  )
 }
 
 export const storeLabel = (options: DesignBoardOptions | null, store: string): string =>
@@ -133,7 +205,7 @@ function chipsOf(card: DesignTaskCard, status: boolean) {
   const priority = card.status === 'done' ? 0 : card.priority
   const wait = card.status === 'submitted' && card.last_submitted_at ? waiting(card.last_submitted_at) : null
   const age = columnAge(card)
-  if (!status && !due && !wait && !age && priority < 1 && card.rounds_count <= 1 && !card.has_sales && !card.sales && !card.is_legacy && !card.fix_requested) return null
+  if (!status && !due && !wait && !age && priority < 1 && card.rounds_count <= 1 && !card.has_sales && !card.sales && !card.is_legacy && !card.fix_requested && !card.due_soon && !card.brief_shape) return null
   return { priority, wait, age }
 }
 
@@ -159,6 +231,7 @@ function CardChips({ card, status = false, reserve = false }: { card: DesignTask
       {status ? <Badge tone={STATUS_TONE[card.status]}>{DESIGN_STATUS_LABEL[card.status]}</Badge> : null}
       <PriorityChip priority={priority} />
       <DueChip card={card} />
+      <DueSoonBadge task={card} />
       {age ? <Badge tone={age.late ? 'warn' : 'neutral'}>{age.text}</Badge> : null}
       {wait ? <Badge tone={wait.late ? 'warn' : 'neutral'}>{wait.text}</Badge> : null}
       {card.rounds_count > 1 ? <Badge tone="neutral">Lần {formatNumber(card.rounds_count)}</Badge> : null}
@@ -170,6 +243,8 @@ function CardChips({ card, status = false, reserve = false }: { card: DesignTask
           Lark
         </Badge>
       ) : null}
+      {/* Before the claim, what the customer asked for in shape only: the values are read on the sheet. */}
+      {card.status === 'todo' && briefShapeText(card.brief_shape) ? <span className="basis-full text-[12px] text-muted">{briefShapeText(card.brief_shape)}</span> : null}
       {reserve ? <ClaimGap /> : null}
     </span>
   )
@@ -425,7 +500,8 @@ export const BoardCard = memo(function BoardCard({
   /** A tile of the gallery: no column says its status, so a chip does, and a card with no picture keeps the frame of one. */
   gallery?: boolean
   /** Takes the card for the viewer and says its own failure; the card shows it pending until it settles. */
-  onClaim?: (card: DesignTaskCard) => Promise<void>
+  /** `category`: what an order task is claimed with (`design_order.order_category`), picked in the card's popover. */
+  onClaim?: (card: DesignTaskCard, category?: string) => Promise<void>
 }) {
   const [looking, setLooking] = useState(false)
   const [claiming, setClaiming] = useState(false)
@@ -516,21 +592,17 @@ export const BoardCard = memo(function BoardCard({
       {claimable ? (
         // A sibling of the card's button, not inside it: a button never holds a button. Pending, it stays focusable
         // (`aria-disabled`, not `disabled`), so the keyboard keeps its place until the card moves.
-        <Button
-          size="sm"
-          aria-label={`${claiming ? 'Đang nhận việc' : 'Nhận việc'} ${skuLabel(card.sku)}`}
-          aria-disabled={claiming || undefined}
-          aria-busy={claiming || undefined}
-          onClick={() => {
+        <ClaimButton
+          card={card}
+          options={options}
+          claiming={claiming}
+          compact={compact}
+          onClaim={(category) => {
             if (claiming) return
             setClaiming(true)
-            void onClaim?.(card).finally(() => setClaiming(false))
+            void onClaim?.(card, category).finally(() => setClaiming(false))
           }}
-          // Over the gap `ClaimGap` leaves at the end of the card's last row: 30px high on a desk, 44px to touch on a phone.
-          className={cn('absolute min-w-[6.5rem] mobile:h-11 aria-disabled:cursor-not-allowed aria-disabled:opacity-50', compact ? 'bottom-[9px] right-[9px]' : 'bottom-[11px] right-[11px]')}
-        >
-          {claiming ? 'Đang nhận…' : 'Nhận việc'}
-        </Button>
+        />
       ) : null}
       {looking && full ? (
         <Suspense fallback={null}>

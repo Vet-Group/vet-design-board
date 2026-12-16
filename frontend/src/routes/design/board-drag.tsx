@@ -6,11 +6,11 @@ import { autoScrollForElements, autoScrollWindowForElements } from '@atlaskit/pr
 import { useCallback, useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { cn, type UiError } from '@vet/ui'
 import type { CardDensity } from './board-card'
-import { claimWithUndo, type MoveRunner, type UndoMove, skuLabel, unclaimWithUndo, useClaimDesignTask, useDesignTaskRead, usePauseDesignTask, useResumeDesignTask, useUnclaimDesignTask } from '../../lib/design-board-api'
+import { claimCategory, claimNeedsStep, claimWithUndo, type MoveRunner, type UndoMove, skuLabel, unclaimWithUndo, useClaimDesignTask, useDesignTaskRead, usePauseDesignTask, useResumeDesignTask, useUnclaimDesignTask } from '../../lib/design-board-api'
 import type { DesignActionState, DesignColumnStatus, DesignTaskAction, DesignTaskCard, DesignTaskSheet } from '../../types/design-board'
 
 /** The step of the sheet a dropped card opens, for a move that asks for files, a decision or a reason. */
-export type DropStep = 'submit' | 'decide' | 'pause'
+export type DropStep = 'submit' | 'decide' | 'pause' | 'claim'
 
 interface Lead {
   action: DesignTaskAction
@@ -136,12 +136,14 @@ export function useBoardDrag(handlers: {
       const { handlers: on, claim: claimRun, resume: resumeRun, unclaim: unclaimRun, pause: pauseRun } = latest.current
       if (lead.step) return on.onStep(card.name, lead.step)
       try {
+        // An order task with no category is claimed on its sheet, where the category is picked.
+        if (lead.action === 'claim' && claimNeedsStep(sheet.task)) return on.onStep(card.name, 'claim')
         if (lead.action === 'claim') {
-          const said = await claimWithUndo({ task: card.name, sku: card.sku, seen: sheet.task.status, move: on.move, claim: claimRun, unclaim: unclaimRun })
+          const said = await claimWithUndo({ task: card.name, sku: card.sku, seen: sheet.task.status, move: on.move, claim: claimRun, unclaim: unclaimRun, category: claimCategory(sheet.task) })
           on.onDone(said.message, said.undo)
           flashLanded(card.name, 'in_progress')
         } else if (lead.action === 'unclaim') {
-          const said = await unclaimWithUndo({ task: card.name, sku: card.sku, seen: sheet.task.status, move: on.move, claim: claimRun, unclaim: unclaimRun })
+          const said = await unclaimWithUndo({ task: card.name, sku: card.sku, seen: sheet.task.status, move: on.move, claim: claimRun, unclaim: unclaimRun, category: claimCategory(sheet.task) })
           on.onDone(said.message, said.undo)
           flashLanded(card.name, 'todo')
         } else {

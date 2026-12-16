@@ -5,10 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mockViewport, query, allowForLoadedMachine } from '@vet/ui/test-support'
 import { DESIGNER, NOT_NOW, actions, fields, options, round, sheet } from '../test-support/design-board-fixtures'
 import { ORDER_REFUSED } from '../lib/design-board-api'
-import type { DesignOrderSheet, DesignTaskSheet as SheetData } from '../types/design-board'
+import type { DesignOrderSheet, DesignTaskAction, DesignTaskSheet as SheetData } from '../types/design-board'
 import { DesignTaskSheet } from './design-task-sheet'
 
-const runs = { submit: vi.fn(), approve: vi.fn(), cancelFix: vi.fn() }
+const runs = { submit: vi.fn(), approve: vi.fn(), cancelFix: vi.fn(), claim: vi.fn() }
 const state: { sheet: SheetData | null } = { sheet: null }
 const idle = (run: () => unknown = vi.fn()) => ({ run, busy: false })
 
@@ -17,7 +17,7 @@ vi.mock('../lib/design-board-api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../lib/design-board-api')>()),
   useDesignTask: () => query(state.sheet),
   uploadImages: async (files: readonly File[]) => JSON.stringify(files.map((file) => `FILE-${file.name}`)),
-  useClaimDesignTask: () => idle(),
+  useClaimDesignTask: () => idle(runs.claim),
   useUnclaimDesignTask: () => idle(),
   useResumeDesignTask: () => idle(),
   useCancelDesignFix: () => idle(runs.cancelFix),
@@ -58,10 +58,13 @@ const REFUSED = { approve: { allowed: false, reason: ORDER_REFUSED }, return: { 
 const orderTask = (extra = {}) => fields({ work_type: 'order', sku: 'TEE-ABC61', sku_ref: null, placement: 'front', order_line: 'LINE-1', order_design: 'TEE-ABC61', designer: DESIGNER, first_designer: DESIGNER, ...extra })
 const orderSheet = (extra: Partial<SheetData> = {}) => sheet({ task: orderTask(), order: ORDER, ...extra })
 
+const MATCHED = 'Đã khớp tên/số/màu với yêu cầu'
+const ORDER_CATEGORIES = [{ name: 'CAT-WRAP', category_name: 'Đổi tên', points: 1, difficulty: null }]
+
 function renderSheet(data: SheetData) {
   state.sheet = data
   const props = { onClose: vi.fn(), onOpenTask: vi.fn(), onSearch: vi.fn(), onCreateFrom: vi.fn(), onDone: vi.fn(), move: vi.fn((_task: string, _to: unknown, run: () => Promise<unknown>) => run()) }
-  render(<DesignTaskSheet task={data.task.name} decide={false} reviewer={false} options={options()} {...props} move={props.move as never} />)
+  render(<DesignTaskSheet task={data.task.name} decide={false} reviewer={false} options={{ ...options(), order_categories: ORDER_CATEGORIES }} {...props} move={props.move as never} />)
   return props
 }
 
@@ -134,10 +137,13 @@ describe('the sheet of an order task', () => {
     expect(input.accept).toBe('image/png,image/jpeg,application/pdf')
     await userEvent.upload(input, new File(['x'], 'front.png', { type: 'image/png' }))
     expect(input.disabled).toBe(true)
+    // The designer says they checked the brief before the button is on (the server does not check it).
+    expect(send.disabled).toBe(true)
+    await userEvent.click(screen.getByLabelText(MATCHED))
     expect(send.disabled).toBe(false)
     await userEvent.click(send)
     await waitFor(() => expect(runs.submit).toHaveBeenCalled())
-    expect(runs.submit).toHaveBeenCalledWith({ task: 'DT-0001', seen_status: 'in_progress', result_links: undefined, result_files: JSON.stringify(['FILE-front.png']), note: undefined })
+    expect(runs.submit).toHaveBeenCalledWith({ task: 'DT-0001', seen_status: 'in_progress', result_links: undefined, result_files: JSON.stringify(['FILE-front.png']), note: undefined, category: 'CAT-WRAP' })
     expect(props.move.mock.calls[0]?.slice(0, 2)).toEqual(['DT-0001', 'done'])
     await waitFor(() => expect(props.onDone).toHaveBeenCalledWith('Đã gửi file TEE-ABC61, file đã vào đơn'))
   })
@@ -149,6 +155,7 @@ describe('the submit of an order task', () => {
     runs.submit.mockResolvedValue(answer)
     await userEvent.click(screen.getByRole('button', { name: 'Gửi kết quả' }))
     await userEvent.upload(screen.getByLabelText('File in: Chọn file'), file)
+    await userEvent.click(screen.getByLabelText(MATCHED))
     await userEvent.click(screen.getByRole('button', { name: 'Gửi kết quả' }))
     return props
   }
@@ -161,6 +168,7 @@ describe('the submit of an order task', () => {
     expect(screen.getByText(/chỉ nhận PNG, JPG hoặc PDF/)).toBeTruthy()
     expect((screen.getByRole('button', { name: 'Gửi kết quả' }) as HTMLButtonElement).disabled).toBe(true)
     await userEvent.upload(input, new File(['x'], 'front.pdf', { type: 'application/pdf' }))
+    await userEvent.click(screen.getByLabelText(MATCHED))
     expect((screen.getByRole('button', { name: 'Gửi kết quả' }) as HTMLButtonElement).disabled).toBe(false)
   })
 
@@ -171,5 +179,117 @@ describe('the submit of an order task', () => {
   ])('says what the order did with the file: %s', async (state, said) => {
     const props = await submitWith(new File(['x'], 'front.png', { type: 'image/png' }), { status: 'done', state })
     await waitFor(() => expect(props.onDone).toHaveBeenCalledWith(said))
+  })
+})
+
+describe('the hand-in of an order task as a link on the NAS', () => {
+  it('takes one preview image and one link, and says the link was sent', async () => {
+    const props = renderSheet(orderSheet({ task: orderTask({ status: 'in_progress' }), actions: actions(['submit'], REFUSED, NOT_NOW) }))
+    runs.submit.mockResolvedValue({ status: 'done', state: 'link' })
+    await userEvent.click(screen.getByRole('button', { name: 'Gửi kết quả' }))
+    await userEvent.selectOptions(screen.getByLabelText('Cách giao'), 'link')
+    const input = screen.getByLabelText('Ảnh xem trước: Chọn file') as HTMLInputElement
+    expect(input.accept).toBe('image/png,image/jpeg,image/webp')
+    await userEvent.upload(input, new File(['x'], 'preview.webp', { type: 'image/webp' }))
+    await userEvent.click(screen.getByLabelText(MATCHED))
+    const send = screen.getByRole('button', { name: 'Gửi kết quả' }) as HTMLButtonElement
+    expect(send.disabled).toBe(true)
+    await userEvent.type(screen.getByLabelText(/Link NAS file in/), 'https://nas.example.test/front.png')
+    expect(send.disabled).toBe(false)
+    await userEvent.click(send)
+    await waitFor(() =>
+      expect(runs.submit).toHaveBeenCalledWith({
+        task: 'DT-0001',
+        seen_status: 'in_progress',
+        result_links: 'https://nas.example.test/front.png',
+        result_files: JSON.stringify(['FILE-preview.webp']),
+        note: undefined,
+        category: 'CAT-WRAP',
+      }),
+    )
+    await waitFor(() => expect(props.onDone).toHaveBeenCalledWith('Đã gửi link file in TEE-ABC61'))
+  })
+})
+
+describe('the brief of an order task', () => {
+  it('copies a value of the brief and shows the customer picture with a way to download it', async () => {
+    const writeText = vi.fn(() => Promise.resolve())
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    const photo = 'https://cdn.example.test/u/cat.JPG?v=2'
+    renderSheet(orderSheet({ order: { ...ORDER, brief: [{ name: 'Name', value: 'Anna', hidden: false }, { name: 'Photo', value: photo, hidden: false }, { name: 'Raw', value: 'https://cdn.example.test/a.heic', hidden: false }] } }))
+    await userEvent.click(screen.getByRole('button', { name: 'Chép Name' }))
+    expect(writeText).toHaveBeenCalledWith('Anna')
+    expect(await screen.findByRole('button', { name: 'Chép Name' })).toHaveProperty('textContent', 'Đã chép')
+    const img = screen.getByRole('img', { name: 'Ảnh khách: Photo' }) as HTMLImageElement
+    expect([img.src, img.getAttribute('referrerpolicy')]).toEqual([photo, 'no-referrer'])
+    // A HEIC picture is not shown by the browser: only its download.
+    expect(screen.queryByRole('img', { name: 'Ảnh khách: Raw' })).toBeNull()
+    expect(screen.getAllByRole('link', { name: 'Tải ảnh' }).map((link) => link.getAttribute('href'))).toEqual([photo, 'https://cdn.example.test/a.heic'])
+    expect(screen.getByText(/hoặc ảnh xem trước \+ link NAS/)).toBeTruthy()
+  })
+
+  it('shows only the shape of the brief to a person who may not read the line', () => {
+    renderSheet(orderSheet({ order: null, task: orderTask({ brief_shape: { fields: 3, photos: 1, personalized: true } }) }))
+    expect(screen.getByText('3 thông tin của khách · 1 ảnh khách')).toBeTruthy()
+  })
+
+  it('marks an order task due within hours as urgent', () => {
+    renderSheet(orderSheet({ task: orderTask({ due_soon: true }) }))
+    expect(screen.getByText('Gấp')).toBeTruthy()
+  })
+})
+
+describe('the claim of an order task', () => {
+  it('asks for the category, with its points, and claims with it', async () => {
+    runs.claim.mockResolvedValue('in_progress')
+    const categories = [{ name: 'CAT-PHOTO', category_name: 'Ghép ảnh', points: 2, difficulty: null }]
+    state.sheet = orderSheet({ task: orderTask({ status: 'todo', designer: null, category: null }), actions: actions(['claim'], REFUSED, NOT_NOW) })
+    const move = vi.fn((_task: string, _to: unknown, run: () => Promise<unknown>) => run())
+    const onDone = vi.fn()
+    render(<DesignTaskSheet task="DT-0001" decide={false} reviewer={false} options={{ ...options(), order_categories: categories }} onClose={vi.fn()} onOpenTask={vi.fn()} onSearch={vi.fn()} onCreateFrom={vi.fn()} onDone={onDone} move={move as never} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Nhận việc' }))
+    const take = screen.getAllByRole('button', { name: 'Nhận việc' }).at(-1) as HTMLButtonElement
+    expect(take.disabled).toBe(true)
+    await userEvent.click(screen.getByRole('combobox', { name: /Loại thiết kế/ }))
+    await userEvent.click(await screen.findByRole('option', { name: /Ghép ảnh/ }))
+    await userEvent.click(take)
+    await waitFor(() => expect(runs.claim).toHaveBeenCalledWith({ task: 'DT-0001', seen_status: 'todo', category: 'CAT-PHOTO' }))
+  })
+})
+
+describe('an order task while no order category exists', () => {
+  it('is claimed and handed in without a category', async () => {
+    runs.claim.mockResolvedValue('in_progress')
+    runs.submit.mockResolvedValue({ status: 'done', state: 'taken_in' })
+    const move = vi.fn((_task: string, _to: unknown, run: () => Promise<unknown>) => run())
+    const sheetOf = (status: 'todo' | 'in_progress', actionsOf: DesignTaskAction[]) => orderSheet({ task: orderTask({ status, designer: status === 'todo' ? null : DESIGNER, category: null }), actions: actions(actionsOf, REFUSED, NOT_NOW) })
+    const view = (data: SheetData) => {
+      state.sheet = data
+      return render(<DesignTaskSheet task="DT-0001" decide={false} reviewer={false} options={options()} onClose={vi.fn()} onOpenTask={vi.fn()} onSearch={vi.fn()} onCreateFrom={vi.fn()} onDone={vi.fn()} move={move as never} />)
+    }
+    const first = view(sheetOf('todo', ['claim']))
+    await userEvent.click(screen.getByRole('button', { name: 'Nhận việc' }))
+    await waitFor(() => expect(runs.claim).toHaveBeenCalledWith({ task: 'DT-0001', seen_status: 'todo' }))
+    first.unmount()
+    view(sheetOf('in_progress', ['submit']))
+    await userEvent.click(screen.getByRole('button', { name: 'Gửi kết quả' }))
+    expect(screen.queryByRole('combobox', { name: /Loại thiết kế/ })).toBeNull()
+    await userEvent.upload(screen.getByLabelText('File in: Chọn file'), new File(['x'], 'front.png', { type: 'image/png' }))
+    await userEvent.click(screen.getByLabelText(MATCHED))
+    await userEvent.click(screen.getByRole('button', { name: 'Gửi kết quả' }))
+    await waitFor(() => expect(runs.submit).toHaveBeenCalledWith(expect.objectContaining({ category: undefined })))
+  })
+})
+
+describe('a round handed in as a path on the NAS', () => {
+  it('shows a Windows path or an smb link as text to copy, never as a link', async () => {
+    const writeText = vi.fn(() => Promise.resolve())
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    const path = '\\\\nas\\prints\\front.png'
+    renderSheet(orderSheet({ task: orderTask({ status: 'done' }), rounds: [round({ result_links: path })] }))
+    expect(screen.getByText(path)).toBeTruthy()
+    expect(screen.queryByRole('link', { name: path })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: `Chép đường dẫn ${path}` }))
+    expect(writeText).toHaveBeenCalledWith(path)
   })
 })

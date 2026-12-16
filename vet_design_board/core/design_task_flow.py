@@ -12,7 +12,7 @@ Pure functions, no Frappe.
 """
 
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 
 TODO, IN_PROGRESS, SUBMITTED, RETURNED, DONE, PAUSED, VOID = (
 	"todo",
@@ -61,6 +61,8 @@ REASON_REQUIRED = frozenset(
 )
 MAX_REASON = 1000
 NOT_ACTIVE = frozenset({DONE, VOID, PAUSED})
+# How close to its deadline an order task is marked urgent ("Gấp").
+URGENT_WITHIN = timedelta(hours=6)
 # How soon a task is wanted, stored as a number so that a sort by it puts the urgent ones first.
 NORMAL, HIGH, URGENT = 0, 1, 2
 PRIORITIES = (NORMAL, HIGH, URGENT)
@@ -146,3 +148,9 @@ def claim_problem(work_type: str, designer: str | None, user: str) -> str | None
 def is_overdue(deadline: datetime | None, status: str, now: datetime) -> bool:
 	"""A task past its deadline that someone still has to work on."""
 	return deadline is not None and now > deadline and status not in NOT_ACTIVE
+
+
+def is_due_soon(deadline: datetime | None, status: str, now: datetime) -> bool:
+	"""A task someone still has to work on whose deadline is within `URGENT_WITHIN` and not past yet (a late one is
+	overdue, `is_overdue`)."""
+	return deadline is not None and now <= deadline <= now + URGENT_WITHIN and status not in NOT_ACTIVE

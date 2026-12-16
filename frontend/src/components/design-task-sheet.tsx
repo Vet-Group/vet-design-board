@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ChevronRight, Ellipsis, Lock, Pencil, Undo2, X } from 'lucide-react'
 import { CategoryStep, DecisionStep, ReasonStep, ReviseStep, type NameOf, type ReasonAction } from './design-task-decide-dialogs'
-import { addImages, AnnotateStep, AssignStep, EditBriefStep, resultTakes, skippedText, SubmitStep, type TaskPrefill } from './design-task-dialogs'
+import { addImages, AnnotateStep, AssignStep, EditBriefStep, OrderClaimStep, resultTakes, skippedText, SubmitStep, type TaskPrefill } from './design-task-dialogs'
 import { Pictures, RoundCompare, RoundFileCheck, roundPictures, type Review } from './design-round-images'
 import { editedPictures, RoundBefore } from './design-round-edit'
 import { RoundPins } from './design-round-pins'
@@ -37,9 +37,9 @@ import {
   MOBILE_QUERY,
   useMediaQuery,
 } from '@vet/ui'
-import { AMAZON_LISTING_LABEL, CREATIVE_RATIO_LABEL, DESIGN_EVENT_LABEL, DESIGN_PRIORITIES, DESIGN_PRIORITY_LABEL, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, claimWithUndo, historyNote, isOrderTask, type MoveRunner, ORDER_REFUSED, skuLabel, type Undoable, unclaimWithUndo, type UndoMove, useApproveDesignTask, useCancelDesignFix, useClaimDesignTask, useDesignTask, useLockDesignPoints, useResumeDesignTask, useSetDesignPriority, useUnclaimDesignTask, VIDEO_REVIEW_LABEL } from '../lib/design-board-api'
+import { AMAZON_LISTING_LABEL, CREATIVE_RATIO_LABEL, DESIGN_EVENT_LABEL, DESIGN_PRIORITIES, DESIGN_PRIORITY_LABEL, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, claimCategory, claimWithUndo, historyNote, isOrderTask, type MoveRunner, ORDER_REFUSED, skuLabel, type Undoable, unclaimWithUndo, type UndoMove, useApproveDesignTask, useCancelDesignFix, useClaimDesignTask, useDesignTask, useLockDesignPoints, useResumeDesignTask, useSetDesignPriority, useUnclaimDesignTask, VIDEO_REVIEW_LABEL } from '../lib/design-board-api'
 import { useDesignTaskChanged } from '../lib/design-board-realtime'
-import type { DesignActionState, DesignBoardOptions, DesignOrderSheet, DesignPriority, DesignPrintSpec, DesignTaskFields, DesignTaskLink, DesignTaskSheet as SheetData, DesignTaskStatus } from '../types/design-board'
+import type { DesignActionState, DesignBoardOptions, DesignBriefShape, DesignOrderSheet, DesignPriority, DesignPrintSpec, DesignTaskFields, DesignTaskLink, DesignTaskSheet as SheetData, DesignTaskStatus } from '../types/design-board'
 
 export const STATUS_TONE: Record<DesignTaskStatus, Tone> = {
   todo: 'info',
@@ -91,10 +91,10 @@ const NOT_NOW = 'Không làm được ở trạng thái này.'
 const NO_RIGHT = 'Bạn không có quyền này.'
 const QUIET_REASONS = new Set([NO_RIGHT, NOT_NOW, 'Task nhập từ Lark chỉ để xem.', 'Điểm đã chốt.', ORDER_REFUSED])
 
-type Step = 'decide' | 'submit' | 'edit' | 'recall' | 'assign' | 'update' | 'annotate' | 'revise' | 'category' | 'withdraw' | ReasonAction
+type Step = 'decide' | 'claim' | 'submit' | 'edit' | 'recall' | 'assign' | 'update' | 'annotate' | 'revise' | 'category' | 'withdraw' | ReasonAction
 type ButtonKey = Step | 'claim' | 'unclaim' | 'resume' | 'sibling' | 'lock' | 'cancel_fix'
 /** The steps a link may open the sheet at besides the decision (`?step=`): a card dropped on "Chờ duyệt" or "Tạm ngưng". */
-export type OpenStep = 'submit' | 'pause'
+export type OpenStep = 'submit' | 'pause' | 'claim'
 
 /** The buttons of the sheet in the order they stand, with their words. */
 const BUTTONS: readonly { key: ButtonKey; label: string; variant?: 'primary' | 'danger' }[] = [
@@ -545,10 +545,13 @@ function SheetBody({
   }
   const press = (key: ButtonKey) => {
     opener.current = key
-    if (key === 'claim') {
-      void direct(() => claimWithUndo({ task: task.name, sku: task.sku, seen: task.status, move, claim: claim.run, unclaim: unclaim.run }), false, 'claim')
+    if (key === 'claim' && isOrderTask(task) && options?.order_categories?.length) {
+      setFailure(null)
+      setAsking('claim')
+    } else if (key === 'claim') {
+      void direct(() => claimWithUndo({ task: task.name, sku: task.sku, seen: task.status, move, claim: claim.run, unclaim: unclaim.run, category: claimCategory(task) }), false, 'claim')
     } else if (key === 'unclaim') {
-      void direct(() => unclaimWithUndo({ task: task.name, sku: task.sku, seen: task.status, move, claim: claim.run, unclaim: unclaim.run }), false, 'unclaim')
+      void direct(() => unclaimWithUndo({ task: task.name, sku: task.sku, seen: task.status, move, claim: claim.run, unclaim: unclaim.run, category: claimCategory(task) }), false, 'unclaim')
     } else if (key === 'resume') {
       void direct(async () => {
         await resume.run({ task: task.name })
@@ -609,6 +612,7 @@ function SheetBody({
       <div className="flex flex-wrap items-center gap-2">
         <Badge tone={STATUS_TONE[task.status]}>{DESIGN_STATUS_LABEL[task.status]}</Badge>
         <PriorityChip priority={task.priority} />
+        <DueSoonBadge task={task} />
         <SalesChip task={task} />
         {task.is_legacy ? <Badge tone="line">Lark</Badge> : null}
         {isOrderTask(task) ? <Badge tone="neutral">Trả đơn</Badge> : null}
@@ -713,11 +717,71 @@ function specText(spec: DesignPrintSpec): string {
  * task): the picture, what it is, the placement and the Print Specs. The customer's brief shows only to the person the
  * server gives it to (the designer who claimed the task, or whoever reads the customer's words on the line).
  */
+/** "Gấp": an order task due within hours (`flow.is_due_soon`), on the card, the grid and the sheet. */
+export function DueSoonBadge({ task }: { task: { due_soon?: boolean } }) {
+  return task.due_soon ? <Badge tone="critical">Gấp</Badge> : null
+}
+
+/** The shape of a customer's brief, in counts only: "3 thông tin của khách · 1 ảnh khách". */
+export function briefShapeText(shape: DesignBriefShape | null | undefined): string | null {
+  if (!shape) return null
+  const parts = [
+    shape.fields ? `${formatNumber(shape.fields)} thông tin của khách` : null,
+    shape.photos ? `${formatNumber(shape.photos)} ảnh khách` : null,
+  ].filter(Boolean)
+  return parts.length ? parts.join(' · ') : null
+}
+
+/** A value of the brief that is a link to a picture, the same pattern as `core.design_order.PHOTO`; the browser shows all but HEIC. */
+const PHOTO = /^https?:\/\/\S+\.(?:jpe?g|png|webp|avif|gif|heic)(?:[?#]\S*)?$/i
+const SHOWN_PHOTO = /\.(?:jpe?g|png|webp|avif|gif)(?:[?#]|$)/i
+
+/** One line of the customer's brief: its value to copy, or the customer's picture to look at and download. */
+function BriefLine({ name, value }: { name: string; value: string }) {
+  const [copied, setCopied] = useState(false)
+  const url = value.trim()
+  const photo = PHOTO.test(url)
+  return (
+    <li className="flex flex-wrap items-center gap-2">
+      <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+        {name}: {photo ? null : <span className="font-medium">{value}</span>}
+      </span>
+      {photo ? (
+        <>
+          {SHOWN_PHOTO.test(url) ? <img src={url} alt={`Ảnh khách: ${name}`} loading="lazy" referrerPolicy="no-referrer" className="max-h-24 w-fit max-w-full rounded-control border border-line object-contain" /> : null}
+          <a href={url} target="_blank" rel="noreferrer noopener" referrerPolicy="no-referrer" download className="text-[13px] font-medium underline">
+            Tải ảnh
+          </a>
+        </>
+      ) : null}
+      <Button
+        size="sm"
+        variant="ghost"
+        aria-label={`Chép ${name}`}
+        onClick={() =>
+          void navigator.clipboard.writeText(value).then(
+            () => setCopied(true),
+            () => setCopied(false),
+          )
+        }
+      >
+        {copied ? 'Đã chép' : 'Chép'}
+      </Button>
+    </li>
+  )
+}
+
+/** What an order task hands in (`design_order.submit_order`). */
+const ORDER_DELIVERS = '1 file PNG/JPG/PDF ≤ 50 MB đúng Print Spec, hoặc ảnh xem trước + link NAS'
+
 function OrderBlock({ task, order }: { task: DesignTaskFields; order: DesignOrderSheet | null }) {
   if (!order) {
+    const shape = briefShapeText(task.brief_shape)
     return (
       <Block title="Mặt hàng">
         <FieldRow label="Vị trí in">{dash(task.placement)}</FieldRow>
+        {shape ? <FieldRow label="Yêu cầu của khách">{shape}</FieldRow> : null}
+        <FieldRow label="Cần giao">{ORDER_DELIVERS}</FieldRow>
         <Notice tone="info" title="Bạn không xem được mặt hàng của task này." />
       </Block>
     )
@@ -736,15 +800,14 @@ function OrderBlock({ task, order }: { task: DesignTaskFields; order: DesignOrde
       ))}
       {brief.length ? (
         <FieldRow label="Yêu cầu của khách">
-          <span className="flex flex-col gap-0.5">
+          <ul className="flex flex-col gap-1">
             {brief.map((property) => (
-              <span key={property.name} className="[overflow-wrap:anywhere]">
-                {property.name}: <span className="font-medium">{property.value}</span>
-              </span>
+              <BriefLine key={property.name} name={property.name} value={property.value} />
             ))}
-          </span>
+          </ul>
         </FieldRow>
       ) : null}
+      <FieldRow label="Cần giao">{ORDER_DELIVERS}</FieldRow>
     </Block>
   )
 }
@@ -775,8 +838,10 @@ function StepView({
   switch (step) {
     case 'decide':
       return round ? <DecisionStep task={task} round={round} references={referencePictures(data)} nameOf={nameOf} move={move} onBack={onBack} onDone={onDone} /> : null
+    case 'claim':
+      return <OrderClaimStep task={task} options={options} move={move} onBack={onBack} onDone={onDone} />
     case 'submit':
-      return <SubmitStep task={task} dropped={dropped ?? undefined} move={move} onBack={onBack} onDone={onDone} />
+      return <SubmitStep task={task} options={options} dropped={dropped ?? undefined} move={move} onBack={onBack} onDone={onDone} />
     case 'edit':
       return round ? <SubmitStep task={task} round={round} dropped={dropped ?? undefined} move={move} onBack={onBack} onDone={onDone} /> : null
     case 'recall':
@@ -1030,12 +1095,40 @@ function Links({ text }: { text: string | null }) {
           <a key={`${index}-${part}`} href={part} target="_blank" rel="noreferrer noopener" className="underline [overflow-wrap:anywhere]">
             {part}
           </a>
+        ) : NAS_PATH.test(part) ? (
+          <NasPath key={`${index}-${part}`} path={part} />
         ) : (
           <span key={`${index}-${part}`} className="[overflow-wrap:anywhere]">
             {part}
           </span>
         ),
       )}
+    </span>
+  )
+}
+
+/** A path on the NAS a browser does not open (`core.design_order.is_nas_link`): a Windows path or an smb link. */
+const NAS_PATH = /^(?:\\\\|smb:\/\/)/i
+
+/** A NAS path as text with a button to copy it, never a link. */
+function NasPath({ path }: { path: string }) {
+  const [copied, setCopied] = useState(false)
+  return (
+    <span className="flex flex-wrap items-center gap-2">
+      <span className="font-mono text-[12.5px] [overflow-wrap:anywhere]">{path}</span>
+      <Button
+        size="sm"
+        variant="ghost"
+        aria-label={`Chép đường dẫn ${path}`}
+        onClick={() =>
+          void navigator.clipboard.writeText(path).then(
+            () => setCopied(true),
+            () => setCopied(false),
+          )
+        }
+      >
+        {copied ? 'Đã chép' : 'Chép'}
+      </Button>
     </span>
   )
 }

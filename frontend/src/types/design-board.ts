@@ -77,6 +77,10 @@ export interface DesignTaskCard {
   overdue: boolean
   /** Whether the reader may claim the card now (`flow.claim_problem`): the designer it was given to, or anyone who takes work on an order or video task nobody holds. */
   claimable?: boolean
+  /** An order task due within hours and still open (`flow.is_due_soon`): the card shows "Gấp". */
+  due_soon?: boolean
+  /** The shape of an order task's customer brief, without its values; null for any other task or an older one. */
+  brief_shape?: DesignBriefShape | null
   /** Public URL of the card's small preview (`task_cover`); null: the card shows its placeholder. */
   cover: string | null
   /** Private URL of the image the preview was made from, for the quick look; null when the card has no cover. */
@@ -234,9 +238,26 @@ export interface DesignCategoryOption {
   group_name: string | null
 }
 
+/** How many fields a customer's brief shows and how many are pictures (`core.design_order.brief_shape`): counts only. */
+export interface DesignBriefShape {
+  fields: number
+  photos: number
+  personalized: boolean
+}
+
+/** A category a designer picks as they claim an order task (`design_order.categories`). */
+export interface DesignOrderCategory {
+  name: string
+  category_name: string
+  points: number
+  difficulty: string | null
+}
+
 export interface DesignBoardOptions {
   stores: DesignStoreOption[]
   categories: DesignCategoryOption[]
+  /** Absent from an older server. */
+  order_categories?: DesignOrderCategory[]
   video_products: { name: string; label: string | null }[]
   designers: { name: string; full_name: string | null }[]
   /** Every product code, for the filter "Sản phẩm" (absent from an older server). */
@@ -343,6 +364,7 @@ export type DesignTaskEventKind =
   | 'imported'
   | 'file_taken_in'
   | 'file_kept'
+  | 'file_linked'
   | 'fix_requested'
   | 'fix_cancelled'
 
@@ -368,6 +390,9 @@ export type VideoReview = 'analyzed' | 'awaiting_analysis' | 'tracking' | 'not_r
 /** The fields of the task the sheet reads (`design_board.task`, the record without its child tables). */
 export interface DesignTaskFields {
   name: string
+  brief_shape?: DesignBriefShape | null
+  /** "Gấp" (`flow.is_due_soon`), as on the card. */
+  due_soon?: boolean
   sku: string | null
   sku_ref: string | null
   design_store: string
@@ -444,7 +469,7 @@ export interface DesignPrintSpec {
  * designer who claimed the task and for people who read them on the line; empty for anyone else.
  */
 /** What vet_erp did with the print file an order task's designer submitted: put it in use, found it in use already, or left the file in use there. */
-export type DesignOrderTakeIn = 'taken_in' | 'duplicate' | 'kept_existing'
+export type DesignOrderTakeIn = 'taken_in' | 'duplicate' | 'kept_existing' | 'link'
 
 export interface DesignOrderSheet {
   sku: string | null

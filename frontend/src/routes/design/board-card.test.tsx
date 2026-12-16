@@ -385,7 +385,7 @@ describe('BoardCard claim button', () => {
     const button = claimButton() as HTMLElement
     expect(button.closest('button[data-task]')).toBeNull()
     await userEvent.click(button)
-    expect(onClaim).toHaveBeenCalledWith(expect.objectContaining({ name: 'DT-0001' }))
+    expect(onClaim).toHaveBeenCalledWith(expect.objectContaining({ name: 'DT-0001' }), undefined)
     expect(onOpen).not.toHaveBeenCalled()
   })
 
@@ -500,5 +500,42 @@ describe('BoardCard picture and quick look', () => {
     render(<BoardCard card={card({ cover: COVER, cover_full: FULL })} options={options()} density="wide" onOpen={vi.fn()} />)
     const look = screen.getByRole('button', { name: /Xem nhanh/ })
     for (const name of ['[@media(hover:hover)]:opacity-0', 'group-hover:opacity-100', 'focus-visible:opacity-100']) expect(look.className).toContain(name)
+  })
+})
+
+describe('BoardCard of an order task', () => {
+  const ORDER_CATEGORIES = [
+    { name: 'CAT-NAME', category_name: 'Đổi tên', points: 0.5, difficulty: 'Dễ' },
+    { name: 'CAT-PHOTO', category_name: 'Ghép ảnh', points: 2, difficulty: null },
+  ]
+
+  it('claims with the category picked in the popover of "Nhận việc", which lists the points', async () => {
+    const onClaim = vi.fn().mockResolvedValue(undefined)
+    render(<BoardCard card={card({ work_type: 'order', claimable: true })} options={{ ...options(), order_categories: ORDER_CATEGORIES }} density="wide" onOpen={vi.fn()} onClaim={onClaim} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Nhận việc MUG-ABC61' }))
+    expect(onClaim).not.toHaveBeenCalled()
+    expect(screen.getByText('2 điểm')).toBeTruthy()
+    await userEvent.click(screen.getByRole('button', { name: /Ghép ảnh/ }))
+    expect(onClaim).toHaveBeenCalledWith(expect.objectContaining({ name: 'DT-0001' }), 'CAT-PHOTO')
+  })
+
+  it('claims at once, with no category, while no order category exists', async () => {
+    const onClaim = vi.fn().mockResolvedValue(undefined)
+    render(<BoardCard card={card({ work_type: 'order', claimable: true })} options={options()} density="wide" onOpen={vi.fn()} onClaim={onClaim} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Nhận việc MUG-ABC61' }))
+    expect(onClaim).toHaveBeenCalledWith(expect.objectContaining({ name: 'DT-0001' }), undefined)
+  })
+
+  it('says "Gấp" when due within hours, and shows the shape of the brief before the claim', () => {
+    render(
+      <BoardCard
+        card={card({ work_type: 'order', due_soon: true, brief_shape: { fields: 2, photos: 0, personalized: true } })}
+        options={options()}
+        density="wide"
+        onOpen={vi.fn()}
+      />,
+    )
+    expect(screen.getByText('Gấp')).toBeTruthy()
+    expect(screen.getByText('2 thông tin của khách')).toBeTruthy()
   })
 })
