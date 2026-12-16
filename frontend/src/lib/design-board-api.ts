@@ -157,6 +157,7 @@ export const DESIGN_EVENT_LABEL: Record<DesignTaskEventKind, string> = {
   imported: 'Nhập từ Lark',
   file_taken_in: 'File đã vào đơn',
   file_kept: 'File đã có sẵn, giữ nguyên',
+  file_linked: 'Đã gửi link file in',
   fix_requested: 'Yêu cầu sửa file',
   fix_cancelled: 'Huỷ yêu cầu sửa file',
 }
@@ -565,12 +566,12 @@ export const useUpdateDesignTask = (): Mutation<{ task: string; seen_status: str
   useMutation(DESIGN_BOARD_METHOD.update)
 export const useAssignDesignTask = (): Mutation<{ task: string; designer: string; seen_status: string }, DesignTaskStatus> =>
   useMutation(DESIGN_BOARD_METHOD.assign)
-export const useClaimDesignTask = (): Mutation<{ task: string; seen_status: string }, DesignTaskStatus> =>
+export const useClaimDesignTask = (): Mutation<{ task: string; seen_status: string; category?: string }, DesignTaskStatus> =>
   useMutation(DESIGN_BOARD_METHOD.claim)
 export const useUnclaimDesignTask = (): Mutation<{ task: string; seen_status: string }, DesignTaskStatus> =>
   useMutation(DESIGN_BOARD_METHOD.unclaim)
 export const useSubmitDesignTask = (): Mutation<
-  { task: string; seen_status: string; result_links?: string; result_files?: string; note?: string },
+  { task: string; seen_status: string; result_links?: string; result_files?: string; note?: string; category?: string },
   DesignTaskStatus | { status: DesignTaskStatus; state: DesignOrderTakeIn }
 > => useMutation(DESIGN_BOARD_METHOD.submit)
 
@@ -865,8 +866,10 @@ type ClaimMoves = {
   sku: string | null
   seen: DesignTaskStatus
   move: MoveRunner
-  claim: (args: { task: string; seen_status: string }) => Promise<unknown>
+  claim: (args: { task: string; seen_status: string; category?: string }) => Promise<unknown>
   unclaim: (args: { task: string; seen_status: string }) => Promise<unknown>
+  /** The category an order task is claimed with (`design_order.order_category`); the way back of a give-back reuses it. */
+  category?: string
 }
 
 /**
@@ -874,15 +877,15 @@ type ClaimMoves = {
  * say with the way back: the one place the card's button, the T key, a drop on "Đang thiết kế" and the sheet share.
  * `seen` is the status the person saw; a refusal rejects, and the caller says it.
  */
-export async function claimWithUndo({ task, sku, seen, move, claim, unclaim }: ClaimMoves): Promise<Undoable> {
-  await move(task, 'in_progress', () => claim({ task, seen_status: seen }))
+export async function claimWithUndo({ task, sku, seen, move, claim, unclaim, category }: ClaimMoves): Promise<Undoable> {
+  await move(task, 'in_progress', () => claim({ task, seen_status: seen, ...(category && { category }) }))
   return { message: `Đã nhận việc ${skuLabel(sku)}`, undo: (again) => again(task, 'todo', () => unclaim({ task, seen_status: 'in_progress' })) }
 }
 
 /** The same for giving a task in design back to "Chờ làm"; the way back claims it again. */
-export async function unclaimWithUndo({ task, sku, seen, move, claim, unclaim }: ClaimMoves): Promise<Undoable> {
+export async function unclaimWithUndo({ task, sku, seen, move, claim, unclaim, category }: ClaimMoves): Promise<Undoable> {
   await move(task, 'todo', () => unclaim({ task, seen_status: seen }))
-  return { message: `Đã trả lại việc ${skuLabel(sku)}`, undo: (again) => again(task, 'in_progress', () => claim({ task, seen_status: 'todo' })) }
+  return { message: `Đã trả lại việc ${skuLabel(sku)}`, undo: (again) => again(task, 'in_progress', () => claim({ task, seen_status: 'todo', ...(category && { category }) })) }
 }
 
 /**

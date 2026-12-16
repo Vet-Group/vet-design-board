@@ -61,6 +61,8 @@ TOLD = {
 	# The file was in use at the item already, or another file is: the task is done, the order is as it was.
 	"submit_order_same": ("requested_by", "File giống file đang dùng trong đơn", None),
 	"submit_order_kept": ("requested_by", "Đơn đang dùng một file khác", None),
+	# The designer handed the print file in as a link on the NAS: the order is as it was, the link is on the task.
+	"submit_order_link": ("requested_by", "Đã có link file in", None),
 	"comment": (OTHER_PARTY, "Bình luận mới", None),
 }
 

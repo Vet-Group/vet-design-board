@@ -9,6 +9,7 @@ import {
   Notice,
   FieldRow,
   Button,
+  Checkbox,
   Dialog,
   DialogBody,
   DialogContent,
@@ -31,7 +32,7 @@ import {
   useDebounced,
 } from '@vet/ui'
 import { fileName } from './design-round-images'
-import { AMAZON_LISTING_LABEL, type BriefChanges, type CreateArgs, CREATIVE_RATIO_LABEL, DESIGN_WORK_TYPE_LABEL, editWithUndo, isOrderTask, type MoveRunner, roundFiles, skuLabel, type Undoable, type UndoMove, uploadImages, useAnnotateDesignTask, useAssignDesignTask, newRequestKey, useCreateDesignTask, useEditSubmission, useSkuLookup, useSubmitDesignTask, useUpdateDesignTask, VIDEO_REVIEW_LABEL } from '../lib/design-board-api'
+import { AMAZON_LISTING_LABEL, type BriefChanges, claimWithUndo, type CreateArgs, CREATIVE_RATIO_LABEL, DESIGN_WORK_TYPE_LABEL, editWithUndo, isOrderTask, type MoveRunner, roundFiles, skuLabel, type Undoable, type UndoMove, uploadImages, useAnnotateDesignTask, useAssignDesignTask, newRequestKey, useClaimDesignTask, useCreateDesignTask, useEditSubmission, useSkuLookup, useSubmitDesignTask, useUnclaimDesignTask, useUpdateDesignTask, VIDEO_REVIEW_LABEL } from '../lib/design-board-api'
 import type { DesignBoardOptions, DesignCategoryOption, DesignOrderTakeIn, DesignPriority, DesignSkuMatch, DesignTaskCreated, DesignTaskFields, DesignTaskRound } from '../types/design-board'
 
 /** The longest theme the server keeps (`design_task.THEME_LENGTH`) and the most a brief may ask for. */
@@ -40,6 +41,8 @@ const MAX_QUANTITY = 1000
 const MAX_IMAGES = 10
 /** What the print file of an order task may be (`take_in_board_file` reads a PNG, a JPG or a PDF). */
 const PRINT_FILE_TYPES = ['image/png', 'image/jpeg', 'application/pdf'] as const
+/** The preview that goes with a link to the print file on the NAS (`design_order.PREVIEW_TYPES`). */
+const PREVIEW_TYPES = ['image/png', 'image/jpeg', 'image/webp'] as const
 /** The longest note that goes with a submission: a comment of the task (`design_comment.MAX_BODY`). */
 const MAX_NOTE = 2000
 export const PAST_DEADLINE = 'Hạn đã qua. Chọn một thời điểm sau bây giờ, hoặc để trống.'
@@ -913,6 +916,28 @@ const TAKE_IN_SAID: Record<DesignOrderTakeIn, (sku: string) => string> = {
   taken_in: (sku) => `Đã gửi file ${sku}, file đã vào đơn`,
   duplicate: (sku) => `Đã gửi file ${sku}: file này giống file đang dùng trong đơn, đơn không đổi`,
   kept_existing: (sku) => `Đã gửi file ${sku}: đơn đang dùng một file khác nên file này chưa được thay vào`,
+  link: (sku) => `Đã gửi link file in ${sku}`,
+}
+
+/** How the designer hands in an order task's print file (`design_order.submit_order`). */
+type OrderDelivery = 'file' | 'link'
+const ORDER_DELIVERY_LABEL: Record<OrderDelivery, string> = { file: 'File in', link: 'Link NAS file in' }
+
+/**
+ * The categories an order task is scored by (`design_order.categories`), each with its points: what the designer picks
+ * as they claim the task, or changes before its first hand-in.
+ */
+export function OrderCategoryPicker({ options, value, onChange }: { options: DesignBoardOptions | null | undefined; value: string; onChange: (category: string) => void }) {
+  const choices: ComboOption[] = (options?.order_categories ?? []).map((category) => ({
+    value: category.name,
+    label: category.category_name,
+    detail: [category.difficulty, `${formatNumber(category.points)} điểm`].filter(Boolean).join(' · '),
+  }))
+  return (
+    <PickerField label={required('Loại thiết kế')} hint={choices.length === 0 ? 'Chưa có loại thiết kế nào cho task trả đơn.' : undefined}>
+      {(aria) => <Combobox {...aria} aria-required options={choices} value={value} onChange={onChange} placeholder="Chọn loại thiết kế" emptyText="Không có loại thiết kế khớp." />}
+    </PickerField>
+  )
 }
 
 /**
@@ -921,23 +946,66 @@ const TAKE_IN_SAID: Record<DesignOrderTakeIn, (sku: string) => string> = {
  * and no seller to wait for. With `round`, the same step changes that round while it waits for a decision ("Sửa kết quả").
  */
 /** `dropped`: image files dropped on the sheet to open the step, added as if picked. */
-export function SubmitStep({ round, ...props }: { task: DesignTaskFields; round?: DesignTaskRound; dropped?: readonly File[]; move: MoveRunner; onBack: () => void; onDone: StepDone }) {
-  return round ? <EditResultStep {...props} round={round} /> : <SendResultStep {...props} />
+export function SubmitStep({
+  round,
+  options,
+  ...props
+}: {
+  task: DesignTaskFields
+  round?: DesignTaskRound
+  options?: DesignBoardOptions | null
+  dropped?: readonly File[]
+  move: MoveRunner
+  onBack: () => void
+  onDone: StepDone
+}) {
+  return round ? <EditResultStep {...props} round={round} /> : <SendResultStep {...props} options={options} />
 }
 
-function SendResultStep({ task, dropped, move, onBack, onDone }: { task: DesignTaskFields; dropped?: readonly File[]; move: MoveRunner; onBack: () => void; onDone: StepDone }) {
+function SendResultStep({
+  task,
+  options,
+  dropped,
+  move,
+  onBack,
+  onDone,
+}: {
+  task: DesignTaskFields
+  options?: DesignBoardOptions | null
+  dropped?: readonly File[]
+  move: MoveRunner
+  onBack: () => void
+  onDone: StepDone
+}) {
   const order = isOrderTask(task)
   const [links, setLinks] = useState('')
   const images = usePickedImages()
   const [note, setNote] = useState('')
+  const [delivery, setDelivery] = useState<OrderDelivery>('file')
+  const [category, setCategory] = useState(task.category ?? '')
+  const [matched, setMatched] = useState(false)
   const submit = useSubmitDesignTask()
   const step = useStepRun(onDone)
-  const ready = order ? images.files.length === 1 : links.trim() !== '' || images.files.length > 0
+  const matchedId = useId()
+  // The points are set at the first hand-in only: a fix of a done task keeps its category.
+  const scored = order && task.status !== 'done'
+  const byLink = order && delivery === 'link'
+  const ready = order
+    ? images.files.length === 1 && matched && (!scored || category !== '') && (!byLink || links.trim() !== '')
+    : links.trim() !== '' || images.files.length > 0
   const send = () =>
     void step.run(async () => {
       const resultFiles = await images.upload()
+      const sent = order && !byLink ? undefined : links.trim() || undefined
       const answer = await move(task.name, order ? 'done' : 'submitted', () =>
-        submit.run({ task: task.name, seen_status: task.status, result_links: links.trim() || undefined, result_files: resultFiles, note: note.trim() || undefined }),
+        submit.run({
+          task: task.name,
+          seen_status: task.status,
+          result_links: sent,
+          result_files: resultFiles,
+          note: note.trim() || undefined,
+          category: scored ? category : undefined,
+        }),
       )
       if (!order) return `Đã gửi kết quả ${skuLabel(task.sku)}`
       const state = typeof answer === 'string' ? 'taken_in' : answer.state
@@ -958,12 +1026,49 @@ function SendResultStep({ task, dropped, move, onBack, onDone }: { task: DesignT
         </>
       }
     >
-      {order ? null : (
-        <Field label="Link kết quả" hint={ready ? undefined : 'Cần link hoặc ảnh.'}>
-          <Textarea rows={3} value={links} onChange={(event) => setLinks(event.target.value)} spellCheck={false} />
+      {scored ? <OrderCategoryPicker options={options} value={category} onChange={setCategory} /> : null}
+      {order ? (
+        <Field label="Cách giao">
+          <Select
+            value={delivery}
+            onChange={(event) => {
+              setDelivery(event.target.value as OrderDelivery)
+              images.setFiles([])
+            }}
+          >
+            {(Object.keys(ORDER_DELIVERY_LABEL) as OrderDelivery[]).map((key) => (
+              <option key={key} value={key}>
+                {ORDER_DELIVERY_LABEL[key]}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      ) : null}
+      {order && !byLink ? null : (
+        <Field label={byLink ? required('Link NAS file in') : 'Link kết quả'} hint={byLink ? 'Một link http(s) tới file in trên NAS.' : ready ? undefined : 'Cần link hoặc ảnh.'}>
+          {byLink ? (
+            <Input type="url" value={links} onChange={(event) => setLinks(event.target.value)} spellCheck={false} placeholder="https://" />
+          ) : (
+            <Textarea rows={3} value={links} onChange={(event) => setLinks(event.target.value)} spellCheck={false} />
+          )}
         </Field>
       )}
-      <ImagesField label={order ? 'File in' : 'Ảnh kết quả'} files={images.files} onChange={images.setFiles} progress={images.progress} {...resultTakes(task)} seed={dropped} />
+      <ImagesField
+        label={byLink ? 'Ảnh xem trước' : order ? 'File in' : 'Ảnh kết quả'}
+        files={images.files}
+        onChange={images.setFiles}
+        progress={images.progress}
+        {...(byLink ? { max: 1, types: PREVIEW_TYPES } : resultTakes(task))}
+        seed={dropped}
+      />
+      {order ? (
+        <div className="flex items-center gap-2">
+          <Checkbox id={matchedId} checked={matched} onCheckedChange={(on) => setMatched(on === true)} />
+          <label htmlFor={matchedId} className="text-[13px]">
+            Đã khớp tên/số/màu với yêu cầu
+          </label>
+        </div>
+      ) : null}
       <Field label="Ghi chú (không bắt buộc)" hint="Hiện thành bình luận.">
         <Textarea rows={3} maxLength={MAX_NOTE} value={note} onChange={(event) => setNote(event.target.value)} />
       </Field>
@@ -1127,6 +1232,36 @@ function EditResultStep({ task, round: opened, dropped, move, onBack, onDone }: 
 }
 
 /** "Giao cho": another designer, who works design tasks and sees the store (the server checks both). */
+/** "Nhận việc" of an order task: the designer picks the category that scores it (`design_order.order_category`). */
+export function OrderClaimStep({ task, options, move, onBack, onDone }: { task: DesignTaskFields; options: DesignBoardOptions | null; move: MoveRunner; onBack: () => void; onDone: StepDone }) {
+  const [category, setCategory] = useState(task.category ?? '')
+  const claim = useClaimDesignTask()
+  const unclaim = useUnclaimDesignTask()
+  const step = useStepRun(onDone)
+  return (
+    <Step
+      title="Nhận việc"
+      error={step.error}
+      buttons={
+        <>
+          <Button onClick={onBack} disabled={step.busy}>
+            Quay lại
+          </Button>
+          <Button
+            variant="primary"
+            disabled={!category || step.busy}
+            onClick={() => void step.run(() => claimWithUndo({ task: task.name, sku: task.sku, seen: task.status, move, claim: claim.run, unclaim: unclaim.run, category }))}
+          >
+            {step.busy ? 'Đang nhận…' : 'Nhận việc'}
+          </Button>
+        </>
+      }
+    >
+      <OrderCategoryPicker options={options} value={category} onChange={setCategory} />
+    </Step>
+  )
+}
+
 export function AssignStep({ task, options, onBack, onDone }: { task: DesignTaskFields; options: DesignBoardOptions; onBack: () => void; onDone: StepDone }) {
   const [designer, setDesigner] = useState(task.designer ?? '')
   const assign = useAssignDesignTask()

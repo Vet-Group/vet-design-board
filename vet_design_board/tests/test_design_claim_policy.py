@@ -218,7 +218,7 @@ class TestUnclaimedOrders(OrderTaskCase):
 
 	def test_the_wait_counts_again_from_a_give_back(self):
 		task = self.asked(5)
-		self.as_user(DRAWER, design_task.claim, task, "todo")
+		self.as_user(DRAWER, design_task.claim, task, "todo", self.category)
 		self.as_user(DRAWER, design_task.unclaim, task, "in_progress")
 		given_back = frappe.get_all(EVENT, filters={"parent": task, "event": "unclaimed"}, pluck="name")[0]
 		frappe.db.set_value(EVENT, given_back, "at", TUESDAY_10 - timedelta(hours=1), update_modified=False)

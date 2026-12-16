@@ -57,6 +57,28 @@ def test_the_label_falls_back_to_the_name():
 
 
 def test_the_text_is_the_reason_then_the_note_and_is_cut():
-	assert rules.request_text("Missing file", "Logo to hơn") == "Missing file\nLogo to hơn"
-	assert rules.request_text("Missing file", None) == "Missing file"
+	assert rules.request_text("Missing file", "Logo to hơn") == "Thiếu file\nLogo to hơn"
+	assert rules.request_text("Missing file", None) == "Thiếu file"
+	assert rules.request_text("Wrong file", None) == "File sai"
+	assert rules.request_text("Needs changes", None) == "Cần chỉnh"
+	assert rules.request_text("Something else", None) == "Something else"
 	assert len(rules.request_text("x" * 2000, "y")) == rules.MAX_REQUEST
+
+
+def test_the_shape_of_a_brief_keeps_the_names_of_the_fields_shown_and_no_value():
+	brief = [
+		{"name": "Name", "value": "Anna Nguyen", "hidden": False},
+		{"name": "Photo", "value": "https://cdn.example.test/a/photo.JPG?v=2", "hidden": False},
+		{"name": "Secret", "value": "x", "hidden": True},
+		{"name": "  ", "value": "y", "hidden": False},
+		{"name": "N" * 60, "value": "", "hidden": False},
+	]
+	shape = rules.brief_shape(brief)
+	assert shape == {"fields": ["Name", "Photo", "N" * rules.SHAPE_NAME], "photos": 1, "personalized": True}
+	assert "Anna" not in str(shape)
+	assert rules.brief_shape([{"name": f"F{i}", "value": "", "hidden": False} for i in range(20)])[
+		"fields"
+	] == [f"F{i}" for i in range(rules.SHAPE_FIELDS)]
+	assert rules.brief_shape([]) == {"fields": [], "photos": 0, "personalized": False}
+	only_photo = rules.brief_shape([{"name": "Photo", "value": "https://x.test/p.heic", "hidden": False}])
+	assert (only_photo["photos"], only_photo["personalized"]) == (1, False)

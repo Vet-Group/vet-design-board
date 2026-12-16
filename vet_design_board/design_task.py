@@ -627,24 +627,33 @@ def assign(task: str, designer: str, seen_status: str) -> str:
 
 
 @frappe.whitelist(methods=["POST"])
-def claim(task: str, seen_status: str) -> str:
-	"""The designer takes the task they were given, or an order or video task nobody was given (`flow.claim_problem`)."""
+def claim(task: str, seen_status: str, category: str | None = None) -> str:
+	"""The designer takes the task they were given, or an order or video task nobody was given (`flow.claim_problem`).
+	An order task is scored by the category its designer picks as they claim it (`design_order.order_category`)."""
 	doc = _task(task, "design.task.work")
 	user = frappe.session.user
 	# A row taken over from Lark is refused by the move itself, as read-only.
 	if not doc.is_legacy and (problem := flow.claim_problem(doc.work_type, doc.designer, user)):
 		frappe.throw(_(problem))
 	# The note, in the style of `assign`, is how `unclaim` knows the task had no designer before the claim.
-	note = None if doc.designer else f"{NOBODY_BEFORE} {user}"
+	notes = [] if doc.designer else [f"{NOBODY_BEFORE} {user}"]
+	values = {}
+	if doc.work_type == "order" and not doc.is_legacy:
+		from vet_design_board import design_order
+
+		values["category"] = design_order.order_category(category).name
+		if values["category"] != doc.category:
+			notes.append(f"category: {doc.category or ''} → {values['category']}")
 	return _move(
 		doc,
 		"claim",
 		seen_status,
-		note=note,
+		note=", ".join(notes) or None,
 		# Only an order or video task is taken from nobody; the database checks the designer again at the write.
 		where={"designer": ("", user) if doc.work_type in flow.OPEN_QUEUE else (user,)},
 		designer=user,
 		started_at=now_datetime(),
+		**values,
 	)
 
 
@@ -687,9 +696,10 @@ def submit(
 	result_links: str | None = None,
 	result_files: list | str | None = None,
 	note: str | None = None,
+	category: str | None = None,
 ) -> str:
 	"""The designer of the task hands in a round: links, private images, or both, and a note that becomes the first
-	comment of the round."""
+	comment of the round. `category` is for an order task only (`design_order.submit_order`)."""
 	from vet_design_board import design_comment
 
 	doc = _task(task, "design.task.work")
@@ -700,7 +710,7 @@ def submit(
 	if doc.work_type == "order" and not doc.is_legacy:
 		from vet_design_board import design_order
 
-		return design_order.submit_order(doc, seen_status, links, files, note)
+		return design_order.submit_order(doc, seen_status, links, files, note, category)
 	if not links and not files:
 		frappe.throw(_("Cần ít nhất một link hoặc ảnh kết quả."))
 	note = design_comment.note_of(note)

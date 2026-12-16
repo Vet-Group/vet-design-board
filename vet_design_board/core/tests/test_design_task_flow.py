@@ -168,3 +168,14 @@ def test_overdue():
 )
 def test_claim_problem(work_type, designer, problem):
 	assert flow.claim_problem(work_type, designer, "me@x") == problem
+
+
+def test_due_soon():
+	now = datetime(2026, 12, 5, 10, 0)
+	assert flow.is_due_soon(now + timedelta(hours=5, minutes=59), "todo", now)
+	assert flow.is_due_soon(now + timedelta(hours=6), "in_progress", now)
+	assert not flow.is_due_soon(now + timedelta(hours=6, minutes=1), "todo", now)
+	assert not flow.is_due_soon(now - timedelta(minutes=1), "todo", now)  # overdue, not urgent
+	assert not flow.is_due_soon(None, "todo", now)
+	for status in ("done", "void", "paused"):
+		assert not flow.is_due_soon(now + timedelta(hours=1), status, now)
