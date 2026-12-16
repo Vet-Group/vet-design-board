@@ -39,7 +39,7 @@ from urllib.parse import quote
 import frappe
 from frappe import _
 from frappe.query_builder.functions import Count
-from frappe.utils import cint, get_datetime, now_datetime
+from frappe.utils import cint, flt, get_datetime, now_datetime
 from vet_erp.contract import access, orders, screens, thumbs
 
 from vet_design_board import design_order, design_points, design_requester, design_task, task_cover
@@ -871,6 +871,9 @@ def grid(
 		lean, truncated = _grid_lean(where, either, group, order)
 		sold = None if access.is_partner(frappe.session.user) else _sales(row["sku"] for row in lean)
 		found = board_grid.totals(lean, group, sold)
+		if truncated:
+			# The rounds and the points are of every task the filters match; the orders stay those of the rows read.
+			found["sums"].update(_grid_sums(where, either))
 		return {
 			**found,
 			"total": _count(where, either) if truncated else found["total"],
@@ -900,6 +903,23 @@ def grid(
 			total = _count(where, either)
 	# The flags are worked out before `_cards` hides a requester from a design partner, on the names the moves compare.
 	return {"rows": _cards(_editable(found)), "total": total}
+
+
+def _grid_sums(where: list, either: list) -> dict:
+	"""The rounds and the points of the done tasks of every task the filters match, added up by the database: what the
+	grid's bar says when there are more tasks than `_grid_lean` reads."""
+	rows = frappe.get_list(
+		TASK,
+		filters=_flat(where),
+		or_filters=either,
+		fields=["status", {"SUM": "rounds_count", "as": "rounds"}, {"SUM": "points", "as": "points"}],
+		group_by="status",
+		limit_page_length=0,
+	)
+	return {
+		"rounds_count": sum(cint(row.rounds) for row in rows),
+		"points": sum(flt(row.points) for row in rows if row.status == flow.DONE),
+	}
 
 
 def _grid_lean(

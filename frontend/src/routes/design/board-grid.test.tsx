@@ -261,11 +261,13 @@ describe('BoardGrid', () => {
     expect(grid().textContent).not.toContain('điểm đã xong')
   })
 
-  it('shows no notice when the sorted read is cut: the bar counts every task and marks its sums as of the first rows', () => {
-    renderGrid({ total: 9000, truncated: true })
+  it('shows no notice when the sorted read is cut: the bar counts every task and marks the orders as of the first rows', () => {
+    renderGrid({ total: 9000, truncated: true, setup: { cols: ['sku', 'rounds_count', 'sales'], csize: null, rowh: null } })
     expect(screen.queryByText(/Có quá nhiều task/)).toBeNull()
     expect(footer('SKU')).toBe('9.000 task')
-    expect(footer('Lần gửi')).toMatch(/^Tổng \d+ \(cộng trên 5\.000 task đầu theo hạn\)$/)
+    // The server adds the rounds up over every task, the orders over the rows it read.
+    expect(footer('Lần gửi')).toMatch(/^Tổng \d+$/)
+    expect(footer('Sales')).toMatch(/^Tổng \d+ \(Cộng đơn của 5\.000 task đầu: task trên bảng trước, rồi theo hạn\)$/)
     expect(grid().getAttribute('aria-rowcount')).toBe('9002')
   })
 

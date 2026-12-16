@@ -566,6 +566,9 @@ const GridRow = memo(function GridRow({ row, itemKey, number, index, at, measure
   )
 })
 
+/** What the orders total of a grid past `DESIGN_GRID_SORT_LIMIT` tasks adds up: the rows the server reads, in its order. */
+const PARTIAL_SUM = `Cộng đơn của ${formatNumber(DESIGN_GRID_SORT_LIMIT)} task đầu: task trên bảng trước, rồi theo hạn`
+
 export function BoardGrid({
   user,
   grid,
@@ -1139,10 +1142,11 @@ export function BoardGrid({
                     className={cn('sticky bottom-0 border-r border-t border-divider bg-app px-2 py-1.5 text-[12.5px] tabular-nums text-muted last:border-r-0', column.id === 'sku' ? 'z-[3] font-medium text-ink' : 'z-[2]', END.has(column.id) && 'text-right')}
                     style={pinned(column.id)}
                   >
-                    {sum !== undefined && totals.truncated ? (
-                      <span title={`Cộng trên ${formatNumber(DESIGN_GRID_SORT_LIMIT)} task đầu theo hạn`}>
+                    {/* The server adds the rounds and the points up over every task; the orders, over the rows it read. */}
+                    {sum !== undefined && totals.truncated && column.id === 'sales' ? (
+                      <span title={PARTIAL_SUM}>
                         {content}
-                        <span className="sr-only"> (cộng trên {formatNumber(DESIGN_GRID_SORT_LIMIT)} task đầu theo hạn)</span>
+                        <span className="sr-only"> ({PARTIAL_SUM})</span>
                       </span>
                     ) : (
                       content

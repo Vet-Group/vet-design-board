@@ -748,15 +748,21 @@ class TestGridPages(BoardCase):
 		self.assertGreater(len(self.grid(page_length=50)["rows"]), 1)
 
 	def test_a_read_that_would_take_too_many_rows_into_memory_says_it_is_cut_and_keeps_the_true_total(self):
-		whole = len(self.listed())
-		self.assertFalse(self.grid(page_length=0)["truncated"])
+		listed = self.listed()
+		whole = len(listed)
+		for row in listed:
+			frappe.db.set_value(TASK, row.name, "rounds_count", 3)
+		frappe.db.set_value(TASK, self.done, "points", 2.5)
+		full = self.grid(page_length=0)
+		self.assertFalse(full["truncated"])
 		with patch.object(design_board, "GRID_LEAN_MAX", 2):
 			cut = self.grid(page_length=0)
 			self.assertTrue(cut["truncated"])
 			self.assertEqual(cut["total"], whole)
-			self.assertLessEqual(
-				cut["sums"]["rounds_count"], self.grid(page_length=0)["sums"]["rounds_count"]
-			)
+			# The rounds and the points are still those of every task, not of the rows read.
+			self.assertEqual(cut["sums"]["rounds_count"], 3 * whole)
+			self.assertEqual(cut["sums"]["points"], full["sums"]["points"])
+			self.assertEqual(cut["sums"]["points"], 2.5)
 			page = self.grid(sort="status asc", page_length=50)
 			self.assertEqual((len(page["rows"]), page["total"]), (2, whole))
 			groups = self.grid(group="status", page_length=0)["groups"]
