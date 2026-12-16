@@ -83,9 +83,10 @@ function renderGrid(extra: { rows?: DesignTaskRow[] | null; total?: number; trun
   const more = vi.fn<(key: string) => void>()
   const withSales = extra.withSales ?? true
   const group = extra.group ?? null
-  const tree = (rows: DesignTaskRow[] | null) => (
+  // The rereads asked and answered: a save the grid shows stays until a read asked after it came (`DesignGrid.fresh`).
+  const tree = (rows: DesignTaskRow[] | null, fresh = 0) => (
     <Page
-      served={{ ...(rows === null ? { totals: null, rows: {} } : serve(rows, group, withSales, extra)), loading: new Set(extra.loading ?? []), failed: extra.failed ?? {}, done: new Set(extra.done ?? []), error: null, offline: false, reload: vi.fn(), more }}
+      served={{ ...(rows === null ? { totals: null, rows: {} } : serve(rows, group, withSales, extra)), loading: new Set(extra.loading ?? []), failed: extra.failed ?? {}, done: new Set(extra.done ?? []), error: null, offline: false, reload: vi.fn(), more, asked: () => 1, fresh }}
       props={{
         user: extra.user ?? 'seller@example.test',
         options: options(),
@@ -105,7 +106,7 @@ function renderGrid(extra: { rows?: DesignTaskRow[] | null; total?: number; trun
   )
   const view = render(tree(extra.rows === undefined ? ROWS : extra.rows))
   // The same grid with other rows, as when the rows were read again.
-  const again = (rows: DesignTaskRow[]) => view.rerender(tree(rows))
+  const again = (rows: DesignTaskRow[], fresh = 0) => view.rerender(tree(rows, fresh))
   return { ...view, onOpen, onGroup, onSort, onSetup, more, save, reload, again }
 }
 
@@ -279,6 +280,15 @@ describe('BoardGrid', () => {
     expect(footer('Lần gửi')).toMatch(/^Tổng \d+$/)
     expect(footer('Sales')).toMatch(/^Tổng \d+ \(Cộng đơn của 5\.000 task đầu: task trên bảng trước, rồi theo hạn\)$/)
     expect(grid().getAttribute('aria-rowcount')).toBe('9002')
+  })
+
+  it('says that the groups of a cut read count only its first rows, while the bar adds up every task', () => {
+    const note = /Mỗi nhóm chỉ đếm và cộng điểm trên 5\.000 task đầu/
+    const { unmount } = renderGrid({ total: 9000, truncated: true, group: 'status' })
+    expect(screen.getByText(note)).toBeTruthy()
+    unmount()
+    renderGrid({ total: 9000, truncated: true })
+    expect(screen.queryByText(note)).toBeNull()
   })
 
   it('says the read of a group is at its end, whatever the totals count, and offers no more of it', async () => {
@@ -517,6 +527,7 @@ describe('BoardGrid', () => {
           todo({ name: 'DT-4', sku: 'MUG-D4', is_legacy: 1, ...locked(['priority', 'assign', ...BRIEF], 'legacy') }),
           todo({ name: 'DT-5', sku: 'MUG-E5', status: 'done', ...locked(['priority', 'assign', ...BRIEF], 'closed') }),
           todo({ name: 'DT-6', sku: 'MUG-F6', editable: undefined }),
+          todo({ name: 'DT-7', sku: 'MUG-G7', ...locked(['assign', ...BRIEF], 'role') }),
         ],
         setup: { cols: ['sku', 'theme', 'status', 'designer', 'deadline', 'priority', 'category', 'quantity'], csize: null, rowh: null },
       })
@@ -533,13 +544,15 @@ describe('BoardGrid', () => {
       expect(reasonOf(cellOf('MUG-B2', 'priority'))).toBe('Chỉ người tạo task, Creative Lead hoặc Ops Lead đổi được mức ưu tiên.')
       expect(reasonOf(cellOf('MUG-C3', 'theme'))).toBe('Task ở trạng thái Đang thiết kế: chỉ đổi được khi Chờ làm hoặc Tạm ngưng.')
       expect(reasonOf(cellOf('MUG-D4', 'designer'))).toBe('Task nhập từ Lark chỉ để xem.')
+      // One whose role changes no task (a designer) is not told of stores.
+      expect(reasonOf(cellOf('MUG-G7', 'theme'))).toBe('Bạn không có quyền đổi ô này.')
       expect(reasonOf(cellOf('MUG-E5', 'deadline'))).toBe('Task đã xong, không sửa được nữa.')
       // Rows the server said nothing of say nothing.
       expect(cellOf('MUG-F6', 'priority').hasAttribute('aria-describedby')).toBe(false)
     })
 
     it('shows why a locked cell does not edit on its hover and its focus, and opens no editor on a click or Enter', async () => {
-      const { save, onOpen } = renderGrid({ rows: [todo({ ...locked(['assign'], 'role') })] })
+      const { save, onOpen } = renderGrid({ rows: [todo({ ...locked(['assign'], 'store') })] })
       const designer = cellOf('MUG-Z9', 'designer')
       const reason = 'Bạn không quản lý store này: chỉ người tạo task hoặc người quản lý store đổi được.'
       fireEvent.pointerOver(designer)
@@ -654,6 +667,36 @@ describe('BoardGrid', () => {
       cellOf('MUG-A1', 'quantity').focus()
       await userEvent.keyboard('{F2}{Enter}')
       expect(save).toHaveBeenCalledTimes(2)
+    })
+
+    it('keeps showing a saved value until a read of the rows asked after the save came back, then shows the rows as read', async () => {
+      const { again } = renderGrid({ rows: [todo({ priority: 0 })] })
+      const urgent = () => within(cellOf('MUG-Z9', 'priority')).queryByText('Ưu tiên khẩn')
+      await userEvent.click(cellOf('MUG-Z9', 'priority'))
+      await userEvent.click(screen.getByRole('option', { name: 'Khẩn' }))
+      await waitFor(() => expect(cellOf('MUG-Z9', 'priority').hasAttribute('aria-busy')).toBe(false))
+      // A read that started before the save (or a page that came meanwhile) still holds the old value: it is not shown.
+      again([todo({ priority: 0 })], 0)
+      expect(urgent()).toBeTruthy()
+      // The read asked after the save came back: the rows are the truth again, whatever they say.
+      again([todo({ priority: 0 })], 1)
+      expect(urgent()).toBeNull()
+    })
+
+    it('sends the changes of one task one after another, so the second does not meet the first on the server', async () => {
+      const { save } = renderGrid({ rows: [todo({ priority: 0 })] })
+      const first = later()
+      save.mockReturnValueOnce(first.promise)
+      await userEvent.click(cellOf('MUG-Z9', 'priority'))
+      await userEvent.click(screen.getByRole('option', { name: 'Khẩn' }))
+      await userEvent.click(cellOf('MUG-Z9', 'designer'))
+      await userEvent.click(screen.getByRole('option', { name: 'Designer One' }))
+      expect(save).toHaveBeenCalledTimes(1)
+      // Both show meanwhile.
+      expect(within(cellOf('MUG-Z9', 'designer')).getByText('Designer One')).toBeTruthy()
+      await act(async () => first.answer(true))
+      await waitFor(() => expect(save).toHaveBeenCalledTimes(2))
+      expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ name: 'DT-9' }), { designer: DESIGNER })
     })
 
     it('puts the old value back and reads the rows again when the server refuses a change', async () => {

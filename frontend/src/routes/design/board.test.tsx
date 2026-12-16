@@ -113,6 +113,8 @@ vi.mock('../../lib/design-board-api', async (importOriginal) => ({
       offline: found.offline,
       reload: found.reload,
       more: vi.fn(),
+      asked: () => 0,
+      fresh: 0,
     }
     gridAnswers.set(found, { group, answer })
     return answer

@@ -307,6 +307,10 @@ export interface DesignGrid {
   reload: () => void
   /** Reads the next page of a group. */
   more: (key: string) => void
+  /** The rereads asked so far (`reload`, a change of the totals): a change saved before `asked()` is in the rows once `fresh` reaches it. */
+  asked: () => number
+  /** The rereads answered by a whole read of the rows that started after them. */
+  fresh: number
 }
 
 const NO_ROWS: Readonly<Record<string, DesignTaskRow[]>> = {}
@@ -337,6 +341,11 @@ export function useDesignGrid(filters: DesignBoardFilters, sort: string, group: 
   const asking = useRef(new Set<string>())
   const rereading = useRef(false)
   const rereadAgain = useRef(false)
+  const asked = useRef(0)
+  const [fresh, setFresh] = useState(0)
+  // The groups a reread passed by while a page of theirs was on its way: they are read again once it came.
+  const afterPage = useRef(new Set<string>())
+  const rereadLater = useRef<() => Promise<void>>(async () => undefined)
 
   const more = useCallback(
     (key: string) => {
@@ -371,6 +380,7 @@ export function useDesignGrid(filters: DesignBoardFilters, sort: string, group: 
         )
         .finally(() => {
           asking.current.delete(mark)
+          if (afterPage.current.delete(mark)) void rereadLater.current()
           setBusy((was) => new Set([...was].filter((one) => one !== mark)))
         })
     },
@@ -388,6 +398,7 @@ export function useDesignGrid(filters: DesignBoardFilters, sort: string, group: 
   // The rows already read are read again as they were, a page of the most the server gives at a time, and replace the
   // old ones when they all came. One at a time: a reload and the change of the totals it brings are one read.
   const rereadRows = useCallback(async () => {
+    asked.current += 1
     // A reread asked while one is under way may be of a change that one read before: it reads once more after it.
     if (rereading.current) {
       rereadAgain.current = true
@@ -397,10 +408,16 @@ export function useDesignGrid(filters: DesignBoardFilters, sort: string, group: 
     try {
       do {
         rereadAgain.current = false
+        const covers = asked.current
+        let whole = true
         const now = latest.current
         for (const [key, old] of Object.entries(now.rows)) {
           // A page of this group is on its way: it reads the group's end, and a reread of it would meet that page half way.
-          if (asking.current.has(`${now.read}|${key}`)) continue
+          if (asking.current.has(`${now.read}|${key}`)) {
+            afterPage.current.add(`${now.read}|${key}`)
+            whole = false
+            continue
+          }
           let got: DesignTaskRow[] = []
           try {
             while (got.length < old.length) {
@@ -409,17 +426,27 @@ export function useDesignGrid(filters: DesignBoardFilters, sort: string, group: 
               got = [...got, ...answer.rows]
             }
           } catch (failure) {
+            whole = false
             if (latest.current.read === now.read) setFailed((was) => ({ read: now.read, by: { ...(was.read === now.read ? was.by : {}), [key]: failure as UiError } }))
             continue
           }
-          // The group may have more to read now that its rows were read again.
-          setHeld((was) => (was.read === now.read ? { read: now.read, by: { ...was.by, [key]: got }, done: new Set([...was.done].filter((one) => one !== key)) } : was))
+          // The group may have more to read now that its rows were read again; a page that came meanwhile stays after them.
+          setHeld((was) => {
+            if (was.read !== now.read) return was
+            const have = new Set(got.map((one) => one.name))
+            const since = (was.by[key] ?? []).slice(old.length).filter((one) => !have.has(one.name))
+            return { read: now.read, by: { ...was.by, [key]: [...got, ...since] }, done: new Set([...was.done].filter((one) => one !== key)) }
+          })
         }
+        if (whole && latest.current.read === now.read) setFresh((was) => Math.max(was, covers))
       } while (rereadAgain.current)
     } finally {
       rereading.current = false
     }
   }, [run])
+  useEffect(() => {
+    rereadLater.current = rereadRows
+  })
   const reload = useCallback(() => {
     reloadTotals()
     void rereadRows()
@@ -443,8 +470,10 @@ export function useDesignGrid(filters: DesignBoardFilters, sort: string, group: 
       offline: totals.offline,
       reload,
       more,
+      asked: () => asked.current,
+      fresh,
     }),
-    [totals.loading, totals.data, totals.error, totals.offline, rows, busy, failed, done, read, reload, more],
+    [totals.loading, totals.data, totals.error, totals.offline, rows, busy, failed, done, read, reload, more, fresh],
   )
 }
 

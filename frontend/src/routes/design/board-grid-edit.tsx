@@ -60,8 +60,10 @@ export function lockReason(field: EditField, row: DesignTaskRow, options: Design
       if (field === 'designer') return `Task ở trạng thái ${status}: không đổi designer được.`
       if (field === 'priority') return `Task ở trạng thái ${status}: không đổi mức ưu tiên được.`
       return `Task ở trạng thái ${status}: chỉ đổi được khi ${DESIGN_STATUS_LABEL.todo} hoặc ${DESIGN_STATUS_LABEL.paused}.`
+    case 'store':
+      return 'Bạn không quản lý store này: chỉ người tạo task hoặc người quản lý store đổi được.'
     case 'role':
-      return field === 'priority' ? 'Chỉ người tạo task, Creative Lead hoặc Ops Lead đổi được mức ưu tiên.' : 'Bạn không quản lý store này: chỉ người tạo task hoặc người quản lý store đổi được.'
+      return field === 'priority' ? 'Chỉ người tạo task, Creative Lead hoặc Ops Lead đổi được mức ưu tiên.' : 'Bạn không có quyền đổi ô này.'
   }
   // The server lets the row change, but there is nothing to pick from.
   if (field === 'designer') return 'Chưa có designer nào để giao.'

@@ -553,6 +553,32 @@ describe('useDesignGrid', () => {
     expect(post).toHaveBeenLastCalledWith(GRID, expect.objectContaining({ start: 0, page_length: 100 }))
   })
 
+  it('says a reread is answered only once a whole read that started after it came, and reads again a group it passed by while paging', async () => {
+    get.mockResolvedValue(totals(300))
+    post.mockImplementation(answer(300))
+    const { result } = renderHook(() => useDesignGrid({ design_store: 'FRESH' }, '', '', true), { wrapper })
+    await waitFor(() => expect(result.current.rows['']?.length).toBe(100))
+    await waitFor(() => expect(result.current.totals?.total).toBe(300))
+    expect(result.current.fresh).toBe(0)
+    // A page is on its way when the reread is asked: the reread passes the group by, and is not answered yet.
+    let slow: (value: unknown) => void = () => undefined
+    post.mockImplementationOnce(() => new Promise((resolve) => (slow = resolve)))
+    act(() => result.current.more(''))
+    post.mockClear()
+    act(() => result.current.reload())
+    const asked = result.current.asked()
+    expect(asked).toBeGreaterThan(0)
+    await act(async () => undefined)
+    expect(post).not.toHaveBeenCalled()
+    expect(result.current.fresh).toBeLessThan(asked)
+    // The page came: the group is read again, the page kept after the rows read again, and the reread answered.
+    await act(async () => slow({ message: { rows: Array.from({ length: 100 }, (_, at) => row({ name: `DT-${100 + at}` })), total: 300 } }))
+    await waitFor(() => expect(result.current.fresh).toBeGreaterThanOrEqual(asked))
+    expect(post).toHaveBeenCalledWith(GRID, expect.objectContaining({ start: 0, page_length: 100 }))
+    expect(result.current.rows['']).toHaveLength(200)
+    expect(new Set(result.current.rows['']?.map((one) => one.name)).size).toBe(200)
+  })
+
   it('reads the totals and the first page of other filters once each, whichever answers first', async () => {
     let answerTotals: (value: unknown) => void = () => undefined
     get.mockImplementation((_method: string, args: { filters: string }) => (args.filters.includes('BEFORE') ? Promise.resolve(totals(130)) : new Promise((resolve) => (answerTotals = resolve))))

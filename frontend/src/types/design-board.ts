@@ -98,7 +98,7 @@ export interface DesignTaskRow extends DesignTaskCard {
 /** The edits of a grid row: the moves, and the fields of the brief (`update`) that are columns of the grid. */
 export type DesignGridEditKey = 'priority' | 'assign' | 'update' | 'category' | 'theme' | 'quantity' | 'deadline'
 /** A Lark row, a task done or voided, a status the move does not start from, a person the move is not for. */
-export type DesignGridLock = 'legacy' | 'closed' | 'status' | 'role'
+export type DesignGridLock = 'legacy' | 'closed' | 'status' | 'store' | 'role'
 
 export interface DesignBoardColumn {
   count: number

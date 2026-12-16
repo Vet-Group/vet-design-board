@@ -424,12 +424,13 @@ type Item =
   | { kind: 'row'; key: string; at: number; row: Line; number: number }
   | { kind: 'more'; key: string; group: string; count: number }
 
-/** A change of one cell the grid shows before the rows are read again: what it sets, and the rows read when the server took it (null until then). */
+/** A change of one cell the grid shows until a read of the rows that started after the server took it came back. */
 interface Pending {
   task: string
   field: EditField
   patch: Partial<DesignTaskRow>
-  after: DesignGrid['rows'] | null
+  /** The rereads asked when the server took it (`DesignGrid.asked`); null until then. */
+  after: number | null
   /** Which edit of the cell it is: an answer to an older one changes nothing. */
   turn: number
 }
@@ -640,11 +641,15 @@ export function BoardGrid({
   const editing = Boolean(edit) && !phone
   // Every row read, in no order, with the changes not yet read back: the table keeps them by name, and each group draws its own.
   const everyRow = useMemo(() => {
-    const shown = Object.values(pending).filter((change) => change.after === null || change.after === loaded)
+    const shown = Object.values(pending).filter((change) => change.after === null || change.after > grid.fresh)
     return Object.values(loaded)
       .flat()
       .map((row) => shown.reduce((now, change) => (change.task === row.name ? { ...now, ...change.patch } : now), row))
-  }, [loaded, pending])
+  }, [loaded, pending, grid.fresh])
+  // A change the rows read since hold is the rows' own now.
+  useEffect(() => {
+    setPending((now) => (Object.values(now).some((change) => change.after !== null && change.after <= grid.fresh) ? Object.fromEntries(Object.entries(now).filter(([, change]) => change.after === null || change.after > grid.fresh)) : now))
+  }, [grid.fresh])
   // The fields of each row being saved.
   const busy = useMemo(() => {
     const found: Record<string, EditField[]> = {}
@@ -798,7 +803,8 @@ export function BoardGrid({
     if (index >= 0 && next && col) go(next.id, col, true)
   }
   const turns = useRef(0)
-  const loadedNow = useRef(loaded)
+  // The saves of each task, one after another: two at once would meet on the task's history, and the second be refused.
+  const saving = useRef(new Map<string, Promise<unknown>>())
   /** Shows the change at once and sends it; a refusal (which the board says) puts the old value back and reads the rows again. */
   const commit = (row: DesignTaskRow, field: EditField, change: GridChange, then: Then) => {
     finish(row.name, field, then)
@@ -810,10 +816,14 @@ export function BoardGrid({
       setPending((now) => {
         const mine = now[key]
         if (mine?.turn !== turn) return now
-        if (ok) return { ...now, [key]: { ...mine, after: loadedNow.current } }
+        if (ok) return { ...now, [key]: { ...mine, after: grid.asked() } }
         return Object.fromEntries(Object.entries(now).filter(([cell]) => cell !== key))
       })
-    edit.save(row, change).then(
+    const sent = (saving.current.get(row.name) ?? Promise.resolve()).then(() => edit.save(row, change))
+    const queued = sent.catch(() => undefined)
+    saving.current.set(row.name, queued)
+    void queued.then(() => saving.current.get(row.name) === queued && saving.current.delete(row.name))
+    sent.then(
       () => settle(true),
       () => {
         settle(false)
@@ -825,7 +835,6 @@ export function BoardGrid({
   const latest = useRef({ onOpen, finish, commit })
   useEffect(() => {
     latest.current = { onOpen, finish, commit }
-    loadedNow.current = loaded
   })
   const act = useMemo<CellActions>(
     () => ({
@@ -1158,6 +1167,11 @@ export function BoardGrid({
           </tfoot>
         </table>
       </div>
+      {totals.truncated && totals.groups ? (
+        <p className="m-0 text-[12.5px] text-muted">
+          Mỗi nhóm chỉ đếm và cộng điểm trên {formatNumber(DESIGN_GRID_SORT_LIMIT)} task đầu (task trên bảng trước, rồi theo hạn); hàng Tổng cộng lượt gửi và điểm trên mọi task.
+        </p>
+      ) : null}
       {tip
         ? createPortal(
             <div
