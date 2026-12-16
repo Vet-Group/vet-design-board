@@ -13,7 +13,7 @@ from frappe.tests import IntegrationTestCase
 from frappe.utils import getdate, now_datetime
 from PIL import Image
 from pypdf import PdfWriter
-from vet_erp.contract import testing
+from vet_erp.contract import access, testing
 from vet_erp.contract.testing import on_another_connection
 
 from vet_design_board import design_sku, design_task
@@ -103,7 +103,9 @@ class TaskCase(DesignBoardCase):
 		return self.as_user(user, design_task.create, **values)
 
 	def submitted(self, **values) -> str:
-		task = self.new(**{"designer": DRAWER, **values})["task"]
+		# A partner names the designer by the key it reads (`access.person_key`), anyone else by e-mail.
+		drawer = access.person_key(DRAWER) if access.is_partner(values.get("user", SELLER_A)) else DRAWER
+		task = self.new(**{"designer": drawer, **values})["task"]
 		self.as_user(DRAWER, design_task.claim, task, "todo")
 		self.as_user(DRAWER, design_task.submit, task, "in_progress", result_links=LINK)
 		return task

@@ -168,7 +168,7 @@ class TestQueue(LarkCase):
 						raise error
 
 				with patch.object(frappe, "enqueue", side_effect=refuse):
-					task = self.new()["task"]
+					task = self.new(designer=DRAWER)["task"]
 				self.assertTrue(frappe.db.exists(TASK, task))
 				self.assertEqual(
 					[e["title"] for e in self.errors], [f"design lark card {task} created not queued"]
