@@ -13,7 +13,8 @@ a designer submits one file, and vet_erp puts it in use in the same transaction.
   rolls the whole submit back. The points are written once, by the first submit that is taken in; a fix round
   (`request_fix`, which keeps the task done with `fix_requested` and puts its key back) changes no points; `cancel_fix`
   takes a pending fix back, again with no change of points.
-- `of_designs` only reads. Nobody approves an order task: there is no `submitted` state.
+- `of_designs` only reads, with `for update` (as `_held`), so what vet_erp decides under the lock of the design row sees
+  every committed task. Nobody approves an order task: there is no `submitted` state.
 """
 
 from urllib.parse import quote
@@ -115,32 +116,19 @@ def open_for_line(
 
 
 def of_designs(pairs) -> list[dict]:
-	"""The open order task and the latest done one of each `(design, placement)`, with no free text. Only reads."""
+	"""The open order task and the latest done one of each `(design, placement)`, with no free text. Only reads, with a
+	lock: vet_erp calls it under the lock of the design row, and a plain read would miss a task another connection
+	committed after the snapshot of this one began (as `_held` does for its key), so a design request and a task never
+	both open for one design and placement."""
 	wanted = {(design, placement) for design, placement in pairs}
 	if not wanted:
 		return []
-	rows = frappe.get_all(
-		TASK,
-		filters={
-			"work_type": ORDER,
-			"is_legacy": 0,
-			"status": ["!=", flow.VOID],
-			"order_design": ["in", sorted({design for design, _placement in wanted})],
-		},
-		fields=[
-			"name",
-			"status",
-			"fix_requested",
-			"designer",
-			"rounds_count",
-			"order_line",
-			"order_design",
-			"placement",
-			"order_key",
-			"done_at",
-		],
-		order_by="done_at desc, creation desc",
-		limit_page_length=0,
+	rows = frappe.db.sql(
+		"select name, status, fix_requested, designer, rounds_count, order_line, order_design, placement, order_key, "
+		"done_at from `tabVET Design Task` where work_type = %s and is_legacy = 0 and status != %s "
+		"and order_design in %s order by done_at desc, creation desc for update",
+		(ORDER, flow.VOID, sorted({design for design, _placement in wanted})),
+		as_dict=True,
 	)
 	seen_done, found = set(), []
 	for row in rows:
