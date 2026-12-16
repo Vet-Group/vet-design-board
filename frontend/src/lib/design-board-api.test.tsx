@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { UiError } from '@vet/ui'
 import { board, card, row } from '../test-support/design-board-fixtures'
 import type { DesignBoardChanges, DesignBoardColumns, DesignColumnStatus } from '../types/design-board'
-import { boardKey, DESIGN_COLUMNS, designTaskPath, moveCard, patchBoard, useBoardPatch, UPLOADS_AT_ONCE, uploadImages, useDesignGrid, useOptimisticMove } from './design-board-api'
+import { boardKey, DESIGN_COLUMNS, designTaskPath, moveCard, patchBoard, useBoardPatch, MAX_UPLOAD_BYTES, UPLOADS_AT_ONCE, uploadImages, useDesignGrid, useOptimisticMove } from './design-board-api'
 
 describe('moveCard', () => {
   const before = board([card({ name: 'DT-1' }), card({ name: 'DT-2', sku: 'MUG-ABC62' }), card({ name: 'DT-3', status: 'in_progress' })], { todo: 40 })
@@ -237,6 +237,26 @@ describe('uploadImages', () => {
     sent[0]!.answer('F-C')
     await expect(done).rejects.toMatchObject({ kind: 'server' })
     expect(sent).toEqual([])
+  })
+
+  it('refuses a file over 50 MB before sending any, and names it', async () => {
+    vi.stubGlobal('XMLHttpRequest', FakeUpload)
+    const heavy = new File(['x'], 'file in.png', { type: 'image/png' })
+    Object.defineProperty(heavy, 'size', { value: MAX_UPLOAD_BYTES + 1 })
+    const done = uploadImages([new File(['x'], 'a.png', { type: 'image/png' }), heavy])
+    await expect(done).rejects.toMatchObject({ status: 413, title: 'File quá 50 MB', detail: expect.stringContaining('file in.png nặng 50,0 MB') })
+    expect(sent).toEqual([])
+  })
+
+  it('says the file is too heavy when the server refuses it with 413', async () => {
+    vi.stubGlobal('XMLHttpRequest', FakeUpload)
+    const done = uploadImages([new File(['x'], 'a.png', { type: 'image/png' })])
+    const request = sent[0]!
+    sent.splice(0, 1)
+    request.status = 413
+    request.responseText = '<html>413 Request Entity Too Large</html>'
+    request.onload?.()
+    await expect(done).rejects.toMatchObject({ status: 413, title: 'File quá 50 MB' })
   })
 
   it('answers nothing when no image was picked', async () => {

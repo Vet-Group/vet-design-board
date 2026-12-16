@@ -544,7 +544,24 @@ export const useLockDesignPoints = (): Mutation<{ tasks: string }, { locked: str
  * Uploads a picked image as the person's own private File and answers its name, which `create`, `update` and `submit`
  * attach. Only the file and `is_private` are sent: a design partner's account is refused any other upload.
  */
+/**
+ * The heaviest file one upload takes: nginx `client_max_body_size 50m` and the site's `max_file_size` of 50 MB, which is
+ * also the print file cap of Merchize and PrintDoors. A heavier file is refused before anything is sent.
+ */
+export const MAX_UPLOAD_BYTES = 50 * 1024 * 1024
+
+function tooLarge(file: File): UiError {
+  const size = (file.size / 1024 / 1024).toFixed(1).replace('.', ',')
+  return {
+    kind: 'server',
+    status: 413,
+    title: 'File quá 50 MB',
+    detail: `${file.name} nặng ${size} MB. Giảm dung lượng file xuống dưới 50 MB, hoặc gửi link file thay cho file.`,
+  }
+}
+
 export function uploadPrivateImage(file: File, onProgress?: (share: number) => void): Promise<string> {
+  if (file.size > MAX_UPLOAD_BYTES) return Promise.reject(tooLarge(file))
   if (!navigator.onLine) return Promise.reject(toUiError({ httpStatus: 0 }, false))
   const body = new FormData()
   body.set('file', file, file.name)
@@ -566,6 +583,8 @@ export function uploadPrivateImage(file: File, onProgress?: (share: number) => v
       } catch {
         // Not JSON: the status says what happened.
       }
+      // 413 from nginx carries no detail: the file is too heavy, whatever the rest of the request.
+      if (request.status === 413) return reject(tooLarge(file))
       if (request.status < 200 || request.status >= 300) return reject(toUiError({ ...answer, httpStatus: request.status }, true))
       const name = (answer.message as { name?: unknown } | undefined)?.name
       if (typeof name !== 'string') return reject(toUiError({ httpStatus: 500, message: 'Máy chủ không trả tên file đã tải lên' }, true))
@@ -585,6 +604,9 @@ export const UPLOADS_AT_ONCE = 3
  * starts; it rejects with the first failure once the uploads already under way have ended, so nothing is still sending.
  */
 export async function uploadImages(files: readonly File[], onProgress?: (index: number, share: number) => void): Promise<string | undefined> {
+  // One file too heavy refuses the whole lot before any is sent: no half-sent set to clean up.
+  const heavy = files.find((file) => file.size > MAX_UPLOAD_BYTES)
+  if (heavy) throw tooLarge(heavy)
   const names: string[] = []
   let next = 0
   let failed = false
