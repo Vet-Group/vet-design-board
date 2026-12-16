@@ -20,6 +20,7 @@ const runs = {
   priority: vi.fn(),
   withdraw: vi.fn(),
   edit: vi.fn(),
+  recall: vi.fn(),
 }
 const state: { sheet: SheetData | null; error: UiError | null } = { sheet: null, error: null }
 const idle = (run: () => unknown = vi.fn()) => ({ run, busy: false })
@@ -40,6 +41,7 @@ vi.mock('../lib/design-board-api', async (importOriginal) => ({
   useUpdateDesignTask: () => idle(),
   useSubmitDesignTask: () => idle(),
   useEditSubmission: () => idle(runs.edit),
+  useRecallSubmission: () => idle(runs.recall),
   usePauseDesignTask: () => idle(runs.pause),
   useVoidDesignTask: () => idle(),
   useVoidDesignSku: () => idle(),
@@ -676,6 +678,47 @@ describe('DesignTaskSheet states', () => {
   it('offers no edit of the round to anyone the server refuses it', () => {
     renderSheet(submitted({ actions: actions(['approve', 'return'], { edit_submission: { allowed: false, reason: 'Chỉ designer của task mới sửa kết quả được.' } }) }))
     expect(screen.queryByRole('button', { name: /Sửa kết quả/ })).toBeNull()
+  })
+
+  it('lets the designer take the round waiting for a decision back, once confirmed', async () => {
+    runs.recall.mockResolvedValue('in_progress')
+    const props = renderSheet(submitted({ actions: actions(['edit_submission', 'recall_submission'], {}, NOT_NOW) }))
+    expect(barButtons()).toEqual(['Sửa kết quả', 'Rút kết quả về làm'])
+    await userEvent.click(screen.getByRole('button', { name: 'Rút kết quả lần 1 về làm' }))
+    const step = screen.getByRole('region', { name: 'Rút kết quả về làm tiếp?' })
+    expect(within(step).getByText('Người yêu cầu sẽ không duyệt được lần gửi này cho tới khi bạn gửi lại.')).toBeTruthy()
+    expect(runs.recall).not.toHaveBeenCalled()
+    await userEvent.click(within(step).getByRole('button', { name: 'Rút kết quả về làm' }))
+    await waitFor(() => expect(props.onDone).toHaveBeenCalledWith('Đã rút kết quả MUG-ABC61 về làm'))
+    expect(runs.recall).toHaveBeenCalledWith({ task: 'DT-0001', seen_round: 1, seen_edits: 0 })
+    expect(props.move).toHaveBeenCalledWith('DT-0001', 'in_progress', expect.any(Function))
+  })
+
+  it('leaves the round as it was when the designer goes back from the recall', async () => {
+    renderSheet(submitted({ actions: actions(['recall_submission'], {}, NOT_NOW) }))
+    await userEvent.click(screen.getByRole('button', { name: 'Rút kết quả về làm' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Quay lại' }))
+    expect(screen.queryByRole('region', { name: 'Rút kết quả về làm tiếp?' })).toBeNull()
+    expect(runs.recall).not.toHaveBeenCalled()
+  })
+
+  it('offers no recall to anyone the server refuses it', () => {
+    renderSheet(submitted({ actions: actions(['approve', 'return'], { recall_submission: { allowed: false, reason: 'Chỉ designer của task mới rút kết quả được.' } }) }))
+    expect(screen.queryByRole('button', { name: /Rút kết quả/ })).toBeNull()
+  })
+
+  it('heads a recalled round "Đã rút về" and waits on nobody', () => {
+    renderSheet(
+      sheet({
+        task: fields({ status: 'in_progress', designer: DESIGNER, rounds_count: 1 }),
+        rounds: [round({ decision: 'recalled', decided_by: DESIGNER, decided_at: '2026-12-02 11:00:00' })],
+        actions: actions(['submit'], {}, NOT_NOW),
+      }),
+    )
+    const rounds = screen.getByRole('region', { name: 'Kết quả thiết kế' })
+    expect(within(rounds).getByText('Đã rút về')).toBeTruthy()
+    expect(rounds.textContent).toMatch(/Đã rút về · /)
+    expect(within(rounds).queryByText('Chờ duyệt')).toBeNull()
   })
 
   it('keeps the reason of the latest return for the banner alone while the task waits on a fix, and every older one in its round', () => {

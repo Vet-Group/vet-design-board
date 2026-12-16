@@ -95,7 +95,8 @@ def _source(task: str) -> frappe._dict | None:
 		order_by="round_no desc",
 	)
 	for found in rounds:
-		if found.decision == "withdrawn":  # approved by mistake: not the picture of the card
+		# Approved by mistake, or taken back by its designer (`design_task.recall_submission`): not the card's picture.
+		if found.decision in ("withdrawn", "recalled"):
 			continue
 		for url in (found.result_files or "").split("\n"):
 			if url in by_url:

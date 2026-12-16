@@ -159,6 +159,8 @@ FEATURE_OF = {
 	"submit": "design.task.work",
 	# The designer changes the round waiting for a decision (`design_task.edit_submission`).
 	"edit_submission": "design.task.work",
+	# The designer takes that round back to keep working (`design_task.recall_submission`).
+	"recall_submission": "design.task.work",
 	"approve": "design.task.decide",
 	"return": "design.task.decide",
 	"assign": "design.task.manage",
@@ -185,6 +187,7 @@ USER_ID = re.compile(r"[^\s:→,]+@[^\s:→,]+")
 NO_RIGHT = "Bạn không có quyền này."
 NOT_REQUESTER = "Chỉ người yêu cầu hoặc Creative Lead đổi được mức ưu tiên."
 NOT_NOW = "Không làm được ở trạng thái này."
+RECALL_NOT_DESIGNER = "Chỉ designer của task mới rút kết quả được."
 READ_ONLY = "Task nhập từ Lark chỉ để xem."
 SKU_VOID = "SKU của task này đã huỷ."
 POINTS_LOCKED = "Điểm đã chốt."
@@ -1181,7 +1184,7 @@ def _actions(doc, facts: dict | None = None) -> dict:
 	def not_now(action: str) -> bool:
 		if action == "cancel_fix":
 			return not (order and doc.status == flow.DONE and cint(doc.fix_requested))
-		if action == "edit_submission":
+		if action in ("edit_submission", "recall_submission"):
 			return doc.status != flow.SUBMITTED or not doc.rounds or bool(doc.rounds[-1].decision)
 		if order and action == "submit":
 			# The designer of an order task submits from in progress, and again from done while a fix is asked.
@@ -1227,6 +1230,8 @@ def _actions(doc, facts: dict | None = None) -> dict:
 			reason = "Chỉ designer của task mới gửi kết quả được."
 		elif action == "edit_submission" and doc.designer != user:
 			reason = "Chỉ designer của task mới sửa kết quả được."
+		elif action == "recall_submission" and doc.designer != user:
+			reason = RECALL_NOT_DESIGNER
 		elif action in ("approve", "return") and last == user:
 			reason = "Không tự duyệt kết quả mình gửi."
 		elif action == "priority" and not design_task.may_set_priority(doc, user):

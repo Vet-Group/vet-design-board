@@ -18,6 +18,7 @@ export type DesignTaskAction =
   | 'unclaim'
   | 'submit'
   | 'edit_submission'
+  | 'recall_submission'
   | 'approve'
   | 'return'
   | 'assign'
@@ -249,7 +250,8 @@ export interface DesignTaskRound {
   /** How many times the designer changed the round while it waited for a decision, and when last. */
   edits: number
   edited_at: string | null
-  decision: 'approved' | 'returned' | 'withdrawn' | null
+  /** `recalled`: its designer took it back to keep working (`design_task.recall_submission`), nobody decided it. */
+  decision: 'approved' | 'returned' | 'withdrawn' | 'recalled' | null
   decided_by: string | null
   decided_at: string | null
   return_reason: string | null
@@ -314,6 +316,7 @@ export type DesignTaskEventKind =
   | 'approved'
   | 'approval_withdrawn'
   | 'submission_edited'
+  | 'submission_recalled'
   | 'returned'
   | 'paused'
   | 'resumed'

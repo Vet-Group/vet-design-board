@@ -1,7 +1,8 @@
 """The states of a design task on the design board and the moves between them.
 
 A store brief starts `todo`; a designer claims it (`in_progress`) and submits it (`submitted`); the seller approves it
-(`done`) or returns it with a reason (`returned`, to be submitted again). A task can be paused with a reason and resumed
+(`done`) or returns it with a reason (`returned`, to be submitted again); before that, its designer may recall it
+(`in_progress` again). A task can be paused with a reason and resumed
 to the state it was paused from, or voided with a reason before it is done. A done task only takes the moves that keep
 it done: voiding its SKU, changing its category, locking its points, a note; or `withdraw_approval`, which takes the
 approval back with a reason and returns the task to its designer. A task of work type `order` goes from
@@ -34,6 +35,8 @@ MOVES: dict[str, tuple[frozenset[str], str | None]] = {
 	"submit": (frozenset({IN_PROGRESS, RETURNED}), SUBMITTED),
 	"approve": (frozenset({SUBMITTED}), DONE),
 	"return": (frozenset({SUBMITTED}), RETURNED),
+	# The designer takes the round waiting for a decision back to keep working on it; the next submit is a new round.
+	"recall_submission": (frozenset({SUBMITTED}), IN_PROGRESS),
 	"pause": (frozenset({TODO, IN_PROGRESS, RETURNED}), PAUSED),
 	"resume": (frozenset({PAUSED}), None),
 	"void": (frozenset({TODO, IN_PROGRESS, SUBMITTED, RETURNED, PAUSED}), VOID),
