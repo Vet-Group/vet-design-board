@@ -11,6 +11,8 @@
   "submitted_at",
   "result_links",
   "result_files",
+  "edits",
+  "edited_at",
   "file_check",
   "decision",
   "decided_by",
@@ -35,7 +37,7 @@
    "fieldname": "submitted_at",
    "fieldtype": "Datetime",
    "in_list_view": 1,
-   "label": "Nộp lúc"
+   "label": "Gửi lúc"
   },
   {
    "fieldname": "result_links",
@@ -47,6 +49,20 @@
    "fieldname": "result_files",
    "fieldtype": "Small Text",
    "label": "Ảnh kết quả"
+  },
+  {
+   "default": "0",
+   "description": "How many times the designer changed the round while it waited for a decision.",
+   "fieldname": "edits",
+   "fieldtype": "Int",
+   "label": "Số lần sửa",
+   "read_only": 1
+  },
+  {
+   "fieldname": "edited_at",
+   "fieldtype": "Datetime",
+   "label": "Sửa lúc",
+   "read_only": 1
   },
   {
    "description": "What the server read from each result image: size, DPI, transparency and warnings (JSON).",
@@ -83,7 +99,7 @@
  "index_web_pages_for_search": 0,
  "istable": 1,
  "links": [],
- "modified": "2026-12-15 17:00:00.000000",
+ "modified": "2026-12-16 11:00:00.000000",
  "modified_by": "Administrator",
  "module": "VET Design Board",
  "name": "VET Design Task Round",

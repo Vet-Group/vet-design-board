@@ -143,6 +143,8 @@ ROUND_FIELDS = (
 	"submitted_at",
 	"result_links",
 	"result_files",
+	"edits",
+	"edited_at",
 	"decision",
 	"decided_by",
 	"decided_at",
@@ -154,6 +156,8 @@ FEATURE_OF = {
 	"claim": "design.task.work",
 	"unclaim": "design.task.work",
 	"submit": "design.task.work",
+	# The designer changes the round waiting for a decision (`design_task.edit_submission`).
+	"edit_submission": "design.task.work",
 	"approve": "design.task.decide",
 	"return": "design.task.decide",
 	"assign": "design.task.manage",
@@ -1157,6 +1161,8 @@ def _actions(doc, facts: dict | None = None) -> dict:
 	def not_now(action: str) -> bool:
 		if action == "cancel_fix":
 			return not (order and doc.status == flow.DONE and cint(doc.fix_requested))
+		if action == "edit_submission":
+			return doc.status != flow.SUBMITTED or not doc.rounds or bool(doc.rounds[-1].decision)
 		if order and action == "submit":
 			# The designer of an order task submits from in progress, and again from done while a fix is asked.
 			return doc.status not in flow.MOVES["submit_order"][0] or (doc.status == flow.DONE) != bool(
@@ -1199,6 +1205,8 @@ def _actions(doc, facts: dict | None = None) -> dict:
 			reason = "Đã gửi kết quả, không trả lại việc được."
 		elif action == "submit" and doc.designer != user:
 			reason = "Chỉ designer của task mới gửi kết quả được."
+		elif action == "edit_submission" and doc.designer != user:
+			reason = "Chỉ designer của task mới sửa kết quả được."
 		elif action in ("approve", "return") and last == user:
 			reason = "Không tự duyệt kết quả mình gửi."
 		elif action == "priority" and not design_task.may_set_priority(doc, user):
@@ -1269,7 +1277,9 @@ def task(name: str) -> dict:
 		"reference_files": [
 			f.file_url
 			for f in attached
-			if f.file_url and f.file_url not in results and f.attached_to_field not in LARK_LABELS
+			if f.file_url
+			and f.file_url not in results
+			and f.attached_to_field not in (*LARK_LABELS, design_task.REMOVED_RESULT)
 		],
 		"lark_files": [
 			{"field": field, "label": label, "files": lark[field]}
@@ -1304,7 +1314,10 @@ def _lean_rounds(doc) -> list[dict]:
 		[
 			{
 				**dict.fromkeys(ROUND_FIELDS),
-				**{k: r.get(k) for k in ("round_no", "designer", "submitted_at", "result_files")},
+				**{
+					k: r.get(k)
+					for k in ("round_no", "designer", "submitted_at", "result_files", "edits", "edited_at")
+				},
 				"pins": [],
 				"thumbs": {},
 			}

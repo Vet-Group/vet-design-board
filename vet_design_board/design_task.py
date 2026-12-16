@@ -15,6 +15,8 @@ seller's decision on it. The moves are those of `core.design_task_flow`.
   a task of another store answers like one that does not exist.
 - Approval sets the points (the category's points times the quantity) and the day they count on (the approval day,
   site time), and makes the `VET Design` of the SKU so that uploads and orders find it.
+- A round is never changed once decided. Until then its designer may change it (`edit_submission`), which counts the
+  edit on the round (`edits`); a decision names the edit the person saw, so a changed round is never decided unseen.
 """
 
 import json
@@ -87,6 +89,11 @@ MONTH_CLOSED = "Tháng {0} đã chốt điểm, cần mở lại tháng đó."
 POINTS_LOCKED = "Điểm đã chốt, chỉ người quản lý điểm rút duyệt được."
 OTHER_PRODUCT = "Loại thiết kế này dùng mã sản phẩm khác SKU; huỷ task rồi tạo task mới."
 READ_ONLY = "Task nhập từ Lark chỉ để xem."
+# A decision on a round its designer changed after the person read it (`edit_submission`).
+EDITED = "Designer vừa sửa kết quả. Xem lại rồi duyệt."
+# The `attached_to_field` of a result image taken out of a round waiting for a decision: the File stays attached (pins
+# may point at it, an undo puts it back) but it is neither a brief image nor a result any more.
+REMOVED_RESULT = "removed_result"
 # Besides the person who asked for a task, who may change how soon it is wanted.
 PRIORITY_ROLES = frozenset({CREATIVE_LEAD, "VET Operations Lead", "System Manager"})
 
@@ -322,9 +329,12 @@ def _designer(user, store: str) -> str:
 	return user
 
 
-def _own_files(value, types: frozenset[str] = access.UPLOAD_TYPES) -> list[tuple[str, str]]:
+def _own_files(
+	value, types: frozenset[str] = access.UPLOAD_TYPES, kept: frozenset[str] = frozenset()
+) -> list[tuple[str | None, str]]:
 	"""The person's own private uploads that nothing holds yet, as (File name, URL); `value` lists File names, each
-	of one of the media `types`."""
+	of one of the media `types`. An entry of `kept`, the URLs of files the task already holds that the caller lets
+	stay (`edit_submission`), stands for itself as (None, URL)."""
 	if value in (None, "", []):
 		return []
 	if isinstance(value, str):
@@ -339,6 +349,9 @@ def _own_files(value, types: frozenset[str] = access.UPLOAD_TYPES) -> list[tuple
 		frappe.throw(_("Mỗi lần gửi tối đa {0} ảnh.").format(MAX_FILES))
 	found = []
 	for name in names:
+		if name in kept:
+			found.append((None, name))
+			continue
 		file = frappe.db.get_value(
 			"File",
 			{
@@ -706,6 +719,110 @@ def submit(
 	return to
 
 
+def _edit_note(old_links: str | None, links: str | None, old: list[str], new: list[str]) -> str:
+	"""What an edit changed, in counts: "Thêm 1 ảnh · Gỡ 1 ảnh · Đổi link"; a replaced image is one of each."""
+	added, gone = sum(url not in old for url in new), sum(url not in new for url in old)
+	parts = [f"Thêm {added} ảnh" if added else "", f"Gỡ {gone} ảnh" if gone else ""]
+	if (old_links or None) != (links or None):
+		parts.append("Đổi link")
+	if not added and not gone and old != new:
+		parts.append("Đổi thứ tự ảnh")
+	return " · ".join(part for part in parts if part)
+
+
+@frappe.whitelist(methods=["POST"])
+def edit_submission(
+	task: str,
+	seen_round: int,
+	seen_edits: int,
+	result_links: str | None = None,
+	result_files: list | str | None = None,
+	note: str | None = None,
+) -> str:
+	"""The designer changes the round waiting for a decision, before anyone decided it: its links, and its images as
+	the whole new list (`result_files`), each a URL the round holds, a URL of an image an earlier edit of the task took
+	out (an undo puts it back), or the File name of a fresh upload. Bound to the round and the edit the designer saw
+	(`seen_round`, `seen_edits`); a decision binds to the edit too (`_decide`), so the seller never decides a round
+	that changed after their read. A removed image keeps its File, attached to the task (`REMOVED_RESULT`)."""
+	from vet_design_board import design_comment, file_check, task_cover
+
+	doc = _task(task, "design.task.work")
+	user = frappe.session.user
+	if doc.designer != user:
+		frappe.throw(_("Chỉ designer của task mới sửa kết quả được."), frappe.PermissionError)
+	_refuse_for_order(doc)
+	seen_round, seen_edits = cint(seen_round), cint(seen_edits)
+	row = next((r for r in doc.rounds if r.round_no == seen_round), None)
+	# Read first, so a stale request writes nothing; the UPDATE below holds the round to the same edit.
+	if (
+		doc.status != flow.SUBMITTED
+		or seen_round != cint(doc.rounds_count)
+		or not row
+		or row.decision
+		or cint(row.edits) != seen_edits
+	):
+		_refuse_moved(doc.name)
+	old = [url for url in (row.result_files or "").split("\n") if url]
+	taken_out = frappe.get_all(
+		"File",
+		filters={
+			"attached_to_doctype": TASK,
+			"attached_to_name": doc.name,
+			"attached_to_field": REMOVED_RESULT,
+			"owner": user,
+		},
+		pluck="file_url",
+	)
+	links = _text(result_links)
+	files = _own_files(result_files, kept=frozenset(old) | frozenset(taken_out))
+	urls = list(dict.fromkeys(url for _name, url in files))
+	if not links and not urls:
+		frappe.throw(_("Cần ít nhất một link hoặc ảnh kết quả."))
+	changes = _edit_note(row.result_links, links, old, urls)
+	if not changes:
+		return doc.status
+	note = design_comment.note_of(note)
+	now = now_datetime()
+	moved = write(
+		doc.name,
+		(flow.SUBMITTED,),
+		flow.SUBMITTED,
+		event={"event": "submission_edited", "note": f"Lần {seen_round}: {changes}"},
+		where={"rounds_count": (seen_round,), "designer": (user,)},
+	)
+	if not moved:
+		_refuse_moved(doc.name)
+	frappe.db.sql(
+		"update `tabVET Design Task Round` set result_links = %s, result_files = %s, edits = ifnull(edits, 0) + 1, "
+		"edited_at = %s, file_check = null where name = %s and ifnull(decision, '') = '' and ifnull(edits, 0) = %s",
+		(links, "\n".join(urls) or None, now, row.name, seen_edits),
+	)
+	if frappe.db._cursor.rowcount != 1:
+		_refuse_moved(doc.name)
+	_mark_removed(
+		doc.name, [url for url in old if url not in urls], [url for url in urls if url in taken_out]
+	)
+	_attach(doc.name, [(name, url) for name, url in files if name])
+	if note:
+		design_comment.write(doc.name, note)
+	task_cover.queue(doc.name, tell=True)
+	task_cover.queue_thumbs(doc.name, [url for url in urls if url not in old])
+	file_check.queue(doc.name)
+	design_task_notice.after_move(doc.name, "edit_submission")
+	return flow.SUBMITTED
+
+
+def _mark_removed(task: str, removed: list[str], back: list[str]) -> None:
+	"""Mark the Files of the images an edit took out of the round (`REMOVED_RESULT`), and unmark the ones it put back."""
+	for field, was, urls in ((REMOVED_RESULT, "", removed), (None, REMOVED_RESULT, back)):
+		if urls:
+			frappe.db.sql(
+				"update `tabFile` set attached_to_field = %s where attached_to_doctype = %s and attached_to_name = %s "
+				"and ifnull(attached_to_field, '') = %s and file_url in %s",
+				(field, TASK, task, was, _tuple(urls)),
+			)
+
+
 def _refuse_for_order(doc: Document) -> None:
 	"""A move an order task does not have: nobody decides it, and it has no SKU of its own (`design_order`)."""
 	if doc.work_type == "order" and not doc.is_legacy:
@@ -714,42 +831,68 @@ def _refuse_for_order(doc: Document) -> None:
 		frappe.throw(_(design_order.NOT_FOR_ORDER))
 
 
-def _decision_check(doc: Document, seen_round) -> int:
-	"""The round the person decides on; refused when they handed it in themselves, or when they cannot see it yet.
-	A round is inserted with the count that names it and never changed, so once seen its designer is fixed, and the
-	UPDATE that decides holds the task to that count: a round handed in after the person's read is never decided
-	unseen."""
-	seen_round = cint(seen_round)
-	drew = frappe.db.get_value(
-		ROUND, {"parent": doc.name, "parenttype": TASK, "round_no": seen_round}, "designer"
+def _decision_check(doc: Document, seen_round, seen_edits) -> tuple[int, int]:
+	"""The round the person decides on, and the edit of it they saw; refused when they handed it in themselves, when
+	they cannot see it yet, or when its designer changed it since their read (`edit_submission`). A round is inserted
+	with the count that names it, so once seen its designer is fixed; the UPDATE that decides holds the task to that
+	count and the round to that edit: a round handed in or changed after the person's read is never decided unseen."""
+	seen_round, seen_edits = cint(seen_round), cint(seen_edits)
+	row = frappe.db.get_value(
+		ROUND,
+		{"parent": doc.name, "parenttype": TASK, "round_no": seen_round},
+		["designer", "edits"],
+		as_dict=True,
 	)
-	if not drew:
+	if not row or not row.designer:
 		_refuse_moved(doc.name)
-	if drew == frappe.session.user:
+	if row.designer == frappe.session.user:
 		frappe.throw(_("Không tự duyệt kết quả mình gửi."))
-	return seen_round
+	if cint(row.edits) != seen_edits:
+		frappe.throw(_(EDITED))
+	return seen_round, seen_edits
 
 
-def _decide(name: str, round_no: int, decision: str, reason: str | None = None, *, was: str = "") -> None:
-	"""Write the decision on the round that holds decision `was` (none yet by default), by its primary key: an UPDATE
-	through the `parent` index would also lock the gap before the next task's rounds."""
+def _decide(
+	name: str,
+	round_no: int,
+	decision: str,
+	reason: str | None = None,
+	*,
+	was: str = "",
+	edits: int | None = None,
+) -> None:
+	"""Write the decision on the round that holds decision `was` (none yet by default), and `edits` when given (the
+	edit the person saw), by its primary key: an UPDATE through the `parent` index would also lock the gap before the
+	next task's rounds."""
 	row = frappe.db.get_value(ROUND, {"parent": name, "parenttype": TASK, "round_no": round_no})
+	edited = "" if edits is None else " and ifnull(edits, 0) = %(edits)s"
+	# nosemgrep: frappe-sql-format-injection  # only a clause of this code is formatted in
 	frappe.db.sql(
-		"update `tabVET Design Task Round` set decision = %s, decided_by = %s, decided_at = %s, return_reason = %s "
-		"where name = %s and ifnull(decision, '') = %s",
-		(decision, frappe.session.user, now_datetime(), reason, row, was),
+		"update `tabVET Design Task Round` set decision = %(decision)s, decided_by = %(user)s, decided_at = %(at)s, "
+		f"return_reason = %(reason)s where name = %(row)s and ifnull(decision, '') = %(was)s{edited}",
+		{
+			"decision": decision,
+			"user": frappe.session.user,
+			"at": now_datetime(),
+			"reason": reason,
+			"row": row,
+			"was": was,
+			"edits": edits,
+		},
 	)
 	if frappe.db._cursor.rowcount != 1:
+		if edits is not None and cint(frappe.db.get_value(ROUND, row, "edits")) != edits:
+			frappe.throw(_(EDITED))
 		_refuse_moved(name)
 
 
 @frappe.whitelist(methods=["POST"])
-def approve(task: str, seen_round: int) -> str:
-	"""The seller takes the round the person saw: the task is done and its points count on today, unless Lark paid them
-	(`points_paid_elsewhere`, set when an approval of a Lark-paid month was withdrawn)."""
+def approve(task: str, seen_round: int, seen_edits: int = 0) -> str:
+	"""The seller takes the round the person saw, as they saw it (`seen_edits`): the task is done and its points count
+	on today, unless Lark paid them (`points_paid_elsewhere`, set when an approval of a Lark-paid month was withdrawn)."""
 	doc = _task(task, "design.task.decide")
 	_refuse_for_order(doc)
-	seen_round = _decision_check(doc, seen_round)
+	seen_round, seen_edits = _decision_check(doc, seen_round, seen_edits)
 	category_points = frappe.db.get_value(CATEGORY, doc.category, "points") if doc.category else 0
 	# A Float field: its text is the number the person typed, so no float arithmetic reaches the points.
 	points = (
@@ -770,7 +913,7 @@ def approve(task: str, seen_round: int) -> str:
 	)
 	if not moved:
 		_refuse_moved(doc.name)
-	_decide(doc.name, seen_round, "approved")
+	_decide(doc.name, seen_round, "approved", edits=seen_edits)
 	if doc.work_type == "design":
 		# The print design of the SKU, which uploads and orders look up; a video has none.
 		design.ensure_design(doc.sku)
@@ -779,12 +922,12 @@ def approve(task: str, seen_round: int) -> str:
 
 
 @frappe.whitelist(methods=["POST"])
-def return_(task: str, seen_round: int, reason: str) -> str:
-	"""The seller sends the round back to the designer with a reason."""
+def return_(task: str, seen_round: int, reason: str, seen_edits: int = 0) -> str:
+	"""The seller sends the round back to the designer with a reason, as they saw it (`seen_edits`)."""
 	doc = _task(task, "design.task.decide")
 	_refuse_for_order(doc)
 	reason = _reason("return", reason)
-	seen_round = _decision_check(doc, seen_round)
+	seen_round, seen_edits = _decision_check(doc, seen_round, seen_edits)
 	moved = write(
 		doc.name,
 		(flow.SUBMITTED,),
@@ -794,7 +937,7 @@ def return_(task: str, seen_round: int, reason: str) -> str:
 	)
 	if not moved:
 		_refuse_moved(doc.name)
-	_decide(doc.name, seen_round, "returned", reason)
+	_decide(doc.name, seen_round, "returned", reason, edits=seen_edits)
 	design_task_notice.after_move(doc.name, "return")
 	return flow.RETURNED
 
