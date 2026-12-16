@@ -101,6 +101,24 @@ describe('CreateTaskDialog', () => {
     )
   })
 
+  it('marks the fields it waits for, keeps "Tạo task" grey until it can create, and creates with Ctrl+Enter', async () => {
+    const { onCreated, dialog } = openCreate()
+    for (const name of ['Store', 'Loại thiết kế']) {
+      const label = within(dialog).getByText(name, { selector: 'label' })
+      expect(label.parentElement?.className).toContain("after:content-['*']")
+    }
+    expect(createButton().className).not.toContain('bg-accent')
+    const theme = within(dialog).getByRole('textbox', { name: 'Chủ đề' })
+    await userEvent.type(theme, 'Cats{Control>}{Enter}{/Control}')
+    // Not ready yet: the keys do nothing.
+    expect(runs.create).not.toHaveBeenCalled()
+    await choose(dialog, 'Loại thiết kế', 'Mug wrap')
+    expect(createButton().className).toContain('bg-accent')
+    await userEvent.type(theme, '{Control>}{Enter}{/Control}')
+    await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1))
+    expect(runs.create).toHaveBeenCalledWith(expect.objectContaining({ category: 'CAT-WRAP', theme: 'Cats' }))
+  })
+
   it('creates again with the same key after a lost answer, so the task and its SKU are made once', async () => {
     runs.create.mockRejectedValueOnce(new Error('network'))
     const { onCreated, dialog } = openCreate()
@@ -378,9 +396,11 @@ describe('CreateTaskDialog', () => {
     const { dialog } = openCreate(null, twoStores())
     const open = () => within(dialog).getByRole('button', { name: 'Dùng lại mã thiết kế' }) as HTMLButtonElement
     expect(open().disabled).toBe(true)
-    expect(open().title).toBe('Chọn store trước')
+    // The reason stands beside the disabled button, not only in a tooltip.
+    expect(within(dialog).getByText('Chọn store trước')).toBeTruthy()
     await choose(dialog, 'Store', /^Demo design store/)
     expect(open().disabled).toBe(false)
+    expect(within(dialog).queryByText('Chọn store trước')).toBeNull()
   })
 
   it('shows the design code of a prefill without a button to open it', () => {
@@ -651,6 +671,15 @@ describe('steps of the sheet', () => {
     await waitFor(() => expect(onDone).toHaveBeenCalledWith('Đã lưu yêu cầu'))
     expect(runs.update).toHaveBeenCalledWith({ task: 'DT-0001', seen_status: 'todo', changes: JSON.stringify({ theme: 'Dogs' }) })
     expect(runs.assign).toHaveBeenCalledWith({ task: 'DT-0001', designer: OTHER_DESIGNER, seen_status: 'todo' })
+  })
+
+  it('saves the brief with Ctrl+Enter from a field', async () => {
+    runs.update.mockResolvedValue('todo')
+    const onDone = vi.fn()
+    render(<EditBriefStep task={fields()} options={options()} onBack={vi.fn()} onDone={onDone} />)
+    await userEvent.type(screen.getByRole('textbox', { name: 'Chủ đề' }), ' too{Control>}{Enter}{/Control}')
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith('Đã lưu yêu cầu'))
+    expect(runs.update).toHaveBeenCalledWith({ task: 'DT-0001', seen_status: 'todo', changes: JSON.stringify({ theme: 'Cats too' }) })
   })
 
   it('hands a task to another designer', async () => {
