@@ -10,7 +10,7 @@ import frappe
 from frappe.utils import getdate, now_datetime
 from vet_erp.contract import testing, thumbs
 
-from vet_design_board import design_points, design_task, task_cover
+from vet_design_board import design_points, design_requester, design_task, task_cover
 from vet_design_board.core import board_grid
 from vet_design_board.design_board_setup import EVENT, SETTINGS, SKU, STORE, TASK
 from vet_design_board.screens import design_board
@@ -771,8 +771,15 @@ class TestGridPages(BoardCase):
 	def test_the_boards_own_tasks_come_before_the_lark_rows_that_have_no_deadline(self):
 		legacy = self.legacy_task()
 		frappe.db.set_value(TASK, legacy, "deadline", None)
+		frappe.db.set_value(TASK, self.todo, "deadline", "2099-01-01 09:00:00")
 		self.assertEqual([row.name for row in self.grid()["rows"]][-1], legacy)
 		self.assertEqual(self.listed()[-1].name, legacy)
+		# A deadline sort the person chose is a deadline sort only: MariaDB puts a task with none first.
+		chosen = [
+			row.name
+			for row in self.as_user(SELLER_A, design_board.rows, None, 0, 100, "deadline asc")["rows"]
+		]
+		self.assertLess(chosen.index(legacy), chosen.index(self.todo))
 		# The rows read to sort, group and add up start with the board's tasks too.
 		with patch.object(design_board, "GRID_LEAN_MAX", 1):
 			self.assertNotEqual([row.name for row in self.grid(sort="status asc")["rows"]], [legacy])
@@ -871,6 +878,10 @@ class TestGridEditable(BoardCase):
 		self.assertEqual(drawer[self.done]["assign"], "closed")
 		self.assertEqual(self.locked(self.ops_lead)[self.todo]["assign"], "role")
 		self.assertNotIn("priority", self.locked(self.ops_lead)[self.todo])
+		# One who manages tasks, but not of this task's store, is told so apart from one who manages none.
+		with patch.object(design_requester, "refuser", return_value=lambda store, requested_by: True):
+			mine = self.locked(SELLER_A)[self.todo]
+		self.assertEqual(mine, {"assign": "store", "update": "store", **dict.fromkeys(brief, "store")})
 		legacy = self.legacy_task()
 		self.assertEqual(set(self.locked(LEAD)[legacy].values()), {"legacy"})
 

@@ -770,7 +770,8 @@ def rows(
 		return _queue_rows(where, either, max(cint(start), 0), page_length)
 	# The queue's order is for a designer's own queue only: anywhere else it reads as the default order.
 	sort = "deadline asc" if _queue_of(order_by) else screens.parse_sort(order_by, SORTS, "deadline asc")
-	order = GRID_ORDER if sort == "deadline asc" else f"{sort}, name asc"
+	# The bare default ("deadline", what the list sends with no sort chosen) is the board's order; a chosen sort is pure.
+	order = GRID_ORDER if order_by in ("", "deadline") or _queue_of(order_by) else f"{sort}, name asc"
 	found = frappe.get_list(
 		TASK,
 		filters=_flat(where),
@@ -816,7 +817,7 @@ GRID_MAX = 500
 GRID_LEAN_MAX = 5000
 # The grid's own order, the order of the rows it reads to sort, group and add up, and the list's default order: the
 # board's tasks first, then the tasks taken over from Lark, each part by deadline (MariaDB puts a task with none first).
-# A sort the person picks (deadline desc too) orders every row by that alone.
+# A sort the person picks ("deadline asc" too) orders every row by that alone.
 GRID_ORDER = "is_legacy asc, deadline asc, name asc"
 # What the grid reads of every row it sorts, groups or adds up: no cover, no brief, no names until a column needs them.
 GRID_LEAN = [
@@ -981,7 +982,7 @@ GRID_BRIEF = ("category", "theme", "quantity", "deadline")
 def _lock(row, move: str, may: bool) -> str | None:
 	"""Why the person may not take `move` on a grid row, as a code the grid explains, the first that holds: a Lark row
 	(`legacy`), a task done or voided (`closed`), a status the move does not start from (`status`), or a person the move
-	is not for (`role`); None when they may."""
+	is not for (`role`; `_editable` says `store` for one who takes it on the tasks of other stores); None when they may."""
 	if row.is_legacy:
 		return "legacy"
 	if row.status in (flow.DONE, flow.VOID):
@@ -1002,10 +1003,12 @@ def _editable(rows: list[dict]) -> list[dict]:
 	refused = design_requester.refuser(FEATURE_OF["assign"], user) if manage else None
 	for row in rows:
 		own = bool(refused) and not refused(row.design_store, row.requested_by)
+		# One who manages tasks somewhere is refused this one for its store (`store`); one who does nowhere, for their role.
+		theirs = lambda lock: "store" if lock == "role" and manage else lock  # noqa: E731
 		locks = {
 			"priority": _lock(row, "priority", design_task.may_set_priority(row, user)),
-			"assign": _lock(row, "assign", own),
-			"update": _lock(row, "update", own),
+			"assign": theirs(_lock(row, "assign", own)),
+			"update": theirs(_lock(row, "update", own)),
 		}
 		locks.update(dict.fromkeys(GRID_BRIEF, locks["update"]))
 		row["editable"] = {key: lock is None for key, lock in locks.items()}
