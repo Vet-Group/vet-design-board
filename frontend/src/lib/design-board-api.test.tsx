@@ -535,6 +535,41 @@ describe('useDesignGrid', () => {
     expect(result.current.rows['']).toHaveLength(100)
   })
 
+  it('reads the rows once more when a reread is asked while one is under way, which may predate the change asked for', async () => {
+    get.mockResolvedValue(totals(130))
+    post.mockImplementation(answer(130))
+    const { result } = renderHook(() => useDesignGrid({ design_store: 'QUEUE' }, '', '', true), { wrapper })
+    await waitFor(() => expect(result.current.rows['']?.length).toBe(100))
+    await waitFor(() => expect(result.current.totals?.total).toBe(130))
+    post.mockClear()
+    let slow: (value: unknown) => void = () => undefined
+    post.mockImplementationOnce(() => new Promise((resolve) => (slow = resolve)))
+    act(() => result.current.reload())
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1))
+    act(() => result.current.reload())
+    expect(post).toHaveBeenCalledTimes(1)
+    await act(async () => slow({ message: { rows: Array.from({ length: 100 }, (_, at) => row({ name: `DT-${at}` })), total: 130 } }))
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(2))
+    expect(post).toHaveBeenLastCalledWith(GRID, expect.objectContaining({ start: 0, page_length: 100 }))
+  })
+
+  it('reads the totals and the first page of other filters once each, whichever answers first', async () => {
+    let answerTotals: (value: unknown) => void = () => undefined
+    get.mockImplementation((_method: string, args: { filters: string }) => (args.filters.includes('BEFORE') ? Promise.resolve(totals(130)) : new Promise((resolve) => (answerTotals = resolve))))
+    post.mockImplementation((method: string, args: { filters: string; start: number; page_length: number }) => answer(args.filters.includes('BEFORE') ? 130 : 50)(method, args))
+    const { result, rerender } = renderHook(({ store }: { store: string }) => useDesignGrid({ design_store: store }, '', '', true), { wrapper, initialProps: { store: 'BEFORE' } })
+    await waitFor(() => expect(result.current.totals?.total).toBe(130))
+    await waitFor(() => expect(result.current.rows['']?.length).toBe(100))
+    rerender({ store: 'AFTER' })
+    // The page says 50 rows while the totals of the filters before say 130: that is no reason to read the totals again.
+    await waitFor(() => expect(result.current.rows['']?.length).toBe(50))
+    await act(async () => answerTotals(totals(50)))
+    await waitFor(() => expect(result.current.totals?.total).toBe(50))
+    const after = (mock: typeof get) => mock.mock.calls.filter(([, args]) => (args as { filters: string }).filters.includes('AFTER')).length
+    expect(after(get)).toBe(1)
+    expect(after(post)).toBe(1)
+  })
+
   it('tells why a page did not come, and reads nothing while it is off', async () => {
     get.mockResolvedValue(totals(10))
     post.mockRejectedValue({ httpStatus: 500 })
