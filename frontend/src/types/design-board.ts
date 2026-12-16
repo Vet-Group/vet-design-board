@@ -250,6 +250,9 @@ export interface DesignTaskRound {
   /** How many times the designer changed the round while it waited for a decision, and when last. */
   edits: number
   edited_at: string | null
+  /** The round's links and images (one URL a line) just before its latest edit; null before any edit. */
+  previous_links?: string | null
+  previous_files?: string | null
   /** `recalled`: its designer took it back to keep working (`design_task.recall_submission`), nobody decided it. */
   decision: 'approved' | 'returned' | 'withdrawn' | 'recalled' | null
   decided_by: string | null

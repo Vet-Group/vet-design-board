@@ -13,6 +13,7 @@ import {
 } from '@vet/ui'
 import { DeadlineField } from './deadline-picker'
 import { Pictures, RoundFileCheck, roundPictures } from './design-round-images'
+import { editSummary } from '../lib/design-round-edit'
 import { CategoryPicker, DesignerSelect, isPast, PAST_DEADLINE, Step, useStepRun, type StepDone, type TaskPrefill } from './design-task-dialogs'
 import { DESIGN_STATUS_LABEL, type MoveRunner, newRequestKey, skuLabel, useApproveDesignTask, useChangeDesignCategory, usePauseDesignTask, useReturnDesignTask, useReviseDesignTask, useVoidDesignSku, useVoidDesignTask, useWithdrawDesignApproval } from '../lib/design-board-api'
 import type { DesignBoardOptions, DesignTaskFields, DesignTaskRound } from '../types/design-board'
@@ -47,6 +48,7 @@ export function DecisionStep({
   const pictures = roundPictures(round)
   // A pin stays when its image leaves the round ("Sửa kết quả"): only the pins of the images the round holds count.
   const pinned = round.pins?.filter((pin) => pictures.some((picture) => picture.url === pin.file_url)).length ?? 0
+  const edited = editSummary(round)
   return (
     <Step
       title="Duyệt kết quả"
@@ -96,6 +98,7 @@ export function DecisionStep({
         <FieldRow label="Kết quả">
           Lần {formatNumber(round.round_no)} · {nameOf(round.designer)} · {formatServerDatetime(round.submitted_at)}
         </FieldRow>
+        {edited ? <p className="m-0 text-[12.5px] text-muted">{edited}</p> : null}
         {pinned ? <FieldRow label="Ghim trên ảnh">{formatNumber(pinned)}</FieldRow> : null}
       </div>
       <RoundFileCheck round={round} />

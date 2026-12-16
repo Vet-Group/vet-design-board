@@ -13,6 +13,8 @@
   "result_files",
   "edits",
   "edited_at",
+  "previous_links",
+  "previous_files",
   "file_check",
   "decision",
   "decided_by",
@@ -62,6 +64,20 @@
    "fieldname": "edited_at",
    "fieldtype": "Datetime",
    "label": "Sửa lúc",
+   "read_only": 1
+  },
+  {
+   "description": "The links of the round just before its latest edit.",
+   "fieldname": "previous_links",
+   "fieldtype": "Small Text",
+   "label": "Link trước lần sửa",
+   "read_only": 1
+  },
+  {
+   "description": "The image URLs of the round just before its latest edit, one per line.",
+   "fieldname": "previous_files",
+   "fieldtype": "Small Text",
+   "label": "Ảnh trước lần sửa",
    "read_only": 1
   },
   {

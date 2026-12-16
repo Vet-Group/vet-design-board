@@ -94,6 +94,27 @@ class TestEdit(EditCase):
 		self.assertFalse(frappe.db.get_value("File", b.name, "attached_to_field"))
 		self.assertEqual(frappe.db.get_value("File", c.name, "attached_to_field"), design_task.REMOVED_RESULT)
 
+	def test_the_round_keeps_its_lists_from_just_before_the_latest_edit(self):
+		a, b, c = (self.upload(data) for data in (b"image a", b"image b", b"image c"))
+		task = self.handed_in(a, b)
+
+		def previous():
+			return tuple(
+				frappe.db.get_value(
+					ROUND, {"parent": task, "round_no": 1}, ["previous_links", "previous_files"]
+				)
+			)
+
+		self.assertEqual(previous(), (None, None))
+		self.edit(task, [self.url(a), c.name], links=OTHER_LINK)
+		self.assertEqual(previous(), (LINK, f"{self.url(a)}\n{self.url(b)}"))
+		self.edit(task, [self.url(c)], seen_edits=1, links=OTHER_LINK)
+		self.assertEqual(previous(), (OTHER_LINK, f"{self.url(a)}\n{self.url(c)}"))
+		sheet = self.as_user(SELLER_A, design_board.task, task)
+		self.assertEqual(
+			(sheet["rounds"][0]["previous_links"], sheet["rounds"][0]["previous_files"]), previous()
+		)
+
 	def test_an_edit_that_changes_nothing_writes_nothing(self):
 		a = self.upload(b"image a")
 		task = self.handed_in(a)

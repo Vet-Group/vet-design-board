@@ -17,6 +17,7 @@ seller's decision on it. The moves are those of `core.design_task_flow`.
   site time), and makes the `VET Design` of the SKU so that uploads and orders find it.
 - A round is never changed once decided. Until then its designer may change it (`edit_submission`), which counts the
   edit on the round (`edits`); a decision names the edit the person saw, so a changed round is never decided unseen.
+  The round keeps its links and images as they were just before its latest edit (`previous_links`, `previous_files`).
   The designer may also take the round back to keep working (`recall_submission`): it is closed as `recalled`, which is
   nobody's decision and never the card's cover, and the next submit is the next round.
 """
@@ -797,8 +798,10 @@ def edit_submission(
 	if not moved:
 		_refuse_moved(doc.name)
 	frappe.db.sql(
-		"update `tabVET Design Task Round` set result_links = %s, result_files = %s, edits = ifnull(edits, 0) + 1, "
-		"edited_at = %s, file_check = null where name = %s and ifnull(decision, '') = '' and ifnull(edits, 0) = %s",
+		# The previous lists first: MariaDB assigns left to right, each later assignment reading the new values.
+		"update `tabVET Design Task Round` set previous_links = result_links, previous_files = result_files, "
+		"result_links = %s, result_files = %s, edits = ifnull(edits, 0) + 1, edited_at = %s, file_check = null "
+		"where name = %s and ifnull(decision, '') = '' and ifnull(edits, 0) = %s",
 		(links, "\n".join(urls) or None, now, row.name, seen_edits),
 	)
 	if frappe.db._cursor.rowcount != 1:

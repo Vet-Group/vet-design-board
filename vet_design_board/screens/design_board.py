@@ -146,6 +146,8 @@ ROUND_FIELDS = (
 	"result_files",
 	"edits",
 	"edited_at",
+	"previous_links",
+	"previous_files",
 	"decision",
 	"decided_by",
 	"decided_at",

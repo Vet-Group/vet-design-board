@@ -3,6 +3,7 @@ import { ChevronRight, Ellipsis, Pencil, Undo2, X } from 'lucide-react'
 import { CategoryStep, DecisionStep, ReasonStep, ReviseStep, type NameOf, type ReasonAction } from './design-task-decide-dialogs'
 import { AnnotateStep, AssignStep, EditBriefStep, SubmitStep, type TaskPrefill } from './design-task-dialogs'
 import { Pictures, RoundCompare, RoundFileCheck, roundPictures, type Review } from './design-round-images'
+import { editedPictures, RoundBefore } from './design-round-edit'
 import { RoundPins } from './design-round-pins'
 import { TaskComments } from './design-task-comments'
 import { LarkFilesBlock } from './design-task-lark-files'
@@ -1075,7 +1076,7 @@ function RoundBody({ data, round, latest, review, onPinned }: { data: SheetData;
   return (
     <>
       {round.result_links ? <Links text={round.result_links} /> : null}
-      <Pictures size="medium" pictures={roundPictures(round)} review={latest ? review : undefined} />
+      <Pictures size="medium" pictures={latest ? editedPictures(round) : roundPictures(round)} review={latest ? review : undefined} />
       <RoundFileCheck round={round} />
       <RoundPins task={data.task.name} round={round} canPin={latest && data.actions.return.allowed} onChanged={onPinned} />
       {(round.decision === 'returned' || round.decision === 'withdrawn') && !(data.task.status === 'returned' && latest) ? (
@@ -1089,7 +1090,7 @@ function RoundBody({ data, round, latest, review, onPinned }: { data: SheetData;
 
 /**
  * "Kết quả thiết kế": the latest round open, with "Sửa kết quả" and "Rút kết quả về làm" for its designer while it waits
- * for a decision; each older
+ * for a decision and "Xem bản trước khi sửa" once edited; each older
  * round folded under it (a native disclosure), its head and its decision in sight.
  */
 function RoundsBlock({
@@ -1143,6 +1144,7 @@ function RoundsBlock({
             ) : null}
           </div>
           <DecisionLine round={latest} nameOf={nameOf} />
+          <RoundBefore round={latest} />
           <RoundBody data={data} round={latest} latest review={review} onPinned={onPinned} />
         </li>
         {older.map((round) => (

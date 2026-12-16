@@ -721,6 +721,30 @@ describe('DesignTaskSheet states', () => {
     expect(within(rounds).queryByText('Chờ duyệt')).toBeNull()
   })
 
+  it('marks the images the last edit added and shows the round as it was before that edit', async () => {
+    const [a, b, c] = ['/private/files/a.png', '/private/files/b.png', '/private/files/c.png']
+    renderSheet(submitted({ rounds: [round({ edits: 1, edited_at: '2026-12-02 10:30:00', result_files: `${a}\n${c}`, previous_files: `${a}\n${b}`, previous_links: 'https://example.test/result-1' })] }))
+    const rounds = screen.getByRole('region', { name: 'Kết quả thiết kế' })
+    const tile = (name: string, within_: HTMLElement) => within(within_).getByText(name).closest('figure')!
+    expect(within(tile('c.png', rounds)).getByText('Mới')).toBeTruthy()
+    expect(within(tile('a.png', rounds)).queryByText('Mới')).toBeNull()
+    expect(screen.queryByRole('region', { name: 'Bản trước khi sửa' })).toBeNull()
+    const toggle = screen.getByRole('button', { name: 'Xem bản trước khi sửa' })
+    await userEvent.click(toggle)
+    expect(toggle.getAttribute('aria-pressed')).toBe('true')
+    const before = screen.getByRole('region', { name: 'Bản trước khi sửa' })
+    expect(within(tile('b.png', before)).getByText('Đã gỡ')).toBeTruthy()
+    expect(within(tile('a.png', before)).queryByText('Đã gỡ')).toBeNull()
+    await userEvent.click(toggle)
+    expect(screen.queryByRole('region', { name: 'Bản trước khi sửa' })).toBeNull()
+  })
+
+  it('offers no earlier version of a round never edited', () => {
+    renderSheet(submitted({ rounds: [round({ result_files: '/private/files/a.png' })] }))
+    expect(screen.queryByRole('button', { name: 'Xem bản trước khi sửa' })).toBeNull()
+    expect(screen.queryByText('Mới')).toBeNull()
+  })
+
   it('keeps the reason of the latest return for the banner alone while the task waits on a fix, and every older one in its round', () => {
     renderSheet(
       sheet({

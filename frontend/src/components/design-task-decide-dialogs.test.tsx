@@ -52,6 +52,15 @@ describe('DecisionStep', () => {
     expect(text.indexOf('Kết quả')).toBeLessThan(text.indexOf('Lý do trả sửa'))
   })
 
+  it('says in one line how the designer edited the round, and nothing for a round never edited', () => {
+    const edited = round({ edits: 2, edited_at: '2026-12-03 14:05:00', result_files: '/private/files/a.png\n/private/files/c.png', previous_files: '/private/files/a.png\n/private/files/b.png', previous_links: 'https://example.test/result-1' })
+    render(<DecisionStep task={task} round={edited} nameOf={nameOf} move={move as never} onBack={vi.fn()} onDone={vi.fn()} />)
+    expect(screen.getByText('Designer đã sửa 2 lần · lần cuối 14:05 · thêm 1 ảnh, gỡ 1 ảnh')).toBeTruthy()
+    cleanup()
+    render(<DecisionStep task={task} round={round()} nameOf={nameOf} move={move as never} onBack={vi.fn()} onDone={vi.fn()} />)
+    expect(screen.queryByText(/Designer đã sửa/)).toBeNull()
+  })
+
   it('needs a note only to send the work back', async () => {
     runs.giveBack.mockResolvedValue('returned')
     const onDone = show()
