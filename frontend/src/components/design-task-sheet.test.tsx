@@ -339,7 +339,7 @@ describe('DesignTaskSheet per person', () => {
     await openMore()
     for (const name of [/^Đổi loại thiết kế/, /^Chốt điểm/]) expect(screen.getByRole('menuitem', { name }).getAttribute('aria-disabled')).toBe('true')
     // Two moves refused in a row for the same reason say it once, under the last.
-    expect(within(screen.getByRole('menu')).getAllByText(refused.reason)).toHaveLength(1)
+    expect(within(screen.getByRole('menu')).getAllByText(refused.reason).filter((line) => !line.className.includes('sr-only'))).toHaveLength(1)
     cleanup()
     const locked = { allowed: false, reason: 'Điểm đã chốt.' }
     renderSheet(sheet({ task: fields({ status: 'done', points_status: 'locked' }), actions: actions([], { change_category: locked, lock_points: locked }, NOT_NOW) }))

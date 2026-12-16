@@ -87,7 +87,9 @@ const MOVED = 'Task đã đổi trạng thái, tải lại để xem.'
  */
 /** The server's reason for a move refused in this state (`design_board.NOT_NOW`). */
 const NOT_NOW = 'Không làm được ở trạng thái này.'
-const QUIET_REASONS = new Set(['Bạn không có quyền này.', NOT_NOW, 'Task nhập từ Lark chỉ để xem.', 'Điểm đã chốt.', ORDER_REFUSED])
+/** The server's refusal of a move the person has no right to (`design_board.NO_RIGHT`). */
+const NO_RIGHT = 'Bạn không có quyền này.'
+const QUIET_REASONS = new Set([NO_RIGHT, NOT_NOW, 'Task nhập từ Lark chỉ để xem.', 'Điểm đã chốt.', ORDER_REFUSED])
 
 type Step = 'decide' | 'submit' | 'edit' | 'recall' | 'assign' | 'update' | 'annotate' | 'revise' | 'category' | 'withdraw' | ReasonAction
 type ButtonKey = Step | 'claim' | 'unclaim' | 'resume' | 'sibling' | 'lock' | 'cancel_fix'
@@ -429,6 +431,8 @@ function SheetBody({
   const bar = useRef<HTMLDivElement>(null)
   const pinnedBar = useRef<HTMLDivElement>(null)
   const opener = useRef<ButtonKey | null>(null)
+  // The words of the field pencil that opened the step, when one did (`Editable`'s `data-edit`).
+  const pencilOpener = useRef<string | null>(null)
   // After an undo, the button of the move taken back goes back to the bar: the focus goes there once it is drawn.
   const refocus = useRef<ButtonKey | null>(null)
   const states = buttonStates(data)
@@ -455,9 +459,12 @@ function SheetBody({
   useEffect(() => {
     if (step || !opener.current) return
     const target = `[data-action="${opener.current}"]`
+    // A step opened from a field's pencil gives the focus back to that pencil, drawn again once the step closes.
+    const pencil = pencilOpener.current ? document.querySelector<HTMLElement>(`[data-edit="${pencilOpener.current}"]`) : null
     // A move picked from the phone's "Thêm" menu has no button of its own: the focus goes back to that menu's button.
-    ;(find(target) ?? find(`[data-action="${MORE}"]`))?.focus()
+    ;(pencil ?? find(target) ?? find(`[data-action="${MORE}"]`))?.focus()
     opener.current = null
+    pencilOpener.current = null
   }, [step])
 
   const back = () => {
@@ -589,8 +596,13 @@ function SheetBody({
         }
       : null
   // A field of the brief opens the step of its move, for a person who may take it now (no step open, nothing on its way).
-  const editable = (key: EditKey): (() => void) | undefined =>
-    states[key]?.allowed && !step && !busy && options ? () => press(key) : undefined
+  const editable = (key: EditKey): EditOpen | undefined =>
+    states[key]?.allowed && !step && !busy && options
+      ? (verb) => {
+          press(key)
+          pencilOpener.current = verb
+        }
+      : undefined
   const roundsBlock = <RoundsBlock data={data} nameOf={nameOf} review={review} onPinned={onPinned} onEdit={states.edit && !step ? () => press('edit') : undefined} onRecall={states.recall && !step ? () => press('recall') : undefined} compare={!step} busy={busy} />
   return (
     <>
@@ -866,7 +878,7 @@ function ActionBar({
                     onSelect={(event) => (state.allowed ? onPress(entry.key) : event.preventDefault())}
                   >
                     {/* A move refused with its reason keeps the reason beside it, as a disabled button does; refused moves in
-                        a row for the same reason say it once, under the last. */}
+                        a row for the same reason show it once, under the last. */}
                     {state.allowed ? (
                       entry.label
                     ) : (
@@ -875,7 +887,8 @@ function ActionBar({
                           <Lock aria-hidden className="size-3 shrink-0" />
                           {entry.label}
                         </span>
-                        {sameReasonNext(more, states, index) ? null : <span className="text-[12px] font-normal text-muted">{state.reason}</span>}
+                        {/* Each item is read alone by a screen reader, so one the shared line sits under still speaks it. */}
+                        <span className={sameReasonNext(more, states, index) ? 'sr-only' : 'text-[12px] font-normal text-muted'}>{state.reason}</span>
                       </span>
                     )}
                   </DropdownMenuItem>
@@ -969,12 +982,12 @@ function LockLine({ reason }: { reason: string }) {
 }
 
 /**
- * A value of the sheet as the person may treat it now. `onEdit`: a pencil button beside the value (faint at rest, full
- * on hover of the row and on focus) that opens the step of its move; the value stays text a person can select and copy. `lock`: the value with a small lock whose title
- * says why; `speak` also gives a screen reader the reason, where no line of the block says it already. Neither: the
+ * A value of the sheet as the person may treat it now. `onEdit`: a pencil button beside the value (muted at rest, full
+ * colour on hover of the row) that opens the step of its move; the value stays text a person can select and copy. `lock`: the value with a small lock whose title
+ * says why, except a refusal for want of a right, which leaves the value plain; `speak` also gives a screen reader the reason, where no line of the block says it already. Neither: the
  * value alone.
  */
-function Editable({ verb, onEdit, lock, speak = false, children }: { verb: string; onEdit?: () => void; lock?: string | null; speak?: boolean; children: ReactNode }) {
+function Editable({ verb, onEdit, lock, speak = false, children }: { verb: string; onEdit?: EditOpen; lock?: string | null; speak?: boolean; children: ReactNode }) {
   if (onEdit) {
     return (
       <span className="group/edit -mx-1.5 -my-0.5 inline-flex max-w-[calc(100%+12px)] items-start gap-1 rounded-control py-0.5 pl-1.5 transition-colors duration-150 ease-out hover:bg-selected mobile:items-center">
@@ -982,15 +995,17 @@ function Editable({ verb, onEdit, lock, speak = false, children }: { verb: strin
         <button
           type="button"
           aria-label={verb}
-          onClick={onEdit}
-          className="-my-1 grid size-6 shrink-0 cursor-pointer place-items-center rounded-control text-muted opacity-60 transition-opacity duration-150 hover:text-fg group-hover/edit:opacity-100 focus-visible:opacity-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-fg mobile:size-11 mobile:opacity-100"
+          data-edit={verb}
+          onClick={() => onEdit(verb)}
+          className="-my-1 grid size-6 shrink-0 cursor-pointer place-items-center rounded-control text-muted transition-colors duration-150 hover:text-fg group-hover/edit:text-fg focus-visible:outline focus-visible:outline-2 focus-visible:outline-fg mobile:size-11"
         >
           <Pencil aria-hidden className="size-3.5" />
         </button>
       </span>
     )
   }
-  if (!lock) return <>{children}</>
+  // A refusal for want of a right is no news to the person (the bar leaves such moves out too): the value reads plain.
+  if (!lock || lock === NO_RIGHT) return <>{children}</>
   return (
     <span className="inline-flex max-w-full items-start gap-1.5">
       <span className="min-w-0">{children}</span>
@@ -1098,6 +1113,8 @@ function PriorityControl({ value, onSave }: { value: DesignPriority; onSave: (pr
 }
 
 type EditKey = 'update' | 'assign' | 'annotate' | 'category'
+/** Opens the step of a field's move; `verb` names the pencil that did, which takes the focus back after. */
+type EditOpen = (verb: string) => void
 
 function BriefBlock({
   data,
@@ -1111,7 +1128,7 @@ function BriefBlock({
   nameOf: NameOf
   onPriority: (priority: DesignPriority) => Promise<boolean>
   /** The way to change a field now, by its move; nothing while it is not open to the person. */
-  onEdit: (key: EditKey) => (() => void) | undefined
+  onEdit: (key: EditKey) => EditOpen | undefined
 }) {
   const { task } = data
   const category = options?.categories.find((entry) => entry.name === task.category)?.category_name ?? task.category
@@ -1133,7 +1150,7 @@ function BriefBlock({
   )
   return (
     // A Lark task says it only reads in the notice at the top of the sheet: no second line here.
-    <Block title="Yêu cầu" aside={lock && !task.is_legacy ? <LockLine reason={lock} /> : null}>
+    <Block title="Yêu cầu" aside={lock && lock !== NO_RIGHT && !task.is_legacy ? <LockLine reason={lock} /> : null}>
       {task.theme || fillable ? <FieldRow label="Chủ đề">{brief('Sửa chủ đề', dash(task.theme))}</FieldRow> : null}
       {task.request_text || fillable ? (
         <FieldRow label="Yêu cầu thiết kế">{brief('Sửa yêu cầu thiết kế', <span className="whitespace-pre-wrap">{dash(task.request_text)}</span>)}</FieldRow>
@@ -1161,6 +1178,11 @@ function BriefBlock({
       <FieldRow label="Loại thiết kế">
         {recategorise ? (
           <Editable verb="Đổi loại thiết kế" onEdit={onEdit('category')}>
+            {dash(category)}
+          </Editable>
+        ) : task.status === 'done' ? (
+          // A done task's type changes only by its own move: its refusal, not the brief's, says why.
+          <Editable verb="Đổi loại thiết kế" lock={data.actions.change_category.reason} speak>
             {dash(category)}
           </Editable>
         ) : (
@@ -1345,7 +1367,7 @@ function RoundsBlock({
   )
 }
 
-function ResultBlock({ data, onEdit }: { data: SheetData; onEdit: (key: EditKey) => (() => void) | undefined }) {
+function ResultBlock({ data, onEdit }: { data: SheetData; onEdit: (key: EditKey) => EditOpen | undefined }) {
   const { task } = data
   const edit = onEdit('annotate')
   const { allowed, reason } = data.actions.annotate
@@ -1357,7 +1379,7 @@ function ResultBlock({ data, onEdit }: { data: SheetData; onEdit: (key: EditKey)
     </Editable>
   )
   return (
-    <Block title="Đánh giá" aside={lock ? <LockLine reason={lock} /> : null}>
+    <Block title="Đánh giá" aside={lock && lock !== NO_RIGHT ? <LockLine reason={lock} /> : null}>
       <FieldRow label="Có Sales">{field('Sửa Có Sales', task.has_sales ? 'Có' : 'Không')}</FieldRow>
       <FieldRow label="Đăng Amazon">{field('Sửa Đăng Amazon', task.amazon_listing ? AMAZON_LISTING_LABEL[task.amazon_listing] : '—')}</FieldRow>
       <FieldRow label="Mức sáng tạo">{field('Sửa mức sáng tạo', task.creative_ratio ? CREATIVE_RATIO_LABEL[task.creative_ratio] : '—')}</FieldRow>

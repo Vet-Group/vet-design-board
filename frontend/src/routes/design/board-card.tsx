@@ -39,8 +39,8 @@ function warmQuickLook(full: string) {
 export type CardDensity = 'wide' | 'compact'
 
 const CARD_DENSITY_KEY = 'vet.design-card:'
-/** What the lock beside "Lark" on a card says: such a task only reads on the board. */
-const LARK_READ_ONLY = 'Task nhập từ Lark, chỉ xem'
+/** What the lock beside "Lark" on a card says, as the task's sheet does: such a task only reads, but for the review of a done one. */
+const larkReadOnly = (card: DesignTaskCard) => (card.status === 'done' ? 'Task nhập từ Lark, chỉ xem. Riêng phần đánh giá vẫn cập nhật được.' : 'Task nhập từ Lark, chỉ xem.')
 /** A task that is not being worked on has no deadline to hurry for. */
 const RESTING = new Set(['done', 'paused', 'void'])
 const HOUR_MS = 3_600_000
@@ -165,7 +165,7 @@ function CardChips({ card, status = false, reserve = false }: { card: DesignTask
       <SalesChip task={card} />
       {card.fix_requested ? <Badge tone="warn">Cần sửa file</Badge> : null}
       {card.is_legacy ? (
-        <Badge tone="line" className="gap-1 px-1.5 text-[11px] text-muted" title={LARK_READ_ONLY}>
+        <Badge tone="line" className="gap-1 px-1.5 text-[11px] text-muted" title={larkReadOnly(card)}>
           <Lock aria-hidden className="size-2.5" />
           Lark
         </Badge>
@@ -355,7 +355,7 @@ function GalleryBody({ card }: { card: DesignTaskCard }) {
           </span>
         ) : null}
         {card.is_legacy ? (
-          <span className="inline-flex items-center gap-1 text-[11px] text-muted" title={LARK_READ_ONLY}>
+          <span className="inline-flex items-center gap-1 text-[11px] text-muted" title={larkReadOnly(card)}>
             <Lock aria-hidden className="size-2.5" />
             Lark
           </span>
@@ -373,7 +373,7 @@ function SlimBody({ card, options, room }: { card: DesignTaskCard; options: Desi
   const designer = card.designer_name || card.designer
   const where = [storeLabel(options, card.design_store), card.work_type === 'design' ? null : DESIGN_WORK_TYPE_LABEL[card.work_type]].filter(Boolean)
   return (
-    <span className={cn('flex min-w-0 flex-col text-left text-[12.5px] leading-4', room && 'pr-8 mobile:pr-11')} title={[skuLabel(card.sku), ...where, designer, LARK_READ_ONLY].filter(Boolean).join(' · ')}>
+    <span className={cn('flex min-w-0 flex-col text-left text-[12.5px] leading-4', room && 'pr-8 mobile:pr-11')} title={[skuLabel(card.sku), ...where, designer, larkReadOnly(card)].filter(Boolean).join(' · ')}>
       <SkuLine card={card} className="truncate leading-4" />
       <span className="truncate text-muted">
         {[

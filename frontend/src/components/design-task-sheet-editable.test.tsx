@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mockViewport, query, allowForLoadedMachine } from '@vet/ui/test-support'
@@ -72,6 +72,8 @@ describe('DesignTaskSheet editable fields', () => {
     await userEvent.click(theme)
     expect(screen.getByRole('region', { name: 'Sửa yêu cầu' })).toBeTruthy()
     await userEvent.click(screen.getByRole('button', { name: 'Quay lại' }))
+    // Closing the step gives the focus back to the pencil that opened it.
+    await waitFor(() => expect(document.activeElement).toBe(within(brief()).getByRole('button', { name: 'Sửa chủ đề' })))
     await userEvent.click(within(brief()).getByRole('button', { name: 'Đổi designer' }))
     expect(screen.getByRole('region', { name: 'Giao cho' })).toBeTruthy()
   })
@@ -96,11 +98,19 @@ describe('DesignTaskSheet editable fields', () => {
     expect(within(brief()).getByText(`Không sửa được: ${NOT_NOW}`)).toBeTruthy()
   })
 
-  it('gives the server\'s reason as it is when the person has no right', () => {
+  it('shows the fields as plain text when the person has no right, with no lock and no reason', () => {
     renderSheet(sheet())
-    expect(within(brief()).getByText('Bạn không có quyền này.')).toBeTruthy()
-    // The priority, read only, says why beside it.
-    expect(within(brief()).getAllByText('Không sửa được: Bạn không có quyền này.')).toHaveLength(2)
+    expect(within(brief()).queryByText('Bạn không có quyền này.')).toBeNull()
+    expect(within(brief()).queryByText(/Không sửa được/)).toBeNull()
+    expect(within(brief()).queryByRole('button', { name: /Sửa |Đổi / })).toBeNull()
+    expect(within(brief()).getByText('Cats')).toBeTruthy()
+  })
+
+  it('says why a done task keeps its design type by that move\'s own reason', () => {
+    const refused = { allowed: false, reason: 'Tháng 2026-12 là tháng của Lark.' }
+    renderSheet(sheet({ task: fields({ status: 'done', designer: DESIGNER }), actions: actions([], { change_category: refused }, NOT_NOW) }))
+    expect(within(brief()).getByText('Task đã xong, không sửa yêu cầu được.')).toBeTruthy()
+    expect(within(brief()).getByText('Không sửa được: Tháng 2026-12 là tháng của Lark.')).toBeTruthy()
   })
 })
 
@@ -160,6 +170,8 @@ describe('DesignTaskSheet refused moves', () => {
     expect(within(others).queryByText('Tháng 2026-12 là tháng của Lark.')).toBeNull()
     await userEvent.click(within(others).getByRole('button', { name: 'Thêm' }))
     expect(screen.getAllByRole('menuitem').map((item) => item.getAttribute('aria-disabled'))).toEqual(['true', 'true'])
-    expect(within(screen.getByRole('menu')).getAllByText('Tháng 2026-12 là tháng của Lark.')).toHaveLength(1)
+    // Shown once, under the last; the first keeps it for a screen reader, which reads each item alone.
+    const reasons = within(screen.getByRole('menu')).getAllByText('Tháng 2026-12 là tháng của Lark.')
+    expect(reasons.map((reason) => reason.className.includes('sr-only'))).toEqual([true, false])
   })
 })

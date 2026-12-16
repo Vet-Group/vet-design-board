@@ -2926,9 +2926,17 @@ describe('the claim button on a card', () => {
 
 describe('countScope', () => {
   it('says what the count of a list view covers, so it is not read against the columns of the board', () => {
-    expect(countScope({}, false)).toBe('mọi trạng thái, gồm Xong cũ · gồm lịch sử Lark')
-    expect(countScope({ legacy: 0 }, true)).toBe('chỉ task có ảnh · mọi trạng thái, gồm Xong cũ · chỉ task ERP')
-    expect(countScope({ status: 'submitted', legacy: 1 }, false)).toBe('chỉ Chờ duyệt · chỉ lịch sử Lark')
-    expect(countScope({ open: 1, legacy: null }, false)).toBe('chưa xong · gồm lịch sử Lark')
+    expect(countScope({}, null)).toBe('mọi trạng thái, gồm Xong cũ · gồm lịch sử Lark')
+    expect(countScope({ legacy: 0 }, null)).toBe('mọi trạng thái, gồm Xong cũ · chỉ task ERP')
+    expect(countScope({ status: 'submitted', legacy: 1 }, null)).toBe('chỉ Chờ duyệt · chỉ lịch sử Lark')
+    expect(countScope({ open: 1, legacy: null }, null)).toBe('chưa xong · gồm lịch sử Lark')
+  })
+
+  it('says "Quá hạn" keeps only the open tasks past due, and leaves a status of the free filter to that filter', () => {
+    expect(countScope({ due: 'overdue' }, null)).toBe('chỉ task quá hạn chưa xong · gồm lịch sử Lark')
+    expect(countScope({ due: 'overdue', status: 'in_progress' }, null)).toBe('chỉ Đang thiết kế, quá hạn · gồm lịch sử Lark')
+    const byStatus = { match: 'all' as const, rows: [{ field: 'status', op: 'is', value: 'done' }] }
+    expect(countScope({ open: 1, legacy: 0 }, byStatus)).toBe('theo bộ lọc trạng thái · chỉ task ERP')
+    expect(countScope({}, { match: 'all', rows: [{ field: 'theme', op: 'has', value: 'Cats' }] })).toBe('mọi trạng thái, gồm Xong cũ · gồm lịch sử Lark')
   })
 })

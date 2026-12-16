@@ -67,7 +67,7 @@ export function Step({
   children: ReactNode
   buttons: ReactNode
   /** Ctrl+Enter (Cmd+Enter on a Mac) in the step: its main button, when it may be pressed. */
-  onSubmitKey?: () => void
+  onSubmitKey?: (root: HTMLElement) => void
 }) {
   const frame = useRef<HTMLElement>(null)
   useEffect(() => {
@@ -86,21 +86,35 @@ export function Step({
 /**
  * Ctrl+Enter or Cmd+Enter: what a form does with its main button, from a text field of the form (a text area keeps
  * Enter). Not from a button, nor from inside a popover (a combobox's search, a date picker): the key there picks a value
- * that the form has not taken yet, and a key a field has already used is left alone.
+ * that the form has not taken yet, and a key a field has already used is left alone, as is a key held down. `submit` gets
+ * the element that listens, to find a field in.
  */
-export function submitKey(event: KeyboardEvent, submit: () => void) {
-  if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey) || event.defaultPrevented || event.nativeEvent.isComposing) return
+export function submitKey(event: KeyboardEvent, submit: (root: HTMLElement) => void) {
+  if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey) || event.repeat || event.defaultPrevented || event.nativeEvent.isComposing) return
   const target = event.target as HTMLElement
   if (!target.matches('input, textarea') || target.closest('[data-radix-popper-content-wrapper], [role="dialog"] [role="dialog"], [role="listbox"]')) return
   event.preventDefault()
-  submit()
+  submit(event.currentTarget as HTMLElement)
+}
+
+/** Moves the focus to the field of `root` whose label reads `label`: the first one still missing, when the form is sent too early. */
+function focusField(root: HTMLElement, label: string) {
+  const found = [...root.querySelectorAll('label')].find((node) => node.firstChild?.textContent === label)
+  if (found?.htmlFor) document.getElementById(found.htmlFor)?.focus()
 }
 
 /**
- * The label of a field that must be filled: a red mark after it, drawn by CSS so that the text of the label, which the
- * tests and erp's e2e look fields up by, stays the label alone ("Còn thiếu" at the foot names what is missing in words).
+ * The label of a field that must be filled, with a red mark a screen reader skips: the control says `aria-required`, and
+ * the field keeps its name ("Còn thiếu" at the foot names what is missing in words).
  */
-const REQUIRED = "[&>:first-child]:after:ml-0.5 [&>:first-child]:after:text-danger-strong [&>:first-child]:after:content-['*']"
+const required = (label: string) => (
+  <>
+    {label}
+    <span aria-hidden className="ml-0.5 text-danger-strong">
+      *
+    </span>
+  </>
+)
 
 /** Runs `work` with the busy flag and the error of a step: the error stays in the step, in the server's words. */
 export function useStepRun(onDone: StepDone) {
@@ -148,7 +162,7 @@ export function CategoryPicker({
   onChange,
   product,
   needsProduct = false,
-  required = false,
+  required: mandatory = false,
 }: {
   categories: DesignCategoryOption[]
   value: string
@@ -166,8 +180,8 @@ export function CategoryPicker({
     group: category.group_name ?? undefined,
   }))
   return (
-    <PickerField label="Loại thiết kế" className={required ? REQUIRED : undefined} hint={fit.length === 0 ? 'Không có loại thiết kế dùng được.' : undefined}>
-      {(aria) => <Combobox {...aria} options={options} value={value} onChange={onChange} placeholder="Chọn loại thiết kế" emptyText="Không có loại thiết kế khớp." />}
+    <PickerField label={mandatory ? required('Loại thiết kế') : 'Loại thiết kế'} hint={fit.length === 0 ? 'Không có loại thiết kế dùng được.' : undefined}>
+      {(aria) => <Combobox {...aria} aria-required={mandatory || undefined} options={options} value={value} onChange={onChange} placeholder="Chọn loại thiết kế" emptyText="Không có loại thiết kế khớp." />}
     </PickerField>
   )
 }
@@ -434,8 +448,24 @@ export interface TaskPrefill {
 }
 
 /** "Dùng lại mã thiết kế": active SKUs of the chosen store and work type that start with what is typed. */
-function SkuReuse({ store, workType, value, onChange, focus = false }: { store: string; workType: string; value: DesignSkuMatch | null; onChange: (sku: DesignSkuMatch | null) => void; focus?: boolean }) {
-  const [typed, setTyped] = useState('')
+function SkuReuse({
+  store,
+  workType,
+  value,
+  onChange,
+  typed,
+  onTyped,
+  focus = false,
+}: {
+  store: string
+  workType: string
+  value: DesignSkuMatch | null
+  onChange: (sku: DesignSkuMatch | null) => void
+  /** What is typed, kept by the form: typed but not picked from the list, the form is not ready. */
+  typed: string
+  onTyped: (typed: string) => void
+  focus?: boolean
+}) {
   // Asked for by its toggle: the focus goes to the field once, as it opens, and never again as the store or the work type changes.
   const input = useRef<HTMLInputElement>(null)
   const focusOnOpen = useRef(focus)
@@ -461,7 +491,7 @@ function SkuReuse({ store, workType, value, onChange, focus = false }: { store: 
   return (
     <div className="flex flex-col gap-1.5">
       <Field label="Dùng lại mã thiết kế" hint={store ? 'Gõ đầu SKU cùng store và cùng loại việc' : 'Chọn store trước'}>
-        <Input value={typed} disabled={!store} onChange={(event) => setTyped(event.target.value)} className="font-mono" autoComplete="off" spellCheck={false} ref={input} />
+        <Input value={typed} disabled={!store} onChange={(event) => onTyped(event.target.value)} className="font-mono" autoComplete="off" spellCheck={false} ref={input} />
       </Field>
       {found.error ? <p className="m-0 text-[12.5px] text-danger-strong">{found.error.detail ?? found.error.title}</p> : null}
       {query && found.data && fit.length === 0 ? <p className="m-0 text-[12.5px] text-muted">Không có SKU khớp.</p> : null}
@@ -524,6 +554,7 @@ function CreateForm({ options, prefill, onClose, onCreated, onOpenTask }: { opti
   const [reuse, setReuse] = useState<DesignSkuMatch | null>(null)
   // Reusing a design code is rare: its field stays folded until asked for, or until a SKU is chosen.
   const [reuseOpen, setReuseOpen] = useState(false)
+  const [reuseTyped, setReuseTyped] = useState('')
   const [quantity, setQuantity] = useState(String(prefill?.quantity ?? 1))
   const [theme, setTheme] = useState(prefill?.theme ?? '')
   const [deadline, setDeadline] = useState(localOf(prefill?.deadline))
@@ -538,9 +569,17 @@ function CreateForm({ options, prefill, onClose, onCreated, onOpenTask }: { opti
   const [requestKey] = useState(newRequestKey)
   const fixed = prefill?.reuse ?? null
   const chosen = options.categories.find((entry) => entry.name === category)
-  const ready = Boolean(store && category && quantityOk(quantity) && (workType === 'design' || product) && !isPast(deadline))
-  // The choices still missing, named next to the closed button; a wrong quantity or deadline says so under its field.
-  const missing = [!store && 'Store', !category && 'Loại thiết kế', workType === 'video' && !product && 'Sản phẩm'].filter(Boolean)
+  // The choices still missing, named next to the closed button, with the label of their field; a wrong quantity or
+  // deadline says so under its field. A design code typed but not picked from the list would make a new SKU instead.
+  const missing = (
+    [
+      [!store, 'Store', 'Store'],
+      [!category, 'Loại thiết kế', 'Loại thiết kế'],
+      [workType === 'video' && !product, 'Sản phẩm', 'Sản phẩm'],
+      [!fixed && !reuse && reuseTyped.trim() !== '', 'chọn SKU dùng lại', 'Dùng lại mã thiết kế'],
+    ] as const
+  ).filter(([gap]) => gap)
+  const ready = missing.length === 0 && quantityOk(quantity) && !isPast(deadline)
   // A refusal shows at the top of a body that may be scrolled down to the button: bring it into view.
   const errorAt = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -590,8 +629,9 @@ function CreateForm({ options, prefill, onClose, onCreated, onOpenTask }: { opti
     leading: <span aria-hidden style={{ background: `var(--vet-store-${storeTone(entry.name)})` }} className="size-2.5 flex-none rounded-full" />,
   }))
 
-  const send = () => {
+  const send = (root?: HTMLElement) => {
     if (ready && !busy) void submit()
+    else if (root && missing[0]) focusField(root, missing[0][2])
   }
   return (
     // `contents`: the body and the foot stay the dialog's own children; Ctrl+Enter anywhere in them creates the task.
@@ -630,10 +670,11 @@ function CreateForm({ options, prefill, onClose, onCreated, onOpenTask }: { opti
               </Notice>
             </div>
           ) : null}
-          <PickerField label="Store" className={REQUIRED}>
+          <PickerField label={required('Store')}>
             {(aria) => (
               <Combobox
                 {...aria}
+                aria-required
                 options={storeOptions}
                 value={store}
                 disabled={Boolean(fixed)}
@@ -650,8 +691,8 @@ function CreateForm({ options, prefill, onClose, onCreated, onOpenTask }: { opti
           </PickerField>
           <CategoryPicker categories={categoriesFor(workType)} value={category} onChange={setCategory} needsProduct={workType === 'design'} required />
           {workType === 'video' ? (
-            <Field label="Sản phẩm" className={REQUIRED}>
-              <Select value={product} onChange={(event) => setProduct(event.target.value)}>
+            <Field label={required('Sản phẩm')}>
+              <Select aria-required value={product} onChange={(event) => setProduct(event.target.value)}>
                 <option value="">Chọn sản phẩm video</option>
                 {options.video_products.map((entry) => (
                   <option key={entry.name} value={entry.name}>
@@ -674,7 +715,7 @@ function CreateForm({ options, prefill, onClose, onCreated, onOpenTask }: { opti
                 <span className="font-mono [overflow-wrap:anywhere]">{fixed.sku}</span>
               </FieldRow>
             ) : reuseOpen || reuse ? (
-              <SkuReuse store={store} workType={workType} value={reuse} onChange={setReuse} focus={reuseOpen} />
+              <SkuReuse store={store} workType={workType} value={reuse} onChange={setReuse} typed={reuseTyped} onTyped={setReuseTyped} focus={reuseOpen} />
             ) : (
               <span className="flex flex-wrap items-center gap-x-2">
                 <Button size="sm" variant="ghost" aria-expanded={false} disabled={!store} onClick={() => setReuseOpen(true)} className="-ml-2.5">
@@ -709,12 +750,12 @@ function CreateForm({ options, prefill, onClose, onCreated, onOpenTask }: { opti
         />
       </DialogBody>
       <DialogFooter>
-        {missing.length ? <p className="m-0 mr-auto self-center text-[13px] text-muted">Còn thiếu: {missing.join(', ')}</p> : null}
+        {missing.length ? <p className="m-0 mr-auto self-center text-[13px] text-muted">Còn thiếu: {missing.map(([, words]) => words).join(', ')}</p> : null}
         <Button onClick={onClose} disabled={busy}>
           Huỷ
         </Button>
         {/* Grey until it can be pressed: a pale red reads as pressable. */}
-        <Button variant={ready || busy ? 'primary' : 'secondary'} disabled={!ready || busy} aria-keyshortcuts="Control+Enter Meta+Enter" title="Ctrl+Enter" onClick={send}>
+        <Button variant={ready || busy ? 'primary' : 'secondary'} disabled={!ready || busy} aria-keyshortcuts="Control+Enter Meta+Enter" title="Ctrl+Enter" onClick={() => send()}>
           {busy ? 'Đang tạo…' : 'Tạo task'}
         </Button>
       </DialogFooter>
@@ -822,7 +863,7 @@ export function EditBriefStep({ task, options, onBack, onDone }: { task: DesignT
       title="Sửa yêu cầu"
       error={step.error}
       written={step.written}
-      onSubmitKey={() => (ready ? save() : undefined)}
+      onSubmitKey={(root) => (ready ? save() : category ? undefined : focusField(root, 'Loại thiết kế'))}
       buttons={
         <>
           <Button onClick={onBack} disabled={step.busy}>

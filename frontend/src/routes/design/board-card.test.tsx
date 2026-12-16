@@ -159,6 +159,11 @@ describe('BoardCard', () => {
     expect(screen.queryByText('Thiết kế')).toBeNull()
   })
 
+  it('says, as the sheet does, that a done Lark task still takes its review', () => {
+    render(<BoardCard card={card({ status: 'done', is_legacy: 1 })} options={options()} density="wide" onOpen={vi.fn()} />)
+    expect((screen.getByRole('button', { name: /^MUG/ }).firstElementChild as HTMLElement).title).toContain('Task nhập từ Lark, chỉ xem. Riêng phần đánh giá vẫn cập nhật được.')
+  })
+
   it('names a video or a returned order beside the store, and a design not at all', () => {
     renderCard({ work_type: 'video' })
     expect(screen.getByText(/· Video$/)).toBeTruthy()

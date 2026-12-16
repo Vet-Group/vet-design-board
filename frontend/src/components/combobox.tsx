@@ -102,6 +102,7 @@ export interface ComboboxProps {
   'aria-labelledby'?: string
   'aria-describedby'?: string
   'aria-invalid'?: boolean
+  'aria-required'?: boolean
 }
 
 /** A touch screen: opening the list must not raise the keyboard over it. */
