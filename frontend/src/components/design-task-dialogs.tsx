@@ -227,12 +227,40 @@ export function addImages(files: File[], incoming: Iterable<File>, max = MAX_IMA
   return { files: next, skipped: all.length - (next.length - files.length) }
 }
 
+const pad = (value: number): string => String(value).padStart(2, '0')
+
+/**
+ * A picture pasted from the clipboard (a screenshot) comes as "image.png", or without a name: it is named by the time it
+ * was pasted, `dan-anh-20261216-143005.png` (`-2`, `-3`... for the next ones of the same paste). A copied file keeps its name.
+ */
+export function pastedName(file: File, at: Date = new Date(), index = 0): File {
+  const generic = /^(?:image\.([a-z0-9]+))?$/i.exec(file.name)
+  if (!generic) return file
+  const extension = (generic[1] ?? file.type.split('/')[1] ?? 'png').toLowerCase().replace('jpeg', 'jpg')
+  const stamp = `${at.getFullYear()}${pad(at.getMonth() + 1)}${pad(at.getDate())}-${pad(at.getHours())}${pad(at.getMinutes())}${pad(at.getSeconds())}`
+  return new File([file], `dan-anh-${stamp}${index ? `-${index + 1}` : ''}.${extension}`, { type: file.type, lastModified: file.lastModified })
+}
+
 /**
  * Picked images, uploaded when the step is saved, at most `max` (`MAX_IMAGES`, as the server takes; one for an order task's file): each with its preview and
  * "Bỏ" before then, and its progress while it is sent. Images dropped on the field, or pasted (Ctrl+V) while it is
  * open, join the picked ones.
  */
-export function ImagesField({ label, files, onChange, progress = null, max = MAX_IMAGES, types }: { label: string; files: File[]; onChange: (files: File[]) => void; progress?: number[] | null; max?: number; types?: readonly string[] }) {
+export function ImagesField({
+  label,
+  files,
+  onChange,
+  progress = null,
+  max = MAX_IMAGES,
+  types,
+}: {
+  label: string
+  files: File[]
+  onChange: (files: File[]) => void
+  progress?: number[] | null
+  max?: number
+  types?: readonly string[]
+}) {
   // The words of the field: pictures by default, "file" when other kinds are taken (the print file of an order task).
   const noun = types ? 'file' : 'ảnh'
   const sending = progress !== null
@@ -254,7 +282,8 @@ export function ImagesField({ label, files, onChange, progress = null, max = MAX
       const intoField = event.target instanceof HTMLElement && (event.target.isContentEditable || ['INPUT', 'TEXTAREA'].includes(event.target.tagName))
       if (event.defaultPrevented || !pasted.length || (intoField && event.clipboardData?.types.includes('text/plain'))) return
       event.preventDefault()
-      add(pasted)
+      const at = new Date()
+      add(pasted.map((file, index) => pastedName(file, at, index)))
     }
     document.addEventListener('paste', onPaste)
     return () => document.removeEventListener('paste', onPaste)
@@ -264,7 +293,7 @@ export function ImagesField({ label, files, onChange, progress = null, max = MAX
     <div className="flex flex-col gap-1.5">
       <Field
         label={label}
-        hint={max === 1 ? `Kéo thả hoặc dán một ${noun}.` : `Kéo thả hoặc dán ảnh, tối đa ${max}.`}
+        hint={max === 1 ? `Kéo thả, chọn hoặc dán một ${noun} (Ctrl+V).` : `Kéo thả, chọn hoặc dán ảnh (Ctrl+V), tối đa ${max}.`}
         error={skipped ? `Đã bỏ qua ${skipped} tệp: ${types ? 'chỉ nhận PNG, JPG hoặc PDF' : 'chỉ nhận ảnh'}, tối đa ${max} ${noun}.` : undefined}
       >
         <span
@@ -932,6 +961,9 @@ function EditResultStep({ task, round: opened, move, onBack, onDone }: { task: D
                     {name}
                   </span>
                   {slot.file ? <span className="text-[12px] text-muted">Thay cho {fileName(slot.url)}</span> : null}
+                  {slot.file && progress ? (
+                    <progress max={100} value={Math.round((progress[swapped.indexOf(slot)] ?? 0) * 100)} aria-label={`Đang tải ${name}`} className="h-1.5 w-full accent-accent" />
+                  ) : null}
                 </span>
                 <label className="inline-flex h-8 cursor-pointer items-center rounded-control border border-line bg-surface px-2.5 text-fg hover:bg-selected has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50 has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-fg mobile:h-11">
                   Thay
