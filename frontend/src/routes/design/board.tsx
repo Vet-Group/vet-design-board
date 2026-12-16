@@ -725,6 +725,21 @@ function listColumns(options: DesignBoardOptions | null, onOpen: (name: string) 
   ]
 }
 
+/**
+ * What the count of a list view covers, said above it. The views count different tasks (the board leaves the void and,
+ * by default, the done tasks of past months out; the list, the grid and the pictures count every status and the Lark
+ * history), which otherwise reads as a wrong count.
+ */
+export function countScope(url: { status?: DesignTaskStatus | null; open?: unknown; legacy?: number | null }, pictures: boolean): string {
+  return [
+    pictures ? 'chỉ task có ảnh' : null,
+    url.status ? `chỉ ${DESIGN_STATUS_LABEL[url.status]}` : url.open ? 'chưa xong' : 'mọi trạng thái, gồm Xong cũ',
+    url.legacy == null ? 'gồm lịch sử Lark' : url.legacy ? 'chỉ lịch sử Lark' : 'chỉ task ERP',
+  ]
+    .filter(Boolean)
+    .join(' · ')
+}
+
 export function Toggle({ pressed, onChange, keys, children }: { pressed: boolean; onChange: (next: boolean) => void; keys?: string; children: string }) {
   return (
     <button
@@ -1515,6 +1530,7 @@ function BoardScreen({ mayCreate, mayManage, mayWork, mayDecide }: { mayCreate: 
           Quá {formatNumber(DESIGN_GRID_SORT_LIMIT)} task thì hàng đợi chỉ xếp {formatNumber(DESIGN_GRID_SORT_LIMIT)} task đầu theo hạn. Lọc thêm để thấy hết.
         </Notice>
       ) : null}
+      {list && !rows.error ? <p className="m-0 text-[12.5px] text-muted">Phạm vi: {countScope(url, coverOnly)}</p> : null}
       {list ? (
         rows.error ? (
           <Retry error={rows.error} onRetry={rows.reload} onClear={noFilter ? undefined : clear} />

@@ -12,7 +12,7 @@ import { choose } from '../../test-support/combobox'
 import { actions, board, card, fields, options, round, row, sheet, DESIGNER, NOT_NOW, NO_RIGHT, OTHER_DESIGNER } from '../../test-support/design-board-fixtures'
 import type { DesignGrid } from '../../lib/design-board-api'
 import type { DesignBoardColumns, DesignBoardFilters, DesignTaskCard, DesignBoardOptions, DesignDuplicate, DesignSkuSuggestion, DesignTaskRow, DesignTaskRows, DesignTaskSheet, DesignThemeSuggestion } from '../../types/design-board'
-import { DesignBoard } from './board'
+import { countScope, DesignBoard } from './board'
 import { CHECKING, NO_MOVE } from './board-drag'
 
 const state: {
@@ -2921,5 +2921,14 @@ describe('the claim button on a card', () => {
     await within(toast()).findByText('Đã nhận việc MUG-ABC61')
     await new Promise((resolve) => requestAnimationFrame(() => resolve(null)))
     expect(document.activeElement).toBe(search)
+  })
+})
+
+describe('countScope', () => {
+  it('says what the count of a list view covers, so it is not read against the columns of the board', () => {
+    expect(countScope({}, false)).toBe('mọi trạng thái, gồm Xong cũ · gồm lịch sử Lark')
+    expect(countScope({ legacy: 0 }, true)).toBe('chỉ task có ảnh · mọi trạng thái, gồm Xong cũ · chỉ task ERP')
+    expect(countScope({ status: 'submitted', legacy: 1 }, false)).toBe('chỉ Chờ duyệt · chỉ lịch sử Lark')
+    expect(countScope({ open: 1, legacy: null }, false)).toBe('chưa xong · gồm lịch sử Lark')
   })
 })
