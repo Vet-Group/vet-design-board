@@ -252,6 +252,16 @@ describe('BoardCard', () => {
     expect(screen.getByText('Lần 2')).toBeTruthy()
   })
 
+  it('counts the times a task was sent back in place of its round', () => {
+    const returned = renderCard({ rounds_count: 3, returns: 2 })
+    expect(screen.getByText('Lần sửa 2')).toBeTruthy()
+    expect(screen.queryByText('Lần 3')).toBeNull()
+    returned.unmount()
+    // Returned once and not handed in again: one round, still a chip.
+    renderCard({ rounds_count: 1, returns: 1, status: 'returned' })
+    expect(screen.getByText('Lần sửa 1')).toBeTruthy()
+  })
+
   it('marks a high or urgent task in words beside the deadline, and a normal task not at all', () => {
     const urgent = renderCard({ priority: 2, deadline: '2099-12-24 17:00:00' })
     const mark = screen.getByText('Ưu tiên khẩn')

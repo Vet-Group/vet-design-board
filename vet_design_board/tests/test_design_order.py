@@ -171,6 +171,10 @@ class TestOpening(OrderTaskCase):
 
 
 class TestSubmitting(OrderTaskCase):
+	def test_an_order_task_has_no_pins_to_tick_and_ignores_the_list(self):
+		task = self.claimed()
+		self.assertEqual(self.hand_in(task, fixed_pins="not json")["status"], "done")
+
 	def test_a_submit_takes_the_file_in_and_pays_once(self):
 		task = self.claimed()
 		frappe.db.set_value(TASK, task, "category", self.category)

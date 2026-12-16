@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { roundPictures } from './design-round-images'
 import { PICTURE } from './design-task-lark-files'
-import { ErrorNotice, Button, Textarea, cn, type UiError, formatServerDatetime } from '@vet/ui'
+import { Badge, ErrorNotice, Button, Textarea, cn, type UiError, formatServerDatetime } from '@vet/ui'
 import { useAddDesignPin, useRemoveDesignPin } from '../lib/design-board-api'
 import type { DesignPin, DesignTaskRound } from '../types/design-board'
 
 const MAX_NOTE = 500
 const STEP = 0.02
+const NUMBER = 'flex size-5 flex-none items-center justify-center rounded-full bg-accent text-[11px] font-semibold text-on-accent'
 const MARKER = 'absolute flex size-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 border-surface text-[12px] font-semibold shadow'
 
 interface Draft {
@@ -40,13 +41,11 @@ export function RoundPins({ task, round, canPin, onChanged }: { task: string; ro
   const on = pinning && canPin
   const open = on ? draft : null
 
-  const pictures = roundPictures(round)
-    .map((picture, index) => ({ ...picture, k: index + 1 }))
-    .filter((picture) => PICTURE.test(picture.url))
+  const pictures = pinnable(round)
   const many = pictures.length > 1
   const shown = on ? pictures : pictures.filter((picture) => pins.some((pin) => pin.file_url === picture.url))
   const itemId = (pin: DesignPin) => `pin-${round.round_no}-${pin.name}`
-  const kOf = (url: string) => pictures.find((picture) => picture.url === url)?.k
+  const placeOf = pinPlace(round)
 
   const run = async (work: () => Promise<unknown>, message: string) => {
     setFailure(null)
@@ -156,20 +155,16 @@ export function RoundPins({ task, round, canPin, onChanged }: { task: string; ro
               onMouseLeave={() => setActive(null)}
               className={cn('flex gap-2 rounded-control p-1.5 text-[13px]', active === pin.name && 'bg-selected')}
             >
-              <span aria-hidden className="flex size-5 flex-none items-center justify-center rounded-full bg-accent text-[11px] font-semibold text-on-accent">
+              <span aria-hidden className={NUMBER}>
                 {index + 1}
               </span>
               <span className="sr-only">{`Ghim ${index + 1}: `}</span>
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                {/* A pin stays when the designer takes its image out of the round ("Sửa kết quả"). */}
-                {kOf(pin.file_url) === undefined ? (
-                  <span className="text-[12px] text-muted">Ảnh đã gỡ</span>
-                ) : many ? (
-                  <span className="text-[12px] text-muted">ảnh {kOf(pin.file_url)}</span>
-                ) : null}
+                {placeOf(pin) ? <span className="text-[12px] text-muted">{placeOf(pin)}</span> : null}
                 <span className="whitespace-pre-wrap [overflow-wrap:anywhere]">{pin.note}</span>
-                <span className="text-[12px] text-muted">
+                <span className="flex flex-wrap items-center gap-x-2 text-[12px] text-muted">
                   {pin.author_name || pin.author} · {formatServerDatetime(pin.creation)}
+                  {pin.resolved_at ? <Badge tone="success">Đã sửa</Badge> : null}
                 </span>
               </div>
               {pin.mine && canPin ? (
@@ -191,6 +186,62 @@ export function RoundPins({ task, round, canPin, onChanged }: { task: string; ro
         </ol>
       ) : null}
     </div>
+  )
+}
+
+/** The latest round before round `before` that has pins: the one whose notes the next hand-in answers. */
+/** The images of `round` that take pins, each with its number among the round's files (the number the large view shows). */
+function pinnable(round: DesignTaskRound) {
+  return roundPictures(round)
+    .map((picture, index) => ({ ...picture, k: index + 1 }))
+    .filter((picture) => PICTURE.test(picture.url))
+}
+
+/**
+ * Where a pin of `round` is, for its line: "ảnh k" when the round has several images, "Ảnh đã gỡ" when the designer took
+ * its image out of the round ("Sửa kết quả"; the pin stays), nothing for the one image of the round.
+ */
+export function pinPlace(round: DesignTaskRound): (pin: DesignPin) => string | null {
+  const pictures = pinnable(round)
+  return (pin) => {
+    const k = pictures.find((picture) => picture.url === pin.file_url)?.k
+    return k === undefined ? 'Ảnh đã gỡ' : pictures.length > 1 ? `ảnh ${k}` : null
+  }
+}
+
+export function pinnedRound(rounds: readonly DesignTaskRound[], before: number): DesignTaskRound | undefined {
+  return rounds.filter((round) => round.round_no < before && round.pins?.length).at(-1)
+}
+
+/**
+ * The pins of `round` as a checklist for the reviewer of the round that answers them: each note with "Đã sửa" when the
+ * designer ticked it handing the new round in, "Chưa sửa" otherwise, and how many are fixed.
+ */
+export function FixedChecklist({ round }: { round: DesignTaskRound }) {
+  const pins = round.pins ?? []
+  const fixed = pins.filter((pin) => pin.resolved_at).length
+  const placeOf = pinPlace(round)
+  return (
+    <section aria-label={`Ý góp ý lần ${round.round_no}`} className="flex flex-col gap-1.5">
+      <h4 className="m-0 text-[13px] font-medium tabular-nums">
+        Ý góp ý lần {round.round_no}: đã sửa {fixed}/{pins.length}
+      </h4>
+      <ol className="m-0 flex list-none flex-col gap-1 p-0">
+        {pins.map((pin, index) => (
+          <li key={pin.name} className="flex items-start gap-2 text-[13px]">
+            <span aria-hidden className={NUMBER}>
+              {index + 1}
+            </span>
+            <span className="sr-only">{`Ghim ${index + 1}: `}</span>
+            <span className="min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere]">
+              {placeOf(pin) ? <><span className="text-muted">{`${placeOf(pin)} ·`}</span>{' '}</> : null}
+              {pin.note}
+            </span>
+            {pin.resolved_at ? <Badge tone="success">Đã sửa</Badge> : <Badge tone="warn">Chưa sửa</Badge>}
+          </li>
+        ))}
+      </ol>
+    </section>
   )
 }
 

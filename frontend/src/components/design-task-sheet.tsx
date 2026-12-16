@@ -4,7 +4,7 @@ import { CategoryStep, DecisionStep, ReasonStep, ReviseStep, type NameOf, type R
 import { addImages, AnnotateStep, AssignStep, EditBriefStep, OrderClaimStep, resultTakes, skippedText, SubmitStep, type TaskPrefill } from './design-task-dialogs'
 import { Pictures, RoundCompare, RoundFileCheck, roundPictures, type Review } from './design-round-images'
 import { editedPictures, RoundBefore } from './design-round-edit'
-import { RoundPins } from './design-round-pins'
+import { FixedChecklist, pinnedRound, RoundPins } from './design-round-pins'
 import { ReferenceCompare, referencePictures } from './design-reference-compare'
 import { SheetDrop } from './design-sheet-drop'
 import { TaskComments } from './design-task-comments'
@@ -606,6 +606,8 @@ function SheetBody({
           pencilOpener.current = verb
         }
       : undefined
+  // The times the task was sent back for changes, as the card counts them.
+  const returns = data.rounds.filter((round) => round.decision === 'returned' || round.decision === 'withdrawn').length
   const roundsBlock = <RoundsBlock data={data} nameOf={nameOf} review={review} onPinned={onPinned} onEdit={states.edit && !step ? () => press('edit') : undefined} onRecall={states.recall && !step ? () => press('recall') : undefined} compare={!step} busy={busy} />
   return (
     <>
@@ -617,6 +619,7 @@ function SheetBody({
         {task.is_legacy ? <Badge tone="line">Lark</Badge> : null}
         {isOrderTask(task) ? <Badge tone="neutral">Trả đơn</Badge> : null}
         {task.fix_requested ? <Badge tone="warn">Cần sửa file</Badge> : null}
+        {returns ? <Badge tone="neutral">Lần sửa {formatNumber(returns)}</Badge> : null}
       </div>
       {task.is_legacy ? (
         <Notice
@@ -841,7 +844,7 @@ function StepView({
     case 'claim':
       return <OrderClaimStep task={task} options={options} move={move} onBack={onBack} onDone={onDone} />
     case 'submit':
-      return <SubmitStep task={task} options={options} dropped={dropped ?? undefined} move={move} onBack={onBack} onDone={onDone} />
+      return <SubmitStep task={task} options={options} pinned={pinnedRound(data.rounds, (round?.round_no ?? 0) + 1)} dropped={dropped ?? undefined} move={move} onBack={onBack} onDone={onDone} />
     case 'edit':
       return round ? <SubmitStep task={task} round={round} dropped={dropped ?? undefined} move={move} onBack={onBack} onDone={onDone} /> : null
     case 'recall':
@@ -1361,14 +1364,19 @@ function DecisionLine({ round, nameOf }: { round: Round; nameOf: NameOf }) {
   )
 }
 
-/** What a round holds: its links, its images with their names, the check of the images, the pins, and the reason it was sent back. */
+/**
+ * What a round holds: its links, its images with their names, the check of the images, the pins, the notes of the earlier
+ * round it answers while it waits for a decision, and the reason it was sent back.
+ */
 function RoundBody({ data, round, latest, review, onPinned }: { data: SheetData; round: Round; latest: boolean; review?: Review; onPinned: (message: string) => void }) {
+  const answered = latest && !round.decision && !isOrderTask(data.task) ? pinnedRound(data.rounds, round.round_no) : undefined
   return (
     <>
       {round.result_links ? <Links text={round.result_links} /> : null}
       <Pictures size="medium" pictures={latest && !round.decision ? editedPictures(round) : roundPictures(round)} review={latest ? review : undefined} />
       <RoundFileCheck round={round} />
       <RoundPins task={data.task.name} round={round} canPin={latest && data.actions.return.allowed} onChanged={onPinned} />
+      {answered ? <FixedChecklist round={answered} /> : null}
       {(round.decision === 'returned' || round.decision === 'withdrawn') && !(data.task.status === 'returned' && latest) ? (
         <FieldRow as="section" aria-label={`Lý do ${round.decision === 'withdrawn' ? 'rút duyệt' : 'trả sửa'} lần ${round.round_no}`} tone="info" label="Lý do">
           <span className="whitespace-pre-wrap">{round.return_reason ?? '—'}</span>

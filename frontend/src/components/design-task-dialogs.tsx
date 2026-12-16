@@ -32,6 +32,7 @@ import {
   useDebounced,
 } from '@vet/ui'
 import { fileName } from './design-round-images'
+import { pinPlace } from './design-round-pins'
 import { AMAZON_LISTING_LABEL, type BriefChanges, claimWithUndo, type CreateArgs, CREATIVE_RATIO_LABEL, DESIGN_WORK_TYPE_LABEL, editWithUndo, isOrderTask, type MoveRunner, roundFiles, skuLabel, type Undoable, type UndoMove, uploadImages, useAnnotateDesignTask, useAssignDesignTask, newRequestKey, useClaimDesignTask, useCreateDesignTask, useEditSubmission, useSkuLookup, useSubmitDesignTask, useUnclaimDesignTask, useUpdateDesignTask, VIDEO_REVIEW_LABEL } from '../lib/design-board-api'
 import type { DesignBoardOptions, DesignCategoryOption, DesignOrderTakeIn, DesignPriority, DesignSkuMatch, DesignTaskCreated, DesignTaskFields, DesignTaskRound } from '../types/design-board'
 
@@ -945,26 +946,32 @@ export function OrderCategoryPicker({ options, value, onChange }: { options: Des
  * task takes exactly one image, the print file: the server puts it in the order and the task is done, so there are no links
  * and no seller to wait for. With `round`, the same step changes that round while it waits for a decision ("Sửa kết quả").
  */
-/** `dropped`: image files dropped on the sheet to open the step, added as if picked. */
+/**
+ * `dropped`: image files dropped on the sheet to open the step, added as if picked. `pinned`: the earlier round whose pins
+ * the new round answers; the designer ticks the ones they fixed.
+ */
 export function SubmitStep({
   round,
   options,
+  pinned,
   ...props
 }: {
   task: DesignTaskFields
   round?: DesignTaskRound
+  pinned?: DesignTaskRound
   options?: DesignBoardOptions | null
   dropped?: readonly File[]
   move: MoveRunner
   onBack: () => void
   onDone: StepDone
 }) {
-  return round ? <EditResultStep {...props} round={round} /> : <SendResultStep {...props} options={options} />
+  return round ? <EditResultStep {...props} round={round} /> : <SendResultStep {...props} options={options} pinned={pinned} />
 }
 
 function SendResultStep({
   task,
   options,
+  pinned,
   dropped,
   move,
   onBack,
@@ -972,6 +979,7 @@ function SendResultStep({
 }: {
   task: DesignTaskFields
   options?: DesignBoardOptions | null
+  pinned?: DesignTaskRound
   dropped?: readonly File[]
   move: MoveRunner
   onBack: () => void
@@ -984,6 +992,9 @@ function SendResultStep({
   const [delivery, setDelivery] = useState<OrderDelivery>('file')
   const [category, setCategory] = useState(task.category ?? '')
   const [matched, setMatched] = useState(false)
+  const pins = order ? [] : (pinned?.pins ?? [])
+  const placeOf = pinned ? pinPlace(pinned) : () => null
+  const [fixed, setFixed] = useState<string[]>(() => pins.filter((pin) => pin.resolved_at).map((pin) => pin.name))
   const submit = useSubmitDesignTask()
   const step = useStepRun(onDone)
   const matchedId = useId()
@@ -1006,6 +1017,7 @@ function SendResultStep({
           result_files: resultFiles,
           note: note.trim() || undefined,
           category: scored ? category || undefined : undefined,
+          fixed_pins: pins.length ? JSON.stringify(fixed) : undefined,
         }),
       )
       if (!order) return `Đã gửi kết quả ${skuLabel(task.sku)}`
@@ -1069,6 +1081,26 @@ function SendResultStep({
             Đã khớp tên/số/màu với yêu cầu
           </label>
         </div>
+      ) : null}
+      {pins.length ? (
+        <fieldset className="m-0 flex min-w-0 flex-col gap-1 border-0 p-0">
+          <legend className="mb-1 p-0 text-[13px] font-medium">Ý góp ý lần {pinned?.round_no} đã sửa</legend>
+          {pins.map((pin, index) => (
+            <label key={pin.name} className="flex items-start gap-2 py-1 text-[13px] mobile:min-h-11">
+              <input
+                type="checkbox"
+                className="mt-0.5 size-4 flex-none accent-accent"
+                checked={fixed.includes(pin.name)}
+                onChange={(event) => setFixed(event.target.checked ? [...fixed, pin.name] : fixed.filter((name) => name !== pin.name))}
+              />
+              <span className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">
+                {`${index + 1}. `}
+                {placeOf(pin) ? <><span className="text-muted">{`${placeOf(pin)} ·`}</span>{' '}</> : null}
+                {pin.note}
+              </span>
+            </label>
+          ))}
+        </fieldset>
       ) : null}
       <Field label="Ghi chú (không bắt buộc)" hint="Hiện thành bình luận.">
         <Textarea rows={3} maxLength={MAX_NOTE} value={note} onChange={(event) => setNote(event.target.value)} />
