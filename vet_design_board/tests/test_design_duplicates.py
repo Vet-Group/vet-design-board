@@ -28,7 +28,7 @@ class TestDuplicates(TaskCase):
 		)
 
 	def test_a_task_of_the_same_store_category_and_theme_is_found_with_what_the_card_shows(self):
-		task = self.new(theme="Mèo đen")["task"]
+		task = self.new(theme="Mèo đen", designer=DRAWER)["task"]
 		self.as_user(DRAWER, design_task.claim, task, "todo")
 		(row,) = self.look("Mèo đen")
 		self.assertEqual(row["name"], task)

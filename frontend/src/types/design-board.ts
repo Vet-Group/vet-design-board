@@ -75,6 +75,8 @@ export interface DesignTaskCard {
   category_name: string | null
   designer_name: string | null
   overdue: boolean
+  /** Whether the reader may claim the card now (`flow.claim_problem`): the designer it was given to, or anyone who takes work on an order or video task nobody holds. */
+  claimable?: boolean
   /** Public URL of the card's small preview (`task_cover`); null: the card shows its placeholder. */
   cover: string | null
   /** Private URL of the image the preview was made from, for the quick look; null when the card has no cover. */

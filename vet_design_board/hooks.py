@@ -11,11 +11,13 @@ app_license = "proprietary"
 required_apps = ["erpnext", "vet_erp"]
 
 # Lark cards at 09:00 (site time): the digest of each live store; 09:00 and 14:00 Mon-Sat the reminder of due work
-# (it refuses Saturday 14:00 itself). Frappe adds these to the cron table of the other apps.
+# (it refuses Saturday 14:00 itself); every 15 minutes the bell of the Creative Leads for order tasks nobody claimed
+# (it keeps to its own hours). Frappe adds these to the cron table of the other apps.
 scheduler_events = {
 	"cron": {
 		"0 9 * * *": ["vet_design_board.design_lark.send_digests"],
 		"0 9,14 * * 1-6": ["vet_design_board.design_reminder.run"],
+		"*/15 * * * *": ["vet_design_board.design_reminder.unclaimed_orders"],
 	}
 }
 

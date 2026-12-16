@@ -28,7 +28,7 @@ def image(fmt: str = "PNG", size: tuple[int, int] = (1200, 800), color=(200, 40,
 class CoverCase(TaskCase):
 	def setUp(self):
 		super().setUp()
-		self.task = self.new()["task"]
+		self.task = self.new(designer=DRAWER)["task"]
 
 	def attach(
 		self, field: str, name: str = "picture.png", data: bytes | None = None, task: str | None = None

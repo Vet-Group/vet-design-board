@@ -413,7 +413,6 @@ export const BoardCard = memo(function BoardCard({
   selected = false,
   onSelect,
   gallery = false,
-  viewer,
   onClaim,
 }: {
   card: DesignTaskCard
@@ -425,8 +424,6 @@ export const BoardCard = memo(function BoardCard({
   onSelect?: (name: string) => void
   /** A tile of the gallery: no column says its status, so a chip does, and a card with no picture keeps the frame of one. */
   gallery?: boolean
-  /** The signed-in user. With `onClaim`, a "Chờ làm" card nobody holds, or the viewer holds, offers "Nhận việc"; the server still decides. */
-  viewer?: string
   /** Takes the card for the viewer and says its own failure; the card shows it pending until it settles. */
   onClaim?: (card: DesignTaskCard) => Promise<void>
 }) {
@@ -437,7 +434,8 @@ export const BoardCard = memo(function BoardCard({
   const compact = density === 'compact'
   const slim = Boolean(card.is_legacy) && !gallery
   const full = card.cover && card.cover !== failed ? card.cover_full : null
-  const claimable = Boolean(onClaim) && card.status === 'todo' && !card.is_legacy && (!card.designer || card.designer === viewer)
+  // The server says who may claim the card (`claimable`): a general design task waits for the Creative Lead to give it out.
+  const claimable = Boolean(onClaim) && card.status === 'todo' && Boolean(card.claimable)
   const cover = <Cover key={card.cover ?? ''} card={card} compact={compact} frame={gallery} onFail={() => setFailed(card.cover)} />
   // The space bar of a focused button clicks it on release; with a quick look it opens the image, not the sheet.
   const onSpace = (event: KeyboardEvent<HTMLButtonElement>) => {

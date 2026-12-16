@@ -133,7 +133,7 @@ class TestDesignerStats(BoardCase):
 	def finished(self, designer=DRAWER, *, store="ABC", started=None, done, deadline=None, rounds=1) -> str:
 		"""A task `designer` took through the flow and the Lead approved, with the moments (and the submissions it took)
 		set to the made-up ones: the flow stamps the clock, which a month of March cannot use."""
-		task = self.new(user=LEAD_SELLER, design_store=store)["task"]
+		task = self.new(user=LEAD_SELLER, design_store=store, designer=designer)["task"]
 		self.as_user(designer, design_task.claim, task, "todo")
 		self.as_user(designer, design_task.submit, task, "in_progress", result_links=LINK)
 		self.as_user(LEAD_SELLER, design_task.approve, task, 1)
@@ -296,7 +296,9 @@ class TestLeadStats(BoardCase):
 		"""A task whose one round `designer` handed in `wait` hours before it was decided at `at_` (March 3 at noon),
 		with the moments set to the made-up ones: the flow stamps the clock, which a month of March cannot use."""
 		decided_at = at_ or at(3, 12)
-		task = self.new(user=LEAD_SELLER, design_store=store, category=category or self.mug)["task"]
+		task = self.new(
+			user=LEAD_SELLER, design_store=store, category=category or self.mug, designer=designer
+		)["task"]
 		self.as_user(designer, design_task.claim, task, "todo")
 		self.as_user(designer, design_task.submit, task, "in_progress", result_links=LINK)
 		if decision == "approved":

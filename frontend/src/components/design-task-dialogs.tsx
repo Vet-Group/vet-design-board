@@ -201,11 +201,14 @@ export function DesignerSelect({
   value,
   onChange,
   empty = 'Chưa giao',
+  hint,
 }: {
   designers: DesignBoardOptions['designers']
   value: string
   onChange: (designer: string) => void
   empty?: string | null
+  /** Under the field: what an empty choice means. */
+  hint?: ReactNode
 }) {
   const options: ComboOption[] = [
     ...(empty === null ? [] : [{ value: '', label: empty, leading: <span aria-hidden className="size-5 flex-none rounded-full border border-dashed border-line-strong" /> }]),
@@ -215,7 +218,7 @@ export function DesignerSelect({
     }),
   ]
   return (
-    <PickerField label="Designer">
+    <PickerField label="Designer" hint={hint}>
       {(aria) => <Combobox {...aria} options={options} value={value} onChange={onChange} placeholder="Chọn designer" emptyText="Không có designer khớp." />}
     </PickerField>
   )
@@ -543,11 +546,6 @@ function CreateForm({ options, prefill, onClose, onCreated, onOpenTask }: { opti
   // A prefilled store (the board's filter, a copied task) counts only when the person may ask in it.
   const prefilledStore = live.some((entry) => entry.name === prefill?.design_store) ? (prefill?.design_store ?? '') : ''
   const [store, setStore] = useState(prefilledStore || (live.length === 1 ? (live[0]?.name ?? '') : ''))
-  // The store's own designer, when the person may give them the task.
-  const defaultDesigner = (name: string): string => {
-    const given = options.stores.find((entry) => entry.name === name)?.default_designer
-    return given && options.designers.some((entry) => entry.name === given) ? given : ''
-  }
   const [category, setCategory] = useState(prefill?.category ?? '')
   const [product, setProduct] = useState(prefill?.product ?? '')
   const [personalized, setPersonalized] = useState(prefill?.personalized === 1)
@@ -558,7 +556,9 @@ function CreateForm({ options, prefill, onClose, onCreated, onOpenTask }: { opti
   const [quantity, setQuantity] = useState(String(prefill?.quantity ?? 1))
   const [theme, setTheme] = useState(prefill?.theme ?? '')
   const [deadline, setDeadline] = useState(localOf(prefill?.deadline))
-  const [designer, setDesigner] = useState(prefill?.designer ?? defaultDesigner(store))
+  // Empty by default (owner decision 2026-12-16): a design task then waits for the Creative Lead, a video task for any
+  // designer. Only a copied task brings its designer.
+  const [designer, setDesigner] = useState(prefill?.designer ?? '')
   const [priority, setPriority] = useState<DesignPriority>(0)
   const [requestText, setRequestText] = useState(prefill?.request_text ?? '')
   const [links, setLinks] = useState(prefill?.reference_links ?? '')
@@ -681,8 +681,6 @@ function CreateForm({ options, prefill, onClose, onCreated, onOpenTask }: { opti
                 placeholder="Chọn store"
                 emptyText="Không có store khớp."
                 onChange={(next) => {
-                  // A designer the person did not pick follows the store: none yet, or the last store's own.
-                  setDesigner((now) => (now === '' || now === defaultDesigner(store) ? defaultDesigner(next) : now))
                   setStore(next)
                   setReuse(null)
                 }}
@@ -730,6 +728,7 @@ function CreateForm({ options, prefill, onClose, onCreated, onOpenTask }: { opti
         </Section>
         <BriefFields
           wide
+          workType={workType}
           quantity={quantity}
           onQuantity={setQuantity}
           theme={theme}
@@ -767,8 +766,16 @@ function CreateForm({ options, prefill, onClose, onCreated, onOpenTask }: { opti
  * The fields of a brief that "Tạo task" and "Sửa yêu cầu" share, in two groups: who does it and by when (short, so in
  * sight without a scroll), then what is asked. `wide` sets them in two columns (the dialog); `priority` is the dialog's own field.
  */
+/** What leaving the designer empty means, by work type: a general design task waits for the Creative Lead to give it out
+ * (`flow.claim_problem`), a video task is any designer's. */
+const NO_DESIGNER: Record<string, { empty: string; hint: string }> = {
+  design: { empty: 'Creative Lead giao việc', hint: 'Để trống thì task chờ Creative Lead giao.' },
+  video: { empty: 'Chưa giao', hint: 'Để trống: designer nào rảnh sẽ nhận.' },
+}
+
 function BriefFields(props: {
   wide?: boolean
+  workType: string
   quantity: string
   onQuantity: (value: string) => void
   theme: string
@@ -779,6 +786,8 @@ function BriefFields(props: {
   designer: string
   onDesigner: (value: string) => void
   designers: DesignBoardOptions['designers']
+  /** False where a task given to a designer is edited: the server takes no designer back, so no empty choice. */
+  unassignable?: boolean
   priority?: ReactNode
   requestText: string
   onRequestText: (value: string) => void
@@ -792,7 +801,7 @@ function BriefFields(props: {
   return (
     <>
       <Section title="Ai làm, khi nào" wide={props.wide}>
-        <DesignerSelect designers={props.designers} value={props.designer} onChange={props.onDesigner} />
+        <DesignerSelect designers={props.designers} value={props.designer} onChange={props.onDesigner} {...(props.unassignable === false ? { empty: null } : NO_DESIGNER[props.workType])} />
         {props.priority}
         <DeadlineField value={props.deadline} onChange={props.onDeadline} error={props.deadlineError} />
         <Field label="Số lượng" error={quantityOk(props.quantity) ? undefined : `Từ 1 đến ${MAX_QUANTITY}`}>
@@ -877,6 +886,7 @@ export function EditBriefStep({ task, options, onBack, onDone }: { task: DesignT
     >
       <CategoryPicker categories={options.categories} value={category} onChange={setCategory} product={task.work_type === 'design' ? task.product : null} required />
       <BriefFields
+        workType={task.work_type}
         quantity={quantity}
         onQuantity={setQuantity}
         theme={theme}
@@ -887,6 +897,7 @@ export function EditBriefStep({ task, options, onBack, onDone }: { task: DesignT
         designer={designer}
         onDesigner={setDesigner}
         designers={options.designers}
+        unassignable={!task.designer}
         requestText={requestText}
         onRequestText={setRequestText}
         links={links}

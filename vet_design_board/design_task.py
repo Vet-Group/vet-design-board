@@ -628,11 +628,12 @@ def assign(task: str, designer: str, seen_status: str) -> str:
 
 @frappe.whitelist(methods=["POST"])
 def claim(task: str, seen_status: str) -> str:
-	"""The designer takes a task nobody was given, or the one they were given."""
+	"""The designer takes the task they were given, or an order or video task nobody was given (`flow.claim_problem`)."""
 	doc = _task(task, "design.task.work")
 	user = frappe.session.user
-	if doc.designer and doc.designer != user:
-		frappe.throw(_("Task đã giao cho người khác."))
+	# A row taken over from Lark is refused by the move itself, as read-only.
+	if not doc.is_legacy and (problem := flow.claim_problem(doc.work_type, doc.designer, user)):
+		frappe.throw(_(problem))
 	# The note, in the style of `assign`, is how `unclaim` knows the task had no designer before the claim.
 	note = None if doc.designer else f"{NOBODY_BEFORE} {user}"
 	return _move(
@@ -640,7 +641,8 @@ def claim(task: str, seen_status: str) -> str:
 		"claim",
 		seen_status,
 		note=note,
-		where={"designer": ("", user)},
+		# Only an order or video task is taken from nobody; the database checks the designer again at the write.
+		where={"designer": ("", user) if doc.work_type in flow.OPEN_QUEUE else (user,)},
 		designer=user,
 		started_at=now_datetime(),
 	)

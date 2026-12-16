@@ -1,19 +1,20 @@
 """What a move of a design task tells people (`design_task` calls `after_move` once the move is written).
 
 - A notice in the bell (`notices.notify_record`) and a Web Push, per move (`TOLD`), to a person who may
-  read the task and did not make the move; a submission also reaches the bell of every Creative Lead who may read the
-  task. A push that cannot be queued goes to the Error Log and never fails the move.
+  read the task and did not make the move; a submission, and a general design task made with no designer (it waits for
+  the Creative Lead to give it out), also reach the bell of every Creative Lead who may read the task. A push that
+  cannot be queued goes to the Error Log and never fails the move.
 - A comment tells the other party in the bell only (`TOLD`): the designer when anyone but the designer writes, the person
   who asked when the designer does.
 - `vet_design_task` with the task's name only, after the commit (`tell_board`; also from `task_cover` when a hand-in
   changed the card's cover), to each person who holds the board's feature and
   may read the task (`_readers`), never to the whole site, whose room every System User joins (design partners and
   people of other stores too). Each board reads again through the read rules.
-- A card to the store's Lark groups (`design_lark`): to the designers group when a task is made (a sibling, a revision
-  and a replacement too), to the store group at every submission with that round's number, and for a comment to the
-  designers group again, at most one a task in 15 minutes. A fix asked of an order task sends the designer the card of
-  a task sent back. An order task has no submission to decide, so no card goes to the store group. No other move
-  sends one.
+- A card to the store's Lark groups (`design_lark`): to the designers group when a task any designer may take is made
+  (a sibling, a revision and a replacement too; not a general design task with no designer), to the store group at
+  every submission with that round's number, and for a comment to the designers group again, at most one a task in
+  15 minutes. A fix asked of an order task sends the designer the card of a task sent back. An order task has no
+  submission to decide, so no card goes to the store group. No other move sends one.
 - The bell of an order task opens the order item, not the board, for a person who asked for its file and does not read
   the board (`_tell`).
 """
@@ -31,6 +32,8 @@ from vet_design_board.design_board_setup import CREATIVE_LEAD, FULFILLMENT, ORDE
 
 REALTIME = "vet_design_task"
 NEW, FIX, CHECK = "Task thiết kế mới", "Sửa thiết kế", "Duyệt thiết kế"
+# The bell of the Creative Leads for a general design task made with no designer.
+WAITS_FOR_LEAD = "Chờ giao việc"
 # What a comment tells: the party the commenter is not (`_tell`).
 OTHER_PARTY = "other_party"
 # action -> (the task's field naming who is told, words of the bell or None, title of the push or None)
@@ -66,16 +69,20 @@ def after_move(name: str, action: str) -> None:
 	task = frappe.db.get_value(
 		TASK,
 		name,
-		["name", "status", "sku", "designer", "requested_by", "rounds_count", "order_line"],
+		["name", "status", "sku", "designer", "requested_by", "rounds_count", "order_line", "work_type"],
 		as_dict=True,
 	)
+	# A general design task made with no designer waits for the Creative Lead to give it out (`flow.claim_problem`).
+	waits_for_lead = action in ("create", "revise") and task.work_type == "design" and not task.designer
 	if action in TOLD:
 		_tell(task, action, *TOLD[action])
 	if action == "submit":
 		# The Creative Lead runs the board: every submission waits for a decision, so their bell hears of it too.
-		for lead in sorted(set(get_users_with_role(CREATIVE_LEAD)) - {task.requested_by}):
-			notices.notify_record(TASK, lead, task.name, f"{_(TOLD['submit'][1])}: {task.sku}")
-	if action in ("create", "revise"):
+		_tell_leads(task, TOLD["submit"][1], {task.requested_by})
+	elif waits_for_lead:
+		_tell_leads(task, WAITS_FOR_LEAD, {frappe.session.user})
+	if action in ("create", "revise") and not waits_for_lead:
+		# The designers group hears of a task any designer may take; one the lead gives out reaches its designer.
 		design_lark.queue(name, "created")
 	elif action == "submit":
 		design_lark.queue(name, "submitted", task.rounds_count)
@@ -86,6 +93,12 @@ def after_move(name: str, action: str) -> None:
 	elif action in ("return", "request_fix"):
 		design_lark.queue_designer(name, design_lark_card.FIX, cint(task.rounds_count))
 	tell_board(name)
+
+
+def _tell_leads(task, words: str, skipped: set) -> None:
+	"""The bell of every Creative Lead but those `skipped`; `notify_record` gives it only to a lead who reads the task."""
+	for lead in sorted(set(get_users_with_role(CREATIVE_LEAD)) - skipped):
+		notices.notify_record(TASK, lead, task.name, f"{_(words)}: {task.sku}")
 
 
 def tell_board(name: str) -> None:
