@@ -11,7 +11,7 @@ from vet_erp.contract import testing
 
 from vet_design_board import design_reminder, design_task
 from vet_design_board.core import design_task_flow as flow
-from vet_design_board.design_board_setup import CREATIVE_LEAD, EVENT, TASK
+from vet_design_board.design_board_setup import CREATIVE_LEAD, EVENT, TASK, TASK_WRITE, writing
 from vet_design_board.screens import design_board
 from vet_design_board.tests.design_board_testing import (
 	CHANNEL_A,
@@ -239,7 +239,8 @@ class TestUnclaimedOrders(OrderTaskCase):
 		# A second waiting task, so that a log per task would show.
 		twin = frappe.copy_doc(frappe.get_doc(TASK, task))
 		twin.order_key = None
-		twin.insert(ignore_permissions=True)
+		with writing(TASK_WRITE):
+			twin.insert(ignore_permissions=True)
 		self.age(twin.name, 5)
 		with (
 			patch.object(frappe.cache, "set", side_effect=RedisError("down")),
