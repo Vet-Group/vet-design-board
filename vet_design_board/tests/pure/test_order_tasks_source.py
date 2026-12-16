@@ -11,7 +11,7 @@ REGISTERED = {
 	"ORDER_DESIGN_TASKS": "of_designs",
 	"ORDER_DESIGN_FIX": "request_fix",
 }
-WRITES = ("write(", "set_value", ".insert(", ".save(", "db_set", "delete", "_attach(", "sql(")
+WRITES = ("write(", "set_value", ".insert(", ".save(", "db_set", "delete", "_attach(")
 
 
 def source() -> ast.Module:
@@ -46,6 +46,12 @@ def test_no_function_of_the_module_is_whitelisted():
 def test_the_task_reader_only_reads():
 	text = ast.unparse(function("of_designs"))
 	assert not [word for word in WRITES if word in text]
+	assert "select " in text and "insert" not in text and "update `" not in text
+
+
+def test_the_task_reader_locks_the_rows_it_reads():
+	"""vet_erp calls it under the lock of the design row: a plain read would miss a task committed after its snapshot."""
+	assert " for update" in ast.unparse(function("of_designs"))
 
 
 def test_the_file_is_taken_in_before_the_task_is_done_and_by_this_module_alone():
