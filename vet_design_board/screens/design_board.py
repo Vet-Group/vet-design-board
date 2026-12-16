@@ -39,7 +39,7 @@ from urllib.parse import quote
 import frappe
 from frappe import _
 from frappe.query_builder.functions import Count
-from frappe.utils import cint, get_datetime, now_datetime
+from frappe.utils import cint, flt, get_datetime, now_datetime
 from vet_erp.contract import access, orders, screens, thumbs
 
 from vet_design_board import design_order, design_points, design_requester, design_task, task_cover
@@ -770,12 +770,14 @@ def rows(
 		return _queue_rows(where, either, max(cint(start), 0), page_length)
 	# The queue's order is for a designer's own queue only: anywhere else it reads as the default order.
 	sort = "deadline asc" if _queue_of(order_by) else screens.parse_sort(order_by, SORTS, "deadline asc")
+	# The bare default ("deadline", what the list sends with no sort chosen) is the board's order; a chosen sort is pure.
+	order = GRID_ORDER if order_by in ("", "deadline") or _queue_of(order_by) else f"{sort}, name asc"
 	found = frappe.get_list(
 		TASK,
 		filters=_flat(where),
 		or_filters=either,
 		fields=ROW_FIELDS,
-		order_by=f"{sort}, name asc",
+		order_by=order,
 		limit_start=max(cint(start), 0),
 		limit_page_length=page_length,
 	)
@@ -813,12 +815,17 @@ GRID_MAX = 500
 # The most rows a sorted, grouped or added-up read of the grid takes into memory. Past it the answer says `truncated`: its
 # order, its groups and its sums are of the first rows by deadline, while `total` stays the true count.
 GRID_LEAN_MAX = 5000
+# The grid's own order, the order of the rows it reads to sort, group and add up, and the list's default order: the
+# board's tasks first, then the tasks taken over from Lark, each part by deadline (MariaDB puts a task with none first).
+# A sort the person picks ("deadline asc" too) orders every row by that alone.
+GRID_ORDER = "is_legacy asc, deadline asc, name asc"
 # What the grid reads of every row it sorts, groups or adds up: no cover, no brief, no names until a column needs them.
 GRID_LEAN = [
 	"name",
 	"sku",
 	"theme",
 	"product",
+	"quantity",
 	"status",
 	"designer",
 	"deadline",
@@ -866,6 +873,9 @@ def grid(
 		lean, truncated = _grid_lean(where, either, group, order)
 		sold = None if access.is_partner(frappe.session.user) else _sales(row["sku"] for row in lean)
 		found = board_grid.totals(lean, group, sold)
+		if truncated:
+			# The rounds and the points are of every task the filters match; the orders stay those of the rows read.
+			found["sums"].update(_grid_sums(where, either))
 		return {
 			**found,
 			"total": _count(where, either) if truncated else found["total"],
@@ -879,7 +889,7 @@ def grid(
 			filters=_flat(where),
 			or_filters=either,
 			fields=ROW_FIELDS,
-			order_by="deadline asc, name asc",
+			order_by=GRID_ORDER,
 			limit_start=start,
 			limit_page_length=length,
 		)
@@ -897,17 +907,34 @@ def grid(
 	return {"rows": _cards(_editable(found)), "total": total}
 
 
+def _grid_sums(where: list, either: list) -> dict:
+	"""The rounds and the points of the done tasks of every task the filters match, added up by the database: what the
+	grid's bar says when there are more tasks than `_grid_lean` reads."""
+	rows = frappe.get_list(
+		TASK,
+		filters=_flat(where),
+		or_filters=either,
+		fields=["status", {"SUM": "rounds_count", "as": "rounds"}, {"SUM": "points", "as": "points"}],
+		group_by="status",
+		limit_page_length=0,
+	)
+	return {
+		"rounds_count": sum(cint(row.rounds) for row in rows),
+		"points": sum(flt(row.points) for row in rows if row.status == flow.DONE),
+	}
+
+
 def _grid_lean(
 	where: list, either: list, group: str | None, order: tuple[str, bool] | None
 ) -> tuple[list[dict], bool]:
-	"""The rows the filters match as the grid sorts, groups and adds up (`GRID_LEAN`), by deadline, with beside each the
+	"""The rows the filters match as the grid sorts, groups and adds up (`GRID_LEAN`), in `GRID_ORDER`, with beside each the
 	names its group or sort column reads; at most `GRID_LEAN_MAX` of them, and whether there were more."""
 	rows = frappe.get_list(
 		TASK,
 		filters=_flat(where),
 		or_filters=either,
 		fields=GRID_LEAN,
-		order_by="deadline asc, name asc",
+		order_by=GRID_ORDER,
 		limit_page_length=GRID_LEAN_MAX + 1,
 	)
 	truncated = len(rows) > GRID_LEAN_MAX
@@ -947,23 +974,45 @@ def _grid_rows(names: list[str]) -> list[dict]:
 	return [found[name] for name in names if name in found]
 
 
+# The fields of the brief (`design_task.update`) that are a column of the grid; the request text, the links and the
+# reference images are long or files, and change in the sheet.
+GRID_BRIEF = ("category", "theme", "quantity", "deadline")
+
+
+def _lock(row, move: str, may: bool) -> str | None:
+	"""Why the person may not take `move` on a grid row, as a code the grid explains, the first that holds: a Lark row
+	(`legacy`), a task done or voided (`closed`), a status the move does not start from (`status`), or a person the move
+	is not for (`role`; `_editable` says `store` for one who takes it on the tasks of other stores); None when they may."""
+	if row.is_legacy:
+		return "legacy"
+	if row.status in (flow.DONE, flow.VOID):
+		return "closed"
+	if row.status not in flow.MOVES[move][0]:
+		return "status"
+	return None if may else "role"
+
+
 def _editable(rows: list[dict]) -> list[dict]:
 	"""Adds to each row of the grid `editable`: whether the person may change its priority, give it to a designer
-	(`assign`) or change its deadline (`update`) from the grid, by the rules the sheet's `_actions` and the moves
-	enforce, so the grid offers an edit only where the server takes it. Roles and internal stores are read once."""
+	(`assign`), change its brief (`update`) and each field of the brief the grid shows (`GRID_BRIEF`), by the rules the
+	sheet's `_actions` and the moves enforce, so the grid offers an edit only where the server takes it; and `locked`,
+	the reason code of each of them it may not (`_lock`). Roles and internal stores are read once."""
 	user = frappe.session.user
 	manage = access.allows(FEATURE_OF["assign"], user) and access.allows(FEATURE_OF["update"], user)
 	# `assign` and `update` share one feature (`design.task.manage`), so one refuser answers for both.
 	refused = design_requester.refuser(FEATURE_OF["assign"], user) if manage else None
 	for row in rows:
-		own = bool(refused) and not row.is_legacy and not refused(row.design_store, row.requested_by)
-		row["editable"] = {
-			"priority": not row.is_legacy
-			and row.status in flow.MOVES["priority"][0]
-			and design_task.may_set_priority(row, user),
-			"assign": own and row.status in flow.MOVES["assign"][0],
-			"update": own and row.status in flow.MOVES["update"][0],
+		own = bool(refused) and not refused(row.design_store, row.requested_by)
+		# One who manages tasks somewhere is refused this one for its store (`store`); one who does nowhere, for their role.
+		theirs = lambda lock: "store" if lock == "role" and manage else lock  # noqa: E731
+		locks = {
+			"priority": _lock(row, "priority", design_task.may_set_priority(row, user)),
+			"assign": theirs(_lock(row, "assign", own)),
+			"update": theirs(_lock(row, "update", own)),
 		}
+		locks.update(dict.fromkeys(GRID_BRIEF, locks["update"]))
+		row["editable"] = {key: lock is None for key, lock in locks.items()}
+		row["locked"] = {key: lock for key, lock in locks.items() if lock}
 	return rows
 
 

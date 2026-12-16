@@ -90,8 +90,15 @@ export interface DesignTaskRow extends DesignTaskCard {
   done_day: string | null
   points: number | null
   /** Which edits in place the person may make on this row, as the server's moves would take them (`grid` only); absent: none. */
-  editable?: { priority: boolean; assign: boolean; update: boolean }
+  editable?: Record<DesignGridEditKey, boolean>
+  /** Why each edit the row does not take is refused (`design_board._lock`); `grid` only. */
+  locked?: Partial<Record<DesignGridEditKey, DesignGridLock>>
 }
+
+/** The edits of a grid row: the moves, and the fields of the brief (`update`) that are columns of the grid. */
+export type DesignGridEditKey = 'priority' | 'assign' | 'update' | 'category' | 'theme' | 'quantity' | 'deadline'
+/** A Lark row, a task done or voided, a status the move does not start from, a person the move is not for. */
+export type DesignGridLock = 'legacy' | 'closed' | 'status' | 'store' | 'role'
 
 export interface DesignBoardColumn {
   count: number

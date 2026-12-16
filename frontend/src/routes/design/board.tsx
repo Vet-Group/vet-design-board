@@ -47,7 +47,7 @@ import { BoardCard, CardBody, DueText, SkuText, storeLabel, useCardDensity, type
 import { BoardGallery, GALLERY_DEFAULT_SORT } from './board-gallery'
 import { OrderTaskOnly } from './board-order-task'
 import { BoardGrid, GRID_GROUPS, GRID_HEIGHT_KEYS } from './board-grid'
-import type { GridEdit } from './board-grid-edit'
+import { describeChange, type GridChange, type GridEdit } from './board-grid-edit'
 import { ListCoverPreview } from './board-list-preview'
 import { hiddenByFilters } from './board-created-hidden'
 import { CreatedDaysFilter, createdText } from './board-created-filter'
@@ -947,20 +947,18 @@ function BoardScreen({ mayCreate, mayManage, mayWork, mayDecide }: { mayCreate: 
   const reloadNow = useRef<() => void>(() => undefined)
   useEffect(() => {
     reloadNow.current = reloadAll
+    const send = (row: DesignTaskRow, change: GridChange) =>
+      'priority' in change ? setPriority({ task: row.name, priority: change.priority }) : 'designer' in change ? assign({ task: row.name, designer: change.designer, seen_status: row.status }) : updateBrief({ task: row.name, seen_status: row.status, changes: JSON.stringify(change) })
     saveNow.current = async (row, change) => {
-      const sku = skuLabel(row.sku)
-      let said: string
-      if ('priority' in change) {
-        await setPriority({ task: row.name, priority: change.priority })
-        said = `Đã đổi mức ưu tiên ${sku}: ${DESIGN_PRIORITY_LABEL[change.priority]}`
-      } else if ('designer' in change) {
-        await assign({ task: row.name, designer: change.designer, seen_status: row.status })
-        said = `Đã giao ${sku} cho ${options.data?.designers.find((entry) => entry.name === change.designer)?.full_name || change.designer}`
-      } else {
-        await updateBrief({ task: row.name, seen_status: row.status, changes: JSON.stringify({ deadline: change.deadline }) })
-        said = change.deadline ? `Đã đổi hạn ${sku}` : `Đã bỏ hạn ${sku}`
+      try {
+        await send(row, change)
+      } catch (failure) {
+        say(errorText(failure as UiError))
+        throw failure
       }
-      say(said)
+      // These moves keep the status, so the way back is sent with the one the row showed.
+      const { text, back } = describeChange(row, change, options.data ?? null)
+      done(text, back ? (again) => again(row.name, null, () => send(row, back)).finally(reloadAll) : undefined)
       reloadAll()
     }
   })

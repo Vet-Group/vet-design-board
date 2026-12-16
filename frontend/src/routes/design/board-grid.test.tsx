@@ -7,9 +7,9 @@ import { mockViewport } from '@vet/ui/test-support'
 import { DESIGNER, OTHER_DESIGNER, options, row } from '../../test-support/design-board-fixtures'
 import { ROW, VIEWPORT, mockListSizes } from '../../test-support/list-sizes'
 import type { DesignGrid } from '../../lib/design-board-api'
-import type { DesignGridTotals, DesignTaskRow } from '../../types/design-board'
+import type { DesignGridLock, DesignGridTotals, DesignTaskRow } from '../../types/design-board'
 import { BoardGrid, type GridGroup, type GridSetup } from './board-grid'
-import type { GridEdit } from './board-grid-edit'
+import { describeChange, type GridChange, type GridEdit } from './board-grid-edit'
 
 let restoreSizes = () => {}
 
@@ -73,7 +73,7 @@ function Page({ props, served, sort, setup, onSortChange, onSetupChange }: { pro
   )
 }
 
-function renderGrid(extra: { rows?: DesignTaskRow[] | null; total?: number; truncated?: boolean; loaded?: number; done?: string[]; failed?: DesignGrid['failed']; group?: GridGroup | null; withSales?: boolean; user?: string; sort?: string; setup?: GridSetup } = {}) {
+function renderGrid(extra: { rows?: DesignTaskRow[] | null; total?: number; truncated?: boolean; loaded?: number; done?: string[]; failed?: DesignGrid['failed']; loading?: string[]; group?: GridGroup | null; withSales?: boolean; user?: string; sort?: string; setup?: GridSetup } = {}) {
   const onOpen = vi.fn()
   const onGroup = vi.fn()
   const onSort = vi.fn<(sort: string) => void>()
@@ -83,9 +83,10 @@ function renderGrid(extra: { rows?: DesignTaskRow[] | null; total?: number; trun
   const more = vi.fn<(key: string) => void>()
   const withSales = extra.withSales ?? true
   const group = extra.group ?? null
-  const tree = (rows: DesignTaskRow[] | null) => (
+  // The rereads asked and answered: a save the grid shows stays until a read asked after it came (`DesignGrid.fresh`).
+  const tree = (rows: DesignTaskRow[] | null, fresh = 0) => (
     <Page
-      served={{ ...(rows === null ? { totals: null, rows: {} } : serve(rows, group, withSales, extra)), loading: new Set(), failed: extra.failed ?? {}, done: new Set(extra.done ?? []), error: null, offline: false, reload: vi.fn(), more }}
+      served={{ ...(rows === null ? { totals: null, rows: {} } : serve(rows, group, withSales, extra)), loading: new Set(extra.loading ?? []), failed: extra.failed ?? {}, done: new Set(extra.done ?? []), error: null, offline: false, reload: vi.fn(), more, asked: () => 1, fresh }}
       props={{
         user: extra.user ?? 'seller@example.test',
         options: options(),
@@ -105,11 +106,11 @@ function renderGrid(extra: { rows?: DesignTaskRow[] | null; total?: number; trun
   )
   const view = render(tree(extra.rows === undefined ? ROWS : extra.rows))
   // The same grid with other rows, as when the rows were read again.
-  const again = (rows: DesignTaskRow[]) => view.rerender(tree(rows))
+  const again = (rows: DesignTaskRow[], fresh = 0) => view.rerender(tree(rows, fresh))
   return { ...view, onOpen, onGroup, onSort, onSetup, more, save, reload, again }
 }
 
-const grid = () => screen.getByRole('table', { name: 'Lưới task thiết kế' })
+const grid = () => screen.getByRole('grid', { name: 'Lưới task thiết kế' })
 const headers = () => within(grid()).getAllByRole('columnheader').map((cell) => cell.textContent)
 /** The bottom bar's cell under the column `header`. */
 const footer = (header: string) => {
@@ -118,6 +119,16 @@ const footer = (header: string) => {
   return cells[at]?.textContent ?? null
 }
 const skus = () => within(grid()).getAllByRole('button').map((button) => button.textContent).filter((text) => text?.startsWith('MUG-'))
+/** The cell of the column `col` (`#`: the button over the row number) in the row of the task `sku`. */
+const cellOf = (sku: string, col: string) => (within(grid()).getByRole('button', { name: sku }).closest('tr') as HTMLElement).querySelector(`[data-cell="${col}"]`) as HTMLElement
+/** The task and the column of the cell that holds the focus. */
+const focused = () => {
+  const at = document.activeElement as HTMLElement
+  const task = at.closest<HTMLElement>('tr[data-row]')?.dataset.row
+  return task === undefined ? null : [task, at.dataset.cell]
+}
+/** Every edit in place the server may allow. */
+const EVERY_EDIT = { priority: true, assign: true, update: true, category: true, theme: true, quantity: true, deadline: true }
 
 describe('BoardGrid', () => {
   it('fits the store, type, theme, designer, status and deadline beside the SKU in the 1,116px a 1400px window leaves, so "Hạn" is not cut', () => {
@@ -157,14 +168,36 @@ describe('BoardGrid', () => {
     expect(more).toHaveBeenCalledWith('')
   })
 
-  it('opens a task from a click anywhere on its row, once from its SKU, and never from a sort button', async () => {
+  it('draws the shape of the first rows while they are on their way, not a count of none', () => {
+    renderGrid({ total: 7, loaded: 0, loading: [''] })
+    expect(footer('SKU')).toBe('7 task')
+    const waiting = screen.getByRole('status', { name: 'Đang tải dòng' })
+    expect(waiting.getAttribute('aria-busy')).toBe('true')
+    expect(waiting.children).toHaveLength(6)
+    expect(screen.queryByText(/Đang hiện/)).toBeNull()
+    expect(skus()).toEqual([])
+  })
+
+  it('opens a task from its SKU and from the button over its row number, never from a click elsewhere on its row or on a sort button', async () => {
     const { onOpen } = renderGrid()
     await userEvent.click(within(grid()).getAllByText('Mug wrap')[1] as HTMLElement)
-    expect(onOpen).toHaveBeenLastCalledWith('DT-2')
+    expect(onOpen).not.toHaveBeenCalled()
     await userEvent.click(within(grid()).getByRole('button', { name: 'MUG-C3' }))
+    expect(onOpen).toHaveBeenLastCalledWith('DT-3')
+    await userEvent.click(within(grid()).getByRole('button', { name: 'Mở task MUG-B2' }))
+    expect(onOpen).toHaveBeenLastCalledWith('DT-2')
     expect(onOpen).toHaveBeenCalledTimes(2)
     await userEvent.click(within(grid()).getByRole('button', { name: 'SKU' }))
     expect(onOpen).toHaveBeenCalledTimes(2)
+  })
+
+  it('on a phone opens a task from a tap anywhere on its row, and edits nothing in place', async () => {
+    mockViewport(390)
+    const { onOpen } = renderGrid({ rows: [row({ name: 'DT-9', sku: 'MUG-Z9', status: 'todo', editable: EVERY_EDIT })] })
+    expect(cellOf('MUG-Z9', 'priority').getAttribute('aria-readonly')).toBeNull()
+    await userEvent.click(cellOf('MUG-Z9', 'priority'))
+    expect(onOpen).toHaveBeenCalledWith('DT-9')
+    expect(screen.queryByRole('listbox')).toBeNull()
   })
 
   it('draws the rows in the order the server gave, and hands the sort a header asks for to the address', async () => {
@@ -239,12 +272,23 @@ describe('BoardGrid', () => {
     expect(grid().textContent).not.toContain('điểm đã xong')
   })
 
-  it('shows no notice when the sorted read is cut: the bar counts every task and marks its sums as of the first rows', () => {
-    renderGrid({ total: 9000, truncated: true })
+  it('shows no notice when the sorted read is cut: the bar counts every task and marks the orders as of the first rows', () => {
+    renderGrid({ total: 9000, truncated: true, setup: { cols: ['sku', 'rounds_count', 'sales'], csize: null, rowh: null } })
     expect(screen.queryByText(/Có quá nhiều task/)).toBeNull()
     expect(footer('SKU')).toBe('9.000 task')
-    expect(footer('Lần gửi')).toMatch(/^Tổng \d+ \(cộng trên 5\.000 task đầu theo hạn\)$/)
+    // The server adds the rounds up over every task, the orders over the rows it read.
+    expect(footer('Lần gửi')).toMatch(/^Tổng \d+$/)
+    expect(footer('Sales')).toMatch(/^Tổng \d+ \(Cộng đơn của 5\.000 task đầu: task trên bảng trước, rồi theo hạn\)$/)
     expect(grid().getAttribute('aria-rowcount')).toBe('9002')
+  })
+
+  it('says that the groups of a cut read count only its first rows, while the bar adds up every task', () => {
+    const note = /Mỗi nhóm chỉ đếm và cộng điểm trên 5\.000 task đầu/
+    const { unmount } = renderGrid({ total: 9000, truncated: true, group: 'status' })
+    expect(screen.getByText(note)).toBeTruthy()
+    unmount()
+    renderGrid({ total: 9000, truncated: true })
+    expect(screen.queryByText(note)).toBeNull()
   })
 
   it('says the read of a group is at its end, whatever the totals count, and offers no more of it', async () => {
@@ -270,38 +314,41 @@ describe('BoardGrid', () => {
     expect(screen.queryByText(/Đang hiện/)).toBeNull()
   })
 
-  it('walks the rows with the arrow keys, Home and End, opens the task on Enter, and leaves group headers out', async () => {
+  it('walks the cells with the arrow keys, Home and End in a row and Ctrl+Home and Ctrl+End across rows, opens the task on Space, and leaves group headers out', async () => {
     const { onOpen } = renderGrid({ group: 'status' })
-    const rows = () => within(grid()).getAllByRole('row').filter((entry) => entry.dataset.row)
-    // One stop for the Tab key: the first row.
-    expect(rows().map((entry) => entry.tabIndex)).toEqual([0, -1, -1])
-    rows()[0]?.focus()
+    const stops = () => Array.from(grid().querySelectorAll<HTMLElement>('[data-cell]')).filter((entry) => entry.tabIndex === 0)
+    // One stop for the Tab key: the SKU of the first row.
+    expect(stops()).toEqual([cellOf('MUG-B2', 'sku')])
+    cellOf('MUG-B2', 'sku').focus()
     await userEvent.keyboard('{ArrowDown}')
     // Past the group header, which holds no row of its own.
-    expect(document.activeElement).toBe(rows()[1])
-    expect(rows().map((entry) => entry.tabIndex)).toEqual([-1, 0, -1])
-    await userEvent.keyboard('{ArrowDown}{ArrowDown}')
-    expect(document.activeElement).toBe(rows()[2])
+    expect(focused()).toEqual(['DT-1', 'sku'])
+    expect(stops()).toEqual([cellOf('MUG-A1', 'sku')])
+    await userEvent.keyboard('{ArrowRight}{ArrowRight}')
+    expect(focused()).toEqual(['DT-1', 'status'])
     await userEvent.keyboard('{Home}')
-    expect(document.activeElement).toBe(rows()[0])
-    await userEvent.keyboard('{ArrowUp}')
-    expect(document.activeElement).toBe(rows()[0])
+    expect(focused()).toEqual(['DT-1', '#'])
     await userEvent.keyboard('{End}')
-    expect(document.activeElement).toBe(rows()[2])
+    expect(focused()?.[1]).toBe('points')
+    await userEvent.keyboard('{Control>}{End}{/Control}')
+    expect(focused()).toEqual(['DT-3', 'points'])
+    await userEvent.keyboard('{Control>}{Home}{/Control}{ArrowUp}')
+    expect(focused()).toEqual(['DT-2', 'points'])
+    await userEvent.keyboard(' ')
+    expect(onOpen).toHaveBeenLastCalledWith('DT-2')
+    // Enter on a cell that never edits opens the task too.
     await userEvent.keyboard('{Enter}')
-    expect(onOpen).toHaveBeenCalledWith(rows()[2]?.dataset.row)
-    expect(onOpen).toHaveBeenCalledTimes(1)
+    expect(onOpen).toHaveBeenCalledTimes(2)
   })
 
-  it('leaves Enter on a button of a row to the button, and drops a folded group from the keyboard', async () => {
+  it('leaves Enter on the button of a row to the button, and drops a folded group from the keyboard', async () => {
     const { onOpen } = renderGrid({ group: 'status' })
     await userEvent.click(within(grid()).getByRole('button', { name: /^Chờ làm/ }))
     const rows = () => within(grid()).getAllByRole('row').filter((entry) => entry.dataset.row)
     expect(rows()).toHaveLength(2)
-    expect(rows().map((entry) => entry.tabIndex)).toEqual([0, -1])
-    within(grid()).getByRole('button', { name: 'MUG-A1' }).focus()
+    within(grid()).getByRole('button', { name: 'Mở task MUG-A1' }).focus()
     await userEvent.keyboard('{Enter}')
-    // The SKU button opens its task once; the row did not open it a second time.
+    // The button opens its task once; the grid did not open it a second time.
     expect(onOpen).toHaveBeenCalledTimes(1)
   })
 
@@ -406,7 +453,7 @@ describe('BoardGrid', () => {
     await userEvent.click(within(menu).getByRole('button', { name: 'Đưa Designer lên' }))
     expect(headers().slice(1, 5)).toEqual(['SKU', 'Designer', 'Trạng thái', 'Hạn'])
     expect(headers()).toContain('Sản phẩm')
-    expect(screen.getByRole('button', { name: 'Cột · ẩn 6' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Cột · ẩn 7' })).toBeTruthy()
     unmount()
     renderGrid()
     expect(headers().slice(1, 3)).toEqual(['SKU', 'Designer'])
@@ -449,62 +496,124 @@ describe('BoardGrid', () => {
   })
 
   describe('editing in place', () => {
-    const pencil = (field: string, sku: string) => within(grid()).queryByRole('button', { name: `Sửa ${field} của ${sku}` })
     const popup = (field: string, sku: string) => screen.getByRole('dialog', { name: `Sửa ${field} của ${sku}` })
     const inPopup = (field: string, sku: string) => within(popup(field, sku))
+    const tip = () => document.querySelector('[data-grid-tip]')?.textContent ?? null
+    /** The reason a screen reader is told for a cell. */
+    const reasonOf = (cell: HTMLElement) => document.getElementById(cell.getAttribute('aria-describedby') ?? '')?.textContent ?? null
     const DEADLINE = '2099-01-02T10:30'
-    const all = { priority: true, assign: true, update: true }
-    /** A todo task the server lets the person change in every way, and its twin with the `editable` it says. */
-    const todo = (editable?: DesignTaskRow['editable'], extra: Partial<DesignTaskRow> = {}) => row({ name: 'DT-9', sku: 'MUG-Z9', status: 'todo', editable, ...extra })
+    const locked = (keys: string[], code: DesignGridLock): Pick<DesignTaskRow, 'editable' | 'locked'> => ({
+      editable: { ...EVERY_EDIT, ...Object.fromEntries(keys.map((key) => [key, false])) },
+      locked: Object.fromEntries(keys.map((key) => [key, code])),
+    })
+    const BRIEF = ['update', 'category', 'theme', 'quantity', 'deadline']
+    /** A todo task the server lets the person change in every way, unless `extra` says otherwise. */
+    const todo = (extra: Partial<DesignTaskRow> = {}) => row({ name: 'DT-9', sku: 'MUG-Z9', status: 'todo', theme: 'Cats', quantity: 2, editable: EVERY_EDIT, ...extra })
+    /** A save that answers when the test says. */
+    const later = () => {
+      let answer: (ok: boolean) => void = () => undefined
+      const promise = new Promise<void>((resolve, reject) => {
+        answer = (ok) => (ok ? resolve() : reject({ kind: 'server', status: 417, title: 'Không làm được', detail: 'Task đã đổi trạng thái, tải lại để xem.' }))
+      })
+      return { promise, answer }
+    }
 
-    it('offers a pencil on exactly the edits the server says the row takes, and nowhere when it says nothing', () => {
+    it('edits exactly the cells the server lets the row change, and marks every other cell read only with the reason the server gives', () => {
       renderGrid({
         rows: [
-          todo(all, { name: 'DT-1', sku: 'MUG-A1' }),
-          todo({ priority: false, assign: true, update: true }, { name: 'DT-2', sku: 'MUG-B2' }),
-          // An Operations Lead: ranks tasks, changes nothing else.
-          todo({ priority: true, assign: false, update: false }, { name: 'DT-3', sku: 'MUG-C3' }),
-          todo({ priority: false, assign: false, update: false }, { name: 'DT-4', sku: 'MUG-D4', is_legacy: 1 }),
-          todo(undefined, { name: 'DT-5', sku: 'MUG-E5' }),
+          todo({ name: 'DT-1', sku: 'MUG-A1' }),
+          todo({ name: 'DT-2', sku: 'MUG-B2', ...locked(['priority'], 'role') }),
+          todo({ name: 'DT-3', sku: 'MUG-C3', status: 'in_progress', ...locked(BRIEF, 'status') }),
+          todo({ name: 'DT-4', sku: 'MUG-D4', is_legacy: 1, ...locked(['priority', 'assign', ...BRIEF], 'legacy') }),
+          todo({ name: 'DT-5', sku: 'MUG-E5', status: 'done', ...locked(['priority', 'assign', ...BRIEF], 'closed') }),
+          todo({ name: 'DT-6', sku: 'MUG-F6', editable: undefined }),
+          todo({ name: 'DT-7', sku: 'MUG-G7', ...locked(['assign', ...BRIEF], 'role') }),
         ],
+        setup: { cols: ['sku', 'theme', 'status', 'designer', 'deadline', 'priority', 'category', 'quantity'], csize: null, rowh: null },
       })
-      const offered = (sku: string) => ['ưu tiên', 'designer', 'hạn'].map((field) => Boolean(pencil(field, sku)))
-      expect(offered('MUG-A1')).toEqual([true, true, true])
-      expect(offered('MUG-B2')).toEqual([false, true, true])
-      expect(offered('MUG-C3')).toEqual([true, false, false])
-      expect(offered('MUG-D4')).toEqual([false, false, false])
-      expect(offered('MUG-E5')).toEqual([false, false, false])
+      const FIELDS = ['priority', 'designer', 'deadline', 'category', 'theme', 'quantity']
+      const edits = (sku: string) => FIELDS.map((field) => cellOf(sku, field).getAttribute('aria-readonly') === null)
+      expect(edits('MUG-A1')).toEqual([true, true, true, true, true, true])
+      expect(edits('MUG-B2')).toEqual([false, true, true, true, true, true])
+      expect(edits('MUG-C3')).toEqual([true, true, false, false, false, false])
+      expect(edits('MUG-D4')).toEqual([false, false, false, false, false, false])
+      expect(edits('MUG-F6')).toEqual([false, false, false, false, false, false])
+      // A column that never edits is read only, with nothing to explain.
+      expect(cellOf('MUG-A1', 'status').getAttribute('aria-readonly')).toBe('true')
+      expect(cellOf('MUG-A1', 'status').hasAttribute('aria-describedby')).toBe(false)
+      expect(reasonOf(cellOf('MUG-B2', 'priority'))).toBe('Chỉ người tạo task, Creative Lead hoặc Ops Lead đổi được mức ưu tiên.')
+      expect(reasonOf(cellOf('MUG-C3', 'theme'))).toBe('Task ở trạng thái Đang thiết kế: chỉ đổi được khi Chờ làm hoặc Tạm ngưng.')
+      expect(reasonOf(cellOf('MUG-D4', 'designer'))).toBe('Task nhập từ Lark chỉ để xem.')
+      // One whose role changes no task (a designer) is not told of stores.
+      expect(reasonOf(cellOf('MUG-G7', 'theme'))).toBe('Bạn không có quyền đổi ô này.')
+      expect(reasonOf(cellOf('MUG-E5', 'deadline'))).toBe('Task đã xong, không sửa được nữa.')
+      // Rows the server said nothing of say nothing.
+      expect(cellOf('MUG-F6', 'priority').hasAttribute('aria-describedby')).toBe(false)
     })
 
-    it('changes the priority from a double click, once saved, without opening the task', async () => {
-      const { save, onOpen } = renderGrid({ rows: [todo(all, { priority: 2 })] })
-      await userEvent.dblClick(within(grid()).getByText('Ưu tiên khẩn'))
-      expect(popup('ưu tiên', 'MUG-Z9')).toBeTruthy()
+    it('shows why a locked cell does not edit on its hover and its focus, and opens no editor on a click or Enter', async () => {
+      const { save, onOpen } = renderGrid({ rows: [todo({ ...locked(['assign'], 'store') })] })
+      const designer = cellOf('MUG-Z9', 'designer')
+      const reason = 'Bạn không quản lý store này: chỉ người tạo task hoặc người quản lý store đổi được.'
+      fireEvent.pointerOver(designer)
+      expect(tip()).toBe(reason)
+      fireEvent.pointerLeave(grid())
+      expect(tip()).toBeNull()
+      await userEvent.click(designer)
+      expect(document.activeElement).toBe(designer)
+      expect(tip()).toBe(reason)
+      await userEvent.keyboard('{Enter}{F2}')
+      expect(screen.queryByRole('listbox')).toBeNull()
       expect(onOpen).not.toHaveBeenCalled()
-      // Nothing changed yet: nothing to save.
-      expect((inPopup('ưu tiên', 'MUG-Z9').getByRole('button', { name: 'Lưu' }) as HTMLButtonElement).disabled).toBe(true)
-      await userEvent.selectOptions(inPopup('ưu tiên', 'MUG-Z9').getByRole('combobox', { name: 'Ưu tiên' }), '1')
-      await userEvent.click(inPopup('ưu tiên', 'MUG-Z9').getByRole('button', { name: 'Lưu' }))
-      expect(save).toHaveBeenCalledWith(expect.objectContaining({ name: 'DT-9' }), { priority: 1 })
-      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      expect(save).not.toHaveBeenCalled()
+    })
+
+    it('opens the list of a picked field on one click and saves a pick at once, showing it before the server answers', async () => {
+      const { save, onOpen } = renderGrid({ rows: [todo({ priority: 0 })] })
+      const answer = later()
+      save.mockReturnValueOnce(answer.promise)
+      await userEvent.click(cellOf('MUG-Z9', 'priority'))
+      await userEvent.click(screen.getByRole('option', { name: 'Khẩn' }))
+      expect(save).toHaveBeenCalledWith(expect.objectContaining({ name: 'DT-9' }), { priority: 2 })
+      expect(screen.queryByRole('listbox')).toBeNull()
+      // The new value shows while the server answers, and the cell takes no other edit meanwhile.
+      expect(within(cellOf('MUG-Z9', 'priority')).getByText('Ưu tiên khẩn')).toBeTruthy()
+      expect(cellOf('MUG-Z9', 'priority').getAttribute('aria-busy')).toBe('true')
+      await waitFor(() => expect(document.activeElement).toBe(cellOf('MUG-Z9', 'priority')))
+      await act(async () => answer.answer(true))
+      expect(cellOf('MUG-Z9', 'priority').hasAttribute('aria-busy')).toBe(false)
+      expect(within(cellOf('MUG-Z9', 'priority')).getByText('Ưu tiên khẩn')).toBeTruthy()
       expect(onOpen).not.toHaveBeenCalled()
     })
 
-    it('gives the task to another designer from the pencil, and shows the real designer when the list of designers lacks them', async () => {
-      const { save, onOpen } = renderGrid({ rows: [todo(all, { designer: 'gone@example.test', designer_name: 'Former Designer' })] })
-      await userEvent.click(pencil('designer', 'MUG-Z9') as HTMLElement)
-      const list = inPopup('designer', 'MUG-Z9').getByRole('combobox', { name: 'Designer' }) as HTMLSelectElement
-      expect(list.value).toBe('gone@example.test')
-      expect(within(list).getByRole('option', { name: 'Former Designer' })).toBeTruthy()
-      await userEvent.selectOptions(list, OTHER_DESIGNER)
-      await userEvent.click(inPopup('designer', 'MUG-Z9').getByRole('button', { name: 'Lưu' }))
-      expect(save).toHaveBeenCalledWith(expect.objectContaining({ name: 'DT-9' }), { designer: OTHER_DESIGNER })
-      expect(onOpen).not.toHaveBeenCalled()
+    it('gives the task to another designer, offering the real designer when the list lacks them, and changes the category among those of its product', async () => {
+      const { save } = renderGrid({ rows: [todo({ designer: 'gone@example.test', designer_name: 'Former Designer' })], setup: { cols: ['sku', 'designer', 'category'], csize: null, rowh: null } })
+      await userEvent.click(cellOf('MUG-Z9', 'designer'))
+      expect(screen.getByRole('option', { name: 'Former Designer' }).getAttribute('aria-selected')).toBe('true')
+      await userEvent.click(screen.getByRole('option', { name: 'Designer Two' }))
+      expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ name: 'DT-9' }), { designer: OTHER_DESIGNER })
+      expect(within(cellOf('MUG-Z9', 'designer')).getByText('Designer Two')).toBeTruthy()
+      await userEvent.click(cellOf('MUG-Z9', 'category'))
+      // A design task keeps to the categories of its product.
+      expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['Mug wrapMUG', 'Mug full printMUG'])
+      await userEvent.click(screen.getByRole('option', { name: /Mug full print/ }))
+      expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ name: 'DT-9' }), { category: 'CAT-FULL' })
+      expect(within(cellOf('MUG-Z9', 'category')).getByText('Mug full print')).toBeTruthy()
+    })
+
+    it('closes a list on Escape without saving, and gives the focus back to its cell', async () => {
+      const { save } = renderGrid({ rows: [todo()] })
+      await userEvent.click(cellOf('MUG-Z9', 'priority'))
+      expect(screen.getByRole('listbox')).toBeTruthy()
+      await userEvent.keyboard('{Escape}')
+      expect(screen.queryByRole('listbox')).toBeNull()
+      expect(save).not.toHaveBeenCalled()
+      await waitFor(() => expect(document.activeElement).toBe(cellOf('MUG-Z9', 'priority')))
     })
 
     it('sets, refuses a past time for, and clears the deadline only on "Bỏ hạn"', async () => {
-      const { save } = renderGrid({ rows: [todo(all, { deadline: '2099-03-04 09:00:00' })] })
-      await userEvent.click(pencil('hạn', 'MUG-Z9') as HTMLElement)
+      const { save } = renderGrid({ rows: [todo({ deadline: '2099-03-04 09:00:00' })] })
+      await userEvent.click(cellOf('MUG-Z9', 'deadline'))
       const input = () => inPopup('hạn', 'MUG-Z9').getByLabelText('Hạn') as HTMLInputElement
       const saveButton = () => inPopup('hạn', 'MUG-Z9').getByRole('button', { name: 'Lưu' }) as HTMLButtonElement
       expect(input().value).toBe('2099-03-04T09:00')
@@ -519,76 +628,109 @@ describe('BoardGrid', () => {
       await userEvent.click(saveButton())
       expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ name: 'DT-9' }), { deadline: '2099-01-02 10:30:00' })
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-      await userEvent.click(pencil('hạn', 'MUG-Z9') as HTMLElement)
+      await userEvent.click(cellOf('MUG-Z9', 'deadline'))
       await userEvent.click(inPopup('hạn', 'MUG-Z9').getByRole('button', { name: 'Bỏ hạn' }))
       await userEvent.click(saveButton())
       expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ name: 'DT-9' }), { deadline: null })
     })
 
-    it('says a refusal in the pop-up, keeps the old value, and reads the rows again when the pop-up closes', async () => {
-      const { save, onOpen, reload } = renderGrid({ rows: [todo(all, { priority: 2 })] })
-      save.mockRejectedValueOnce({ kind: 'forbidden', status: 403, title: 'Không được', detail: 'Bạn không có quyền đổi ưu tiên.' })
-      await userEvent.click(pencil('ưu tiên', 'MUG-Z9') as HTMLElement)
-      await userEvent.selectOptions(inPopup('ưu tiên', 'MUG-Z9').getByRole('combobox', { name: 'Ưu tiên' }), '1')
-      await userEvent.click(inPopup('ưu tiên', 'MUG-Z9').getByRole('button', { name: 'Lưu' }))
-      expect((await inPopup('ưu tiên', 'MUG-Z9').findByRole('alert')).textContent).toContain('Bạn không có quyền đổi ưu tiên.')
-      // The pop-up stays, and the row still holds the priority it had.
-      expect(within(grid()).queryByText('Ưu tiên cao')).toBeNull()
-      expect(reload).not.toHaveBeenCalled()
+    it('chooses a typed cell on a click and types into it on Enter, F2, a double click or a key; Enter saves and goes down, Tab saves and goes on, Escape keeps the old value', async () => {
+      const { save } = renderGrid({ rows: [todo({ name: 'DT-1', sku: 'MUG-A1' }), todo({ name: 'DT-2', sku: 'MUG-B2' })], setup: { cols: ['sku', 'theme', 'quantity', 'status'], csize: null, rowh: null } })
+      const box = () => screen.queryByRole('textbox')
+      await userEvent.click(cellOf('MUG-A1', 'theme'))
+      expect(box()).toBeNull()
+      expect(document.activeElement).toBe(cellOf('MUG-A1', 'theme'))
+      await userEvent.keyboard('{Enter}')
+      expect(box()).toMatchObject({ value: 'Cats', selectionStart: 0, selectionEnd: 4 })
+      await userEvent.keyboard('Dogs{Enter}')
+      expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ name: 'DT-1' }), { theme: 'Dogs' })
+      expect(within(cellOf('MUG-A1', 'theme')).getByText('Dogs')).toBeTruthy()
+      await waitFor(() => expect(focused()).toEqual(['DT-2', 'theme']))
+      // A key typed on the cell starts it with that key; Escape leaves the value as it was.
+      await userEvent.keyboard('X')
+      expect(box()).toMatchObject({ value: 'X' })
       await userEvent.keyboard('{Escape}')
-      expect(screen.queryByRole('dialog')).toBeNull()
-      expect(reload).toHaveBeenCalledTimes(1)
-      expect(onOpen).not.toHaveBeenCalled()
-      // A pop-up closed without a refusal reads nothing.
-      await userEvent.click(pencil('ưu tiên', 'MUG-Z9') as HTMLElement)
-      await userEvent.keyboard('{Escape}')
-      expect(reload).toHaveBeenCalledTimes(1)
+      expect(box()).toBeNull()
       expect(save).toHaveBeenCalledTimes(1)
+      await waitFor(() => expect(focused()).toEqual(['DT-2', 'theme']))
+      await userEvent.keyboard('{ArrowRight}5{Tab}')
+      expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ name: 'DT-2' }), { quantity: 5 })
+      await waitFor(() => expect(focused()).toEqual(['DT-2', 'status']))
+      // A quantity out of range is not sent.
+      await userEvent.dblClick(cellOf('MUG-A1', 'quantity'))
+      await userEvent.keyboard('{Control>}a{/Control}0{Enter}')
+      expect(screen.getByText('Từ 1 đến 1.000')).toBeTruthy()
+      expect(save).toHaveBeenCalledTimes(2)
+      await userEvent.keyboard('{F2}{Escape}')
+      expect(box()).toBeNull()
+      // The same value saves nothing.
+      cellOf('MUG-A1', 'quantity').focus()
+      await userEvent.keyboard('{F2}{Enter}')
+      expect(save).toHaveBeenCalledTimes(2)
     })
 
-    it('holds one editor at a time, and a double click on the open cell leaves what was typed', async () => {
-      renderGrid({ rows: [todo(all, { name: 'DT-1', sku: 'MUG-A1' }), todo(all, { name: 'DT-2', sku: 'MUG-B2' })] })
-      await userEvent.click(pencil('ưu tiên', 'MUG-A1') as HTMLElement)
-      await userEvent.selectOptions(inPopup('ưu tiên', 'MUG-A1').getByRole('combobox', { name: 'Ưu tiên' }), '2')
-      fireEvent.doubleClick(pencil('ưu tiên', 'MUG-A1')?.closest('[data-editable]') as HTMLElement)
-      expect((inPopup('ưu tiên', 'MUG-A1').getByRole('combobox', { name: 'Ưu tiên' }) as HTMLSelectElement).value).toBe('2')
-      fireEvent.doubleClick(pencil('designer', 'MUG-B2')?.closest('[data-editable]') as HTMLElement)
-      expect(screen.getAllByRole('dialog')).toHaveLength(1)
-      expect(screen.getByRole('dialog', { name: 'Sửa designer của MUG-B2' })).toBeTruthy()
+    it('keeps showing a saved value until a read of the rows asked after the save came back, then shows the rows as read', async () => {
+      const { again } = renderGrid({ rows: [todo({ priority: 0 })] })
+      const urgent = () => within(cellOf('MUG-Z9', 'priority')).queryByText('Ưu tiên khẩn')
+      await userEvent.click(cellOf('MUG-Z9', 'priority'))
+      await userEvent.click(screen.getByRole('option', { name: 'Khẩn' }))
+      await waitFor(() => expect(cellOf('MUG-Z9', 'priority').hasAttribute('aria-busy')).toBe(false))
+      // A read that started before the save (or a page that came meanwhile) still holds the old value: it is not shown.
+      again([todo({ priority: 0 })], 0)
+      expect(urgent()).toBeTruthy()
+      // The read asked after the save came back: the rows are the truth again, whatever they say.
+      again([todo({ priority: 0 })], 1)
+      expect(urgent()).toBeNull()
     })
 
-    it('closes the editor when the rows read again no longer let the row be edited, and gives the focus back to the pencil', async () => {
-      const { again } = renderGrid({ rows: [todo(all)] })
-      await userEvent.click(pencil('hạn', 'MUG-Z9') as HTMLElement)
+    it('sends the changes of one task one after another, so the second does not meet the first on the server', async () => {
+      const { save } = renderGrid({ rows: [todo({ priority: 0 })] })
+      const first = later()
+      save.mockReturnValueOnce(first.promise)
+      await userEvent.click(cellOf('MUG-Z9', 'priority'))
+      await userEvent.click(screen.getByRole('option', { name: 'Khẩn' }))
+      await userEvent.click(cellOf('MUG-Z9', 'designer'))
+      await userEvent.click(screen.getByRole('option', { name: 'Designer One' }))
+      expect(save).toHaveBeenCalledTimes(1)
+      // Both show meanwhile.
+      expect(within(cellOf('MUG-Z9', 'designer')).getByText('Designer One')).toBeTruthy()
+      await act(async () => first.answer(true))
+      await waitFor(() => expect(save).toHaveBeenCalledTimes(2))
+      expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ name: 'DT-9' }), { designer: DESIGNER })
+    })
+
+    it('puts the old value back and reads the rows again when the server refuses a change', async () => {
+      const { save, reload } = renderGrid({ rows: [todo({ priority: 0 })] })
+      const answer = later()
+      save.mockReturnValueOnce(answer.promise)
+      await userEvent.click(cellOf('MUG-Z9', 'priority'))
+      await userEvent.click(screen.getByRole('option', { name: 'Khẩn' }))
+      expect(within(cellOf('MUG-Z9', 'priority')).getByText('Ưu tiên khẩn')).toBeTruthy()
+      await act(async () => answer.answer(false))
+      expect(within(cellOf('MUG-Z9', 'priority')).queryByText('Ưu tiên khẩn')).toBeNull()
+      expect(reload).toHaveBeenCalledTimes(1)
+    })
+
+    it('closes the editor when the rows read again no longer let the row be edited, and gives the focus back to the cell', async () => {
+      const { again } = renderGrid({ rows: [todo()] })
+      await userEvent.click(cellOf('MUG-Z9', 'deadline'))
       expect(popup('hạn', 'MUG-Z9')).toBeTruthy()
-      again([todo({ priority: true, assign: true, update: false })])
+      again([todo({ ...locked(BRIEF, 'status'), status: 'in_progress' })])
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-      // The deadline's pencil is gone with the right; the focus is not lost to the page.
-      expect(pencil('hạn', 'MUG-Z9')).toBeNull()
-      await waitFor(() => expect(document.activeElement).toBe(within(grid()).getByRole('row', { name: /MUG-Z9/ })))
+      expect(cellOf('MUG-Z9', 'deadline').getAttribute('aria-readonly')).toBe('true')
+      await waitFor(() => expect(document.activeElement).toBe(cellOf('MUG-Z9', 'deadline')))
     })
 
-    it('gives the focus back to the pencil after a save', async () => {
-      renderGrid({ rows: [todo(all, { priority: 2 })] })
-      await userEvent.click(pencil('ưu tiên', 'MUG-Z9') as HTMLElement)
-      await userEvent.selectOptions(inPopup('ưu tiên', 'MUG-Z9').getByRole('combobox', { name: 'Ưu tiên' }), '1')
-      await userEvent.click(inPopup('ưu tiên', 'MUG-Z9').getByRole('button', { name: 'Lưu' }))
-      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-      await waitFor(() => expect(document.activeElement).toBe(pencil('ưu tiên', 'MUG-Z9')))
-    })
-
-    it('leaves the keys of the pop-up to the pop-up, and makes only the row the Tab key stops on a stop for its buttons', async () => {
-      const { onOpen } = renderGrid({ rows: [todo(all, { name: 'DT-1', sku: 'MUG-A1' }), todo(all, { name: 'DT-2', sku: 'MUG-B2' })] })
-      const tabIndexes = (sku: string) => within(grid()).getByRole('button', { name: sku }).tabIndex
-      expect([tabIndexes('MUG-A1'), tabIndexes('MUG-B2'), pencil('hạn', 'MUG-A1')?.tabIndex, pencil('hạn', 'MUG-B2')?.tabIndex]).toEqual([0, -1, 0, -1])
-      await userEvent.click(pencil('ưu tiên', 'MUG-B2') as HTMLElement)
-      // The row that held the focus is the stop now.
-      expect([tabIndexes('MUG-A1'), tabIndexes('MUG-B2')]).toEqual([-1, 0])
-      const list = inPopup('ưu tiên', 'MUG-B2').getByRole('combobox', { name: 'Ưu tiên' })
-      list.focus()
+    it('leaves the keys of an editor to the editor, and makes one cell of the grid the stop of the Tab key', async () => {
+      const { onOpen } = renderGrid({ rows: [todo({ name: 'DT-1', sku: 'MUG-A1' }), todo({ name: 'DT-2', sku: 'MUG-B2' })] })
+      // Every cell and button of the rows: one is the stop.
+      const stops = () => Array.from((grid().querySelector('tbody') as HTMLElement).querySelectorAll<HTMLElement>('[data-cell], button')).filter((entry) => entry.tabIndex === 0)
+      expect(stops()).toEqual([cellOf('MUG-A1', 'sku')])
+      await userEvent.click(cellOf('MUG-B2', 'priority'))
+      expect(stops().filter((entry) => entry.dataset.cell)).toEqual([cellOf('MUG-B2', 'priority')])
       await userEvent.keyboard('{ArrowDown}{Enter}')
       expect(onOpen).not.toHaveBeenCalled()
-      expect(document.activeElement).toBe(list)
+      expect(screen.queryByRole('listbox')).toBeNull()
     })
   })
 
@@ -642,7 +784,8 @@ describe('BoardGrid', () => {
       moveTo(20_000)
       // The first row stays for the Tab key; the others are those at the new place, each with its own number.
       expect(drawn().length).toBeLessThan(40)
-      expect(drawn()[0]).toMatchObject({ tabIndex: 0 })
+      const stop = (entry: HTMLElement | undefined) => entry?.querySelector<HTMLElement>('[data-cell="sku"]')?.tabIndex
+      expect(stop(drawn()[0])).toBe(0)
       expect(ids()).not.toContain('DT-1')
       const second = drawn()[1]
       const at = Number(second?.dataset.row?.slice(3))
@@ -650,46 +793,46 @@ describe('BoardGrid', () => {
       expect(at).toBeLessThan(520)
       expect(second?.getAttribute('aria-rowindex')).toBe(String(at + 2))
       expect(second?.querySelector('td')?.textContent).toBe(String(at + 1))
-      expect(drawn().slice(1).every((entry) => entry.tabIndex === -1)).toBe(true)
+      expect(drawn().slice(1).every((entry) => stop(entry) === -1)).toBe(true)
     })
 
     it('scrolls to the row an arrow key, Home or End moves to, draws it and focuses it', async () => {
       const { onOpen } = renderGrid({ rows: many(1000) })
       const { scrollTo } = scrolling()
-      const focused = () => (document.activeElement as HTMLElement).dataset.row
-      drawn()[0]?.focus()
+      const focusedRow = () => focused()?.[0]
+      ;(drawn()[0]?.querySelector('[data-cell="sku"]') as HTMLElement).focus()
       await userEvent.keyboard('{ArrowDown}')
-      expect(focused()).toBe('DT-1')
+      expect(focusedRow()).toBe('DT-1')
       // Within the window: nothing to scroll.
       expect(scroller().scrollTop).toBe(0)
-      await userEvent.keyboard('{End}')
-      await waitFor(() => expect(focused()).toBe('DT-999'))
+      await userEvent.keyboard('{Control>}{End}{/Control}')
+      await waitFor(() => expect(focusedRow()).toBe('DT-999'))
       expect(scrollTo).toHaveBeenCalled()
       expect(ids()).toContain('DT-999')
       expect(drawn().length).toBeLessThan(40)
-      expect(document.activeElement?.getAttribute('aria-rowindex')).toBe('1001')
-      // The row it left stays the stop for the Tab key until the focus is on another.
+      expect(document.activeElement?.closest('tr')?.getAttribute('aria-rowindex')).toBe('1001')
+      // The cell it holds is the stop for the Tab key.
       expect(document.activeElement).toMatchObject({ tabIndex: 0 })
       await userEvent.keyboard('{ArrowUp}')
-      expect(focused()).toBe('DT-998')
-      await userEvent.keyboard('{Home}')
-      await waitFor(() => expect(focused()).toBe('DT-0'))
+      expect(focusedRow()).toBe('DT-998')
+      await userEvent.keyboard('{Control>}{Home}{/Control}')
+      await waitFor(() => expect(focusedRow()).toBe('DT-0'))
       expect(scroller().scrollTop).toBe(0)
-      await userEvent.keyboard('{Enter}')
+      await userEvent.keyboard(' ')
       expect(onOpen).toHaveBeenCalledWith('DT-0')
     })
 
     it('scrolls a row the arrow keys reach past the bottom edge clear of the pinned bottom bar', async () => {
       renderGrid({ rows: many(1000) })
       scrolling()
-      drawn()[0]?.focus()
+      ;(drawn()[0]?.querySelector('[data-cell="sku"]') as HTMLElement).focus()
       // The header and the bottom bar are each ROW high here: 13 rows fit between them.
       await userEvent.keyboard('{ArrowDown}'.repeat(12))
-      expect((document.activeElement as HTMLElement).dataset.row).toBe('DT-12')
+      expect(focused()?.[0]).toBe('DT-12')
       expect(scroller().scrollTop).toBe(0)
       await userEvent.keyboard('{ArrowDown}')
       await waitFor(() => expect(scroller().scrollTop).toBeGreaterThan(0))
-      expect((document.activeElement as HTMLElement).dataset.row).toBe('DT-13')
+      expect(focused()?.[0]).toBe('DT-13')
       // The row ends at the header plus 14 rows, and must end above the bottom bar.
       expect(scroller().scrollTop + VIEWPORT - ROW).toBeGreaterThanOrEqual(ROW + 14 * ROW)
     })
@@ -757,8 +900,8 @@ describe('BoardGrid', () => {
         expect(screen.queryByText(/Đang hiện/)).toBeNull()
         expect(Watcher.all.filter((watcher) => watcher.live)).toHaveLength(0)
         const { scrollTo } = scrolling()
-        drawn()[0]?.focus()
-        await userEvent.keyboard('{End}')
+        ;(drawn()[0]?.querySelector('[data-cell="sku"]') as HTMLElement).focus()
+        await userEvent.keyboard('{Control>}{End}{/Control}')
         await waitFor(() => expect(screen.getByText('Đang hiện 1.000/1.500')).toBeTruthy())
         expect(scrollTo).toHaveBeenCalled()
         const live = Watcher.all.filter((watcher) => watcher.live)
@@ -770,5 +913,22 @@ describe('BoardGrid', () => {
         globalThis.IntersectionObserver = original
       }
     })
+  })
+})
+
+describe('describeChange', () => {
+  it('offers the old value back only where the server takes it', () => {
+    const was = row({ name: 'DT-9', sku: 'MUG-Z9', priority: 1, designer: null, deadline: '2001-01-01 09:00:00', category: 'CAT-GONE', theme: null, quantity: 3 })
+    const back = (from: DesignTaskRow, change: GridChange) => describeChange(from, change, options()).back
+    expect(back(was, { priority: 2 })).toEqual({ priority: 1 })
+    // `assign` never gives a task back to nobody, a past deadline is refused, and so is a category no longer in use.
+    expect(back(was, { designer: DESIGNER })).toBeNull()
+    expect(back(was, { deadline: '2099-01-01 09:00:00' })).toBeNull()
+    expect(back(was, { category: 'CAT-FULL' })).toBeNull()
+    expect(back({ ...was, designer: OTHER_DESIGNER }, { designer: DESIGNER })).toEqual({ designer: OTHER_DESIGNER })
+    expect(back({ ...was, deadline: null }, { deadline: '2099-01-01 09:00:00' })).toEqual({ deadline: null })
+    expect(back({ ...was, category: 'CAT-WRAP' }, { category: 'CAT-FULL' })).toEqual({ category: 'CAT-WRAP' })
+    expect(back(was, { theme: 'Dogs' })).toEqual({ theme: '' })
+    expect(describeChange(was, { quantity: 5 }, options())).toEqual({ text: 'Đã đổi số lượng MUG-Z9: 5', back: { quantity: 3 } })
   })
 })
