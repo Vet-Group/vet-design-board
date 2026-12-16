@@ -819,6 +819,7 @@ GRID_LEAN = [
 	"sku",
 	"theme",
 	"product",
+	"quantity",
 	"status",
 	"designer",
 	"deadline",
@@ -947,23 +948,43 @@ def _grid_rows(names: list[str]) -> list[dict]:
 	return [found[name] for name in names if name in found]
 
 
+# The fields of the brief (`design_task.update`) that are a column of the grid; the request text, the links and the
+# reference images are long or files, and change in the sheet.
+GRID_BRIEF = ("category", "theme", "quantity", "deadline")
+
+
+def _lock(row, move: str, may: bool) -> str | None:
+	"""Why the person may not take `move` on a grid row, as a code the grid explains, the first that holds: a Lark row
+	(`legacy`), a task done or voided (`closed`), a status the move does not start from (`status`), or a person the move
+	is not for (`role`); None when they may."""
+	if row.is_legacy:
+		return "legacy"
+	if row.status in (flow.DONE, flow.VOID):
+		return "closed"
+	if row.status not in flow.MOVES[move][0]:
+		return "status"
+	return None if may else "role"
+
+
 def _editable(rows: list[dict]) -> list[dict]:
 	"""Adds to each row of the grid `editable`: whether the person may change its priority, give it to a designer
-	(`assign`) or change its deadline (`update`) from the grid, by the rules the sheet's `_actions` and the moves
-	enforce, so the grid offers an edit only where the server takes it. Roles and internal stores are read once."""
+	(`assign`), change its brief (`update`) and each field of the brief the grid shows (`GRID_BRIEF`), by the rules the
+	sheet's `_actions` and the moves enforce, so the grid offers an edit only where the server takes it; and `locked`,
+	the reason code of each of them it may not (`_lock`). Roles and internal stores are read once."""
 	user = frappe.session.user
 	manage = access.allows(FEATURE_OF["assign"], user) and access.allows(FEATURE_OF["update"], user)
 	# `assign` and `update` share one feature (`design.task.manage`), so one refuser answers for both.
 	refused = design_requester.refuser(FEATURE_OF["assign"], user) if manage else None
 	for row in rows:
-		own = bool(refused) and not row.is_legacy and not refused(row.design_store, row.requested_by)
-		row["editable"] = {
-			"priority": not row.is_legacy
-			and row.status in flow.MOVES["priority"][0]
-			and design_task.may_set_priority(row, user),
-			"assign": own and row.status in flow.MOVES["assign"][0],
-			"update": own and row.status in flow.MOVES["update"][0],
+		own = bool(refused) and not refused(row.design_store, row.requested_by)
+		locks = {
+			"priority": _lock(row, "priority", design_task.may_set_priority(row, user)),
+			"assign": _lock(row, "assign", own),
+			"update": _lock(row, "update", own),
 		}
+		locks.update(dict.fromkeys(GRID_BRIEF, locks["update"]))
+		row["editable"] = {key: lock is None for key, lock in locks.items()}
+		row["locked"] = {key: lock for key, lock in locks.items() if lock}
 	return rows
 
 

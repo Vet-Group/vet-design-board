@@ -34,6 +34,7 @@ def test_the_columns_to_sort_by_are_the_columns_of_the_grid():
 		"work_type",
 		"category",
 		"product",
+		"quantity",
 		"requested_by",
 		"requested_at",
 		"done_day",

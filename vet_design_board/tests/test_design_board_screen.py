@@ -784,7 +784,14 @@ class TestGridEditable(BoardCase):
 		return {row.name: row.editable for row in rows}
 
 	def assertEdits(self, found: dict, task: str, priority: bool, assign: bool, update: bool):
-		self.assertEqual(found[task], {"priority": priority, "assign": assign, "update": update}, task)
+		moves = {key: found[task][key] for key in ("priority", "assign", "update")}
+		self.assertEqual(moves, {"priority": priority, "assign": assign, "update": update}, task)
+		# Each field of the brief the grid shows changes through `update`.
+		self.assertEqual({found[task][field] for field in design_board.GRID_BRIEF}, {update}, task)
+
+	def locked(self, user) -> dict[str, dict]:
+		rows = self.as_user(user, design_board.grid, None)["rows"]
+		return {row.name: row.locked for row in rows}
 
 	def test_the_requester_ranks_a_task_until_it_is_done_and_gives_it_to_a_designer_while_it_can_change_hands(
 		self,
@@ -828,6 +835,57 @@ class TestGridEditable(BoardCase):
 		self.assertEdits(seller, mine, True, True, True)
 		self.assertEdits(seller, self.other, False, False, False)
 		self.assertEdits(self.editable(LEAD), self.other, True, True, True)
+
+	def test_each_edit_the_grid_does_not_offer_says_why_and_an_offered_one_says_nothing(self):
+		brief = dict.fromkeys(design_board.GRID_BRIEF)
+		seller = self.locked(SELLER_A)
+		self.assertEqual(seller[self.todo], {})
+		self.assertEqual(seller[self.paused], {})
+		self.assertEqual(seller[self.working], {"update": "status", **dict.fromkeys(brief, "status")})
+		self.assertEqual(
+			seller[self.handed_in], {"assign": "status", "update": "status", **dict.fromkeys(brief, "status")}
+		)
+		self.assertEqual(
+			seller[self.done],
+			{"priority": "closed", "assign": "closed", "update": "closed", **dict.fromkeys(brief, "closed")},
+		)
+		# A designer reads the brief of a task waiting for them; a status that rules the move out is said first.
+		drawer = self.locked(DRAWER)
+		self.assertEqual(
+			drawer[self.todo],
+			{"priority": "role", "assign": "role", "update": "role", **dict.fromkeys(brief, "role")},
+		)
+		self.assertEqual(drawer[self.done]["assign"], "closed")
+		self.assertEqual(self.locked(self.ops_lead)[self.todo]["assign"], "role")
+		self.assertNotIn("priority", self.locked(self.ops_lead)[self.todo])
+		legacy = self.legacy_task()
+		self.assertEqual(set(self.locked(LEAD)[legacy].values()), {"legacy"})
+
+	def test_a_brief_edit_the_grid_offers_is_taken_and_one_it_locks_is_refused(self):
+		seller = self.editable(SELLER_A)
+		self.assertTrue(seller[self.todo]["theme"] and seller[self.todo]["quantity"])
+		self.as_user(SELLER_A, design_task.update, self.todo, "todo", {"theme": "Grid theme", "quantity": 3})
+		self.assertEqual(frappe.db.get_value(TASK, self.todo, ["theme", "quantity"]), ("Grid theme", 3))
+		self.assertFalse(seller[self.working]["theme"])
+		self.assertRaises(
+			frappe.ValidationError,
+			self.as_user,
+			SELLER_A,
+			design_task.update,
+			self.working,
+			"in_progress",
+			{"theme": "x"},
+		)
+		self.assertFalse(self.editable(DRAWER)[self.todo]["theme"])
+		self.assertRaises(
+			frappe.PermissionError,
+			self.as_user,
+			DRAWER,
+			design_task.update,
+			self.todo,
+			"todo",
+			{"theme": "x"},
+		)
 
 	def test_the_grid_reads_the_roles_and_the_internal_stores_once_for_all_its_rows(self):
 		with patch.object(
