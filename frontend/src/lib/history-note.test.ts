@@ -28,7 +28,13 @@ describe('historyNote', () => {
   it('shows a person\'s text and a note it cannot read as written', () => {
     expect(historyNote('paused', 'priority: chờ khách', nameOf)).toBe('priority: chờ khách')
     expect(historyNote('updated', 'something_new: 1 → 2', nameOf)).toBe('something_new: 1 → 2')
-    expect(historyNote('imported', 'sku: A → B', nameOf)).toBe('sku: A → B')
     expect(historyNote('updated', null, nameOf)).toBeNull()
+  })
+
+  it('names the Lark columns an import brought over, never by their keys', () => {
+    expect(historyNote('imported', 'request_text', nameOf)).toBe('Yêu cầu thiết kế')
+    expect(historyNote('imported', 'deadline, has_sales, request_text', nameOf)).toBe('Hạn, Có Sales, Yêu cầu thiết kế')
+    expect(historyNote('imported', 'designer, legacy_data, legacy_designer_code, sku: A-1 → A-2', nameOf)).toBe('Designer, SKU: A-1 → A-2')
+    expect(historyNote('imported', 'legacy_data, legacy_designer_code', nameOf)).toBeNull()
   })
 })
