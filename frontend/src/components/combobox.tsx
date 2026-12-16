@@ -103,6 +103,10 @@ export interface ComboboxProps {
   'aria-describedby'?: string
   'aria-invalid'?: boolean
   'aria-required'?: boolean
+  /** Opens the list as it mounts, as an editor of a grid cell does. */
+  defaultOpen?: boolean
+  /** Told each time the list opens or closes. */
+  onOpenChange?: (open: boolean) => void
 }
 
 /** A touch screen: opening the list must not raise the keyboard over it. */
@@ -122,14 +126,20 @@ export function Combobox({
   emptyText = 'Không có kết quả.',
   disabled = false,
   className,
+  defaultOpen = false,
+  onOpenChange,
   ...aria
 }: ComboboxProps) {
-  const [open, setOpen] = useState(false)
+  const [open, setOpenState] = useState(defaultOpen)
   const [query, setQuery] = useState('')
-  const [active, setActive] = useState(0)
+  const [active, setActive] = useState(() => (defaultOpen ? Math.max(0, filterOptions(options, '').findIndex((option) => option.value === value)) : 0))
   const list = useId()
   const input = useRef<HTMLInputElement>(null)
   const shown = useMemo(() => filterOptions(options, query), [options, query])
+  const setOpen = (next: boolean) => {
+    setOpenState(next)
+    onOpenChange?.(next)
+  }
   const selected = options.find((option) => option.value === value)
   const activeId = shown[active] ? `${list}-${active}` : undefined
 
