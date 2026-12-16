@@ -388,7 +388,7 @@ function WorkTable({ title, rows, linksBoard, bound }: { title: string; rows: Wo
                 <th className={cellClass}>Loại thiết kế</th>
                 <th className={`${cellClass} text-right`}>Điểm</th>
                 <th className={cellClass}>Ngày xong</th>
-                {bound ? null : <th className={`${cellClass} text-right`}>Lần nộp</th>}
+                {bound ? null : <th className={`${cellClass} text-right`}>Lần gửi</th>}
               </tr>
             </thead>
             <tbody>

@@ -357,13 +357,13 @@ class TestPath(TaskCase):
 
 	def test_a_task_with_a_handed_in_round_is_not_given_back(self):
 		task = self.submitted()
-		with self.assertRaisesRegex(frappe.ValidationError, "Đã nộp bài"):
+		with self.assertRaisesRegex(frappe.ValidationError, "Đã gửi kết quả"):
 			self.as_user(DRAWER, design_task.unclaim, task, "submitted")
 		self.assertEqual(self.field(task, "status"), "submitted")
 		running = self.new()["task"]
 		self.as_user(DRAWER, design_task.claim, running, "todo")
 		frappe.db.set_value(TASK, running, "rounds_count", 1)
-		with self.assertRaisesRegex(frappe.ValidationError, "Đã nộp bài"):
+		with self.assertRaisesRegex(frappe.ValidationError, "Đã gửi kết quả"):
 			self.as_user(DRAWER, design_task.unclaim, running, "in_progress")
 		self.assertEqual(self.field(running, "status"), "in_progress")
 

@@ -23,7 +23,7 @@ def withdraw(task: str, seen_status: str, reason: str) -> str:
 		raise frappe.PermissionError
 	reason = design_task._reason("withdraw", reason)
 	if cint(doc.rounds_count):
-		frappe.throw(_("Task đã có bài nộp, không rút yêu cầu được."))
+		frappe.throw(_("Task đã có kết quả gửi duyệt, không rút yêu cầu được."))
 	to = design_task._move(doc, "withdraw", seen_status, where={"rounds_count": (0,)}, void_reason=reason)
 	design_task._finish_void(doc, reason)
 	return to

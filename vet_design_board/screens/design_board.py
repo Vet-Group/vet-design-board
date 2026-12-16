@@ -53,6 +53,7 @@ from vet_design_board.design_board_setup import (
 	MONTH,
 	PIN,
 	PRODUCT,
+	ROUND,
 	SKU,
 	STORE,
 	TASK,
@@ -143,6 +144,8 @@ ROUND_FIELDS = (
 	"submitted_at",
 	"result_links",
 	"result_files",
+	"edits",
+	"edited_at",
 	"decision",
 	"decided_by",
 	"decided_at",
@@ -154,6 +157,8 @@ FEATURE_OF = {
 	"claim": "design.task.work",
 	"unclaim": "design.task.work",
 	"submit": "design.task.work",
+	# The designer changes the round waiting for a decision (`design_task.edit_submission`).
+	"edit_submission": "design.task.work",
 	"approve": "design.task.decide",
 	"return": "design.task.decide",
 	"assign": "design.task.manage",
@@ -461,9 +466,28 @@ def _cards(rows: list) -> list[dict]:
 			get_datetime(row.deadline) if row.deadline else None, row.status, now
 		)
 	since = _status_since([row.name for row in rows if not row.get("is_legacy")])
+	edits = _last_edits([row for row in rows if row.status == flow.SUBMITTED and not row.get("is_legacy")])
 	for row in rows:
 		row["status_since"] = since.get(row.name)
+		row["last_edits"] = edits.get(row.name, 0)
 	return _people(_with_sales(rows))
+
+
+def _last_edits(rows: list) -> dict[str, int]:
+	"""How many times the designer changed the round each of `rows` waits on: a decision from the board (key A) names
+	the edit the card showed, not one made after."""
+	if not rows:
+		return {}
+	last = {row.name: cint(row.rounds_count) for row in rows}
+	return {
+		r.parent: cint(r.edits)
+		for r in frappe.get_all(
+			ROUND,
+			filters={"parenttype": TASK, "parent": ["in", sorted(last)]},
+			fields=["parent", "round_no", "edits"],
+		)
+		if r.round_no == last[r.parent]
+	}
 
 
 def _status_since(names: list[str]) -> dict:
@@ -1157,6 +1181,8 @@ def _actions(doc, facts: dict | None = None) -> dict:
 	def not_now(action: str) -> bool:
 		if action == "cancel_fix":
 			return not (order and doc.status == flow.DONE and cint(doc.fix_requested))
+		if action == "edit_submission":
+			return doc.status != flow.SUBMITTED or not doc.rounds or bool(doc.rounds[-1].decision)
 		if order and action == "submit":
 			# The designer of an order task submits from in progress, and again from done while a fix is asked.
 			return doc.status not in flow.MOVES["submit_order"][0] or (doc.status == flow.DONE) != bool(
@@ -1196,11 +1222,13 @@ def _actions(doc, facts: dict | None = None) -> dict:
 		elif action == "unclaim" and doc.designer != user:
 			reason = "Chỉ designer đang giữ task mới trả lại được."
 		elif action == "unclaim" and cint(doc.rounds_count):
-			reason = "Đã nộp bài, không trả lại việc được."
+			reason = "Đã gửi kết quả, không trả lại việc được."
 		elif action == "submit" and doc.designer != user:
-			reason = "Chỉ designer của task mới nộp bài được."
+			reason = "Chỉ designer của task mới gửi kết quả được."
+		elif action == "edit_submission" and doc.designer != user:
+			reason = "Chỉ designer của task mới sửa kết quả được."
 		elif action in ("approve", "return") and last == user:
-			reason = "Không tự duyệt bài mình nộp."
+			reason = "Không tự duyệt kết quả mình gửi."
 		elif action == "priority" and not design_task.may_set_priority(doc, user):
 			reason = NOT_REQUESTER
 		elif action == "withdraw_approval":
@@ -1269,7 +1297,9 @@ def task(name: str) -> dict:
 		"reference_files": [
 			f.file_url
 			for f in attached
-			if f.file_url and f.file_url not in results and f.attached_to_field not in LARK_LABELS
+			if f.file_url
+			and f.file_url not in results
+			and f.attached_to_field not in (*LARK_LABELS, design_task.REMOVED_RESULT)
 		],
 		"lark_files": [
 			{"field": field, "label": label, "files": lark[field]}
@@ -1304,7 +1334,10 @@ def _lean_rounds(doc) -> list[dict]:
 		[
 			{
 				**dict.fromkeys(ROUND_FIELDS),
-				**{k: r.get(k) for k in ("round_no", "designer", "submitted_at", "result_files")},
+				**{
+					k: r.get(k)
+					for k in ("round_no", "designer", "submitted_at", "result_files", "edits", "edited_at")
+				},
 				"pins": [],
 				"thumbs": {},
 			}

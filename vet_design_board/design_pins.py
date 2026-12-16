@@ -23,7 +23,7 @@ from vet_design_board.task_cover import IMAGE_EXTENSIONS
 
 DECIDE = "design.task.decide"
 MAX_NOTE, MAX_PINS = 500, 30
-CLOSED = "Lần nộp này đã được duyệt hoặc trả, ghim không đổi được nữa."
+CLOSED = "Lần gửi này đã được duyệt hoặc trả, ghim không đổi được nữa."
 
 
 def _fraction(value: float) -> float:
@@ -53,7 +53,7 @@ def _open_round(doc, round_no) -> frappe._dict:
 	if not row or row.decision:
 		frappe.throw(_(CLOSED))
 	if row.designer == frappe.session.user:
-		frappe.throw(_("Không tự ghim bài mình nộp."))
+		frappe.throw(_("Không tự ghim kết quả mình gửi."))
 	return row
 
 
@@ -67,7 +67,7 @@ def add_pin(task: str, round_no: int, file_url: str, x: float, y: float, note: s
 		or file_url not in (row.result_files or "").split("\n")
 		or os.path.splitext(file_url)[1].lower() not in IMAGE_EXTENSIONS
 	):
-		frappe.throw(_("Chỉ ghim được trên ảnh của lần nộp này."))
+		frappe.throw(_("Chỉ ghim được trên ảnh của lần gửi này."))
 	x, y = _fraction(x), _fraction(y)
 	# The length as typed (what the page limits): sanitizing makes a note with HTML in it longer.
 	if len(note.strip()) > MAX_NOTE:
@@ -80,7 +80,7 @@ def add_pin(task: str, round_no: int, file_url: str, x: float, y: float, note: s
 		(doc.name, cint(round_no)),
 	)[0][0]
 	if pinned >= MAX_PINS:
-		frappe.throw(_("Mỗi lần nộp ghim tối đa {0} điểm.").format(MAX_PINS))
+		frappe.throw(_("Mỗi lần gửi ghim tối đa {0} điểm.").format(MAX_PINS))
 	with writing(PIN_WRITE):
 		pin = frappe.get_doc(
 			{

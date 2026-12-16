@@ -295,7 +295,7 @@ describe('DesignPoints', () => {
     const bound = within(panel).getByRole('region', { name: 'Yêu cầu theo đơn' })
     expect(within(bound).queryByRole('link')).toBeNull()
     expect(within(bound).getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual(['Mã thiết kế', 'Loại thiết kế', 'Điểm', 'Ngày xong'])
-    expect(within(work).getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual(['SKU', 'Loại thiết kế', 'Điểm', 'Ngày xong', 'Lần nộp'])
+    expect(within(work).getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual(['SKU', 'Loại thiết kế', 'Điểm', 'Ngày xong', 'Lần gửi'])
     expect(bound.textContent).toContain('TEE-CAT')
     expect(bound.textContent).toContain('Tee front')
     const quality = within(panel).getByRole('region', { name: 'Chất lượng duyệt' })

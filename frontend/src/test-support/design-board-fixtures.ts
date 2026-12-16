@@ -131,6 +131,8 @@ export const round = (extra: Partial<DesignTaskRound> = {}): DesignTaskRound => 
   submitted_at: '2026-12-02 10:00:00',
   result_links: 'https://example.test/result-1',
   result_files: null,
+  edits: 0,
+  edited_at: null,
   decision: null,
   decided_by: null,
   decided_at: null,
@@ -138,7 +140,7 @@ export const round = (extra: Partial<DesignTaskRound> = {}): DesignTaskRound => 
   ...extra,
 })
 
-const ACTIONS: DesignTaskAction[] = ['claim', 'unclaim', 'submit', 'approve', 'return', 'assign', 'update', 'pause', 'resume', 'void', 'annotate', 'void_sku', 'withdraw_approval', 'revise', 'change_category', 'lock_points', 'sibling', 'priority', 'cancel_fix']
+const ACTIONS: DesignTaskAction[] = ['claim', 'unclaim', 'submit', 'edit_submission', 'approve', 'return', 'assign', 'update', 'pause', 'resume', 'void', 'annotate', 'void_sku', 'withdraw_approval', 'revise', 'change_category', 'lock_points', 'sibling', 'priority', 'cancel_fix']
 
 /** Every move refused with `reason`, except those `allowed` lists or `given` states. */
 export function actions(

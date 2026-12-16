@@ -10,7 +10,7 @@ a fact, not a warning: some products print a full background.
   first frame. Pillow's own pixel limit stays: a decompression bomb is an image that cannot be opened. An image that
   cannot be read is logged with the task's name only. A bucket that is down leaves that round unchecked for the next
   run and the other rounds go on.
-- Queued (`queue`) by `design_task.submit` after the commit, so the next submission with images also checks an older
+- Queued (`queue`) by `design_task.submit` (and `edit_submission`, which empties the check of the round it changes) after the commit, so the next submission with images also checks an older
   round left unchecked; a queue that is down leaves the round unchecked and the submission stands. Nothing here gates
   the decision.
 """
@@ -134,7 +134,12 @@ def check(task: str) -> None:
 		except StorageUnavailable:
 			frappe.log_error(title="Design round image not checked", message=f"{task}: StorageUnavailable")
 			continue
-		frappe.db.set_value(ROUND, row.name, "file_check", json.dumps(facts), update_modified=False)
+		# Only on the images read: the designer may have changed the round meanwhile (`design_task.edit_submission`).
+		frappe.db.sql(
+			"update `tabVET Design Task Round` set file_check = %s "
+			"where name = %s and result_files = %s and ifnull(file_check, '') = ''",
+			(json.dumps(facts), row.name, row.result_files),
+		)
 		_commit()
 
 

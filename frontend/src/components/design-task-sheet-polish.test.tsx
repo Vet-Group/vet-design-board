@@ -101,7 +101,7 @@ describe('DesignTaskSheet body order', () => {
   it('puts the rounds before the brief, and the brief before the history and the comments, for a returned task', () => {
     renderSheet(returned())
     const brief = screen.getByRole('region', { name: 'Yêu cầu' })
-    const rounds = screen.getByRole('region', { name: 'Bài nộp' })
+    const rounds = screen.getByRole('region', { name: 'Kết quả thiết kế' })
     const history = screen.getByRole('region', { name: 'Lịch sử' })
     const comments = screen.getByRole('region', { name: 'Bình luận' })
     expect(before(rounds, brief)).toBe(true)
@@ -120,10 +120,10 @@ describe('DesignTaskSheet decision', () => {
 
   it('shows the latest submitted image large above the buttons, and opens it in the lightbox', async () => {
     renderSheet(inReview(), true)
-    const step = screen.getByRole('region', { name: 'Duyệt bài nộp' })
+    const step = screen.getByRole('region', { name: 'Duyệt kết quả' })
     const image = within(step).getByRole('button', { name: 'Xem lớn: Lần 2 · ảnh 1' })
     expect(within(step).queryByRole('button', { name: 'Xem lớn: Lần 1 · ảnh 1' })).toBeNull()
-    expect(within(step).getByText('Còn 1 ảnh khác trong mục Bài nộp.')).toBeTruthy()
+    expect(within(step).getByText('Còn 1 ảnh khác trong mục Kết quả thiết kế.')).toBeTruthy()
     expect(before(image, within(step).getByRole('button', { name: 'Duyệt' }))).toBe(true)
     expect(before(image, within(step).getByRole('button', { name: 'Trả sửa' }))).toBe(true)
     await userEvent.click(image)
@@ -132,7 +132,7 @@ describe('DesignTaskSheet decision', () => {
 
   it('shows no image box for a round of links only', () => {
     renderSheet(sheet({ task: fields({ status: 'submitted', designer: DESIGNER, rounds_count: 1 }), rounds: [round()], actions: actions(['approve', 'return'], {}, NOT_NOW) }), true)
-    expect(within(screen.getByRole('region', { name: 'Duyệt bài nộp' })).queryByRole('button', { name: /^Xem lớn/ })).toBeNull()
+    expect(within(screen.getByRole('region', { name: 'Duyệt kết quả' })).queryByRole('button', { name: /^Xem lớn/ })).toBeNull()
   })
 })
 
@@ -235,13 +235,13 @@ describe('DesignTaskSheet cancel', () => {
   })
 
   it('shows a refusal in the server words and keeps the reason that was typed', async () => {
-    runs.withdraw.mockRejectedValue({ kind: 'server', status: 417, title: 'Máy chủ báo lỗi', detail: 'Task đã có bài nộp, không rút yêu cầu được.' } satisfies UiError)
+    runs.withdraw.mockRejectedValue({ kind: 'server', status: 417, title: 'Máy chủ báo lỗi', detail: 'Task đã có kết quả gửi duyệt, không rút yêu cầu được.' } satisfies UiError)
     const props = renderSheet(mayWithdraw('in_progress'))
     await pickCancel()
     const step = screen.getByRole('region', { name: 'Huỷ task' })
     await userEvent.type(within(step).getByRole('textbox', { name: 'Lý do' }), 'Khách đổi ý')
     await userEvent.click(within(step).getByRole('button', { name: 'Huỷ task' }))
-    expect(await screen.findByText('Task đã có bài nộp, không rút yêu cầu được.')).toBeTruthy()
+    expect(await screen.findByText('Task đã có kết quả gửi duyệt, không rút yêu cầu được.')).toBeTruthy()
     expect((within(step).getByRole('textbox', { name: 'Lý do' }) as HTMLTextAreaElement).value).toBe('Khách đổi ý')
     expect((within(step).getByRole('button', { name: 'Huỷ task' }) as HTMLButtonElement).disabled).toBe(false)
     expect(props.onDone).not.toHaveBeenCalled()
@@ -390,14 +390,14 @@ describe('DesignTaskSheet on a phone', () => {
       }),
     )
     const bar = screen.getByRole('group', { name: 'Thao tác' })
-    expect(within(bar).getAllByRole('button').map((button) => button.textContent)).toEqual(['Nộp bài', 'Trả lại việc', 'Giao cho', 'Thêm'])
+    expect(within(bar).getAllByRole('button').map((button) => button.textContent)).toEqual(['Gửi kết quả', 'Trả lại việc', 'Giao cho', 'Thêm'])
     expect(within(bar).queryByText('Task đã giao cho người khác.')).toBeNull()
   })
 
   it('shows at most three main moves as buttons, the others in the menu', async () => {
     renderSheet(sheet({ task: fields({ status: 'in_progress', designer: DESIGNER }), actions: actions(['submit', 'unclaim', 'assign', 'update', 'pause'], {}, NOT_NOW) }))
     const bar = screen.getByRole('group', { name: 'Thao tác' })
-    expect(within(bar).getAllByRole('button').map((button) => button.textContent)).toEqual(['Nộp bài', 'Trả lại việc', 'Giao cho', 'Thêm'])
+    expect(within(bar).getAllByRole('button').map((button) => button.textContent)).toEqual(['Gửi kết quả', 'Trả lại việc', 'Giao cho', 'Thêm'])
     await userEvent.click(within(bar).getByRole('button', { name: 'Thêm' }))
     expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Sửa yêu cầu', 'Tạm ngưng'])
   })

@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { roundPictures, type Picture, type Review } from '../../components/design-round-images'
 import { Button, Kbd, Popover, PopoverContent, PopoverTrigger, type UiError } from '@vet/ui'
 import { claimWithUndo, type MoveRunner, type UndoMove, skuLabel, useApproveDesignTask, useClaimDesignTask, useDesignTaskRead, useUnclaimDesignTask } from '../../lib/design-board-api'
-import type { DesignTaskCard, DesignTaskSheet } from '../../types/design-board'
+import type { DesignTaskCard, DesignTaskRound, DesignTaskSheet } from '../../types/design-board'
 
 const DesignLightbox = lazy(() => import('../../components/design-lightbox'))
 
@@ -25,7 +25,8 @@ const typedIn = (target: EventTarget | null): boolean =>
   target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))
 
 export const NO_PICTURE = 'Task chưa có ảnh để xem nhanh.'
-export const NEWER_ROUND = 'Task có lần nộp mới hơn trên bảng. Mở task để xem trước khi duyệt.'
+export const NEWER_ROUND = 'Task có lần gửi mới hơn trên bảng. Mở task để xem trước khi duyệt.'
+export const EDITED_ROUND = 'Designer vừa sửa kết quả. Mở task để xem trước khi duyệt.'
 
 type KeyPress = Pick<KeyboardEvent, 'key' | 'altKey' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'target' | 'defaultPrevented'> & Partial<Pick<KeyboardEvent, 'getModifierState'>>
 
@@ -85,9 +86,9 @@ function lookPictures(card: DesignTaskCard, sheet: DesignTaskSheet): Picture[] {
 }
 
 /** The round the quick look shows, when it is the last one of a task waiting for a decision: the one "Duyệt" names. */
-function lookedRound(sheet: DesignTaskSheet): number | null {
+function lookedRound(sheet: DesignTaskSheet): DesignTaskRound | null {
   const last = sheet.rounds.at(-1)
-  return sheet.task.status === 'submitted' && last && roundPictures(last).length ? last.round_no : null
+  return sheet.task.status === 'submitted' && last && roundPictures(last).length ? last : null
 }
 
 export const cardElement = (name: string): HTMLElement | undefined => Array.from(document.querySelectorAll<HTMLElement>(CARD)).find((element) => element.dataset.task === name)
@@ -110,7 +111,7 @@ const cardElements = (): HTMLElement[] =>
  * The keys of the board, Linear-style: J and K move the focus to the next or the card before (in the order of the
  * columns), Space opens the quick look of the focused card, Enter its sheet. For who may decide on a card waiting for
  * a decision, A approves the round the board shows, through the same call and checks as "Duyệt" in the sheet, and R
- * opens the sheet's "Duyệt bài nộp", where sending the work back asks for its reason. T takes a "Chờ làm" card through
+ * opens the sheet's "Duyệt kết quả", where sending the work back asks for its reason. T takes a "Chờ làm" card through
  * the call of "Nhận việc"; X selects the focused card (`onSelect`); the keys of the head (Q, /, N, Shift+X, Escape) are the screen's to answer (`onAction`).
  */
 export function useBoardKeys({
@@ -162,9 +163,10 @@ export function useBoardKeys({
       deciding.current = false
     }
   }
-  const approveRound = async (card: DesignTaskCard, seen: number) => {
+  // `seen`: the round and the edit of it the person saw (`approve` refuses a round changed since).
+  const approveRound = async (card: DesignTaskCard, seen: DesignTaskRound) => {
     const next = nextInColumn(card.name)
-    await move(card.name, 'done', () => approve({ task: card.name, seen_round: seen }))
+    await move(card.name, 'done', () => approve({ task: card.name, seen_round: seen.round_no, seen_edits: seen.edits }))
     onDone(`Đã duyệt ${skuLabel(card.sku)}`)
     // The approved card has left the column: the focus stays in it, on the card that took its place.
     if (next) focusCard(cardElement(next))
@@ -176,7 +178,9 @@ export function useBoardKeys({
       if (!sheet.actions.approve.allowed) return onSay(sheet.actions.approve.reason || 'Bạn không duyệt được task này.')
       // The round the person saw on the board: one handed in since is never decided unseen.
       if (!round || round.round_no !== card.rounds_count) return onSay(NEWER_ROUND)
-      await approveRound(card, round.round_no)
+      // Nor one its designer changed after the card was drawn: the approval names the edit on the board, not the read's.
+      if (round.edits !== (card.last_edits ?? 0)) return onSay(EDITED_ROUND)
+      await approveRound(card, round)
     })
   const claimCard = (card: DesignTaskCard) =>
     once(async () => {
@@ -282,7 +286,7 @@ const SHORTCUTS: { keys: string[]; text: string; lead?: true; create?: true; min
   { keys: ['J', 'K'], text: 'Thẻ sau, thẻ trước' },
   { keys: ['Space'], text: 'Xem nhanh ảnh' },
   { keys: ['Enter'], text: 'Mở task' },
-  { keys: ['A'], text: 'Duyệt bài đang chờ', lead: true },
+  { keys: ['A'], text: 'Duyệt kết quả đang chờ', lead: true },
   { keys: ['R'], text: 'Trả sửa (cần lý do)', lead: true },
   { keys: ['T'], text: 'Nhận việc (thẻ Chờ làm)' },
   { keys: ['Q'], text: 'Bật hoặc tắt', mine: true },

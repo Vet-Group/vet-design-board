@@ -1450,7 +1450,7 @@ describe('DesignBoard address', () => {
     state.board = query(board([card({ status: 'submitted' })]))
     state.sheet = sheet({ task: fields({ status: 'submitted', designer: DESIGNER }), rounds: [round()], actions: actions(['approve', 'return']) })
     renderBoard('/design/board?task=DT-0001&decide=1')
-    expect(within(screen.getByRole('dialog', { name: 'MUG-ABC61' })).getByRole('region', { name: 'Duyệt bài nộp' })).toBeTruthy()
+    expect(within(screen.getByRole('dialog', { name: 'MUG-ABC61' })).getByRole('region', { name: 'Duyệt kết quả' })).toBeTruthy()
   })
 
   describe('after a decision', () => {
@@ -1591,14 +1591,14 @@ describe('DesignBoard grid', () => {
     await userEvent.click(screen.getByRole('button', { name: /^Cao hàng/ }))
     await userEvent.click(screen.getByRole('menuitemradio', { name: 'cao' }))
     await waitFor(() => expect(params().get('rowh')).toBe('tall'))
-    await userEvent.click(within(screen.getByRole('table', { name: 'Lưới task thiết kế' })).getByRole('button', { name: 'Lần nộp' }))
+    await userEvent.click(within(screen.getByRole('table', { name: 'Lưới task thiết kế' })).getByRole('button', { name: 'Lần gửi' }))
     await waitFor(() => expect(params().get('sort')).toBe('rounds_count desc'))
     unmount()
     window.localStorage.clear()
     renderBoard('/design/board?view=grid&sort=rounds_count%20desc&cols=sku,rounds_count&rowh=short&group=status')
     const grid = await screen.findByRole('table', { name: 'Lưới task thiết kế' })
-    expect(within(grid).getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual(['#Số thứ tự', 'SKU', 'Lần nộp'])
-    expect(within(grid).getByRole('columnheader', { name: /Lần nộp/ }).getAttribute('aria-sort')).toBe('descending')
+    expect(within(grid).getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual(['#Số thứ tự', 'SKU', 'Lần gửi'])
+    expect(within(grid).getByRole('columnheader', { name: /Lần gửi/ }).getAttribute('aria-sort')).toBe('descending')
     expect(screen.getByRole('button', { name: /^Cao hàng/ }).textContent).toBe('Cao hàng: thấp')
     expect(params().get('cols')).toBe('sku,rounds_count')
   })
@@ -1881,17 +1881,17 @@ describe('DesignBoard drag and drop', () => {
 
   it('claims a task dropped on "Đang thiết kế" through the call of the sheet', async () => {
     state.board = query(board([card()]))
-    readRun.mockResolvedValue(sheet({ actions: actions(['claim'], { submit: { allowed: false, reason: 'Chỉ designer của task mới nộp bài được.' } }, NOT_NOW) }))
+    readRun.mockResolvedValue(sheet({ actions: actions(['claim'], { submit: { allowed: false, reason: 'Chỉ designer của task mới gửi kết quả được.' } }, NOT_NOW) }))
     claimRun.mockResolvedValue('in_progress')
     renderBoard('/design/board')
     await pick(/MUG-ABC61/)
     expect(readRun).toHaveBeenCalledWith({ name: 'DT-0001' })
     // While the card moves, a column whose move is closed says why.
-    expect(await within(column(/^Chờ duyệt/)).findByText('Chỉ designer của task mới nộp bài được.')).toBeTruthy()
+    expect(await within(column(/^Chờ duyệt/)).findByText('Chỉ designer của task mới gửi kết quả được.')).toBeTruthy()
     expect(dropOn(column(/^Đang thiết kế/))).toBe(true)
     await waitFor(() => expect(claimRun).toHaveBeenCalledWith({ task: 'DT-0001', seen_status: 'todo' }))
     expect(await within(toast()).findByText('Đã nhận việc MUG-ABC61')).toBeTruthy()
-    expect(within(column(/^Chờ duyệt/)).queryByText('Chỉ designer của task mới nộp bài được.')).toBeNull()
+    expect(within(column(/^Chờ duyệt/)).queryByText('Chỉ designer của task mới gửi kết quả được.')).toBeNull()
     // The move reads the board again itself; the board is not read a second time on top of it.
     expect(state.board.reload).not.toHaveBeenCalled()
   })
@@ -1911,7 +1911,7 @@ describe('DesignBoard drag and drop', () => {
     const back = () => screen.getByRole('button', { name: 'Hoàn tác' })
     const claimed = async () => {
       state.board = query(board([card()]))
-      readRun.mockResolvedValue(sheet({ actions: actions(['claim'], { submit: { allowed: false, reason: 'Chỉ designer của task mới nộp bài được.' } }, NOT_NOW) }))
+      readRun.mockResolvedValue(sheet({ actions: actions(['claim'], { submit: { allowed: false, reason: 'Chỉ designer của task mới gửi kết quả được.' } }, NOT_NOW) }))
       claimRun.mockResolvedValue('in_progress')
       unclaimRun.mockResolvedValue('todo')
       renderBoard('/design/board')
@@ -1980,9 +1980,9 @@ describe('DesignBoard drag and drop', () => {
         await act(() => vi.advanceTimersByTimeAsync(10_000))
         expect(back()).toBeTruthy()
         await pick(/MUG-ABC61/)
-        expect(await within(column(/^Chờ duyệt/)).findByText('Chỉ designer của task mới nộp bài được.')).toBeTruthy()
+        expect(await within(column(/^Chờ duyệt/)).findByText('Chỉ designer của task mới gửi kết quả được.')).toBeTruthy()
         dropOn(column(/^Chờ duyệt/))
-        expect(await within(toast()).findByText('Chỉ designer của task mới nộp bài được.')).toBeTruthy()
+        expect(await within(toast()).findByText('Chỉ designer của task mới gửi kết quả được.')).toBeTruthy()
         expect(screen.queryByRole('button', { name: 'Hoàn tác' })).toBeNull()
         expect(unclaimRun).not.toHaveBeenCalled()
       } finally {
@@ -2071,7 +2071,7 @@ describe('DesignBoard drag and drop', () => {
     expect(claimRun).not.toHaveBeenCalled()
   })
 
-  it('opens the sheet at "Nộp bài" for a card dropped on "Chờ duyệt", a move that asks for files', async () => {
+  it('opens the sheet at "Gửi kết quả" for a card dropped on "Chờ duyệt", a move that asks for files', async () => {
     const inHand = sheet({ task: fields({ status: 'in_progress', designer: DESIGNER }), actions: actions(['submit']) })
     state.board = query(board([card({ status: 'in_progress', designer: DESIGNER })]))
     state.sheet = inHand
@@ -2081,7 +2081,7 @@ describe('DesignBoard drag and drop', () => {
     expect(await within(column(/^Xong/)).findByText(NO_RIGHT)).toBeTruthy()
     expect(dropOn(column(/^Chờ duyệt/))).toBe(true)
     const dialog = await screen.findByRole('dialog', { name: 'MUG-ABC61' })
-    expect(within(dialog).getByRole('region', { name: 'Nộp bài' })).toBeTruthy()
+    expect(within(dialog).getByRole('region', { name: 'Gửi kết quả' })).toBeTruthy()
     await waitFor(() => expect(new URLSearchParams(window.location.search).get('step')).toBe('submit'))
   })
 

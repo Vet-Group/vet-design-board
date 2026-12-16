@@ -35,21 +35,21 @@ describe('DecisionStep', () => {
   const task = fields({ status: 'submitted', designer: DESIGNER })
   const show = () => {
     const onDone = vi.fn()
-    render(<DecisionStep task={task} round={round({ round_no: 2 })} nameOf={nameOf} move={move as never} onBack={vi.fn()} onDone={onDone} />)
+    render(<DecisionStep task={task} round={round({ round_no: 2, edits: 2 })} nameOf={nameOf} move={move as never} onBack={vi.fn()} onDone={onDone} />)
     return onDone
   }
 
   it('reads in the order of a decision box: the change, who handed in what, then the note and the buttons', () => {
     show()
-    const step = screen.getByRole('region', { name: 'Duyệt bài nộp' })
+    const step = screen.getByRole('region', { name: 'Duyệt kết quả' })
     const change = within(step).getByRole('region', { name: 'Thay đổi' })
     expect(change.textContent).toContain('Trạng thái')
     expect(change.textContent).toContain('Chờ duyệt')
     expect(change.textContent).toContain('Xong')
     expect(within(step).getByText(/Designer One/)).toBeTruthy()
     const text = step.textContent ?? ''
-    expect(text.indexOf('Thay đổi')).toBeLessThan(text.indexOf('Bài nộp'))
-    expect(text.indexOf('Bài nộp')).toBeLessThan(text.indexOf('Lý do trả sửa'))
+    expect(text.indexOf('Thay đổi')).toBeLessThan(text.indexOf('Kết quả'))
+    expect(text.indexOf('Kết quả')).toBeLessThan(text.indexOf('Lý do trả sửa'))
   })
 
   it('needs a note only to send the work back', async () => {
@@ -63,22 +63,32 @@ describe('DecisionStep', () => {
     await userEvent.click(button('Trả sửa'))
     await waitFor(() => expect(onDone).toHaveBeenCalledWith('Đã trả sửa MUG-ABC61'))
     expect(move.mock.calls[0]?.slice(0, 2)).toEqual(['DT-0001', 'returned'])
-    expect(runs.giveBack).toHaveBeenCalledWith({ task: 'DT-0001', seen_round: 2, reason: 'Màu chưa đúng' })
+    expect(runs.giveBack).toHaveBeenCalledWith({ task: 'DT-0001', seen_round: 2, seen_edits: 2, reason: 'Màu chưa đúng' })
   })
 
-  it('says how many pins the round has', () => {
+  it("shows the server's refusal when the designer changed the round after it was opened", async () => {
+    runs.approve.mockRejectedValue({ kind: 'server', status: 417, title: 'Không lưu được', detail: 'Designer vừa sửa kết quả. Xem lại rồi duyệt.' })
+    const onDone = show()
+    await userEvent.click(button('Duyệt'))
+    expect(await screen.findByText('Designer vừa sửa kết quả. Xem lại rồi duyệt.')).toBeTruthy()
+    expect(runs.approve).toHaveBeenCalledWith({ task: 'DT-0001', seen_round: 2, seen_edits: 2 })
+    expect(onDone).not.toHaveBeenCalled()
+  })
+
+  it('says how many pins the round has on the images it still holds', () => {
     const pin = { file_url: '/private/files/a.png', x: 0.5, y: 0.5, note: 'x', author: DESIGNER, creation: '2026-12-02 10:00:00', mine: 0 as const }
     render(
       <DecisionStep
         task={task}
-        round={round({ round_no: 2, pins: [{ ...pin, name: 'p1' }, { ...pin, name: 'p2' }] })}
+        // p3 was on an image the designer took out of the round ("Sửa kết quả").
+        round={round({ round_no: 2, result_files: '/private/files/a.png', pins: [{ ...pin, name: 'p1' }, { ...pin, name: 'p2' }, { ...pin, name: 'p3', file_url: '/private/files/gone.png' }] })}
         nameOf={nameOf}
         move={move as never}
         onBack={vi.fn()}
         onDone={vi.fn()}
       />,
     )
-    expect(screen.getByRole('region', { name: 'Duyệt bài nộp' }).textContent).toContain('Ghim trên ảnh2')
+    expect(screen.getByRole('region', { name: 'Duyệt kết quả' }).textContent).toContain('Ghim trên ảnh2')
   })
 
   it('shows the check of the round images before the decision', () => {
@@ -92,16 +102,16 @@ describe('DecisionStep', () => {
         onDone={vi.fn()}
       />,
     )
-    const check = within(screen.getByRole('region', { name: 'Duyệt bài nộp' })).getByRole('list', { name: 'Kiểm tra ảnh lần 2' })
+    const check = within(screen.getByRole('region', { name: 'Duyệt kết quả' })).getByRole('list', { name: 'Kiểm tra ảnh lần 2' })
     expect(within(check).getByText('DPI thấp (72)')).toBeTruthy()
     expect(within(check).getByText('Ảnh nhỏ (600 px)')).toBeTruthy()
   })
 
   it('keeps a refused decision in the step, in the server words', async () => {
-    runs.approve.mockRejectedValue({ kind: 'server', status: 417, title: 'Máy chủ báo lỗi', detail: 'Đã có lần nộp mới hơn.' })
+    runs.approve.mockRejectedValue({ kind: 'server', status: 417, title: 'Máy chủ báo lỗi', detail: 'Đã có lần gửi mới hơn.' })
     const onDone = show()
     await userEvent.click(button('Duyệt'))
-    expect(await screen.findByText('Đã có lần nộp mới hơn.')).toBeTruthy()
+    expect(await screen.findByText('Đã có lần gửi mới hơn.')).toBeTruthy()
     expect(onDone).not.toHaveBeenCalled()
   })
 })

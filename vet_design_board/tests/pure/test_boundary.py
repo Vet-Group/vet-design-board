@@ -102,6 +102,7 @@ ADDED_AFTER_MOVE = {
 	"vet_design_board.design_task.unclaim",
 	"vet_design_board.design_task.cancel_fix",
 	"vet_design_board.design_task.withdraw_approval",
+	"vet_design_board.design_task.edit_submission",
 	"vet_design_board.screens.design_board.changed",
 	"vet_design_board.screens.design_board.grid",
 	"vet_design_board.screens.design_overview.lead_stats",

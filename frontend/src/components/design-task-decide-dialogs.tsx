@@ -21,7 +21,7 @@ import type { DesignBoardOptions, DesignTaskFields, DesignTaskRound } from '../t
 export type NameOf = (user: string | null | undefined) => string
 
 /**
- * "Duyệt bài nộp", in the order of a decision box (workspace rule 1): the change, then who handed in what and when,
+ * "Duyệt kết quả", in the order of a decision box (workspace rule 1): the change, then who handed in what and when,
  * then the note and the buttons. The note is needed only to send the work back ("Trả sửa"); the decision names the
  * round the person saw, so a newer round is never decided unseen.
  */
@@ -45,9 +45,11 @@ export function DecisionStep({
   const giveBack = useReturnDesignTask()
   const step = useStepRun(onDone)
   const pictures = roundPictures(round)
+  // A pin stays when its image leaves the round ("Sửa kết quả"): only the pins of the images the round holds count.
+  const pinned = round.pins?.filter((pin) => pictures.some((picture) => picture.url === pin.file_url)).length ?? 0
   return (
     <Step
-      title="Duyệt bài nộp"
+      title="Duyệt kết quả"
       error={step.error}
       buttons={
         <>
@@ -58,7 +60,7 @@ export function DecisionStep({
             disabled={note.trim() === '' || step.busy}
             onClick={() =>
               void step.run(async () => {
-                await move(task.name, 'returned', () => giveBack.run({ task: task.name, seen_round: round.round_no, reason: note.trim() }))
+                await move(task.name, 'returned', () => giveBack.run({ task: task.name, seen_round: round.round_no, seen_edits: round.edits, reason: note.trim() }))
                 return `Đã trả sửa ${skuLabel(task.sku)}`
               })
             }
@@ -70,7 +72,7 @@ export function DecisionStep({
             disabled={step.busy}
             onClick={() =>
               void step.run(async () => {
-                await move(task.name, 'done', () => approve.run({ task: task.name, seen_round: round.round_no }))
+                await move(task.name, 'done', () => approve.run({ task: task.name, seen_round: round.round_no, seen_edits: round.edits }))
                 return `Đã duyệt ${skuLabel(task.sku)}`
               })
             }
@@ -82,8 +84,8 @@ export function DecisionStep({
     >
       {pictures.length ? (
         <div className="mx-auto flex w-full max-w-[560px] flex-col gap-1">
-          <Pictures large pictures={pictures.slice(0, 1)} />
-          {pictures.length > 1 ? <p className="m-0 text-[12.5px] text-muted">Còn {formatNumber(pictures.length - 1)} ảnh khác trong mục Bài nộp.</p> : null}
+          <Pictures size="large" pictures={pictures.slice(0, 1)} />
+          {pictures.length > 1 ? <p className="m-0 text-[12.5px] text-muted">Còn {formatNumber(pictures.length - 1)} ảnh khác trong mục Kết quả thiết kế.</p> : null}
         </div>
       ) : null}
       <ChangeBlock
@@ -91,10 +93,10 @@ export function DecisionStep({
         fields={[{ field: 'status', label: 'Trạng thái', state: 'changed', before: DESIGN_STATUS_LABEL.submitted, value: DESIGN_STATUS_LABEL.done }]}
       />
       <div className="flex flex-col gap-1">
-        <FieldRow label="Bài nộp">
+        <FieldRow label="Kết quả">
           Lần {formatNumber(round.round_no)} · {nameOf(round.designer)} · {formatServerDatetime(round.submitted_at)}
         </FieldRow>
-        {round.pins?.length ? <FieldRow label="Ghim trên ảnh">{formatNumber(round.pins.length)}</FieldRow> : null}
+        {pinned ? <FieldRow label="Ghim trên ảnh">{formatNumber(pinned)}</FieldRow> : null}
       </div>
       <RoundFileCheck round={round} />
       <Field label="Lý do trả sửa" hint={note.trim() === '' ? 'Gõ lý do để trả sửa.' : undefined}>

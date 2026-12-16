@@ -34,10 +34,10 @@ from vet_design_board.design_board_setup import CATEGORY, FULFILLMENT, ORDER_LIN
 ORDER = "order"
 SAVEPOINT = "order_task_submit"
 # What no order task does: nobody decides it, it has no SKU of its own and is not a base for a sibling.
-REFUSED = ("approve", "return", "withdraw_approval", "revise", "void_sku", "sibling")
+REFUSED = ("approve", "return", "edit_submission", "withdraw_approval", "revise", "void_sku", "sibling")
 NOT_FOR_ORDER = "Task trả đơn không dùng thao tác này."
 NO_FILE = "Task trả đơn nhận đúng một file in (PNG, JPG hoặc PDF)."
-SAME_FILE = "File này giống hệt file đang dùng trong đơn, hãy nộp file đã sửa."
+SAME_FILE = "File này giống hệt file đang dùng trong đơn, hãy gửi file đã sửa."
 # What the bell of the requester says for each answer of `take_in_board_file` (`design_task_notice.TOLD`).
 BELL_OF = {"taken_in": "submit_order", "duplicate": "submit_order_same", "kept_existing": "submit_order_kept"}
 

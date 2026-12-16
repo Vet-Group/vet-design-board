@@ -658,7 +658,7 @@ function BoardSkeleton() {
   )
 }
 
-/** SKU · Store · Loại việc · Loại thiết kế · Designer · Trạng thái · Ưu tiên · Hạn · Lần nộp · Sales (not for a partner) · Điểm; the server sorts by SKU and deadline. */
+/** SKU · Store · Loại việc · Loại thiết kế · Designer · Trạng thái · Ưu tiên · Hạn · Lần gửi · Sales (not for a partner) · Điểm; the server sorts by SKU and deadline. */
 function listColumns(options: DesignBoardOptions | null, onOpen: (name: string) => void, withSales: boolean): ColumnDef<DesignTaskRow>[] {
   const sales: ColumnDef<DesignTaskRow> = {
     id: 'sales',
@@ -714,7 +714,7 @@ function listColumns(options: DesignBoardOptions | null, onOpen: (name: string) 
     },
     { id: 'priority', header: 'Ưu tiên', cell: ({ row }) => (row.original.priority ? <PriorityChip priority={row.original.priority} /> : '—') },
     { id: 'deadline', header: 'Hạn', cell: ({ row }) => <span className="whitespace-nowrap tabular-nums">{row.original.deadline ? <DueText card={row.original} /> : '—'}</span> },
-    { id: 'rounds_count', header: 'Lần nộp', enableSorting: false, cell: ({ row }) => <span className="tabular-nums">{formatNumber(row.original.rounds_count)}</span> },
+    { id: 'rounds_count', header: 'Lần gửi', enableSorting: false, cell: ({ row }) => <span className="tabular-nums">{formatNumber(row.original.rounds_count)}</span> },
     ...(withSales ? [sales] : []),
     {
       id: 'points',

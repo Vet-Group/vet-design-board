@@ -41,6 +41,8 @@ TOLD = {
 	"claim": ("requested_by", "Đã nhận việc", None),
 	"unclaim": ("requested_by", "Đã trả lại việc", None),
 	"submit": ("requested_by", "Chờ duyệt", CHECK),
+	# The round waiting for a decision changed: whoever asked looks again before deciding.
+	"edit_submission": ("requested_by", "Kết quả đã sửa", None),
 	"approve": ("designer", "Đã duyệt", "Đã duyệt"),
 	"return": ("designer", "Trả sửa", FIX),
 	"withdraw_approval": ("designer", "Rút duyệt", None),

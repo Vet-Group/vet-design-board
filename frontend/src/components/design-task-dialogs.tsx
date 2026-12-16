@@ -1,4 +1,4 @@
-import { ChevronDown } from 'lucide-react'
+import { ChevronDown, X } from 'lucide-react'
 import { useCallback, useEffect, useId, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { Combobox, PickerField, type ComboOption } from './combobox'
 import { DeadlineField } from './deadline-picker'
@@ -30,8 +30,9 @@ import {
   toDatetimeLocal,
   useDebounced,
 } from '@vet/ui'
-import { AMAZON_LISTING_LABEL, type BriefChanges, type CreateArgs, CREATIVE_RATIO_LABEL, DESIGN_WORK_TYPE_LABEL, isOrderTask, type MoveRunner, skuLabel, uploadImages, useAnnotateDesignTask, useAssignDesignTask, newRequestKey, useCreateDesignTask, useSkuLookup, useSubmitDesignTask, useUpdateDesignTask, VIDEO_REVIEW_LABEL } from '../lib/design-board-api'
-import type { DesignBoardOptions, DesignCategoryOption, DesignOrderTakeIn, DesignPriority, DesignSkuMatch, DesignTaskCreated, DesignTaskFields } from '../types/design-board'
+import { fileName } from './design-round-images'
+import { AMAZON_LISTING_LABEL, type BriefChanges, type CreateArgs, CREATIVE_RATIO_LABEL, DESIGN_WORK_TYPE_LABEL, editWithUndo, isOrderTask, type MoveRunner, roundFiles, skuLabel, type Undoable, type UndoMove, uploadImages, useAnnotateDesignTask, useAssignDesignTask, newRequestKey, useCreateDesignTask, useEditSubmission, useSkuLookup, useSubmitDesignTask, useUpdateDesignTask, VIDEO_REVIEW_LABEL } from '../lib/design-board-api'
+import type { DesignBoardOptions, DesignCategoryOption, DesignOrderTakeIn, DesignPriority, DesignSkuMatch, DesignTaskCreated, DesignTaskFields, DesignTaskRound } from '../types/design-board'
 
 /** The longest theme the server keeps (`design_task.THEME_LENGTH`) and the most a brief may ask for. */
 const THEME_LENGTH = 140
@@ -45,8 +46,8 @@ export const PAST_DEADLINE = 'Hạn đã qua. Chọn một thời điểm sau b�
 /** A `datetime-local` value, read as Vietnam time as the server reads it, that is not after now; the server refuses it too. */
 export const isPast = (local: string): boolean => local !== '' && !isFutureLocal(local)
 
-/** What a step of the sheet says when it is done: the words of the toast. */
-export type StepDone = (message: string) => void
+/** What a step of the sheet says when it is done: the words of the toast, and the way back when the move has one. */
+export type StepDone = (message: string, undo?: UndoMove) => void
 
 /**
  * One step of the task sheet, inside its dialog (a dialog is one layer): a titled frame with its fields, the error of
@@ -72,12 +73,14 @@ export function useStepRun(onDone: StepDone) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<UiError | null>(null)
   const [written, setWritten] = useState(false)
-  const run = async (work: (wrote: () => void) => Promise<string>) => {
+  const run = async (work: (wrote: () => void) => Promise<string | Undoable>) => {
     setBusy(true)
     setError(null)
     setWritten(false)
     try {
-      onDone(await work(() => setWritten(true)))
+      const said = await work(() => setWritten(true))
+      if (typeof said === 'string') onDone(said)
+      else onDone(said.message, said.undo)
     } catch (failure) {
       setError(failure as UiError)
     } finally {
@@ -754,17 +757,21 @@ export function EditBriefStep({ task, options, onBack, onDone }: { task: DesignT
 
 /** What the toast of an order task's submit says for what vet_erp did with the file. */
 const TAKE_IN_SAID: Record<DesignOrderTakeIn, (sku: string) => string> = {
-  taken_in: (sku) => `Đã nộp file ${sku}, file đã vào đơn`,
-  duplicate: (sku) => `Đã nộp file ${sku}: file này giống file đang dùng trong đơn, đơn không đổi`,
-  kept_existing: (sku) => `Đã nộp file ${sku}: đơn đang dùng một file khác nên file này chưa được thay vào`,
+  taken_in: (sku) => `Đã gửi file ${sku}, file đã vào đơn`,
+  duplicate: (sku) => `Đã gửi file ${sku}: file này giống file đang dùng trong đơn, đơn không đổi`,
+  kept_existing: (sku) => `Đã gửi file ${sku}: đơn đang dùng một file khác nên file này chưa được thay vào`,
 }
 
 /**
- * "Nộp bài": the round's links, images, or both; one of them is needed, as the server asks. The note is optional. An order
+ * "Gửi kết quả": the round's links, images, or both; one of them is needed, as the server asks. The note is optional. An order
  * task takes exactly one image, the print file: the server puts it in the order and the task is done, so there are no links
- * and no seller to wait for.
+ * and no seller to wait for. With `round`, the same step changes that round while it waits for a decision ("Sửa kết quả").
  */
-export function SubmitStep({ task, move, onBack, onDone }: { task: DesignTaskFields; move: MoveRunner; onBack: () => void; onDone: StepDone }) {
+export function SubmitStep({ round, ...props }: { task: DesignTaskFields; round?: DesignTaskRound; move: MoveRunner; onBack: () => void; onDone: StepDone }) {
+  return round ? <EditResultStep {...props} round={round} /> : <SendResultStep {...props} />
+}
+
+function SendResultStep({ task, move, onBack, onDone }: { task: DesignTaskFields; move: MoveRunner; onBack: () => void; onDone: StepDone }) {
   const order = isOrderTask(task)
   const [links, setLinks] = useState('')
   const images = usePickedImages()
@@ -778,13 +785,13 @@ export function SubmitStep({ task, move, onBack, onDone }: { task: DesignTaskFie
       const answer = await move(task.name, order ? 'done' : 'submitted', () =>
         submit.run({ task: task.name, seen_status: task.status, result_links: links.trim() || undefined, result_files: resultFiles, note: note.trim() || undefined }),
       )
-      if (!order) return `Đã nộp bài ${skuLabel(task.sku)}`
+      if (!order) return `Đã gửi kết quả ${skuLabel(task.sku)}`
       const state = typeof answer === 'string' ? 'taken_in' : answer.state
       return TAKE_IN_SAID[state](skuLabel(task.sku))
     })
   return (
     <Step
-      title={order ? 'Nộp file in' : 'Nộp bài'}
+      title={order ? 'Gửi file in' : 'Gửi kết quả'}
       error={step.error}
       buttons={
         <>
@@ -792,7 +799,7 @@ export function SubmitStep({ task, move, onBack, onDone }: { task: DesignTaskFie
             Quay lại
           </Button>
           <Button variant="primary" disabled={!ready || step.busy} onClick={send}>
-            {step.busy ? 'Đang nộp…' : 'Nộp bài'}
+            {step.busy ? 'Đang gửi…' : 'Gửi kết quả'}
           </Button>
         </>
       }
@@ -803,6 +810,160 @@ export function SubmitStep({ task, move, onBack, onDone }: { task: DesignTaskFie
         </Field>
       )}
       <ImagesField label={order ? 'File in' : 'Ảnh kết quả'} files={images.files} onChange={images.setFiles} progress={images.progress} max={order ? 1 : undefined} types={order ? PRINT_FILE_TYPES : undefined} />
+      <Field label="Ghi chú (không bắt buộc)" hint="Hiện thành bình luận.">
+        <Textarea rows={3} maxLength={MAX_NOTE} value={note} onChange={(event) => setNote(event.target.value)} />
+      </Field>
+    </Step>
+  )
+}
+
+/** One image of the round being edited: the URL it keeps, or the picked file that takes its place. */
+type Slot = { key: string; url: string; file?: File; leaving?: boolean }
+
+/** An image takes this long to leave the list; at once under reduced motion. */
+const LEAVE_MS = 160
+const instantMotion = (): boolean => typeof window.matchMedia !== 'function' || window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
+/** The preview of a slot: the round's image, or the file picked in its place. */
+function SlotThumb({ slot }: { slot: Slot }) {
+  const image = useRef<HTMLImageElement>(null)
+  useEffect(() => {
+    if (!slot.file) return
+    const made = URL.createObjectURL(slot.file)
+    if (image.current) image.current.src = made
+    return () => URL.revokeObjectURL(made)
+  }, [slot.file])
+  return (
+    <span className="grid size-12 shrink-0 place-items-center overflow-hidden rounded-[8px] border border-line bg-app">
+      <img ref={image} src={slot.file ? undefined : slot.url} alt="" width={48} height={48} decoding="async" referrerPolicy="no-referrer" className="size-full object-cover" />
+    </span>
+  )
+}
+
+/**
+ * "Sửa kết quả": the round waiting for a decision, changed by its designer. Each image stays, goes ("Gỡ ảnh") or takes
+ * a picked file in its place ("Thay"); more come through the drop zone, up to the most a round takes. Saved through
+ * `edit_submission` for the round and the edit the designer saw; the toast offers the way back.
+ */
+function EditResultStep({ task, round: opened, move, onBack, onDone }: { task: DesignTaskFields; round: DesignTaskRound; move: MoveRunner; onBack: () => void; onDone: StepDone }) {
+  // The round as the step opened on it: a reload of the sheet meanwhile (an edit in another tab) never pairs its newer
+  // edit count with the images shown here; the server refuses the stale edit instead.
+  const [round] = useState(opened)
+  const before = roundFiles(round)
+  const [links, setLinks] = useState(round.result_links ?? '')
+  const [slots, setSlots] = useState<Slot[]>(() => before.map((url) => ({ key: url, url })))
+  const [added, setAdded] = useState<File[]>([])
+  const [progress, setProgress] = useState<number[] | null>(null)
+  const [note, setNote] = useState('')
+  const edit = useEditSubmission()
+  const step = useStepRun(onDone)
+  const kept = slots.filter((slot) => !slot.leaving)
+  const swapped = kept.filter((slot) => slot.file)
+  const changed =
+    links.trim() !== (round.result_links ?? '').trim() || added.length > 0 || swapped.length > 0 || kept.map((slot) => slot.url).join('\n') !== before.join('\n')
+  const ready = changed && (links.trim() !== '' || kept.length + added.length > 0)
+  const list = useRef<HTMLUListElement>(null)
+  const addZone = useRef<HTMLDivElement>(null)
+  const remove = (key: string) => {
+    // The focus goes to the next image's "Gỡ ảnh", else the previous one's, else to adding images: never to the page.
+    const shown = kept.map((slot) => slot.key)
+    const at = shown.indexOf(key)
+    const target = shown[at + 1] ?? shown[at - 1]
+    const button = [...(list.current?.querySelectorAll<HTMLButtonElement>('button[data-remove]') ?? [])].find((element) => element.dataset.remove === target)
+    if (button) button.focus()
+    else addZone.current?.querySelector<HTMLInputElement>('input[type="file"]')?.focus()
+    if (instantMotion()) return setSlots((now) => now.filter((slot) => slot.key !== key))
+    setSlots((now) => now.map((slot) => (slot.key === key ? { ...slot, leaving: true } : slot)))
+    setTimeout(() => setSlots((now) => now.filter((slot) => slot.key !== key)), LEAVE_MS)
+  }
+  const replace = (key: string, file: File) => setSlots((now) => now.map((slot) => (slot.key === key ? { ...slot, key: `${slot.url}#${file.name}#${file.size}`, file } : slot)))
+  const send = () =>
+    void step.run(async () => {
+      const fresh = [...swapped.map((slot) => slot.file as File), ...added]
+      setProgress(fresh.map(() => 0))
+      let names: string[]
+      try {
+        const sent = await uploadImages(fresh, (at, share) => setProgress((now) => now && now.map((value, index) => (index === at ? share : value))))
+        names = sent ? (JSON.parse(sent) as string[]) : []
+      } finally {
+        setProgress(null)
+      }
+      let at = 0
+      const files = [...kept.map((slot) => (slot.file ? (names[at++] as string) : slot.url)), ...added.map(() => names[at++] as string)]
+      return editWithUndo({
+        sku: task.sku,
+        before: round,
+        args: { task: task.name, seen_round: round.round_no, seen_edits: round.edits, result_links: links.trim(), result_files: JSON.stringify(files), note: note.trim() || undefined },
+        edit: edit.run,
+        move,
+      })
+    })
+  const sending = progress !== null
+  return (
+    <Step
+      title="Sửa kết quả"
+      error={step.error}
+      buttons={
+        <>
+          <Button onClick={onBack} disabled={step.busy}>
+            Quay lại
+          </Button>
+          <Button variant="primary" disabled={!ready || step.busy} onClick={send}>
+            {step.busy ? 'Đang lưu…' : 'Lưu'}
+          </Button>
+        </>
+      }
+    >
+      <Field label="Link kết quả" hint={links.trim() !== '' || kept.length + added.length > 0 ? undefined : 'Cần link hoặc ảnh.'}>
+        <Textarea rows={3} value={links} onChange={(event) => setLinks(event.target.value)} spellCheck={false} />
+      </Field>
+      {slots.length ? (
+        <ul ref={list} aria-label={`Ảnh kết quả lần ${round.round_no}`} className="m-0 flex list-none flex-col gap-1.5 p-0">
+          {slots.map((slot) => {
+            const name = slot.file ? slot.file.name : fileName(slot.url)
+            return (
+              <li
+                key={slot.key}
+                className={cn('flex items-center gap-2 text-[13px] motion-safe:animate-fade-in motion-safe:transition-[opacity,transform] motion-safe:duration-150', slot.leaving && 'pointer-events-none scale-95 opacity-0')}
+              >
+                <SlotThumb slot={slot} />
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className="truncate" title={name}>
+                    {name}
+                  </span>
+                  {slot.file ? <span className="text-[12px] text-muted">Thay cho {fileName(slot.url)}</span> : null}
+                </span>
+                <label className="inline-flex h-8 cursor-pointer items-center rounded-control border border-line bg-surface px-2.5 text-fg hover:bg-selected has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50 has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-fg mobile:h-11">
+                  Thay
+                  <input
+                    type="file"
+                    accept="image/*"
+                    aria-label={`Thay ảnh ${name}`}
+                    disabled={sending || slot.leaving}
+                    onChange={(event) => {
+                      const file = event.target.files?.[0]
+                      event.target.value = ''
+                      if (file?.type.startsWith('image/')) replace(slot.key, file)
+                    }}
+                    className="sr-only"
+                  />
+                </label>
+                <Button
+                  data-remove={slot.key}
+                  size="sm"
+                  variant="ghost"
+                  className="mobile:size-11"
+                  aria-label={`Gỡ ảnh ${name}`} title={`Gỡ ảnh ${name}`} disabled={sending || slot.leaving} onClick={() => remove(slot.key)}>
+                  <X className="size-4" aria-hidden />
+                </Button>
+              </li>
+            )
+          })}
+        </ul>
+      ) : null}
+      <div ref={addZone}>
+        <ImagesField label="Thêm ảnh" files={added} onChange={setAdded} progress={progress && progress.slice(swapped.length)} max={Math.max(0, MAX_IMAGES - kept.length)} />
+      </div>
       <Field label="Ghi chú (không bắt buộc)" hint="Hiện thành bình luận.">
         <Textarea rows={3} maxLength={MAX_NOTE} value={note} onChange={(event) => setNote(event.target.value)} />
       </Field>
@@ -857,7 +1018,7 @@ export function AssignStep({ task, options, onBack, onDone }: { task: DesignTask
 type Notes = { has_sales: 0 | 1; amazon_listing: string; creative_ratio: string; video_review: string }
 
 /**
- * "Cập nhật kết quả": what became of a done task (legacy ones too). Each changed field is one call, as the server
+ * "Cập nhật đánh giá": what became of a done task (legacy ones too). Each changed field is one call, as the server
  * records each note as an event of its own; "Đánh giá video" is only for a video.
  */
 export function AnnotateStep({ task, onBack, onDone }: { task: DesignTaskFields; onBack: () => void; onDone: StepDone }) {
@@ -880,7 +1041,7 @@ export function AnnotateStep({ task, onBack, onDone }: { task: DesignTaskFields;
         await annotate.run({ task: task.name, field, value: notes[field] })
         wrote()
       }
-      return 'Đã cập nhật kết quả'
+      return 'Đã cập nhật đánh giá'
     })
   const choice = <K extends 'amazon_listing' | 'creative_ratio' | 'video_review'>(field: K, label: string, words: Record<string, string>) => (
     <Field label={label}>
@@ -896,7 +1057,7 @@ export function AnnotateStep({ task, onBack, onDone }: { task: DesignTaskFields;
   )
   return (
     <Step
-      title="Cập nhật kết quả"
+      title="Cập nhật đánh giá"
       error={step.error}
       written={step.written}
       buttons={

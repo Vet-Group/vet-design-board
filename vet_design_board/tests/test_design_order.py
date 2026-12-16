@@ -268,6 +268,18 @@ class TestSubmitting(OrderTaskCase):
 			sheet["actions"]["withdraw_approval"], {"allowed": False, "reason": design_order.NOT_FOR_ORDER}
 		)
 
+	def test_the_designer_does_not_edit_the_file_of_an_order_task(self):
+		task = self.claimed()
+		self.hand_in(task)
+		with self.assertRaisesRegex(frappe.ValidationError, re.escape(design_order.NOT_FOR_ORDER)):
+			self.as_user(
+				DRAWER, design_task.edit_submission, task, 1, 0, result_links="https://example.test/x"
+			)
+		sheet = self.as_user(DRAWER, design_board.task, task)
+		self.assertEqual(
+			sheet["actions"]["edit_submission"], {"allowed": False, "reason": design_order.NOT_FOR_ORDER}
+		)
+
 
 class TestFixing(OrderTaskCase):
 	def done_task(self) -> str:

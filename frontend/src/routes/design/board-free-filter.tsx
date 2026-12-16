@@ -57,7 +57,7 @@ const FIELDS = {
   deadline: { label: 'Hạn', kind: 'date', ops: ['before', 'after', 'on', 'is_empty', 'is_not_empty'] },
   requested_at: { label: 'Ngày tạo', kind: 'date', ops: ['before', 'after', 'on'] },
   quantity: { label: 'Số lượng', kind: 'number', ops: ['eq', 'gt', 'lt'] },
-  rounds_count: { label: 'Số lần nộp', kind: 'number', ops: ['eq', 'gt', 'lt'] },
+  rounds_count: { label: 'Số lần gửi', kind: 'number', ops: ['eq', 'gt', 'lt'] },
   has_sales: { label: 'Có Sales', kind: 'bool', ops: ['yes', 'no'] },
   is_legacy: { label: 'Lịch sử Lark', kind: 'bool', ops: ['yes', 'no'] },
 } satisfies Record<string, FieldMeta>
