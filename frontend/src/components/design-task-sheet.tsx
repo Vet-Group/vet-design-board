@@ -6,6 +6,7 @@ import { Pictures, RoundCompare, RoundFileCheck, roundPictures, type Review } fr
 import { editedPictures, RoundBefore } from './design-round-edit'
 import { RoundPins } from './design-round-pins'
 import { ReferenceCompare, referencePictures } from './design-reference-compare'
+import { SheetDrop } from './design-sheet-drop'
 import { TaskComments } from './design-task-comments'
 import { LarkFilesBlock } from './design-task-lark-files'
 import { WithdrawStep } from './design-task-withdraw'
@@ -392,6 +393,8 @@ function SheetBody({
   const [asking, setAsking] = useState<Step | null>(null)
   const [dismissed, setDismissed] = useState(false)
   const [busy, setBusy] = useState(false)
+  // Image files dropped on the sheet, which the step they opened takes as picked.
+  const [dropped, setDropped] = useState<File[] | null>(null)
   // One undo at a time: a second click while the first is on its way sends nothing.
   const undoing = useRef(false)
   const [failure, setFailure] = useState<UiError | null>(null)
@@ -440,6 +443,7 @@ function SheetBody({
   const back = () => {
     setAsking(null)
     setDismissed(true)
+    setDropped(null)
   }
   // From the lightbox of the last round: "Duyệt" through the call of the decision step, "Trả sửa" opens that step for its reason.
   const review: Review | undefined =
@@ -547,6 +551,8 @@ function SheetBody({
     }
   }
 
+  // Files dropped on the sheet hand in the work, or add to the round waiting for a decision, for whoever may do that.
+  const dropTo = step || busy || !options ? null : data.actions.submit.allowed ? 'submit' : states.edit && lastRound ? 'edit' : null
   const roundsBlock = <RoundsBlock data={data} nameOf={nameOf} review={review} onPinned={onPinned} onEdit={states.edit && !step ? () => press('edit') : undefined} onRecall={states.recall && !step ? () => press('recall') : undefined} busy={busy} />
   return (
     <>
@@ -579,6 +585,15 @@ function SheetBody({
         <Notice tone="warn" title={`${data.events.some((event) => event.event === 'withdrawn') ? 'Đã rút yêu cầu' : 'Đã huỷ task'}: ${task.void_reason ?? ''}`} />
       ) : null}
       {failure ? <ErrorNotice error={failure} /> : null}
+      {dropTo ? (
+        <SheetDrop
+          label={dropTo === 'submit' ? 'Thả ảnh để gửi kết quả' : 'Thả ảnh để thêm vào kết quả'}
+          onDrop={(files) => {
+            press(dropTo)
+            setDropped(files)
+          }}
+        />
+      ) : null}
       {step && options ? (
         // A step takes the place of the buttons: it fades in, so the swap reads as one thing turning into another.
         <div key={step} className="animate-fade-in min-w-0">
@@ -588,6 +603,7 @@ function SheetBody({
           options={options}
           nameOf={nameOf}
           move={move}
+          dropped={dropped}
           onBack={back}
           onDone={done}
           onCreateFrom={onCreateFrom}
@@ -696,6 +712,7 @@ function StepView({
   options,
   nameOf,
   move,
+  dropped,
   onBack,
   onDone,
   onCreateFrom,
@@ -705,6 +722,7 @@ function StepView({
   options: DesignBoardOptions
   nameOf: NameOf
   move: MoveRunner
+  dropped: File[] | null
   onBack: () => void
   onDone: (message: string, undo?: UndoMove) => void
   onCreateFrom: (prefill: TaskPrefill) => void
@@ -715,9 +733,9 @@ function StepView({
     case 'decide':
       return round ? <DecisionStep task={task} round={round} references={referencePictures(data)} nameOf={nameOf} move={move} onBack={onBack} onDone={onDone} /> : null
     case 'submit':
-      return <SubmitStep task={task} move={move} onBack={onBack} onDone={onDone} />
+      return <SubmitStep task={task} dropped={dropped ?? undefined} move={move} onBack={onBack} onDone={onDone} />
     case 'edit':
-      return round ? <SubmitStep task={task} round={round} move={move} onBack={onBack} onDone={onDone} /> : null
+      return round ? <SubmitStep task={task} round={round} dropped={dropped ?? undefined} move={move} onBack={onBack} onDone={onDone} /> : null
     case 'recall':
       return round ? <RecallStep task={task} round={round} move={move} onBack={onBack} onDone={onDone} /> : null
     case 'assign':
