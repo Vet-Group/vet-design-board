@@ -73,7 +73,7 @@ function Page({ props, served, sort, setup, onSortChange, onSetupChange }: { pro
   )
 }
 
-function renderGrid(extra: { rows?: DesignTaskRow[] | null; total?: number; truncated?: boolean; loaded?: number; done?: string[]; failed?: DesignGrid['failed']; group?: GridGroup | null; withSales?: boolean; user?: string; sort?: string; setup?: GridSetup } = {}) {
+function renderGrid(extra: { rows?: DesignTaskRow[] | null; total?: number; truncated?: boolean; loaded?: number; done?: string[]; failed?: DesignGrid['failed']; loading?: string[]; group?: GridGroup | null; withSales?: boolean; user?: string; sort?: string; setup?: GridSetup } = {}) {
   const onOpen = vi.fn()
   const onGroup = vi.fn()
   const onSort = vi.fn<(sort: string) => void>()
@@ -85,7 +85,7 @@ function renderGrid(extra: { rows?: DesignTaskRow[] | null; total?: number; trun
   const group = extra.group ?? null
   const tree = (rows: DesignTaskRow[] | null) => (
     <Page
-      served={{ ...(rows === null ? { totals: null, rows: {} } : serve(rows, group, withSales, extra)), loading: new Set(), failed: extra.failed ?? {}, done: new Set(extra.done ?? []), error: null, offline: false, reload: vi.fn(), more }}
+      served={{ ...(rows === null ? { totals: null, rows: {} } : serve(rows, group, withSales, extra)), loading: new Set(extra.loading ?? []), failed: extra.failed ?? {}, done: new Set(extra.done ?? []), error: null, offline: false, reload: vi.fn(), more }}
       props={{
         user: extra.user ?? 'seller@example.test',
         options: options(),
@@ -165,6 +165,16 @@ describe('BoardGrid', () => {
     expect(screen.getByText('Đang hiện 3/812')).toBeTruthy()
     await userEvent.click(screen.getByRole('button', { name: 'Xem thêm' }))
     expect(more).toHaveBeenCalledWith('')
+  })
+
+  it('draws the shape of the first rows while they are on their way, not a count of none', () => {
+    renderGrid({ total: 7, loaded: 0, loading: [''] })
+    expect(footer('SKU')).toBe('7 task')
+    const waiting = screen.getByRole('status', { name: 'Đang tải dòng' })
+    expect(waiting.getAttribute('aria-busy')).toBe('true')
+    expect(waiting.children).toHaveLength(6)
+    expect(screen.queryByText(/Đang hiện/)).toBeNull()
+    expect(skus()).toEqual([])
   })
 
   it('opens a task from its SKU and from the button over its row number, never from a click elsewhere on its row or on a sort button', async () => {

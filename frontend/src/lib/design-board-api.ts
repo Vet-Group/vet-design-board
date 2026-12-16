@@ -374,6 +374,14 @@ export function useDesignGrid(filters: DesignBoardFilters, sort: string, group: 
     [run, reloadTotals],
   )
 
+  // The first page of a grid of no groups needs nothing the totals say: it is asked beside them, not after them.
+  const started = useRef<string | null>(null)
+  useEffect(() => {
+    if (!enabled || group !== '' || started.current === read) return
+    started.current = read
+    if (!latest.current.rows['']?.length) more('')
+  }, [enabled, group, read, more])
+
   // The rows already read are read again as they were, a page of the most the server gives at a time, and replace the
   // old ones when they all came. One at a time: a reload and the change of the totals it brings are one read.
   const rereadRows = useCallback(async () => {

@@ -1200,6 +1200,20 @@ function GridMore({ columns, shown, total, loading, error, itemKey, index, measu
     observer.observe(element)
     return () => observer.disconnect()
   }, [shown, loading, error])
+  if (loading && !shown && !error) {
+    // The first rows are on their way: their shape, not a count of none.
+    return (
+      <tr ref={measure} data-index={index} data-key={itemKey}>
+        <td colSpan={columns} className="border-b border-divider px-2 py-1.5">
+          <div role="status" aria-busy="true" aria-label="Đang tải dòng" className="sticky left-2 grid max-w-3xl gap-1.5">
+            {Array.from({ length: Math.min(total, 6) }, (_, at) => (
+              <Skeleton key={at} className="h-7" />
+            ))}
+          </div>
+        </td>
+      </tr>
+    )
+  }
   return (
     <tr ref={measure} data-index={index} data-key={itemKey}>
       <td ref={ref} colSpan={columns} className="border-b border-divider px-2 py-1.5 text-[12.5px]">
