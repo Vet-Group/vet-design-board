@@ -762,6 +762,15 @@ class TestGridPages(BoardCase):
 			groups = self.grid(group="status", page_length=0)["groups"]
 			self.assertEqual(sum(group["count"] for group in groups), 2)
 
+	def test_the_boards_own_tasks_come_before_the_lark_rows_that_have_no_deadline(self):
+		legacy = self.legacy_task()
+		frappe.db.set_value(TASK, legacy, "deadline", None)
+		self.assertEqual([row.name for row in self.grid()["rows"]][-1], legacy)
+		self.assertEqual(self.listed()[-1].name, legacy)
+		# The rows read to sort, group and add up start with the board's tasks too.
+		with patch.object(design_board, "GRID_LEAN_MAX", 1):
+			self.assertNotEqual([row.name for row in self.grid(sort="status asc")["rows"]], [legacy])
+
 	def test_a_group_that_is_none_of_the_grid_is_refused_and_a_sort_that_is_none_reads_as_none(self):
 		self.assertRaises(frappe.ValidationError, self.grid, group="owner")
 		self.assertEqual(

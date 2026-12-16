@@ -770,12 +770,13 @@ def rows(
 		return _queue_rows(where, either, max(cint(start), 0), page_length)
 	# The queue's order is for a designer's own queue only: anywhere else it reads as the default order.
 	sort = "deadline asc" if _queue_of(order_by) else screens.parse_sort(order_by, SORTS, "deadline asc")
+	order = GRID_ORDER if sort == "deadline asc" else f"{sort}, name asc"
 	found = frappe.get_list(
 		TASK,
 		filters=_flat(where),
 		or_filters=either,
 		fields=ROW_FIELDS,
-		order_by=f"{sort}, name asc",
+		order_by=order,
 		limit_start=max(cint(start), 0),
 		limit_page_length=page_length,
 	)
@@ -813,6 +814,9 @@ GRID_MAX = 500
 # The most rows a sorted, grouped or added-up read of the grid takes into memory. Past it the answer says `truncated`: its
 # order, its groups and its sums are of the first rows by deadline, while `total` stays the true count.
 GRID_LEAN_MAX = 5000
+# The grid's own order, the order of the rows it reads to sort, group and add up, and the list's order by deadline: the
+# board's tasks first, then the tasks taken over from Lark, each part by deadline (MariaDB puts a task with none first).
+GRID_ORDER = "is_legacy asc, deadline asc, name asc"
 # What the grid reads of every row it sorts, groups or adds up: no cover, no brief, no names until a column needs them.
 GRID_LEAN = [
 	"name",
@@ -880,7 +884,7 @@ def grid(
 			filters=_flat(where),
 			or_filters=either,
 			fields=ROW_FIELDS,
-			order_by="deadline asc, name asc",
+			order_by=GRID_ORDER,
 			limit_start=start,
 			limit_page_length=length,
 		)
@@ -901,14 +905,14 @@ def grid(
 def _grid_lean(
 	where: list, either: list, group: str | None, order: tuple[str, bool] | None
 ) -> tuple[list[dict], bool]:
-	"""The rows the filters match as the grid sorts, groups and adds up (`GRID_LEAN`), by deadline, with beside each the
+	"""The rows the filters match as the grid sorts, groups and adds up (`GRID_LEAN`), in `GRID_ORDER`, with beside each the
 	names its group or sort column reads; at most `GRID_LEAN_MAX` of them, and whether there were more."""
 	rows = frappe.get_list(
 		TASK,
 		filters=_flat(where),
 		or_filters=either,
 		fields=GRID_LEAN,
-		order_by="deadline asc, name asc",
+		order_by=GRID_ORDER,
 		limit_page_length=GRID_LEAN_MAX + 1,
 	)
 	truncated = len(rows) > GRID_LEAN_MAX
