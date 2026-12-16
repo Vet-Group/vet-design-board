@@ -34,7 +34,7 @@ export function RoundBefore({ round }: { round: DesignTaskRound }) {
         Xem bản trước khi sửa
       </Button>
       {open ? (
-        <section id={panel} aria-label="Bản trước khi sửa" className="flex flex-col gap-2 rounded-card border border-dashed border-line p-2.5 motion-safe:animate-fade-in">
+        <section id={panel} aria-label="Bản trước khi sửa" className="flex flex-col gap-2 rounded-card border border-dashed border-line p-2.5 animate-fade-in">
           {diff.linksChanged ? <p className="m-0 whitespace-pre-wrap break-all text-[12.5px] text-muted">{diff.previousLinks || 'Không có link'}</p> : null}
           {pictures.length ? <Pictures size="medium" pictures={pictures} /> : <p className="m-0 text-[12.5px] text-muted">Không có ảnh.</p>}
         </section>

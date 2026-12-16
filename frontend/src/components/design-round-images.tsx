@@ -107,7 +107,7 @@ export function Pictures({ pictures, size = 'small', review }: { pictures: Pictu
 function MediumTile({ picture, onOpen }: { picture: Picture; onOpen: () => void }) {
   const name = fileLabel(picture.name ?? picture.label)
   return (
-    <figure className={cn('m-0 flex w-36 flex-none flex-col gap-1 motion-safe:animate-fade-in mobile:w-auto', picture.mark === 'removed' && 'opacity-60 grayscale')}>
+    <figure className={cn('m-0 flex w-36 flex-none flex-col gap-1 animate-fade-in mobile:w-auto', picture.mark === 'removed' && 'opacity-60 grayscale')}>
       <ZoomThumb url={picture.url} preview={picture.preview} alt={picture.label} title={picture.label} missing="" onOpen={onOpen} className={cn('size-36 rounded-[8px] mobile:aspect-square mobile:size-auto mobile:w-full', CHECKER)} />
       <figcaption className="flex min-w-0 items-center justify-between gap-1 text-[12px] text-muted">
         {picture.mark ? <Badge tone={picture.mark === 'added' ? 'info' : 'neutral'}>{picture.mark === 'added' ? 'Mới' : 'Đã gỡ'}</Badge> : null}
