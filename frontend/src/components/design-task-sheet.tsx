@@ -5,6 +5,7 @@ import { AnnotateStep, AssignStep, EditBriefStep, SubmitStep, type TaskPrefill }
 import { Pictures, RoundCompare, RoundFileCheck, roundPictures, type Review } from './design-round-images'
 import { editedPictures, RoundBefore } from './design-round-edit'
 import { RoundPins } from './design-round-pins'
+import { ReferenceCompare, referencePictures } from './design-reference-compare'
 import { TaskComments } from './design-task-comments'
 import { LarkFilesBlock } from './design-task-lark-files'
 import { WithdrawStep } from './design-task-withdraw'
@@ -712,7 +713,7 @@ function StepView({
   const round = data.rounds.at(-1)
   switch (step) {
     case 'decide':
-      return round ? <DecisionStep task={task} round={round} nameOf={nameOf} move={move} onBack={onBack} onDone={onDone} /> : null
+      return round ? <DecisionStep task={task} round={round} references={referencePictures(data)} nameOf={nameOf} move={move} onBack={onBack} onDone={onDone} /> : null
     case 'submit':
       return <SubmitStep task={task} move={move} onBack={onBack} onDone={onDone} />
     case 'edit':
@@ -1146,6 +1147,7 @@ function RoundsBlock({
           <DecisionLine round={latest} nameOf={nameOf} />
           {latest.decision ? null : <RoundBefore round={latest} />}
           <RoundBody data={data} round={latest} latest review={review} onPinned={onPinned} />
+          <ReferenceCompare references={referencePictures(data)} round={latest} />
         </li>
         {older.map((round) => (
           <li key={round.round_no}>

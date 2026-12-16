@@ -12,7 +12,8 @@ import {
   parseServerDatetime,
 } from '@vet/ui'
 import { DeadlineField } from './deadline-picker'
-import { Pictures, RoundFileCheck, roundPictures } from './design-round-images'
+import { Pictures, RoundFileCheck, roundPictures, type Picture } from './design-round-images'
+import { ReferenceCompare } from './design-reference-compare'
 import { editSummary } from '../lib/design-round-edit'
 import { CategoryPicker, DesignerSelect, isPast, PAST_DEADLINE, Step, useStepRun, type StepDone, type TaskPrefill } from './design-task-dialogs'
 import { DESIGN_STATUS_LABEL, type MoveRunner, newRequestKey, skuLabel, useApproveDesignTask, useChangeDesignCategory, usePauseDesignTask, useReturnDesignTask, useReviseDesignTask, useVoidDesignSku, useVoidDesignTask, useWithdrawDesignApproval } from '../lib/design-board-api'
@@ -29,6 +30,7 @@ export type NameOf = (user: string | null | undefined) => string
 export function DecisionStep({
   task,
   round,
+  references = [],
   nameOf,
   move,
   onBack,
@@ -36,6 +38,8 @@ export function DecisionStep({
 }: {
   task: DesignTaskFields
   round: DesignTaskRound
+  /** The images of the brief the round may be compared with ("So sánh với ảnh tham khảo"). */
+  references?: Picture[]
   nameOf: NameOf
   move: MoveRunner
   onBack: () => void
@@ -90,6 +94,7 @@ export function DecisionStep({
           {pictures.length > 1 ? <p className="m-0 text-[12.5px] text-muted">Còn {formatNumber(pictures.length - 1)} ảnh khác trong mục Kết quả thiết kế.</p> : null}
         </div>
       ) : null}
+      <ReferenceCompare references={references} round={round} />
       <ChangeBlock
         title="Thay đổi"
         fields={[{ field: 'status', label: 'Trạng thái', state: 'changed', before: DESIGN_STATUS_LABEL.submitted, value: DESIGN_STATUS_LABEL.done }]}
