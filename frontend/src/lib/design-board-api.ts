@@ -53,6 +53,7 @@ export const DESIGN_BOARD_METHOD = {
   unclaim: `${TASK}.unclaim`,
   submit: `${TASK}.submit`,
   editSubmission: `${TASK}.edit_submission`,
+  recallSubmission: `${TASK}.recall_submission`,
   approve: `${TASK}.approve`,
   return: `${TASK}.return_`,
   pause: `${TASK}.pause`,
@@ -141,6 +142,7 @@ export const DESIGN_EVENT_LABEL: Record<DesignTaskEventKind, string> = {
   approved: 'Duyệt',
   approval_withdrawn: 'Rút duyệt',
   submission_edited: 'Sửa kết quả',
+  submission_recalled: 'Rút kết quả về làm',
   returned: 'Trả sửa',
   paused: 'Tạm ngưng',
   resumed: 'Tiếp tục',
@@ -522,6 +524,10 @@ export interface EditSubmissionArgs extends Record<string, unknown> {
 
 /** "Sửa kết quả": the designer changes the round waiting for a decision (`design_task.edit_submission`); `edits` is the round's count after it, the one sent when nothing changed. */
 export const useEditSubmission = (): Mutation<EditSubmissionArgs, { status: DesignTaskStatus; edits: number }> => useMutation(DESIGN_BOARD_METHOD.editSubmission)
+
+/** "Rút kết quả về làm": the designer takes the round waiting for a decision back to keep working (`design_task.recall_submission`), for the round and the edit they saw. */
+export const useRecallSubmission = (): Mutation<{ task: string; seen_round: number; seen_edits: number }, DesignTaskStatus> =>
+  useMutation(DESIGN_BOARD_METHOD.recallSubmission)
 
 /** The images of a round, one URL a line, as a list. */
 export const roundFiles = (round: { result_files: string | null }): string[] => (round.result_files ?? '').split('\n').filter(Boolean)

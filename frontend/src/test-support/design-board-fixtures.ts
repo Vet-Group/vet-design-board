@@ -140,7 +140,7 @@ export const round = (extra: Partial<DesignTaskRound> = {}): DesignTaskRound => 
   ...extra,
 })
 
-const ACTIONS: DesignTaskAction[] = ['claim', 'unclaim', 'submit', 'edit_submission', 'approve', 'return', 'assign', 'update', 'pause', 'resume', 'void', 'annotate', 'void_sku', 'withdraw_approval', 'revise', 'change_category', 'lock_points', 'sibling', 'priority', 'cancel_fix']
+const ACTIONS: DesignTaskAction[] = ['claim', 'unclaim', 'submit', 'edit_submission', 'recall_submission', 'approve', 'return', 'assign', 'update', 'pause', 'resume', 'void', 'annotate', 'void_sku', 'withdraw_approval', 'revise', 'change_category', 'lock_points', 'sibling', 'priority', 'cancel_fix']
 
 /** Every move refused with `reason`, except those `allowed` lists or `given` states. */
 export function actions(

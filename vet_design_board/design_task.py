@@ -17,6 +17,9 @@ seller's decision on it. The moves are those of `core.design_task_flow`.
   site time), and makes the `VET Design` of the SKU so that uploads and orders find it.
 - A round is never changed once decided. Until then its designer may change it (`edit_submission`), which counts the
   edit on the round (`edits`); a decision names the edit the person saw, so a changed round is never decided unseen.
+  The round keeps its links and images as they were just before its latest edit (`previous_links`, `previous_files`).
+  The designer may also take the round back to keep working (`recall_submission`): it is closed as `recalled`, which is
+  nobody's decision and never the card's cover, and the next submit is the next round.
 """
 
 import json
@@ -77,6 +80,7 @@ EVENT_OF = {
 	"withdraw": "withdrawn",
 	"void_sku": "sku_voided",
 	"priority": "prioritized",
+	"recall_submission": "submission_recalled",
 }
 # How the note of a claim starts when the task had no designer (`assign` writes "designer: <old> → <new>").
 NOBODY_BEFORE = "designer:  →"
@@ -794,8 +798,10 @@ def edit_submission(
 	if not moved:
 		_refuse_moved(doc.name)
 	frappe.db.sql(
-		"update `tabVET Design Task Round` set result_links = %s, result_files = %s, edits = ifnull(edits, 0) + 1, "
-		"edited_at = %s, file_check = null where name = %s and ifnull(decision, '') = '' and ifnull(edits, 0) = %s",
+		# The previous lists first: MariaDB assigns left to right, each later assignment reading the new values.
+		"update `tabVET Design Task Round` set previous_links = result_links, previous_files = result_files, "
+		"result_links = %s, result_files = %s, edits = ifnull(edits, 0) + 1, edited_at = %s, file_check = null "
+		"where name = %s and ifnull(decision, '') = '' and ifnull(edits, 0) = %s",
 		(links, "\n".join(urls) or None, now, row.name, seen_edits),
 	)
 	if frappe.db._cursor.rowcount != 1:
@@ -811,6 +817,42 @@ def edit_submission(
 	file_check.queue(doc.name)
 	design_task_notice.after_move(doc.name, "edit_submission")
 	return {"status": flow.SUBMITTED, "edits": seen_edits + 1}
+
+
+@frappe.whitelist(methods=["POST"])
+def recall_submission(task: str, seen_round: int, seen_edits: int) -> str:
+	"""The designer takes the round waiting for a decision back to keep working on it: the round is closed as
+	`recalled` (decided by the designer, now), the task is `in_progress` again and the person who asked is told. Bound
+	to the round and the edit the designer saw, like `edit_submission`; points do not change. A recalled round is no
+	longer where the card's cover comes from (`task_cover`); the next submit is the next round."""
+	from vet_design_board import task_cover
+
+	doc = _task(task, "design.task.work")
+	user = frappe.session.user
+	if doc.designer != user:
+		frappe.throw(_("Chỉ designer của task mới rút kết quả được."), frappe.PermissionError)
+	_refuse_for_order(doc)
+	seen_round, seen_edits = cint(seen_round), cint(seen_edits)
+	row = next((r for r in doc.rounds if r.round_no == seen_round), None)
+	if (
+		doc.status != flow.SUBMITTED
+		or seen_round != cint(doc.rounds_count)
+		or not row
+		or row.decision
+		or cint(row.edits) != seen_edits
+	):
+		_refuse_moved(doc.name)
+	to = _move(
+		doc,
+		"recall_submission",
+		flow.SUBMITTED,
+		note=f"Lần {seen_round}",
+		where={"rounds_count": (seen_round,), "designer": (user,)},
+	)
+	# The task row moved under its event count, so no decision or edit of this round got in between.
+	_decide(doc.name, seen_round, "recalled", edits=seen_edits)
+	task_cover.queue(doc.name, tell=True)
+	return to
 
 
 def _mark_removed(task: str, owner: str, removed: list[str], back: list[str]) -> None:

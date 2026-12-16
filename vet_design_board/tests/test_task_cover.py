@@ -90,6 +90,16 @@ class TestPick(CoverCase):
 		second = self.hand_in(image(color=(13, 14, 15)))
 		self.assertEqual(task_cover.pick(self.task), second)
 
+	def test_a_recalled_round_is_no_longer_the_cover(self):
+		first = self.hand_in(image(color=(10, 11, 12)))
+		self.assertEqual(task_cover.pick(self.task), first)
+		with patch.object(task_cover, "queue") as queued:
+			self.as_user(DRAWER, design_task.recall_submission, self.task, 1, 0)
+		queued.assert_called_once_with(self.task, tell=True)
+		self.assertIsNone(task_cover.pick(self.task))
+		second = self.hand_in(image(color=(13, 14, 15)))
+		self.assertEqual(task_cover.pick(self.task), second)
+
 	def test_never_the_customer_photo_an_image_of_the_brief_a_video_or_a_file_too_large(self):
 		brief = self.as_user(SELLER_A, self.private_file, image(color=(20, 21, 22)))
 		task = self.new(reference_files=[brief.name])["task"]

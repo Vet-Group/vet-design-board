@@ -122,7 +122,8 @@ def designer_stats(
 	(`access.store_condition(outside_audience=True)`), as for the points, so HR judges every designer.
 
 	The fields used: `done_day` (the month), `deadline`, `done_at` (the approval moment), `started_at` (the claim
-	moment) and `rounds_count` (submissions; revisions = submissions - 1). A task taken over from Lark has no
+	moment) and `rounds_count` (submissions; revisions = submissions - 1). A recalled round counts as a submission, as
+	a withdrawn one does, on purpose: recalling a round to dodge a return must not pay. A task taken over from Lark has no
 	submissions counted and may lack `started_at`, `done_at` or `deadline`: it drops out of the metric that needs the
 	missing field, never into a wrong number. `modified` is never used."""
 	access.require(STATS)
@@ -225,7 +226,7 @@ def lead_stats(
 		left join `tabVET Design Category` c on c.name = t.category
 		where r.decided_at >= %(start)s and r.decided_at < %(end)s
 			and r.submitted_at is not null and r.submitted_at <= r.decided_at
-			and ifnull(r.decision, '') != 'withdrawn' and t.status != 'void'{extra}
+			and ifnull(r.decision, '') not in ('withdrawn', 'recalled') and t.status != 'void'{extra}
 		group by r.designer, kind"""
 	decided = [
 		{

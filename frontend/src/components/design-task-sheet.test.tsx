@@ -20,6 +20,7 @@ const runs = {
   priority: vi.fn(),
   withdraw: vi.fn(),
   edit: vi.fn(),
+  recall: vi.fn(),
 }
 const state: { sheet: SheetData | null; error: UiError | null } = { sheet: null, error: null }
 const idle = (run: () => unknown = vi.fn()) => ({ run, busy: false })
@@ -40,6 +41,7 @@ vi.mock('../lib/design-board-api', async (importOriginal) => ({
   useUpdateDesignTask: () => idle(),
   useSubmitDesignTask: () => idle(),
   useEditSubmission: () => idle(runs.edit),
+  useRecallSubmission: () => idle(runs.recall),
   usePauseDesignTask: () => idle(runs.pause),
   useVoidDesignTask: () => idle(),
   useVoidDesignSku: () => idle(),
@@ -676,6 +678,83 @@ describe('DesignTaskSheet states', () => {
   it('offers no edit of the round to anyone the server refuses it', () => {
     renderSheet(submitted({ actions: actions(['approve', 'return'], { edit_submission: { allowed: false, reason: 'Chỉ designer của task mới sửa kết quả được.' } }) }))
     expect(screen.queryByRole('button', { name: /Sửa kết quả/ })).toBeNull()
+  })
+
+  it('lets the designer take the round waiting for a decision back, once confirmed', async () => {
+    runs.recall.mockResolvedValue('in_progress')
+    const props = renderSheet(submitted({ actions: actions(['edit_submission', 'recall_submission'], {}, NOT_NOW) }))
+    expect(barButtons()).toEqual(['Sửa kết quả', 'Rút kết quả về làm'])
+    await userEvent.click(screen.getByRole('button', { name: 'Rút kết quả lần 1 về làm' }))
+    const step = screen.getByRole('region', { name: 'Rút kết quả về làm tiếp?' })
+    expect(within(step).getByText('Người yêu cầu sẽ không duyệt được lần gửi này cho tới khi bạn gửi lại.')).toBeTruthy()
+    expect(runs.recall).not.toHaveBeenCalled()
+    await userEvent.click(within(step).getByRole('button', { name: 'Rút kết quả về làm' }))
+    await waitFor(() => expect(props.onDone).toHaveBeenCalledWith('Đã rút kết quả MUG-ABC61 về làm'))
+    expect(runs.recall).toHaveBeenCalledWith({ task: 'DT-0001', seen_round: 1, seen_edits: 0 })
+    expect(props.move).toHaveBeenCalledWith('DT-0001', 'in_progress', expect.any(Function))
+  })
+
+  it('leaves the round as it was when the designer goes back from the recall', async () => {
+    renderSheet(submitted({ actions: actions(['recall_submission'], {}, NOT_NOW) }))
+    await userEvent.click(screen.getByRole('button', { name: 'Rút kết quả về làm' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Quay lại' }))
+    expect(screen.queryByRole('region', { name: 'Rút kết quả về làm tiếp?' })).toBeNull()
+    expect(runs.recall).not.toHaveBeenCalled()
+  })
+
+  it('offers no recall to anyone the server refuses it', () => {
+    renderSheet(submitted({ actions: actions(['approve', 'return'], { recall_submission: { allowed: false, reason: 'Chỉ designer của task mới rút kết quả được.' } }) }))
+    expect(screen.queryByRole('button', { name: /Rút kết quả/ })).toBeNull()
+  })
+
+  it('heads a recalled round "Đã rút về" and waits on nobody', () => {
+    renderSheet(
+      sheet({
+        task: fields({ status: 'in_progress', designer: DESIGNER, rounds_count: 1 }),
+        rounds: [round({ decision: 'recalled', decided_by: DESIGNER, decided_at: '2026-12-02 11:00:00' })],
+        actions: actions(['submit'], {}, NOT_NOW),
+      }),
+    )
+    const rounds = screen.getByRole('region', { name: 'Kết quả thiết kế' })
+    expect(within(rounds).getByText('Đã rút về')).toBeTruthy()
+    expect(rounds.textContent).toMatch(/Đã rút về · /)
+    expect(within(rounds).queryByText('Chờ duyệt')).toBeNull()
+  })
+
+  it('marks the images the last edit added and shows the round as it was before that edit', async () => {
+    const [a, b, c] = ['/private/files/a.png', '/private/files/b.png', '/private/files/c.png']
+    renderSheet(submitted({ rounds: [round({ edits: 1, edited_at: '2026-12-02 10:30:00', result_files: `${a}\n${c}`, previous_files: `${a}\n${b}`, previous_links: 'https://example.test/result-1' })] }))
+    const rounds = screen.getByRole('region', { name: 'Kết quả thiết kế' })
+    const tile = (name: string, within_: HTMLElement) => within(within_).getByText(name).closest('figure')!
+    expect(within(tile('c.png', rounds)).getByText('Mới')).toBeTruthy()
+    expect(within(tile('a.png', rounds)).queryByText('Mới')).toBeNull()
+    expect(screen.queryByRole('region', { name: 'Bản trước khi sửa' })).toBeNull()
+    const toggle = screen.getByRole('button', { name: 'Xem bản trước khi sửa' })
+    await userEvent.click(toggle)
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    const before = screen.getByRole('region', { name: 'Bản trước khi sửa' })
+    expect(toggle.getAttribute('aria-controls')).toBe(before.id)
+    expect(within(tile('b.png', before)).getByText('Đã gỡ')).toBeTruthy()
+    expect(within(tile('a.png', before)).queryByText('Đã gỡ')).toBeNull()
+    await userEvent.click(toggle)
+    expect(screen.queryByRole('region', { name: 'Bản trước khi sửa' })).toBeNull()
+  })
+
+  it('offers no earlier version and no new marks on an edited round already decided', () => {
+    const [a, b, c] = ['/private/files/a.png', '/private/files/b.png', '/private/files/c.png']
+    const edited = { edits: 1, edited_at: '2026-12-02 10:30:00', result_files: `${a}\n${c}`, previous_files: `${a}\n${b}`, previous_links: 'https://example.test/result-1' }
+    for (const decision of ['approved', 'returned', 'recalled', 'withdrawn'] as const) {
+      renderSheet(sheet({ task: fields({ status: decision === 'approved' ? 'done' : decision === 'recalled' ? 'in_progress' : 'returned', designer: DESIGNER, rounds_count: 1 }), rounds: [round({ ...edited, decision, decided_by: SELLER, decided_at: '2026-12-02 11:00:00' })], actions: actions([], {}, NOT_NOW) }))
+      expect(screen.queryByRole('button', { name: 'Xem bản trước khi sửa' })).toBeNull()
+      expect(screen.queryByText('Mới')).toBeNull()
+      cleanup()
+    }
+  })
+
+  it('offers no earlier version of a round never edited', () => {
+    renderSheet(submitted({ rounds: [round({ result_files: '/private/files/a.png' })] }))
+    expect(screen.queryByRole('button', { name: 'Xem bản trước khi sửa' })).toBeNull()
+    expect(screen.queryByText('Mới')).toBeNull()
   })
 
   it('keeps the reason of the latest return for the banner alone while the task waits on a fix, and every older one in its round', () => {

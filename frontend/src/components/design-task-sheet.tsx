@@ -1,12 +1,14 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
-import { ChevronRight, Ellipsis, Pencil, X } from 'lucide-react'
+import { ChevronRight, Ellipsis, Pencil, Undo2, X } from 'lucide-react'
 import { CategoryStep, DecisionStep, ReasonStep, ReviseStep, type NameOf, type ReasonAction } from './design-task-decide-dialogs'
 import { AnnotateStep, AssignStep, EditBriefStep, SubmitStep, type TaskPrefill } from './design-task-dialogs'
 import { Pictures, RoundCompare, RoundFileCheck, roundPictures, type Review } from './design-round-images'
+import { editedPictures, RoundBefore } from './design-round-edit'
 import { RoundPins } from './design-round-pins'
 import { TaskComments } from './design-task-comments'
 import { LarkFilesBlock } from './design-task-lark-files'
 import { WithdrawStep } from './design-task-withdraw'
+import { RecallStep } from './design-task-recall'
 import {
   ErrorNotice,
   FieldRow,
@@ -83,7 +85,7 @@ const MOVED = 'Task đã đổi trạng thái, tải lại để xem.'
  */
 const QUIET_REASONS = new Set(['Bạn không có quyền này.', 'Không làm được ở trạng thái này.', 'Task nhập từ Lark chỉ để xem.', 'Điểm đã chốt.', ORDER_REFUSED])
 
-type Step = 'decide' | 'submit' | 'edit' | 'assign' | 'update' | 'annotate' | 'revise' | 'category' | 'withdraw' | ReasonAction
+type Step = 'decide' | 'submit' | 'edit' | 'recall' | 'assign' | 'update' | 'annotate' | 'revise' | 'category' | 'withdraw' | ReasonAction
 type ButtonKey = Step | 'claim' | 'unclaim' | 'resume' | 'sibling' | 'lock' | 'cancel_fix'
 /** The steps a link may open the sheet at besides the decision (`?step=`): a card dropped on "Chờ duyệt" or "Tạm ngưng". */
 export type OpenStep = 'submit' | 'pause'
@@ -93,6 +95,7 @@ const BUTTONS: readonly { key: ButtonKey; label: string; variant?: 'primary' | '
   { key: 'claim', label: 'Nhận việc', variant: 'primary' },
   { key: 'submit', label: 'Gửi kết quả', variant: 'primary' },
   { key: 'edit', label: 'Sửa kết quả' },
+  { key: 'recall', label: 'Rút kết quả về làm' },
   { key: 'unclaim', label: 'Trả lại việc' },
   { key: 'decide', label: 'Duyệt kết quả', variant: 'primary' },
   { key: 'assign', label: 'Giao cho' },
@@ -130,6 +133,7 @@ export function buttonStates(data: SheetData): Record<ButtonKey, DesignActionSta
     submit: shown(actions.submit),
     // Only the designer of the round waiting for a decision is offered it, as for "Trả lại việc".
     edit: actions.edit_submission?.allowed ? ALLOWED : null,
+    recall: actions.recall_submission?.allowed ? ALLOWED : null,
     decide: data.rounds.length ? decide : null,
     assign: shown(actions.assign),
     update: shown(actions.update),
@@ -542,7 +546,7 @@ function SheetBody({
     }
   }
 
-  const roundsBlock = <RoundsBlock data={data} nameOf={nameOf} review={review} onPinned={onPinned} onEdit={states.edit && !step ? () => press('edit') : undefined} busy={busy} />
+  const roundsBlock = <RoundsBlock data={data} nameOf={nameOf} review={review} onPinned={onPinned} onEdit={states.edit && !step ? () => press('edit') : undefined} onRecall={states.recall && !step ? () => press('recall') : undefined} busy={busy} />
   return (
     <>
       <div className="flex flex-wrap items-center gap-2">
@@ -713,6 +717,8 @@ function StepView({
       return <SubmitStep task={task} move={move} onBack={onBack} onDone={onDone} />
     case 'edit':
       return round ? <SubmitStep task={task} round={round} move={move} onBack={onBack} onDone={onDone} /> : null
+    case 'recall':
+      return round ? <RecallStep task={task} round={round} move={move} onBack={onBack} onDone={onDone} /> : null
     case 'assign':
       return <AssignStep task={task} options={options} onBack={onBack} onDone={onDone} />
     case 'update':
@@ -1032,6 +1038,7 @@ const DECISION: Record<NonNullable<SheetData['rounds'][number]['decision']>, { l
   approved: { label: 'Đã duyệt', tone: 'success' },
   returned: { label: 'Trả sửa', tone: 'blocked' },
   withdrawn: { label: 'Đã rút duyệt', tone: 'warn' },
+  recalled: { label: 'Đã rút về', tone: 'neutral' },
 }
 
 type Round = SheetData['rounds'][number]
@@ -1069,7 +1076,7 @@ function RoundBody({ data, round, latest, review, onPinned }: { data: SheetData;
   return (
     <>
       {round.result_links ? <Links text={round.result_links} /> : null}
-      <Pictures size="medium" pictures={roundPictures(round)} review={latest ? review : undefined} />
+      <Pictures size="medium" pictures={latest && !round.decision ? editedPictures(round) : roundPictures(round)} review={latest ? review : undefined} />
       <RoundFileCheck round={round} />
       <RoundPins task={data.task.name} round={round} canPin={latest && data.actions.return.allowed} onChanged={onPinned} />
       {(round.decision === 'returned' || round.decision === 'withdrawn') && !(data.task.status === 'returned' && latest) ? (
@@ -1082,7 +1089,8 @@ function RoundBody({ data, round, latest, review, onPinned }: { data: SheetData;
 }
 
 /**
- * "Kết quả thiết kế": the latest round open, with "Sửa kết quả" for its designer while it waits for a decision; each older
+ * "Kết quả thiết kế": the latest round open, with "Sửa kết quả" and "Rút kết quả về làm" for its designer while it waits
+ * for a decision and "Xem bản trước khi sửa" once edited; each older
  * round folded under it (a native disclosure), its head and its decision in sight.
  */
 function RoundsBlock({
@@ -1091,6 +1099,7 @@ function RoundsBlock({
   review,
   onPinned,
   onEdit,
+  onRecall,
   busy,
 }: {
   data: SheetData
@@ -1098,6 +1107,7 @@ function RoundsBlock({
   review?: Review
   onPinned: (message: string) => void
   onEdit?: () => void
+  onRecall?: () => void
   busy: boolean
 }) {
   const [comparing, setComparing] = useState(false)
@@ -1116,14 +1126,25 @@ function RoundsBlock({
         <li className="flex flex-col gap-2 rounded-card border border-line-strong bg-surface p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <RoundHead round={latest} task={data.task} latest nameOf={nameOf} />
-            {onEdit ? (
-              <Button size="sm" className="mobile:h-11" aria-label={`Sửa kết quả lần ${latest.round_no}`} disabled={busy} onClick={onEdit}>
-                <Pencil className="size-3.5" aria-hidden />
-                Sửa kết quả
-              </Button>
+            {onEdit || onRecall ? (
+              <span className="flex flex-wrap gap-2">
+                {onEdit ? (
+                  <Button size="sm" className="mobile:h-11" aria-label={`Sửa kết quả lần ${latest.round_no}`} disabled={busy} onClick={onEdit}>
+                    <Pencil className="size-3.5" aria-hidden />
+                    Sửa kết quả
+                  </Button>
+                ) : null}
+                {onRecall ? (
+                  <Button size="sm" className="mobile:h-11" aria-label={`Rút kết quả lần ${latest.round_no} về làm`} disabled={busy} onClick={onRecall}>
+                    <Undo2 className="size-3.5" aria-hidden />
+                    Rút kết quả về làm
+                  </Button>
+                ) : null}
+              </span>
             ) : null}
           </div>
           <DecisionLine round={latest} nameOf={nameOf} />
+          {latest.decision ? null : <RoundBefore round={latest} />}
           <RoundBody data={data} round={latest} latest review={review} onPinned={onPinned} />
         </li>
         {older.map((round) => (

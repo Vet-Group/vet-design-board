@@ -401,6 +401,7 @@ WORK_EVENTS = (
 	"approval_withdrawn",
 	"approved",
 	"resumed",
+	"submission_recalled",
 )
 
 

@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { formatServerDatetime } from '@vet/ui'
 import { mockViewport } from '@vet/ui/test-support'
 import { choose, listed } from '../test-support/combobox'
 import { DESIGNER, fields, options, round } from '../test-support/design-board-fixtures'
@@ -50,6 +51,15 @@ describe('DecisionStep', () => {
     const text = step.textContent ?? ''
     expect(text.indexOf('Thay đổi')).toBeLessThan(text.indexOf('Kết quả'))
     expect(text.indexOf('Kết quả')).toBeLessThan(text.indexOf('Lý do trả sửa'))
+  })
+
+  it('says in one line how the designer edited the round, and nothing for a round never edited', () => {
+    const edited = round({ edits: 2, edited_at: '2026-12-03 14:05:00', result_files: '/private/files/a.png\n/private/files/c.png', previous_files: '/private/files/a.png\n/private/files/b.png', previous_links: 'https://example.test/result-1' })
+    render(<DecisionStep task={task} round={edited} nameOf={nameOf} move={move as never} onBack={vi.fn()} onDone={vi.fn()} />)
+    expect(screen.getByText(`Designer đã sửa 2 lần · lần cuối ${formatServerDatetime('2026-12-03 14:05:00')} · thêm 1 ảnh, gỡ 1 ảnh`)).toBeTruthy()
+    cleanup()
+    render(<DecisionStep task={task} round={round()} nameOf={nameOf} move={move as never} onBack={vi.fn()} onDone={vi.fn()} />)
+    expect(screen.queryByText(/Designer đã sửa/)).toBeNull()
   })
 
   it('needs a note only to send the work back', async () => {

@@ -43,6 +43,8 @@ TOLD = {
 	"submit": ("requested_by", "Chờ duyệt", CHECK),
 	# The round waiting for a decision changed: whoever asked looks again before deciding.
 	"edit_submission": ("requested_by", "Kết quả đã sửa", None),
+	# The designer took that round back to keep working: nothing waits for a decision until the next submit.
+	"recall_submission": ("requested_by", "Kết quả đã rút về làm", None),
 	"approve": ("designer", "Đã duyệt", "Đã duyệt"),
 	"return": ("designer", "Trả sửa", FIX),
 	"withdraw_approval": ("designer", "Rút duyệt", None),
