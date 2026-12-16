@@ -1139,7 +1139,7 @@ describe('DesignBoard views of a computer and of a phone', () => {
   it('opens the grid for ?view=list on a computer, with the filters of the address', async () => {
     state.rows = query({ rows: [row()], total: 1 })
     renderBoard('/design/board?view=list&status=todo')
-    expect(await screen.findByRole('table', { name: 'Lưới task thiết kế' })).toBeTruthy()
+    expect(await screen.findByRole('grid', { name: 'Lưới task thiết kế' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Lưới' }).getAttribute('aria-pressed')).toBe('true')
     expect(state.rowsAsked.at(-1)?.filters).toEqual({ status: 'todo' })
   })
@@ -1149,7 +1149,7 @@ describe('DesignBoard views of a computer and of a phone', () => {
     state.rows = query({ rows: [row()], total: 1 })
     renderBoard('/design/board?view=list')
     expect(screen.getByRole('button', { name: 'Danh sách' }).getAttribute('aria-pressed')).toBe('true')
-    expect(screen.queryByRole('table', { name: 'Lưới task thiết kế' })).toBeNull()
+    expect(screen.queryByRole('grid', { name: 'Lưới task thiết kế' })).toBeNull()
     expect(['Bảng', 'Lưới', 'Ảnh'].every((label) => screen.getByRole('button', { name: label }))).toBe(true)
   })
 })
@@ -1551,7 +1551,7 @@ describe('DesignBoard SKU wrapping and list pictures', () => {
   it('draws one button for the SKU of a row, never a button inside a button', () => {
     state.rows = query({ rows: [row()], total: 1 })
     renderBoard('/design/board?view=list')
-    expect(screen.getByRole('table').querySelectorAll('button button')).toHaveLength(0)
+    expect(screen.getByRole('grid').querySelectorAll('button button')).toHaveLength(0)
   })
 })
 
@@ -1571,7 +1571,7 @@ describe('DesignBoard grid', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Lưới' }))
     await waitFor(() => expect(new URLSearchParams(window.location.search).get('view')).toBe('grid'))
     expect(state.rowsAsked.at(-1)?.sort).toBe('grid')
-    const grid = () => screen.getByRole('table', { name: 'Lưới task thiết kế' })
+    const grid = () => screen.getByRole('grid', { name: 'Lưới task thiết kế' })
     await userEvent.click(screen.getByRole('button', { name: /^Nhóm/ }))
     await userEvent.click(screen.getByRole('menuitemradio', { name: 'Trạng thái' }))
     await waitFor(() => expect(new URLSearchParams(window.location.search).get('group')).toBe('status'))
@@ -1591,12 +1591,12 @@ describe('DesignBoard grid', () => {
     await userEvent.click(screen.getByRole('button', { name: /^Cao hàng/ }))
     await userEvent.click(screen.getByRole('menuitemradio', { name: 'cao' }))
     await waitFor(() => expect(params().get('rowh')).toBe('tall'))
-    await userEvent.click(within(screen.getByRole('table', { name: 'Lưới task thiết kế' })).getByRole('button', { name: 'Lần gửi' }))
+    await userEvent.click(within(screen.getByRole('grid', { name: 'Lưới task thiết kế' })).getByRole('button', { name: 'Lần gửi' }))
     await waitFor(() => expect(params().get('sort')).toBe('rounds_count desc'))
     unmount()
     window.localStorage.clear()
     renderBoard('/design/board?view=grid&sort=rounds_count%20desc&cols=sku,rounds_count&rowh=short&group=status')
-    const grid = await screen.findByRole('table', { name: 'Lưới task thiết kế' })
+    const grid = await screen.findByRole('grid', { name: 'Lưới task thiết kế' })
     expect(within(grid).getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual(['#Số thứ tự', 'SKU', 'Lần gửi'])
     expect(within(grid).getByRole('columnheader', { name: /Lần gửi/ }).getAttribute('aria-sort')).toBe('descending')
     expect(screen.getByRole('button', { name: /^Cao hàng/ }).textContent).toBe('Cao hàng: thấp')
@@ -1609,7 +1609,7 @@ describe('DesignBoard grid', () => {
     state.rows = query({ rows: [row({ status: 'submitted' })], total: 1 })
     renderBoard('/design/board?view=grid&sort=points%20desc&cols=sku,points&csize=points:200&rowh=tall')
     const params = () => new URLSearchParams(window.location.search)
-    await screen.findByRole('table', { name: 'Lưới task thiết kế' })
+    await screen.findByRole('grid', { name: 'Lưới task thiết kế' })
     await userEvent.click(screen.getByRole('button', { name: 'Danh sách' }))
     await waitFor(() => expect(params().get('view')).toBe('list'))
     // The list's read does not sort by points: it asks for its own default order, and the address carries no setup of the grid.
@@ -1623,56 +1623,85 @@ describe('DesignBoard grid', () => {
 
   describe('editing in place', () => {
     const MANAGER = [...SELLER, 'design.task.manage']
-    const allowed = { priority: true, assign: true, update: true }
-    const edit = async (field: string, sku: string, pick: (popup: HTMLElement) => void | Promise<void>) => {
-      await userEvent.click(await screen.findByRole('button', { name: `Sửa ${field} của ${sku}` }))
-      const popup = screen.getByRole('dialog', { name: `Sửa ${field} của ${sku}` })
-      await pick(popup)
-      await userEvent.click(within(popup).getByRole('button', { name: 'Lưu' }))
+    const allowed = { priority: true, assign: true, update: true, category: true, theme: true, quantity: true, deadline: true }
+    /** The cell of `col` in the row of `sku`. */
+    const cell = async (sku: string, col: string) => ((await screen.findByRole('button', { name: sku })).closest('tr') as HTMLElement).querySelector(`[data-cell="${col}"]`) as HTMLElement
+    const pick = async (sku: string, col: string, option: string | RegExp) => {
+      await userEvent.click(await cell(sku, col))
+      await userEvent.click(within(screen.getByRole('listbox')).getByRole('option', { name: option }))
     }
     beforeEach(() => {
-      state.rows = query({ rows: [row({ name: 'DT-1', sku: 'MUG-ABC61', status: 'todo', priority: 0, editable: allowed })], total: 1 })
+      state.rows = query({ rows: [row({ name: 'DT-1', sku: 'MUG-ABC61', status: 'todo', priority: 0, designer: OTHER_DESIGNER, designer_name: 'Designer Two', deadline: '2099-03-04 09:00:00', editable: allowed })], total: 1 })
       priorityRun.mockResolvedValue('todo')
       assignRun.mockResolvedValue('todo')
       updateRun.mockResolvedValue('todo')
     })
 
-    it('sends the priority, the designer with the status the row showed, and the deadline as the brief change of the sheet, then reads the rows again', async () => {
+    it('sends the priority, the designer with the status the row showed, and the deadline and the theme as brief changes of the sheet, then reads the rows again', async () => {
       renderBoard('/design/board?view=grid', MANAGER)
-      await edit('ưu tiên', 'MUG-ABC61', (popup) => userEvent.selectOptions(within(popup).getByRole('combobox', { name: 'Ưu tiên' }), '2'))
+      await pick('MUG-ABC61', 'priority', 'Khẩn')
       await waitFor(() => expect(priorityRun).toHaveBeenCalledWith({ task: 'DT-1', priority: 2 }))
       await waitFor(() => expect(state.rows.reload).toHaveBeenCalledTimes(1))
       expect(await screen.findByText('Đã đổi mức ưu tiên MUG-ABC61: Khẩn')).toBeTruthy()
-      await edit('designer', 'MUG-ABC61', (popup) => userEvent.selectOptions(within(popup).getByRole('combobox', { name: 'Designer' }), DESIGNER))
+      await pick('MUG-ABC61', 'designer', 'Designer One')
       await waitFor(() => expect(assignRun).toHaveBeenCalledWith({ task: 'DT-1', designer: DESIGNER, seen_status: 'todo' }))
-      await edit('hạn', 'MUG-ABC61', (popup) => void fireEvent.change(within(popup).getByLabelText('Hạn'), { target: { value: '2099-01-02T10:30' } }))
+      await userEvent.click(await cell('MUG-ABC61', 'deadline'))
+      const popup = screen.getByRole('dialog', { name: 'Sửa hạn của MUG-ABC61' })
+      fireEvent.change(within(popup).getByLabelText('Hạn'), { target: { value: '2099-01-02T10:30' } })
+      await userEvent.click(within(popup).getByRole('button', { name: 'Lưu' }))
       await waitFor(() => expect(updateRun).toHaveBeenCalledWith({ task: 'DT-1', seen_status: 'todo', changes: JSON.stringify({ deadline: '2099-01-02 10:30:00' }) }))
-      expect(state.rows.reload).toHaveBeenCalledTimes(3)
+      ;(await cell('MUG-ABC61', 'theme')).focus()
+      await userEvent.keyboard('{Enter}Dogs{Enter}')
+      await waitFor(() => expect(updateRun).toHaveBeenLastCalledWith({ task: 'DT-1', seen_status: 'todo', changes: JSON.stringify({ theme: 'Dogs' }) }))
+      expect(state.rows.reload).toHaveBeenCalledTimes(4)
       expect(new URLSearchParams(window.location.search).get('task')).toBeNull()
     })
 
-    it('tells a refusal in the pop-up, reads the rows again once it closes, and offers no pencil to a row the server did not mark editable', async () => {
-      assignRun.mockRejectedValueOnce({ kind: 'server', status: 417, title: 'Không làm được', detail: NOT_NOW })
-      const { unmount } = renderBoard('/design/board?view=grid', MANAGER)
-      await edit('designer', 'MUG-ABC61', (popup) => userEvent.selectOptions(within(popup).getByRole('combobox', { name: 'Designer' }), DESIGNER))
-      expect(await within(screen.getByRole('dialog', { name: 'Sửa designer của MUG-ABC61' })).findByRole('alert')).toBeTruthy()
-      expect(state.rows.reload).not.toHaveBeenCalled()
-      await userEvent.keyboard('{Escape}')
-      expect(state.rows.reload).toHaveBeenCalledTimes(1)
-      unmount()
-      // A seller who did not ask for the task changes its brief but does not rank it; the server says so in `editable`.
-      state.rows = query({ rows: [row({ name: 'DT-1', sku: 'MUG-ABC61', status: 'todo', requested_by: 'someone@example.test', editable: { priority: false, assign: true, update: true } })], total: 1 })
+    it('takes a change back from "Hoàn tác" with the old value', async () => {
       renderBoard('/design/board?view=grid', MANAGER)
-      await screen.findByRole('table', { name: 'Lưới task thiết kế' })
-      expect(screen.queryByRole('button', { name: 'Sửa ưu tiên của MUG-ABC61' })).toBeNull()
-      expect(screen.getByRole('button', { name: 'Sửa designer của MUG-ABC61' })).toBeTruthy()
+      await pick('MUG-ABC61', 'designer', 'Designer One')
+      await screen.findByText('Đã giao MUG-ABC61 cho Designer One')
+      await userEvent.click(screen.getByRole('button', { name: 'Hoàn tác' }))
+      await waitFor(() => expect(assignRun).toHaveBeenLastCalledWith({ task: 'DT-1', designer: OTHER_DESIGNER, seen_status: 'todo' }))
+      expect(await screen.findByText('Đã hoàn tác')).toBeTruthy()
+      await userEvent.click(await cell('MUG-ABC61', 'deadline'))
+      const popup = screen.getByRole('dialog', { name: 'Sửa hạn của MUG-ABC61' })
+      await userEvent.click(within(popup).getByRole('button', { name: 'Bỏ hạn' }))
+      await userEvent.click(within(popup).getByRole('button', { name: 'Lưu' }))
+      await screen.findByText('Đã bỏ hạn MUG-ABC61')
+      await userEvent.click(screen.getByRole('button', { name: 'Hoàn tác' }))
+      await waitFor(() => expect(updateRun).toHaveBeenLastCalledWith({ task: 'DT-1', seen_status: 'todo', changes: JSON.stringify({ deadline: '2099-03-04 09:00:00' }) }))
     })
 
-    it('offers the priority alone to a role the server lets rank tasks but not change them, whatever features the board holds', async () => {
-      state.rows = query({ rows: [row({ name: 'DT-1', sku: 'MUG-ABC61', status: 'todo', editable: { priority: true, assign: false, update: false } })], total: 1 })
+    it('offers no undo for giving a task that had no designer', async () => {
+      state.rows = query({ rows: [row({ name: 'DT-1', sku: 'MUG-ABC61', status: 'todo', designer: null, editable: allowed })], total: 1 })
+      renderBoard('/design/board?view=grid', MANAGER)
+      await pick('MUG-ABC61', 'designer', 'Designer One')
+      await screen.findByText('Đã giao MUG-ABC61 cho Designer One')
+      expect(screen.queryByRole('button', { name: 'Hoàn tác' })).toBeNull()
+    })
+
+    it('says a refusal in the toast, puts the old value back and reads the rows again, and edits only what the server marked', async () => {
+      assignRun.mockRejectedValueOnce({ kind: 'server', status: 417, title: 'Không làm được', detail: NOT_NOW })
+      const { unmount } = renderBoard('/design/board?view=grid', MANAGER)
+      await pick('MUG-ABC61', 'designer', 'Designer One')
+      expect(await screen.findByText(NOT_NOW)).toBeTruthy()
+      await waitFor(() => expect(state.rows.reload).toHaveBeenCalledTimes(1))
+      expect(within(await cell('MUG-ABC61', 'designer')).getByText('Designer Two')).toBeTruthy()
+      unmount()
+      // A seller who did not ask for the task changes its brief but does not rank it; the server says so in `editable`.
+      state.rows = query({ rows: [row({ name: 'DT-1', sku: 'MUG-ABC61', status: 'todo', requested_by: 'someone@example.test', editable: { ...allowed, priority: false }, locked: { priority: 'role' } })], total: 1 })
+      renderBoard('/design/board?view=grid', MANAGER)
+      expect((await cell('MUG-ABC61', 'priority')).getAttribute('aria-readonly')).toBe('true')
+      expect((await cell('MUG-ABC61', 'designer')).getAttribute('aria-readonly')).toBeNull()
+    })
+
+    it('edits the priority alone for a role the server lets rank tasks but not change them, whatever features the board holds', async () => {
+      state.rows = query({ rows: [row({ name: 'DT-1', sku: 'MUG-ABC61', status: 'todo', editable: { ...Object.fromEntries(Object.keys(allowed).map((key) => [key, false])), priority: true } as typeof allowed })], total: 1 })
       renderBoard('/design/board?view=grid', SELLER, ['VET Operations Lead'])
-      await screen.findByRole('table', { name: 'Lưới task thiết kế' })
-      expect(screen.getAllByRole('button', { name: /^Sửa / }).map((button) => button.getAttribute('aria-label'))).toEqual(['Sửa ưu tiên của MUG-ABC61'])
+      await screen.findByRole('grid', { name: 'Lưới task thiết kế' })
+      const editable = Array.from(document.querySelectorAll<HTMLElement>('td[data-cell]')).filter((entry) => entry.getAttribute('aria-readonly') === null)
+      expect(editable.map((entry) => entry.dataset.cell)).toEqual(['priority'])
     })
   })
 
@@ -1694,7 +1723,7 @@ describe('DesignBoard gallery', () => {
     const gallery = screen.getByRole('region', { name: 'Ảnh task thiết kế' })
     expect(within(gallery).getByText('Chờ duyệt')).toBeTruthy()
     expect(within(gallery).getByText('Xong')).toBeTruthy()
-    expect(screen.queryByRole('table')).toBeNull()
+    expect(screen.queryByRole('grid')).toBeNull()
     expect(within(gallery).getAllByText('Trang 1/3 · 120 task có ảnh')).toHaveLength(2)
     await userEvent.click(within(screen.getByRole('navigation', { name: 'Lật trang ảnh' })).getByRole('button', { name: 'Trang sau' }))
     await waitFor(() => expect(state.rowsAsked.at(-1)?.page).toBe(2))
