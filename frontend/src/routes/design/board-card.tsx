@@ -46,9 +46,9 @@ const DAY_MS = 24 * HOUR_MS
 
 function readCardDensity(user: string): CardDensity {
   try {
-    return window.localStorage.getItem(CARD_DENSITY_KEY + user) === 'compact' ? 'compact' : 'wide'
+    return window.localStorage.getItem(CARD_DENSITY_KEY + user) === 'wide' ? 'wide' : 'compact'
   } catch {
-    return 'wide' // storage blocked: the default, for as long as the page is open
+    return 'compact' // storage blocked: the default, for as long as the page is open
   }
 }
 
