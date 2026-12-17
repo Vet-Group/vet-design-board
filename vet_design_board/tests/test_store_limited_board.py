@@ -47,6 +47,7 @@ MATRIX = {
 	"screens.design_board.changed": (LIST, {"names": ["@dtask"]}),
 	"screens.design_board.rows": (LIST, {}),
 	"screens.design_board.grid": (LIST, {}),
+	"screens.design_board.filter_totals": (LIST, {}),
 	"screens.design_board.palette": (LIST, {"q": "MUG"}),
 	"screens.design_board.suggest": (LIST, {"field": "q", "filters": {"q": "MUG"}}),
 	"screens.design_board.task": (RECORD, {"name": "@dtask"}),
