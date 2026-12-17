@@ -59,6 +59,12 @@ const urlParsers = {
   sort: parseAsString,
 }
 
+const TABS = [
+  { tab: null, label: 'Loại thiết kế' },
+  { tab: 'products', label: 'Sản phẩm' },
+  { tab: 'stores', label: 'Store thiết kế' },
+] as const
+
 const ActiveBadge = ({ active }: { active: 0 | 1 }) => (active ? <Badge tone="success">Đang dùng</Badge> : <Badge tone="neutral">Đã tắt</Badge>)
 const Num = ({ children }: { children: ReactNode }) => <span className="block text-right tabular-nums">{children}</span>
 
@@ -113,7 +119,7 @@ function storeColumns(channels: DesignChannelStore[], onEdit: ((row: DesignStore
       enableSorting: false,
       cell: ({ row }) => (row.original.partner ? 'Đối tác' : row.original.internal ? 'Nội bộ' : 'Công ty'),
     },
-    { id: 'channel_store', header: 'Channel store', enableSorting: false, cell: ({ row }) => <ChannelCell row={row.original} channels={channels} /> },
+    { id: 'channel_store', header: 'Store kênh bán', enableSorting: false, cell: ({ row }) => <ChannelCell row={row.original} channels={channels} /> },
   ]
   if (onEdit) {
     out.push({
@@ -123,7 +129,7 @@ function storeColumns(channels: DesignChannelStore[], onEdit: ((row: DesignStore
       meta: { tight: true },
       cell: ({ row }) =>
         channelEditable(row.original) ? (
-          <Button size="sm" aria-label={`${row.original.channel_store ? 'Đổi' : 'Gắn'} channel store của ${row.original.store_code}`} onClick={() => onEdit(row.original)}>
+          <Button size="sm" aria-label={`${row.original.channel_store ? 'Đổi' : 'Gắn'} store kênh bán của ${row.original.store_code}`} onClick={() => onEdit(row.original)}>
             {row.original.channel_store ? 'Đổi' : 'Gắn'}
           </Button>
         ) : null,
@@ -181,6 +187,8 @@ export function DesignCatalog() {
 
 function CatalogScreen() {
   const session = useSession()
+  // The design stores are the board's: Fulfillment's catalog staff, with no role of the board, have no tab for them.
+  const mayStores = hasFeature(useBoot().data, DESIGN_FEATURE.read)
   const [density] = useDensity(session.user, session.roles)
   const [url, setUrl] = useQueryStates(urlParsers, { history: 'push' })
   const [category, setCategory] = useState<DesignCategoryRow | 'new' | null>(null)
@@ -191,7 +199,7 @@ function CatalogScreen() {
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [toast, setToast] = useState<Toast | null>(null)
   const products = url.tab === 'products'
-  const stores = url.tab === 'stores'
+  const stores = url.tab === 'stores' && mayStores
   const filters: DesignCategoryFilters = {
     ...(url.product ? { product: url.product } : {}),
     ...(url.unconfirmed ? { product_confirmed: 0 } : {}),
@@ -244,13 +252,7 @@ function CatalogScreen() {
         actions={
           <>
             <div role="group" aria-label="Danh mục" className="flex gap-1">
-              {(
-                [
-                  { tab: null, label: 'Loại thiết kế' },
-                  { tab: 'products', label: 'Sản phẩm' },
-                  { tab: 'stores', label: 'Store thiết kế' },
-                ] as const
-              ).map((entry) => (
+              {TABS.filter((entry) => entry.tab !== 'stores' || mayStores).map((entry) => (
                 <Button key={entry.label} size="sm" variant={url.tab === entry.tab ? 'ink' : 'secondary'} aria-pressed={url.tab === entry.tab} onClick={() => void setUrl({ tab: entry.tab, page: 1 })}>
                   {entry.label}
                 </Button>
@@ -471,24 +473,26 @@ function StoreChannelDialog({ row, channels, onClose, onDone }: { row: DesignSto
   const save = useSetStoreChannel()
   const [channel, setChannel] = useState(row.channel_store ?? '')
   const [error, setError] = useState<UiError | null>(null)
+  // The store's own channel store stays in the list when the server no longer offers it (a partner's store holds it now).
+  const offered = !row.channel_store || channels.some((entry) => entry.name === row.channel_store) ? channels : [...channels, { name: row.channel_store, display_name: null }]
   const submit = async () => {
     setError(null)
     try {
       await save.run({ store: row.name, ...(channel ? { channel_store: channel } : {}) })
-      onDone(channel ? `Đã gắn store ${row.store_code} với ${channel}` : `Đã bỏ channel store của ${row.store_code}`)
+      onDone(channel ? `Đã gắn store ${row.store_code} với ${channel}` : `Đã bỏ store kênh bán của ${row.store_code}`)
     } catch (failure) {
       setError(failure as UiError)
     }
   }
   return (
     <Dialog open onOpenChange={(next) => (!next && !save.busy ? onClose() : undefined)}>
-      <DialogContent title={`Channel store của ${row.store_code}`}>
+      <DialogContent title={`Store kênh bán của ${row.store_code}`}>
         <DialogBody>
           {error ? <ErrorNotice error={error} /> : null}
-          <Field label="Channel store">
+          <Field label="Store kênh bán">
             <Select value={channel} onChange={(event) => setChannel(event.target.value)}>
               <option value="">Chưa gắn</option>
-              {channels.map((entry) => (
+              {offered.map((entry) => (
                 <option key={entry.name} value={entry.name}>
                   {entry.display_name ? `${entry.name} · ${entry.display_name}` : entry.name}
                 </option>

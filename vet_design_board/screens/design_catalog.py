@@ -269,50 +269,82 @@ def points_impact(category: str) -> dict:
 	return {"waiting": waiting, "done": done, "history": history}
 
 
+def _own_channels() -> set[str] | None:
+	"""The channel stores the person's store scope holds, in lower case, or None when it holds every store. Their
+	grants are the channel stores themselves (`store_scope`); the channel store DocType is in no register, so
+	`store_readable` says nothing about it."""
+	scope = access.store_scope()
+	return None if scope is access.UNSCOPED else {code.lower() for code in scope}
+
+
+def _reserved_channels() -> set[str]:
+	"""The channel stores of the partners' and the internal design stores, in lower case: no other store takes one (a
+	partner would read the tasks of a VET store on it, `design_scope`)."""
+	return {
+		code.lower()
+		for code in frappe.get_all(
+			STORE,
+			filters={"channel_store": ["is", "set"]},
+			or_filters={"partner": 1, "internal": 1},
+			pluck="channel_store",
+		)
+	}
+
+
 @frappe.whitelist(methods=["GET"])
 def stores() -> dict:
-	"""The design stores the person reads, and for the Creative Lead the channel stores one may be linked to (code and
-	name only: the DocType holds credentials the catalog never reads)."""
+	"""The design stores the person reads (only the board's readers: a product owner has no part in them), and for the
+	Creative Lead the channel stores one may be linked to: those of the person's store scope that no partner's or
+	internal store holds (name and display name only: the DocType holds credentials)."""
 	_require_reader()
-	channels = []
+	rows, channels = [], []
+	if access.allows(READ):
+		rows = frappe.get_list(STORE, fields=STORE_FIELDS, order_by="store_code asc", limit_page_length=0)
 	if access.allows(MANAGE):
+		own, reserved = _own_channels(), _reserved_channels()
 		channels = [
 			row
 			for row in frappe.get_all(
 				CHANNEL_STORE, fields=["name", "display_name"], order_by="name asc", limit_page_length=0
 			)
-			if access.store_readable(CHANNEL_STORE, row.name)
+			if row.name.lower() not in reserved and (own is None or row.name.lower() in own)
 		]
-	return {
-		"rows": frappe.get_list(STORE, fields=STORE_FIELDS, order_by="store_code asc", limit_page_length=0),
-		"channel_stores": channels,
-	}
+	return {"rows": rows, "channel_stores": channels}
 
 
 @frappe.whitelist(methods=["POST"])
 def set_store_channel(store: str, channel_store: str | None = None) -> dict:
 	"""Link the design store `store` to the channel store `channel_store`, or unlink it when none is given. Only that field
-	changes: the status, the partner and internal flags stay. A partner's or an internal store is refused, since its
-	channel store decides who sees it (`vet_contract.STORE_BOUND`) and no order item goes to it."""
+	changes: the status, the partner and internal flags stay. A person limited to some channel stores changes only a
+	store on one of them, to one of them. A partner's store and an internal store are refused, since their channel
+	store decides who sees them (`vet_contract.STORE_BOUND`) and no order item goes to them; the store DocType refuses
+	a channel store a partner's store holds."""
 	access.require(MANAGE)
+	own = _own_channels()
+	if not frappe.db.exists(STORE, store) or not access.store_readable(STORE, store):
+		frappe.throw(_("Không tìm thấy bản ghi này."))
+	doc = frappe.get_doc(STORE, store, for_update=True)
+	doc.check_permission("write")
+	if own is not None and (doc.channel_store or "").lower() not in own:
+		frappe.throw(_("Không tìm thấy bản ghi này."))
+	if doc.partner or doc.internal:
+		frappe.throw(_("Store của đối tác hoặc store nội bộ không gắn store kênh bán ở đây."))
 	if channel_store in (None, ""):
 		channel_store = None
 	else:
-		# The name as stored: the lookup ignores case. One the person may not read is no channel store to them.
-		channel_store = (
-			frappe.db.get_value(CHANNEL_STORE, channel_store, "name")
-			if isinstance(channel_store, str)
-			else None
-		)
-		if not channel_store or not access.store_readable(CHANNEL_STORE, channel_store):
-			frappe.throw(_("Không có channel store này."))
-	doc = _doc(STORE, store)
-	doc.lock()
-	if doc.partner or doc.internal:
-		frappe.throw(_("Store của đối tác hoặc store nội bộ không gắn channel store ở đây."))
+		# The name as stored: the lookup ignores case.
+		channel_store = frappe.db.get_value(CHANNEL_STORE, channel_store, "name")
+		if not channel_store or (own is not None and channel_store.lower() not in own):
+			frappe.throw(_("Không có store kênh bán này."))
 	if channel_store != doc.channel_store:
+		before = doc.channel_store
 		doc.channel_store = channel_store
 		doc.save(ignore_version=False)
+		access.log_sensitive_action(
+			"design_store_channel_changed",
+			f"{STORE}/{doc.name}",
+			f"{before or '-'} -> {channel_store or '-'}",
+		)
 	return {"name": doc.name, "channel_store": doc.channel_store}
 
 

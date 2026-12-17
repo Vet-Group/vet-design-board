@@ -42,6 +42,7 @@ class VETDesignStore(Document):
 			if frappe.db.exists(SKU, {"design_store": self.name, "origin": "legacy"}):
 				frappe.throw(_("Store này đã có SKU từ Lark, không đánh dấu là store mới được."))
 		self._check_internal()
+		self._check_partner_channel(before)
 		if self.status == "live" and not (before and before.live_at):
 			self._go_live()
 
@@ -59,6 +60,21 @@ class VETDesignStore(Document):
 			},
 		):
 			frappe.throw(_("Store nội bộ và store khác không dùng chung một channel store."))
+
+	def _check_partner_channel(self, before):
+		"""A store of the company takes no channel store that a partner's store holds: the partner's scope is that channel
+		store (`design_scope`), so the partner would read the company's tasks on it (`sso._vet_stores_of_partner`). Checked
+		when the store is made or its channel store or partner flag changes, so an old row saves as before."""
+		if not self.channel_store or self.partner:
+			return
+		if before and before.channel_store == self.channel_store and not before.partner:
+			return
+		if frappe.db.exists(
+			STORE, {"name": ["!=", self.name], "channel_store": self.channel_store, "partner": 1}
+		):
+			frappe.throw(
+				_("Store kênh bán này đã dành cho một store đối tác, store của công ty không dùng chung.")
+			)
 
 	def _go_live(self):
 		counter = frappe.db.get_value(

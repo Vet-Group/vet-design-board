@@ -13,7 +13,7 @@ from vet_erp.contract.testing import SENSITIVE_LOG as LOG_DOCTYPE
 
 from vet_design_board import design_task
 from vet_design_board.core import design_order as rules
-from vet_design_board.design_board_setup import CATEGORY, PRODUCT, STORE, TASK
+from vet_design_board.design_board_setup import CATEGORY, CREATIVE_LEAD, PRODUCT, STORE, TASK
 from vet_design_board.screens import design_board, design_catalog
 from vet_design_board.tests.design_board_testing import (
 	CATEGORY_NAME,
@@ -29,6 +29,8 @@ from vet_design_board.tests.test_design_task_flow import TaskCase
 
 # Fulfillment's catalog staff, with no role of the design board; a design partner.
 CATALOG, PARTNER = testing.email("descat-catalog"), testing.email("descat-partner")
+# A Creative Lead limited to the channel store DESBOARD-A.
+SCOPED_LEAD = testing.email("descat-scoped-lead")
 LINE = "DESCAT-LINE"
 
 
@@ -38,6 +40,16 @@ class CatalogCase(TaskCase):
 		super().setUpClass()
 		testing.make_user(CATALOG, ("VET Catalog",))
 		testing.make_user(PARTNER, (PARTNER_ROLE,))
+		testing.make_user(SCOPED_LEAD, (CREATIVE_LEAD,))
+		if not frappe.db.exists("User Permission", {"user": SCOPED_LEAD, "allow": "VET Channel Store"}):
+			frappe.get_doc(
+				{
+					"doctype": "User Permission",
+					"user": SCOPED_LEAD,
+					"allow": "VET Channel Store",
+					"for_value": CHANNEL_A,
+				}
+			).insert(ignore_permissions=True)
 
 	def save(self, values: dict, name: str | None = None, user: str = LEAD, **kwargs) -> str:
 		return self.as_user(user, design_catalog.save_category, values, name, **kwargs)["name"]
@@ -428,6 +440,11 @@ class TestStoreChannel(CatalogCase):
 	def link(self, store: str, channel: str | None, user: str = LEAD):
 		return self.as_user(user, design_catalog.set_store_channel, store, channel)
 
+	def logged(self, store: str) -> int:
+		return frappe.db.count(
+			LOG_DOCTYPE, {"action": "design_store_channel_changed", "target": f"{STORE}/{store}"}
+		)
+
 	def test_the_lead_links_and_unlinks_the_channel_store_and_nothing_else_changes(self):
 		self.store("DCS", None)
 		before = frappe.db.get_value(STORE, "DCS", ["status", "partner", "internal", "live_at"])
@@ -436,10 +453,13 @@ class TestStoreChannel(CatalogCase):
 		# The lookup ignores case, the stored name is kept.
 		self.assertEqual(self.link("DCS", CHANNEL_A.lower())["channel_store"], CHANNEL_A)
 		self.assertIsNone(self.link("DCS", "")["channel_store"])
+		# The same value again changes and logs nothing.
+		self.assertIsNone(self.link("DCS", None)["channel_store"])
 		self.assertEqual(
 			frappe.db.get_value(STORE, "DCS", ["status", "partner", "internal", "live_at"]), before
 		)
 		self.assertGreaterEqual(frappe.db.count("Version", {"ref_doctype": STORE, "docname": "DCS"}), 3)
+		self.assertEqual(self.logged("DCS"), 3)
 
 	def test_only_the_holders_of_the_catalog_feature_link_a_channel_store(self):
 		self.store("DCS", None)
@@ -450,6 +470,7 @@ class TestStoreChannel(CatalogCase):
 		with patch.object(access, "allows", return_value=True), patch.object(access, "require"):
 			self.assertRaises(frappe.PermissionError, self.link, "DCS", CHANNEL_A, SELLER_A)
 		self.assertIsNone(frappe.db.get_value(STORE, "DCS", "channel_store"))
+		self.assertEqual(self.logged("DCS"), 0)
 
 	def test_a_request_the_form_may_not_make_changes_nothing(self):
 		self.store("DCS", CHANNEL_A)
@@ -459,9 +480,6 @@ class TestStoreChannel(CatalogCase):
 		for store, channel in (
 			("NO-SUCH-STORE", CHANNEL_B),
 			("DCS", "NO-SUCH-CHANNEL"),
-			("DCS", 7),
-			("DCS", ["x"]),
-			(None, CHANNEL_B),
 			# A partner's and an internal store keep the channel store that decides who sees them.
 			("DCP", CHANNEL_B),
 			("DCI", ""),
@@ -469,11 +487,34 @@ class TestStoreChannel(CatalogCase):
 		):
 			with self.subTest(store=store, channel=channel):
 				self.assertRaises(frappe.ValidationError, self.link, store, channel)
+		# Frappe's type check refuses what is not text.
+		for store, channel in (("DCS", 7), ("DCS", ["x"]), (None, CHANNEL_B)):
+			with self.subTest(store=store, channel=channel):
+				self.assertRaises(frappe.exceptions.FrappeTypeError, self.link, store, channel)
 		self.assertEqual(frappe.db.get_value(STORE, "DCS", "channel_store"), CHANNEL_A)
 		self.assertIsNone(frappe.db.get_value(STORE, "DCP", "channel_store"))
 		self.assertEqual(frappe.db.get_value(STORE, "DCI", "channel_store"), "DCST-INT")
 		# An internal store never shares a channel store with another store, whoever links it.
 		self.assertRaises(frappe.ValidationError, self.link, "DCS", "DCST-INT")
+		self.assertEqual(self.logged("DCS"), 0)
+
+	def test_a_store_of_the_company_takes_no_channel_store_a_partner_holds(self):
+		channel_store("DCST-PART")
+		self.store("DCP", "DCST-PART", partner=1)
+		self.store("DCS", None)
+		self.assertRaises(frappe.ValidationError, self.link, "DCS", "DCST-PART")
+		# Desk and REST saves, and a new store, meet the same rule.
+		doc = frappe.get_doc(STORE, "DCS")
+		doc.channel_store = "DCST-PART"
+		self.assertRaises(frappe.ValidationError, doc.save)
+		self.assertRaises(frappe.ValidationError, self.store, "DCN", "DCST-PART")
+		self.assertIsNone(frappe.db.get_value(STORE, "DCS", "channel_store"))
+		# A store that already shared one saves as before, and a partner's store is no company store.
+		frappe.db.set_value(STORE, "DCS", "channel_store", "DCST-PART")
+		doc = frappe.get_doc(STORE, "DCS")
+		doc.label = "Store DCS 2"
+		doc.save()
+		self.assertEqual(frappe.db.get_value(STORE, "DCP", "partner"), 1)
 
 	def test_a_live_store_linked_to_a_channel_store_takes_its_orders(self):
 		store = self.store("DCS", None)
@@ -485,10 +526,17 @@ class TestStoreChannel(CatalogCase):
 		self.assertEqual(rules.pick_store(taking, CHANNEL_B, None), (store.name, None))
 
 	def test_the_stores_list_shows_the_readers_their_stores_and_the_lead_the_channel_stores(self):
+		channel_store("DCST-PART")
+		channel_store("DCST-INT")
 		self.store("DCS", CHANNEL_B)
+		self.store("DCP", "DCST-PART", partner=1)
+		self.store("DCI", "DCST-INT", internal=1)
 		lead = self.as_user(LEAD, design_catalog.stores)
-		self.assertTrue({"ABC", "DCS"} <= {row.name for row in lead["rows"]})
-		self.assertTrue({CHANNEL_A, CHANNEL_B} <= {row.name for row in lead["channel_stores"]})
+		self.assertTrue({"ABC", "DCS", "DCP", "DCI"} <= {row.name for row in lead["rows"]})
+		names = {row.name for row in lead["channel_stores"]}
+		self.assertTrue({CHANNEL_A, CHANNEL_B} <= names)
+		# A channel store a partner's or an internal store holds is not offered to the others.
+		self.assertFalse({"DCST-PART", "DCST-INT"} & names)
 		self.assertEqual(
 			set(lead["rows"][0]),
 			{"name", "store_code", "label", "status", "partner", "internal", "channel_store"},
@@ -497,6 +545,23 @@ class TestStoreChannel(CatalogCase):
 		seller = self.as_user(SELLER_A, design_catalog.stores)
 		self.assertEqual({row.name for row in seller["rows"]}, {"ABC"})
 		self.assertEqual(seller["channel_stores"], [])
+		# Fulfillment's catalog staff read the catalog but have no part in the design stores.
+		self.assertEqual(self.as_user(CATALOG, design_catalog.stores), {"rows": [], "channel_stores": []})
 		for user in (OUTSIDER, PARTNER):
 			with self.subTest(user=user):
 				self.assertRaises(frappe.PermissionError, self.as_user, user, design_catalog.stores)
+
+	def test_a_lead_limited_to_a_channel_store_links_only_inside_it(self):
+		on_a, on_b = self.store("DCA", CHANNEL_A), self.store("DCB", CHANNEL_B)
+		self.store("DCN", None)
+		listed = self.as_user(SCOPED_LEAD, design_catalog.stores)["channel_stores"]
+		self.assertEqual({row.name for row in listed} & {CHANNEL_A, CHANNEL_B}, {CHANNEL_A})
+		# To a channel store outside the scope, from a store outside it, and from a store with none.
+		self.assertRaises(frappe.ValidationError, self.link, on_a.name, CHANNEL_B, SCOPED_LEAD)
+		self.assertRaises(frappe.ValidationError, self.link, on_b.name, CHANNEL_A, SCOPED_LEAD)
+		self.assertRaises(frappe.ValidationError, self.link, on_b.name, None, SCOPED_LEAD)
+		self.assertRaises(frappe.ValidationError, self.link, "DCN", CHANNEL_A, SCOPED_LEAD)
+		self.assertEqual(frappe.db.get_value(STORE, on_a.name, "channel_store"), CHANNEL_A)
+		self.assertEqual(frappe.db.get_value(STORE, on_b.name, "channel_store"), CHANNEL_B)
+		# Inside it the person unlinks.
+		self.assertIsNone(self.link(on_a.name, None, SCOPED_LEAD)["channel_store"])
