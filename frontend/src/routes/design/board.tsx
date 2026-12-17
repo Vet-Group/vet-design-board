@@ -105,6 +105,7 @@ const FILTER_SELECT = 'w-auto max-w-[220px] mobile:w-[calc(50%-4px)] mobile:max-
 const NO_MATCH = 'Không có task khớp bộ lọc.'
 const NO_PICTURE = 'Chưa có task nào có ảnh.'
 const QUEUE_EMPTY = 'Bạn không còn việc nào đang mở. Task mới giao cho bạn sẽ hiện ở đây.'
+const OPEN_EMPTY = 'Không có task nào đang mở.'
 /** A design partner keeps no saved view: the Workspace's views may name staff (`partner_access`). */
 const PARTNER_ROLE = 'VET Design Partner'
 
@@ -125,7 +126,7 @@ const urlParsers = {
   store: parseAsString,
   designer: parseAsString,
   unassigned: parseAsInteger,
-  assigned: parseAsStringLiteral(['me'] as const),
+  assigned: parseAsStringLiteral(['me', 'me_or_none'] as const),
   asked: parseAsStringLiteral(['me'] as const),
   open: parseAsInteger,
   type: parseAsStringLiteral(WORK_TYPES),
@@ -157,7 +158,7 @@ interface FilterValues {
   store: string | null
   designer: string | null
   unassigned: number | null
-  assigned: 'me' | null
+  assigned: 'me' | 'me_or_none' | null
   asked: 'me' | null
   open: number | null
   type: DesignWorkType | null
@@ -202,6 +203,7 @@ interface Preset {
 const PRESETS: Record<BoardPresetId, Preset> = {
   review: { label: 'Chờ duyệt', on: { status: 'submitted', view: 'list' }, off: { status: null }, active: (url) => url.status === 'submitted' && (url.view === 'list' || url.view === 'gallery' || url.view === 'grid'), counted: 1, keyed: false },
   mine: { label: 'Việc của tôi', on: { assigned: 'me', open: 1, asked: null, mine: null, designer: null, unassigned: null, sort: QUEUE_SORT }, off: { assigned: null, open: null }, active: (url) => url.assigned === 'me' && Boolean(url.open), counted: 2, keyed: true },
+  queue: { label: 'Việc cần làm', on: { assigned: 'me_or_none', open: 1, asked: null, mine: null, designer: null, unassigned: null }, off: { assigned: null, open: null }, active: (url) => url.assigned === 'me_or_none' && Boolean(url.open), counted: 2, keyed: true },
   requested: { label: 'Tôi yêu cầu', on: { mine: 1 }, off: { mine: null }, active: (url) => Boolean(url.mine), counted: 1, keyed: true },
 }
 
@@ -787,8 +789,10 @@ export function DesignBoard({ scope }: { scope?: DesignBoardScope } = {}) {
   return <BoardScreen scope={scope} mayCreate={hasFeature(boot.data, DESIGN_FEATURE.create)} mayManage={hasFeature(boot.data, DESIGN_FEATURE.manage)} mayWork={hasFeature(boot.data, DESIGN_FEATURE.work)} mayDecide={hasFeature(boot.data, DESIGN_FEATURE.decide)} />
 }
 
-function BoardScreen({ scope, mayCreate, mayManage, mayWork, mayDecide }: { scope?: DesignBoardScope; mayCreate: boolean; mayManage: boolean; mayWork: boolean; mayDecide: boolean }) {
+function BoardScreen({ scope, mayCreate: mayAsk, mayManage, mayWork, mayDecide }: { scope?: DesignBoardScope; mayCreate: boolean; mayManage: boolean; mayWork: boolean; mayDecide: boolean }) {
   const session = useSession()
+  // An order task comes from its order: nobody makes one here.
+  const mayCreate = mayAsk && scope !== 'order'
   const [density] = useDensity(session.user, session.roles)
   const [cardDensity, setCardDensity] = useCardDensity(session.user)
   const [collapsed, toggleColumn] = useCollapsedColumns(session.user, scope, scope ? SCOPE_SETUP[scope].folded : [])
@@ -826,10 +830,10 @@ function BoardScreen({ scope, mayCreate, mayManage, mayWork, mayDecide }: { scop
   // The grid sorts by columns the list's server read does not know: the list and the gallery fall back to their default.
   const listSort = LIST_SORTS.includes((url.sort ?? '').split(' ')[0] ?? '') ? (url.sort as string) : ''
   const sort = listSort || (gallery ? GALLERY_DEFAULT_SORT : '')
-  const presetId = presetFor(session.roles)
+  const presetId = presetFor(session.roles, scope ? SCOPE_SETUP[scope].presets : undefined)
   const preset = presetId ? PRESETS[presetId] : null
   const presetOn = preset?.active({ ...url, view }) ?? false
-  const queueOn = presetOn && presetId === 'mine'
+  const queueOn = presetOn && (presetId === 'mine' || presetId === 'queue')
   const free = parseCond(url.cond)
   const partner = session.roles.includes(PARTNER_ROLE)
   // An address that names a view (`?view=`) is as explicit as one that names a filter.
@@ -837,7 +841,7 @@ function BoardScreen({ scope, mayCreate, mayManage, mayWork, mayDecide }: { scop
   const workType = scope ? null : url.type
   const options = useDesignBoardOptions()
   const allStores = options.data?.stores ?? []
-  // The screen offers the stores its tasks sit in; a task is made in any live one.
+  // The screen offers the stores its tasks sit in, in its filter and in "Tạo task".
   const stores = storesOf(scope, allStores)
   // A store of the address that is not one of the screen's is no filter of it, as a work type is not (a link or a view of another screen).
   const store = scope && options.data && url.store && !stores.some((entry) => entry.name === url.store) ? null : url.store
@@ -1034,14 +1038,14 @@ function BoardScreen({ scope, mayCreate, mayManage, mayWork, mayDecide }: { scop
       void setUrl({ ...preset.on, page: null }, { history: 'replace' })
       return
     }
-    if (!preset || !noFilter || url.task || readPresetChoice(session.user) === 'all') return
+    if (!preset || !noFilter || url.task || readPresetChoice(session.user, scope) === 'all') return
     void setUrl({ ...preset.on, page: null }, { history: 'replace' })
     // Runs once, on the first render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
   const choosePreset = (on: boolean) => {
     if (!preset) return
-    writePresetChoice(session.user, on ? 'preset' : 'all')
+    writePresetChoice(session.user, on ? 'preset' : 'all', scope)
     // The review preset is a list of rows: the gallery and the grid show the same rows, so a person in one stays there.
     const next = preset.on
     // The queue's own sort goes with it; a sort the person chose stays.
@@ -1154,7 +1158,7 @@ function BoardScreen({ scope, mayCreate, mayManage, mayWork, mayDecide }: { scop
     </span>
   ) : queueOn && ownFilters === 0 ? (
     <span className="flex flex-col items-start gap-2">
-      {QUEUE_EMPTY}
+      {presetId === 'queue' ? OPEN_EMPTY : QUEUE_EMPTY}
       <Button size="sm" className="mobile:h-11" onClick={() => choosePreset(false)}>
         Xem tất cả task
       </Button>
@@ -1317,7 +1321,7 @@ function BoardScreen({ scope, mayCreate, mayManage, mayWork, mayDecide }: { scop
           ))}
         </Select>
       ) : null}
-      <CreatedDaysFilter field={dateField} from={dateFrom} to={dateTo} onChange={setDates} />
+      <CreatedDaysFilter field={dateField} from={dateFrom} to={dateTo} scope={scope} onChange={setDates} />
       <Select aria-label="Hạn" className={FILTER_SELECT} value={url.due ?? ''} onChange={(event) => setFilter({ due: (event.target.value || null) as DesignBoardFilters['due'] | null })}>
         <option value="">Mọi hạn</option>
         {DUE.map((entry) => (
@@ -1339,13 +1343,13 @@ function BoardScreen({ scope, mayCreate, mayManage, mayWork, mayDecide }: { scop
   const rareChips = [
     url.product ? { key: 'product', text: `Sản phẩm: ${products.find((product) => product.name === url.product)?.label || url.product}`, clear: { product: null } } : null,
     url.by ? { key: 'by', text: `Người yêu cầu: ${requesters.find((person) => person.name === url.by)?.full_name || url.by}`, clear: { by: null } } : null,
-    dateFrom || dateTo ? { key: 'created', text: createdText(dateFrom, dateTo, dateField), clear: { from: null, to: null, done_from: null, done_to: null } } : null,
+    dateFrom || dateTo ? { key: 'created', text: createdText(dateFrom, dateTo, dateField, scope), clear: { from: null, to: null, done_from: null, done_to: null } } : null,
     url.due ? { key: 'due', text: `Hạn: ${DUE.find((entry) => entry.key === url.due)?.label ?? url.due}`, clear: { due: null } } : null,
     url.priority ? { key: 'priority', text: `Mức ưu tiên: ${PRIORITY_FILTER.find((entry) => entry.key === url.priority)?.label ?? url.priority}`, clear: { priority: null } } : null,
   ].filter((chip) => chip !== null)
   // Filters of the address that no control of the head shows when the queue is off: a chip drops each, so "Xoá lọc" is never the only way.
   const ownChips = [
-    url.assigned && !queueOn ? { key: 'assigned', text: 'Giao cho tôi', clear: { assigned: null } } : null,
+    url.assigned && !queueOn ? { key: 'assigned', text: url.assigned === 'me' ? 'Giao cho tôi' : 'Của tôi hoặc chưa giao', clear: { assigned: null } } : null,
     url.open && !queueOn ? { key: 'open', text: 'Chưa xong', clear: { open: null } } : null,
     url.asked && !(presetId === 'mine' && mayCreate) ? { key: 'asked', text: 'Do tôi yêu cầu', clear: { asked: null } } : null,
   ].filter((chip) => chip !== null)
@@ -1422,7 +1426,7 @@ function BoardScreen({ scope, mayCreate, mayManage, mayWork, mayDecide }: { scop
         </Toggle>
       )}
       {list ? null : (
-        <Toggle pressed={url.sort === PRIORITY_FIRST} onChange={(next) => go({ sort: next ? PRIORITY_FIRST : queueOn ? QUEUE_SORT : null })}>
+        <Toggle pressed={url.sort === PRIORITY_FIRST} onChange={(next) => go({ sort: next ? PRIORITY_FIRST : queueOn && presetId === 'mine' ? QUEUE_SORT : null })}>
           Ưu tiên trước
         </Toggle>
       )}
@@ -1697,7 +1701,8 @@ function BoardScreen({ scope, mayCreate, mayManage, mayWork, mayDecide }: { scop
       />
       <CreateTaskDialog
         open={creating !== null}
-        options={options.data}
+        // The form offers the stores of the screen: a task made in another would leave it.
+        options={options.data && scope ? { ...options.data, stores } : options.data}
         prefill={creating?.prefill ?? null}
         onClose={() => setCreating(null)}
         onCreated={(created, _prefill, brief) => {

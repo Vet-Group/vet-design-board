@@ -1,7 +1,7 @@
 import { formatNumber } from '@vet/ui'
 import type { DesignFilterTotals, DesignSourceTotal } from '../../types/design-board'
 
-const part = (label: string, total: DesignSourceTotal) => `${label} ${formatNumber(total.tasks)} task · ${formatNumber(total.points)} điểm`
+const part = (label: string, total: DesignSourceTotal) => `${label} ${formatNumber(total.tasks)} task · Điểm task ${formatNumber(total.points)}`
 
 /**
  * What the filters in force match, said in the toolbar of every view: the tasks and the points of the done ones. The board's own

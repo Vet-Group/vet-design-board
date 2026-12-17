@@ -21,7 +21,7 @@
 
 Every read is `frappe.get_list`, so the DocPerms and the store register decide what is seen before any limit: a task of
 another store is counted nowhere and answers as one that does not exist. Filters: `design_store`, `designer`,
-`work_type`, `status`, `due` (`overdue`, `today`, `week`), `mine` (given to me or asked by me), `assigned` (`me`: given to me, as the session says who), `asked` (`me`: asked by me), `open` (not done and not
+`work_type`, `status`, `due` (`overdue`, `today`, `week`), `mine` (given to me or asked by me), `assigned` (`me`: given to me, as the session says who; `me_or_none`: given to me, or to nobody yet on the board's own tasks), `asked` (`me`: asked by me), `open` (not done and not
 void: with `assigned`, a designer's queue), `unassigned` (no designer yet), `legacy` (absent: every task, the board's own first in a column; 0: the board's own tasks; 1: only the
 rows taken over from Lark), `q` (start of the SKU),
 `all_done`, `cover` (1: only tasks with a picture), `priority` (1: high and urgent, 2: urgent only), `sort` (`priority`: the urgent ones first in each
@@ -364,6 +364,12 @@ def _where(given: dict) -> tuple[list, list]:
 		person = given.get(key)
 		if person not in (None, ""):
 			# "me" is the one who reads: the filter never names a person, so nobody else's tasks can be asked for by it.
+			if person == "me_or_none" and field == "designer":
+				# A designer's open queue: what is given to them and what nobody holds yet (an order or video task to claim).
+				# A Lark row nobody holds is read-only and nobody can claim it, so only the board's own tasks count as unheld.
+				unheld = free_filter.joined([[field, "in", [""]], ["is_legacy", "=", 0]], "and")
+				where.append(free_filter.joined([[field, "=", frappe.session.user], unheld], "or"))
+				continue
 			if person != "me":
 				frappe.throw(_("Bộ lọc không hợp lệ."))
 			where.append([field, "=", frappe.session.user])
@@ -416,6 +422,24 @@ def _count(where: list, either: list) -> int:
 		TASK, filters=_flat(where), or_filters=either, fields=[{"COUNT": "*", "as": "total"}]
 	)
 	return int(rows[0].total) if rows else 0
+
+
+def _counts(where: list, either: list, given: dict) -> dict[str, int]:
+	"""Per status, the tasks each column holds under the filters of the board (`_in_column`): one grouped read for every
+	column, not a count each. "Xong" is cut to its last days, so it is counted apart when it is cut."""
+	rows = frappe.get_list(
+		TASK,
+		filters=_flat(where),
+		or_filters=either,
+		fields=["status", {"COUNT": "*", "as": "total"}],
+		group_by="status",
+		limit_page_length=0,
+	)
+	counts = {row.status: int(row.total) for row in rows}
+	cut = _in_column(flow.DONE, given)
+	if len(cut) > 1 and counts.get(flow.DONE):
+		counts[flow.DONE] = _count(where + cut, either)
+	return counts
 
 
 def _late(where: list, either: list) -> dict[tuple[str, int], int]:
@@ -740,11 +764,12 @@ def board(filters: dict | str | None = None, shown: dict | str | None = None) ->
 	where, either = _where(given)
 	ranked = _ranked(given)
 	late = _late(where, either)
+	counts = _counts(where, either, given)
 	columns = {}
 	for status in COLUMNS:
 		here = where + _in_column(status, given)
 		columns[status] = {
-			**_head(status, here, either, late),
+			**_head(status, counts, late),
 			"cards": _page(
 				here, either, status, 0, ranked, _mixed(given), sized.get(status, PAGE), cards=False
 			),
@@ -755,10 +780,10 @@ def board(filters: dict | str | None = None, shown: dict | str | None = None) ->
 	return {"columns": columns}
 
 
-def _head(status: str, here: list, either: list, late: dict) -> dict:
+def _head(status: str, counts: dict, late: dict) -> dict:
 	"""What a column says above its cards: how many tasks it holds and how many of them are late."""
 	return {
-		"count": _count(here, either),
+		"count": counts.get(status, 0),
 		"late": late.get((status, 0), 0),
 		"late_lark": late.get((status, 1), 0),
 	}
@@ -781,6 +806,7 @@ def changed(
 	where, either = _where(given)
 	ranked = _ranked(given)
 	late = _late(where, either)
+	counts = _counts(where, either, given)
 	columns, fetch = {}, set(wanted)
 	for status in COLUMNS:
 		here = where + _in_column(status, given)
@@ -798,7 +824,7 @@ def changed(
 				fields=["name"],
 			)
 		]
-		columns[status] = {**_head(status, here, either, late), "names": order}
+		columns[status] = {**_head(status, counts, late), "names": order}
 		if wanted:
 			fetch.update(order[-len(wanted) :])
 	fetch &= {name for column in columns.values() for name in column["names"]}
@@ -1178,7 +1204,7 @@ def _editable(rows: list[dict]) -> list[dict]:
 	return rows
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["GET"])
 def palette(q: str | None = None) -> list[dict]:
 	"""The Ctrl+K rows for the text `q`, as the Workspace draws them (`space.json` names this method): the board's
 	tasks whose SKU starts with `q`, the tasks taken over from Lark, and the task whose whole id `q` is, each a row
@@ -1682,7 +1708,7 @@ def _alike(typed: str, theme: str) -> bool:
 	return shared >= 2 and shared * 2 > min(len(a), len(b))
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["GET"])
 def duplicates(design_store: str, category: str, theme: str | None = None) -> list[dict]:
 	"""Up to `DUPLICATE_LIMIT` tasks of the store and category made in the last `DUPLICATE_DAYS` days that are not
 	voided, newest first, that may be the same work as a brief about to be created. With a theme, only tasks whose theme

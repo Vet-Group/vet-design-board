@@ -27,6 +27,9 @@ describe('createdLabel', () => {
     expect(createdLabel('', '', presets, 'Ngày duyệt')).toBe('Ngày duyệt')
     expect(createdText('2026-12-02', '2026-12-05')).toBe('Ngày tạo: 02/12 – 05/12')
     expect(createdText('2026-12-02', '2026-12-05', 'done')).toBe('Ngày duyệt: 02/12 – 05/12')
+    expect(createdText('2026-12-02', '2026-12-05', 'done', 'order')).toBe('Ngày xong: 02/12 – 05/12')
+    expect(createdText('2026-12-02', '2026-12-05', 'done', 'video')).toBe('Ngày duyệt: 02/12 – 05/12')
+    expect(createdText('2026-12-02', '2026-12-05', 'created', 'order')).toBe('Ngày tạo: 02/12 – 05/12')
   })
 
   it('names other ranges by their days, and a range open at one end by the end it has', () => {

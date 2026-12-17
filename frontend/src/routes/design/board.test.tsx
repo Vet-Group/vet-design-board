@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SessionProvider, type UiError, type Query } from '@vet/ui'
 import { bootOf, bootState, settleThenCleanup, mockViewport, query } from '@vet/ui/test-support'
 import { mockListSizes } from '../../test-support/list-sizes'
-import { choose } from '../../test-support/combobox'
+import { choose, listed } from '../../test-support/combobox'
 import { actions, board, card, fields, options, round, row, sheet, DESIGNER, NOT_NOW, NO_RIGHT, OTHER_DESIGNER } from '../../test-support/design-board-fixtures'
 import type { DesignGrid } from '../../lib/design-board-api'
 import type { DesignBoardColumns, DesignBoardFilters, DesignBoardScope, DesignFilterTotals, DesignTaskCard, DesignBoardOptions, DesignDuplicate, DesignSkuSuggestion, DesignTaskRow, DesignTaskRows, DesignTaskSheet, DesignThemeSuggestion } from '../../types/design-board'
@@ -218,6 +218,7 @@ beforeEach(() => {
   // Most tests look at the board as it is asked for, not at the first view of a role.
   window.localStorage.clear()
   window.localStorage.setItem(PRESET_KEY, 'all')
+  for (const scope of ['templates', 'video', 'order', 'internal']) window.localStorage.setItem(`${PRESET_KEY}:${scope}`, 'all')
   state.board = query(board())
   state.rows = query({ rows: [], total: 0 })
   state.larkRows = null
@@ -3095,6 +3096,168 @@ describe('the screens of the board, each locked to a scope by its route', () => 
   })
 })
 
+describe('the first view of each screen, by role', () => {
+  const LEAD_ROLES = ['VET Creative Lead']
+  const DESIGNER_ROLES = ['VET Designer']
+  const DESIGNER_FEATURES = [READ, 'design.task.work']
+  const OPEN = { assigned: 'me_or_none', open: 1 } as const
+  const keyOf = (scope: string) => `${PRESET_KEY}:${scope}`
+  beforeEach(() => {
+    window.localStorage.removeItem(PRESET_KEY)
+    for (const scope of ['templates', 'video', 'order', 'internal']) window.localStorage.removeItem(keyOf(scope))
+  })
+
+  it('opens a screen with the board\'s earlier choice of "Tất cả", once, and then on its own', async () => {
+    window.localStorage.setItem(PRESET_KEY, 'all')
+    renderBoard('/design/video', DESIGNER_FEATURES, DESIGNER_ROLES, 'video')
+    expect(lastBoardFilters()).toEqual({ scope: 'video' })
+    expect(window.localStorage.getItem(keyOf('video'))).toBe('all')
+    await userEvent.click(screen.getByRole('button', { name: 'Việc cần làm' }))
+    await waitFor(() => expect(lastBoardFilters()).toEqual({ scope: 'video', ...OPEN }))
+    cleanup()
+    renderBoard('/design/video', DESIGNER_FEATURES, DESIGNER_ROLES, 'video')
+    await waitFor(() => expect(lastBoardFilters()).toEqual({ scope: 'video', ...OPEN }))
+  })
+
+  it('opens the Creative Lead on the tasks waiting for review everywhere but on the order screen, where nothing is reviewed', async () => {
+    for (const [scope, path] of [['templates', '/design/templates'], ['video', '/design/video'], ['internal', '/design/internal']] as const) {
+      renderBoard(path, SELLER, LEAD_ROLES, scope)
+      await waitFor(() => expect(new URLSearchParams(window.location.search).get('status')).toBe('submitted'))
+      expect(screen.getByRole('button', { name: 'Chờ duyệt' }).getAttribute('aria-pressed')).toBe('true')
+      cleanup()
+    }
+    renderBoard('/design/orders', SELLER, LEAD_ROLES, 'order')
+    expect(lastBoardFilters()).toEqual({ scope: 'order' })
+    expect(window.location.search).toBe('')
+    expect(screen.queryByRole('button', { name: 'Chờ duyệt' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Tất cả' })).toBeNull()
+  })
+
+  it('opens a Designer on the open queue of the order and video screens: their tasks and those nobody holds', async () => {
+    for (const [scope, path] of [['order', '/design/orders'], ['video', '/design/video']] as const) {
+      renderBoard(path, DESIGNER_FEATURES, DESIGNER_ROLES, scope)
+      await waitFor(() => expect(lastBoardFilters()).toEqual({ scope, ...OPEN }))
+      expect(new URLSearchParams(window.location.search).get('sort')).toBeNull()
+      expect(screen.getByRole('button', { name: 'Việc cần làm' }).getAttribute('aria-pressed')).toBe('true')
+      expect(screen.queryByRole('button', { name: 'Việc của tôi' })).toBeNull()
+      // The open queue is a view, not a filter to clear, and its toggle is the Q key as on the board.
+      expect(screen.queryByRole('button', { name: 'Của tôi' })).toBeNull()
+      expect(screen.queryByRole('button', { name: 'Xoá lọc' })).toBeNull()
+      cleanup()
+    }
+  })
+
+  it('turns the open queue off and on with the Q key', async () => {
+    renderBoard('/design/video', DESIGNER_FEATURES, DESIGNER_ROLES, 'video')
+    await waitFor(() => expect(lastBoardFilters()).toEqual({ scope: 'video', ...OPEN }))
+    await userEvent.keyboard('q')
+    await waitFor(() => expect(lastBoardFilters()).toEqual({ scope: 'video' }))
+    await userEvent.keyboard('q')
+    await waitFor(() => expect(lastBoardFilters()).toEqual({ scope: 'video', ...OPEN }))
+  })
+
+  it('starts a requester on the order screen with every task, and on the video screen with the tasks they asked for', async () => {
+    renderBoard('/design/orders', SELLER, ['VET Seller'], 'order')
+    expect(lastBoardFilters()).toEqual({ scope: 'order' })
+    expect(screen.queryByRole('button', { name: 'Tôi yêu cầu' })).toBeNull()
+    cleanup()
+    renderBoard('/design/video', SELLER, ['VET Seller'], 'video')
+    await waitFor(() => expect(lastBoardFilters()).toEqual({ scope: 'video', mine: 1 }))
+  })
+
+  it('starts a Lead who is also a Designer on the open queue of the order screen', async () => {
+    renderBoard('/design/orders', [...SELLER, 'design.task.work'], [...LEAD_ROLES, ...DESIGNER_ROLES], 'order')
+    await waitFor(() => expect(lastBoardFilters()).toEqual({ scope: 'order', ...OPEN }))
+  })
+
+  it('keeps a Designer\'s own queue on the board and on the screens of design tasks', async () => {
+    for (const [scope, path] of [[undefined, '/design/board'], ['templates', '/design/templates'], ['internal', '/design/internal']] as const) {
+      renderBoard(path, DESIGNER_FEATURES, DESIGNER_ROLES, scope)
+      await waitFor(() => expect(lastBoardFilters()).toEqual({ ...(scope ? { scope } : {}), ...QUEUE }))
+      expect(screen.getByRole('button', { name: 'Việc của tôi' }).getAttribute('aria-pressed')).toBe('true')
+      cleanup()
+    }
+  })
+
+  it('says the open queue is empty in its own words, with a way to see every task', async () => {
+    renderBoard('/design/orders', DESIGNER_FEATURES, DESIGNER_ROLES, 'order')
+    expect(await screen.findAllByText('Không có task nào đang mở.')).toBeTruthy()
+    expect(screen.queryByText(/Bạn không còn việc nào đang mở/)).toBeNull()
+  })
+
+  it('remembers the choice of "Tất cả" for the screen alone', async () => {
+    renderBoard('/design/orders', DESIGNER_FEATURES, DESIGNER_ROLES, 'order')
+    await waitFor(() => expect(lastBoardFilters()).toEqual({ scope: 'order', ...OPEN }))
+    await userEvent.click(screen.getByRole('button', { name: 'Tất cả' }))
+    await waitFor(() => expect(lastBoardFilters()).toEqual({ scope: 'order' }))
+    expect(window.localStorage.getItem(keyOf('order'))).toBe('all')
+    expect(window.localStorage.getItem(keyOf('video'))).toBeNull()
+    expect(window.localStorage.getItem(PRESET_KEY)).toBeNull()
+    cleanup()
+    // The same person opens the order screen with every task, and the video screen with their view.
+    renderBoard('/design/orders', DESIGNER_FEATURES, DESIGNER_ROLES, 'order')
+    expect(lastBoardFilters()).toEqual({ scope: 'order' })
+    cleanup()
+    renderBoard('/design/video', DESIGNER_FEATURES, DESIGNER_ROLES, 'video')
+    await waitFor(() => expect(lastBoardFilters()).toEqual({ scope: 'video', ...OPEN }))
+  })
+
+  it('reads the open queue from an address, whatever the person chose before', () => {
+    window.localStorage.setItem(keyOf('video'), 'all')
+    renderBoard('/design/video?assigned=me_or_none&open=1', DESIGNER_FEATURES, DESIGNER_ROLES, 'video')
+    expect(screen.getByRole('button', { name: 'Việc cần làm' }).getAttribute('aria-pressed')).toBe('true')
+  })
+})
+
+describe('"Tạo task" on the screens of the board', () => {
+  it('is not offered on the order screen, whose tasks come from orders, in the head, the keys or the first-run notice', () => {
+    renderBoard('/design/orders', SELLER, ['VET Seller'], 'order')
+    expect(screen.queryByRole('button', { name: 'Tạo task' })).toBeNull()
+    cleanup()
+    state.hasTasks = false
+    renderBoard('/design/orders', SELLER, ['VET Seller'], 'order')
+    expect(screen.queryByRole('button', { name: 'Tạo task' })).toBeNull()
+    cleanup()
+    state.hasTasks = true
+    renderBoard('/design/video', SELLER, ['VET Seller'], 'video')
+    expect(screen.getByRole('button', { name: 'Tạo task' })).toBeTruthy()
+  })
+
+  it('offers the stores of the screen alone, the company\'s own on the internal one and the others on the templates one', async () => {
+    state.internalStore = true
+    renderBoard('/design/templates', SELLER, ['VET Seller'], 'templates')
+    await userEvent.click(await screen.findByRole('button', { name: 'Tạo task' }))
+    const stores = async () => (await listed(screen.getByRole('dialog', { name: 'Tạo task' }), 'Store')).join('|')
+    const templates = await stores()
+    expect(templates).toContain('Demo design store')
+    expect(templates).not.toContain('VET company')
+    cleanup()
+    renderBoard('/design/internal', SELLER, ['VET Seller'], 'internal')
+    await userEvent.click(await screen.findByRole('button', { name: 'Tạo task' }))
+    const internal = await stores()
+    expect(internal).toContain('VET company')
+    expect(internal).not.toContain('Demo design store')
+    cleanup()
+    renderBoard('/design/board')
+    await userEvent.click(await screen.findByRole('button', { name: 'Tạo task' }))
+    const every = await stores()
+    expect(every).toContain('Demo design store')
+    expect(every).toContain('VET company')
+  })
+})
+
+describe('the date filter of the order screen', () => {
+  it('calls the day an order task is done "Ngày xong", since it is never approved, and keeps "Ngày duyệt" elsewhere', () => {
+    renderBoard('/design/orders?done_from=2026-12-01&done_to=2026-12-05', SELLER, ['VET Seller'], 'order')
+    const chips = screen.getByRole('group', { name: 'Lọc thêm đang bật' })
+    expect(within(chips).getByText('Ngày xong: 01/12 – 05/12')).toBeTruthy()
+    expect(screen.queryByText(/Ngày duyệt/)).toBeNull()
+    cleanup()
+    renderBoard('/design/video?done_from=2026-12-01&done_to=2026-12-05', SELLER, ['VET Seller'], 'video')
+    expect(within(screen.getByRole('group', { name: 'Lọc thêm đang bật' })).getByText('Ngày duyệt: 01/12 – 05/12')).toBeTruthy()
+  })
+})
+
 describe('the approval day filter and the total of the filters', () => {
   it('asks the server for the days the task was approved', () => {
     renderBoard('/design/board?done_from=2026-12-01&done_to=2026-12-05')
@@ -3139,7 +3302,7 @@ describe('the approval day filter and the total of the filters', () => {
   it('says the tasks and the points of the filters apart for the board and for Lark, in every view', () => {
     state.totals = { erp: { tasks: 12, points: 30.5 }, lark: { tasks: 80, points: 160 } }
     renderBoard('/design/board')
-    expect(screen.getByText('Tổng theo bộ lọc: ERP 12 task · 30,5 điểm | Lark 80 task · 160 điểm')).toBeTruthy()
+    expect(screen.getByText('Tổng theo bộ lọc: ERP 12 task · Điểm task 30,5 | Lark 80 task · Điểm task 160')).toBeTruthy()
     cleanup()
     renderBoard('/design/board?view=gallery')
     expect(screen.getByText(/Tổng theo bộ lọc: ERP 12 task/)).toBeTruthy()
@@ -3170,7 +3333,7 @@ describe('the approval day filter and the total of the filters', () => {
   it('says only the source the filters leave in, and nothing before the total is read', () => {
     state.totals = { erp: { tasks: 3, points: 4 }, lark: null }
     renderBoard('/design/board?legacy=0')
-    expect(screen.getByText('Tổng theo bộ lọc: ERP 3 task · 4 điểm')).toBeTruthy()
+    expect(screen.getByText('Tổng theo bộ lọc: ERP 3 task · Điểm task 4')).toBeTruthy()
     cleanup()
     state.totals = null
     renderBoard('/design/board')
