@@ -54,6 +54,7 @@ const priorityRun = vi.fn()
 const optionQueries = new Map<string, Query<DesignBoardOptions>>()
 const gridAnswers = new WeakMap<object, { group: string; answer: DesignGrid }>()
 const updateRun = vi.fn()
+const changeCategoryRun = vi.fn()
 
 vi.mock('frappe-react-sdk', () => ({ useFrappeEventListener: () => undefined }))
 // The real auto-scroll, watched: which boxes were registered to scroll while a card is held.
@@ -159,6 +160,7 @@ vi.mock('../../lib/design-board-api', async (importOriginal) => ({
   useAssignDesignTask: () => ({ run: assignRun, busy: false }),
   useSetDesignPriority: () => ({ run: priorityRun, busy: false }),
   useUpdateDesignTask: () => ({ run: updateRun, busy: false }),
+  useChangeDesignCategory: () => ({ run: changeCategoryRun, busy: false }),
 }))
 
 const READ = 'design.board.read'
@@ -244,6 +246,7 @@ beforeEach(() => {
   assignRun.mockReset()
   priorityRun.mockReset()
   updateRun.mockReset()
+  changeCategoryRun.mockReset()
 })
 afterEach(settleThenCleanup)
 
@@ -1676,6 +1679,18 @@ describe('DesignBoard grid', () => {
       await waitFor(() => expect(updateRun).toHaveBeenLastCalledWith({ task: 'DT-1', seen_status: 'todo', changes: JSON.stringify({ theme: 'Dogs' }) }))
       expect(state.rows.reload).toHaveBeenCalledTimes(4)
       expect(new URLSearchParams(window.location.search).get('task')).toBeNull()
+    })
+
+    it('changes the category of a row the Creative Lead may rescore through the change of the category, and takes it back the same way', async () => {
+      state.rows = query({ rows: [row({ name: 'DT-1', sku: 'MUG-ABC61', status: 'in_progress', category: 'CAT-WRAP', editable: { ...allowed, update: false, category: false, rescore: true } })], total: 1 })
+      changeCategoryRun.mockResolvedValue({ status: 'in_progress', points: null, was_points: null })
+      renderBoard('/design/board?view=grid', MANAGER)
+      await pick('MUG-ABC61', 'category', /Mug full print/)
+      await waitFor(() => expect(changeCategoryRun).toHaveBeenCalledWith({ task: 'DT-1', category: 'CAT-FULL', seen_status: 'in_progress' }))
+      expect(updateRun).not.toHaveBeenCalled()
+      await screen.findByText(/Đã đổi loại thiết kế MUG-ABC61/)
+      await userEvent.click(screen.getByRole('button', { name: 'Hoàn tác' }))
+      await waitFor(() => expect(changeCategoryRun).toHaveBeenLastCalledWith({ task: 'DT-1', category: 'CAT-WRAP', seen_status: 'in_progress' }))
     })
 
     it('takes a change back from "Hoàn tác" with the old value', async () => {

@@ -1058,7 +1058,7 @@ class TestGridEditable(BoardCase):
 		self.assertEdits(ops, self.done, False, False, False)
 
 	def test_a_designer_changes_nothing_from_the_grid(self):
-		self.assertEqual({tuple(edits.values()) for edits in self.editable(DRAWER).values()}, {(False,) * 7})
+		self.assertEqual({tuple(edits.values()) for edits in self.editable(DRAWER).values()}, {(False,) * 8})
 
 	def test_a_row_taken_over_from_lark_is_read_only(self):
 		legacy = self.legacy_task()
@@ -1075,21 +1075,37 @@ class TestGridEditable(BoardCase):
 	def test_each_edit_the_grid_does_not_offer_says_why_and_an_offered_one_says_nothing(self):
 		brief = dict.fromkeys(design_board.GRID_BRIEF)
 		seller = self.locked(SELLER_A)
-		self.assertEqual(seller[self.todo], {})
-		self.assertEqual(seller[self.paused], {})
-		self.assertEqual(seller[self.working], {"update": "status", **dict.fromkeys(brief, "status")})
+		# The category is re-scored by the one who manages points: a seller has no right to it, whatever the status.
+		self.assertEqual(seller[self.todo], {"rescore": "role"})
+		self.assertEqual(seller[self.paused], {"rescore": "role"})
 		self.assertEqual(
-			seller[self.handed_in], {"assign": "status", "update": "status", **dict.fromkeys(brief, "status")}
+			seller[self.working], {"update": "status", **dict.fromkeys(brief, "status"), "rescore": "role"}
+		)
+		self.assertEqual(
+			seller[self.handed_in],
+			{"assign": "status", "update": "status", **dict.fromkeys(brief, "status"), "rescore": "role"},
 		)
 		self.assertEqual(
 			seller[self.done],
-			{"priority": "closed", "assign": "closed", "update": "closed", **dict.fromkeys(brief, "closed")},
+			{
+				"priority": "closed",
+				"assign": "closed",
+				"update": "closed",
+				**dict.fromkeys(brief, "closed"),
+				"rescore": "closed",
+			},
 		)
 		# A designer reads the brief of a task waiting for them; a status that rules the move out is said first.
 		drawer = self.locked(DRAWER)
 		self.assertEqual(
 			drawer[self.todo],
-			{"priority": "role", "assign": "role", "update": "role", **dict.fromkeys(brief, "role")},
+			{
+				"priority": "role",
+				"assign": "role",
+				"update": "role",
+				**dict.fromkeys(brief, "role"),
+				"rescore": "role",
+			},
 		)
 		self.assertEqual(drawer[self.done]["assign"], "closed")
 		self.assertEqual(self.locked(self.ops_lead)[self.todo]["assign"], "role")
@@ -1097,7 +1113,9 @@ class TestGridEditable(BoardCase):
 		# One who manages tasks, but not of this task's store, is told so apart from one who manages none.
 		with patch.object(design_requester, "refuser", return_value=lambda store, requested_by: True):
 			mine = self.locked(SELLER_A)[self.todo]
-		self.assertEqual(mine, {"assign": "store", "update": "store", **dict.fromkeys(brief, "store")})
+		self.assertEqual(
+			mine, {"assign": "store", "update": "store", **dict.fromkeys(brief, "store"), "rescore": "role"}
+		)
 		legacy = self.legacy_task()
 		self.assertEqual(set(self.locked(LEAD)[legacy].values()), {"legacy"})
 
@@ -1317,8 +1335,10 @@ class TestPointsAndSiblingMoves(BoardCase):
 			seen = self.allowed(user, self.done)
 			with self.subTest(user=user):
 				self.assertEqual((seen["change_category"], seen["lock_points"]), (reason, reason))
+		# The category changes in every status but a voided one's; the points lock only on a done task.
 		seen = self.allowed(LEAD, self.handed_in)
-		self.assertEqual((seen["change_category"], seen["lock_points"]), (design_board.NOT_NOW,) * 2)
+		self.assertEqual((seen["change_category"], seen["lock_points"]), (None, design_board.NOT_NOW))
+		self.assertEqual(self.allowed(LEAD, self.voided)["change_category"], design_board.NOT_NOW)
 		seen = self.allowed(LEAD, self.legacy_task())
 		self.assertEqual((seen["change_category"], seen["lock_points"]), (design_board.READ_ONLY,) * 2)
 

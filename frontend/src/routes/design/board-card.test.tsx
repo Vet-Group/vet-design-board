@@ -536,6 +536,14 @@ describe('BoardCard of an order task', () => {
     expect(onClaim).toHaveBeenCalledWith(expect.objectContaining({ name: 'DT-0001' }), undefined)
   })
 
+  it('claims at once, with no list, an order task whose category the Creative Lead chose', async () => {
+    const onClaim = vi.fn().mockResolvedValue(undefined)
+    render(<BoardCard card={card({ work_type: 'order', claimable: true, category_locked: true })} options={{ ...options(), order_categories: ORDER_CATEGORIES }} density="wide" onOpen={vi.fn()} onClaim={onClaim} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Nhận việc MUG-ABC61' }))
+    expect(onClaim).toHaveBeenCalledWith(expect.objectContaining({ name: 'DT-0001' }), undefined)
+    expect(screen.queryByText('2 điểm')).toBeNull()
+  })
+
   it('says "Gấp" when due within hours, and shows the shape of the brief before the claim', () => {
     render(
       <BoardCard

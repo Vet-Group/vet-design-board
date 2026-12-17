@@ -41,15 +41,23 @@ export const isPicked = (field: EditField): boolean => PICKED.has(field)
 const LABEL: Record<EditField, string> = { priority: 'ưu tiên', designer: 'designer', deadline: 'hạn', category: 'loại thiết kế', theme: 'chủ đề', quantity: 'số lượng' }
 export const editLabel = (field: EditField, row: DesignTaskRow): string => `${LABEL[field]} của ${skuLabel(row.sku)}`
 
-/** The categories a task may take: a design task keeps to its product (the server refuses another), the others take any. */
-const categoriesFor = (row: DesignTaskRow, options: DesignBoardOptions | null) => (options?.categories ?? []).filter((category) => row.work_type !== 'design' || category.product === row.product)
+/** The categories a task may take: a design task keeps to its product, an order task to the order kind (the server refuses another), a video takes any. */
+const categoriesFor = (row: DesignTaskRow, options: DesignBoardOptions | null) => {
+  const order = new Set((options?.order_categories ?? []).map((category) => category.name))
+  return (options?.categories ?? []).filter((category) => (row.work_type === 'design' ? category.product === row.product : row.work_type !== 'order' || order.has(category.name)))
+}
+
+/** Whether the server lets the person change the category of the row by `change_category` (the Creative Lead, in any status not done), not through the brief. */
+export const rescores = (row: DesignTaskRow): boolean => row.editable?.rescore === true
 
 export const mayEdit = (field: EditField, row: DesignTaskRow, options: DesignBoardOptions | null): boolean =>
-  row.editable?.[KEY[field]] === true && (field !== 'designer' || Boolean(options?.designers.length)) && (field !== 'category' || categoriesFor(row, options).length > 0)
+  (row.editable?.[KEY[field]] === true || (field === 'category' && rescores(row))) && (field !== 'designer' || Boolean(options?.designers.length)) && (field !== 'category' || categoriesFor(row, options).length > 0)
 
 /** Why the cell of `field` does not edit, in the person's words; null where it does, or where the server said nothing. */
 export function lockReason(field: EditField, row: DesignTaskRow, options: DesignBoardOptions | null): string | null {
   if (mayEdit(field, row, options) || !row.editable) return null
+  // A done task's category changes in its sheet, which asks the reason.
+  if (field === 'category' && row.locked?.rescore === 'sheet') return 'Đổi trong task (cần lý do).'
   const status = DESIGN_STATUS_LABEL[row.status]
   switch (row.locked?.[KEY[field]]) {
     case 'legacy':

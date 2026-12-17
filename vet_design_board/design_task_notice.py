@@ -51,6 +51,8 @@ TOLD = {
 	"approve": ("designer", "Đã duyệt", "Đã duyệt"),
 	"return": ("designer", "Trả sửa", FIX),
 	"withdraw_approval": ("designer", "Rút duyệt", None),
+	# The Creative Lead scored the task by another category, so its points change.
+	"change_category": ("designer", "Đổi loại thiết kế", None),
 	"pause": ("designer", "Task tạm ngưng", None),
 	"void": ("designer", "Task đã huỷ", None),
 	"withdraw": ("designer", "Yêu cầu đã được rút", None),

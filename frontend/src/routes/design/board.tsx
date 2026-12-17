@@ -39,7 +39,7 @@ import {
 } from '@vet/ui'
 import { CreateTaskDialog, type TaskPrefill } from '../../components/design-task-dialogs'
 import { DesignTaskSheet, PriorityChip, STATUS_TONE, SalesChip } from '../../components/design-task-sheet'
-import { boardKey, claimWithUndo, DESIGN_COLUMNS, DESIGN_FEATURE, DESIGN_GRID_SORT_LIMIT, DESIGN_PRIORITY_LABEL, DESIGN_ROWS_PAGE, DESIGN_SHOWN_MAX, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, skuLabel, useAssignDesignTask, useBoardPatch, useDesignBoard, useDesignBoardOptions, useDesignColumnPage, useClaimDesignTask, useDesignFilterTotals, useDesignGrid, useDesignRows, useDesignSuggest, useOptimisticMove, useSetDesignPriority, useUnclaimDesignTask, useUpdateDesignTask, type ShownCards, type UndoMove } from '../../lib/design-board-api'
+import { boardKey, claimWithUndo, DESIGN_COLUMNS, DESIGN_FEATURE, DESIGN_GRID_SORT_LIMIT, DESIGN_PRIORITY_LABEL, DESIGN_ROWS_PAGE, DESIGN_SHOWN_MAX, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, skuLabel, useAssignDesignTask, useBoardPatch, useDesignBoard, useDesignBoardOptions, useDesignColumnPage, useChangeDesignCategory, useClaimDesignTask, useDesignFilterTotals, useDesignGrid, useDesignRows, useDesignSuggest, useOptimisticMove, useSetDesignPriority, useUnclaimDesignTask, useUpdateDesignTask, type ShownCards, type UndoMove } from '../../lib/design-board-api'
 import { useDesignTaskMoves } from '../../lib/design-board-realtime'
 import { presetFor, readPresetChoice, writePresetChoice, type BoardPresetId } from '../../lib/remembered-design-board'
 import { useCollapsedColumns, useLarkFolds } from './board-collapse'
@@ -47,7 +47,7 @@ import { BoardCard, CardBody, DueText, SkuText, storeLabel, useCardDensity, type
 import { BoardGallery, GALLERY_DEFAULT_SORT } from './board-gallery'
 import { OrderTaskOnly } from './board-order-task'
 import { BoardGrid, GRID_GROUPS, GRID_HEIGHT_KEYS } from './board-grid'
-import { describeChange, type GridChange, type GridEdit } from './board-grid-edit'
+import { describeChange, rescores, type GridChange, type GridEdit } from './board-grid-edit'
 import { ListCoverPreview } from './board-list-preview'
 import { hiddenByFilters } from './board-created-hidden'
 import { CreatedDaysFilter, createdText, type DateField } from './board-created-filter'
@@ -965,13 +965,14 @@ function BoardScreen({ scope, mayCreate, mayManage, mayWork, mayDecide }: { scop
   const setPriority = useSetDesignPriority().run
   const assign = useAssignDesignTask().run
   const updateBrief = useUpdateDesignTask().run
+  const rescore = useChangeDesignCategory().run
   // Bound once, so the memoised rows of the grid keep their render; it reads what is current when it runs.
   const saveNow = useRef<GridEdit['save']>(async () => undefined)
   const reloadNow = useRef<() => void>(() => undefined)
   useEffect(() => {
     reloadNow.current = reloadAll
     const send = (row: DesignTaskRow, change: GridChange) =>
-      'priority' in change ? setPriority({ task: row.name, priority: change.priority }) : 'designer' in change ? assign({ task: row.name, designer: change.designer, seen_status: row.status }) : updateBrief({ task: row.name, seen_status: row.status, changes: JSON.stringify(change) })
+      'priority' in change ? setPriority({ task: row.name, priority: change.priority }) : 'designer' in change ? assign({ task: row.name, designer: change.designer, seen_status: row.status }) : 'category' in change && rescores(row) ? rescore({ task: row.name, category: change.category, seen_status: row.status }).then((changed) => changed.status) : updateBrief({ task: row.name, seen_status: row.status, changes: JSON.stringify(change) })
     saveNow.current = async (row, change) => {
       try {
         await send(row, change)

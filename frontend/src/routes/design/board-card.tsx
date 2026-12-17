@@ -108,7 +108,8 @@ function ClaimButton({
 }) {
   const categories = options?.order_categories ?? []
   // With no order category to pick, an order task is claimed without one (`design_order.category_needed`).
-  const order = isOrderTask(card) && categories.length > 0
+  // A category the Creative Lead chose is kept by the claim: nothing to pick.
+  const order = isOrderTask(card) && categories.length > 0 && !card.category_locked
   const [open, setOpen] = useState(false)
   const button = (
     <Button

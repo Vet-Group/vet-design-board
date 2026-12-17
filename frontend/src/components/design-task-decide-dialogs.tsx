@@ -287,14 +287,19 @@ function pointsNote(before: number, after: number): string | undefined {
 }
 
 /**
- * "Đổi loại thiết kế": another category of the same product for a done task whose month is open and points not
- * locked; its points become the new category's times the quantity, as the server computes them.
+ * "Đổi loại thiết kế": another category in any status but void (an order task takes one of the order kind, any other of
+ * its product). A done task has its points scored again, as the server computes them (the new category's times the
+ * quantity), with a reason, while its month is open and its points not locked; before the approval only the category
+ * changes, so the points follow it then.
  */
 export function CategoryStep({ task, options, onBack, onDone }: { task: DesignTaskFields; options: DesignBoardOptions; onBack: () => void; onDone: StepDone }) {
   const [category, setCategory] = useState('')
   const [reason, setReason] = useState('')
   const change = useChangeDesignCategory()
   const step = useStepRun(onDone)
+  const done = task.status === 'done'
+  const order = new Set((options.order_categories ?? []).map((entry) => entry.name))
+  const choices = task.work_type === 'order' ? options.categories.filter((entry) => order.has(entry.name)) : options.categories
   const before = options.categories.find((entry) => entry.name === task.category)
   const after = options.categories.find((entry) => entry.name === category)
   const oldPoints = task.points ?? 0
@@ -311,11 +316,12 @@ export function CategoryStep({ task, options, onBack, onDone }: { task: DesignTa
           </Button>
           <Button
             variant="primary"
-            disabled={!after || category === task.category || reason.trim() === '' || step.busy}
+            disabled={!after || category === task.category || (done && reason.trim() === '') || step.busy}
             onClick={() =>
               void step.run(async () => {
-                await change.run({ task: task.name, category, reason: reason.trim() })
-                return `Đã đổi loại thiết kế ${skuLabel(task.sku)}`
+                const changed = await change.run({ task: task.name, category, reason: reason.trim() })
+                const note = changed.points !== null && changed.was_points !== null ? pointsNote(changed.was_points, changed.points) : undefined
+                return `Đã đổi loại thiết kế ${skuLabel(task.sku)}${note ? `, điểm ${note}` : ''}`
               })
             }
           >
@@ -324,19 +330,24 @@ export function CategoryStep({ task, options, onBack, onDone }: { task: DesignTa
         </>
       }
     >
-      <CategoryPicker categories={options.categories} value={category} onChange={setCategory} product={task.work_type === 'design' ? task.product : null} />
+      <CategoryPicker categories={choices} value={category} onChange={setCategory} product={task.work_type === 'design' ? task.product : null} />
       <ChangeBlock
         title="Thay đổi"
         fields={[
           after && category !== task.category
             ? { field: 'category', label: 'Loại thiết kế', state: 'changed', before: oldName, value: after.category_name }
             : { field: 'category', label: 'Loại thiết kế', state: 'kept', value: oldName },
-          newPoints !== oldPoints
-            ? { field: 'points', label: 'Điểm', state: 'changed', before: formatNumber(oldPoints), value: formatNumber(newPoints), note: pointsNote(oldPoints, newPoints) }
-            : { field: 'points', label: 'Điểm', state: 'kept', value: formatNumber(oldPoints) },
+          // Nothing scores a task before its approval: its points come with it, by the category then.
+          ...(done
+            ? [
+                newPoints !== oldPoints
+                  ? { field: 'points', label: 'Điểm', state: 'changed' as const, before: formatNumber(oldPoints), value: formatNumber(newPoints), note: pointsNote(oldPoints, newPoints) }
+                  : { field: 'points', label: 'Điểm', state: 'kept' as const, value: formatNumber(oldPoints) },
+              ]
+            : []),
         ]}
       />
-      <ReasonField value={reason} onChange={setReason} label="Lý do" />
+      {done ? <ReasonField value={reason} onChange={setReason} label="Lý do" /> : null}
     </Step>
   )
 }

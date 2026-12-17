@@ -1286,7 +1286,7 @@ function BriefBlock({
   // Fields that only show to be filled in: by whether the brief may change at all, not by whether a step is open, so the
   // rows stay put while one is.
   const fillable = data.actions.update.allowed
-  // A done task changes its design type through its own move ("Đổi loại thiết kế"), not the brief.
+  // The Creative Lead changes the design type through its own move ("Đổi loại thiết kế", in any status but void), not the brief.
   const recategorise = data.actions.change_category.allowed
   // One field of the brief: open to "Sửa yêu cầu" now, or locked for the reason the block's head says once.
   const brief = (verb: string, value: ReactNode) => (

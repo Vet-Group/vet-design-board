@@ -48,6 +48,8 @@ export interface DesignTaskCard {
   design_store: string
   work_type: DesignWorkType
   category: string | null
+  /** An unclaimed order task whose category the Creative Lead chose: the claim keeps it, so the card offers no list. */
+  category_locked?: boolean
   /** What the task is about, as the requester typed it (Lark rows: their short theme); null without one. */
   theme?: string | null
   designer: string | null
@@ -98,15 +100,18 @@ export interface DesignTaskRow extends DesignTaskCard {
   done_day: string | null
   points: number | null
   /** Which edits in place the person may make on this row, as the server's moves would take them (`grid` only); absent: none. */
-  editable?: Record<DesignGridEditKey, boolean>
+  editable?: Record<DesignGridEditKey, boolean> & {
+    /** The Creative Lead's change of the category (`change_category`), in every status the grid takes it without a reason: a task not done. */
+    rescore?: boolean
+  }
   /** Why each edit the row does not take is refused (`design_board._lock`); `grid` only. */
-  locked?: Partial<Record<DesignGridEditKey, DesignGridLock>>
+  locked?: Partial<Record<DesignGridEditKey | 'rescore', DesignGridLock>>
 }
 
 /** The edits of a grid row: the moves, and the fields of the brief (`update`) that are columns of the grid. */
 export type DesignGridEditKey = 'priority' | 'assign' | 'update' | 'category' | 'theme' | 'quantity' | 'deadline'
 /** A Lark row, a task done or voided, a status the move does not start from, a person the move is not for. */
-export type DesignGridLock = 'legacy' | 'closed' | 'status' | 'store' | 'role'
+export type DesignGridLock = 'legacy' | 'closed' | 'status' | 'store' | 'role' | 'sheet'
 
 export interface DesignBoardColumn {
   count: number
@@ -424,6 +429,8 @@ export interface DesignTaskFields {
   design_store: string
   work_type: DesignWorkType
   category: string | null
+  /** An order task's category the Creative Lead chose, which the claim and the submit keep (`design_order.category_locked`). */
+  category_locked?: boolean
   product: string | null
   personalized: 0 | 1
   quantity: number | null

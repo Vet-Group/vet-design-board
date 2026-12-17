@@ -10,7 +10,8 @@ a designer submits one file, and vet_erp puts it in use in the same transaction.
   sheet reads it live from vet_erp (`line_facts`); the task keeps only its shape (`brief_shape`: the names of the fields
   shown, never a value) for a designer who has not claimed it yet.
 - The designer picks the category as they claim the task (`order_category`, of the kind `ORDER_KIND`) and may change it
-  until the first submit, which scores the task by it.
+  until the first submit, which scores the task by it; a category the Creative Lead chose (`category_locked`) is kept
+  by the claim and the submit, and a different pick is refused.
 - The file is handed in one of two ways: the one print file, which vet_erp takes in, or a preview image with one link to
   the print file on the NAS, which leaves the order as it is (`of_designs` gives the link, `result_link`). A placement
   whose latest done task was handed in as a link gets no new task (`open_for_line` answers that one): Fulfillment asks
@@ -38,7 +39,7 @@ from vet_design_board import design_board_hooks, design_task, design_task_notice
 from vet_design_board.core import design_order as rules
 from vet_design_board.core import design_points
 from vet_design_board.core import design_task_flow as flow
-from vet_design_board.design_board_setup import CATEGORY, FULFILLMENT, ORDER_LINE, ROUND, STORE, TASK
+from vet_design_board.design_board_setup import CATEGORY, EVENT, FULFILLMENT, ORDER_LINE, ROUND, STORE, TASK
 
 ORDER = "order"
 SAVEPOINT = "order_task_submit"
@@ -61,6 +62,7 @@ LINK_ON_FILE = "Task này đã có file trong đơn, hãy gửi file in đã s�
 NO_CATEGORY = "Chọn loại thiết kế trước khi nhận."
 NO_CATEGORY_SUBMIT = "Chọn loại thiết kế trước khi gửi kết quả."
 NOT_ORDER_CATEGORY = "Loại thiết kế này không dùng cho task trả đơn."
+CATEGORY_CHOSEN = "Creative Lead đã chọn loại thiết kế cho task này, tải lại để xem."
 PREVIEW_TYPES = frozenset({"image/png", "image/jpeg", "image/webp"})
 # The event of the history for what became of the file of a submit.
 EVENT_OF = {"taken_in": "file_taken_in", "link": "file_linked"}
@@ -131,6 +133,45 @@ def category_needed(category) -> frappe._dict | None:
 	if category or categories(reader=False):
 		return order_category(category)
 	return None
+
+
+def _order_kind(category: str | None) -> bool:
+	"""Whether `category` is an active category of the order kind."""
+	row = (
+		frappe.db.get_value(CATEGORY, category, ["active", "design_kind"], as_dict=True) if category else None
+	)
+	return bool(row and row.active and rules.is_order_kind(row.design_kind))
+
+
+def category_locked(doc) -> bool:
+	"""Whether the Creative Lead chose the category of order task `doc`: a `category_changed` event exists (that move
+	needs `design.points.manage`), whatever the claims since. The designer then keeps it, at the claim and at the
+	hand-in. A category no longer active in the order kind lifts the lock: the designer picks again."""
+	return any(e.event == "category_changed" for e in doc.events) and _order_kind(doc.category)
+
+
+def locked_among(rows: list) -> set[str]:
+	"""The names of the unclaimed order tasks among `rows` whose category the Creative Lead chose (`category_locked`),
+	read for a page of cards with one query."""
+	todo = {r.name: r.category for r in rows if r.work_type == ORDER and r.status == flow.TODO and r.category}
+	if not todo:
+		return set()
+	changed = frappe.get_all(
+		EVENT,
+		filters={"parenttype": TASK, "parent": ["in", sorted(todo)], "event": "category_changed"},
+		pluck="parent",
+	)
+	return {name for name in set(changed) if _order_kind(todo[name])}
+
+
+def keeps_category(doc, category) -> bool:
+	"""Whether the claim or hand-in of order task `doc` keeps the category the Creative Lead chose; refused when the
+	designer names another (a sheet that was open before the change)."""
+	if not category_locked(doc):
+		return False
+	if category and category != doc.category:
+		frappe.throw(_(CATEGORY_CHOSEN))
+	return True
 
 
 def category_note(before: str | None, cat) -> str | None:
@@ -344,9 +385,11 @@ def submit_order(doc, seen_status: str, links, files: list[tuple[str, str]], not
 		frappe.throw(_(LINK_ON_FILE))
 	cat = None
 	if not fix:
-		if not (category or doc.category) and categories(reader=False):
+		# The designer's pick overrides the task's category, unless the Creative Lead chose it.
+		pick = doc.category if keeps_category(doc, category) else category or doc.category
+		if not pick and categories(reader=False):
 			frappe.throw(_(NO_CATEGORY_SUBMIT))
-		cat = category_needed(category or doc.category)
+		cat = category_needed(pick)
 	note = design_comment.note_of(note)
 	now = now_datetime()
 	values = {

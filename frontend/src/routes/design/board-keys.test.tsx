@@ -42,6 +42,7 @@ vi.mock('../../lib/design-board-api', async (importOriginal) => ({
   useAssignDesignTask: () => ({ run: vi.fn(), busy: false }),
   useSetDesignPriority: () => ({ run: vi.fn(), busy: false }),
   useUpdateDesignTask: () => ({ run: vi.fn(), busy: false }),
+  useChangeDesignCategory: () => ({ run: vi.fn(), busy: false }),
   useCreateDesignTask: () => ({ run: vi.fn(), busy: false }),
   useSkuLookup: () => query([]),
 }))
