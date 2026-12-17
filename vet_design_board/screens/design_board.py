@@ -21,7 +21,7 @@
 
 Every read is `frappe.get_list`, so the DocPerms and the store register decide what is seen before any limit: a task of
 another store is counted nowhere and answers as one that does not exist. Filters: `design_store`, `designer`,
-`work_type`, `status`, `due` (`overdue`, `today`, `week`), `mine` (given to me or asked by me), `assigned` (`me`: given to me, as the session says who; `me_or_none`: given to me or to nobody yet), `asked` (`me`: asked by me), `open` (not done and not
+`work_type`, `status`, `due` (`overdue`, `today`, `week`), `mine` (given to me or asked by me), `assigned` (`me`: given to me, as the session says who; `me_or_none`: given to me, or to nobody yet on the board's own tasks), `asked` (`me`: asked by me), `open` (not done and not
 void: with `assigned`, a designer's queue), `unassigned` (no designer yet), `legacy` (absent: every task, the board's own first in a column; 0: the board's own tasks; 1: only the
 rows taken over from Lark), `q` (start of the SKU),
 `all_done`, `cover` (1: only tasks with a picture), `priority` (1: high and urgent, 2: urgent only), `sort` (`priority`: the urgent ones first in each
@@ -366,7 +366,9 @@ def _where(given: dict) -> tuple[list, list]:
 			# "me" is the one who reads: the filter never names a person, so nobody else's tasks can be asked for by it.
 			if person == "me_or_none" and field == "designer":
 				# A designer's open queue: what is given to them and what nobody holds yet (an order or video task to claim).
-				where.append([field, "in", ["", frappe.session.user]])
+				# A Lark row nobody holds is read-only and nobody can claim it, so only the board's own tasks count as unheld.
+				unheld = free_filter.joined([[field, "is", "not set"], ["is_legacy", "=", 0]], "and")
+				where.append(free_filter.joined([[field, "=", frappe.session.user], unheld], "or"))
 				continue
 			if person != "me":
 				frappe.throw(_("Bộ lọc không hợp lệ."))

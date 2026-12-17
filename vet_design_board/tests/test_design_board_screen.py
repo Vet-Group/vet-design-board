@@ -114,6 +114,7 @@ class TestColumns(BoardCase):
 			TASK, self.done, "done_day", getdate() - timedelta(days=design_board.DONE_DAYS + 1)
 		)
 		newer = self.done_task()
+		self.legacy_task()
 		for user, filters in (
 			(LEAD, None),
 			(SELLER_A, None),
@@ -124,6 +125,22 @@ class TestColumns(BoardCase):
 			(LEAD, {"done_from": "2000-01-01"}),
 			(LEAD, {"all_done": 1}),
 			(LEAD, {"mine": 1}),
+			(LEAD, {"legacy": 0}),
+			(LEAD, {"legacy": 1}),
+			(LEAD, {"cond": {"match": "all", "rows": [{"field": "status", "op": "is", "value": "todo"}]}}),
+			(
+				LEAD,
+				{
+					"cond": {
+						"match": "any",
+						"rows": [
+							{"field": "status", "op": "is", "value": "todo"},
+							{"field": "status", "op": "is", "value": "paused"},
+						],
+					}
+				},
+			),
+			(DRAWER, {"assigned": "me_or_none"}),
 		):
 			with self.subTest(user=user, filters=filters):
 				given = design_board._parse(filters)
@@ -588,12 +605,19 @@ class TestQueue(BoardCase):
 				)
 
 	def test_assigned_me_or_none_is_the_tasks_given_to_the_person_and_those_nobody_holds(self):
+		# A Lark row nobody holds cannot be claimed: it is not in the queue. One given to the person is.
+		lark = self.legacy_task()
+		lark_mine = self.legacy_task()
+		frappe.db.set_value(TASK, lark_mine, "designer", DRAWER)
 		everyone = self.listed(LEAD)
-		nobody = {row.name for row in everyone if not row.designer}
+		self.assertIn(lark, self.names_of(everyone))
+		nobody = {row.name for row in everyone if not row.designer and not row.is_legacy}
 		self.assertTrue(nobody)
 		mine = {row.name for row in everyone if row.designer == DRAWER}
 		self.assertTrue(mine)
+		self.assertIn(lark_mine, mine)
 		self.assertEqual({row.name for row in self.listed(DRAWER, {"assigned": "me_or_none"})}, mine | nobody)
+		self.assertNotIn(lark, self.names_of(self.listed(DRAWER, {"assigned": "me_or_none"})))
 		# Another person's tasks are not in it; the lead holds none, so only the unheld ones are.
 		self.assertEqual({row.name for row in self.listed(LEAD, {"assigned": "me_or_none"})}, nobody)
 		queue = {"assigned": "me_or_none", "open": 1}

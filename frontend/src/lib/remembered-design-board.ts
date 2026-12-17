@@ -16,20 +16,24 @@ const REQUESTER_ROLES = ['VET Seller', 'VET CS', 'VET HR', 'VET Staff']
 export type BoardPresetId = 'review' | 'mine' | 'queue' | 'requested'
 export type PresetChoice = 'all' | 'preset'
 
-/** What a screen starts from for the two roles it can change; `lead: null` is the board with no view of its own. */
+/** What a screen starts from for each kind of role; `null` is the board with no view of its own. */
 export interface ScreenPresets {
   lead: BoardPresetId | null
   designer: BoardPresetId
+  requester: BoardPresetId | null
 }
 
 /** The board itself, and the screens that do not change it. */
-export const BOARD_PRESETS: ScreenPresets = { lead: 'review', designer: 'mine' }
+export const BOARD_PRESETS: ScreenPresets = { lead: 'review', designer: 'mine', requester: 'requested' }
 
-/** The first role that matches, in this order: Creative Lead, Designer, then Seller, Customer Support, HR and Staff. */
+/**
+ * The first role that matches, in this order: Creative Lead, Designer, then Seller, Customer Support, HR and Staff. A role
+ * whose view the screen leaves out hands over to the next one: a Lead who is also a Designer starts as a Designer.
+ */
 export function presetFor(roles: readonly string[], screen: ScreenPresets = BOARD_PRESETS): BoardPresetId | null {
-  if (roles.includes(REVIEW_ROLE)) return screen.lead
+  if (roles.includes(REVIEW_ROLE) && screen.lead) return screen.lead
   if (roles.includes('VET Designer')) return screen.designer
-  if (REQUESTER_ROLES.some((role) => roles.includes(role))) return 'requested'
+  if (REQUESTER_ROLES.some((role) => roles.includes(role))) return screen.requester
   return null
 }
 
@@ -38,7 +42,12 @@ const keyOf = (user: string, scope?: string) => KEY_PREFIX + user + (scope ? `:$
 
 export function readPresetChoice(user: string, scope?: string): PresetChoice {
   try {
-    return window.localStorage.getItem(keyOf(user, scope)) === 'all' ? 'all' : 'preset'
+    const stored = window.localStorage.getItem(keyOf(user, scope))
+    if (!scope || stored === 'all' || stored === 'preset') return stored === 'all' ? 'all' : 'preset'
+    // The first read of a screen takes the choice made on the board before the screens had their own, and keeps it as its own.
+    const seeded = window.localStorage.getItem(keyOf(user)) === 'all' ? 'all' : 'preset'
+    window.localStorage.setItem(keyOf(user, scope), seeded)
+    return seeded
   } catch {
     // Storage blocked: the view of the role is the default.
     return 'preset'
@@ -47,8 +56,9 @@ export function readPresetChoice(user: string, scope?: string): PresetChoice {
 
 export function writePresetChoice(user: string, choice: PresetChoice, scope?: string): void {
   try {
-    if (choice === 'all') window.localStorage.setItem(keyOf(user, scope), 'all')
-    else window.localStorage.removeItem(keyOf(user, scope))
+    // A screen keeps both words: no word would read as "not chosen yet" and take the board's choice again.
+    if (choice === 'all' || scope) window.localStorage.setItem(keyOf(user, scope), choice)
+    else window.localStorage.removeItem(keyOf(user))
   } catch {
     // A preference that cannot be saved is not worth an error message; the next visit opens the view of the role.
   }

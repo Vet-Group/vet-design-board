@@ -13,14 +13,14 @@ export interface ScopeSetup {
 }
 
 /** Order and video work is an open queue: a designer takes the task nobody holds, so their first view is theirs and the unheld ones. */
-const OPEN_QUEUE: ScreenPresets = { lead: 'review', designer: 'queue' }
+const OPEN_QUEUE: ScreenPresets = { ...BOARD_PRESETS, designer: 'queue' }
 
 export const SCOPE_SETUP: Record<DesignBoardScope, ScopeSetup> = {
   templates: { title: 'Mẫu thiết kế store', internal: false, folded: [], presets: BOARD_PRESETS },
   video: { title: 'Video', internal: null, folded: [], presets: OPEN_QUEUE },
   // An order task is done by its designer alone: nobody reviews it, so these two columns stay empty.
-  // Nobody reviews an order task, so the Lead has no review view here.
-  order: { title: 'Trả đơn khách', internal: null, folded: ['submitted', 'returned'], presets: { lead: null, designer: 'queue' } },
+  // Nobody reviews an order task, and whoever asks for a design has none of their own here: the Lead and the requesters start on the board.
+  order: { title: 'Trả đơn khách', internal: null, folded: ['submitted', 'returned'], presets: { lead: null, designer: 'queue', requester: null } },
   internal: { title: 'Thiết kế công ty', internal: true, folded: [], presets: BOARD_PRESETS },
 }
 

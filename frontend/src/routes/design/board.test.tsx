@@ -3107,6 +3107,18 @@ describe('the first view of each screen, by role', () => {
     for (const scope of ['templates', 'video', 'order', 'internal']) window.localStorage.removeItem(keyOf(scope))
   })
 
+  it('opens a screen with the board\'s earlier choice of "Tất cả", once, and then on its own', async () => {
+    window.localStorage.setItem(PRESET_KEY, 'all')
+    renderBoard('/design/video', DESIGNER_FEATURES, DESIGNER_ROLES, 'video')
+    expect(lastBoardFilters()).toEqual({ scope: 'video' })
+    expect(window.localStorage.getItem(keyOf('video'))).toBe('all')
+    await userEvent.click(screen.getByRole('button', { name: 'Việc cần làm' }))
+    await waitFor(() => expect(lastBoardFilters()).toEqual({ scope: 'video', ...OPEN }))
+    cleanup()
+    renderBoard('/design/video', DESIGNER_FEATURES, DESIGNER_ROLES, 'video')
+    await waitFor(() => expect(lastBoardFilters()).toEqual({ scope: 'video', ...OPEN }))
+  })
+
   it('opens the Creative Lead on the tasks waiting for review everywhere but on the order screen, where nothing is reviewed', async () => {
     for (const [scope, path] of [['templates', '/design/templates'], ['video', '/design/video'], ['internal', '/design/internal']] as const) {
       renderBoard(path, SELLER, LEAD_ROLES, scope)
@@ -3128,11 +3140,34 @@ describe('the first view of each screen, by role', () => {
       expect(new URLSearchParams(window.location.search).get('sort')).toBeNull()
       expect(screen.getByRole('button', { name: 'Việc cần làm' }).getAttribute('aria-pressed')).toBe('true')
       expect(screen.queryByRole('button', { name: 'Việc của tôi' })).toBeNull()
-      // Their own tasks stay one click away, and the open queue is a view, not a filter to clear.
-      expect(screen.getByRole('button', { name: 'Của tôi' })).toBeTruthy()
+      // The open queue is a view, not a filter to clear, and its toggle is the Q key as on the board.
+      expect(screen.queryByRole('button', { name: 'Của tôi' })).toBeNull()
       expect(screen.queryByRole('button', { name: 'Xoá lọc' })).toBeNull()
       cleanup()
     }
+  })
+
+  it('turns the open queue off and on with the Q key', async () => {
+    renderBoard('/design/video', DESIGNER_FEATURES, DESIGNER_ROLES, 'video')
+    await waitFor(() => expect(lastBoardFilters()).toEqual({ scope: 'video', ...OPEN }))
+    await userEvent.keyboard('q')
+    await waitFor(() => expect(lastBoardFilters()).toEqual({ scope: 'video' }))
+    await userEvent.keyboard('q')
+    await waitFor(() => expect(lastBoardFilters()).toEqual({ scope: 'video', ...OPEN }))
+  })
+
+  it('starts a requester on the order screen with every task, and on the video screen with the tasks they asked for', async () => {
+    renderBoard('/design/orders', SELLER, ['VET Seller'], 'order')
+    expect(lastBoardFilters()).toEqual({ scope: 'order' })
+    expect(screen.queryByRole('button', { name: 'Tôi yêu cầu' })).toBeNull()
+    cleanup()
+    renderBoard('/design/video', SELLER, ['VET Seller'], 'video')
+    await waitFor(() => expect(lastBoardFilters()).toEqual({ scope: 'video', mine: 1 }))
+  })
+
+  it('starts a Lead who is also a Designer on the open queue of the order screen', async () => {
+    renderBoard('/design/orders', [...SELLER, 'design.task.work'], [...LEAD_ROLES, ...DESIGNER_ROLES], 'order')
+    await waitFor(() => expect(lastBoardFilters()).toEqual({ scope: 'order', ...OPEN }))
   })
 
   it('keeps a Designer\'s own queue on the board and on the screens of design tasks', async () => {
