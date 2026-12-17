@@ -693,12 +693,12 @@ describe('BoardGrid', () => {
       // Today at midnight is past: the calendar offers today, the clock refuses it.
       await userEvent.clear(time())
       await userEvent.type(time(), '00:00')
-      await pickDayIn(dialog(), today)
+      pickDayIn(dialog(), today)
       expect(inside().getByText(/Hạn đã qua/)).toBeTruthy()
       expect(saveButton().disabled).toBe(true)
       // A day before today cannot be picked at all.
       expect((inside().getByRole('button', { name: spoken(addDays(today, -1)) }) as HTMLButtonElement).disabled).toBe(true)
-      await pickDayIn(dialog(), later)
+      pickDayIn(dialog(), later)
       await userEvent.clear(time())
       await userEvent.type(time(), '10:30')
       await userEvent.tab()

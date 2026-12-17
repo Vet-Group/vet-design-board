@@ -1819,11 +1819,11 @@ describe('DesignBoard grid', () => {
       await waitFor(() => expect(assignRun).toHaveBeenCalledWith({ task: 'DT-1', designer: DESIGNER, seen_status: 'todo' }))
       await userEvent.click(await cell('MUG-ABC61', 'deadline'))
       const popup = screen.getByRole('dialog', { name: 'Sửa hạn của MUG-ABC61' })
-      // The day comes from the calendar and the time from the box beside it, which holds 17:00 until it is changed.
+      // The day comes from the calendar and the time from the box beside it, which keeps the 09:00 the row had.
       const day = addDays(todayInVietnam(), 5)
-      await pickDayIn(popup, day)
+      pickDayIn(popup, day)
       await userEvent.click(within(popup).getByRole('button', { name: 'Lưu' }))
-      await waitFor(() => expect(updateRun).toHaveBeenCalledWith({ task: 'DT-1', seen_status: 'todo', changes: JSON.stringify({ deadline: `${day} 17:00:00` }) }))
+      await waitFor(() => expect(updateRun).toHaveBeenCalledWith({ task: 'DT-1', seen_status: 'todo', changes: JSON.stringify({ deadline: `${day} 09:00:00` }) }))
       ;(await cell('MUG-ABC61', 'theme')).focus()
       await userEvent.keyboard('{Enter}Dogs{Enter}')
       await waitFor(() => expect(updateRun).toHaveBeenLastCalledWith({ task: 'DT-1', seen_status: 'todo', changes: JSON.stringify({ theme: 'Dogs' }) }))
