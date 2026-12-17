@@ -9,7 +9,10 @@ of design work is worth in points, and the products whose codes start a SKU (`VE
   turned off, never deleted (`design_board_setup.refuse_delete`);
 - `set_product_code(categories, product_code, label, product_line)`: Fulfillment's editor of the product codes of the
   categories. A code that does not exist yet becomes a product first; each category takes the code and is marked as
-  having its new code (`product_confirmed`), its other fields untouched.
+  having its new code (`product_confirmed`), its other fields untouched;
+- `stores()` and `set_store_channel(store, channel_store)`: the design stores with the channel store each one takes the
+  orders of, and the Creative Lead's link or unlink of that channel store (an order item goes to the live design store of
+  its channel store, `design_order.pick_store`). Nothing else of a store changes here.
 
 A code no category uses any more once a category moves off it is turned off, whoever moved it (`VET Design Category`),
 and a code turned off stays off for every whitelisted method (`VET Design Product`).
@@ -35,10 +38,11 @@ import frappe
 from frappe import _
 from frappe.utils import get_fullname
 from vet_erp.contract import access, screens
+from vet_erp.contract.registration import STORE as CHANNEL_STORE
 
 from vet_design_board import design_task
 from vet_design_board.core import design_task_flow as flow
-from vet_design_board.design_board_setup import CATEGORY, PRODUCT, TASK
+from vet_design_board.design_board_setup import CATEGORY, PRODUCT, STORE, TASK
 from vet_design_board.screens import design_board
 from vet_design_board.vet_design_board.doctype.vet_design_product.vet_design_product import TURNED_OFF
 
@@ -71,6 +75,7 @@ CATEGORY_VALUES = frozenset({*TEXT, "product", "points", "active", "image", "sup
 PRODUCT_VALUES = frozenset({"product_code", "label", "for_video", "active", "product_line"})
 FILTERS = ("product", "product_confirmed", "group_name", "active")
 SORTS = ("category_name", "points", "product", "group_name", "modified")
+STORE_FIELDS = ["name", "store_code", "label", "status", "partner", "internal", "channel_store"]
 MAX_REFS = 50
 # The most categories one call of the product code editor moves: a page of the list, with room.
 MAX_CATEGORIES = 200
@@ -262,6 +267,90 @@ def points_impact(category: str) -> dict:
 					}
 				)
 	return {"waiting": waiting, "done": done, "history": history}
+
+
+def _own_channels() -> set[str] | None:
+	"""The channel stores the person's store scope holds, in lower case, or None when it holds every store. Their
+	grants are the channel stores themselves (`store_scope`); the channel store DocType is in no register, so
+	`store_readable` says nothing about it."""
+	scope = access.store_scope()
+	return None if scope is access.UNSCOPED else {code.lower() for code in scope}
+
+
+def _reserved_channels() -> set[str]:
+	"""The channel stores of the partners' and the internal design stores, in lower case: no other store takes one (a
+	partner would read the tasks of a VET store on it, `design_scope`)."""
+	return {
+		code.lower()
+		for code in frappe.get_all(
+			STORE,
+			filters={"channel_store": ["is", "set"]},
+			or_filters={"partner": 1, "internal": 1},
+			pluck="channel_store",
+		)
+	}
+
+
+@frappe.whitelist(methods=["GET"])
+def stores() -> dict:
+	"""The design stores the person reads (only the board's readers: a product owner has no part in them), and for the
+	Creative Lead the channel stores one may be linked to: those of the person's store scope that no partner's or
+	internal store holds (name and display name only: the DocType holds credentials). `can_unlink` is true for a person
+	with every store only: see `set_store_channel`."""
+	_require_reader()
+	rows, channels, can_unlink = [], [], False
+	if access.allows(READ):
+		rows = frappe.get_list(STORE, fields=STORE_FIELDS, order_by="store_code asc", limit_page_length=0)
+	if access.allows(MANAGE):
+		own, reserved = _own_channels(), _reserved_channels()
+		can_unlink = own is None
+		channels = [
+			row
+			for row in frappe.get_all(
+				CHANNEL_STORE, fields=["name", "display_name"], order_by="name asc", limit_page_length=0
+			)
+			if row.name.lower() not in reserved and (own is None or row.name.lower() in own)
+		]
+	return {"rows": rows, "channel_stores": channels, "can_unlink": can_unlink}
+
+
+@frappe.whitelist(methods=["POST"])
+def set_store_channel(store: str, channel_store: str | None = None) -> dict:
+	"""Link the design store `store` to the channel store `channel_store`, or unlink it when none is given. Only that field
+	changes: the status, the partner and internal flags stay. A person limited to some channel stores changes only a
+	store on one of them, to one of them, and never unlinks one: a store with no channel store is seen only by the people
+	with every store, so the save of the Lead's own unlink would be refused. A partner's store and an internal store are refused, since their channel
+	store decides who sees them (`vet_contract.STORE_BOUND`) and no order item goes to them; the store DocType refuses
+	a channel store a partner's store holds."""
+	access.require(MANAGE)
+	own = _own_channels()
+	if not frappe.db.exists(STORE, store) or not access.store_readable(STORE, store):
+		frappe.throw(_("Không tìm thấy bản ghi này."))
+	doc = frappe.get_doc(STORE, store, for_update=True)
+	doc.check_permission("write")
+	if own is not None and (doc.channel_store or "").lower() not in own:
+		frappe.throw(_("Không tìm thấy bản ghi này."))
+	if doc.partner or doc.internal:
+		frappe.throw(_("Store của đối tác hoặc store nội bộ không gắn store kênh bán ở đây."))
+	if channel_store in (None, ""):
+		if own is not None:
+			frappe.throw(_("Chỉ người có mọi store mới bỏ được store kênh bán của một store thiết kế."))
+		channel_store = None
+	else:
+		# The name as stored: the lookup ignores case.
+		channel_store = frappe.db.get_value(CHANNEL_STORE, channel_store, "name")
+		if not channel_store or (own is not None and channel_store.lower() not in own):
+			frappe.throw(_("Không có store kênh bán này."))
+	if channel_store != doc.channel_store:
+		before = doc.channel_store
+		doc.channel_store = channel_store
+		doc.save(ignore_version=False)
+		access.log_sensitive_action(
+			"design_store_channel_changed",
+			f"{STORE}/{doc.name}",
+			f"{before or '-'} -> {channel_store or '-'}",
+		)
+	return {"name": doc.name, "channel_store": doc.channel_store}
 
 
 @frappe.whitelist(methods=["POST"])

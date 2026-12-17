@@ -98,3 +98,28 @@ export interface DesignProductCodeResult {
   moved: number
   turned_off: string[]
 }
+
+/** One design store, with the channel store whose orders it takes (`design_catalog.stores`). */
+export interface DesignStoreRow {
+  name: string
+  store_code: string
+  label: string
+  /** `legacy`: its tasks are still on Lark; `live`: opened on the ERP; `closed`: takes no new task. */
+  status: 'legacy' | 'live' | 'closed'
+  partner: 0 | 1
+  internal: 0 | 1
+  channel_store: string | null
+}
+
+export interface DesignChannelStore {
+  name: string
+  display_name: string | null
+}
+
+/** The stores the person reads, and the channel stores a Creative Lead may link one to (empty for the others). */
+export interface DesignStoreList {
+  rows: DesignStoreRow[]
+  channel_stores: DesignChannelStore[]
+  /** Only a person with every store unlinks a design store. */
+  can_unlink: boolean
+}

@@ -52,6 +52,7 @@ MATRIX = {
 	"screens.design_board.task": (RECORD, {"name": "@dtask"}),
 	"screens.design_board.duplicates": (LIST, {"design_store": "@dstore", "category": "TEST"}),
 	"screens.design_overview.overview": (LIST, {}),
+	"screens.design_catalog.stores": (LIST, {}),
 }
 
 NO_STORE = {
@@ -82,6 +83,7 @@ CLOSED = {
 	"screens.design_catalog.save_product": "access.require(PRODUCTS)",
 	"screens.design_catalog.set_product_code": "access.require(PRODUCTS)",
 	"screens.design_catalog.points_impact": "access.require(MANAGE)",
+	"screens.design_catalog.set_store_channel": "access.require(MANAGE)",
 }
 
 # Commands whose answer to the records of the test is the same for a store of the person and for one that does

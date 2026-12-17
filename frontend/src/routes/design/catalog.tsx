@@ -26,6 +26,8 @@ import {
   useSession,
   useDensity,
   type UiError,
+  type Query,
+  type Density,
   hasFeature,
   formatNumber,
   formatServerDatetime,
@@ -33,8 +35,8 @@ import {
   NotFound,
 } from '@vet/ui'
 import { DESIGN_FEATURE, uploadPrivateImage } from '../../lib/design-board-api'
-import { CATEGORY_PAGE, useCategoryPage, useDesignCatalogOptions, usePointsImpact, useSaveCategory, useSaveProduct, useSetProductCode } from '../../lib/design-catalog-api'
-import type { DesignCategoryFilters, DesignCategoryRow, DesignProductLine, DesignProductRow, DesignSupplierRef } from '../../types/design-catalog'
+import { CATEGORY_PAGE, useCategoryPage, useDesignCatalogOptions, useDesignStores, usePointsImpact, useSaveCategory, useSaveProduct, useSetProductCode, useSetStoreChannel } from '../../lib/design-catalog-api'
+import type { DesignStoreList, DesignCategoryFilters, DesignCategoryRow, DesignChannelStore, DesignProductLine, DesignProductRow, DesignStoreRow, DesignSupplierRef } from '../../types/design-catalog'
 import { Toggle } from './board'
 
 const TOAST_MS = 6000
@@ -44,9 +46,9 @@ const NO_MATCH = 'Không có loại thiết kế khớp bộ lọc.'
 /** What a new value of the points changes (`design_catalog.py`): a task takes its points when it is approved. */
 const POINTS_NOTE = 'Điểm mới chỉ tính cho task duyệt sau khi lưu. Task đã xong giữ điểm cũ, tháng đã chốt không đổi.'
 
-/** What the address carries (`?tab=products&noline=1&unconfirmed=1&q=&product=&group=&active=&page=&sort=`). */
+/** What the address carries (`?tab=products|stores&noline=1&unconfirmed=1&q=&product=&group=&active=&page=&sort=`). */
 const urlParsers = {
-  tab: parseAsStringLiteral(['products'] as const),
+  tab: parseAsStringLiteral(['products', 'stores'] as const),
   noline: parseAsInteger,
   unconfirmed: parseAsInteger,
   q: parseAsString,
@@ -56,6 +58,12 @@ const urlParsers = {
   page: parseAsInteger.withDefault(1),
   sort: parseAsString,
 }
+
+const TABS = [
+  { tab: null, label: 'Loại thiết kế' },
+  { tab: 'products', label: 'Sản phẩm' },
+  { tab: 'stores', label: 'Store thiết kế' },
+] as const
 
 const ActiveBadge = ({ active }: { active: 0 | 1 }) => (active ? <Badge tone="success">Đang dùng</Badge> : <Badge tone="neutral">Đã tắt</Badge>)
 const Num = ({ children }: { children: ReactNode }) => <span className="block text-right tabular-nums">{children}</span>
@@ -92,6 +100,51 @@ function categoryColumns(onEdit: ((row: DesignCategoryRow) => void) | null, onCo
     })
   }
   return out
+}
+
+const STORE_STATUS: Record<DesignStoreRow['status'], string> = { legacy: 'Chưa mở trên ERP', live: 'Đang mở', closed: 'Đã đóng' }
+/** Whether a store takes the order tasks of its channel store: only a live store of the company does (`design_order.pick_store`). */
+const takesOrders = (row: DesignStoreRow) => row.status === 'live' && !row.partner && !row.internal
+/** A partner's or an internal store keeps the channel store that decides who sees it: the server refuses to change it here. */
+const channelEditable = (row: DesignStoreRow) => !row.partner && !row.internal
+
+function storeColumns(channels: DesignChannelStore[], onEdit: ((row: DesignStoreRow) => void) | null): ColumnDef<DesignStoreRow>[] {
+  const out: ColumnDef<DesignStoreRow>[] = [
+    { id: 'store_code', header: 'Mã store', enableSorting: false, cell: ({ row }) => <span className="font-mono">{row.original.store_code}</span> },
+    { id: 'label', header: 'Tên', enableSorting: false, cell: ({ row }) => <span className="[overflow-wrap:anywhere]">{row.original.label}</span> },
+    { id: 'status', header: 'Trạng thái', enableSorting: false, cell: ({ row }) => STORE_STATUS[row.original.status] },
+    {
+      id: 'kind',
+      header: 'Loại',
+      enableSorting: false,
+      cell: ({ row }) => (row.original.partner ? 'Đối tác' : row.original.internal ? 'Nội bộ' : 'Công ty'),
+    },
+    { id: 'channel_store', header: 'Store kênh bán', enableSorting: false, cell: ({ row }) => <ChannelCell row={row.original} channels={channels} /> },
+  ]
+  if (onEdit) {
+    out.push({
+      id: 'edit',
+      header: () => <span className="sr-only">Thao tác</span>,
+      enableSorting: false,
+      meta: { tight: true },
+      cell: ({ row }) =>
+        channelEditable(row.original) ? (
+          <Button size="sm" aria-label={`${row.original.channel_store ? 'Đổi' : 'Gắn'} store kênh bán của ${row.original.store_code}`} onClick={() => onEdit(row.original)}>
+            {row.original.channel_store ? 'Đổi' : 'Gắn'}
+          </Button>
+        ) : null,
+    })
+  }
+  return out
+}
+
+/** The channel store of a design store, or the flag that a live store of the company has none, so no order goes to it. */
+function ChannelCell({ row, channels }: { row: DesignStoreRow; channels: DesignChannelStore[] }) {
+  if (row.channel_store) {
+    const name = channels.find((entry) => entry.name === row.channel_store)?.display_name
+    return <span className="[overflow-wrap:anywhere]">{name ? `${row.channel_store} · ${name}` : row.channel_store}</span>
+  }
+  return takesOrders(row) ? <Badge tone="warn">Chưa gắn</Badge> : <span>—</span>
 }
 
 function productColumns(onEdit: ((row: DesignProductRow) => void) | null): ColumnDef<DesignProductRow>[] {
@@ -134,15 +187,19 @@ export function DesignCatalog() {
 
 function CatalogScreen() {
   const session = useSession()
+  // The design stores are the board's: Fulfillment's catalog staff, with no role of the board, have no tab for them.
+  const mayStores = hasFeature(useBoot().data, DESIGN_FEATURE.read)
   const [density] = useDensity(session.user, session.roles)
   const [url, setUrl] = useQueryStates(urlParsers, { history: 'push' })
   const [category, setCategory] = useState<DesignCategoryRow | 'new' | null>(null)
   const [product, setProduct] = useState<DesignProductRow | 'new' | null>(null)
+  const [store, setStore] = useState<DesignStoreRow | null>(null)
   // The categories whose product code Fulfillment is setting, and those it selected in the list.
   const [codeOf, setCodeOf] = useState<DesignCategoryRow[] | null>(null)
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [toast, setToast] = useState<Toast | null>(null)
   const products = url.tab === 'products'
+  const stores = url.tab === 'stores' && mayStores
   const filters: DesignCategoryFilters = {
     ...(url.product ? { product: url.product } : {}),
     ...(url.unconfirmed ? { product_confirmed: 0 } : {}),
@@ -152,6 +209,7 @@ function CatalogScreen() {
   const q = url.q?.trim() ?? ''
   const options = useDesignCatalogOptions()
   const list = useCategoryPage(filters, q, url.page, url.sort ?? '')
+  const storeList = useDesignStores(stores)
   // A page past the last one (its rows left it, say a type turned off under "active"): go to the last page there is.
   const lastPage = Math.max(1, Math.ceil((list.data?.total ?? 0) / CATEGORY_PAGE))
   useEffect(() => {
@@ -167,10 +225,12 @@ function CatalogScreen() {
     setCategory(null)
     setProduct(null)
     setCodeOf(null)
+    setStore(null)
     setSelected(new Set())
     setToast({ id: Date.now(), text })
     list.reload()
     options.reload()
+    if (stores) storeList.reload()
   }
   const setFilter = (patch: Partial<{ q: string | null; product: string | null; group: string | null; active: number | null; unconfirmed: number | null }>) => {
     setSelected(new Set())
@@ -192,18 +252,13 @@ function CatalogScreen() {
         actions={
           <>
             <div role="group" aria-label="Danh mục" className="flex gap-1">
-              {(
-                [
-                  { tab: null, label: 'Loại thiết kế' },
-                  { tab: 'products', label: 'Sản phẩm' },
-                ] as const
-              ).map((entry) => (
+              {TABS.filter((entry) => entry.tab !== 'stores' || mayStores).map((entry) => (
                 <Button key={entry.label} size="sm" variant={url.tab === entry.tab ? 'ink' : 'secondary'} aria-pressed={url.tab === entry.tab} onClick={() => void setUrl({ tab: entry.tab, page: 1 })}>
                   {entry.label}
                 </Button>
               ))}
             </div>
-            {mayWrite ? (
+            {mayWrite && !stores ? (
               <Button variant="primary" size="touch" disabled={!options.data} onClick={() => (products ? setProduct('new') : setCategory('new'))}>
                 <Plus className="size-4" aria-hidden />
                 {products ? 'Thêm sản phẩm' : 'Thêm loại'}
@@ -212,7 +267,9 @@ function CatalogScreen() {
           </>
         }
       />
-      {products ? (
+      {stores ? (
+        <StoreTab query={storeList} canEdit={can.categories} density={density} onEdit={setStore} />
+      ) : products ? (
         <QueryState query={options} rows={6}>
           {(data) => {
             const rows = url.noline ? data.products.filter((row) => !row.product_line) : data.products
@@ -362,9 +419,97 @@ function CatalogScreen() {
         />
       ) : null}
       {product ? <ProductDialog row={product === 'new' ? null : product} lines={options.data?.lines ?? []} onClose={() => setProduct(null)} onDone={done} /> : null}
+      {store ? <StoreChannelDialog row={store} channels={storeList.data?.channel_stores ?? []} canUnlink={storeList.data?.can_unlink ?? false} onClose={() => setStore(null)} onDone={done} /> : null}
       {codeOf ? <ProductCodeDialog rows={codeOf} products={allProducts} lines={options.data?.lines ?? []} onClose={() => setCodeOf(null)} onDone={done} /> : null}
       <ActionToast toast={toast} onNext={() => setToast(null)} onClose={() => setToast(null)} />
     </div>
+  )
+}
+
+function StoreTab({ query, canEdit, density, onEdit }: { query: Query<DesignStoreList>; canEdit: boolean; density: Density; onEdit: (row: DesignStoreRow) => void }) {
+  return (
+    <QueryState query={query} rows={6}>
+      {(data) => (
+        <DataTable<DesignStoreRow>
+          label="Store thiết kế"
+          columns={storeColumns(data.channel_stores, canEdit ? onEdit : null)}
+          rows={data.rows}
+          total={data.rows.length}
+          page={1}
+          pageSize={Math.max(data.rows.length, 1)}
+          onPageChange={() => undefined}
+          getRowId={(row) => row.name}
+          density={density}
+          pager={false}
+          renderCard={(row) => (
+            <span className="flex min-w-0 flex-col gap-0.5 text-left text-[13px]">
+              <span className="font-semibold [overflow-wrap:anywhere]">
+                <span className="font-mono">{row.store_code}</span> · {row.label}
+              </span>
+              <span className="text-muted">{[STORE_STATUS[row.status], row.partner ? 'Đối tác' : row.internal ? 'Nội bộ' : null].filter(Boolean).join(' · ')}</span>
+              <span className="self-start">
+                <ChannelCell row={row} channels={data.channel_stores} />
+              </span>
+            </span>
+          )}
+          onOpenRow={
+            canEdit
+              ? (name) => {
+                  const row = data.rows.find((entry) => entry.name === name)
+                  if (row && channelEditable(row)) onEdit(row)
+                }
+              : undefined
+          }
+          openOnRowClick={canEdit}
+          empty="Chưa có store thiết kế nào."
+        />
+      )}
+    </QueryState>
+  )
+}
+
+/** Link a design store to a channel store, or unlink it (`set_store_channel`); nothing else of the store changes. Only a person with every store unlinks. */
+function StoreChannelDialog({ row, channels, canUnlink, onClose, onDone }: { row: DesignStoreRow; channels: DesignChannelStore[]; canUnlink: boolean; onClose: () => void; onDone: (text: string) => void }) {
+  const save = useSetStoreChannel()
+  const [channel, setChannel] = useState(row.channel_store ?? '')
+  const [error, setError] = useState<UiError | null>(null)
+  // The store's own channel store stays in the list when the server no longer offers it (a partner's store holds it now).
+  const offered = !row.channel_store || channels.some((entry) => entry.name === row.channel_store) ? channels : [...channels, { name: row.channel_store, display_name: null }]
+  const submit = async () => {
+    setError(null)
+    try {
+      await save.run({ store: row.name, ...(channel ? { channel_store: channel } : {}) })
+      onDone(channel ? `Đã gắn store ${row.store_code} với ${channel}` : `Đã bỏ store kênh bán của ${row.store_code}`)
+    } catch (failure) {
+      setError(failure as UiError)
+    }
+  }
+  return (
+    <Dialog open onOpenChange={(next) => (!next && !save.busy ? onClose() : undefined)}>
+      <DialogContent title={`Store kênh bán của ${row.store_code}`}>
+        <DialogBody>
+          {error ? <ErrorNotice error={error} /> : null}
+          <Field label="Store kênh bán">
+            <Select value={channel} onChange={(event) => setChannel(event.target.value)}>
+              {canUnlink ? <option value="">Chưa gắn</option> : null}
+              {offered.map((entry) => (
+                <option key={entry.name} value={entry.name}>
+                  {entry.display_name ? `${entry.name} · ${entry.display_name}` : entry.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        </DialogBody>
+        <DialogFooter>
+          <Button disabled={save.busy} onClick={onClose}>
+            Huỷ
+          </Button>
+          <Button variant="primary" disabled={channel === (row.channel_store ?? '') || save.busy} onClick={() => void submit()}>
+            {save.busy ? 'Đang lưu…' : 'Lưu'}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   )
 }
 
