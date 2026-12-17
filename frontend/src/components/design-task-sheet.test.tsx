@@ -490,22 +490,49 @@ describe('DesignTaskSheet decide link', () => {
 })
 
 describe('DesignTaskSheet comments', () => {
-  it('lists the comments under the history, with the box to write one', () => {
+  it('opens on the comments with the box to write one, and keeps the history behind its tab, each with its row count', async () => {
     renderSheet(
       sheet({
         comments: [{ name: 'c1', round_no: 0, author_name: 'Trần An', body: 'Chữ nhỏ quá', creation: '2026-12-01 10:00:00' }],
+        events: [
+          { idx: 1, event: 'created', by_user: SELLER, at: '2026-12-01 09:00:00', note: null },
+          { idx: 2, event: 'assigned', by_user: SELLER, at: '2026-12-01 09:30:00', note: null },
+        ],
       }),
     )
-    const history = screen.getByRole('region', { name: 'Lịch sử' })
-    const comments = screen.getByRole('region', { name: 'Bình luận' })
-    expect(history.compareDocumentPosition(comments) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(within(comments).getByText('Chữ nhỏ quá')).toBeTruthy()
-    expect(within(comments).getByRole('textbox', { name: 'Viết bình luận' })).toBeTruthy()
+    const comments = screen.getByRole('tab', { name: 'Bình luận 1' })
+    const history = screen.getByRole('tab', { name: 'Lịch sử 2' })
+    expect(comments.getAttribute('aria-selected')).toBe('true')
+    expect(history.getAttribute('aria-selected')).toBe('false')
+    const panel = screen.getByRole('tabpanel', { name: 'Bình luận 1' })
+    expect(within(panel).getByText('Chữ nhỏ quá')).toBeTruthy()
+    expect(within(panel).getByRole('textbox', { name: 'Viết bình luận' })).toBeTruthy()
+    expect(screen.queryByRole('list', { name: 'Lịch sử' })).toBeNull()
+    await userEvent.click(history)
+    expect(history.getAttribute('aria-selected')).toBe('true')
+    // Newest first, each row with what was done, who and when.
+    const rows = within(screen.getByRole('list', { name: 'Lịch sử' })).getAllByRole('listitem')
+    expect(rows.map((row) => row.textContent)).toEqual([expect.stringMatching(/^Giao việc/), expect.stringMatching(/^Tạo task/)])
+    expect(screen.queryByRole('textbox', { name: 'Viết bình luận' })).toBeNull()
+    // The arrow keys walk the tabs.
+    history.focus()
+    await userEvent.keyboard('{ArrowLeft}')
+    expect(comments.getAttribute('aria-selected')).toBe('true')
+    expect(document.activeElement).toBe(comments)
+  })
+
+  it('keeps a comment typed and not yet sent while the history is looked at', async () => {
+    renderSheet(sheet({ events: [{ idx: 1, event: 'created', by_user: SELLER, at: '2026-12-01 09:00:00', note: null }] }))
+    await userEvent.type(screen.getByRole('textbox', { name: 'Viết bình luận' }), 'Chữ nhỏ quá')
+    await userEvent.click(screen.getByRole('tab', { name: /^Lịch sử/ }))
+    expect(screen.queryByRole('textbox', { name: 'Viết bình luận' })).toBeNull()
+    await userEvent.click(screen.getByRole('tab', { name: /^Bình luận/ }))
+    expect((screen.getByRole('textbox', { name: 'Viết bình luận' }) as HTMLTextAreaElement).value).toBe('Chữ nhỏ quá')
   })
 
   it('says there is none and takes none on a task from Lark', () => {
     renderSheet(sheet({ task: fields({ is_legacy: 1, status: 'done' }), actions: actions([], {}, READ_ONLY) }))
-    const comments = screen.getByRole('region', { name: 'Bình luận' })
+    const comments = screen.getByRole('tabpanel')
     expect(within(comments).getByText('Chưa có bình luận nào.')).toBeTruthy()
     expect(within(comments).queryByRole('textbox')).toBeNull()
   })
@@ -524,12 +551,18 @@ describe('DesignTaskSheet states', () => {
     expect(screen.queryByRole('region', { name: 'Tệp từ Lark' })).toBeNull()
   })
 
-  it('counts the orders that hold the SKU in the header, and shows no count without one', () => {
+  it('counts the orders that hold the SKU in the header, apart from the "Có Sales" mark a person set, and shows nothing without either', () => {
     renderSheet(sheet({ task: fields({ sales: 4 }) }))
-    expect(screen.getByText('Có sales · 4')).toBeTruthy()
+    expect(screen.getByText('4 đơn có SKU này')).toBeTruthy()
+    // The count is not the mark: 4 orders beside a mark of "Không" must not read as "Có sales".
+    expect(screen.queryByText(/^Có sales/i)).toBeNull()
+    cleanup()
+    renderSheet(sheet({ task: fields({ sales: 4, has_sales: 1 }) }))
+    expect(screen.getByText('4 đơn có SKU này')).toBeTruthy()
+    expect(screen.getByText('Có Sales')).toBeTruthy()
     cleanup()
     renderSheet(sheet({ task: fields() }))
-    expect(screen.queryByText(/^Có sales/)).toBeNull()
+    expect(screen.queryByText(/đơn có SKU này|^Có sales/i)).toBeNull()
   })
 
   it('shows the files copied from Lark beside the Lark link', () => {

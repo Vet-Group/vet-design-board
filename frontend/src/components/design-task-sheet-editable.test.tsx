@@ -78,6 +78,18 @@ describe('DesignTaskSheet editable fields', () => {
     expect(screen.getByRole('region', { name: 'Giao cho' })).toBeTruthy()
   })
 
+  it('stands a live field out as a field with its pencil, and leaves a locked value plain with the reason said once', () => {
+    renderSheet(sheet({ actions: actions(['update', 'assign', 'priority']) }))
+    const field = within(brief()).getByRole('button', { name: 'Sửa chủ đề' }).parentElement as HTMLElement
+    for (const name of ['border', 'border-line-strong', 'bg-surface']) expect(field.className).toContain(name)
+    expect(within(brief()).getByRole('button', { name: 'Đổi designer' }).parentElement?.className).toContain('bg-surface')
+    cleanup()
+    renderSheet(sheet({ task: fields({ status: 'in_progress', designer: DESIGNER }), actions: actions(['pause'], {}, NOT_NOW) }))
+    expect(within(brief()).getByText('Cats').closest('.border-line-strong')).toBeNull()
+    // One lock in the block: the line that says why, none on a row.
+    expect(brief().querySelectorAll('svg.lucide-lock')).toHaveLength(1)
+  })
+
   it('offers an empty deadline to set while the brief may change', () => {
     renderSheet(sheet({ actions: actions(['update']) }))
     expect(within(brief()).getByRole('button', { name: 'Sửa hạn' }).parentElement?.textContent).toBe('Chưa có hạn')
@@ -128,7 +140,8 @@ describe('DesignTaskSheet Lark task', () => {
     // The notice says the brief only reads: no second line in the block.
     expect(within(brief()).queryByText('Task nhập từ Lark chỉ để xem.')).toBeNull()
     expect(within(brief()).queryByRole('button', { name: /Sửa / })).toBeNull()
-    const history = screen.getByRole('region', { name: 'Lịch sử' })
+    await userEvent.click(screen.getByRole('tab', { name: /^Lịch sử/ }))
+    const history = screen.getByRole('list', { name: 'Lịch sử' })
     expect(within(history).getByText('Yêu cầu thiết kế')).toBeTruthy()
     expect(within(history).queryByText(/request_text|legacy_data/)).toBeNull()
     await userEvent.click(within(screen.getByRole('region', { name: 'Đánh giá' })).getByRole('button', { name: 'Sửa Có Sales' }))

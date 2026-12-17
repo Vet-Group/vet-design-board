@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ChevronRight, Ellipsis, Lock, Pencil, Undo2, X } from 'lucide-react'
+import { Link } from 'react-router-dom'
 import { CategoryStep, DecisionStep, ReasonStep, ReviseStep, type NameOf, type ReasonAction } from './design-task-decide-dialogs'
 import { addImages, AnnotateStep, AssignStep, EditBriefStep, OrderClaimStep, resultTakes, skippedText, SubmitStep, type TaskPrefill } from './design-task-dialogs'
 import { Pictures, RoundCompare, RoundFileCheck, roundPictures, type Review } from './design-round-images'
@@ -7,7 +8,7 @@ import { editedPictures, RoundBefore } from './design-round-edit'
 import { FixedChecklist, pinnedRound, RoundPins } from './design-round-pins'
 import { ReferenceCompare, referencePictures } from './design-reference-compare'
 import { SheetDrop } from './design-sheet-drop'
-import { TaskComments } from './design-task-comments'
+import { TaskActivity } from './design-task-activity'
 import { LarkFilesBlock } from './design-task-lark-files'
 import { WithdrawStep } from './design-task-withdraw'
 import { RecallStep } from './design-task-recall'
@@ -35,9 +36,10 @@ import {
   formatServerDatetime,
   parseServerDatetime,
   MOBILE_QUERY,
+  orderPath,
   useMediaQuery,
 } from '@vet/ui'
-import { AMAZON_LISTING_LABEL, CREATIVE_RATIO_LABEL, DESIGN_EVENT_LABEL, DESIGN_PRIORITIES, DESIGN_PRIORITY_LABEL, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, claimCategory, claimWithUndo, historyNote, isOrderTask, type MoveRunner, ORDER_REFUSED, skuLabel, type Undoable, unclaimWithUndo, type UndoMove, useApproveDesignTask, useCancelDesignFix, useClaimDesignTask, useDesignTask, useLockDesignPoints, useResumeDesignTask, useSetDesignPriority, useUnclaimDesignTask, VIDEO_REVIEW_LABEL } from '../lib/design-board-api'
+import { AMAZON_LISTING_LABEL, CREATIVE_RATIO_LABEL, DESIGN_PRIORITIES, DESIGN_PRIORITY_LABEL, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, claimCategory, claimWithUndo, isOrderTask, type MoveRunner, ORDER_REFUSED, skuLabel, type Undoable, unclaimWithUndo, type UndoMove, useApproveDesignTask, useCancelDesignFix, useClaimDesignTask, useDesignTask, useLockDesignPoints, useResumeDesignTask, useSetDesignPriority, useUnclaimDesignTask, VIDEO_REVIEW_LABEL } from '../lib/design-board-api'
 import { useDesignTaskChanged } from '../lib/design-board-realtime'
 import type { DesignActionState, DesignBoardOptions, DesignBriefShape, DesignOrderSheet, DesignPriority, DesignPrintSpec, DesignTaskFields, DesignTaskLink, DesignTaskSheet as SheetData, DesignTaskStatus } from '../types/design-board'
 
@@ -69,6 +71,24 @@ export function SalesChip({ task }: { task: { sales?: number; has_sales: 0 | 1 }
     )
   }
   return task.has_sales ? <Badge tone="success">Có Sales</Badge> : null
+}
+
+/**
+ * The sales of a task in its sheet, as two facts with their own words: how many orders hold its SKU (read live, the order
+ * an order task was made from among them), and the "Có Sales" a person marked on the task (`Đánh giá`). The card's chip
+ * joins them as "Có sales · 12", which beside a mark of "Không" reads as a contradiction.
+ */
+function SheetSales({ task }: { task: { sales?: number; has_sales: 0 | 1 } }) {
+  return (
+    <>
+      {task.sales ? (
+        <Badge tone="neutral" title="Không tính dòng đã huỷ">
+          {formatNumber(task.sales)} đơn có SKU này
+        </Badge>
+      ) : null}
+      {task.has_sales ? <Badge tone="success">Có Sales</Badge> : null}
+    </>
+  )
 }
 
 /** "Ưu tiên khẩn" or "Ưu tiên cao" on a task; a normal task shows nothing. The words say it, the tone only helps. */
@@ -267,7 +287,7 @@ function OpenSheet({
         size="wide"
         title={data ? skuLabel(data.task.sku) : 'Task thiết kế'}
         description={data ? `${storeText(options, data.task.design_store)} · ${DESIGN_WORK_TYPE_LABEL[data.task.work_type]}` : undefined}
-        className={PHONE_SHEET}
+        className={`${PHONE_SHEET} ${TWO_COLUMNS_WIDE}`}
         onCloseAutoFocus={(event) => focusCard(event, task)}
         // Escape in the lightbox of a picture closes the lightbox only, and in a new pin drops the pin only.
         onEscapeKeyDown={(event) =>
@@ -376,6 +396,9 @@ function OpenSheet({
     </Dialog>
   )
 }
+
+/** From 1100px the sheet is wider, for the talk about the task beside its work (`SheetBody`); below that it stands under. */
+const TWO_COLUMNS_WIDE = 'min-[1100px]:w-[min(1160px,calc(100vw-48px))]'
 
 /** On a phone the sheet is the whole screen (its head and its main action stay in view, `DialogContent` and `ActionBar`). */
 const PHONE_SHEET =
@@ -611,69 +634,79 @@ function SheetBody({
   const roundsBlock = <RoundsBlock data={data} nameOf={nameOf} review={review} onPinned={onPinned} onEdit={states.edit && !step ? () => press('edit') : undefined} onRecall={states.recall && !step ? () => press('recall') : undefined} compare={!step} busy={busy} />
   return (
     <>
-      <div className="flex flex-wrap items-center gap-2">
-        <Badge tone={STATUS_TONE[task.status]}>{DESIGN_STATUS_LABEL[task.status]}</Badge>
-        <PriorityChip priority={task.priority} />
-        <DueSoonBadge task={task} />
-        <SalesChip task={task} />
-        {task.is_legacy ? <Badge tone="line">Lark</Badge> : null}
-        {isOrderTask(task) ? <Badge tone="neutral">Trả đơn</Badge> : null}
-        {task.fix_requested ? <Badge tone="warn">Cần sửa file</Badge> : null}
-        {returns ? <Badge tone="neutral">Lần sửa {formatNumber(returns)}</Badge> : null}
-      </div>
-      {task.is_legacy ? (
-        <Notice
-          tone="info"
-          // The one move the server leaves a Lark task (`_actions`): its review, once done.
-          title={data.actions.annotate.allowed ? 'Task nhập từ Lark, chỉ xem. Riêng phần đánh giá vẫn cập nhật được.' : 'Task nhập từ Lark, chỉ xem.'}
-          action={
-            task.legacy_url ? (
-              <Button size="sm" className="mobile:h-11" asChild>
-                <a href={task.legacy_url} target="_blank" rel="noreferrer noopener">
-                  Mở trên Lark
-                </a>
-              </Button>
-            ) : undefined
-          }
-        />
-      ) : null}
-      <ReturnBanner data={data} nameOf={nameOf} />
-      <FixBanner task={task} />
-      {task.status === 'void' ? (
-        <Notice tone="warn" title={`${data.events.some((event) => event.event === 'withdrawn') ? 'Đã rút yêu cầu' : 'Đã huỷ task'}: ${task.void_reason ?? ''}`} />
-      ) : null}
-      {failure ? <ErrorNotice error={failure} /> : null}
-      <SheetDrop drop={drop} />
-      {step && options ? (
-        // A step takes the place of the buttons: it fades in, so the swap reads as one thing turning into another.
-        <div key={step} className="animate-fade-in min-w-0">
-        <StepView
-          step={step}
-          data={data}
-          options={options}
-          nameOf={nameOf}
-          move={move}
-          dropped={dropped}
-          onBack={back}
-          onDone={done}
-          onCreateFrom={onCreateFrom}
-        />
+      <div className="grid min-w-0 gap-3.5 min-[1100px]:grid-cols-[minmax(0,1fr)_340px] min-[1100px]:gap-5">
+        <div className="flex min-w-0 flex-col gap-3.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge tone={STATUS_TONE[task.status]}>{DESIGN_STATUS_LABEL[task.status]}</Badge>
+            <PriorityChip priority={task.priority} />
+            <DueSoonBadge task={task} />
+            <SheetSales task={task} />
+            {task.is_legacy ? <Badge tone="line">Lark</Badge> : null}
+            {isOrderTask(task) ? <Badge tone="neutral">Trả đơn</Badge> : null}
+            {task.fix_requested ? <Badge tone="warn">Cần sửa file</Badge> : null}
+            {returns ? <Badge tone="neutral">Lần sửa {formatNumber(returns)}</Badge> : null}
+          </div>
+          {task.is_legacy ? (
+            <Notice
+              tone="info"
+              // The one move the server leaves a Lark task (`_actions`): its review, once done.
+              title={data.actions.annotate.allowed ? 'Task nhập từ Lark, chỉ xem. Riêng phần đánh giá vẫn cập nhật được.' : 'Task nhập từ Lark, chỉ xem.'}
+              action={
+                task.legacy_url ? (
+                  <Button size="sm" className="mobile:h-11" asChild>
+                    <a href={task.legacy_url} target="_blank" rel="noreferrer noopener">
+                      Mở trên Lark
+                    </a>
+                  </Button>
+                ) : undefined
+              }
+            />
+          ) : null}
+          <ReturnBanner data={data} nameOf={nameOf} />
+          <FixBanner task={task} />
+          {task.status === 'void' ? (
+            <Notice tone="warn" title={`${data.events.some((event) => event.event === 'withdrawn') ? 'Đã rút yêu cầu' : 'Đã huỷ task'}: ${task.void_reason ?? ''}`} />
+          ) : null}
+          {failure ? <ErrorNotice error={failure} /> : null}
+          <SheetDrop drop={drop} />
+          {step && options ? (
+            // A step takes the place of the buttons: it fades in, so the swap reads as one thing turning into another.
+            <div key={step} className="animate-fade-in min-w-0">
+            <StepView
+              step={step}
+              data={data}
+              options={options}
+              nameOf={nameOf}
+              move={move}
+              dropped={dropped}
+              onBack={back}
+              onDone={done}
+              onCreateFrom={onCreateFrom}
+            />
+            </div>
+          ) : (
+            <ActionBar barRef={bar} entries={entries.filter((entry) => !pinned.includes(entry))} states={states} busy={busy || !options} onPress={press} fold={phone ? 'phone' : 'desktop'} />
+          )}
+          {/* A task waiting on its Creative Lead puts the hand-ins first, so the work shows without a scroll; DOM order = visual order. */}
+          {reviewing ? roundsBlock : null}
+          {isOrderTask(task) ? <OrderBlock task={task} order={data.order} /> : null}
+          <BriefBlock data={data} options={options} nameOf={nameOf} onPriority={changePriority} onEdit={editable} />
+          <LarkFilesBlock groups={data.lark_files} />
+          {reviewing ? null : roundsBlock}
+          {task.status === 'done' ? <ResultBlock data={data} onEdit={editable} /> : null}
+          <RelatedBlock data={data} onOpenTask={onOpenTask} />
         </div>
-      ) : (
-        <ActionBar barRef={bar} entries={entries.filter((entry) => !pinned.includes(entry))} states={states} busy={busy || !options} onPress={press} fold={phone ? 'phone' : 'desktop'} />
-      )}
-      {/* A task waiting on its Creative Lead puts the hand-ins first, so the work shows without a scroll; DOM order = visual order. */}
-      {reviewing ? roundsBlock : null}
-      {isOrderTask(task) ? <OrderBlock task={task} order={data.order} /> : null}
-      <BriefBlock data={data} options={options} nameOf={nameOf} onPriority={changePriority} onEdit={editable} />
-      <LarkFilesBlock groups={data.lark_files} />
-      {reviewing ? null : roundsBlock}
-      {task.status === 'done' ? <ResultBlock data={data} onEdit={editable} /> : null}
-      <HistoryBlock data={data} nameOf={nameOf} />
-      <Block title="Bình luận">
-        <TaskComments task={task.name} comments={data.comments} closed={Boolean(task.is_legacy)} onAdded={onCommented} />
-      </Block>
-      <RelatedBlock data={data} onOpenTask={onOpenTask} />
+        {/* Beside the work from 1100px, and in sight as it scrolls: the box to write a comment never waits at the foot of a long sheet. */}
+        <TaskActivity
+          task={task.name}
+          comments={data.comments}
+          events={data.events}
+          closed={Boolean(task.is_legacy)}
+          nameOf={nameOf}
+          onAdded={onCommented}
+          className="min-[1100px]:sticky min-[1100px]:top-4 min-[1100px]:max-h-[calc(90vh-7.5rem)] min-[1100px]:self-start"
+        />
+      </div>
       {step ? null : <ActionBar pinned barRef={pinnedBar} entries={pinned} states={states} busy={busy || !options} onPress={press} />}
     </>
   )
@@ -793,6 +826,17 @@ function OrderBlock({ task, order }: { task: DesignTaskFields; order: DesignOrde
   return (
     <Block title="Mặt hàng">
       {order.picture ? <img src={order.picture} alt={`Ảnh sản phẩm ${skuLabel(order.sku)}`} loading="lazy" referrerPolicy="no-referrer" className="max-h-48 w-fit max-w-full rounded-control border border-line object-contain" /> : null}
+      {order.order ? (
+        <FieldRow label="Số đơn">
+          {order.order_open ? (
+            <Link to={orderPath(order.order)} className="underline">
+              {order.order}
+            </Link>
+          ) : (
+            order.order
+          )}
+        </FieldRow>
+      ) : null}
       <FieldRow label="SKU">{dash(order.sku)}</FieldRow>
       <FieldRow label="Sản phẩm">{dash([order.variant, order.colour, order.size].filter(Boolean).join(' · '))}</FieldRow>
       <FieldRow label="Vị trí in">{dash(task.placement)}</FieldRow>
@@ -1028,7 +1072,7 @@ export function mainActions(
 function Block({ title, aside, children }: { title: string; aside?: ReactNode; children: ReactNode }) {
   return (
     // A wider label column than the kit's 88px, so "Designer đầu tiên" and "Yêu cầu thiết kế" stay on one line.
-    <section aria-label={title} className="flex flex-col gap-1 [&>[data-tone]]:grid-cols-[120px_minmax(0,1fr)]">
+    <section aria-label={title} className="flex flex-col gap-1 border-t border-divider pt-3.5 [&>[data-tone]]:grid-cols-[120px_minmax(0,1fr)]">
       {/* The head of a block reads above its field labels: the main text colour, not the muted one of a label. */}
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
         <h3 className="m-0 text-[13.5px] font-semibold text-fg">{title}</h3>
@@ -1049,17 +1093,21 @@ function LockLine({ reason }: { reason: string }) {
   )
 }
 
+/** The edge a field has while a person may change it: the surface of a field with a pencil, which a locked value never has. */
+const EDITABLE_FIELD = 'rounded-control border border-line-strong bg-surface transition-[border-color,background-color] duration-150 ease-out'
+
 /**
- * A value of the sheet as the person may treat it now. `onEdit`: a pencil button beside the value (muted at rest, full
- * colour on hover of the row) that opens the step of its move; the value stays text a person can select and copy. `lock`: the value with a small lock whose title
- * says why, except a refusal for want of a right, which leaves the value plain; `speak` also gives a screen reader the reason, where no line of the block says it already. Neither: the
- * value alone.
+ * A value of the sheet as the person may treat it now. `onEdit`: the value on the surface of a field, with a pencil button
+ * at its end that opens the step of its move (a hover and a focus show the field is live); the value stays text a person
+ * can select and copy. `lock`: the value plain, for the block's line says why it is locked, once; only a reason of the
+ * field's own (`speak`) that is no plain "not now" keeps a small lock with its title, and `speak` gives a screen reader the
+ * reason too. A refusal for want of a right leaves the value plain. Neither: the value alone.
  */
 function Editable({ verb, onEdit, lock, speak = false, children }: { verb: string; onEdit?: EditOpen; lock?: string | null; speak?: boolean; children: ReactNode }) {
   if (onEdit) {
     return (
-      <span className="group/edit -mx-1.5 -my-0.5 inline-flex max-w-[calc(100%+12px)] items-start gap-1 rounded-control py-0.5 pl-1.5 transition-colors duration-150 ease-out hover:bg-selected mobile:items-center">
-        <span className="min-w-0 [overflow-wrap:anywhere]">{children}</span>
+      <span className={cn(EDITABLE_FIELD, 'group/edit -mb-0.5 -mt-1 flex w-full min-w-0 max-w-[28rem] items-start gap-1 py-0.5 pl-2 hover:border-muted hover:bg-selected focus-within:border-fg mobile:items-center')}>
+        <span className="min-w-0 flex-1 py-px [overflow-wrap:anywhere]">{children}</span>
         <button
           type="button"
           aria-label={verb}
@@ -1077,10 +1125,12 @@ function Editable({ verb, onEdit, lock, speak = false, children }: { verb: strin
   return (
     <span className="inline-flex max-w-full items-start gap-1.5">
       <span className="min-w-0">{children}</span>
-      <span title={lock} className="inline-flex shrink-0 pt-[3px] text-muted">
-        <Lock aria-hidden className="size-3" />
-        {speak ? <span className="sr-only">Không sửa được: {lock}</span> : null}
-      </span>
+      {speak && lock !== NOT_NOW ? (
+        <span title={lock} className="inline-flex shrink-0 pt-[3px] text-muted">
+          <Lock aria-hidden className="size-3" />
+        </span>
+      ) : null}
+      {speak ? <span className="sr-only">Không sửa được: {lock}</span> : null}
     </span>
   )
 }
@@ -1189,7 +1239,7 @@ function PriorityControl({ value, onSave }: { value: DesignPriority; onSave: (pr
   return (
     <Select
       aria-label="Mức ưu tiên"
-      className="w-auto min-w-40"
+      className="-mb-0.5 -mt-1 h-7 w-full max-w-[28rem] border-line-strong py-0 mobile:h-11"
       value={String(picked)}
       onChange={(event) => setPicked(Number(event.target.value) as DesignPriority)}
       onBlur={() => void save()}
@@ -1285,7 +1335,8 @@ function BriefBlock({
           brief('Sửa loại thiết kế', dash(category))
         )}
       </FieldRow>
-      <FieldRow label="Sản phẩm">{dash(task.product)}</FieldRow>
+      {/* An order task shows its product under "Mặt hàng": an empty one here would say it twice. */}
+      {task.product || !isOrderTask(task) ? <FieldRow label="Sản phẩm">{dash(task.product)}</FieldRow> : null}
       {task.personalized ? <FieldRow label="Cá nhân hoá">Có</FieldRow> : null}
       {task.quantity !== null && (task.quantity !== 1 || fillable) ? <FieldRow label="Số lượng">{brief('Sửa số lượng', formatNumber(task.quantity))}</FieldRow> : null}
       {task.deadline || fillable ? (
@@ -1487,28 +1538,6 @@ function ResultBlock({ data, onEdit }: { data: SheetData; onEdit: (key: EditKey)
       {task.work_type === 'video' ? (
         <FieldRow label="Đánh giá video">{field('Sửa đánh giá video', task.video_review ? VIDEO_REVIEW_LABEL[task.video_review] : '—')}</FieldRow>
       ) : null}
-    </Block>
-  )
-}
-
-function HistoryBlock({ data, nameOf }: { data: SheetData; nameOf: NameOf }) {
-  if (!data.events.length) return null
-  return (
-    <Block title="Lịch sử">
-      <ol className="m-0 flex list-none flex-col gap-1 p-0 text-[13px]">
-        {[...data.events].reverse().map((event) => {
-          const note = historyNote(event.event, event.note, nameOf)
-          return (
-            <li key={event.idx} className="flex flex-col">
-              <span>
-                {DESIGN_EVENT_LABEL[event.event] ?? event.event} · {nameOf(event.by_user)}
-                {event.at ? ` · ${formatServerDatetime(event.at)}` : ''}
-              </span>
-              {note ? <span className="whitespace-pre-wrap text-[12.5px] text-muted [overflow-wrap:anywhere]">{note}</span> : null}
-            </li>
-          )
-        })}
-      </ol>
     </Block>
   )
 }
