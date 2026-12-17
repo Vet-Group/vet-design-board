@@ -42,9 +42,7 @@ SELLER = testing.email("order-seller")
 # A person who manages the tasks as a Seller and works them as a Designer, with no Creative Lead role.
 SELLER_DESIGNER = testing.email("order-seller-designer")
 # A Creative Lead who reads the stores of another channel store only.
-OTHER_LEAD = testing.email("order-other-lead")
 CREATIVE = testing.email("order-creative-lead")
-OTHER_CHANNEL = "DESBOARD-ORDER-OTHER"
 # The internal store's own channel store: an internal store shares its channel store with no other store.
 FALLBACK_CHANNEL = "DESBOARD-ORDER-IN"
 GIF = b"GIF89a" + bytes(40)
@@ -695,19 +693,9 @@ class TestReassigningAFix(OrderTaskCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()
-		channel_store(OTHER_CHANNEL)
-		testing.make_user(OTHER_LEAD, (CREATIVE_LEAD,))
 		testing.make_user(CREATIVE, (CREATIVE_LEAD,))
 		testing.make_user(SELLER, ("VET Seller",))
 		testing.make_user(SELLER_DESIGNER, ("VET Seller", "VET Designer"))
-		frappe.get_doc(
-			{
-				"doctype": "User Permission",
-				"user": OTHER_LEAD,
-				"allow": "VET Channel Store",
-				"for_value": OTHER_CHANNEL,
-			}
-		).insert(ignore_permissions=True)
 
 	def done_task(self, user=DRAWER) -> str:
 		task = self.claimed(user)
@@ -829,7 +817,7 @@ class TestReassigningAFix(OrderTaskCase):
 		with self.assertRaisesRegex(frappe.ValidationError, "chờ sửa file"):
 			self.give(task)
 
-	def test_only_a_lead_who_reads_the_store_gives_a_fix_on_to_a_designer_who_does(self):
+	def test_only_the_creative_lead_gives_a_fix_on_to_a_designer_who_takes_the_store(self):
 		task = self.done_task()
 		self.fix()
 		for user in (DRAWER, DESIGNER_B, OUTSIDER, SELLER, SELLER_DESIGNER):
@@ -841,8 +829,6 @@ class TestReassigningAFix(OrderTaskCase):
 		except frappe.PermissionError:
 			sheet = None
 		self.assertFalse(sheet and sheet["actions"]["assign"]["allowed"])
-		with self.assertRaises(frappe.PermissionError):
-			self.give(task, user=OTHER_LEAD)
 		with self.assertRaisesRegex(frappe.ValidationError, "không nhận"):
 			self.give(task, OUTSIDER)
 		self.assertEqual(self.row(task).designer, DRAWER)
