@@ -1450,7 +1450,8 @@ def _actions(doc, facts: dict | None = None) -> dict:
 	fulfillment = order and design_order.holds(facts)
 
 	def not_now(action: str) -> bool:
-		if action == "cancel_fix":
+		if action == "cancel_fix" or (action == "assign" and doc.status == flow.DONE):
+			# A done order task is given to another designer only while a fix is asked of it, as it is taken back.
 			return not (order and doc.status == flow.DONE and cint(doc.fix_requested))
 		if action in ("edit_submission", "recall_submission"):
 			return doc.status != flow.SUBMITTED or not doc.rounds or bool(doc.rounds[-1].decision)
@@ -1482,6 +1483,8 @@ def _actions(doc, facts: dict | None = None) -> dict:
 			reason = NO_RIGHT
 		elif not via_fulfillment and design_requester.not_theirs(feature, doc, user):
 			reason = "Chỉ người yêu cầu task này làm được."
+		elif action == "assign" and doc.status == flow.DONE and not design_requester.is_lead(user):
+			reason = NO_RIGHT
 		elif doc.is_legacy and not (action == "annotate" and doc.status == flow.DONE):
 			reason = READ_ONLY
 		elif not_now(action):

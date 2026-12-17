@@ -17,6 +17,11 @@ from vet_design_board.design_board_setup import STORE
 OWN_ONLY = frozenset({"design.task.create", "design.task.manage", "design.task.decide"})
 
 
+def is_lead(user: str | None = None) -> bool:
+	"""The person holds a role that sees every store (`DESIGN_OPEN_ROLES`, the Creative Lead among them)."""
+	return bool(set(frappe.get_roles(user or frappe.session.user)) & set(DESIGN_OPEN_ROLES))
+
+
 def staff_only(feature: str, user: str | None = None) -> bool:
 	"""True when the person holds `feature` through `STAFF_ROLE` alone: a Designer or Operations Lead who is also staff
 	asks for designs only as staff, in the internal stores."""
@@ -40,7 +45,7 @@ def refuser(feature: str, user: str | None = None):
 	user = user or frappe.session.user
 	stores = _stores()
 	staff = staff_only(feature, user)
-	opens = bool(set(frappe.get_roles(user)) & set(DESIGN_OPEN_ROLES))
+	opens = is_lead(user)
 	limited = access.feature_stores(feature, user)
 
 	def refused(store: str, requested_by: str) -> bool:

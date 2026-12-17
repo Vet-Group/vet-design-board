@@ -148,6 +148,18 @@ describe('the sheet of an order task', () => {
     expect(screen.queryByText(/điểm không đổi/)).toBeNull()
   })
 
+  it('lets the Creative Lead give a pending fix to another designer, and shows no such control for a done task without a fix', async () => {
+    const pending = orderTask({ status: 'done', fix_requested: 1, fix_note: 'Cạnh bị cắt', rounds_count: 1 })
+    renderSheet(orderSheet({ task: pending, rounds: [round()], actions: actions(['assign'], REFUSED, NOT_NOW) }))
+    expect(screen.getByRole('button', { name: 'Giao cho' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Đổi designer' })).toBeTruthy()
+    await userEvent.click(screen.getByRole('button', { name: 'Giao cho' }))
+    expect(screen.getByRole('button', { name: 'Giao' })).toBeTruthy()
+    cleanup()
+    renderSheet(orderSheet({ task: orderTask({ status: 'done', rounds_count: 1 }), rounds: [round()], actions: actions([], { ...REFUSED, assign: { allowed: false, reason: NOT_NOW } }, NOT_NOW) }))
+    expect(buttons()).not.toContain('Giao cho')
+  })
+
   it('lets Fulfillment take a fix back, which says so and leaves the task done', async () => {
     const props = renderSheet(orderSheet({ task: orderTask({ status: 'done', fix_requested: 1, fix_note: 'Cạnh bị cắt', rounds_count: 1 }), rounds: [round()], actions: actions(['cancel_fix', 'void'], REFUSED, NOT_NOW) }))
     runs.cancelFix.mockResolvedValue('done')

@@ -7,7 +7,7 @@ import pytest
 from vet_design_board.core import design_task_flow as flow
 
 ALLOWED = {
-	"assign": {"todo", "in_progress", "returned", "paused"},
+	"assign": {"todo", "in_progress", "returned", "paused", "done"},
 	"update": {"todo", "paused"},
 	"claim": {"todo"},
 	"unclaim": {"in_progress"},

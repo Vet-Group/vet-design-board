@@ -14,6 +14,7 @@ from vet_erp.contract import testing
 from vet_design_board import (
 	design_lark,
 	design_order,
+	design_points,
 	design_reminder,
 	design_task,
 	design_task_notice,
@@ -21,8 +22,9 @@ from vet_design_board import (
 )
 from vet_design_board.core import board_free_filter as free_filter
 from vet_design_board.core import design_lark_card
-from vet_design_board.design_board_setup import CATEGORY, PRODUCT, SKU, STORE, TASK
+from vet_design_board.design_board_setup import CATEGORY, CREATIVE_LEAD, PRODUCT, SKU, STORE, TASK
 from vet_design_board.screens import design_board, design_overview
+from vet_design_board.screens import design_points as points_screen
 from vet_design_board.tests.design_board_testing import channel_store
 
 DRAWER, APPROVER, OUTSIDER, DESIGN = (
@@ -34,6 +36,11 @@ DRAWER, APPROVER, OUTSIDER, DESIGN = (
 DESIGNER_B = testing.email("order-designer-b")
 # A Fulfillment person who also has the board's own read role: the board may not let them read the task by its store rule.
 STAFF_COORDINATOR = testing.email("order-staff-coordinator")
+# A Seller, who manages the tasks of her stores but is no Creative Lead.
+SELLER = testing.email("order-seller")
+# A Creative Lead who reads the stores of another channel store only.
+OTHER_LEAD = testing.email("order-other-lead")
+OTHER_CHANNEL = "DESBOARD-ORDER-OTHER"
 # The internal store's own channel store: an internal store shares its channel store with no other store.
 FALLBACK_CHANNEL = "DESBOARD-ORDER-IN"
 GIF = b"GIF89a" + bytes(40)
@@ -675,6 +682,173 @@ class TestPendingFix(OrderTaskCase):
 		self.assertEqual(
 			(again["columns"]["done"]["names"], again["columns"]["returned"]["names"]), ([task], [])
 		)
+
+
+class TestReassigningAFix(OrderTaskCase):
+	"""The Creative Lead gives a pending fix of an order task to another designer: the new one answers it, the deadline
+	and the points stay, and the points stay with the designer who first handed the task in."""
+
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		channel_store(OTHER_CHANNEL)
+		testing.make_user(OTHER_LEAD, (CREATIVE_LEAD,))
+		testing.make_user(SELLER, ("VET Seller",))
+		frappe.get_doc(
+			{
+				"doctype": "User Permission",
+				"user": OTHER_LEAD,
+				"allow": "VET Channel Store",
+				"for_value": OTHER_CHANNEL,
+			}
+		).insert(ignore_permissions=True)
+
+	def done_task(self, user=DRAWER) -> str:
+		task = self.claimed(user)
+		frappe.db.set_value(TASK, task, "category", self.category)
+		self.hand_in(task, user=user)
+		return task
+
+	def fix(self) -> None:
+		self.as_user(APPROVER, design_order.request_fix, DESIGN, "front", "Cạnh bị cắt")
+
+	def give(self, task: str, designer=DESIGNER_B, seen="done", user=testing.LEAD):
+		return self.as_user(user, design_task.assign, task, designer, seen)
+
+	def points_of(self, designer: str, task: str) -> float:
+		"""The points the month gives `designer` for what is done today, read the three ways a person reads them."""
+		month = design_points.month_of(frappe.db.get_value(TASK, task, "done_day"))
+		by_day = float(sum(points for _who, _day, points in design_points.points_by_day(month, designer)))
+		screen = self.as_user("Administrator", points_screen.designer_month, month, designer)
+		self.assertEqual(sum(day["points"] for day in screen["days"]), by_day)
+		self.assertEqual([row["name"] for row in screen["tasks"]], [task] if by_day else [])
+		return by_day
+
+	def test_the_new_designer_answers_the_fix_and_the_points_stay_with_the_first_designer(self):
+		task = self.done_task()
+		before = self.row(task)
+		self.fix()
+		pending = frappe.db.get_value(TASK, task, ["deadline", "original_deadline"], as_dict=True)
+		self.assertEqual(self.points_of(DRAWER, task), before.points)
+		self.assertEqual(self.points_of(DESIGNER_B, task), 0)
+
+		self.assertEqual(self.give(task), "done")
+		row = self.row(task)
+		self.assertEqual(
+			(row.status, row.fix_requested, row.designer, row.order_key, row.points, row.done_day),
+			("done", 1, DESIGNER_B, KEY, before.points, before.done_day),
+		)
+		self.assertEqual(
+			frappe.db.get_value(
+				TASK, task, ["first_designer", "deadline", "original_deadline"], as_dict=True
+			),
+			{
+				"first_designer": DRAWER,
+				"deadline": pending.deadline,
+				"original_deadline": pending.original_deadline,
+			},
+		)
+		last = frappe.get_all(
+			"VET Design Task Event",
+			filters={"parent": task},
+			fields=["event", "note"],
+			order_by="idx desc",
+			limit=1,
+		)[0]
+		self.assertEqual((last.event, last.note), ("assigned", f"designer: {DRAWER} → {DESIGNER_B}"))
+		self.assertEqual(self.points_of(DRAWER, task), before.points)
+		self.assertEqual(self.points_of(DESIGNER_B, task), 0)
+
+		# The new designer hands the fix in; the old one no longer may.
+		actions = lambda user: self.as_user(user, design_board.task, task)["actions"]  # noqa: E731
+		self.assertTrue(actions(DESIGNER_B)["submit"]["allowed"])
+		self.assertFalse(actions(DRAWER)["submit"]["allowed"])
+		with self.assertRaises(frappe.PermissionError):
+			self.hand_in(task, self.master(pixel=(9, 9, 9, 255)), user=DRAWER)
+		self.hand_in(task, self.master(pixel=(1, 2, 3, 255)), user=DESIGNER_B)
+		row = self.row(task)
+		self.assertEqual(
+			(row.status, row.fix_requested, row.designer, row.points, row.done_day, row.rounds_count),
+			("done", 0, DESIGNER_B, before.points, before.done_day, 2),
+		)
+		self.assertEqual(self.field_of(task, "first_designer"), DRAWER)
+		self.assertEqual(self.points_of(DRAWER, task), before.points)
+		self.assertEqual(self.points_of(DESIGNER_B, task), 0)
+
+	def test_the_stats_keep_the_task_and_its_on_time_with_the_first_designer(self):
+		task = self.done_task()
+		frappe.db.set_value(TASK, task, "deadline", now_datetime() - timedelta(hours=3))
+		self.fix()
+		self.give(task)
+		self.hand_in(task, self.master(pixel=(1, 2, 3, 255)), user=DESIGNER_B)
+		rows = {
+			r["designer"]: r for r in self.as_user("Administrator", design_overview.designer_stats)["rows"]
+		}
+		self.assertEqual(
+			{key: rows[DRAWER][key] for key in ("done", "with_deadline", "on_time")},
+			{"done": 1, "with_deadline": 1, "on_time": 0},
+		)
+		self.assertNotIn(DESIGNER_B, rows)
+
+	def test_a_reassignment_before_the_first_hand_in_pays_the_final_designer(self):
+		task = self.claimed()
+		frappe.db.set_value(TASK, task, "category", self.category)
+		self.give(task, seen="in_progress")
+		self.hand_in(task, user=DESIGNER_B)
+		row = self.row(task)
+		self.assertEqual((row.status, row.designer, row.points), ("done", DESIGNER_B, 2))
+		self.assertEqual(self.field_of(task, "first_designer"), DESIGNER_B)
+		self.assertEqual(self.points_of(DESIGNER_B, task), 2)
+		self.assertEqual(self.points_of(DRAWER, task), 0)
+
+	def test_only_a_pending_fix_of_an_order_task_is_given_on(self):
+		task = self.done_task()
+		with self.assertRaisesRegex(frappe.ValidationError, "chờ sửa file"):
+			self.give(task)
+		self.assertEqual(self.row(task).designer, DRAWER)
+		assign = self.as_user(testing.LEAD, design_board.task, task)["actions"]["assign"]
+		self.assertEqual(assign["allowed"], False)
+		self.fix()
+		self.assertTrue(self.as_user(testing.LEAD, design_board.task, task)["actions"]["assign"]["allowed"])
+		# A done task of another kind with a fix asked is no order task's fix.
+		frappe.db.set_value(TASK, task, "work_type", "design")
+		with self.assertRaisesRegex(frappe.ValidationError, "chờ sửa file"):
+			self.give(task)
+		self.assertEqual(self.row(task).designer, DRAWER)
+
+	def test_a_fix_taken_back_meanwhile_is_not_given_on(self):
+		task = self.done_task()
+		self.fix()
+		self.as_user(APPROVER, design_task.cancel_fix, task, "done")
+		with self.assertRaisesRegex(frappe.ValidationError, "chờ sửa file"):
+			self.give(task)
+
+	def test_only_a_lead_who_reads_the_store_gives_a_fix_on_to_a_designer_who_does(self):
+		task = self.done_task()
+		self.fix()
+		for user in (DRAWER, DESIGNER_B, OUTSIDER, SELLER):
+			with self.subTest(user=user), self.assertRaises(frappe.PermissionError):
+				self.give(task, user=user)
+		with self.assertRaises(frappe.PermissionError):
+			self.give(task, user=OTHER_LEAD)
+		with self.assertRaisesRegex(frappe.ValidationError, "không nhận"):
+			self.give(task, OUTSIDER)
+		self.assertEqual(self.row(task).designer, DRAWER)
+
+	def test_the_new_designer_is_told_as_for_any_assignment(self):
+		task = self.done_task()
+		self.fix()
+		self.give(task)
+		bells = frappe.get_all(
+			"Notification Log",
+			filters={"for_user": DESIGNER_B, "document_type": TASK, "document_name": task},
+			pluck="subject",
+		)
+		self.assertEqual(len(bells), 1)
+		self.assertTrue(bells[0].startswith("Được giao việc"))
+
+	def field_of(self, task: str, field: str):
+		return frappe.db.get_value(TASK, task, field)
 
 
 class TestWatching(OrderTaskCase):

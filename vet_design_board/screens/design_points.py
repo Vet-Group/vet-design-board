@@ -25,6 +25,7 @@ from vet_erp.contract.access import UNSCOPED, log_sensitive_action, store_scope
 from vet_erp.contract.screens import csv_text
 
 from vet_design_board import design_points
+from vet_design_board.core import design_points as core_points
 from vet_design_board.core import design_task_flow as flow
 from vet_design_board.design_board_setup import CATEGORY, MONTH, REQUEST, TASK
 
@@ -153,10 +154,26 @@ def designer_month(year_month: str, designer: str) -> dict:
 	start, end = design_points.times(year_month)
 	tasks = frappe.get_all(
 		TASK,
-		filters={"status": flow.DONE, "designer": designer, "done_day": ["between", [first, last]]},
-		fields=["name", "sku", "category", "points", "done_day", "rounds_count", "is_legacy", "work_type"],
+		filters={"status": flow.DONE, "done_day": ["between", [first, last]]},
+		or_filters={"designer": designer, "first_designer": designer},
+		fields=[
+			"name",
+			"sku",
+			"category",
+			"points",
+			"done_day",
+			"rounds_count",
+			"is_legacy",
+			"work_type",
+			"designer",
+			"first_designer",
+		],
 		order_by="done_day asc, sku asc",
 	)
+	# The points of an order task stay with the designer who first handed it in (`core.points_owner`).
+	tasks = [
+		t for t in tasks if core_points.points_owner(t.work_type, t.designer, t.first_designer) == designer
+	]
 	requests = frappe.get_all(
 		REQUEST,
 		filters=[

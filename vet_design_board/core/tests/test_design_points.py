@@ -102,3 +102,12 @@ def test_leader_bonus():
 	assert dp.leader_bonus(P, "99.5") == (15000, 1492500)
 	assert dp.leader_bonus(P, 0) == (0, 0)
 	assert dp.leader_bonus(P, "-3") == (0, 0)
+
+
+def test_the_points_of_an_order_task_stay_with_the_designer_who_first_handed_it_in():
+	assert dp.points_owner("order", "b", "a") == "a"
+	assert dp.points_owner("order", "b", None) == "b"
+	assert dp.points_owner("order", "b", "") == "b"
+	# Any other task is paid to its last designer, as after a reassignment before its approval.
+	assert dp.points_owner("design", "b", "a") == "b"
+	assert dp.points_owner("video", "b", "a") == "b"

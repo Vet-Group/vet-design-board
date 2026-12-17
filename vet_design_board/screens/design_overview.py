@@ -124,6 +124,9 @@ def designer_stats(
 	would narrow HR to the stores it asks designs for; the store scope is the one outside the board
 	(`access.store_condition(outside_audience=True)`), as for the points, so HR judges every designer.
 
+	An order task belongs to the designer who first handed it in, even when another answered a later fix
+	(`design_points.owner_sql`), so its on-time is judged on that hand-in.
+
 	The fields used: `done_day` (the month), `original_deadline` or else `deadline` (an order task that was sent back for a fix
 	got a new deadline, but its first hand-in is judged against the one it was made for), `done_at` (the approval moment), `started_at` (the claim
 	moment) and `rounds_count` (submissions; revisions = submissions - 1). A recalled round counts as a submission, as
@@ -144,7 +147,8 @@ def designer_stats(
 		conditions.append(scope)
 	extra = "".join(f" and {condition}" for condition in conditions)
 	# nosemgrep: frappe-sql-format-injection  # constants, %(name)s placeholders and the store condition (escaped) are formatted in
-	query = f"""select t.designer, count(*) as done,
+	owner = design_points.owner_sql("t")
+	query = f"""select {owner} as designer, count(*) as done,
 			sum(coalesce(t.original_deadline, t.deadline) is not null and t.done_at is not null) as with_deadline,
 			sum(coalesce(t.original_deadline, t.deadline) is not null and t.done_at is not null
 				and t.done_at <= coalesce(t.original_deadline, t.deadline)) as on_time,
@@ -153,8 +157,8 @@ def designer_stats(
 				then timestampdiff(second, t.started_at, t.done_at) end) / 86400 as avg_lead_days
 		from `tab{TASK}` t
 		where t.status = 'done' and t.done_day between %(first)s and %(last)s
-			and ifnull(t.designer, '') != ''{extra}
-		group by t.designer"""
+			and ifnull({owner}, '') != ''{extra}
+		group by {owner}"""
 	rows = [
 		{
 			"designer": row.designer,

@@ -20,7 +20,9 @@ a designer submits one file, and vet_erp puts it in use in the same transaction.
   for an open task of the session user, and the task is made done after it, in one savepoint, so a refusal of vet_erp
   rolls the whole submit back. The points are written once, by the first submit that is taken in; a fix round
   (`request_fix`, which keeps the task done with `fix_requested`, puts its key back and gives it a new 24 h deadline, keeping the old one in `original_deadline` for the stats)
-  changes no points; `cancel_fix` takes a pending fix back, again with no change of points. A task with a pending fix
+  changes no points; `cancel_fix` takes a pending fix back, again with no change of points; `design_task.assign` gives
+  a pending fix to another designer (a Creative Lead does), who then answers it: the points stay with the designer who
+  first handed the task in (`first_designer`, `core.design_points.points_owner`) and the deadline is not reset. A task with a pending fix
   is open work: the board puts it in "Cần sửa" (`flow.column_of`) and the reminder counts it.
 - `of_designs` only reads, with `for update` (as `_held`), so what vet_erp decides under the lock of the design row sees
   every committed task. Nobody approves an order task: there is no `submitted` state.

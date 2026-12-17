@@ -1338,6 +1338,7 @@ export function AssignStep({ task, options, onBack, onDone }: { task: DesignTask
           <Notice tone="info" title="Chưa có designer nào khác để giao task này." />
         </div>
       ) : null}
+      {task.status === 'done' ? <Notice tone="info" title="Điểm và hạn sửa giữ nguyên; điểm vẫn tính cho designer đã nộp file lần đầu." /> : null}
       <DesignerSelect designers={options.designers} value={designer} onChange={setDesigner} empty={null} />
     </Step>
   )

@@ -93,6 +93,7 @@ MONTH_CLOSED = "Tháng {0} đã chốt điểm, cần mở lại tháng đó."
 POINTS_LOCKED = "Điểm đã chốt, chỉ người quản lý điểm rút duyệt được."
 OTHER_PRODUCT = "Loại thiết kế này dùng mã sản phẩm khác SKU; huỷ task rồi tạo task mới."
 READ_ONLY = "Task nhập từ Lark chỉ để xem."
+FIX_ONLY = "Task đã xong chỉ giao lại được khi đang chờ sửa file."
 # A decision on a round its designer changed after the person read it (`edit_submission`).
 EDITED = "Designer vừa sửa kết quả. Xem lại rồi duyệt."
 # The `attached_to_field` of a result image taken out of a round waiting for a decision: the File stays attached (pins
@@ -626,12 +627,31 @@ def set_priority(task: str, priority: int) -> str:
 
 @frappe.whitelist(methods=["POST"])
 def assign(task: str, designer: str, seen_status: str) -> str:
+	"""Give the task to a designer. A done task is given on only while a fix is asked of an order task, and only by a
+	person who sees every store (`design_requester.is_lead`): the new designer answers the fix, the deadline and the
+	points stay (they belong to the designer who first handed it in, `core.design_points.points_owner`)."""
 	doc = _task(task, "design.task.manage")
+	pending_fix = doc.status == flow.DONE
+	if pending_fix and not (doc.work_type == "order" and cint(doc.fix_requested)):
+		frappe.throw(_(FIX_ONLY))
+	if pending_fix and not design_requester.is_lead():
+		raise frappe.PermissionError
 	designer = _designer(designer, doc.design_store)
 	if designer == doc.designer:
 		return doc.status
+	# The database checks the fix again at the write, as `design_order.cancel_fix` does.
+	extra = (
+		{"where": {"fix_requested": (1,)}, "first_designer": doc.first_designer or doc.designer}
+		if pending_fix
+		else {}
+	)
 	return _move(
-		doc, "assign", seen_status, note=f"designer: {doc.designer or ''} → {designer}", designer=designer
+		doc,
+		"assign",
+		seen_status,
+		note=f"designer: {doc.designer or ''} → {designer}",
+		designer=designer,
+		**extra,
 	)
 
 
