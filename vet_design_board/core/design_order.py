@@ -34,7 +34,7 @@ def pick_store(
 	`stores` are design stores, each with `name`, `label`, `status`, `partner`, `internal` and `channel_store`. Only a live
 	store of the company (neither a partner's nor an internal one) whose channel store is `channel_store` is a candidate.
 	One candidate is the store; several need `chosen` to be one of them (`{"stores": [...]}` otherwise); none goes to
-	`fallback` when there is one, and otherwise says so (`{"no_store": channel_store}`)."""
+	`fallback` when there is one and nothing was chosen, and otherwise says so (`{"no_store": channel_store}`)."""
 	found = sorted(
 		(
 			s
@@ -47,7 +47,8 @@ def pick_store(
 		key=lambda s: s["name"],
 	)
 	if not found:
-		return (fallback, None) if fallback else (None, {"no_store": channel_store})
+		# A store Fulfillment picked that no longer takes the channel store is asked about again, never swapped silently.
+		return (fallback, None) if fallback and not chosen else (None, {"no_store": channel_store})
 	if chosen in {s["name"] for s in found}:
 		return chosen, None
 	if len(found) == 1 and not chosen:

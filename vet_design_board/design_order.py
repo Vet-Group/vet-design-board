@@ -161,7 +161,9 @@ def _answer(row, created: bool) -> dict:
 
 # Until the company's design stores go live on the ERP, the task of an order whose channel store no live store takes goes
 # to the internal store VET, an open queue (owner, 2026-12-17).
-# shortcut: a fixed store code; drop it once every channel store with orders maps to a live store.
+# shortcut: a fixed store code; drop it once every channel store with orders maps to a live store. Tasks already made in
+# VET stay there (and count under VET) after it is dropped. In an internal store only the person who asked manages the
+# task; designers still claim and hand in, and Fulfillment still asks for fixes through the order line.
 ORDER_FALLBACK_STORE = "VET"
 
 

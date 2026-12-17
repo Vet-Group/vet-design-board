@@ -32,6 +32,7 @@ def test_one_live_store_of_the_channel_store_is_the_store():
 def test_no_store_says_which_channel_store_has_none():
 	assert rules.pick_store([], "CH-1", None) == (None, {"no_store": "CH-1"})
 	assert rules.pick_store([], "CH-1", None, "VET") == ("VET", None)
+	assert rules.pick_store([], "CH-1", "A", "VET") == (None, {"no_store": "CH-1"})
 	# A live store of the channel store still wins over the fallback.
 	assert rules.pick_store([store("A", channel_store="CH-1")], "CH-1", None, "VET") == ("A", None)
 	assert rules.pick_store([store("A", channel_store="CH-2")], "CH-1", "A") == (None, {"no_store": "CH-1"})
