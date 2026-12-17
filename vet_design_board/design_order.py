@@ -159,6 +159,13 @@ def _answer(row, created: bool) -> dict:
 
 # ---------------------------------------------------------------- the registrations of vet_erp
 
+# Until the company's design stores go live on the ERP, the task of an order whose channel store no live store takes goes
+# to the internal store VET, an open queue (owner, 2026-12-17).
+# shortcut: a fixed store code; drop it once every channel store with orders maps to a live store. Tasks already made in
+# VET stay there (and count under VET) after it is dropped. In an internal store only the person who asked manages the
+# task; designers still claim and hand in, and Fulfillment still asks for fixes through the order line.
+ORDER_FALLBACK_STORE = "VET"
+
 
 def open_for_line(
 	line, design, placement, channel_store, reason, note, reference_files, deadline, design_store=None
@@ -178,7 +185,10 @@ def open_for_line(
 		filters={"channel_store": channel_store},
 		fields=["name", "label", "status", "partner", "internal", "channel_store"],
 	)
-	store, asked = rules.pick_store(stores, channel_store, design_store)
+	fallback = frappe.db.get_value(
+		STORE, {"store_code": ORDER_FALLBACK_STORE, "status": "live", "internal": 1, "partner": 0}, "name"
+	)
+	store, asked = rules.pick_store(stores, channel_store, design_store, fallback)
 	if asked:
 		return asked
 	# The brief of the sheet is the customer's: only the SKU of the item and the shape of the brief are kept.

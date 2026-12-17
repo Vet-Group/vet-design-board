@@ -14,6 +14,7 @@ from vet_erp.contract import testing
 from vet_design_board import design_order, design_task, design_withdraw
 from vet_design_board.design_board_setup import CATEGORY, PRODUCT, SKU, STORE, TASK
 from vet_design_board.screens import design_board
+from vet_design_board.tests.design_board_testing import channel_store
 
 DRAWER, APPROVER, OUTSIDER, DESIGN = (
 	testing.DRAWER,
@@ -24,6 +25,8 @@ DRAWER, APPROVER, OUTSIDER, DESIGN = (
 DESIGNER_B = testing.email("order-designer-b")
 # A Fulfillment person who also has the board's own read role: the board may not let them read the task by its store rule.
 STAFF_COORDINATOR = testing.email("order-staff-coordinator")
+# The internal store's own channel store: an internal store shares its channel store with no other store.
+FALLBACK_CHANNEL = "DESBOARD-ORDER-IN"
 GIF = b"GIF89a" + bytes(40)
 KEY = f"{DESIGN}|front"
 TASK_FIELDS = [
@@ -159,6 +162,8 @@ class TestOpening(OrderTaskCase):
 		self.assertNotEqual(again["task"], task)
 
 	def test_no_store_and_several_stores_make_no_task(self):
+		if fallback := frappe.db.get_value(STORE, {"store_code": design_order.ORDER_FALLBACK_STORE}):
+			frappe.db.set_value(STORE, fallback, "status", "closed")
 		frappe.db.set_value(STORE, self.board_store, "status", "closed")
 		self.assertEqual(self.open(), {"no_store": self.store()})
 		frappe.db.set_value(STORE, self.board_store, "status", "live")
@@ -168,6 +173,37 @@ class TestOpening(OrderTaskCase):
 		self.assertEqual(frappe.db.count(TASK, {"order_key": KEY}), 0)
 		made = self.open(design_store=other)
 		self.assertEqual(frappe.db.get_value(TASK, made["task"], "design_store"), other)
+
+	def test_an_order_no_live_store_takes_goes_to_the_fallback_store(self):
+		for name in frappe.get_all(STORE, {"channel_store": self.store()}, pluck="name"):
+			frappe.db.set_value(STORE, name, "status", "closed")
+		channel_store(FALLBACK_CHANNEL)
+		code = design_order.ORDER_FALLBACK_STORE
+		fallback = frappe.db.get_value(STORE, {"store_code": code})
+		if fallback:
+			frappe.db.set_value(STORE, fallback, {"status": "live", "internal": 1, "partner": 0})
+		else:
+			fallback = (
+				frappe.get_doc(
+					{
+						"doctype": STORE,
+						"store_code": code,
+						"label": f"Store {code}",
+						"channel_store": FALLBACK_CHANNEL,
+						"status": "live",
+						"internal": 1,
+						"no_lark_history": 1,
+					}
+				)
+				.insert(ignore_permissions=True)
+				.name
+			)
+		made = self.open()
+		self.assertTrue(made["created"])
+		self.assertEqual(frappe.db.get_value(TASK, made["task"], "design_store"), fallback)
+		# An open queue still: a designer claims it and hands the file in.
+		self.as_user(DRAWER, design_task.claim, made["task"], "todo", self.category)
+		self.assertEqual(self.hand_in(made["task"])["status"], "done")
 
 
 class TestSubmitting(OrderTaskCase):
