@@ -1,8 +1,9 @@
 """What a move of a design task tells people (`design_task` calls `after_move` once the move is written).
 
 - A notice in the bell (`notices.notify_record`) and a Web Push, per move (`TOLD`), to a person who may
-  read the task and did not make the move; a submission, and a general design task made with no designer (it waits for
-  the Creative Lead to give it out), also reach the bell of every Creative Lead who may read the task. A push that
+  read the task and did not make the move; a general design task made with no designer (it waits for the Creative Lead
+  to give it out) also reaches the bell of every Creative Lead who may read the task. A submission rings only the person
+  who asked (a Creative Lead who asked decides it); other leads find it on the approval screen. A push that
   cannot be queued goes to the Error Log and never fails the move.
 - A comment tells the other party in the bell only (`TOLD`): the designer when anyone but the designer writes, the person
   who asked when the designer does.
@@ -92,10 +93,7 @@ def after_move(name: str, action: str) -> None:
 	waits_for_lead = action in ("create", "revise") and task.work_type == "design" and not task.designer
 	if action in TOLD:
 		_tell(task, action, *TOLD[action])
-	if action == "submit":
-		# The Creative Lead runs the board: every submission waits for a decision, so their bell hears of it too.
-		_tell_leads(task, TOLD["submit"][1], {task.requested_by})
-	elif waits_for_lead:
+	if waits_for_lead:
 		_tell_leads(task, WAITS_FOR_LEAD, {frappe.session.user})
 	if action in ("create", "revise") and not waits_for_lead:
 		# The designers group hears of a task any designer may take; one the lead gives out reaches its designer.
