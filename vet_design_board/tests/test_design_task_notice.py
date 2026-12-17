@@ -98,9 +98,9 @@ class TestBellAndPush(NoticeCase):
 		self.as_user(SELLER_A, design_task.return_, task, 1, "Chữ chưa rõ")
 		self.assertEqual(self.bells(DRAWER, task), [f"Được giao việc: {SKU_1}", f"Trả sửa: {SKU_1}"])
 		self.assertEqual(self.bells(SELLER_A, task), [f"Đã nhận việc: {SKU_1}", f"Chờ duyệt: {SKU_1}"])
-		# The Creative Lead hears of a design task made with no designer, to give it out, and of the submission, though
-		# the seller asked for the task.
-		self.assertEqual(self.bells(LEAD, task), [f"Chờ giao việc: {SKU_1}", f"Chờ duyệt: {SKU_1}"])
+		# The Creative Lead hears of a design task made with no designer, to give it out; the seller asked for it, so its
+		# submission rings the seller only and the lead finds it on the approval screen.
+		self.assertEqual(self.bells(LEAD, task), [f"Chờ giao việc: {SKU_1}"])
 
 	def test_a_lead_who_asked_for_the_task_hears_of_a_submission_once(self):
 		task = self.new(user=LEAD_SELLER, designer=DRAWER)["task"]
