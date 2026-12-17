@@ -632,9 +632,11 @@ class TestQueue(BoardCase):
 			},
 		)
 		# The board's columns say the same, and the other value stays refused for `asked`.
+		# The columns hold no void task and cut the done ones to their last days, so compare with what the board shows.
+		shown = {name for names in self.cards(DRAWER).values() for name in names}
 		self.assertEqual(
 			{name for names in self.cards(DRAWER, {"assigned": "me_or_none"}).values() for name in names},
-			mine | nobody,
+			shown & (mine | nobody),
 		)
 		self.assertRaises(
 			frappe.ValidationError, self.as_user, DRAWER, design_board.board, {"asked": "me_or_none"}
