@@ -17,13 +17,15 @@ import {
   type DayRange,
   type DayRangePreset,
 } from '@vet/ui'
+import type { DesignBoardScope } from '../../types/design-board'
 
 /** The day a range counts: the day the task was asked for (`from`, `to`) or the day it was approved (`done_from`, `done_to`). */
 export type DateField = 'created' | 'done'
 
-const FIELD_NAME: Record<DateField, string> = { created: 'Ngày tạo', done: 'Ngày duyệt' }
+/** An order task is never approved: its done day is the day it was handed in. */
+const fieldName = (field: DateField, scope?: DesignBoardScope) => (field === 'created' ? 'Ngày tạo' : scope === 'order' ? 'Ngày xong' : 'Ngày duyệt')
 const FIELDS: readonly DateField[] = ['created', 'done']
-const NAME = FIELD_NAME.created
+const NAME = fieldName('created')
 /** Months before the last one that have a preset of their own. */
 const EARLIER_MONTHS = 2
 
@@ -52,15 +54,15 @@ export function createdLabel(from: string, to: string, presets: DayRangePreset[]
 }
 
 /** The range in words, as its chip says it: "Ngày tạo: 7 ngày qua". */
-export const createdText = (from: string, to: string, field: DateField = 'created'): string =>
-  `${FIELD_NAME[field]}: ${createdLabel(from, to, createdPresets(todayInVietnam()), FIELD_NAME[field])}`
+export const createdText = (from: string, to: string, field: DateField = 'created', scope?: DesignBoardScope): string =>
+  `${fieldName(field, scope)}: ${createdLabel(from, to, createdPresets(todayInVietnam()), fieldName(field, scope))}`
 
 /**
  * The date filter of the board: the days a task was asked for ("Ngày tạo") or approved ("Ngày duyệt", Vietnam time), both
  * ends included, one range at a time. The switch at the top of the picker says which; with a range set, it moves the
  * range to the other day. A popover on a computer and a sheet on a phone, with a button that drops the range.
  */
-export function CreatedDaysFilter({ field, from, to, onChange }: { field: DateField; from: string; to: string; onChange: (field: DateField, range: DayRange) => void }) {
+export function CreatedDaysFilter({ field, from, to, scope, onChange }: { field: DateField; from: string; to: string; scope?: DesignBoardScope; onChange: (field: DateField, range: DayRange) => void }) {
   const phone = useMediaQuery(MOBILE_QUERY)
   const [open, setOpen] = useState(false)
   const set = from !== '' || to !== ''
@@ -73,7 +75,7 @@ export function CreatedDaysFilter({ field, from, to, onChange }: { field: DateFi
     setPick(field)
   }
   const chosen = set ? field : pick
-  const name = FIELD_NAME[chosen]
+  const name = fieldName(chosen, scope)
   const today = todayInVietnam()
   const presets = createdPresets(today)
   const label = createdLabel(from, to, presets, name)
@@ -90,7 +92,7 @@ export function CreatedDaysFilter({ field, from, to, onChange }: { field: DateFi
       <div role="group" aria-label="Lọc theo ngày" className="flex gap-1 pb-2 mobile:px-4">
         {FIELDS.map((entry) => (
           <Button key={entry} size="sm" className="mobile:h-11" variant={entry === chosen ? 'ink' : 'secondary'} aria-pressed={entry === chosen} onClick={() => switchTo(entry)}>
-            {FIELD_NAME[entry]}
+            {fieldName(entry, scope)}
           </Button>
         ))}
       </div>

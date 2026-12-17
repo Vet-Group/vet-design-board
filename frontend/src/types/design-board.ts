@@ -202,8 +202,8 @@ export interface DesignBoardFilters {
   mine?: 1
   /** Tasks with no designer yet. */
   unassigned?: 1
-  /** The tasks given to the person who reads (the server knows who). */
-  assigned?: 'me'
+  /** The tasks given to the person who reads (the server knows who); `me_or_none`: those and the tasks nobody holds yet. */
+  assigned?: 'me' | 'me_or_none'
   /** The tasks asked for by the person who reads. */
   asked?: 'me'
   /** Tasks that are not done or void. */

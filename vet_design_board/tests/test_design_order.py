@@ -486,6 +486,15 @@ class TestPendingFix(OrderTaskCase):
 		for order_by in ("deadline", "queue"):
 			self.assertEqual(listed(DRAWER, queue, order_by), [task])
 		self.assertEqual(listed(testing.LEAD, {"open": 1, "scope": "order"}), [task])
+		# The open queue of the order screen (given to me, or to nobody yet) holds it too, in the list and the columns.
+		open_queue = {"assigned": "me_or_none", "open": 1, "scope": "order"}
+		self.assertEqual(listed(DRAWER, open_queue, "queue"), [task])
+		self.assertEqual(listed(DESIGNER_B, open_queue, "queue"), [])
+		self.assertEqual(self.held(DRAWER, open_queue)["returned"], (1, [task]))
+		self.assertEqual(self.held(DESIGNER_B, open_queue)["returned"], (0, []))
+		moved = self.as_user(DRAWER, design_board.changed, [task], open_queue)["columns"]
+		self.assertEqual((moved["returned"]["count"], moved["returned"]["names"]), (1, [task]))
+		self.assertEqual((moved["done"]["count"], moved["done"]["names"]), (0, []))
 		self.assertEqual(listed(DESIGNER_B, queue, "queue"), [])
 		self.assertEqual(self.as_user(DRAWER, design_board.grid, queue, page_length=0)["total"], 1)
 		# Taken back, it is done and out of the queue again.
