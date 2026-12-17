@@ -213,6 +213,18 @@ describe('the time of the deadline', () => {
     expect(clock().value).toBe('08:00')
   })
 
+  it('takes "930" as it is typed, so closing the popover right away keeps 09:30, and a cleared day keeps its time', async () => {
+    monday()
+    render(<Harness initial="2026-12-18T10:00" />)
+    await userEvent.click(trigger())
+    await userEvent.clear(clock())
+    await userEvent.type(clock(), '930')
+    expect(clock().value).toBe('930')
+    expect(trigger().textContent).toBe('T6 18/12/2026 · 09:30')
+    await userEvent.keyboard('{Escape}')
+    expect(trigger().textContent).toBe('T6 18/12/2026 · 09:30')
+  })
+
   it('refuses 24:00 and 12:60: the box is marked, the deadline keeps its time, and an emptied box goes back to it', async () => {
     monday()
     render(<Harness initial="2026-12-18T17:00" />)

@@ -181,7 +181,7 @@ function ValueControl({ row, options, onChange }: { row: FreeRow; options: Desig
       <Combobox aria-label="Giá trị" boxClassName={className} placeholder="Chọn…" emptyText="Không có giá trị khớp." options={valueChoices(row.field, options)} value={row.value} onChange={onChange} />
     )
   }
-  if (kind === 'date') return <DatePicker aria-label="Ngày" className={className} value={row.value} onChange={onChange} />
+  if (kind === 'date') return <DatePicker aria-label="Ngày" clearable className={className} value={row.value} onChange={onChange} />
   if (kind === 'number') return <Input aria-label="Giá trị" type="number" inputMode="numeric" min={0} max={999999999} className={className} value={row.value} onChange={(event) => onChange(event.target.value)} />
   return <Input aria-label="Giá trị" className={className} maxLength={MAX_TEXT} autoComplete="off" value={row.value} onChange={(event) => onChange(event.target.value)} />
 }

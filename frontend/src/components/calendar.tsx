@@ -261,6 +261,7 @@ export function MonthGrid({ value, onPick, today }: { value: string; onPick: (mo
     if (step === undefined) return
     event.preventDefault()
     const target = year * 12 + (from - 1) + step
+    if (target < 1000 * 12 || target >= 10000 * 12) return
     const aim = `${Math.floor(target / 12)}-${pad((target % 12) + 1)}`
     const there = grid.current?.querySelector<HTMLElement>(`[data-month="${aim}"]`)
     if (there) there.focus()
@@ -273,13 +274,13 @@ export function MonthGrid({ value, onPick, today }: { value: string; onPick: (mo
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-center justify-between gap-2">
-        <Button size="icon" variant="ghost" aria-label="Xem năm trước" onClick={() => setYear(year - 1)}>
+        <Button size="icon" variant="ghost" aria-label="Xem năm trước" disabled={year <= 1000} onClick={() => setYear(year - 1)}>
           <ChevronLeft className="size-4" aria-hidden />
         </Button>
         <span aria-live="polite" className="font-semibold tabular-nums">
           {year}
         </span>
-        <Button size="icon" variant="ghost" aria-label="Xem năm sau" onClick={() => setYear(year + 1)}>
+        <Button size="icon" variant="ghost" aria-label="Xem năm sau" disabled={year >= 9999} onClick={() => setYear(year + 1)}>
           <ChevronRight className="size-4" aria-hidden />
         </Button>
       </div>

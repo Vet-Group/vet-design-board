@@ -62,7 +62,7 @@ export interface DeadlinePanelProps {
  */
 export function DeadlinePanel({ value, onChange, footer }: DeadlinePanelProps) {
   const [day = '', stamp = ''] = value.split('T')
-  const [waiting, setWaiting] = useState(END_OF_DAY)
+  const [waiting, setWaiting] = useState(() => stamp || END_OF_DAY)
   const time = stamp || waiting
   const now = new Date()
   const id = useId()

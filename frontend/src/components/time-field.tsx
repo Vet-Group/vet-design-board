@@ -43,7 +43,10 @@ export function TimeField({ id, value, onChange, children }: { id: string; value
   const bad = left && draft.trim() !== '' && parseTime(draft) === null
   const take = (time: string) => {
     setDraft(time)
-    if (time !== value) onChange(time)
+    if (time !== value) {
+      setSeen(time)
+      onChange(time)
+    }
   }
   const settle = () => {
     setLeft(true)
@@ -82,8 +85,13 @@ export function TimeField({ id, value, onChange, children }: { id: string; value
           onChange={(event) => {
             setDraft(event.target.value)
             setLeft(false)
-            // A time written out in full is taken as it is typed; a shorter one waits for the blur.
-            if (/^\d{2}:\d{2}$/.test(event.target.value) && parseTime(event.target.value) !== null && event.target.value !== value) onChange(event.target.value)
+            // A time that reads is taken as it is typed ("930", "9h30", "17:45"), so a click that closes the popover or
+            // saves never loses it; one or two digits ("8", "17") wait for the blur, as they may be the start of more.
+            const typed = event.target.value.trim().length >= 3 ? parseTime(event.target.value) : null
+            if (typed !== null && typed !== value) {
+              setSeen(typed)
+              onChange(typed)
+            }
           }}
           onBlur={settle}
           onKeyDown={onKey}
