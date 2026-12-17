@@ -499,8 +499,10 @@ describe('BoardGrid', () => {
     const popup = (field: string, sku: string) => screen.getByRole('dialog', { name: `Sửa ${field} của ${sku}` })
     const inPopup = (field: string, sku: string) => within(popup(field, sku))
     const tip = () => document.querySelector('[data-grid-tip]')?.textContent ?? null
-    /** The reason a locked cell gives to whoever rests the pointer on it (and a screen reader is told). */
+    /** The reason a locked cell gives to whoever rests the pointer on it. */
     const reasonOf = (cell: HTMLElement) => cell.getAttribute('title')
+    /** The reason a screen reader is told for a cell. */
+    const spokenOf = (cell: HTMLElement) => document.getElementById(cell.getAttribute('aria-describedby') ?? '')?.textContent ?? null
     /** Whether a cell carries the mark of a cell that edits: a pencil, or a chevron for a field picked from a list. */
     const marked = (cell: HTMLElement) => cell.querySelector('svg.lucide-pencil, svg.lucide-chevron-down') !== null
     const DEADLINE = '2099-01-02T10:30'
@@ -543,6 +545,10 @@ describe('BoardGrid', () => {
       // A column that never edits is read only, with nothing to explain.
       expect(cellOf('MUG-A1', 'status').getAttribute('aria-readonly')).toBe('true')
       expect(cellOf('MUG-A1', 'status').hasAttribute('title')).toBe(false)
+      expect(cellOf('MUG-A1', 'status').hasAttribute('aria-describedby')).toBe(false)
+      // The same words are spoken, in a span a sighted person never sees.
+      expect(spokenOf(cellOf('MUG-B2', 'priority'))).toBe(reasonOf(cellOf('MUG-B2', 'priority')))
+      expect(document.getElementById(cellOf('MUG-B2', 'priority').getAttribute('aria-describedby') ?? '')?.className).toContain('sr-only')
       expect(reasonOf(cellOf('MUG-B2', 'priority'))).toBe('Chỉ người tạo task, Creative Lead hoặc Ops Lead đổi được mức ưu tiên.')
       expect(reasonOf(cellOf('MUG-C3', 'theme'))).toBe('Task ở trạng thái Đang thiết kế: chỉ đổi được khi Chờ làm hoặc Tạm ngưng.')
       expect(reasonOf(cellOf('MUG-D4', 'designer'))).toBe('Task nhập từ Lark chỉ để xem.')
@@ -551,6 +557,7 @@ describe('BoardGrid', () => {
       expect(reasonOf(cellOf('MUG-E5', 'deadline'))).toBe('Task đã xong, không sửa được nữa.')
       // Rows the server said nothing of say nothing.
       expect(cellOf('MUG-F6', 'priority').hasAttribute('title')).toBe(false)
+      expect(cellOf('MUG-F6', 'priority').hasAttribute('aria-describedby')).toBe(false)
     })
 
     it('marks the cells that edit, always and not only on hover, and draws a locked cell as plain text with no lock and no edit cursor', () => {
@@ -592,9 +599,23 @@ describe('BoardGrid', () => {
       expect(tip()).toBeNull()
       await userEvent.keyboard('{ArrowLeft}{F2}')
       expect(tip()).toBe(reason)
+      // Escape takes it down.
+      await userEvent.keyboard('{Escape}')
+      expect(tip()).toBeNull()
       expect(screen.queryByRole('listbox')).toBeNull()
       expect(onOpen).not.toHaveBeenCalled()
       expect(save).not.toHaveBeenCalled()
+    })
+
+    it('takes the reason down on a key that moves nowhere, at the last cell of the row', async () => {
+      renderGrid({ rows: [todo({ ...locked(['assign'], 'store') })], setup: { cols: ['sku', 'designer'], csize: null, rowh: null } })
+      const designer = cellOf('MUG-Z9', 'designer')
+      await userEvent.click(designer)
+      await userEvent.keyboard('{Enter}')
+      expect(tip()).not.toBeNull()
+      await userEvent.keyboard('{ArrowRight}')
+      expect(document.activeElement).toBe(designer)
+      expect(tip()).toBeNull()
     })
 
     it('opens the list of a picked field on one click and saves a pick at once, showing it before the server answers', async () => {

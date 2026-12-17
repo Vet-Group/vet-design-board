@@ -472,7 +472,7 @@ interface GridRowProps {
   act: CellActions
 }
 
-const EDIT_MARK = 'pointer-events-none absolute right-1.5 top-2 size-3.5 text-faint group-hover/cell:text-fg-2 group-focus/cell:text-fg-2'
+const EDIT_MARK = 'pointer-events-none absolute right-1.5 top-2 size-3.5 text-muted group-hover/cell:text-fg-2 group-focus/cell:text-fg-2'
 
 /** One row. Memoised: a move of the focus or of the editor draws the rows it concerns, not the thousand others. */
 const GridRow = memo(function GridRow({ row, itemKey, number, index, at, measure, stopCol, open, options, editing, phone, editor, busy, act }: GridRowProps) {
@@ -514,6 +514,7 @@ const GridRow = memo(function GridRow({ row, itemKey, number, index, at, measure
         const saving = field !== null && busy?.includes(field) === true
         const can = field !== null && !saving && mayEdit(field, row.original, options)
         const reason = field !== null && !saving && !can ? lockReason(field, row.original, options) : null
+        const tip = reason ? `lock-${row.id}-${id}` : undefined
         const opened = can && editor?.field === field ? editor : null
         return (
           <td
@@ -521,8 +522,9 @@ const GridRow = memo(function GridRow({ row, itemKey, number, index, at, measure
             role="gridcell"
             data-cell={id}
             data-reason={reason ?? undefined}
-            // The reason is for whoever rests the pointer on a locked cell: a click on it says nothing.
+            // The reason is for whoever rests the pointer on a locked cell, and for a screen reader: a click on it says nothing.
             title={reason ?? undefined}
+            aria-describedby={tip}
             tabIndex={stopCol === id ? 0 : -1}
             // In a grid that edits, every cell that does not is said to be read only.
             aria-readonly={editing && !can ? true : undefined}
@@ -552,6 +554,11 @@ const GridRow = memo(function GridRow({ row, itemKey, number, index, at, measure
               ) : (
                 <Pencil aria-hidden className={EDIT_MARK} />
               )
+            ) : null}
+            {reason ? (
+              <span id={tip} className="sr-only">
+                {reason}
+              </span>
             ) : null}
             {saving ? <span aria-hidden className="absolute right-1.5 top-2.5 size-1.5 animate-pulse rounded-full bg-accent" /> : null}
           </td>
@@ -874,6 +881,8 @@ export function BoardGrid({
     const id = from.closest<HTMLElement>('tr[data-row]')?.dataset.row
     if (col === undefined || id === undefined) return
     const { key } = event
+    // Any key but the one that asks for an edit takes the reason down (Escape, and a move the edge of the grid clamps).
+    if (key !== 'Enter' && key !== 'F2') setTip(null)
     // The row's button opens the task itself.
     if (col === '#' && (key === 'Enter' || key === ' ')) return
     const task = byName[id]?.original
