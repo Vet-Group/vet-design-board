@@ -98,15 +98,17 @@ describe('DesignTaskSheet return banner', () => {
 })
 
 describe('DesignTaskSheet body order', () => {
-  it('puts the rounds before the brief, and the brief before the history and the comments, for a returned task', () => {
+  it('puts the rounds before the brief, and the brief before the comments and the history, for a returned task', () => {
     renderSheet(returned())
     const brief = screen.getByRole('region', { name: 'Yêu cầu' })
     const rounds = screen.getByRole('region', { name: 'Kết quả thiết kế' })
-    const history = screen.getByRole('region', { name: 'Lịch sử' })
-    const comments = screen.getByRole('region', { name: 'Bình luận' })
+    // The comments and the history share one panel after the work: the comments open, the history behind its tab.
+    const activity = screen.getByRole('tabpanel')
     expect(before(rounds, brief)).toBe(true)
-    expect(before(brief, history)).toBe(true)
-    expect(before(history, comments)).toBe(true)
+    expect(before(brief, activity)).toBe(true)
+    const tabs = screen.getAllByRole('tab').map((tab) => tab.textContent)
+    expect(tabs[0]).toMatch(/^Bình luận/)
+    expect(tabs[1]).toMatch(/^Lịch sử/)
   })
 })
 
@@ -258,7 +260,7 @@ describe('DesignTaskSheet cancel', () => {
     expect(props.onDone).not.toHaveBeenCalled()
   })
 
-  it('says a withdrawn task was withdrawn, with the reason', () => {
+  it('says a withdrawn task was withdrawn, with the reason', async () => {
     renderSheet(
       sheet({
         task: fields({ status: 'void', void_reason: 'Khách đổi ý' }),
@@ -269,7 +271,8 @@ describe('DesignTaskSheet cancel', () => {
       }),
     )
     expect(screen.getByText('Đã rút yêu cầu: Khách đổi ý')).toBeTruthy()
-    expect(within(screen.getByRole('region', { name: 'Lịch sử' })).getByText(/^Rút yêu cầu/)).toBeTruthy()
+    await userEvent.click(screen.getByRole('tab', { name: /^Lịch sử/ }))
+    expect(within(screen.getByRole('list', { name: 'Lịch sử' })).getByText(/^Rút yêu cầu/)).toBeTruthy()
   })
 })
 
@@ -298,7 +301,7 @@ describe('DesignTaskSheet on a phone', () => {
     renderSheet(todo())
     const main = screen.getByRole('group', { name: 'Thao tác chính' })
     expect(before(screen.getByRole('region', { name: 'Yêu cầu' }), main)).toBe(true)
-    expect(before(screen.getByRole('region', { name: 'Bình luận' }), main)).toBe(true)
+    expect(before(screen.getByRole('tabpanel'), main)).toBe(true)
   })
 
   it('still claims from the bottom bar', async () => {

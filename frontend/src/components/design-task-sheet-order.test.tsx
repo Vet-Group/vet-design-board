@@ -50,6 +50,7 @@ const ORDER: DesignOrderSheet = {
   size: 'Medium',
   store: 'ABC',
   picture: 'https://pictures.example.test/tee.jpg',
+  order_name: 'SO-0042',
   print_specs: [{ offering: 'OFF-1', placement: 'front', min_width_px: 4500, min_height_px: 5400, dpi: 300, aspect_ratio: null, background: 'Trong suốt', formats: 'PNG' }],
   brief: [{ name: 'Tên', value: 'Zebulon' }],
 }
@@ -89,6 +90,32 @@ describe('the sheet of an order task', () => {
     expect(within(block).getByText('Zebulon')).toBeTruthy()
     expect(within(block).getByRole('img', { name: 'Ảnh sản phẩm TEE-ABC61' })).toBeTruthy()
     expect(screen.getByText('Trả đơn')).toBeTruthy()
+  })
+
+  it('links the order number back to the order page, and shows none without the order', () => {
+    renderSheet(orderSheet({ actions: actions(['submit'], REFUSED, NOT_NOW) }))
+    const block = screen.getByRole('region', { name: 'Mặt hàng' })
+    expect(within(block).getByText('Số đơn')).toBeTruthy()
+    expect(within(block).getByRole('link', { name: 'SO-0042' }).getAttribute('href')).toBe('/fulfillment/orders/SO-0042')
+    cleanup()
+    renderSheet(orderSheet({ order: { ...ORDER, order_name: 'SO 0043' } }))
+    expect(screen.getByRole('link', { name: 'SO 0043' }).getAttribute('href')).toBe('/fulfillment/orders/SO%200043')
+    cleanup()
+    renderSheet(orderSheet({ order: { ...ORDER, order_name: null } }))
+    expect(screen.queryByText('Số đơn')).toBeNull()
+  })
+
+  it('shows the product once: the empty one of the brief is left out for an order task, not for another', () => {
+    renderSheet(orderSheet({ task: orderTask({ product: null }) }))
+    expect(screen.getAllByText('Sản phẩm')).toHaveLength(1)
+    expect(within(screen.getByRole('region', { name: 'Mặt hàng' })).getByText('Sản phẩm')).toBeTruthy()
+    cleanup()
+    // A product the task does hold still shows beside the item's.
+    renderSheet(orderSheet({ task: orderTask({ product: 'MUG' }) }))
+    expect(screen.getAllByText('Sản phẩm')).toHaveLength(2)
+    cleanup()
+    renderSheet(sheet({ task: fields({ product: null }) }))
+    expect(within(screen.getByRole('region', { name: 'Yêu cầu' })).getByText('Sản phẩm')).toBeTruthy()
   })
 
   it('says so when the person may not read the line, and shows no brief then', () => {

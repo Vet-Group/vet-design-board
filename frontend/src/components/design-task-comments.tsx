@@ -1,4 +1,4 @@
-import { useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { ErrorNotice, Button, Textarea, type UiError, formatAge, formatServerDatetime } from '@vet/ui'
 import { useAddDesignComment } from '../lib/design-board-api'
 import type { DesignTaskComment } from '../types/design-board'
@@ -24,6 +24,7 @@ export function TaskComments({ task, comments, closed, onAdded }: { task: string
   const [failure, setFailure] = useState<UiError | null>(null)
   const sending = useRef(false)
   const box = useRef<HTMLTextAreaElement>(null)
+  const list = useRef<HTMLDivElement>(null)
   const add = useAddDesignComment()
   const ready = text.trim() !== ''
 
@@ -42,6 +43,10 @@ export function TaskComments({ task, comments, closed, onAdded }: { task: string
       sending.current = false
     }
   }
+  // The newest comment is the last: a long list opens at it, and a new one scrolls into view.
+  useEffect(() => {
+    if (list.current) list.current.scrollTop = list.current.scrollHeight
+  }, [comments.length])
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey) || event.nativeEvent.isComposing) return
     event.preventDefault()
@@ -49,26 +54,29 @@ export function TaskComments({ task, comments, closed, onAdded }: { task: string
   }
 
   return (
-    <div className="flex flex-col gap-2">
-      {comments.length ? (
-        <ol aria-label="Các bình luận" className="m-0 flex list-none flex-col gap-2 p-0">
-          {comments.map((comment) => (
-            <li key={comment.name} className="flex flex-col gap-0.5 rounded-card border border-line p-2.5">
-              <p className="m-0 text-[12.5px] text-muted">
-                <span className="font-medium text-fg">{comment.author_name}</span> · <time title={formatServerDatetime(comment.creation)}>{ago(comment.creation)}</time>{roundText(comment.round_no)}
-              </p>
-              <p className="m-0 whitespace-pre-wrap text-[13px] [overflow-wrap:anywhere]">{comment.body}</p>
-            </li>
-          ))}
-        </ol>
-      ) : (
-        <p className="m-0 text-[13px] text-muted">Chưa có bình luận nào.</p>
-      )}
+    <>
+      {/* The list scrolls inside its panel, so the box under it stays in sight however many comments there are. */}
+      <div ref={list} className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain">
+        {comments.length ? (
+          <ol aria-label="Các bình luận" className="m-0 flex list-none flex-col divide-y divide-divider p-0">
+            {comments.map((comment) => (
+              <li key={comment.name} className="flex flex-col gap-0.5 py-2.5 first:pt-0 last:pb-0">
+                <p className="m-0 text-[12.5px] text-muted">
+                  <span className="font-medium text-fg">{comment.author_name}</span> · <time title={formatServerDatetime(comment.creation)}>{ago(comment.creation)}</time>{roundText(comment.round_no)}
+                </p>
+                <p className="m-0 whitespace-pre-wrap text-[13px] [overflow-wrap:anywhere]">{comment.body}</p>
+              </li>
+            ))}
+          </ol>
+        ) : (
+          <p className="m-0 text-[13px] text-muted">Chưa có bình luận nào.</p>
+        )}
+      </div>
       {closed ? (
         <p className="m-0 text-[12.5px] text-muted">Task nhập từ Lark chỉ để xem, không thêm bình luận được.</p>
       ) : (
         <form
-          className="flex flex-col gap-2"
+          className="flex shrink-0 flex-col gap-2"
           onSubmit={(event) => {
             event.preventDefault()
             void send()
@@ -76,8 +84,8 @@ export function TaskComments({ task, comments, closed, onAdded }: { task: string
         >
           {failure ? <ErrorNotice error={failure} /> : null}
           <label className="flex flex-col gap-1 text-[13px] font-medium">
-            Viết bình luận
-            <Textarea ref={box} rows={3} maxLength={MAX_COMMENT} value={text} onChange={(event) => setText(event.target.value)} onKeyDown={onKeyDown} />
+            <span className="sr-only">Viết bình luận</span>
+            <Textarea ref={box} rows={2} maxLength={MAX_COMMENT} placeholder="Viết bình luận" value={text} onChange={(event) => setText(event.target.value)} onKeyDown={onKeyDown} />
           </label>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-[12.5px] text-muted">Ctrl + Enter để gửi</span>
@@ -87,6 +95,6 @@ export function TaskComments({ task, comments, closed, onAdded }: { task: string
           </div>
         </form>
       )}
-    </div>
+    </>
   )
 }

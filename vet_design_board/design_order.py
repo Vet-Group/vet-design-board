@@ -394,14 +394,17 @@ def submit_order(doc, seen_status: str, links, files: list[tuple[str, str]], not
 
 def line_facts(doc) -> dict | None:
 	"""The order item of order task `doc` as vet_erp shows it to the session user (what it is, its picture, the Print
-	Specs and, for the designer who claimed the task and for those who read the customer's words, the brief), read now
-	and never stored; None for another kind of task or a person who may not read the line."""
+	Specs and, for the designer who claimed the task and for those who read the customer's words, the brief) and the
+	name of its order (`order_name`), read now and never stored; None for another kind of task or a person who may not
+	read the line."""
 	if doc.work_type != ORDER or not doc.order_line:
 		return None
 	try:
-		return erp_design.order_line_sheet(doc.order_line, doc.placement)
+		sheet = erp_design.order_line_sheet(doc.order_line, doc.placement)
 	except (frappe.PermissionError, frappe.DoesNotExistError, frappe.ValidationError):
 		return None
+	# The order the item belongs to, for the link back to its page: whoever may read the line may name its order.
+	return {**sheet, "order_name": frappe.db.get_value(ORDER_LINE, doc.order_line, "order")}
 
 
 def holds(facts: dict | None) -> bool:
