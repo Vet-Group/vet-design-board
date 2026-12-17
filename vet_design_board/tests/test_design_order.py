@@ -589,7 +589,7 @@ class TestPendingFix(OrderTaskCase):
 		)
 
 		def drawer_stats() -> dict:
-			rows = self.as_user(testing.LEAD, design_overview.designer_stats)["rows"]
+			rows = self.as_user("Administrator", design_overview.designer_stats)["rows"]
 			(row,) = [r for r in rows if r["designer"] == DRAWER]
 			return {key: row[key] for key in ("done", "with_deadline", "on_time")}
 
