@@ -184,6 +184,18 @@ describe('the sheet of an order task', () => {
     expect(props.move.mock.calls[0]?.slice(0, 2)).toEqual(['DT-0001', 'done'])
     await waitFor(() => expect(props.onDone).toHaveBeenCalledWith('Đã gửi file TEE-ABC61, file đã vào đơn'))
   })
+
+  it('shows the category a lead set after the claim locked, and sends none with the hand-in', async () => {
+    renderSheet(orderSheet({ task: orderTask({ status: 'in_progress', category: 'CAT-WRAP', category_locked: true }), actions: actions(['submit'], REFUSED, NOT_NOW) }))
+    runs.submit.mockResolvedValue({ status: 'done', state: 'taken_in' })
+    await userEvent.click(screen.getByRole('button', { name: 'Gửi kết quả' }))
+    expect((screen.getByRole('combobox', { name: /Loại thiết kế/ }) as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getByText('Creative Lead đã đổi loại thiết kế, lần gửi này giữ loại đó.')).toBeTruthy()
+    await userEvent.upload(screen.getByLabelText('File in: Chọn file'), new File(['x'], 'front.png', { type: 'image/png' }))
+    await userEvent.click(screen.getByLabelText(MATCHED))
+    await userEvent.click(screen.getByRole('button', { name: 'Gửi kết quả' }))
+    await waitFor(() => expect(runs.submit).toHaveBeenCalledWith(expect.objectContaining({ category: undefined })))
+  })
 })
 
 describe('the submit of an order task', () => {

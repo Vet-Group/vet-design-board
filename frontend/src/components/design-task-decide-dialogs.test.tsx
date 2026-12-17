@@ -246,7 +246,7 @@ describe('ReviseStep', () => {
 
 describe('CategoryStep', () => {
   it('shows the category and points before and after, and needs a reason', async () => {
-    runs.change.mockResolvedValue('done')
+    runs.change.mockResolvedValue({ status: 'done', points: 3.5, was_points: 2 })
     const onDone = vi.fn()
     render(<CategoryStep task={fields({ status: 'done', points: 2 })} options={options()} onBack={vi.fn()} onDone={onDone} />)
     // Only the categories of the task's product.
@@ -259,7 +259,25 @@ describe('CategoryStep', () => {
     expect(button('Đổi loại thiết kế').disabled).toBe(true)
     await userEvent.type(screen.getByRole('textbox', { name: 'Lý do' }), 'Khó hơn')
     await userEvent.click(button('Đổi loại thiết kế'))
-    await waitFor(() => expect(onDone).toHaveBeenCalledWith('Đã đổi loại thiết kế MUG-ABC61'))
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith('Đã đổi loại thiết kế MUG-ABC61, điểm tăng 1,5'))
     expect(runs.change).toHaveBeenCalledWith({ task: 'DT-0001', category: 'CAT-FULL', reason: 'Khó hơn' })
+  })
+
+  it('asks no reason and shows no points before the approval', async () => {
+    runs.change.mockResolvedValue({ status: 'in_progress', points: null, was_points: null })
+    const onDone = vi.fn()
+    render(<CategoryStep task={fields({ status: 'in_progress' })} options={options()} onBack={vi.fn()} onDone={onDone} />)
+    await choose(null, 'Loại thiết kế', 'Mug full print')
+    expect(screen.queryByRole('textbox', { name: 'Lý do' })).toBeNull()
+    expect(screen.getByRole('region', { name: 'Thay đổi' }).textContent).not.toContain('Điểm')
+    await userEvent.click(button('Đổi loại thiết kế'))
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith('Đã đổi loại thiết kế MUG-ABC61'))
+    expect(runs.change).toHaveBeenLastCalledWith({ task: 'DT-0001', category: 'CAT-FULL', reason: '' })
+  })
+
+  it('offers an order task only the categories of the order kind', async () => {
+    const order = [{ name: 'CAT-FULL', category_name: 'Mug full print', points: 3.5, difficulty: null }]
+    render(<CategoryStep task={fields({ status: 'in_progress', work_type: 'order', product: null })} options={options({ order_categories: order })} onBack={vi.fn()} onDone={vi.fn()} />)
+    expect(await listed(null, 'Loại thiết kế')).toEqual(['Mug full printMUG · 3,5 điểm'])
   })
 })

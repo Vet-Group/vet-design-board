@@ -292,6 +292,15 @@ def _category(name) -> frappe._dict:
 	return category
 
 
+def task_category(doc: Document, name) -> frappe._dict:
+	"""The category `name` for task `doc`: an order task is scored by one of the order kind, any other by an active one."""
+	if doc.work_type == "order":
+		from vet_design_board import design_order
+
+		return design_order.order_category(name)
+	return _category(name)
+
+
 def _product(work_type: str, category: frappe._dict, product) -> str:
 	"""The product code the SKU starts with: the category's for design work, the chosen video product for video."""
 	if work_type == "video":
@@ -586,7 +595,7 @@ def update(task: str, seen_status: str, changes: dict | str) -> str:
 	files = _own_files(changes.get("reference_files"))
 	values = _brief({f: v for f, v in changes.items() if f not in ("category", "reference_files")})
 	if "category" in changes:
-		cat = _category(changes["category"])
+		cat = task_category(doc, changes["category"])
 		if doc.work_type == "design" and cat.product != doc.product:
 			frappe.throw(_(OTHER_PRODUCT))
 		values["category"] = cat.name

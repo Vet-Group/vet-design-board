@@ -10,7 +10,8 @@ a designer submits one file, and vet_erp puts it in use in the same transaction.
   sheet reads it live from vet_erp (`line_facts`); the task keeps only its shape (`brief_shape`: the names of the fields
   shown, never a value) for a designer who has not claimed it yet.
 - The designer picks the category as they claim the task (`order_category`, of the kind `ORDER_KIND`) and may change it
-  until the first submit, which scores the task by it.
+  until the first submit, which scores the task by it; a category somebody changed after the claim (`category_locked`)
+  is kept by that submit.
 - The file is handed in one of two ways: the one print file, which vet_erp takes in, or a preview image with one link to
   the print file on the NAS, which leaves the order as it is (`of_designs` gives the link, `result_link`). A placement
   whose latest done task was handed in as a link gets no new task (`open_for_line` answers that one): Fulfillment asks
@@ -131,6 +132,17 @@ def category_needed(category) -> frappe._dict | None:
 	if category or categories(reader=False):
 		return order_category(category)
 	return None
+
+
+def category_locked(doc) -> bool:
+	"""Whether somebody changed the category of order task `doc` after its designer's last claim (a
+	`category_changed` of the Creative Lead, or a brief edit that set it): from then on the designer's submit keeps it."""
+	claimed = max((e.idx for e in doc.events if e.event == "claimed"), default=0)
+	return any(
+		e.idx > claimed
+		and (e.event == "category_changed" or (e.event == "updated" and "category:" in (e.note or "")))
+		for e in doc.events
+	)
 
 
 def category_note(before: str | None, cat) -> str | None:
@@ -344,9 +356,11 @@ def submit_order(doc, seen_status: str, links, files: list[tuple[str, str]], not
 		frappe.throw(_(LINK_ON_FILE))
 	cat = None
 	if not fix:
-		if not (category or doc.category) and categories(reader=False):
+		# The designer's pick overrides the task's category, unless somebody changed it after the claim.
+		pick = doc.category if category_locked(doc) else category or doc.category
+		if not pick and categories(reader=False):
 			frappe.throw(_(NO_CATEGORY_SUBMIT))
-		cat = category_needed(category or doc.category)
+		cat = category_needed(pick)
 	note = design_comment.note_of(note)
 	now = now_datetime()
 	values = {

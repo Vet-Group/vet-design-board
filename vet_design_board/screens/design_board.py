@@ -1046,13 +1046,16 @@ def _lock(row, move: str, may: bool) -> str | None:
 
 def _editable(rows: list[dict]) -> list[dict]:
 	"""Adds to each row of the grid `editable`: whether the person may change its priority, give it to a designer
-	(`assign`), change its brief (`update`) and each field of the brief the grid shows (`GRID_BRIEF`), by the rules the
+	(`assign`), change its brief (`update`) and each field of the brief the grid shows (`GRID_BRIEF`), or its category
+	(`rescore`, in more statuses than the brief), by the rules the
 	sheet's `_actions` and the moves enforce, so the grid offers an edit only where the server takes it; and `locked`,
 	the reason code of each of them it may not (`_lock`). Roles and internal stores are read once."""
 	user = frappe.session.user
 	manage = access.allows(FEATURE_OF["assign"], user) and access.allows(FEATURE_OF["update"], user)
 	# `assign` and `update` share one feature (`design.task.manage`), so one refuser answers for both.
 	refused = design_requester.refuser(FEATURE_OF["assign"], user) if manage else None
+	score = access.allows(FEATURE_OF["change_category"], user)
+	score_refused = design_requester.refuser(FEATURE_OF["change_category"], user) if score else None
 	for row in rows:
 		own = bool(refused) and not refused(row.design_store, row.requested_by)
 		# One who manages tasks somewhere is refused this one for its store (`store`); one who does nowhere, for their role.
@@ -1063,6 +1066,14 @@ def _editable(rows: list[dict]) -> list[dict]:
 			"update": theirs(_lock(row, "update", own)),
 		}
 		locks.update(dict.fromkeys(GRID_BRIEF, locks["update"]))
+		# `rescore`: the Creative Lead's change of the category, in every status but a done or voided task's (the sheet
+		# changes a done one, with a reason).
+		held = _lock(
+			row,
+			"change_category",
+			bool(score_refused) and not score_refused(row.design_store, row.requested_by),
+		)
+		locks["rescore"] = "store" if held == "role" and score else held
 		row["editable"] = {key: lock is None for key, lock in locks.items()}
 		row["locked"] = {key: lock for key, lock in locks.items() if lock}
 	return rows
@@ -1345,7 +1356,7 @@ def _actions(doc, facts: dict | None = None) -> dict:
 			reason = _withdrawal_problem(doc, sku_active)
 		elif action == "revise" and (doc.status != flow.DONE or not sku_active):
 			reason = NOT_NOW if doc.status != flow.DONE else SKU_VOID
-		elif action in ("change_category", "lock_points"):
+		elif action == "lock_points" or (action == "change_category" and doc.status == flow.DONE):
 			reason = _points_problem(doc)
 		elif action == "sibling":
 			reason = _sibling_problem(doc, sku)
@@ -1386,6 +1397,8 @@ def task(name: str) -> dict:
 	fields = {k: v for k, v in doc.as_dict(no_default_fields=True).items() if k not in hidden}
 	fields["name"] = doc.name
 	fields["brief_shape"] = brief_shape(fields.get("brief_shape"))
+	# An order task's category the designer's submit no longer overrides (`design_order.category_locked`).
+	fields["category_locked"] = doc.work_type == design_order.ORDER and design_order.category_locked(doc)
 	fields["due_soon"] = due_soon(doc, get_datetime(doc.deadline) if doc.deadline else None, now_datetime())
 	if lean:
 		fields.update(LEAN_FIELDS)

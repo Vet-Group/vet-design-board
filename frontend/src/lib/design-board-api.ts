@@ -663,7 +663,13 @@ export const useAddDesignPin = (): Mutation<{ task: string; round_no: number; fi
   useMutation(DESIGN_BOARD_METHOD.addPin)
 export const useAddDesignComment = (): Mutation<{ name: string; body: string }, string> => useMutation(DESIGN_BOARD_METHOD.addComment)
 export const useRemoveDesignPin = (): Mutation<{ task: string; pin: string }, null> => useMutation(DESIGN_BOARD_METHOD.removePin)
-export const useChangeDesignCategory = (): Mutation<{ task: string; category: string; reason: string }, DesignTaskStatus> =>
+/** What `change_category` answers: the points after and before, for a done task only (nothing scores a task before its approval). */
+export interface DesignCategoryChanged {
+  status: DesignTaskStatus
+  points: number | null
+  was_points: number | null
+}
+export const useChangeDesignCategory = (): Mutation<{ task: string; category: string; reason?: string }, DesignCategoryChanged> =>
   useMutation(DESIGN_BOARD_METHOD.changeCategory)
 export const useLockDesignPoints = (): Mutation<{ tasks: string }, { locked: string[]; skipped: string[] }> =>
   useMutation(DESIGN_BOARD_METHOD.lockPoints)

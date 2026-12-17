@@ -21,7 +21,7 @@ ALLOWED = {
 	"withdraw": {"todo", "in_progress", "paused"},
 	"void_sku": {"done"},
 	"withdraw_approval": {"done"},
-	"change_category": {"done"},
+	"change_category": {"todo", "in_progress", "submitted", "returned", "done", "paused"},
 	"lock_points": {"done"},
 	"annotate": {"done"},
 	"priority": {"todo", "in_progress", "submitted", "returned", "paused"},

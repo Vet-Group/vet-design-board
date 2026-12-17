@@ -98,9 +98,12 @@ export interface DesignTaskRow extends DesignTaskCard {
   done_day: string | null
   points: number | null
   /** Which edits in place the person may make on this row, as the server's moves would take them (`grid` only); absent: none. */
-  editable?: Record<DesignGridEditKey, boolean>
+  editable?: Record<DesignGridEditKey, boolean> & {
+    /** The Creative Lead's change of the category (`change_category`), in every status the grid takes it without a reason: a task not done. */
+    rescore?: boolean
+  }
   /** Why each edit the row does not take is refused (`design_board._lock`); `grid` only. */
-  locked?: Partial<Record<DesignGridEditKey, DesignGridLock>>
+  locked?: Partial<Record<DesignGridEditKey | 'rescore', DesignGridLock>>
 }
 
 /** The edits of a grid row: the moves, and the fields of the brief (`update`) that are columns of the grid. */
@@ -402,6 +405,8 @@ export interface DesignTaskFields {
   design_store: string
   work_type: DesignWorkType
   category: string | null
+  /** An order task's category the designer's submit no longer overrides: somebody changed it after the claim (`design_order.category_locked`). */
+  category_locked?: boolean
   product: string | null
   personalized: 0 | 1
   quantity: number | null

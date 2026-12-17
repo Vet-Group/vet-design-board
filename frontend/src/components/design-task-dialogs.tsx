@@ -888,7 +888,7 @@ export function EditBriefStep({ task, options, onBack, onDone }: { task: DesignT
         </>
       }
     >
-      <CategoryPicker categories={options.categories} value={category} onChange={setCategory} product={task.work_type === 'design' ? task.product : null} required />
+      <CategoryPicker categories={task.work_type === 'order' ? options.categories.filter((entry) => options.order_categories?.some((kind) => kind.name === entry.name)) : options.categories} value={category} onChange={setCategory} product={task.work_type === 'design' ? task.product : null} required />
       <BriefFields
         workType={task.work_type}
         quantity={quantity}
@@ -926,17 +926,18 @@ const ORDER_DELIVERY_LABEL: Record<OrderDelivery, string> = { file: 'File in', l
 
 /**
  * The categories an order task is scored by (`design_order.categories`), each with its points: what the designer picks
- * as they claim the task, or changes before its first hand-in.
+ * as they claim the task, or changes before its first hand-in. `locked` says why it no longer changes: somebody set it after
+ * the claim, and the hand-in keeps it.
  */
-export function OrderCategoryPicker({ options, value, onChange }: { options: DesignBoardOptions | null | undefined; value: string; onChange: (category: string) => void }) {
+export function OrderCategoryPicker({ options, value, onChange, locked }: { options: DesignBoardOptions | null | undefined; value: string; onChange: (category: string) => void; locked?: string }) {
   const choices: ComboOption[] = (options?.order_categories ?? []).map((category) => ({
     value: category.name,
     label: category.category_name,
     detail: [category.difficulty, `${formatNumber(category.points)} điểm`].filter(Boolean).join(' · '),
   }))
   return (
-    <PickerField label={required('Loại thiết kế')} hint={choices.length === 0 ? 'Chưa có loại thiết kế nào cho task trả đơn.' : undefined}>
-      {(aria) => <Combobox {...aria} aria-required options={choices} value={value} onChange={onChange} placeholder="Chọn loại thiết kế" emptyText="Không có loại thiết kế khớp." />}
+    <PickerField label={required('Loại thiết kế')} hint={locked ?? (choices.length === 0 ? 'Chưa có loại thiết kế nào cho task trả đơn.' : undefined)}>
+      {(aria) => <Combobox {...aria} aria-required disabled={Boolean(locked)} options={choices} value={value} onChange={onChange} placeholder="Chọn loại thiết kế" emptyText="Không có loại thiết kế khớp." />}
     </PickerField>
   )
 }
@@ -1001,9 +1002,11 @@ function SendResultStep({
   // The points are set at the first hand-in only: a fix of a done task keeps its category. With no order category to
   // pick, the task is handed in without one (`design_order.category_needed`).
   const scored = order && task.status !== 'done' && Boolean(options?.order_categories?.length)
+  // Somebody set the category after the claim: the hand-in keeps it and the designer's pick is not sent.
+  const kept = scored && task.category_locked === true
   const byLink = order && delivery === 'link'
   const ready = order
-    ? images.files.length === 1 && matched && (!scored || category !== '') && (!byLink || links.trim() !== '')
+    ? images.files.length === 1 && matched && (!scored || kept || category !== '') && (!byLink || links.trim() !== '')
     : links.trim() !== '' || images.files.length > 0
   const send = () =>
     void step.run(async () => {
@@ -1016,7 +1019,7 @@ function SendResultStep({
           result_links: sent,
           result_files: resultFiles,
           note: note.trim() || undefined,
-          category: scored ? category || undefined : undefined,
+          category: scored && !kept ? category || undefined : undefined,
           fixed_pins: pins.length ? JSON.stringify(fixed) : undefined,
         }),
       )
@@ -1039,7 +1042,7 @@ function SendResultStep({
         </>
       }
     >
-      {scored ? <OrderCategoryPicker options={options} value={category} onChange={setCategory} /> : null}
+      {scored ? <OrderCategoryPicker options={options} value={kept ? (task.category ?? '') : category} onChange={setCategory} locked={kept ? 'Creative Lead đã đổi loại thiết kế, lần gửi này giữ loại đó.' : undefined} /> : null}
       {order ? (
         <Field label="Cách giao">
           <Select

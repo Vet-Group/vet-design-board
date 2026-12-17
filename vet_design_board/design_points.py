@@ -1,5 +1,5 @@
 """The designers' points and monthly bonus read from the board (the Lark formulas of `core.design_points`), and the
-writes of a month: its hand inputs, its close and reopening, a category changed after approval, and points locked
+writes of a month: its hand inputs, its close and reopening, a category changed (a done task is scored again), and points locked
 before the close. Every write needs `design.points.manage`; reopening a month is a System Manager's. A month covers
 every store, so only a person who sees every store changes it (`require_every_store`).
 
@@ -29,7 +29,7 @@ from frappe.utils import cint, flt, getdate, now_datetime
 from vet_erp.contract import access
 from vet_erp.contract.access import UNSCOPED, log_sensitive_action, store_scope
 
-from vet_design_board import design_task
+from vet_design_board import design_task, design_task_notice
 from vet_design_board.core import design_points as core
 from vet_design_board.core import design_task_flow as flow
 from vet_design_board.design_board_setup import MONTH, MONTH_WRITE, SETTINGS, TASK, YEAR_MONTH, writing
@@ -377,36 +377,50 @@ def reopen_month(year_month: str, reason: str) -> None:
 
 
 @frappe.whitelist(methods=["POST"])
-def change_category(task: str, category: str, reason: str) -> str:
-	"""Score a done task with another category of its product while its month is open and its points are not locked;
-	its points follow the new category."""
+def change_category(task: str, category: str, reason: str | None = None) -> dict:
+	"""Score a task with another category, in any status but `void`: an order task with one of the order kind, a design
+	task with one of its product. Before the approval only the category is written (the approval, and the first
+	hand-in of an order task, score by the category then current). A done task is scored again, with a reason, while
+	its month is open and its points are not locked. The designer is told. Answers the status and, for a done task,
+	its points after and before."""
 	doc = design_task._task(task, "design.points.manage")
-	reason = design_task._reason("change_category", reason)
-	cat = design_task._category(category)
+	done = doc.status == flow.DONE
+	reason = design_task._reason("change_category" if done else "", reason)
+	cat = design_task.task_category(doc, category)
 	if doc.work_type == "design" and cat.product != doc.product:
 		frappe.throw(_(design_task.OTHER_PRODUCT))
-	if doc.status != flow.DONE or not doc.done_day:
+	try:
+		flow.move("change_category", doc.status)
+	except flow.FlowError:
 		frappe.throw(_(MOVED))
-	open_month(month_of(doc.done_day))
-	# Lark paid the points of a task whose approval was withdrawn in a Lark month (`design_task.withdraw_approval`).
-	points = (
-		0 if cint(doc.points_paid_elsewhere) else core.task_points(str(cat.points or 0), cint(doc.quantity))
-	)
+	where, values, points = {"events_count": (doc.events_count,)}, {}, None
+	if done:
+		if not doc.done_day:
+			frappe.throw(_(MOVED))
+		open_month(month_of(doc.done_day))
+		# Lark paid the points of a task whose approval was withdrawn in a Lark month (`design_task.withdraw_approval`).
+		points = float(
+			0
+			if cint(doc.points_paid_elsewhere)
+			else core.task_points(str(cat.points or 0), cint(doc.quantity))
+		)
+		where["points_status"], values["points"] = ("open",), points
 	moved = design_task.write(
 		doc.name,
-		(flow.DONE,),
-		flow.DONE,
+		(doc.status,),
+		doc.status,
 		event={"event": "category_changed", "note": f"{doc.category or ''} → {cat.name}"},
-		where={"points_status": ("open",), "events_count": (doc.events_count,)},
+		where=where,
 		category=cat.name,
-		points=float(points),
+		**values,
 	)
 	if not moved:
-		frappe.throw(_(MOVED))
+		design_task._refuse_moved(doc.name, "change_category")
+	design_task_notice.after_move(doc.name, "change_category")
 	log_sensitive_action(
 		"design_category_changed", f"{TASK}/{doc.name}", f"{doc.category or ''} -> {cat.name}: {reason}"
 	)
-	return flow.DONE
+	return {"status": doc.status, "points": points, "was_points": flt(doc.points) if done else None}
 
 
 @frappe.whitelist(methods=["POST"])
