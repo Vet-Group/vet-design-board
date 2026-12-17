@@ -4,8 +4,8 @@ designers group of each store gets one card that lists them by designer (`design
 `new_task_chat_id` that new tasks already go to). Never on a Sunday; nobody with nothing due is named or notified.
 - `slot_of` says whether a moment is one of the slots, and names it. The cron entries of hooks.py fire at the slots; the
   job asks again, so a mistaken entry or a late run sends nothing off the slots.
-- `due_tasks` reads the tasks the designer can act on: to do, in progress or returned (a task handed in waits on the
-  requester, and a paused, done or voided one on nobody), not taken over from Lark, given to a designer, with a deadline
+- `due_tasks` reads the tasks the designer can act on: to do, in progress or returned, or an order task done with a
+  fix asked of it (a task handed in waits on the requester, and a paused, done or voided one on nobody), not taken over from Lark, given to a designer, with a deadline
   before the end of today; late as the board says (`flow.is_overdue`).
 - Each notice is sent once per slot: `_claim` takes the slot of a designer (the bell) or of a group (the card) in the
   cache before anything is sent, so a retry or a second run of the same slot sends nothing more. shortcut: a flushed
@@ -38,6 +38,7 @@ from vet_erp.contract import notices
 from vet_erp.contract.ops import log_error_without_locals, traceback_without_message
 
 from vet_design_board import design_lark
+from vet_design_board.core import board_free_filter as free_filter
 from vet_design_board.core import design_lark_card
 from vet_design_board.core import design_task_flow as flow
 from vet_design_board.design_board_setup import CREATIVE_LEAD, EVENT, STORE, TASK
@@ -76,21 +77,25 @@ def due_tasks(now) -> dict[str, dict[str, list]]:
 	end_of_today = get_datetime(now.date()) + timedelta(days=1)
 	rows = frappe.get_all(
 		TASK,
-		filters=[
-			["is_legacy", "=", 0],
-			["designer", "is", "set"],
-			["deadline", "is", "set"],
-			["deadline", "<", end_of_today],
-			["status", "in", ACTIONABLE],
-		],
-		fields=["name", "sku", "designer", "deadline", "status", "design_store"],
+		# A group of filters cannot stand in a plain list: each is joined to the next with "and".
+		filters=free_filter.joined(
+			[
+				["is_legacy", "=", 0],
+				["designer", "is", "set"],
+				["deadline", "is", "set"],
+				["deadline", "<", end_of_today],
+				flow.or_fix_pending(["status", "in", ACTIONABLE]),
+			],
+			"and",
+		),
+		fields=["name", "sku", "designer", "deadline", "status", "design_store", "fix_requested"],
 		order_by="deadline asc, name asc",
 	)
 	found: dict[str, dict[str, list]] = {}
 	for row in rows:
 		kind = (
 			design_lark_card.OVERDUE
-			if flow.is_overdue(row.deadline, row.status, now)
+			if flow.is_overdue(row.deadline, flow.column_of(row.status, row.fix_requested), now)
 			else design_lark_card.TODAY
 		)
 		found.setdefault(row.designer, {design_lark_card.OVERDUE: [], design_lark_card.TODAY: []})[

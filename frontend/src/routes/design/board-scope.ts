@@ -12,8 +12,8 @@ export interface ScopeSetup {
 export const SCOPE_SETUP: Record<DesignBoardScope, ScopeSetup> = {
   templates: { title: 'Mẫu thiết kế store', internal: false, folded: [] },
   video: { title: 'Video', internal: null, folded: [] },
-  // An order task is done by its designer alone: nobody reviews it, so these two columns stay empty.
-  order: { title: 'Trả đơn khách', internal: null, folded: ['submitted', 'returned'] },
+  // An order task is done by its designer alone: nobody reviews it, so "Chờ duyệt" stays empty. "Cần sửa" holds the done tasks Fulfillment asked a fix of.
+  order: { title: 'Trả đơn khách', internal: null, folded: ['submitted'] },
   internal: { title: 'Thiết kế công ty', internal: true, folded: [] },
 }
 

@@ -157,9 +157,12 @@ function ClaimButton({
 export const storeLabel = (options: DesignBoardOptions | null, store: string): string =>
   options?.stores.find((entry) => entry.name === store)?.label || store
 
+/** A done task with no fix asked of it: one with a fix asked is open work again, in "Cần sửa". */
+const finished = (card: DesignTaskCard) => card.status === 'done' && !card.fix_requested
+
 /** The deadline of a task still to finish: late in red with how late, due today in amber, else the day. Colour is never the only sign. */
 function DueChip({ card }: { card: DesignTaskCard }) {
-  if (!card.deadline || card.status === 'done') return null
+  if (!card.deadline || finished(card)) return null
   // A Lark row is finished on Lark: the column header counts it apart, the card does not nag.
   if (card.overdue) return card.is_legacy ? null : <Badge tone="danger">Quá hạn {lateDays(card.deadline)} ngày</Badge>
   const when = formatServerDatetime(card.deadline)
@@ -201,9 +204,9 @@ export function columnAge(card: DesignTaskCard, now: Date = new Date()): { text:
 
 /** What a card's chips are, or null when it has none. */
 function chipsOf(card: DesignTaskCard, status: boolean) {
-  const due = Boolean(card.deadline) && card.status !== 'done'
+  const due = Boolean(card.deadline) && !finished(card)
   // A done task is no longer wanted by a date or a level.
-  const priority = card.status === 'done' ? 0 : card.priority
+  const priority = finished(card) ? 0 : card.priority
   const wait = card.status === 'submitted' && card.last_submitted_at ? waiting(card.last_submitted_at) : null
   const age = columnAge(card)
   if (!status && !due && !wait && !age && priority < 1 && card.rounds_count <= 1 && !card.returns && !card.has_sales && !card.sales && !card.is_legacy && !card.fix_requested && !card.due_soon && !card.brief_shape) return null

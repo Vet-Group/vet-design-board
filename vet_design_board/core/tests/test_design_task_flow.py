@@ -179,3 +179,23 @@ def test_due_soon():
 	assert not flow.is_due_soon(None, "todo", now)
 	for status in ("done", "void", "paused"):
 		assert not flow.is_due_soon(now + timedelta(hours=1), status, now)
+
+
+def test_a_done_task_with_a_fix_asked_stands_in_returned_and_is_late_or_urgent_like_one():
+	now = datetime(2026, 12, 5, 10, 0)
+	assert flow.column_of("done", 1) == flow.RETURNED
+	for status, fix in (("done", 0), ("done", None), ("todo", 1), ("returned", 0), ("in_progress", 0)):
+		assert flow.column_of(status, fix) == status
+	column = flow.column_of("done", 1)
+	assert flow.is_overdue(now - timedelta(minutes=1), column, now)
+	assert flow.is_due_soon(now + timedelta(hours=1), column, now)
+	assert flow.FIX_WITHIN == timedelta(hours=24)
+
+
+def test_the_pending_fix_group_is_the_filter_or_a_done_task_with_a_fix():
+	cond = ["status", "=", "returned"]
+	assert flow.or_fix_pending(cond) == [
+		cond,
+		"or",
+		[["status", "=", "done"], "and", ["fix_requested", "=", 1]],
+	]

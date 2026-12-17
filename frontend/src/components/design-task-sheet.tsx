@@ -1278,7 +1278,7 @@ function BriefBlock({
 }) {
   const { task } = data
   const category = options?.categories.find((entry) => entry.name === task.category)?.category_name ?? task.category
-  const late = task.deadline && ['todo', 'in_progress', 'submitted', 'returned'].includes(task.status) && parseServerDatetime(task.deadline) < new Date()
+  const late = task.deadline && (['todo', 'in_progress', 'submitted', 'returned'].includes(task.status) || Boolean(task.fix_requested)) && parseServerDatetime(task.deadline) < new Date()
   const lark = larkData(task.legacy_data)
   const lastDesigner = data.rounds.at(-1)?.designer
   const edit = onEdit('update')

@@ -37,6 +37,16 @@ describe('BoardCard', () => {
     expect(screen.queryByText('Cần sửa file')).toBeNull()
   })
 
+  it('keeps the deadline of an order task done with a fix asked of it, which is open work again, and none for a plain done one', () => {
+    const late = { work_type: 'order', status: 'done', deadline: '2026-12-01 10:00:00', overdue: true } as const
+    renderCard({ ...late, fix_requested: 1 })
+    expect(screen.getByText(/Quá hạn/)).toBeTruthy()
+    cleanup()
+    renderCard({ ...late, fix_requested: 0, overdue: false })
+    expect(screen.queryByText(/Quá hạn/)).toBeNull()
+    expect(screen.queryByText(/^Hạn /)).toBeNull()
+  })
+
   it('fetches the large picture once when a mouse reaches the quick look, not on a touch or on focus of the card', () => {
     const fetched: { src: string; referrerPolicy: string }[] = []
     vi.stubGlobal(
