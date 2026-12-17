@@ -367,7 +367,8 @@ def _where(given: dict) -> tuple[list, list]:
 			if person == "me_or_none" and field == "designer":
 				# A designer's open queue: what is given to them and what nobody holds yet (an order or video task to claim).
 				# A Lark row nobody holds is read-only and nobody can claim it, so only the board's own tasks count as unheld.
-				unheld = free_filter.joined([[field, "is", "not set"], ["is_legacy", "=", 0]], "and")
+				# `in [""]` also matches NULL (Frappe reads it as ifnull), where "is not set" left out the empty text.
+				unheld = free_filter.joined([[field, "in", [""]], ["is_legacy", "=", 0]], "and")
 				where.append(free_filter.joined([[field, "=", frappe.session.user], unheld], "or"))
 				continue
 			if person != "me":
