@@ -1,12 +1,17 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import type { ReactElement } from 'react'
+import { cleanup, render as renderUi, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mockViewport, query, allowForLoadedMachine } from '@vet/ui/test-support'
 import { DESIGNER, NOT_NOW, actions, fields, options, round, sheet } from '../test-support/design-board-fixtures'
 import { ORDER_REFUSED } from '../lib/design-board-api'
 import type { DesignOrderSheet, DesignTaskAction, DesignTaskSheet as SheetData } from '../types/design-board'
 import { DesignTaskSheet } from './design-task-sheet'
+
+// The order number links with the router's Link.
+const render = (ui: ReactElement) => renderUi(ui, { wrapper: MemoryRouter })
 
 const runs = { submit: vi.fn(), approve: vi.fn(), cancelFix: vi.fn(), claim: vi.fn() }
 const state: { sheet: SheetData | null } = { sheet: null }
@@ -50,7 +55,8 @@ const ORDER: DesignOrderSheet = {
   size: 'Medium',
   store: 'ABC',
   picture: 'https://pictures.example.test/tee.jpg',
-  order_name: 'SO-0042',
+  order: 'SO-0042',
+  order_open: true,
   print_specs: [{ offering: 'OFF-1', placement: 'front', min_width_px: 4500, min_height_px: 5400, dpi: 300, aspect_ratio: null, background: 'Trong suốt', formats: 'PNG' }],
   brief: [{ name: 'Tên', value: 'Zebulon' }],
 }
@@ -98,10 +104,14 @@ describe('the sheet of an order task', () => {
     expect(within(block).getByText('Số đơn')).toBeTruthy()
     expect(within(block).getByRole('link', { name: 'SO-0042' }).getAttribute('href')).toBe('/fulfillment/orders/SO-0042')
     cleanup()
-    renderSheet(orderSheet({ order: { ...ORDER, order_name: 'SO 0043' } }))
+    renderSheet(orderSheet({ order: { ...ORDER, order: 'SO 0043' } }))
     expect(screen.getByRole('link', { name: 'SO 0043' }).getAttribute('href')).toBe('/fulfillment/orders/SO%200043')
     cleanup()
-    renderSheet(orderSheet({ order: { ...ORDER, order_name: null } }))
+    // A person without the Fulfillment feature reads the number, not a link to a page they cannot open.
+    renderSheet(orderSheet({ order: { ...ORDER, order_open: false } }))
+    expect(within(screen.getByRole('region', { name: 'Mặt hàng' })).getByText('SO-0042').closest('a')).toBeNull()
+    cleanup()
+    renderSheet(orderSheet({ order: { ...ORDER, order: null } }))
     expect(screen.queryByText('Số đơn')).toBeNull()
   })
 

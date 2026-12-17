@@ -521,6 +521,15 @@ describe('DesignTaskSheet comments', () => {
     expect(document.activeElement).toBe(comments)
   })
 
+  it('keeps a comment typed and not yet sent while the history is looked at', async () => {
+    renderSheet(sheet({ events: [{ idx: 1, event: 'created', by_user: SELLER, at: '2026-12-01 09:00:00', note: null }] }))
+    await userEvent.type(screen.getByRole('textbox', { name: 'Viết bình luận' }), 'Chữ nhỏ quá')
+    await userEvent.click(screen.getByRole('tab', { name: /^Lịch sử/ }))
+    expect(screen.queryByRole('textbox', { name: 'Viết bình luận' })).toBeNull()
+    await userEvent.click(screen.getByRole('tab', { name: /^Bình luận/ }))
+    expect((screen.getByRole('textbox', { name: 'Viết bình luận' }) as HTMLTextAreaElement).value).toBe('Chữ nhỏ quá')
+  })
+
   it('says there is none and takes none on a task from Lark', () => {
     renderSheet(sheet({ task: fields({ is_legacy: 1, status: 'done' }), actions: actions([], {}, READ_ONLY) }))
     const comments = screen.getByRole('tabpanel')

@@ -432,7 +432,10 @@ class TestWatching(OrderTaskCase):
 			sheet = self.as_user(user, design_board.task, task)
 			self.assertIn("print_specs", sheet["order"], user)
 			self.assertIn("brief", sheet["order"])
-			self.assertEqual(sheet["order"]["order_name"], frappe.db.get_value("VET Order Line", self.line, "order"))
+			self.assertEqual(
+				sheet["order"]["order"], frappe.db.get_value("VET Order Line", self.line, "order")
+			)
+			self.assertIsInstance(sheet["order"]["order_open"], bool)
 			self.assertEqual(sheet["task"]["work_type"], "order")
 			self.assertNotIn("order_key", sheet["task"])
 		with self.assertRaises(frappe.PermissionError):

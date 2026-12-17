@@ -84,8 +84,8 @@ export function TaskComments({ task, comments, closed, onAdded }: { task: string
         >
           {failure ? <ErrorNotice error={failure} /> : null}
           <label className="flex flex-col gap-1 text-[13px] font-medium">
-            <span className="sr-only">Viết bình luận</span>
-            <Textarea ref={box} rows={2} maxLength={MAX_COMMENT} placeholder="Viết bình luận" value={text} onChange={(event) => setText(event.target.value)} onKeyDown={onKeyDown} />
+            Viết bình luận
+            <Textarea ref={box} rows={2} maxLength={MAX_COMMENT} value={text} onChange={(event) => setText(event.target.value)} onKeyDown={onKeyDown} />
           </label>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-[12.5px] text-muted">Ctrl + Enter để gửi</span>

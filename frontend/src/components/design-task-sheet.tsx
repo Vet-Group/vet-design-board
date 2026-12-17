@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ChevronRight, Ellipsis, Lock, Pencil, Undo2, X } from 'lucide-react'
+import { Link } from 'react-router-dom'
 import { CategoryStep, DecisionStep, ReasonStep, ReviseStep, type NameOf, type ReasonAction } from './design-task-decide-dialogs'
 import { addImages, AnnotateStep, AssignStep, EditBriefStep, OrderClaimStep, resultTakes, skippedText, SubmitStep, type TaskPrefill } from './design-task-dialogs'
 import { Pictures, RoundCompare, RoundFileCheck, roundPictures, type Review } from './design-round-images'
@@ -825,11 +826,15 @@ function OrderBlock({ task, order }: { task: DesignTaskFields; order: DesignOrde
   return (
     <Block title="Mặt hàng">
       {order.picture ? <img src={order.picture} alt={`Ảnh sản phẩm ${skuLabel(order.sku)}`} loading="lazy" referrerPolicy="no-referrer" className="max-h-48 w-fit max-w-full rounded-control border border-line object-contain" /> : null}
-      {order.order_name ? (
+      {order.order ? (
         <FieldRow label="Số đơn">
-          <a href={orderPath(order.order_name)} className="underline">
-            {order.order_name}
-          </a>
+          {order.order_open ? (
+            <Link to={orderPath(order.order)} className="underline">
+              {order.order}
+            </Link>
+          ) : (
+            order.order
+          )}
         </FieldRow>
       ) : null}
       <FieldRow label="SKU">{dash(order.sku)}</FieldRow>

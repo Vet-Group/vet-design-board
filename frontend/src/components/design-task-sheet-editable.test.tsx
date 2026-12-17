@@ -87,7 +87,7 @@ describe('DesignTaskSheet editable fields', () => {
     renderSheet(sheet({ task: fields({ status: 'in_progress', designer: DESIGNER }), actions: actions(['pause'], {}, NOT_NOW) }))
     expect(within(brief()).getByText('Cats').closest('.border-line-strong')).toBeNull()
     // One lock in the block: the line that says why, none on a row.
-    expect(brief().querySelectorAll('svg')).toHaveLength(1)
+    expect(brief().querySelectorAll('svg.lucide-lock')).toHaveLength(1)
   })
 
   it('offers an empty deadline to set while the brief may change', () => {

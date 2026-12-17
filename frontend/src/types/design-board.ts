@@ -483,8 +483,9 @@ export interface DesignOrderSheet {
   size: string | null
   store: string | null
   picture: string | null
-  /** The name of the order the item belongs to: the page it links back to. */
-  order_name?: string | null
+  /** The name of the order the item belongs to, and whether the person may open its page. */
+  order?: string | null
+  order_open?: boolean
   print_specs: DesignPrintSpec[]
   brief: { name: string; value: string; hidden?: boolean }[]
 }

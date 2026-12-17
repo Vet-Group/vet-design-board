@@ -55,7 +55,7 @@ export function TaskActivity({
             role="tab"
             id={`${id}-${entry.key}`}
             aria-selected={tab === entry.key}
-            aria-controls={tab === entry.key ? `${id}-panel` : undefined}
+            aria-controls={`${id}-panel-${entry.key}`}
             tabIndex={tab === entry.key ? 0 : -1}
             onClick={() => setPicked(entry.key)}
             onKeyDown={(event) => walk(event, at)}
@@ -66,9 +66,19 @@ export function TaskActivity({
           </button>
         ))}
       </div>
-      <div role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-${tab}`} key={tab} className="animate-fade-in flex min-h-0 flex-1 flex-col gap-3">
-        {tab === 'comments' ? <TaskComments task={task} comments={comments} closed={closed} onAdded={onAdded} /> : <History events={events} nameOf={nameOf} />}
-      </div>
+      {/* Both panels stay mounted: a comment typed, or a send that failed, survives a look at the history. */}
+      {tabs.map((entry) => (
+        <div
+          key={entry.key}
+          role="tabpanel"
+          id={`${id}-panel-${entry.key}`}
+          aria-labelledby={`${id}-${entry.key}`}
+          hidden={tab !== entry.key}
+          className="animate-fade-in min-h-0 flex-1 flex-col gap-3 [&:not([hidden])]:flex"
+        >
+          {entry.key === 'comments' ? <TaskComments task={task} comments={comments} closed={closed} onAdded={onAdded} /> : <History events={events} nameOf={nameOf} />}
+        </div>
+      ))}
     </div>
   )
 }
@@ -76,7 +86,7 @@ export function TaskActivity({
 /** The events of the task, newest first: what was done, who and when, then the change it made. */
 function History({ events, nameOf }: { events: DesignTaskEvent[]; nameOf: NameOf }) {
   return (
-    <ol aria-label="Lịch sử" className="m-0 min-h-0 flex-1 list-none overflow-y-auto p-0 pl-0.5 text-[13px]">
+    <ol aria-label="Lịch sử" tabIndex={0} className="m-0 min-h-0 flex-1 list-none overflow-y-auto p-0 pl-0.5 text-[13px]">
       {[...events].reverse().map((event) => {
         const note = historyNote(event.event, event.note, nameOf)
         return (
