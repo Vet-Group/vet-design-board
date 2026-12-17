@@ -3509,11 +3509,11 @@ describe('the approval day filter and the total of the filters', () => {
   it('says the Lark rows with no ERP designer apart, on the same line, only when the server sends them', () => {
     state.totals = { erp: { tasks: 12, points: 30.5 }, lark: { tasks: 80, points: 160 }, lark_unmapped: { tasks: 5, points: 9 } }
     renderBoard('/design/board')
-    expect(totalsLine()?.textContent).toContain('Lark 80 task · Điểm task 160; Lark chưa map designer 5 task · Điểm task 9')
+    expect(totalsLine()?.textContent).toContain('Lark 80 task · Điểm task 160; Lark chưa gắn designer 5 task · Điểm task 9')
     cleanup()
     state.totals = { erp: { tasks: 12, points: 30.5 }, lark: { tasks: 80, points: 160 } }
     renderBoard('/design/board')
-    expect(totalsLine()?.textContent).not.toContain('chưa map')
+    expect(totalsLine()?.textContent).not.toContain('chưa gắn')
   })
 
   it('asks the total of the board by its columns, and of the list, grid and pictures by every task', () => {
