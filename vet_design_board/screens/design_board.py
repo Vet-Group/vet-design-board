@@ -1070,39 +1070,52 @@ def filter_totals(filters: dict | str | None = None, by_column: int = 0) -> dict
 	rows taken over from Lark (`lark`) apart: the two are paid by different books, so they are never added up. The source
 	the filters leave out is None. The same filters and store scope as `grid`. With `by_column` the tasks are those the
 	board's columns hold (no void task, the done ones as `_in_column` cuts them), so the total agrees with the board; else
-	every task the filters match, as the list and the grid do."""
+	every task the filters match, as the list and the grid do. `lark_unmapped`, only when there are any, is the part of
+	`lark` whose task has no ERP designer."""
 	access.require(READ)
+	if access.is_partner(frappe.session.user):
+		# A design partner reads no total of the board: not of Lark, and not of the other partners' work.
+		return {"erp": None, "lark": None}
 	given = _parse(filters)
 	where, either = _where(given)
+	legacy = given.get("legacy")
+	lark_read = legacy in (None, "") or cint(legacy) == 1
 	parts = (
 		[[flow.or_fix_pending(["status", "not in", [flow.DONE, flow.VOID]])], _in_column(flow.DONE, given)]
 		if cint(by_column)
 		else [[]]
 	)
 	found = {0: {"tasks": 0, "points": 0}, 1: {"tasks": 0, "points": 0}}
+	# The Lark rows with no ERP designer, whom the points of no designer's book pay: counted again apart, never subtracted.
+	unmapped = {"tasks": 0, "points": 0}
 	for part in parts:
-		for row in frappe.get_list(
-			TASK,
-			filters=_flat(where + part),
-			or_filters=either,
-			fields=[
-				"is_legacy",
-				"status",
-				{"COUNT": "*", "as": "total"},
-				{"SUM": "points", "as": "points"},
-			],
-			group_by="is_legacy, status",
-			limit_page_length=0,
-		):
-			source = found[cint(row.is_legacy)]
-			source["tasks"] += int(row.total)
-			if row.status == flow.DONE:
-				source["points"] += flt(row.points)
-	legacy = given.get("legacy")
-	return {
+		reads = ((False, []), (True, [["is_legacy", "=", 1], ["designer", "is", "not set"]]))
+		for only_unmapped, extra in reads if lark_read else reads[:1]:
+			for row in frappe.get_list(
+				TASK,
+				filters=_flat(where + part + extra),
+				or_filters=either,
+				fields=[
+					"is_legacy",
+					"status",
+					{"COUNT": "*", "as": "total"},
+					{"SUM": "points", "as": "points"},
+				],
+				group_by="is_legacy, status",
+				limit_page_length=0,
+			):
+				source = unmapped if only_unmapped else found[cint(row.is_legacy)]
+				source["tasks"] += int(row.total)
+				if row.status == flow.DONE:
+					source["points"] += flt(row.points)
+	totals = {
 		key: found[flag] if legacy in (None, "") or cint(legacy) == flag else None
 		for key, flag in (("erp", 0), ("lark", 1))
 	}
+	# Told apart only when it says something: some of the Lark rows, not all of them.
+	if totals["lark"] and unmapped["tasks"] and unmapped != totals["lark"]:
+		totals["lark_unmapped"] = unmapped
+	return totals
 
 
 def _grid_sums(where: list, either: list) -> dict:

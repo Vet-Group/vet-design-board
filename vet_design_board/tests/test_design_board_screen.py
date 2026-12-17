@@ -953,6 +953,27 @@ class TestFilterTotals(BoardCase):
 		only_lark = self.totals({"legacy": 1}, LEAD)
 		self.assertEqual((only_lark["erp"], only_lark["lark"]), (None, both["lark"]))
 
+	def test_the_lark_rows_with_no_erp_designer_are_told_apart_only_when_there_are_any(self):
+		self.assertNotIn("lark_unmapped", self.totals(None, LEAD))
+		frappe.db.set_value(TASK, self.legacy_task("done"), "points", 5)
+		# Every Lark row has none: the part would say what the whole says.
+		self.assertNotIn("lark_unmapped", self.totals(None, LEAD))
+		frappe.db.set_value(TASK, self.legacy_task("done"), {"points": 7, "designer": DRAWER})
+		self.legacy_task("todo")
+		found = self.totals(None, LEAD)
+		# A part of the Lark total, which keeps every Lark row: the two are read, never subtracted.
+		self.assertEqual(found["lark"], {"tasks": 3, "points": 12})
+		self.assertEqual(found["lark_unmapped"], {"tasks": 2, "points": 5})
+		# The board's own tasks are never in it, and a view without Lark rows says nothing of them.
+		only_erp = self.totals({"legacy": 0}, LEAD)
+		self.assertEqual(found["erp"], only_erp["erp"])
+		self.assertNotIn("lark_unmapped", only_erp)
+		self.assertEqual(self.totals({"legacy": 1}, LEAD)["lark_unmapped"], {"tasks": 2, "points": 5})
+
+	def test_a_design_partner_is_told_no_total(self):
+		with patch.object(design_board.access, "is_partner", return_value=True):
+			self.assertEqual(self.totals(None, LEAD), {"erp": None, "lark": None})
+
 	def test_it_follows_the_scope_and_the_range_of_approval_days(self):
 		frappe.db.set_value(TASK, self.done, "points", 3)
 		self.assertEqual(self.totals({"scope": "video"}, LEAD)["erp"], {"tasks": 0, "points": 0})
