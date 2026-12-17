@@ -12,13 +12,6 @@ import {
   Badge,
   Button,
   Notice,
-  Dialog,
-  DialogBody,
-  DialogClose,
-  DialogContent,
-  DialogFooter,
-  DialogTrigger,
-  Select,
   Skeleton,
   tabBarClass,
   tabClass,
@@ -39,7 +32,7 @@ import {
 } from '@vet/ui'
 import { CreateTaskDialog, type TaskPrefill } from '../../components/design-task-dialogs'
 import { DesignTaskSheet, PriorityChip, STATUS_TONE, SalesChip } from '../../components/design-task-sheet'
-import { boardKey, claimWithUndo, DESIGN_COLUMNS, DESIGN_FEATURE, DESIGN_GRID_SORT_LIMIT, DESIGN_PRIORITY_LABEL, DESIGN_ROWS_PAGE, DESIGN_SHOWN_MAX, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, skuLabel, useAssignDesignTask, useBoardPatch, useDesignBoard, useDesignBoardOptions, useDesignColumnPage, useChangeDesignCategory, useClaimDesignTask, useDesignFilterTotals, useDesignGrid, useDesignRows, useDesignSuggest, useOptimisticMove, useSetDesignPriority, useUnclaimDesignTask, useUpdateDesignTask, type ShownCards, type UndoMove } from '../../lib/design-board-api'
+import { boardKey, claimWithUndo, DESIGN_COLUMNS, DESIGN_FEATURE, DESIGN_GRID_SORT_LIMIT, DESIGN_ROWS_PAGE, DESIGN_SHOWN_MAX, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, skuLabel, useAssignDesignTask, useBoardPatch, useDesignBoard, useDesignBoardOptions, useDesignColumnPage, useChangeDesignCategory, useClaimDesignTask, useDesignFilterTotals, useDesignGrid, useDesignRows, useDesignSuggest, useOptimisticMove, useSetDesignPriority, useUnclaimDesignTask, useUpdateDesignTask, type ShownCards, type UndoMove } from '../../lib/design-board-api'
 import { useDesignTaskMoves } from '../../lib/design-board-realtime'
 import { presetFor, readPresetChoice, writePresetChoice, type BoardPresetId } from '../../lib/remembered-design-board'
 import { useCollapsedColumns, useLarkFolds } from './board-collapse'
@@ -50,11 +43,13 @@ import { BoardGrid, GRID_GROUPS, GRID_HEIGHT_KEYS } from './board-grid'
 import { describeChange, rescores, type GridChange, type GridEdit } from './board-grid-edit'
 import { ListCoverPreview } from './board-list-preview'
 import { hiddenByFilters } from './board-created-hidden'
-import { CreatedDaysFilter, createdText, type DateField } from './board-created-filter'
+import type { DateField } from './board-created-filter'
 import { SCOPE_SETUP, storesOf } from './board-scope'
-import { FilterTotals } from './board-totals'
 import { SuggestSearch } from './board-suggest'
-import { condFilter, condToUrl, FilterChip, FreeFilter, FreeFilterChips, parseCond, type FreeCond } from './board-free-filter'
+import { condFilter, parseCond, type FreeCond } from './board-free-filter'
+import { FilterBar, type DisplayItem } from './board-filter-bar'
+import { DUE, PRIORITY_FILTER } from './board-filter-defs'
+import { Toggle } from './board-toggle'
 import { ColumnScroll, DragCard, DropColumn, laneKey, scrollWhileHeld, useBoardDrag, type BoardDrag } from './board-drag'
 import { useCardFlight } from './board-flip'
 import { groupLanes, LaneHeader, LANES_HINT } from './board-lanes'
@@ -77,16 +72,6 @@ const FULL_READ_MS = 5 * 60_000
 const TOAST_MS = 6000
 const WORK_TYPES: DesignWorkType[] = ['design', 'video', 'order']
 const STATUSES: DesignTaskStatus[] = [...DESIGN_COLUMNS, 'void']
-const DUE: { key: NonNullable<DesignBoardFilters['due']>; label: string }[] = [
-  { key: 'overdue', label: 'Quá hạn' },
-  { key: 'today', label: 'Hôm nay' },
-  { key: 'week', label: '7 ngày tới' },
-]
-/** The priority filter: the lowest level kept (`design_board._where`). */
-const PRIORITY_FILTER = [
-  { key: '1', label: `${DESIGN_PRIORITY_LABEL[1]} trở lên` },
-  { key: '2', label: `Chỉ ${DESIGN_PRIORITY_LABEL[2].toLowerCase()}` },
-] as const
 /** `sort` of the address that puts the urgent ones first: the list's own sort by priority, and on the board the order of each column. */
 const PRIORITY_FIRST = 'priority desc'
 /** The order of a designer's queue: by deadline, the tasks waiting for review last (`board_grid.QUEUE`, read in the server). */
@@ -100,8 +85,6 @@ const COLLAPSED_TRACK = '2.75rem'
 const COLUMN_TRACK = 'minmax(224px, 1fr)'
 /** The least height of the board on a computer, however short the window or tall the head above it. */
 const BOARD_MIN_HEIGHT = 420
-/** A filter of the head: as wide as its words on a computer, two to a line on a phone so none is cut. */
-const FILTER_SELECT = 'w-auto max-w-[220px] mobile:w-[calc(50%-4px)] mobile:max-w-none'
 const NO_MATCH = 'Không có task khớp bộ lọc.'
 const NO_PICTURE = 'Chưa có task nào có ảnh.'
 const QUEUE_EMPTY = 'Bạn không còn việc nào đang mở. Task mới giao cho bạn sẽ hiện ở đây.'
@@ -308,6 +291,7 @@ function Board({
   density,
   phone,
   collapsed,
+  doneOnly,
   loadingMore,
   loads,
   halted,
@@ -329,6 +313,8 @@ function Board({
   density: CardDensity
   phone: boolean
   collapsed: ReadonlySet<DesignColumnStatus>
+  /** A range of approval days leaves only "Xong" with tasks: the other columns fold, whatever the person saved. */
+  doneOnly: boolean
   loadingMore: DesignColumnStatus | null
   /** How many loads of "Xem thêm" have ended, to wake the columns that waited for them. */
   loads: number
@@ -361,7 +347,8 @@ function Board({
   // A card that turns up in another column or place (a drag, a decision, another person's move) glides there from where it was.
   useCardFlight(columns.map((column) => `${column.status}:${column.cards.map((card) => (lanes ? `${card.name}@${laneKey(card)}` : card.name)).join(',')}`).join(';'), drag.dragging)
   // A phone shows one column behind its tab: nothing folds there.
-  const folded = (status: DesignColumnStatus) => !phone && collapsed.has(status)
+  const forced = (status: DesignColumnStatus) => !phone && doneOnly && status !== 'done'
+  const folded = (status: DesignColumnStatus) => forced(status) || (!phone && collapsed.has(status))
   // A column with no task draws as the strip too, so the others keep their room; the strip opens while a card is dragged.
   const bare = (column: ColumnView) => !phone && !lanes && column.count === 0 && drag.dragging === null
   // Folding swaps the strip and the header button: keep the keyboard on the button that took its place.
@@ -394,8 +381,8 @@ function Board({
     )
     return (
       <h2 className="m-0 w-full text-[13px] font-semibold">
-        {bare(column) ? (
-          // Nothing in it to open: a label, not a button (one that took the focus would drop it as the column opens).
+        {bare(column) || forced(column.status) ? (
+          // Nothing in it to open, or folded by the filter: a label, not a button (one that took the focus would drop it as the column opens).
           <span className="flex w-full flex-col items-center gap-2 py-1 text-muted">{inside}</span>
         ) : (
           <button
@@ -418,17 +405,22 @@ function Board({
       <Badge tone={STATUS_TONE[column.status]} className="font-mono tabular-nums">
         {formatNumber(column.count)}
       </Badge>
-      <button
-        type="button"
-        id={`design-fold-${column.status}`}
-        aria-expanded={false}
-        aria-label={`Mở cột ${DESIGN_STATUS_LABEL[column.status]}${column.late ? `, ${formatNumber(column.late)} quá hạn` : ''}`}
-        title={`Mở cột ${DESIGN_STATUS_LABEL[column.status]}`}
-        onClick={() => fold(column.status)}
-        className="inline-flex size-6 items-center justify-center rounded-control text-muted hover:bg-selected hover:text-fg"
-      >
-        <ChevronsRight className="size-4" aria-hidden />
-      </button>
+      {forced(column.status) ? (
+        // Folded by the filter, not by the person: nothing to open, and the choice they saved is left as it was.
+        <span className="sr-only">{DESIGN_STATUS_LABEL[column.status]}</span>
+      ) : (
+        <button
+          type="button"
+          id={`design-fold-${column.status}`}
+          aria-expanded={false}
+          aria-label={`Mở cột ${DESIGN_STATUS_LABEL[column.status]}${column.late ? `, ${formatNumber(column.late)} quá hạn` : ''}`}
+          title={`Mở cột ${DESIGN_STATUS_LABEL[column.status]}`}
+          onClick={() => fold(column.status)}
+          className="inline-flex size-6 items-center justify-center rounded-control text-muted hover:bg-selected hover:text-fg"
+        >
+          <ChevronsRight className="size-4" aria-hidden />
+        </button>
+      )}
     </h2>
   )
   const heading = (column: ColumnView) => (
@@ -753,22 +745,7 @@ export function countScope(url: { status?: DesignTaskStatus | null; open?: numbe
   return [statuses, url.legacy == null ? 'gồm lịch sử Lark' : url.legacy ? 'chỉ lịch sử Lark' : 'chỉ task ERP'].join(' · ')
 }
 
-export function Toggle({ pressed, onChange, keys, children }: { pressed: boolean; onChange: (next: boolean) => void; keys?: string; children: string }) {
-  return (
-    <button
-      type="button"
-      aria-pressed={pressed}
-      aria-keyshortcuts={keys}
-      onClick={() => onChange(!pressed)}
-      className={cn(
-        'inline-flex min-h-9 shrink-0 items-center rounded-pill border px-3 text-[13px] transition-colors mobile:min-h-11',
-        pressed ? 'border-ink bg-ink font-medium text-on-ink' : 'border-line bg-surface text-fg hover:bg-selected',
-      )}
-    >
-      {children}
-    </button>
-  )
-}
+export { Toggle }
 
 function columnsOf(board: DesignBoardColumns): ColumnView[] {
   return DESIGN_COLUMNS.map((status) => ({ status, ...board.columns[status] }))
@@ -802,6 +779,9 @@ function BoardScreen({ scope, mayCreate: mayAsk, mayManage, mayWork, mayDecide }
   const larkFolded = (status: DesignColumnStatus) => url.legacy !== 1 && larkFoldedStored(status)
   const [toast, setToast] = useState<(Toast & { task?: string; filters?: string; undo?: UndoMove; undoKey?: string }) | null>(null)
   const [creating, setCreating] = useState<{ prefill: TaskPrefill | null } | null>(null)
+  // The panel "Lọc" and the date's popover are the screen's to open, for the F and D keys.
+  const [filterOpen, setFilterOpen] = useState(false)
+  const [dateOpen, setDateOpen] = useState(false)
   // The cards "Xem thêm" loaded, per column, for the filters in force: the board is read with them (`shown`), so a read
   // again (a move, a change elsewhere, the window's focus) keeps them and a move of one of them shows at once.
   const [shown, setShown] = useState<{ key: string; counts: ShownCards } | null>(null)
@@ -1123,14 +1103,13 @@ function BoardScreen({ scope, mayCreate: mayAsk, mayManage, mayWork, mayDecide }
     setCreating({ prefill: Object.keys(prefill).length ? prefill : null })
   }
   const designers = options.data?.designers ?? []
-  const categories = options.data?.categories ?? []
-  const products = options.data?.products ?? []
-  const requesters = options.data?.requesters ?? []
   // One date filter holds one range: the days the task was asked for, or the days it was approved.
   const dateField: DateField = url.done_from || url.done_to ? 'done' : 'created'
   const dateFrom = (dateField === 'done' ? url.done_from : url.from) ?? ''
   const dateTo = (dateField === 'done' ? url.done_to : url.to) ?? ''
   const doneRanged = Boolean(url.done_from || url.done_to)
+  // The server keeps the tasks with a day of approval: on the board only "Xong" has any, and the grid shows them all.
+  const doneOnly = doneRanged && !list && !queueOn
   const setDates = (field: DateField, range: { from: string; to: string }) =>
     setFilter(field === 'done' ? { done_from: range.from || null, done_to: range.to || null, from: null, to: null } : { from: range.from || null, to: range.to || null, done_from: null, done_to: null })
   const columns = useMemo(() => (board.data ? columnsOf(board.data) : null), [board.data])
@@ -1144,7 +1123,6 @@ function BoardScreen({ scope, mayCreate: mayAsk, mayManage, mayWork, mayDecide }
   // The role preset's own filters (a status for the lead, the designer and the open statuses for a designer, mine for a
   // seller) are the person's default view, not filters to count or clear.
   const reviewPreset = presetOn && presetId === 'review'
-  const moreActive = [url.legacy != null, url.unassigned, workType, url.due, url.priority, list && !reviewPreset ? url.status : null, list ? null : url.done, url.from || url.to || url.done_from || url.done_to, url.category, url.product, url.by, url.theme, free].filter(Boolean).length
   const ownFilters = activeFilters - (presetOn && preset ? preset.counted : 0)
   // No task at all (a first run): not a filter to clear, but a first task to create for a person who may.
   const empty = options.data?.has_tasks === false ? (
@@ -1180,28 +1158,13 @@ function BoardScreen({ scope, mayCreate: mayAsk, mayManage, mayWork, mayDecide }
   ) : (
     EMPTY
   )
-  // The lanes are a layout, not a filter: not counted, but they open the row too, as it holds their toggle.
-  const moreOn = moreActive > 0 || (lanes && !list)
-  const [moreOpen, setMoreOpen] = useState(() => moreOn)
-  // A filter of the row set from outside it (a saved view, the company default, Back) opens the row: with the row shut
-  // nobody can set one from inside it.
-  const [hadMore, setHadMore] = useState(moreOn)
-  if (moreOn !== hadMore) {
-    setHadMore(moreOn)
-    if (moreOn) setMoreOpen(true)
-  }
-  // Keeps the role preset, and gives the focus back to the row: the button pressed leaves with the filters.
+  // Keeps the role preset: the filters of the person go, the view of their role stays.
   // The preset's sort is only a default: the sort the person chose stays.
   const clearOwn = () => go({ ...CLEARED, ...(presetOn && preset ? { ...preset.on, ...(url.sort ? { sort: url.sort } : {}) } : {}), page: 1 })
-  const clearOwnButton = () => {
-    clearOwn()
-    // On a phone the row is in the filter sheet: its "Xong" button takes the focus.
-    ;(document.getElementById('board-more-button') ?? document.getElementById('board-filter-done'))?.focus()
-  }
   const boardCards = columns?.flatMap((column) => column.cards) ?? []
   // The cards of a folded column are out of sight: they leave the selection.
   // So are those of a shut lane.
-  const shownCards = columns?.filter((column) => phone || !collapsed.has(column.status)).flatMap((column) => (lanes ? column.cards.filter((card) => !shutLanes.has(laneKey(card))) : column.cards)) ?? null
+  const shownCards = columns?.filter((column) => phone || !(doneOnly && column.status !== 'done') && !collapsed.has(column.status)).flatMap((column) => (lanes ? column.cards.filter((card) => !shutLanes.has(laneKey(card))) : column.cards)) ?? null
   const selection = useBoardSelection(shownCards, `${list}|${filterKey}`)
   const selecting = selection.picked.length > 0 || selection.busy
   const keys = useBoardKeys({
@@ -1223,6 +1186,8 @@ function BoardScreen({ scope, mayCreate: mayAsk, mayManage, mayWork, mayDecide }
         else setFilter({ mine: url.mine ? null : 1 })
       } else if (action === 'search') document.querySelector<HTMLElement>('input[aria-label="Tìm SKU"]')?.focus()
       else if (action === 'create') create()
+      else if (action === 'filter') setFilterOpen(true)
+      else if (action === 'date') setDateOpen(true)
       else if (action === 'deselect') selection.clear()
       else if (ownFilters > 0) clearOwn()
     },
@@ -1248,36 +1213,20 @@ function BoardScreen({ scope, mayCreate: mayAsk, mayManage, mayWork, mayDecide }
       )}
     />
   )
-  // The filters a person reaches for every day stay in one row; the rest wait behind "Bộ lọc khác", which opens by
-  // itself when the address sets one of them. A phone shows them all in its sheet "Bộ lọc".
-  const primary = (
+  // The role's own views and the buttons a person turns on and off in place stay in the first row; the rest of the
+  // filters wait in the panel "Lọc" (`FilterBar`), and each one that is on there is a chip under the row.
+  const lead = preset ? (
+    <div role="group" aria-label="Chế độ xem" className="flex gap-1">
+      <Button size="sm" className="mobile:h-11" variant={presetOn ? 'secondary' : 'ink'} aria-pressed={!presetOn} onClick={() => choosePreset(false)}>
+        Tất cả
+      </Button>
+      <Button size="sm" className="mobile:h-11" variant={presetOn ? 'ink' : 'secondary'} aria-pressed={presetOn} aria-keyshortcuts={preset.keyed ? 'Q' : undefined} onClick={() => choosePreset(true)}>
+        {preset.label}
+      </Button>
+    </div>
+  ) : null
+  const extras = (
     <>
-      {preset ? (
-        <div role="group" aria-label="Chế độ xem" className="flex gap-1">
-          <Button size="sm" className="mobile:h-11" variant={presetOn ? 'secondary' : 'ink'} aria-pressed={!presetOn} onClick={() => choosePreset(false)}>
-            Tất cả
-          </Button>
-          <Button size="sm" className="mobile:h-11" variant={presetOn ? 'ink' : 'secondary'} aria-pressed={presetOn} aria-keyshortcuts={preset.keyed ? 'Q' : undefined} onClick={() => choosePreset(true)}>
-            {preset.label}
-          </Button>
-        </div>
-      ) : null}
-      <Select aria-label="Store" className={FILTER_SELECT} value={store ?? ''} onChange={(event) => setFilter({ store: event.target.value || null })}>
-        <option value="">Mọi store</option>
-        {stores.map((store) => (
-          <option key={store.name} value={store.name}>
-            {store.label || store.name}
-          </option>
-        ))}
-      </Select>
-      <Select aria-label="Designer" className={FILTER_SELECT} value={url.designer ?? ''} onChange={(event) => setFilter({ designer: event.target.value || null, unassigned: null })}>
-        <option value="">Mọi designer</option>
-        {designers.map((designer) => (
-          <option key={designer.name} value={designer.name}>
-            {designer.full_name || designer.name}
-          </option>
-        ))}
-      </Select>
       {preset?.keyed ? null : (
         <Toggle pressed={Boolean(url.mine)} keys="Q" onChange={(next) => setFilter({ mine: next ? 1 : null })}>
           Của tôi
@@ -1297,158 +1246,33 @@ function BoardScreen({ scope, mayCreate: mayAsk, mayManage, mayWork, mayDecide }
       ) : null}
     </>
   )
-  // Filters few people reach for: in the panel "Lọc nâng cao" on a computer, so the open row stays short; each one
-  // that is on also shows as a chip under the bar. A phone keeps them in its sheet "Bộ lọc".
-  const rare = (
-    <>
-      {products.length ? (
-        <Select aria-label="Sản phẩm" className={FILTER_SELECT} value={url.product ?? ''} onChange={(event) => setFilter({ product: event.target.value || null })}>
-          <option value="">Mọi sản phẩm</option>
-          {products.map((product) => (
-            <option key={product.name} value={product.name}>
-              {product.label ? `${product.name} · ${product.label}` : product.name}
-            </option>
-          ))}
-        </Select>
-      ) : null}
-      {requesters.length ? (
-        <Select aria-label="Người yêu cầu" className={FILTER_SELECT} value={url.by ?? ''} onChange={(event) => setFilter({ by: event.target.value || null })}>
-          <option value="">Mọi người yêu cầu</option>
-          {requesters.map((person) => (
-            <option key={person.name} value={person.name}>
-              {person.full_name || person.name}
-            </option>
-          ))}
-        </Select>
-      ) : null}
-      <CreatedDaysFilter field={dateField} from={dateFrom} to={dateTo} scope={scope} onChange={setDates} />
-      <Select aria-label="Hạn" className={FILTER_SELECT} value={url.due ?? ''} onChange={(event) => setFilter({ due: (event.target.value || null) as DesignBoardFilters['due'] | null })}>
-        <option value="">Mọi hạn</option>
-        {DUE.map((entry) => (
-          <option key={entry.key} value={entry.key}>
-            {entry.label}
-          </option>
-        ))}
-      </Select>
-      <Select aria-label="Mức ưu tiên" className={FILTER_SELECT} value={url.priority ?? ''} onChange={(event) => setFilter({ priority: (event.target.value || null) as '1' | '2' | null })}>
-        <option value="">Mọi mức ưu tiên</option>
-        {PRIORITY_FILTER.map((entry) => (
-          <option key={entry.key} value={entry.key}>
-            {entry.label}
-          </option>
-        ))}
-      </Select>
-    </>
+  const themeSearch = (
+    <SuggestSearch
+      className="w-full"
+      value={url.theme ?? ''}
+      onSearch={(text) => void setUrl({ theme: text.trim() || null, page: 1 }, { history: 'replace' })}
+      label="Tìm chủ đề"
+      placeholder="Tìm chủ đề"
+      rows={themeSuggest.loading ? [] : (themeSuggest.data ?? [])}
+      onFocusChange={suggestFocus('theme')}
+      rowKey={(row) => row.theme}
+      onPick={(row) => void setUrl({ theme: row.theme, page: 1 }, { history: 'replace' })}
+      renderRow={(row) => (
+        <>
+          <span className="min-w-0 flex-1 truncate">{row.theme}</span>
+          <span className="shrink-0 font-mono text-[11.5px] text-muted tabular-nums">{formatNumber(row.count)} task</span>
+        </>
+      )}
+    />
   )
-  const rareChips = [
-    url.product ? { key: 'product', text: `Sản phẩm: ${products.find((product) => product.name === url.product)?.label || url.product}`, clear: { product: null } } : null,
-    url.by ? { key: 'by', text: `Người yêu cầu: ${requesters.find((person) => person.name === url.by)?.full_name || url.by}`, clear: { by: null } } : null,
-    dateFrom || dateTo ? { key: 'created', text: createdText(dateFrom, dateTo, dateField, scope), clear: { from: null, to: null, done_from: null, done_to: null } } : null,
-    url.due ? { key: 'due', text: `Hạn: ${DUE.find((entry) => entry.key === url.due)?.label ?? url.due}`, clear: { due: null } } : null,
-    url.priority ? { key: 'priority', text: `Mức ưu tiên: ${PRIORITY_FILTER.find((entry) => entry.key === url.priority)?.label ?? url.priority}`, clear: { priority: null } } : null,
-  ].filter((chip) => chip !== null)
-  // Filters of the address that no control of the head shows when the queue is off: a chip drops each, so "Xoá lọc" is never the only way.
-  const ownChips = [
-    url.assigned && !queueOn ? { key: 'assigned', text: url.assigned === 'me' ? 'Giao cho tôi' : 'Của tôi hoặc chưa giao', clear: { assigned: null } } : null,
-    url.open && !queueOn ? { key: 'open', text: 'Chưa xong', clear: { open: null } } : null,
-    url.asked && !(presetId === 'mine' && mayCreate) ? { key: 'asked', text: 'Do tôi yêu cầu', clear: { asked: null } } : null,
-  ].filter((chip) => chip !== null)
-  const chips = [...ownChips, ...rareChips]
-  const secondary = (
-    <>
-      {/* Lark rows show by default, after the board's own tasks in each column (`_page`); a source narrows to one. It
-          waits here rather than in the first row: once every store is on ERP it is old history few people ask for. */}
-      <Select aria-label="Nguồn" className={FILTER_SELECT} value={url.legacy == null ? '' : String(url.legacy ? 1 : 0)} onChange={(event) => setFilter({ legacy: event.target.value === '' ? null : Number(event.target.value) })}>
-        <option value="">Mọi nguồn</option>
-        <option value="0">Task ERP</option>
-        <option value="1">Lịch sử Lark</option>
-      </Select>
-      <Toggle pressed={Boolean(url.unassigned)} onChange={(next) => setFilter({ unassigned: next ? 1 : null, designer: null })}>
-        Chưa giao
-      </Toggle>
-      {scope ? null : (
-        <Select aria-label="Loại việc" className={FILTER_SELECT} value={url.type ?? ''} onChange={(event) => setFilter({ type: (event.target.value || null) as DesignWorkType | null })}>
-          <option value="">Mọi loại việc</option>
-          {WORK_TYPES.map((type) => (
-            <option key={type} value={type}>
-              {DESIGN_WORK_TYPE_LABEL[type]}
-            </option>
-          ))}
-        </Select>
-      )}
-      <Select aria-label="Loại thiết kế" className={FILTER_SELECT} value={url.category ?? ''} onChange={(event) => setFilter({ category: event.target.value || null })}>
-        <option value="">Mọi loại thiết kế</option>
-        {categories.map((category) => (
-          <option key={category.name} value={category.name}>
-            {category.category_name}
-          </option>
-        ))}
-      </Select>
-      {phone ? rare : null}
-      {list ? (
-        <Select aria-label="Trạng thái" className={FILTER_SELECT} value={url.status ?? ''} onChange={(event) => setFilter({ status: (event.target.value || null) as DesignTaskStatus | null })}>
-          <option value="">Mọi trạng thái</option>
-          {STATUSES.map((status) => (
-            <option key={status} value={status}>
-              {DESIGN_STATUS_LABEL[status]}
-            </option>
-          ))}
-        </Select>
-      ) : null}
-      <SuggestSearch
-        className="w-[240px] flex-none mobile:w-full"
-        value={url.theme ?? ''}
-        onSearch={(text) => void setUrl({ theme: text.trim() || null, page: 1 }, { history: 'replace' })}
-        label="Tìm chủ đề"
-        placeholder="Tìm chủ đề"
-        rows={themeSuggest.loading ? [] : (themeSuggest.data ?? [])}
-        onFocusChange={suggestFocus('theme')}
-        rowKey={(row) => row.theme}
-        onPick={(row) => void setUrl({ theme: row.theme, page: 1 }, { history: 'replace' })}
-        renderRow={(row) => (
-          <>
-            <span className="min-w-0 flex-1 truncate">{row.theme}</span>
-            <span className="shrink-0 font-mono text-[11.5px] text-muted tabular-nums">{formatNumber(row.count)} task</span>
-          </>
-        )}
-      />
-      <FreeFilter
-        cond={free}
-        options={options.data}
-        partner={partner}
-        onChange={(next) => setFilter({ cond: condToUrl(next) })}
-        quick={phone ? undefined : rare}
-        quickCount={phone ? 0 : rareChips.length}
-      />
-      {list || phone ? null : (
-        <Toggle pressed={url.lanes === 'designer'} onChange={(next) => go({ lanes: next ? 'designer' : null })}>
-          Làn theo designer
-        </Toggle>
-      )}
-      {list ? null : (
-        <Toggle pressed={url.sort === PRIORITY_FIRST} onChange={(next) => go({ sort: next ? PRIORITY_FIRST : queueOn && presetId === 'mine' ? QUEUE_SORT : null })}>
-          Ưu tiên trước
-        </Toggle>
-      )}
-      {list || queueOn || doneRanged ? null : (
-        // The queue leaves the done tasks out, so the done column would only be empty; a range of approval days says how far back to look.
-        <Toggle pressed={url.done !== 'all'} onChange={(next) => setFilter({ done: next ? null : 'all' })}>
-          Xong 30 ngày
-        </Toggle>
-      )}
-      {list ? null : (
-        <Toggle pressed={cardDensity === 'compact'} onChange={(next) => setCardDensity(next ? 'compact' : 'wide')}>
-          Gọn
-        </Toggle>
-      )}
-    </>
-  )
-  const controls = (
-    <>
-      {primary}
-      {secondary}
-    </>
-  )
+  // How the board looks, not what it holds: lanes, the urgent first, compact cards. They are the board's own, so the list, the gallery and the grid have none.
+  const display: DisplayItem[] = list
+    ? []
+    : [
+        ...(phone ? [] : [{ key: 'lanes', label: 'Làn theo designer', checked: url.lanes === 'designer', onChange: (next: boolean) => go({ lanes: next ? 'designer' : null }) }]),
+        { key: 'priority', label: 'Ưu tiên trước', checked: url.sort === PRIORITY_FIRST, onChange: (next) => go({ sort: next ? PRIORITY_FIRST : queueOn && presetId === 'mine' ? QUEUE_SORT : null }) },
+        { key: 'density', label: 'Gọn', checked: cardDensity === 'compact', onChange: (next) => setCardDensity(next ? 'compact' : 'wide') },
+      ]
   // On a phone it is the 44px "+" beside the SKU search, not a button of the header's row.
   const createButton = mayCreate ? (
     <Button variant="primary" size="touch" aria-keyshortcuts="N" disabled={!options.data} onClick={() => create()} className="mobile:w-11 mobile:px-0">
@@ -1498,77 +1322,33 @@ function BoardScreen({ scope, mayCreate: mayAsk, mayManage, mayWork, mayDecide }
         }
       />
       </div>
-      {phone ? (
-        <div className="flex min-w-0 items-center gap-2">
-          <div className="flex min-w-0 flex-1">{search}</div>
-          {createButton}
-          <Dialog>
-            <DialogTrigger asChild>
-              <Button size="touch">{activeFilters ? `Bộ lọc (${activeFilters})` : 'Bộ lọc'}</Button>
-            </DialogTrigger>
-            <DialogContent placement="bottom" title="Bộ lọc">
-              <DialogBody>
-                <div role="group" aria-label="Bộ lọc" className="flex min-w-0 flex-wrap items-center gap-2">
-                  {controls}
-                </div>
-              </DialogBody>
-              <DialogFooter>
-                {ownFilters > 0 ? (
-                  <Button size="lg" variant="ghost" onClick={clearOwnButton}>
-                    Xoá lọc
-                  </Button>
-                ) : null}
-                <DialogClose asChild>
-                  <Button id="board-filter-done" size="lg" variant="primary">
-                    Xong
-                  </Button>
-                </DialogClose>
-              </DialogFooter>
-            </DialogContent>
-          </Dialog>
-        </div>
-      ) : (
-        <>
-          <div role="group" aria-label="Bộ lọc" className="flex min-w-0 flex-wrap items-center gap-2">
-            {primary}
-            <Button id="board-more-button" size="sm" aria-expanded={moreOpen} aria-controls="board-more-filters" onClick={() => setMoreOpen((open) => !open)}>
-              {moreActive ? `Bộ lọc khác (${moreActive})` : 'Bộ lọc khác'}
-              <ChevronDown aria-hidden className={cn('size-4 transition-transform duration-150 ease-out', moreOpen && 'rotate-180')} />
-            </Button>
-            <div className="flex min-w-[200px] flex-1">{search}</div>
-            {ownFilters > 0 ? (
-              <Button size="sm" variant="ghost" onClick={clearOwnButton}>
-                Xoá lọc
-              </Button>
-            ) : null}
-          </div>
-          {moreOpen ? (
-            <div id="board-more-filters" role="group" aria-label="Bộ lọc khác" className="flex min-w-0 flex-wrap items-center gap-2">
-              {secondary}
-            </div>
-          ) : null}
-        </>
-      )}
-      <FilterTotals totals={filterTotals.data} />
-      {chips.length ? (
-        <div role="group" aria-label="Lọc thêm đang bật" className="flex min-w-0 flex-wrap items-center gap-2">
-          {chips.map((chip) => (
-            <FilterChip
-              key={chip.key}
-              text={chip.text}
-              drop="Bỏ lọc"
-              onDrop={() => {
-                setFilter(chip.clear)
-                // The chip's own button leaves the page: the keyboard moves to the next chip, else to the filters.
-                requestAnimationFrame(() =>
-                  (document.querySelector<HTMLElement>('[aria-label="Lọc thêm đang bật"] button') ?? document.getElementById('board-more-button') ?? document.getElementById('board-filter-done'))?.focus(),
-                )
-              }}
-            />
-          ))}
-        </div>
-      ) : null}
-      <FreeFilterChips cond={free} options={options.data} onChange={(next) => setFilter({ cond: condToUrl(next) })} />
+      <FilterBar
+        phone={phone}
+        scope={scope}
+        options={options.data}
+        stores={stores}
+        store={store}
+        url={{ ...url, type: workType }}
+        free={free}
+        partner={partner}
+        hint={doneOnly ? { label: phone ? 'Xem dạng danh sách' : 'Xem dạng lưới', onClick: () => go({ view: phone ? 'list' : 'grid', page: 1, cols: null, csize: null, rowh: null }) } : null}
+        filterScope={{ list, queueOn, reviewPreset, askedButton: !phone && presetId === 'mine' && mayCreate, doneRanged, inSheet: phone, mineToggle: !preset?.keyed }}
+        setFilter={setFilter}
+        date={{ field: dateField, from: dateFrom, to: dateTo, onChange: setDates }}
+        dateOpen={dateOpen}
+        onDateOpen={setDateOpen}
+        filterOpen={filterOpen}
+        onFilterOpen={setFilterOpen}
+        lead={lead}
+        extras={extras}
+        search={search}
+        themeSearch={themeSearch}
+        create={createButton}
+        display={display}
+        totals={partner ? null : { data: filterTotals.data, loading: filterTotals.loading, error: filterTotals.error }}
+        ownFilters={ownFilters}
+        onClear={clearOwn}
+      />
       {options.error ? <ErrorNotice error={options.error} /> : null}
       {list && !grid && rows.data?.truncated ? (
         <Notice tone="info" title="Có quá nhiều task để xếp thứ tự hàng đợi">
@@ -1663,6 +1443,7 @@ function BoardScreen({ scope, mayCreate: mayAsk, mayManage, mayWork, mayDecide }
             density={cardDensity}
             phone={phone}
             collapsed={collapsed}
+            doneOnly={doneOnly}
             loadingMore={loadingMore}
             loads={loads}
             halted={halted}

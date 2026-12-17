@@ -15,6 +15,9 @@ import type { DesignBoardColumns, DesignBoardFilters, DesignBoardScope, DesignFi
 import { countScope, DesignBoard } from './board'
 import { CHECKING, NO_MOVE } from './board-drag'
 
+/** The line of the totals of the filters, among the other live regions of the screen. */
+const totalsLine = () => screen.queryAllByRole('status').find((entry) => / task · Điểm task /.test(entry.textContent ?? ''))
+
 const state: {
   board: Query<DesignBoardColumns>
   rows: Query<DesignTaskRows>
@@ -175,17 +178,23 @@ const openLark = () => window.localStorage.setItem(LARK_KEY, JSON.stringify({ to
 /** What a designer's queue asks the server: their tasks that are not done or void. */
 const QUEUE = { assigned: 'me', open: 1 } as const
 
-/** Opens the row "Bộ lọc khác" of a computer, unless the address already opened it. */
-async function openMoreFilters() {
-  if (screen.queryByRole('group', { name: 'Bộ lọc khác' })) return
-  await userEvent.click(await screen.findByRole('button', { name: /^Bộ lọc khác/ }))
+/** Opens the panel "Lọc" (a popover on a computer, a sheet on a phone) unless it is open, and returns it. */
+async function openFilter() {
+  const open = screen.queryByRole('dialog', { name: 'Lọc' })
+  if (open) return open
+  await userEvent.click(await screen.findByRole('button', { name: /^Lọc( \(\d+\))?$/ }))
+  return screen.findByRole('dialog', { name: 'Lọc' })
 }
 
-/** Opens "Lọc nâng cao", whose top holds the filters few people reach for on a computer. */
-async function openRareFilters() {
-  await openMoreFilters()
-  await userEvent.click(screen.getByRole('button', { name: /^Lọc nâng cao/ }))
-  return screen.findByRole('group', { name: 'Lọc thêm' })
+/** Presses the choice `label` of the group `group` of the panel. */
+async function press(panel: HTMLElement, group: string, label: string) {
+  await userEvent.click(within(within(panel).getByRole('group', { name: group })).getByRole('button', { name: label }))
+}
+
+/** Opens the menu "Hiển thị" of the board's view options. */
+async function openDisplay() {
+  await userEvent.click(await screen.findByRole('button', { name: 'Hiển thị' }))
+  return screen.findByRole('menu', { name: 'Hiển thị' })
 }
 
 function renderBoard(url: string, features: string[] = SELLER, roles: string[] = ['VET Seller'], scope?: DesignBoardScope) {
@@ -829,16 +838,17 @@ describe('DesignBoard columns and cards', () => {
     renderBoard('/design/board')
     await waitFor(() => expect(lastBoardFilters()).toEqual({}))
     expect(within(column(/^Xong/)).getByText(/· Lark$/)).toBeTruthy()
-    // Old history few people ask for: behind "Bộ lọc khác", not in the first row.
-    expect(screen.queryByRole('combobox', { name: 'Nguồn' })).toBeNull()
-    await openMoreFilters()
-    const source = screen.getByRole('combobox', { name: 'Nguồn' })
-    await userEvent.selectOptions(source, 'Lịch sử Lark')
+    // Old history few people ask for: in the panel "Lọc", not in the first row.
+    expect(screen.queryByRole('group', { name: 'Nguồn' })).toBeNull()
+    const panel = await openFilter()
+    await press(panel, 'Nguồn', 'Lịch sử Lark')
     await waitFor(() => expect(lastBoardFilters()).toEqual({ legacy: 1 }))
-    await userEvent.selectOptions(source, 'Task ERP')
+    expect(screen.getByRole('button', { name: 'Lọc (1)' })).toBeTruthy()
+    await press(panel, 'Nguồn', 'Task ERP')
     await waitFor(() => expect(lastBoardFilters()).toEqual({ legacy: 0 }))
-    await userEvent.selectOptions(source, 'Mọi nguồn')
+    await press(panel, 'Nguồn', 'Mọi nguồn')
     await waitFor(() => expect(lastBoardFilters()).toEqual({}))
+    expect(screen.getByRole('button', { name: 'Lọc' })).toBeTruthy()
   })
 
   it('counts the late Lark rows of a column apart, muted, from the board\'s own late tasks', async () => {
@@ -853,7 +863,7 @@ describe('DesignBoard columns and cards', () => {
   it('offers the themes the typed text finds under the theme box, and a pick filters on the whole theme', async () => {
     state.suggest.theme = [{ theme: 'Giáng sinh mèo', count: 12 }, { theme: 'Giáng sinh chó', count: 3 }]
     renderBoard('/design/board?store=E2EDS')
-    await openMoreFilters()
+    await openFilter()
     const box = screen.getByRole('combobox', { name: 'Tìm chủ đề' })
     await userEvent.type(box, 'sinh')
     await waitFor(() => expect(lastBoardFilters()).toEqual({ design_store: 'E2EDS', theme: 'sinh' }))
@@ -870,7 +880,7 @@ describe('DesignBoard columns and cards', () => {
   it('keeps the typed theme on a plain Enter, and asks for suggestions only while the box has the focus', async () => {
     state.suggest.theme = [{ theme: 'Giáng sinh mèo', count: 12 }]
     renderBoard('/design/board?store=E2EDS&theme=sinh')
-    await openMoreFilters()
+    await openFilter()
     expect(state.suggestAsked).toEqual([])
     const box = screen.getByRole('combobox', { name: 'Tìm chủ đề' })
     await userEvent.click(box)
@@ -897,20 +907,21 @@ describe('DesignBoard columns and cards', () => {
     window.localStorage.clear()
     state.board = query(board([card()]))
     const first = renderBoard('/design/board')
-    await openMoreFilters()
-    const opener = () => screen.getByRole('button', { name: /MUG-ABC61/ })
-    const toggle = () => screen.getByRole('button', { name: 'Gọn' })
+    await openDisplay()
+    const opener = () => screen.getByRole('button', { name: /MUG-ABC61/, hidden: true })
+    const toggle = () => screen.getByRole('menuitemcheckbox', { name: 'Gọn' })
     expect(screen.queryByRole('group', { name: 'Kiểu thẻ' })).toBeNull()
-    expect(toggle().getAttribute('aria-pressed')).toBe('true')
+    expect(toggle().getAttribute('aria-checked')).toBe('true')
     expect(opener().getAttribute('data-density')).toBe('compact')
+    // The menu stays open while the options are tried.
     await userEvent.click(toggle())
-    expect(toggle().getAttribute('aria-pressed')).toBe('false')
+    expect(toggle().getAttribute('aria-checked')).toBe('false')
     expect(opener().getAttribute('data-density')).toBe('wide')
     expect(window.localStorage.getItem('vet.design-card:seller@example.test')).toBe('wide')
     first.unmount()
     renderBoard('/design/board')
-    await openMoreFilters()
-    expect(toggle().getAttribute('aria-pressed')).toBe('false')
+    await openDisplay()
+    expect(toggle().getAttribute('aria-checked')).toBe('false')
     expect(opener().getAttribute('data-density')).toBe('wide')
     await userEvent.click(toggle())
     expect(window.localStorage.getItem('vet.design-card:seller@example.test')).toBe('compact')
@@ -1180,21 +1191,48 @@ describe('DesignBoard views of a computer and of a phone', () => {
 })
 
 describe('DesignBoard on a phone', () => {
-  it('folds the toolbar into a search row and a "Bộ lọc" sheet, with the touch size on the controls', async () => {
+  it('folds the toolbar into a search row, the date under it and a "Lọc" sheet, with the touch size on the controls', async () => {
     mockViewport(375)
     renderBoard('/design/board?store=E2EDS')
     expect(screen.queryByRole('group', { name: 'Bộ lọc' })).toBeNull()
     expect(screen.queryByRole('combobox', { name: 'Store' })).toBeNull()
     expect(screen.getByRole('combobox', { name: 'Tìm SKU' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Bảng' }).className).toContain('mobile:size-11')
-    await userEvent.click(screen.getByRole('button', { name: 'Bộ lọc (1)' }))
-    const sheet = await screen.findByRole('dialog', { name: 'Bộ lọc' })
-    expect((within(sheet).getByRole('combobox', { name: 'Store' }) as HTMLSelectElement).value).toBe('E2EDS')
-    await userEvent.click(within(sheet).getByRole('button', { name: 'Chưa giao' }))
+    // The date is out of the sheet, as it drives the totals; the store is in it, and a chip says it is set.
+    expect(screen.getByRole('button', { name: 'Ngày tạo' }).className).toContain('mobile:h-11')
+    const chips = screen.getByRole('group', { name: 'Bộ lọc đang bật' })
+    expect(within(chips).getByText('Store: Demo design store')).toBeTruthy()
+    await userEvent.click(screen.getByRole('button', { name: 'Lọc (1)' }))
+    const sheet = await screen.findByRole('dialog', { name: 'Lọc' })
+    expect(within(sheet).getByRole('combobox', { name: 'Store' }).textContent).toContain('Demo design store')
+    await choose(sheet, 'Designer', 'Chưa giao')
     await waitFor(() => expect(lastBoardFilters()).toEqual({ design_store: 'E2EDS', unassigned: 1 }))
     await userEvent.click(within(sheet).getByRole('button', { name: 'Xong' }))
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Bộ lọc' })).toBeNull())
-    expect(screen.getByRole('button', { name: 'Bộ lọc (2)' })).toBeTruthy()
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Lọc' })).toBeNull())
+    expect(screen.getByRole('button', { name: 'Lọc (2)' })).toBeTruthy()
+  })
+
+  it('groups the sheet by what the filters say, one column, with the view options of the board last', async () => {
+    mockViewport(375)
+    renderBoard('/design/board')
+    const sheet = await openFilter()
+    const headings = within(sheet).getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent)
+    expect(headings).toEqual(['Chung', 'Việc', 'Mức độ', 'Kết quả', 'Điều kiện', 'Hiển thị'])
+    expect(within(within(sheet).getByRole('group', { name: 'Hiển thị' })).getAllByRole('button').map((button) => button.textContent)).toEqual(['Ưu tiên trước', 'Gọn'])
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Ưu tiên trước' }))
+    await waitFor(() => expect(lastBoardFilters()).toEqual({ sort: 'priority' }))
+    // A view option is no filter: the button counts none and no chip says it.
+    expect(screen.getByRole('button', { name: 'Lọc', hidden: true })).toBeTruthy()
+    expect(screen.queryByRole('group', { name: 'Bộ lọc đang bật', hidden: true })).toBeNull()
+  })
+
+  it('clears the filters with the sheet\'s "Xoá lọc", and gives the focus to its "Xong"', async () => {
+    mockViewport(375)
+    renderBoard('/design/board?type=video&store=E2EDS')
+    const sheet = await openFilter()
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Xoá lọc' }))
+    await waitFor(() => expect(lastBoardFilters()).toEqual({}))
+    await waitFor(() => expect(document.activeElement).toBe(within(sheet).getByRole('button', { name: 'Xong' })))
   })
 
   it('puts "Tạo task" as the 44px plus beside the SKU search on a phone, and in the header on a computer', () => {
@@ -1218,45 +1256,79 @@ describe('DesignBoard on a phone', () => {
     expect(within(row).queryByRole('button', { name: 'Làn theo designer' })).toBeNull()
   })
 
-  it('keeps the daily filters in one row and the rest behind "Bộ lọc khác", open by itself when the address sets one', async () => {
+  it('keeps the daily filters in one row and the rest in the panel "Lọc", which holds its sections', async () => {
     const first = renderBoard('/design/board')
-    expect(screen.queryByRole('group', { name: 'Bộ lọc khác' })).toBeNull()
     expect(screen.getByRole('combobox', { name: 'Store' })).toBeTruthy()
-    expect(screen.queryByRole('combobox', { name: 'Loại việc' })).toBeNull()
+    expect(screen.getByRole('combobox', { name: 'Designer' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Ngày tạo' })).toBeTruthy()
+    expect(screen.queryByRole('group', { name: 'Loại việc' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Xoá lọc' })).toBeNull()
-    const more = screen.getByRole('button', { name: 'Bộ lọc khác' })
+    const more = screen.getByRole('button', { name: 'Lọc' })
     expect(more.getAttribute('aria-expanded')).toBe('false')
-    await userEvent.click(more)
+    const panel = await openFilter()
     expect(more.getAttribute('aria-expanded')).toBe('true')
-    expect(within(screen.getByRole('group', { name: 'Bộ lọc khác' })).getByRole('combobox', { name: 'Loại việc' })).toBeTruthy()
+    expect(within(panel).getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent)).toEqual(['Việc', 'Mức độ', 'Kết quả', 'Điều kiện'])
+    expect(within(panel).getByRole('group', { name: 'Loại việc' })).toBeTruthy()
+    expect(within(panel).getByRole('combobox', { name: 'Loại thiết kế' })).toBeTruthy()
+    expect(within(panel).getByRole('button', { name: 'Thêm điều kiện' })).toBeTruthy()
     first.unmount()
     renderBoard('/design/board?type=video&store=E2EDS')
-    expect(screen.getByRole('button', { name: 'Bộ lọc khác (1)' }).getAttribute('aria-expanded')).toBe('true')
+    expect(screen.getByRole('button', { name: 'Lọc (1)' }).getAttribute('aria-expanded')).toBe('false')
     await userEvent.click(screen.getByRole('button', { name: 'Xoá lọc' }))
     await waitFor(() => expect(lastBoardFilters()).toEqual({}))
   })
 
-  it('opens "Bộ lọc khác" when a filter of it arrives after the first render, as Back or a saved view brings one', async () => {
-    renderBoard('/design/board?store=E2EDS')
-    expect(screen.queryByRole('group', { name: 'Bộ lọc khác' })).toBeNull()
-    act(() => {
-      window.history.pushState({}, '', '/design/board?store=E2EDS&type=video')
-      window.dispatchEvent(new PopStateEvent('popstate'))
-    })
-    expect(await screen.findByRole('group', { name: 'Bộ lọc khác' })).toBeTruthy()
+  it('opens the panel with F, from every view, and not while a key is typed into a field', async () => {
+    renderBoard('/design/board')
+    await userEvent.keyboard('f')
+    expect(await screen.findByRole('dialog', { name: 'Lọc' })).toBeTruthy()
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Lọc' })).toBeNull())
+    // Back on the button that opened it.
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Lọc' }))
+    await userEvent.type(screen.getByRole('combobox', { name: 'Tìm SKU' }), 'fd')
+    expect(screen.queryByRole('dialog')).toBeNull()
+    cleanup()
+    state.rows = query({ rows: [row()], total: 1 })
+    renderBoard('/design/board?view=grid')
+    await screen.findByRole('grid', { name: 'Lưới task thiết kế' })
+    await userEvent.keyboard('f')
+    expect(await screen.findByRole('dialog', { name: 'Lọc' })).toBeTruthy()
   })
 
-  it('clears every filter but the role preset with "Xoá lọc", and gives the focus to "Bộ lọc khác"', async () => {
+  it('opens the date with D, landing on the preset the range is, and lists F and D in the shortcuts', async () => {
+    renderBoard('/design/board?from=2026-03-01&to=2026-03-31')
+    await userEvent.keyboard('d')
+    const popover = await screen.findByRole('dialog', { name: 'Ngày tạo' })
+    expect(within(popover).getByRole('button', { name: 'Tháng 3 năm 2026' }).getAttribute('aria-pressed')).toBe('true')
+    await userEvent.keyboard('{Escape}')
+    await userEvent.click(screen.getByRole('button', { name: 'Phím tắt' }))
+    const keys = within(await screen.findByRole('dialog', { name: 'Phím tắt của bảng' }))
+    expect(keys.getByText('Lọc')).toBeTruthy()
+    expect(keys.getByText('Ngày')).toBeTruthy()
+  })
+
+  it('keeps the focus order of the row: role views, store, designer, date, "Lọc", search, "Hiển thị"', () => {
+    renderBoard('/design/board', [READ, 'design.task.work'], ['VET Designer'])
+    const row = screen.getByRole('group', { name: 'Bộ lọc' })
+    const order = Array.from(row.querySelectorAll<HTMLElement>('button, input')).filter((element) => element.tabIndex >= 0).map((element) => element.getAttribute('aria-label') ?? element.textContent)
+    const at = (label: string | RegExp) => order.findIndex((entry) => (typeof label === 'string' ? entry === label : label.test(entry ?? '')))
+    const sequence = [at('Tất cả'), at('Store'), at('Designer'), at(/^Ngày/), at('Lọc'), at('Tìm SKU'), at('Hiển thị')]
+    expect(sequence.every((index) => index >= 0)).toBe(true)
+    expect(sequence).toEqual([...sequence].sort((x, y) => x - y))
+  })
+
+  it('clears every filter but the role preset with "Xoá lọc", and gives the focus to "Lọc"', async () => {
     window.localStorage.removeItem(PRESET_KEY)
     renderBoard('/design/board', [READ, 'design.task.work'], ['VET Designer'])
     await waitFor(() => expect(lastBoardFilters()).toEqual(QUEUE))
     // The preset alone is the person's default view: nothing to clear.
     expect(screen.queryByRole('button', { name: 'Xoá lọc' })).toBeNull()
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Store' }), 'E2EDS')
+    await choose(null, 'Store', 'Demo design store')
     await userEvent.click(await screen.findByRole('button', { name: 'Xoá lọc' }))
     await waitFor(() => expect(lastBoardFilters()).toEqual(QUEUE))
     expect(screen.queryByRole('button', { name: 'Xoá lọc' })).toBeNull()
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Bộ lọc khác' }))
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Lọc' })))
   })
 
   it('keeps the toolbar of a computer on a wide screen', () => {
@@ -1276,26 +1348,27 @@ describe('DesignBoard views and filters in a view transition', () => {
 
   it('cross-fades a filter changed with the pointer', async () => {
     renderBoard('/design/board')
-    await openMoreFilters()
-    await userEvent.click(screen.getByRole('button', { name: 'Chưa giao' }))
+    const panel = await openFilter()
+    await press(panel, 'Hạn', 'Quá hạn')
     expect(start).toHaveBeenCalledTimes(1)
+    await userEvent.keyboard('{Escape}')
     await userEvent.click(screen.getByRole('button', { name: 'Lưới' }))
     expect(start).toHaveBeenCalledTimes(2)
   })
 
   it('applies a change made with the keyboard at once, with no animation', async () => {
     renderBoard('/design/board')
-    await openMoreFilters()
-    screen.getByRole('button', { name: 'Chưa giao' }).focus()
+    const panel = await openFilter()
+    within(within(panel).getByRole('group', { name: 'Hạn' })).getByRole('button', { name: 'Quá hạn' }).focus()
     await userEvent.keyboard('{Enter}')
-    await waitFor(() => expect(lastBoardFilters()).toEqual({ unassigned: 1 }))
+    await waitFor(() => expect(lastBoardFilters()).toEqual({ due: 'overdue' }))
     expect(start).not.toHaveBeenCalled()
   })
 
-  it('does not animate the density toggle, which is neither a view nor a filter', async () => {
+  it('does not animate the density option, which is neither a view nor a filter', async () => {
     renderBoard('/design/board')
-    await openMoreFilters()
-    await userEvent.click(screen.getByRole('button', { name: 'Gọn' }))
+    await openDisplay()
+    await userEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Gọn' }))
     expect(start).not.toHaveBeenCalled()
   })
 })
@@ -1303,41 +1376,44 @@ describe('DesignBoard views and filters in a view transition', () => {
 describe('DesignBoard address', () => {
   it('keeps the filters in the address', async () => {
     renderBoard('/design/board', SELLER, ['VET Operations Lead'])
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Store' }), 'E2EDS')
-    await userEvent.selectOptions(within(await openRareFilters()).getByRole('combobox', { name: 'Hạn' }), 'overdue')
+    await choose(null, 'Store', 'Demo design store')
+    await press(await openFilter(), 'Hạn', 'Quá hạn')
     await userEvent.keyboard('{Escape}')
     await userEvent.click(screen.getByRole('button', { name: 'Của tôi' }))
+    await press(await openFilter(), 'Mức ưu tiên', 'Chỉ khẩn')
     await userEvent.click(screen.getByRole('button', { name: 'Xong 30 ngày' }))
-    await waitFor(() => expect(lastBoardFilters()).toEqual({ design_store: 'E2EDS', due: 'overdue', mine: 1, all_done: 1 }))
+    await waitFor(() => expect(lastBoardFilters()).toEqual({ design_store: 'E2EDS', due: 'overdue', mine: 1, priority: 2, all_done: 1 }))
     await waitFor(() => {
       const params = new URLSearchParams(window.location.search)
-      expect([params.get('store'), params.get('due'), params.get('mine'), params.get('done')]).toEqual(['E2EDS', 'overdue', '1', 'all'])
+      expect([params.get('store'), params.get('due'), params.get('mine'), params.get('priority'), params.get('done')]).toEqual(['E2EDS', 'overdue', '1', '2', 'all'])
     })
   })
 
   it('keeps "Chưa giao" in the address, asks the server for the tasks without a designer and drops a chosen designer', async () => {
     renderBoard('/design/board?designer=designer@example.test')
-    await openMoreFilters()
     expect(lastBoardFilters()).toEqual({ designer: 'designer@example.test' })
-    const toggle = screen.getByRole('button', { name: 'Chưa giao' })
-    expect(toggle.getAttribute('aria-pressed')).toBe('false')
-    await userEvent.click(toggle)
+    expect(screen.getByRole('combobox', { name: 'Designer' }).textContent).toContain('Designer One')
+    expect(await listed(null, 'Designer')).toEqual(['Mọi designer', 'Chưa giao', 'Designer One', 'Designer Two'])
+    await choose(null, 'Designer', 'Chưa giao')
     await waitFor(() => expect(lastBoardFilters()).toEqual({ unassigned: 1 }))
-    expect(toggle.getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByRole('combobox', { name: 'Designer' }).textContent).toContain('Chưa giao')
     await waitFor(() => {
       const params = new URLSearchParams(window.location.search)
       expect([params.get('unassigned'), params.get('designer')]).toEqual(['1', null])
     })
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Designer' }), 'designer@example.test')
+    await choose(null, 'Designer', 'Designer One')
     await waitFor(() => expect(lastBoardFilters()).toEqual({ designer: 'designer@example.test' }))
-    expect(screen.getByRole('button', { name: 'Chưa giao' }).getAttribute('aria-pressed')).toBe('false')
+    expect(screen.getByRole('combobox', { name: 'Designer' }).textContent).toContain('Designer One')
+    await choose(null, 'Designer', 'Mọi designer')
+    await waitFor(() => expect(lastBoardFilters()).toEqual({}))
   })
 
   it('keeps the priority filter and the priority-first sort in the address and asks the server for them', async () => {
     renderBoard('/design/board')
-    await userEvent.selectOptions(within(await openRareFilters()).getByRole('combobox', { name: 'Mức ưu tiên' }), '2')
+    await press(await openFilter(), 'Mức ưu tiên', 'Chỉ khẩn')
     await userEvent.keyboard('{Escape}')
-    await userEvent.click(screen.getByRole('button', { name: 'Ưu tiên trước' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Hiển thị' }))
+    await userEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Ưu tiên trước' }))
     await waitFor(() => expect(lastBoardFilters()).toEqual({ priority: 2, sort: 'priority' }))
     await waitFor(() => {
       const params = new URLSearchParams(window.location.search)
@@ -1348,17 +1424,22 @@ describe('DesignBoard address', () => {
   it('asks the server for the days, category, product, requester and theme the address names', () => {
     renderBoard('/design/board?from=2026-12-01&to=2026-12-05&category=CAT-WRAP&product=MUG&by=seller@example.test&theme=Cats')
     expect(lastBoardFilters()).toEqual({ from: '2026-12-01', to: '2026-12-05', category: 'CAT-WRAP', product: 'MUG', requested_by: 'seller@example.test', theme: 'Cats' })
-    // Filters few people reach for wait in "Lọc nâng cao", which counts them; each one on is a chip that drops it.
-    expect(screen.getByRole('button', { name: 'Lọc nâng cao (3)' })).toBeTruthy()
-    const chips = screen.getByRole('group', { name: 'Lọc thêm đang bật' })
-    expect(within(chips).getByText('Ngày tạo: 01/12 – 05/12')).toBeTruthy()
+    // The date shows in its own button; each filter of the panel is a chip, and "Lọc" counts the chips.
+    expect(screen.getByRole('button', { name: 'Ngày tạo: 01/12 – 05/12' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Lọc (4)' })).toBeTruthy()
+    const chips = screen.getByRole('group', { name: 'Bộ lọc đang bật' })
+    expect(within(chips).getAllByRole('button')).toHaveLength(4)
     expect(within(chips).getByText('Sản phẩm: MUG')).toBeTruthy()
+    expect(within(chips).getByText('Chủ đề: Cats')).toBeTruthy()
+    expect(within(chips).getByText('Loại thiết kế: Mug wrap')).toBeTruthy()
   })
 
-  it('drops both days of the created range from its chip', async () => {
+  it('drops both days of the created range from the X of its button, and steps it with the arrows', async () => {
     renderBoard('/design/board?from=2026-12-01&to=2026-12-05')
-    const chips = screen.getByRole('group', { name: 'Lọc thêm đang bật' })
-    await userEvent.click(within(chips).getByRole('button', { name: 'Bỏ lọc: Ngày tạo: 01/12 – 05/12' }))
+    expect(screen.queryByRole('group', { name: 'Bộ lọc đang bật' })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Kỳ trước' }))
+    await waitFor(() => expect(lastBoardFilters()).toEqual({ from: '2026-11-26', to: '2026-11-30' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Bỏ lọc ngày tạo' }))
     await waitFor(() => expect(lastBoardFilters()).toEqual({}))
     await waitFor(() => {
       const params = new URLSearchParams(window.location.search)
@@ -1366,39 +1447,50 @@ describe('DesignBoard address', () => {
     })
   })
 
-  it('keeps the filters few people reach for in the filter sheet of a phone, not in "Lọc nâng cao"', async () => {
+  it('keeps the filters few people reach for in the sheet of a phone, in sections, with the date out of it', async () => {
     mockViewport(390)
     renderBoard('/design/board')
-    await userEvent.click(screen.getByRole('button', { name: 'Bộ lọc' }))
-    const sheet = await screen.findByRole('dialog', { name: 'Bộ lọc' })
-    expect(within(sheet).getByRole('combobox', { name: 'Hạn' })).toBeTruthy()
-    expect(within(sheet).getByRole('combobox', { name: 'Mức ưu tiên' })).toBeTruthy()
-    expect(within(sheet).getByRole('button', { name: 'Ngày tạo' })).toBeTruthy()
-    expect(within(sheet).getByRole('button', { name: 'Lọc nâng cao' })).toBeTruthy()
+    const sheet = await openFilter()
+    expect(within(sheet).getByRole('group', { name: 'Hạn' })).toBeTruthy()
+    expect(within(sheet).getByRole('group', { name: 'Mức ưu tiên' })).toBeTruthy()
+    expect(within(sheet).getByRole('button', { name: 'Thêm điều kiện' })).toBeTruthy()
+    expect(within(sheet).queryByRole('button', { name: 'Ngày tạo' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Ngày tạo', hidden: true })).toBeTruthy()
   })
 
-  it('keeps the filters few people reach for in "Lọc nâng cao" and drops one from its chip', async () => {
+  it('keeps the filters few people reach for in "Lọc" and drops one from its chip', async () => {
     renderBoard('/design/board?due=overdue&store=E2EDS')
-    expect(screen.queryByRole('combobox', { name: 'Hạn' })).toBeNull()
-    const quick = await openRareFilters()
-    expect((within(quick).getByRole('combobox', { name: 'Hạn' }) as HTMLSelectElement).value).toBe('overdue')
+    expect(screen.queryByRole('group', { name: 'Hạn' })).toBeNull()
+    const panel = await openFilter()
+    expect(within(within(panel).getByRole('group', { name: 'Hạn' })).getByRole('button', { name: 'Quá hạn' }).getAttribute('aria-pressed')).toBe('true')
     await userEvent.keyboard('{Escape}')
-    const chips = screen.getByRole('group', { name: 'Lọc thêm đang bật' })
+    const chips = screen.getByRole('group', { name: 'Bộ lọc đang bật' })
     await userEvent.click(within(chips).getByRole('button', { name: 'Bỏ lọc: Hạn: Quá hạn' }))
     await waitFor(() => expect(lastBoardFilters()).toEqual({ design_store: 'E2EDS' }))
-    expect(screen.queryByRole('group', { name: 'Lọc thêm đang bật' })).toBeNull()
+    expect(screen.queryByRole('group', { name: 'Bộ lọc đang bật' })).toBeNull()
+    // The chip left with the button that held the focus: it goes back to "Lọc".
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Lọc' })))
+  })
+
+  it('keeps the focus in the chips: the next one takes it when one is dropped', async () => {
+    renderBoard('/design/board?due=overdue&priority=2&product=MUG')
+    const chips = () => within(screen.getByRole('group', { name: 'Bộ lọc đang bật' }))
+    expect(chips().getAllByRole('button').map((button) => button.getAttribute('aria-label'))).toEqual(['Bỏ lọc: Sản phẩm: MUG', 'Bỏ lọc: Hạn: Quá hạn', 'Bỏ lọc: Mức ưu tiên: Chỉ khẩn'])
+    await userEvent.click(chips().getByRole('button', { name: 'Bỏ lọc: Hạn: Quá hạn' }))
+    await waitFor(() => expect(document.activeElement).toBe(chips().getByRole('button', { name: 'Bỏ lọc: Mức ưu tiên: Chỉ khẩn' })))
   })
 
   it('keeps the design category in the address and finds a theme by any part of it', async () => {
     renderBoard('/design/board')
-    await openMoreFilters()
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Loại thiết kế' }), 'CAT-WRAP')
+    const panel = await openFilter()
+    await choose(panel, 'Loại thiết kế', 'Mug wrap')
     await userEvent.type(screen.getByRole('combobox', { name: 'Tìm chủ đề' }), 'Cats')
     await waitFor(() => expect(lastBoardFilters()).toEqual({ category: 'CAT-WRAP', theme: 'Cats' }))
     await waitFor(() => {
       const params = new URLSearchParams(window.location.search)
       expect([params.get('category'), params.get('theme')]).toEqual(['CAT-WRAP', 'Cats'])
     })
+    expect(screen.getByRole('button', { name: 'Lọc (2)' })).toBeTruthy()
   })
 
   it('asks the server for the free filter the address names, counts it, shows its chips, and "Xoá lọc" drops it', async () => {
@@ -1413,32 +1505,42 @@ describe('DesignBoard address', () => {
         ],
       },
     })
-    // It opens the row of the other filters, which holds its button.
-    expect(screen.getByRole('button', { name: 'Bộ lọc khác (1)' }).getAttribute('aria-expanded')).toBe('true')
-    expect(screen.getByRole('button', { name: 'Lọc nâng cao (2)' })).toBeTruthy()
-    const chips = screen.getByRole('group', { name: 'Điều kiện lọc nâng cao' })
+    // Each condition is a chip, and the button counts the chips.
+    expect(screen.getByRole('button', { name: 'Lọc (2)' })).toBeTruthy()
+    const chips = screen.getByRole('group', { name: 'Bộ lọc đang bật' })
+    expect(within(chips).getByText('Bất kỳ điều kiện:')).toBeTruthy()
     expect(within(chips).getByText('Chủ đề chứa Tết')).toBeTruthy()
-    await userEvent.click(within(chips).getByRole('button', { name: 'Bỏ điều kiện: Chủ đề chứa Tết' }))
+    await userEvent.click(within(chips).getByRole('button', { name: 'Bỏ lọc: Chủ đề chứa Tết' }))
     await waitFor(() => expect(lastBoardFilters()).toEqual({ cond: { match: 'any', rows: [{ field: 'status', op: 'is', value: 'done' }] } }))
     await userEvent.click(screen.getByRole('button', { name: 'Xoá lọc' }))
     await waitFor(() => expect(lastBoardFilters()).toEqual({}))
-    expect(screen.queryByRole('group', { name: 'Điều kiện lọc nâng cao' })).toBeNull()
+    expect(screen.queryByRole('group', { name: 'Bộ lọc đang bật' })).toBeNull()
     // The address is written after the state, on the router's own schedule.
     await waitFor(() => expect(new URLSearchParams(window.location.search).get('cond')).toBeNull())
   })
-  it('keeps the conditions built in "Lọc nâng cao" in the address, so a link and a saved view carry them', async () => {
+
+  it('opens the builder of the panel with the conditions of the address, and shuts it when none is set', async () => {
+    const cond = JSON.stringify(['all', ['theme', 'contains', 'Tết']])
+    renderBoard(`/design/board?cond=${encodeURIComponent(cond)}`)
+    const panel = await openFilter()
+    expect(within(panel).getByRole('textbox', { name: 'Giá trị' })).toHaveProperty('value', 'Tết')
+  })
+
+  it('keeps the conditions built in the panel in the address, so a link and a saved view carry them', async () => {
     renderBoard('/design/board')
-    await openMoreFilters()
-    await userEvent.click(screen.getByRole('button', { name: 'Lọc nâng cao' }))
-    await userEvent.type(screen.getByRole('textbox', { name: 'Giá trị' }), 'Cats')
-    await userEvent.click(screen.getByRole('button', { name: 'Áp dụng' }))
+    const panel = await openFilter()
+    await userEvent.click(within(panel).getByRole('button', { name: 'Thêm điều kiện' }))
+    await userEvent.type(within(panel).getByRole('textbox', { name: 'Giá trị' }), 'Cats')
+    await userEvent.click(within(panel).getByRole('button', { name: 'Áp dụng' }))
     await waitFor(() => expect(lastBoardFilters()).toEqual({ cond: { match: 'all', rows: [{ field: 'theme', op: 'contains', value: 'Cats' }] } }))
     expect(JSON.parse(new URLSearchParams(window.location.search).get('cond') ?? 'null')).toEqual(['all', ['theme', 'contains', 'Cats']])
+    // The panel has nothing more to ask once the conditions are applied.
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Lọc' })).toBeNull())
   })
   it('reads a free filter in the address that it cannot read as none', () => {
     renderBoard('/design/board?cond=%5B%22all%22%2C%5B%22name%22%2C%22is%22%2C%22x%22%5D%5D')
     expect(lastBoardFilters()).toEqual({})
-    expect(screen.queryByRole('group', { name: 'Điều kiện lọc nâng cao' })).toBeNull()
+    expect(screen.queryByRole('group', { name: 'Bộ lọc đang bật' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Xoá lọc' })).toBeNull()
   })
   it('searches the start of a SKU', async () => {
@@ -1531,9 +1633,8 @@ describe('DesignBoard list', () => {
     mockViewport(375)
     state.rows = query({ rows: [row({ status: 'void' })], total: 1 })
     renderBoard('/design/board?view=list')
-    await userEvent.click(screen.getByRole('button', { name: 'Bộ lọc' }))
-    const sheet = await screen.findByRole('dialog', { name: 'Bộ lọc' })
-    await userEvent.selectOptions(within(sheet).getByRole('combobox', { name: 'Trạng thái' }), 'void')
+    const sheet = await openFilter()
+    await choose(sheet, 'Trạng thái', 'Đã huỷ')
     await waitFor(() => expect(state.rowsAsked.at(-1)?.filters).toEqual({ status: 'void' }))
     expect(screen.queryByRole('button', { name: 'Xong 30 ngày' })).toBeNull()
   })
@@ -1884,7 +1985,7 @@ describe('DesignBoard create', () => {
     expect(screen.queryByText(/đang ẩn task này/)).toBeNull()
 
     await create()
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Store' }), 'E2EDS')
+    await choose(null, 'Store', 'Demo design store')
     await waitFor(() => expect(window.location.search).toContain('store=E2EDS'))
     expect(screen.queryByText(/đang ẩn task này/)).toBeNull()
   })
@@ -2058,10 +2159,10 @@ describe('DesignBoard drag and drop', () => {
 
     it('drops the undo for good when the filters change, so it is not back when they are restored', async () => {
       await claimed()
-      await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Store' }), 'E2EDS')
+      await choose(null, 'Store', 'Demo design store')
       await waitFor(() => expect(window.location.search).toContain('store=E2EDS'))
       expect(screen.queryByRole('button', { name: 'Hoàn tác' })).toBeNull()
-      await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Store' }), '')
+      await choose(null, 'Store', 'Mọi store')
       await waitFor(() => expect(window.location.search).not.toContain('store='))
       expect(screen.queryByRole('button', { name: 'Hoàn tác' })).toBeNull()
     })
@@ -2238,11 +2339,11 @@ describe('DesignBoard first view by role', () => {
     it('keeps the queue out of the advanced filter, and keeps it on when the person adds a condition there', async () => {
       renderBoard('/design/board', DESIGNER_ROLES, ['VET Designer'])
       await waitFor(() => expect(lastBoardFilters()).toEqual(QUEUE))
-      await openMoreFilters()
+      const panel = await openFilter()
       // No condition is set, so the button counts none and no chip is drawn.
-      expect(screen.getByRole('button', { name: 'Lọc nâng cao' })).toBeTruthy()
-      expect(screen.queryByRole('group', { name: 'Điều kiện lọc nâng cao' })).toBeNull()
-      await userEvent.click(screen.getByRole('button', { name: 'Lọc nâng cao' }))
+      expect(screen.getByRole('button', { name: 'Lọc' })).toBeTruthy()
+      expect(screen.queryByRole('group', { name: 'Bộ lọc đang bật' })).toBeNull()
+      await userEvent.click(within(panel).getByRole('button', { name: 'Thêm điều kiện' }))
       expect(screen.queryByRole('textbox', { name: 'Giá trị' })?.getAttribute('value') ?? '').toBe('')
       await userEvent.type(screen.getByRole('textbox', { name: 'Giá trị' }), 'Cats')
       await userEvent.click(screen.getByRole('button', { name: 'Áp dụng' }))
@@ -2253,7 +2354,7 @@ describe('DesignBoard first view by role', () => {
     it('"Xoá lọc" drops what the person added and keeps the queue', async () => {
       renderBoard('/design/board', DESIGNER_ROLES, ['VET Designer'])
       await waitFor(() => expect(lastBoardFilters()).toEqual(QUEUE))
-      await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Store' }), 'E2EDS')
+      await choose(null, 'Store', 'Demo design store')
       await waitFor(() => expect(lastBoardFilters()).toEqual({ ...QUEUE, design_store: 'E2EDS' }))
       await userEvent.click(await screen.findByRole('button', { name: 'Xoá lọc' }))
       await waitFor(() => expect(lastBoardFilters()).toEqual(QUEUE))
@@ -2298,7 +2399,7 @@ describe('DesignBoard first view by role', () => {
     it('shows a chip for a filter of the address that the queue button does not hold, and drops it', async () => {
       renderBoard('/design/board?assigned=me&store=E2EDS', DESIGNER_ROLES, ['VET Designer'])
       await waitFor(() => expect(lastBoardFilters()).toEqual({ design_store: 'E2EDS', assigned: 'me' }))
-      const chips = screen.getByRole('group', { name: 'Lọc thêm đang bật' })
+      const chips = screen.getByRole('group', { name: 'Bộ lọc đang bật' })
       await userEvent.click(within(chips).getByRole('button', { name: /Giao cho tôi/ }))
       await waitFor(() => expect(lastBoardFilters()).toEqual({ design_store: 'E2EDS' }))
     })
@@ -2311,7 +2412,7 @@ describe('DesignBoard first view by role', () => {
       await userEvent.click(await screen.findByRole('button', { name: /^Hạn/ }))
       await waitFor(() => expect(params().get('sort')).toMatch(/^deadline /))
       const chosen = params().get('sort')
-      await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Store' }), 'E2EDS')
+      await choose(null, 'Store', 'Demo design store')
       await userEvent.click(await screen.findByRole('button', { name: 'Xoá lọc' }))
       await waitFor(() => expect(state.rowsAsked.at(-1)?.filters).toEqual(QUEUE))
       expect(params().get('sort')).toBe(chosen)
@@ -2320,10 +2421,10 @@ describe('DesignBoard first view by role', () => {
     it('puts the queue sort back when "Ưu tiên trước" is turned off on the board', async () => {
       renderBoard('/design/board', DESIGNER_ROLES, ['VET Designer'])
       await waitFor(() => expect(lastBoardFilters()).toEqual(QUEUE))
-      await openMoreFilters()
-      await userEvent.click(screen.getByRole('button', { name: 'Ưu tiên trước' }))
+      await openDisplay()
+      await userEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Ưu tiên trước' }))
       await waitFor(() => expect(params().get('sort')).toBe('priority desc'))
-      await userEvent.click(screen.getByRole('button', { name: 'Ưu tiên trước' }))
+      await userEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Ưu tiên trước' }))
       await waitFor(() => expect(params().get('sort')).toBe('queue'))
     })
 
@@ -2338,10 +2439,10 @@ describe('DesignBoard first view by role', () => {
     it('hides "Xong 30 ngày" on the board while the queue is on, as the done column is empty', async () => {
       renderBoard('/design/board', DESIGNER_ROLES, ['VET Designer'])
       await waitFor(() => expect(lastBoardFilters()).toEqual(QUEUE))
-      await openMoreFilters()
-      expect(screen.queryByRole('button', { name: 'Xong 30 ngày' })).toBeNull()
+      const panel = await openFilter()
+      expect(within(panel).queryByRole('button', { name: 'Xong 30 ngày' })).toBeNull()
       await userEvent.click(screen.getByRole('button', { name: 'Tất cả' }))
-      await waitFor(() => expect(screen.getByRole('button', { name: 'Xong 30 ngày' })).toBeTruthy())
+      await waitFor(() => expect(within(panel).getByRole('button', { name: 'Xong 30 ngày' })).toBeTruthy())
     })
 
     it('is the one "mine" button of a Designer, with the Q key', () => {
@@ -2360,7 +2461,8 @@ describe('DesignBoard first view by role', () => {
 
     it('keeps the plain "no match" line once the person adds a filter of their own', async () => {
       renderBoard('/design/board', DESIGNER_ROLES, ['VET Designer'])
-      await userEvent.selectOptions(await screen.findByRole('combobox', { name: 'Store' }), 'E2EDS')
+      await screen.findByRole('combobox', { name: 'Store' })
+      await choose(null, 'Store', 'Demo design store')
       expect(await screen.findByText('Không có task khớp bộ lọc.')).toBeTruthy()
     })
   })
@@ -2629,7 +2731,7 @@ describe('DesignBoard bulk actions', () => {
     renderBoard('/design/board', MANAGER)
     pick('MUG-ABC61')
     await choose(bar(), 'Giao cho…', 'Designer One')
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Designer' }), 'Designer One')
+    await choose(null, 'Designer', 'Designer One')
     await waitFor(() => expect(lastBoardFilters()).toEqual({ designer: DESIGNER }))
     // The selection started again with the filters, yet the run is told of, and its controls stay held.
     expect(within(bar()).getByText('Đang giao 1/1…')).toBeTruthy()
@@ -2652,7 +2754,7 @@ describe('DesignBoard bulk actions', () => {
     state.board = query(board([todo, working, waiting]))
     view.again()
     expect(isPicked('MUG-ABC61')).toBe(false)
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Designer' }), 'Designer One')
+    await choose(null, 'Designer', 'Designer One')
     await waitFor(() => expect(lastBoardFilters()).toEqual({ designer: DESIGNER }))
     noBar()
     expect(isPicked('MUG-ABC62')).toBe(false)
@@ -2724,10 +2826,11 @@ describe('DesignBoard lanes by designer', () => {
     card({ name: 'DT-6', sku: 'MUG-ABC66', status: 'todo', designer: anna, designer_name: 'Anna', is_legacy: 1 }),
   ]
   const MANAGER = [...SELLER, 'design.task.manage']
-  const bars = () => screen.queryAllByRole('heading', { level: 3 })
+  // The open menu hides the board from the tree, as a dialog does.
+  const bars = (hidden = false) => screen.queryAllByRole('heading', { level: 3, hidden })
   const cardButton = (sku: string) => screen.getByText(sku).closest<HTMLElement>('[data-task]')!
   const params = () => new URLSearchParams(window.location.search)
-  const toggle = () => screen.getByRole('button', { name: 'Làn theo designer' })
+  const toggle = () => screen.getByRole('menuitemcheckbox', { name: 'Làn theo designer' })
 
   beforeEach(() => {
     state.board = query(board(some))
@@ -2735,32 +2838,33 @@ describe('DesignBoard lanes by designer', () => {
 
   it('writes lanes=designer to the address from its toggle, and takes it off again', async () => {
     renderBoard('/design/board')
-    // Behind "Bộ lọc khác", so the first row keeps the SKU search beside the filters.
-    expect(screen.queryByRole('button', { name: 'Làn theo designer' })).toBeNull()
-    await openMoreFilters()
-    expect(toggle().getAttribute('aria-pressed')).toBe('false')
+    // In the menu "Hiển thị", so the first row keeps the SKU search beside the filters.
+    expect(screen.queryByRole('menuitemcheckbox', { name: 'Làn theo designer' })).toBeNull()
+    await openDisplay()
+    expect(toggle().getAttribute('aria-checked')).toBe('false')
     expect(bars()).toHaveLength(0)
     await userEvent.click(toggle())
     await waitFor(() => expect(params().get('lanes')).toBe('designer'))
-    expect(toggle().getAttribute('aria-pressed')).toBe('true')
-    expect(bars()).toHaveLength(4)
+    expect(toggle().getAttribute('aria-checked')).toBe('true')
+    expect(bars(true)).toHaveLength(4)
     await userEvent.click(toggle())
     await waitFor(() => expect(params().get('lanes')).toBeNull())
     expect(bars()).toHaveLength(0)
   })
 
-  it('shows the lanes of an address that carries lanes=designer', () => {
+  it('shows the lanes of an address that carries lanes=designer', async () => {
     renderBoard('/design/board?lanes=designer')
-    expect(toggle().getAttribute('aria-pressed')).toBe('true')
-    expect(bars()).toHaveLength(4)
+    await openDisplay()
+    expect(toggle().getAttribute('aria-checked')).toBe('true')
+    expect(bars(true)).toHaveLength(4)
     expect(screen.getByText('Số trong làn tính trên các thẻ đang hiện')).toBeTruthy()
   })
 
-  it('opens "Bộ lọc khác" for the lanes without counting them as a filter', () => {
+  it('does not count the lanes as a filter', () => {
     renderBoard('/design/board?lanes=designer')
-    // A layout is not a filter: no count on the button, nothing to clear; the row is open so the toggle shows.
-    const more = screen.getByRole('button', { name: 'Bộ lọc khác' })
-    expect(more.getAttribute('aria-expanded')).toBe('true')
+    // A layout is not a filter: no count on the button, no chip, nothing to clear.
+    expect(screen.getByRole('button', { name: 'Lọc' })).toBeTruthy()
+    expect(screen.queryByRole('group', { name: 'Bộ lọc đang bật' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Xoá lọc' })).toBeNull()
   })
 
@@ -2996,7 +3100,7 @@ describe('the claim button on a card', () => {
 })
 
 describe('the screens of the board, each locked to a scope by its route', () => {
-  const storeNames = () => within(screen.getByRole('combobox', { name: 'Store' })).getAllByRole('option').map((option) => option.textContent)
+  const storeNames = () => listed(null, 'Store')
   const SCREENS = [
     ['templates', '/design/templates', 'Mẫu thiết kế store'],
     ['video', '/design/video', 'Video'],
@@ -3026,24 +3130,22 @@ describe('the screens of the board, each locked to a scope by its route', () => 
   it('has no work type to choose, and ignores one in the address', async () => {
     renderBoard('/design/orders?type=video', SELLER, ['VET Seller'], 'order')
     expect(lastBoardFilters()).toEqual({ scope: 'order' })
-    await openMoreFilters()
-    expect(screen.queryByRole('combobox', { name: 'Loại việc' })).toBeNull()
+    expect(within(await openFilter()).queryByRole('group', { name: 'Loại việc' })).toBeNull()
     cleanup()
     renderBoard('/design/board')
-    await openMoreFilters()
-    expect(screen.getByRole('combobox', { name: 'Loại việc' })).toBeTruthy()
+    expect(within(await openFilter()).getByRole('group', { name: 'Loại việc' })).toBeTruthy()
   })
 
-  it('offers the stores its tasks sit in, and every store on the other screens', () => {
+  it('offers the stores its tasks sit in, and every store on the other screens', async () => {
     state.internalStore = true
     renderBoard('/design/templates', SELLER, ['VET Seller'], 'templates')
-    expect(storeNames()).toEqual(['Mọi store', 'Demo design store', 'Old Lark store'])
+    expect(await storeNames()).toEqual(['Mọi store', 'Demo design store', 'Old Lark store'])
     cleanup()
     renderBoard('/design/internal', SELLER, ['VET Seller'], 'internal')
-    expect(storeNames()).toEqual(['Mọi store', 'VET company'])
+    expect(await storeNames()).toEqual(['Mọi store', 'VET company'])
     cleanup()
     renderBoard('/design/video', SELLER, ['VET Seller'], 'video')
-    expect(storeNames()).toEqual(['Mọi store', 'Demo design store', 'Old Lark store', 'VET company'])
+    expect(await storeNames()).toEqual(['Mọi store', 'Demo design store', 'Old Lark store', 'VET company'])
   })
 
   it('folds the review column of the order screen until the person opens it, keeps "Cần sửa" open for the fixes Fulfillment asked, and folds nothing on another screen', async () => {
@@ -3251,12 +3353,11 @@ describe('"Tạo task" on the screens of the board', () => {
 describe('the date filter of the order screen', () => {
   it('calls the day an order task is done "Ngày xong", since it is never approved, and keeps "Ngày duyệt" elsewhere', () => {
     renderBoard('/design/orders?done_from=2026-12-01&done_to=2026-12-05', SELLER, ['VET Seller'], 'order')
-    const chips = screen.getByRole('group', { name: 'Lọc thêm đang bật' })
-    expect(within(chips).getByText('Ngày xong: 01/12 – 05/12')).toBeTruthy()
-    expect(screen.queryByText(/Ngày duyệt/)).toBeNull()
+    expect(screen.getByRole('button', { name: 'Ngày xong: 01/12 – 05/12' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /Ngày duyệt/ })).toBeNull()
     cleanup()
     renderBoard('/design/video?done_from=2026-12-01&done_to=2026-12-05', SELLER, ['VET Seller'], 'video')
-    expect(within(screen.getByRole('group', { name: 'Lọc thêm đang bật' })).getByText('Ngày duyệt: 01/12 – 05/12')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Ngày duyệt: 01/12 – 05/12' })).toBeTruthy()
   })
 })
 
@@ -3264,25 +3365,55 @@ describe('the approval day filter and the total of the filters', () => {
   it('asks the server for the days the task was approved', () => {
     renderBoard('/design/board?done_from=2026-12-01&done_to=2026-12-05')
     expect(lastBoardFilters()).toEqual({ done_from: '2026-12-01', done_to: '2026-12-05' })
-    const chips = screen.getByRole('group', { name: 'Lọc thêm đang bật' })
-    expect(within(chips).getByText('Ngày duyệt: 01/12 – 05/12')).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Lọc nâng cao (1)' })).toBeTruthy()
+    // The date shows in its own button and is no chip: the panel has nothing set.
+    expect(screen.getByRole('button', { name: 'Ngày duyệt: 01/12 – 05/12' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Lọc' })).toBeTruthy()
+    expect(screen.queryByRole('group', { name: 'Bộ lọc đang bật' })).toBeNull()
   })
 
   it('has no "Xong 30 ngày" cut while a range of approval days says how far back to look', async () => {
     renderBoard('/design/board?done_from=2026-12-01')
-    await openMoreFilters()
-    expect(screen.queryByRole('button', { name: 'Xong 30 ngày' })).toBeNull()
+    expect(within(await openFilter()).queryByRole('button', { name: 'Xong 30 ngày' })).toBeNull()
     cleanup()
     renderBoard('/design/board')
-    await openMoreFilters()
-    expect(screen.getByRole('button', { name: 'Xong 30 ngày' })).toBeTruthy()
+    expect(within(await openFilter()).getByRole('button', { name: 'Xong 30 ngày' })).toBeTruthy()
   })
 
-  it('drops both days of the approval range from its chip', async () => {
+  it('folds the columns a range of approval days leaves empty, keeps the saved fold as it was and offers the grid', async () => {
+    state.board = query(board([card({ status: 'todo' }), card({ name: 'DT-2', sku: 'MUG-ABC62', status: 'done' })]))
+    window.localStorage.setItem('vet.design-collapsed:seller@example.test', JSON.stringify(['returned']))
+    renderBoard('/design/board?done_from=2026-12-01')
+    const cells = (status: string) => Array.from(document.querySelectorAll(`[data-column="${status}"]`))
+    expect(cells('todo').every((cell) => cell.hasAttribute('data-collapsed'))).toBe(true)
+    expect(cells('submitted').every((cell) => cell.hasAttribute('data-collapsed'))).toBe(true)
+    expect(cells('done').some((cell) => cell.hasAttribute('data-collapsed'))).toBe(false)
+    // Folded by the filter: nothing to open, and the person's own choice is not written over.
+    expect(screen.queryByRole('button', { name: /^Mở cột Chờ làm/ })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Thu gọn cột Xong' })).toBeTruthy()
+    expect(window.localStorage.getItem('vet.design-collapsed:seller@example.test')).toBe(JSON.stringify(['returned']))
+    await userEvent.click(screen.getByRole('button', { name: 'Xem dạng lưới' }))
+    await waitFor(() => expect(new URLSearchParams(window.location.search).get('view')).toBe('grid'))
+    expect(new URLSearchParams(window.location.search).get('done_from')).toBe('2026-12-01')
+    expect(screen.queryByRole('button', { name: 'Xem dạng lưới' })).toBeNull()
+    expect(window.localStorage.getItem('vet.design-collapsed:seller@example.test')).toBe(JSON.stringify(['returned']))
+  })
+
+  it('offers no grid without a range of approval days, and the list for it on a phone', async () => {
+    state.board = query(board([card({ status: 'todo' })]))
+    renderBoard('/design/board?from=2026-12-01')
+    expect(screen.queryByRole('button', { name: 'Xem dạng lưới' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Thu gọn cột Chờ làm' })).toBeTruthy()
+    cleanup()
+    mockViewport(375)
+    renderBoard('/design/board?done_from=2026-12-01')
+    expect(screen.queryByRole('button', { name: 'Xem dạng lưới' })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Xem dạng danh sách' }))
+    await waitFor(() => expect(new URLSearchParams(window.location.search).get('view')).toBe('list'))
+  })
+
+  it('drops both days of the approval range from the X of its button', async () => {
     renderBoard('/design/board?done_from=2026-12-01&done_to=2026-12-05')
-    const chips = screen.getByRole('group', { name: 'Lọc thêm đang bật' })
-    await userEvent.click(within(chips).getByRole('button', { name: 'Bỏ lọc: Ngày duyệt: 01/12 – 05/12' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Bỏ lọc ngày duyệt' }))
     await waitFor(() => expect(lastBoardFilters()).toEqual({}))
     await waitFor(() => {
       const params = new URLSearchParams(window.location.search)
@@ -3292,7 +3423,7 @@ describe('the approval day filter and the total of the filters', () => {
 
   it('moves the range to the other day when the switch of the date filter is pressed, one range at a time', async () => {
     renderBoard('/design/board?from=2026-12-01&to=2026-12-05')
-    await userEvent.click(within(await openRareFilters()).getByRole('button', { name: /^Ngày tạo/ }))
+    await userEvent.click(screen.getByRole('button', { name: /^Ngày tạo/ }))
     await userEvent.click(await screen.findByRole('button', { name: 'Ngày duyệt' }))
     await waitFor(() => expect(lastBoardFilters()).toEqual({ done_from: '2026-12-01', done_to: '2026-12-05' }))
     await waitFor(() => {
@@ -3304,10 +3435,20 @@ describe('the approval day filter and the total of the filters', () => {
   it('says the tasks and the points of the filters apart for the board and for Lark, in every view', () => {
     state.totals = { erp: { tasks: 12, points: 30.5 }, lark: { tasks: 80, points: 160 } }
     renderBoard('/design/board')
-    expect(screen.getByText('Tổng theo bộ lọc: ERP 12 task · Điểm task 30,5 | Lark 80 task · Điểm task 160')).toBeTruthy()
+    expect(totalsLine()?.textContent).toContain('ERP 12 task · Điểm task 30,5; Lark 80 task · Điểm task 160')
     cleanup()
     renderBoard('/design/board?view=gallery')
-    expect(screen.getByText(/Tổng theo bộ lọc: ERP 12 task/)).toBeTruthy()
+    expect(totalsLine()?.textContent).toContain('ERP 12 task')
+  })
+
+  it('says the Lark rows with no ERP designer apart, on the same line, only when the server sends them', () => {
+    state.totals = { erp: { tasks: 12, points: 30.5 }, lark: { tasks: 80, points: 160 }, lark_unmapped: { tasks: 5, points: 9 } }
+    renderBoard('/design/board')
+    expect(totalsLine()?.textContent).toContain('Lark 80 task · Điểm task 160; Lark chưa map designer 5 task · Điểm task 9')
+    cleanup()
+    state.totals = { erp: { tasks: 12, points: 30.5 }, lark: { tasks: 80, points: 160 } }
+    renderBoard('/design/board')
+    expect(totalsLine()?.textContent).not.toContain('chưa map')
   })
 
   it('asks the total of the board by its columns, and of the list, grid and pictures by every task', () => {
@@ -3329,17 +3470,19 @@ describe('the approval day filter and the total of the filters', () => {
     state.totals = { erp: { tasks: 3, points: 4 }, lark: null }
     renderBoard('/design/board', SELLER, ['VET Design Partner'])
     expect(state.totalsAsked).toEqual([])
-    expect(screen.queryByText(/Tổng theo bộ lọc/)).toBeNull()
+    expect(totalsLine()).toBeUndefined()
   })
 
   it('says only the source the filters leave in, and nothing before the total is read', () => {
     state.totals = { erp: { tasks: 3, points: 4 }, lark: null }
     renderBoard('/design/board?legacy=0')
-    expect(screen.getByText('Tổng theo bộ lọc: ERP 3 task · Điểm task 4')).toBeTruthy()
+    // One source: no name before the numbers.
+    expect(totalsLine()?.textContent).toContain('3 task · Điểm task 4')
+    expect(totalsLine()?.textContent).not.toContain('ERP')
     cleanup()
     state.totals = null
     renderBoard('/design/board')
-    expect(screen.queryByText(/Tổng theo bộ lọc/)).toBeNull()
+    expect(totalsLine()).toBeUndefined()
   })
 })
 
