@@ -3,9 +3,9 @@
 A store brief starts `todo`; a designer claims it (`in_progress`) and submits it (`submitted`); the seller approves it
 (`done`) or returns it with a reason (`returned`, to be submitted again); before that, its designer may recall it
 (`in_progress` again). A task can be paused with a reason and resumed
-to the state it was paused from, or voided with a reason before it is done. A done task only takes the moves that keep
-it done: voiding its SKU, changing its category, locking its points, a note; or `withdraw_approval`, which takes the
-approval back with a reason and returns the task to its designer. A task of work type `order` goes from
+to the state it was paused from, or voided with a reason before it is done. The category changes in every status but
+`void`. A done task only takes the moves that keep it done: voiding its SKU, changing its category (it is scored
+again), locking its points, a note; or `withdraw_approval`, which takes the approval back with a reason and returns the task to its designer. A task of work type `order` goes from
 `in_progress` to `done` at its designer's submit, with no `submitted` state.
 
 Pure functions, no Frappe.
@@ -45,7 +45,8 @@ MOVES: dict[str, tuple[frozenset[str], str | None]] = {
 	"void_sku": (frozenset({DONE}), None),
 	# The approver takes an approval back (the wrong file was approved): the task goes back to its designer.
 	"withdraw_approval": (frozenset({DONE}), RETURNED),
-	"change_category": (frozenset({DONE}), None),
+	# Before the approval only the category is written; a done task is scored again (`design_points.change_category`).
+	"change_category": (frozenset({TODO, IN_PROGRESS, SUBMITTED, RETURNED, DONE, PAUSED}), None),
 	"lock_points": (frozenset({DONE}), None),
 	"annotate": (frozenset({DONE}), None),
 	"priority": (frozenset({TODO, IN_PROGRESS, SUBMITTED, RETURNED, PAUSED}), None),

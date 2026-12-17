@@ -292,6 +292,15 @@ def _category(name) -> frappe._dict:
 	return category
 
 
+def task_category(doc: Document, name) -> frappe._dict:
+	"""The category `name` for task `doc`: an order task is scored by one of the order kind, any other by an active one."""
+	if doc.work_type == "order":
+		from vet_design_board import design_order
+
+		return design_order.order_category(name)
+	return _category(name)
+
+
 def _product(work_type: str, category: frappe._dict, product) -> str:
 	"""The product code the SKU starts with: the category's for design work, the chosen video product for video."""
 	if work_type == "video":
@@ -586,7 +595,7 @@ def update(task: str, seen_status: str, changes: dict | str) -> str:
 	files = _own_files(changes.get("reference_files"))
 	values = _brief({f: v for f, v in changes.items() if f not in ("category", "reference_files")})
 	if "category" in changes:
-		cat = _category(changes["category"])
+		cat = task_category(doc, changes["category"])
 		if doc.work_type == "design" and cat.product != doc.product:
 			frappe.throw(_(OTHER_PRODUCT))
 		values["category"] = cat.name
@@ -641,8 +650,9 @@ def claim(task: str, seen_status: str, category: str | None = None) -> str:
 	if doc.work_type == "order" and not doc.is_legacy:
 		from vet_design_board import design_order
 
-		# None while there is no order category to pick: the task is scored 0 until one is chosen.
-		if cat := design_order.category_needed(category):
+		# None while there is no order category to pick: the task is scored 0 until one is chosen. One the Creative Lead
+		# chose is kept.
+		if not design_order.keeps_category(doc, category) and (cat := design_order.category_needed(category)):
 			values["category"] = cat.name
 			if changed := design_order.category_note(doc.category, cat):
 				notes.append(changed)
@@ -969,7 +979,8 @@ def approve(task: str, seen_round: int, seen_edits: int = 0) -> str:
 		(flow.SUBMITTED,),
 		flow.DONE,
 		event={"event": "approved", "note": f"Lần {seen_round}"},
-		where={"rounds_count": (seen_round,)},
+		# The category the points were read from: a change of it since makes the approval refuse.
+		where={"rounds_count": (seen_round,), "category": (doc.category,)},
 		done_at=now,
 		done_day=now.date(),
 		points=float(points),

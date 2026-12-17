@@ -651,6 +651,19 @@ describe('BoardGrid', () => {
       expect(within(cellOf('MUG-Z9', 'category')).getByText('Mug full print')).toBeTruthy()
     })
 
+    it('lets the Creative Lead change the category of a task the brief no longer takes', async () => {
+      const lead = { ...EVERY_EDIT, update: false, category: false, rescore: true }
+      const { save } = renderGrid({ rows: [todo({ status: 'in_progress', editable: lead })], setup: { cols: ['sku', 'category'], csize: null, rowh: null } })
+      await userEvent.click(cellOf('MUG-Z9', 'category'))
+      await userEvent.click(screen.getByRole('option', { name: /Mug full print/ }))
+      expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ name: 'DT-9' }), { category: 'CAT-FULL' })
+    })
+
+    it('sends the Creative Lead to the sheet for the category of a done task, and says why a cell stays shut', () => {
+      renderGrid({ rows: [todo({ status: 'done', editable: { ...EVERY_EDIT, update: false, category: false, rescore: false }, locked: { category: 'closed', rescore: 'sheet' } })], setup: { cols: ['sku', 'category'], csize: null, rowh: null } })
+      expect(reasonOf(cellOf('MUG-Z9', 'category'))).toBe('Đổi trong task (cần lý do).')
+    })
+
     it('closes a list on Escape without saving, and gives the focus back to its cell', async () => {
       const { save } = renderGrid({ rows: [todo()] })
       await userEvent.click(cellOf('MUG-Z9', 'priority'))
