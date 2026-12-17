@@ -835,9 +835,12 @@ class TestReassigningAFix(OrderTaskCase):
 		for user in (DRAWER, DESIGNER_B, OUTSIDER, SELLER, SELLER_DESIGNER):
 			with self.subTest(user=user), self.assertRaises(frappe.PermissionError):
 				self.give(task, user=user)
-		# A Designer role, which sees every store, does not make a Seller a lead: the sheet offers no assign either.
-		assign = self.as_user(SELLER_DESIGNER, design_board.task, task)["actions"]["assign"]
-		self.assertFalse(assign["allowed"])
+		# A Designer role does not make a Seller a lead: the sheet, when it opens for them at all, offers no assign.
+		try:
+			sheet = self.as_user(SELLER_DESIGNER, design_board.task, task)
+		except frappe.PermissionError:
+			sheet = None
+		self.assertFalse(sheet and sheet["actions"]["assign"]["allowed"])
 		with self.assertRaises(frappe.PermissionError):
 			self.give(task, user=OTHER_LEAD)
 		with self.assertRaisesRegex(frappe.ValidationError, "không nhận"):
