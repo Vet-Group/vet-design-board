@@ -18,8 +18,8 @@ OWN_GATE_ENDPOINTS = {
 	# (`design.task.work`) reads their own row (`_require_reader`); the month writes are `vet_design_board.design_points`.
 	*(("design_points.py", name) for name in ("month", "designer_month", "export_month")),
 	# The design catalog: the board's readers and the product owners read it (`_require_reader`, never a partner); the
-	# categories and their points need `design.catalog.manage`, the product codes `design.product.manage`, then the
-	# DocPerm of the DocType.
+	# categories and their points and the channel store of a design store need `design.catalog.manage`, the product codes
+	# `design.product.manage`, then the DocPerm of the DocType.
 	*(
 		("design_catalog.py", name)
 		for name in (
@@ -29,6 +29,8 @@ OWN_GATE_ENDPOINTS = {
 			"save_category",
 			"save_product",
 			"set_product_code",
+			"stores",
+			"set_store_channel",
 		)
 	),
 	# The design overview: the board's readers, then the store scope of every count; the performance of the designers is

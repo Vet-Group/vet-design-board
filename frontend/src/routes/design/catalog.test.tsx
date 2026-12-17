@@ -6,19 +6,21 @@ import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SessionProvider, type Query, type Paged } from '@vet/ui'
 import { bootOf, bootState, settleThenCleanup, mockViewport, query } from '@vet/ui/test-support'
-import type { DesignCatalogOptions, DesignCategoryFilters, DesignCategoryRow, DesignPointsImpact } from '../../types/design-catalog'
+import type { DesignCatalogOptions, DesignCategoryFilters, DesignCategoryRow, DesignPointsImpact, DesignStoreList, DesignStoreRow } from '../../types/design-catalog'
 import { DesignCatalog } from './catalog'
 
 type Asked = { filters: DesignCategoryFilters; q: string; page: number; sort: string }
 const state: {
   page: Query<Paged<DesignCategoryRow>>
   options: Query<DesignCatalogOptions>
+  stores: Query<DesignStoreList>
   asked: Asked[]
   impact: DesignPointsImpact | null
   impactOf: (string | null)[]
 } = {
   page: query<Paged<DesignCategoryRow>>(null),
   options: query<DesignCatalogOptions>(null),
+  stores: query<DesignStoreList>(null),
   asked: [],
   impact: null,
   impactOf: [],
@@ -26,6 +28,7 @@ const state: {
 const saveCategory = vi.fn()
 const saveProduct = vi.fn()
 const setProductCode = vi.fn()
+const setStoreChannel = vi.fn()
 const upload = vi.fn()
 
 vi.mock('@vet/ui-src/lib/frappe-core', async (original) => (await import('@vet/ui/test-support')).withBoot(await original<object>()))
@@ -43,6 +46,8 @@ vi.mock('../../lib/design-catalog-api', async (importOriginal) => ({
   useSaveCategory: () => ({ run: saveCategory, busy: false }),
   useSaveProduct: () => ({ run: saveProduct, busy: false }),
   useSetProductCode: () => ({ run: setProductCode, busy: false }),
+  useDesignStores: () => state.stores,
+  useSetStoreChannel: () => ({ run: setStoreChannel, busy: false }),
   usePointsImpact: (category: string | null) => {
     state.impactOf.push(category)
     return query(category ? state.impact : null)
@@ -80,6 +85,25 @@ const catalogOf = (can: DesignCatalogOptions['can']): DesignCatalogOptions => ({
   lines: can.products ? [{ name: 'MUG-LINE', title: 'Cốc' }, { name: 'CUP-LINE', title: 'Cốc cao' }] : [],
   can,
 })
+const designStore = (extra: Partial<DesignStoreRow> = {}): DesignStoreRow => ({
+  name: 'VET-A',
+  store_code: 'VA',
+  label: 'Store A',
+  status: 'live',
+  partner: 0,
+  internal: 0,
+  channel_store: null,
+  ...extra,
+})
+const storesOf = (rows: DesignStoreRow[], channels = true): DesignStoreList => ({
+  rows,
+  channel_stores: channels
+    ? [
+        { name: 'SHOP-A', display_name: 'Shop A' },
+        { name: 'SHOP-B', display_name: null },
+      ]
+    : [],
+})
 const LEAD_CAN = { categories: true, products: false }
 const PRODUCTS_CAN = { categories: false, products: true }
 const pageOf = (rows: DesignCategoryRow[]) => query<Paged<DesignCategoryRow>>({ rows, total: rows.length, page: 1, page_size: 50 })
@@ -109,11 +133,13 @@ beforeEach(() => {
   bootState.offline = false
   state.page = pageOf([category(), category({ name: 'DCAT-0002', category_name: 'Áo in hai mặt', product: 'TEE', group_name: 'Áo', points: 3.5, active: 0 })])
   state.options = query(catalogOf(LEAD_CAN))
+  state.stores = query(storesOf([designStore(), designStore({ name: 'VET-B', store_code: 'VB', label: 'Store B', channel_store: 'SHOP-A' })]))
   state.asked = []
   state.impact = { waiting: 0, done: 0, history: [] }
   state.impactOf = []
   saveCategory.mockReset().mockResolvedValue({ name: 'DCAT-0003' })
   saveProduct.mockReset().mockResolvedValue({ name: 'CUP' })
+  setStoreChannel.mockReset().mockResolvedValue({ name: 'VET-A', channel_store: 'SHOP-B' })
   setProductCode.mockReset().mockResolvedValue({ product: 'CUP-TALL', created: true, moved: 1, turned_off: ['MUG'] })
   upload.mockReset().mockResolvedValue('file-0001')
 })
@@ -409,5 +435,76 @@ describe('DesignCatalog', () => {
     const dialog = screen.getByRole('dialog', { name: 'Sản phẩm TEE' })
     expect((within(dialog).getByLabelText('Đang dùng') as HTMLInputElement).disabled).toBe(true)
     expect(within(dialog).getByText('Mã đã tắt không bật lại được.')).toBeTruthy()
+  })
+  it('lists the design stores with their channel store and warns about a live store that takes no order', () => {
+    state.stores = query(
+      storesOf([
+        designStore(),
+        designStore({ name: 'VET-B', store_code: 'VB', label: 'Store B', channel_store: 'SHOP-A' }),
+        designStore({ name: 'VET-C', store_code: 'VC', label: 'Store C', status: 'legacy' }),
+        designStore({ name: 'VET-D', store_code: 'VD', label: 'Store D', internal: 1, channel_store: 'SHOP-B' }),
+        designStore({ name: 'VET-E', store_code: 'VE', label: 'Store E', partner: 1 }),
+      ]),
+    )
+    renderCatalog('/design/catalog?tab=stores')
+    const table = screen.getByRole('table', { name: 'Store thiết kế' })
+    expect(within(table).getByText('SHOP-A · Shop A')).toBeTruthy()
+    expect(within(table).getByText('SHOP-B')).toBeTruthy()
+    // Only the live store of the company with no channel store is flagged.
+    expect(within(table).getAllByText('Chưa gắn')).toHaveLength(1)
+    expect(within(table).getByText('Chưa mở trên ERP')).toBeTruthy()
+    expect(within(table).getByText('Nội bộ')).toBeTruthy()
+    expect(within(table).getByText('Đối tác')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Thêm loại' })).toBeNull()
+    // A partner's and an internal store have no button to change the channel store.
+    expect(within(table).getAllByRole('button', { name: /channel store của/ })).toHaveLength(3)
+    expect(within(table).queryByRole('button', { name: /channel store của VD/ })).toBeNull()
+    expect(within(table).queryByRole('button', { name: /channel store của VE/ })).toBeNull()
+  })
+
+  it('lets the Creative Lead link a store to a channel store and says so', async () => {
+    renderCatalog('/design/catalog?tab=stores')
+    const table = screen.getByRole('table', { name: 'Store thiết kế' })
+    await userEvent.click(within(table).getByRole('button', { name: 'Gắn channel store của VA' }))
+    const dialog = screen.getByRole('dialog', { name: 'Channel store của VA' })
+    const save = within(dialog).getByRole('button', { name: 'Lưu' }) as HTMLButtonElement
+    expect(save.disabled).toBe(true)
+    await userEvent.selectOptions(within(dialog).getByLabelText('Channel store'), 'SHOP-B')
+    await userEvent.click(save)
+    expect(setStoreChannel).toHaveBeenCalledWith({ store: 'VET-A', channel_store: 'SHOP-B' })
+    expect(await screen.findByText('Đã gắn store VA với SHOP-B')).toBeTruthy()
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('lets the Creative Lead unlink a store from its channel store', async () => {
+    setStoreChannel.mockResolvedValue({ name: 'VET-B', channel_store: null })
+    renderCatalog('/design/catalog?tab=stores')
+    const table = screen.getByRole('table', { name: 'Store thiết kế' })
+    await userEvent.click(within(table).getByRole('button', { name: 'Đổi channel store của VB' }))
+    const dialog = screen.getByRole('dialog', { name: 'Channel store của VB' })
+    expect((within(dialog).getByLabelText('Channel store') as HTMLSelectElement).value).toBe('SHOP-A')
+    await userEvent.selectOptions(within(dialog).getByLabelText('Channel store'), '')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Lưu' }))
+    expect(setStoreChannel).toHaveBeenCalledWith({ store: 'VET-B' })
+    expect(await screen.findByText('Đã bỏ channel store của VB')).toBeTruthy()
+  })
+
+  it('keeps the dialog open with the refusal when the server refuses the link', async () => {
+    setStoreChannel.mockRejectedValue({ kind: 'server', status: 417, title: 'Máy chủ báo lỗi', detail: 'Không có channel store này.' })
+    renderCatalog('/design/catalog?tab=stores')
+    await userEvent.click(within(screen.getByRole('table', { name: 'Store thiết kế' })).getByRole('button', { name: 'Gắn channel store của VA' }))
+    const dialog = screen.getByRole('dialog', { name: 'Channel store của VA' })
+    await userEvent.selectOptions(within(dialog).getByLabelText('Channel store'), 'SHOP-A')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Lưu' }))
+    expect(await within(dialog).findByText('Không có channel store này.')).toBeTruthy()
+  })
+
+  it('shows the readers the stores without a button to change them', () => {
+    state.options = query(catalogOf({ categories: false, products: false }))
+    state.stores = query(storesOf([designStore()], false))
+    renderCatalog('/design/catalog?tab=stores', READER)
+    const table = screen.getByRole('table', { name: 'Store thiết kế' })
+    expect(within(table).getByText('Store A')).toBeTruthy()
+    expect(within(table).queryByRole('button', { name: /channel store của/ })).toBeNull()
   })
 })

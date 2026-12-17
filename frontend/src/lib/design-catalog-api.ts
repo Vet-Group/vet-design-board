@@ -1,5 +1,5 @@
 import { useMutation, useQuery, type Mutation, type Query, type Paged } from '@vet/ui'
-import type { DesignCatalogOptions, DesignCategoryFilters, DesignCategoryRow, DesignPointsImpact, DesignProductCodeResult } from '../types/design-catalog'
+import type { DesignCatalogOptions, DesignCategoryFilters, DesignCategoryRow, DesignPointsImpact, DesignProductCodeResult, DesignStoreList } from '../types/design-catalog'
 
 const SCREEN = 'vet_design_board.screens.design_catalog'
 
@@ -11,6 +11,8 @@ export const DESIGN_CATALOG_METHOD = {
   saveProduct: `${SCREEN}.save_product`,
   setProductCode: `${SCREEN}.set_product_code`,
   pointsImpact: `${SCREEN}.points_impact`,
+  stores: `${SCREEN}.stores`,
+  setStoreChannel: `${SCREEN}.set_store_channel`,
 } as const
 
 export const DESIGN_CATALOG_PATH = '/design/catalog'
@@ -41,3 +43,10 @@ export const useSaveProduct = (): Mutation<{ values: string; name?: string }, { 
 /** `categories` is the JSON of the category names; a code that does not exist yet is made with `label` and `product_line`. */
 export const useSetProductCode = (): Mutation<{ categories: string; product_code: string; label?: string; product_line?: string }, DesignProductCodeResult> =>
   useMutation(DESIGN_CATALOG_METHOD.setProductCode)
+
+/** The design stores with their channel stores; asks nothing while `enabled` is false (the tab is not open). */
+export const useDesignStores = (enabled: boolean): Query<DesignStoreList> => useQuery(DESIGN_CATALOG_METHOD.stores, undefined, enabled)
+
+/** Link the store `store` to `channel_store`, or unlink it when `channel_store` is left out or empty. */
+export const useSetStoreChannel = (): Mutation<{ store: string; channel_store?: string }, { name: string; channel_store: string | null }> =>
+  useMutation(DESIGN_CATALOG_METHOD.setStoreChannel)
