@@ -18,6 +18,11 @@ export default function BoardSpace() {
       {/* No path of its own: /design alone is not found. */}
       <Route element={<DesignSpace />}>
         <Route path="board" element={<DesignBoard />} />
+        {/* The same board locked to a part of the tasks; a key apiece, so a person's move between them starts a fresh board. */}
+        <Route path="templates" element={<DesignBoard key="templates" scope="templates" />} />
+        <Route path="video" element={<DesignBoard key="video" scope="video" />} />
+        <Route path="orders" element={<DesignBoard key="order" scope="order" />} />
+        <Route path="internal" element={<DesignBoard key="internal" scope="internal" />} />
         <Route path="requests" element={<DesignRequests />} />
         <Route path="points" element={<DesignPoints />} />
         <Route path="overview" element={<DesignOverview />} />

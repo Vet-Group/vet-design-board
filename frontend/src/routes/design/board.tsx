@@ -39,7 +39,7 @@ import {
 } from '@vet/ui'
 import { CreateTaskDialog, type TaskPrefill } from '../../components/design-task-dialogs'
 import { DesignTaskSheet, PriorityChip, STATUS_TONE, SalesChip } from '../../components/design-task-sheet'
-import { boardKey, claimWithUndo, DESIGN_COLUMNS, DESIGN_FEATURE, DESIGN_GRID_SORT_LIMIT, DESIGN_PRIORITY_LABEL, DESIGN_ROWS_PAGE, DESIGN_SHOWN_MAX, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, skuLabel, useAssignDesignTask, useBoardPatch, useDesignBoard, useDesignBoardOptions, useDesignColumnPage, useChangeDesignCategory, useClaimDesignTask, useDesignGrid, useDesignRows, useDesignSuggest, useOptimisticMove, useSetDesignPriority, useUnclaimDesignTask, useUpdateDesignTask, type ShownCards, type UndoMove } from '../../lib/design-board-api'
+import { boardKey, claimWithUndo, DESIGN_COLUMNS, DESIGN_FEATURE, DESIGN_GRID_SORT_LIMIT, DESIGN_PRIORITY_LABEL, DESIGN_ROWS_PAGE, DESIGN_SHOWN_MAX, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, skuLabel, useAssignDesignTask, useBoardPatch, useDesignBoard, useDesignBoardOptions, useDesignColumnPage, useChangeDesignCategory, useClaimDesignTask, useDesignFilterTotals, useDesignGrid, useDesignRows, useDesignSuggest, useOptimisticMove, useSetDesignPriority, useUnclaimDesignTask, useUpdateDesignTask, type ShownCards, type UndoMove } from '../../lib/design-board-api'
 import { useDesignTaskMoves } from '../../lib/design-board-realtime'
 import { presetFor, readPresetChoice, writePresetChoice, type BoardPresetId } from '../../lib/remembered-design-board'
 import { useCollapsedColumns, useLarkFolds } from './board-collapse'
@@ -50,7 +50,9 @@ import { BoardGrid, GRID_GROUPS, GRID_HEIGHT_KEYS } from './board-grid'
 import { describeChange, rescores, type GridChange, type GridEdit } from './board-grid-edit'
 import { ListCoverPreview } from './board-list-preview'
 import { hiddenByFilters } from './board-created-hidden'
-import { CreatedDaysFilter, createdText } from './board-created-filter'
+import { CreatedDaysFilter, createdText, type DateField } from './board-created-filter'
+import { SCOPE_SETUP, storesOf } from './board-scope'
+import { FilterTotals } from './board-totals'
 import { SuggestSearch } from './board-suggest'
 import { condFilter, condToUrl, FilterChip, FreeFilter, FreeFilterChips, parseCond, type FreeCond } from './board-free-filter'
 import { ColumnScroll, DragCard, DropColumn, laneKey, scrollWhileHeld, useBoardDrag, type BoardDrag } from './board-drag'
@@ -62,6 +64,7 @@ import type {
   DesignBoardColumns,
   DesignBoardFilters,
   DesignBoardOptions,
+  DesignBoardScope,
   DesignColumnStatus,
   DesignTaskCard,
   DesignTaskRow,
@@ -107,7 +110,7 @@ const PARTNER_ROLE = 'VET Design Partner'
 
 /**
  * What the address carries (`?store=&designer=&unassigned=1&type=&due=&priority=1|2&mine=1&legacy=0|1&q=&view=list|board&lanes=designer&task=&decide=1`,
- * and `from=&to=` for the days the task was asked for, `category=`, `product=`, `by=` for its requester, `theme=`, `cond=` for the free filter): a link from the
+ * and `from=&to=` for the days the task was asked for, `done_from=&done_to=` for the days it was approved, `category=`, `product=`, `by=` for its requester, `theme=`, `cond=` for the free filter): a link from the
  * bell, Web Push or a Lark card opens the same board, list and sheet for whoever receives it. `done=all` lifts the 30
  * days of "Xong" on the board, and `cover=all` the gallery's pictures only; `status`, `page` and `sort` belong to the list; `step` opens the sheet at the step a card
  * dropped on a column asks for. `view=list` is the phone's; on a computer it opens the grid. `view=grid` lays the list's rows out as a Lark Base grid, grouped by `group=`, sorted by `sort=`, and set up by `cols=` (the columns shown, in order), `csize=` (their widths) and `rowh=` (the row height). `lanes=designer` splits each column of the board into one lane per designer (a computer only; the list, the gallery and a phone ignore it).
@@ -141,6 +144,8 @@ const urlParsers = {
   step: parseAsStringLiteral(['submit', 'pause', 'claim'] as const),
   from: parseAsString,
   to: parseAsString,
+  done_from: parseAsString,
+  done_to: parseAsString,
   category: parseAsString,
   product: parseAsString,
   by: parseAsString,
@@ -166,6 +171,8 @@ interface FilterValues {
   cover: 'all' | null
   from: string | null
   to: string | null
+  done_from: string | null
+  done_to: string | null
   category: string | null
   product: string | null
   by: string | null
@@ -198,7 +205,7 @@ const PRESETS: Record<BoardPresetId, Preset> = {
   requested: { label: 'Tôi yêu cầu', on: { mine: 1 }, off: { mine: null }, active: (url) => Boolean(url.mine), counted: 1, keyed: true },
 }
 
-const CLEARED: FilterValues = { store: null, designer: null, unassigned: null, assigned: null, asked: null, open: null, type: null, due: null, priority: null, mine: null, legacy: null, q: null, status: null, done: null, cover: null, from: null, to: null, category: null, product: null, by: null, theme: null, cond: null }
+const CLEARED: FilterValues = { store: null, designer: null, unassigned: null, assigned: null, asked: null, open: null, type: null, due: null, priority: null, mine: null, legacy: null, q: null, status: null, done: null, cover: null, from: null, to: null, done_from: null, done_to: null, category: null, product: null, by: null, theme: null, cond: null }
 
 interface ColumnView {
   status: DesignColumnStatus
@@ -769,21 +776,22 @@ function columnsOf(board: DesignBoardColumns): ColumnView[] {
  * Bảng thiết kế (`/design/board`): every design task of the person's stores by status, or as a list, under filters kept
  * in the address. A card opens the task's sheet (`?task=`); a move made there shows on the board at once and comes
  * back if the server refuses it. A card dragged onto another column takes the move that leads there, and the Ctrl+K
- * palette of the Workspace finds a task (`DesignTaskResults`). "Tạo task" for people who ask for design.
+ * palette of the Workspace finds a task (`DesignTaskResults`). "Tạo task" for people who ask for design. With a `scope`
+ * (`/design/templates`, `/video`, `/orders`, `/internal`) it is the same board locked to a part of the tasks by its route.
  */
-export function DesignBoard() {
+export function DesignBoard({ scope }: { scope?: DesignBoardScope } = {}) {
   const boot = useBoot()
   const allowed = hasFeature(boot.data, DESIGN_FEATURE.read)
   if (!boot.data) return boot.error ? <ErrorNotice error={boot.error} /> : boot.offline ? <OfflineNotice onRetry={boot.reload} /> : <BoardSkeleton />
   if (!allowed) return hasFeature(boot.data, DESIGN_FEATURE.fulfillment) ? <OrderTaskOnly /> : <NotFound />
-  return <BoardScreen mayCreate={hasFeature(boot.data, DESIGN_FEATURE.create)} mayManage={hasFeature(boot.data, DESIGN_FEATURE.manage)} mayWork={hasFeature(boot.data, DESIGN_FEATURE.work)} mayDecide={hasFeature(boot.data, DESIGN_FEATURE.decide)} />
+  return <BoardScreen scope={scope} mayCreate={hasFeature(boot.data, DESIGN_FEATURE.create)} mayManage={hasFeature(boot.data, DESIGN_FEATURE.manage)} mayWork={hasFeature(boot.data, DESIGN_FEATURE.work)} mayDecide={hasFeature(boot.data, DESIGN_FEATURE.decide)} />
 }
 
-function BoardScreen({ mayCreate, mayManage, mayWork, mayDecide }: { mayCreate: boolean; mayManage: boolean; mayWork: boolean; mayDecide: boolean }) {
+function BoardScreen({ scope, mayCreate, mayManage, mayWork, mayDecide }: { scope?: DesignBoardScope; mayCreate: boolean; mayManage: boolean; mayWork: boolean; mayDecide: boolean }) {
   const session = useSession()
   const [density] = useDensity(session.user, session.roles)
   const [cardDensity, setCardDensity] = useCardDensity(session.user)
-  const [collapsed, toggleColumn] = useCollapsedColumns(session.user)
+  const [collapsed, toggleColumn] = useCollapsedColumns(session.user, scope, scope ? SCOPE_SETUP[scope].folded : [])
   const [larkFoldedStored, toggleLark] = useLarkFolds(session.user)
   const [url, setUrl] = useQueryStates(urlParsers, { history: 'push' })
   // Lark is all the person asked to see: its group stays open.
@@ -825,16 +833,25 @@ function BoardScreen({ mayCreate, mayManage, mayWork, mayDecide }: { mayCreate: 
   const free = parseCond(url.cond)
   const partner = session.roles.includes(PARTNER_ROLE)
   // An address that names a view (`?view=`) is as explicit as one that names a filter.
-  const noFilter = !(url.view || url.lanes || url.store || url.designer || url.unassigned || url.assigned || url.asked || url.open || url.type || url.due || url.priority || url.mine || url.legacy != null || url.q?.trim() || url.status || url.done || url.from || url.to || url.category || url.product || url.by || url.theme?.trim() || url.cond)
+  // A scoped screen has no work type to choose: the one in its address is not a filter of it.
+  const workType = scope ? null : url.type
+  const options = useDesignBoardOptions()
+  const allStores = options.data?.stores ?? []
+  // The screen offers the stores its tasks sit in; a task is made in any live one.
+  const stores = storesOf(scope, allStores)
+  // A store of the address that is not one of the screen's is no filter of it, as a work type is not (a link or a view of another screen).
+  const store = scope && options.data && url.store && !stores.some((entry) => entry.name === url.store) ? null : url.store
+  const noFilter = !(url.view || url.lanes || store || url.designer || url.unassigned || url.assigned || url.asked || url.open || workType || url.due || url.priority || url.mine || url.legacy != null || url.q?.trim() || url.status || url.done || url.from || url.to || url.done_from || url.done_to || url.category || url.product || url.by || url.theme?.trim() || url.cond)
 
   const shared: DesignBoardFilters = {
-    ...(url.store ? { design_store: url.store } : {}),
+    ...(scope ? { scope } : {}),
+    ...(store ? { design_store: store } : {}),
     ...(url.designer ? { designer: url.designer } : {}),
     ...(url.unassigned ? { unassigned: 1 as const } : {}),
     ...(url.assigned ? { assigned: url.assigned } : {}),
     ...(url.asked ? { asked: url.asked } : {}),
     ...(url.open ? { open: 1 as const } : {}),
-    ...(url.type ? { work_type: url.type } : {}),
+    ...(workType ? { work_type: workType } : {}),
     ...(url.due ? { due: url.due } : {}),
     ...(url.priority ? { priority: Number(url.priority) as 1 | 2 } : {}),
     ...(url.mine ? { mine: 1 as const } : {}),
@@ -842,6 +859,8 @@ function BoardScreen({ mayCreate, mayManage, mayWork, mayDecide }: { mayCreate: 
     ...(url.q?.trim() ? { q: url.q.trim() } : {}),
     ...(url.from ? { from: url.from } : {}),
     ...(url.to ? { to: url.to } : {}),
+    ...(url.done_from ? { done_from: url.done_from } : {}),
+    ...(url.done_to ? { done_to: url.done_to } : {}),
     ...(url.category ? { category: url.category } : {}),
     ...(url.product ? { product: url.product } : {}),
     ...(url.by ? { requested_by: url.by } : {}),
@@ -859,13 +878,14 @@ function BoardScreen({ mayCreate, mayManage, mayWork, mayDecide }: { mayCreate: 
   const coverOnly = gallery && url.cover !== 'all'
   const rowFilters: DesignBoardFilters = coverOnly ? { ...listFilters, cover: 1 } : listFilters
 
-  const options = useDesignBoardOptions()
   const filterKey = boardKey(boardFilters)
   const counts = shown?.key === filterKey ? shown.counts : {}
   const halted = stopped?.key === filterKey ? stopped.by : {}
   const board = useDesignBoard(boardFilters, !list, counts)
   const pageRows = useDesignRows(rowFilters, url.page, sort, list && !grid)
   const gridRead = useDesignGrid(listFilters, url.sort ?? '', url.group ?? '', grid)
+  // The toolbar's total says what the view's own filters match, whichever view it is. A design partner is not let read it (`vet_contract.PARTNER_METHODS`, which erp lists too).
+  const filterTotals = useDesignFilterTotals(list ? rowFilters : boardFilters, !partner, !list)
   // The grid keeps its rows by group, and reads its totals apart from them; the other views read a page.
   const rows = grid ? { data: gridRead.totals && { rows: Object.values(gridRead.rows).flat(), total: gridRead.totals.total }, loading: gridRead.totals === null && !gridRead.error, error: gridRead.error, offline: gridRead.offline, reload: gridRead.reload } : pageRows
   const listTop = useRef<HTMLDivElement>(null)
@@ -891,7 +911,10 @@ function BoardScreen({ mayCreate, mayManage, mayWork, mayDecide }: { mayCreate: 
   const undoKey = `${filtersNow}|${url.view ?? ''}`
   if (toast?.undo && toast.undoKey !== undoKey) setToast(null)
 
-  const reload = () => (list ? rows.reload() : board.reload())
+  const reload = () => {
+    filterTotals.reload()
+    return list ? rows.reload() : board.reload()
+  }
   const patch = useBoardPatch(list ? null : boardFilters, counts)
   // When the board last read everything: a patch reads only moved cards, so a cover, a sale or a late badge that
   // changed without a move waits for the next full read.
@@ -907,6 +930,8 @@ function BoardScreen({ mayCreate, mayManage, mayWork, mayDecide }: { mayCreate: 
   // full read is old, reads everything. As often as a full read (`SCREEN_GAP_MS`): `changed` asks the same counts.
   useDesignTaskMoves((moved) => {
     if (list || !moved || Date.now() - readAll.current > FULL_READ_MS) return reloadAll()
+    // The board reads only the moved cards: the total follows the move too.
+    filterTotals.reload()
     patch(moved).then((result) => result === 'fallback' && reloadAll(), reloadAll)
   }, SCREEN_GAP_MS)
 
@@ -1088,13 +1113,22 @@ function BoardScreen({ mayCreate, mayManage, mayWork, mayDecide }: { mayCreate: 
     }
   }
 
-  const stores = options.data?.stores ?? []
-  // "Tạo task" starts on the store the board is narrowed to, when the form offers it (a live store).
-  const create = () => setCreating({ prefill: stores.some((store) => store.name === url.store && store.status === 'live') ? { design_store: url.store! } : null })
+  // "Tạo task" starts on the store the board is narrowed to, when the form offers it (a live store), and on the work type of the video screen.
+  const create = () => {
+    const prefill: TaskPrefill = { ...(scope === 'video' ? { work_type: 'video' as const } : {}), ...(store && allStores.some((entry) => entry.name === store && entry.status === 'live') ? { design_store: store } : {}) }
+    setCreating({ prefill: Object.keys(prefill).length ? prefill : null })
+  }
   const designers = options.data?.designers ?? []
   const categories = options.data?.categories ?? []
   const products = options.data?.products ?? []
   const requesters = options.data?.requesters ?? []
+  // One date filter holds one range: the days the task was asked for, or the days it was approved.
+  const dateField: DateField = url.done_from || url.done_to ? 'done' : 'created'
+  const dateFrom = (dateField === 'done' ? url.done_from : url.from) ?? ''
+  const dateTo = (dateField === 'done' ? url.done_to : url.to) ?? ''
+  const doneRanged = Boolean(url.done_from || url.done_to)
+  const setDates = (field: DateField, range: { from: string; to: string }) =>
+    setFilter(field === 'done' ? { done_from: range.from || null, done_to: range.to || null, from: null, to: null } : { from: range.from || null, to: range.to || null, done_from: null, done_to: null })
   const columns = useMemo(() => (board.data ? columnsOf(board.data) : null), [board.data])
   const boardEmpty = columns?.every((column) => column.count === 0) ?? false
   // The order the lead sees: the loaded "Chờ duyệt" cards of the board, or the submitted rows of the list page.
@@ -1102,11 +1136,11 @@ function BoardScreen({ mayCreate, mayManage, mayWork, mayDecide }: { mayCreate: 
   const nextReview = submitted?.find((entry) => entry.name !== url.task)?.name ?? null
   const withSales = grid ? gridRead.totals?.sums.sales !== undefined : (rows.data?.rows.some((row) => row.sales !== undefined) ?? false)
   const tableColumns = useMemo(() => listColumns(options.data, open, withSales), [options.data, open, withSales])
-  const activeFilters = [url.store, url.designer, url.unassigned, url.assigned, url.asked, url.open, url.type, url.due, url.priority, url.mine, url.legacy != null, list ? url.status : null, list ? null : url.done, gallery ? url.cover : null, url.from || url.to, url.category, url.product, url.by, url.theme, free].filter(Boolean).length
+  const activeFilters = [store, url.designer, url.unassigned, url.assigned, url.asked, url.open, workType, url.due, url.priority, url.mine, url.legacy != null, list ? url.status : null, list ? null : url.done, gallery ? url.cover : null, url.from || url.to || url.done_from || url.done_to, url.category, url.product, url.by, url.theme, free].filter(Boolean).length
   // The role preset's own filters (a status for the lead, the designer and the open statuses for a designer, mine for a
   // seller) are the person's default view, not filters to count or clear.
   const reviewPreset = presetOn && presetId === 'review'
-  const moreActive = [url.legacy != null, url.unassigned, url.type, url.due, url.priority, list && !reviewPreset ? url.status : null, list ? null : url.done, url.from || url.to, url.category, url.product, url.by, url.theme, free].filter(Boolean).length
+  const moreActive = [url.legacy != null, url.unassigned, workType, url.due, url.priority, list && !reviewPreset ? url.status : null, list ? null : url.done, url.from || url.to || url.done_from || url.done_to, url.category, url.product, url.by, url.theme, free].filter(Boolean).length
   const ownFilters = activeFilters - (presetOn && preset ? preset.counted : 0)
   // No task at all (a first run): not a filter to clear, but a first task to create for a person who may.
   const empty = options.data?.has_tasks === false ? (
@@ -1224,7 +1258,7 @@ function BoardScreen({ mayCreate, mayManage, mayWork, mayDecide }: { mayCreate: 
           </Button>
         </div>
       ) : null}
-      <Select aria-label="Store" className={FILTER_SELECT} value={url.store ?? ''} onChange={(event) => setFilter({ store: event.target.value || null })}>
+      <Select aria-label="Store" className={FILTER_SELECT} value={store ?? ''} onChange={(event) => setFilter({ store: event.target.value || null })}>
         <option value="">Mọi store</option>
         {stores.map((store) => (
           <option key={store.name} value={store.name}>
@@ -1283,7 +1317,7 @@ function BoardScreen({ mayCreate, mayManage, mayWork, mayDecide }: { mayCreate: 
           ))}
         </Select>
       ) : null}
-      <CreatedDaysFilter from={url.from ?? ''} to={url.to ?? ''} onChange={(range) => setFilter({ from: range.from || null, to: range.to || null })} />
+      <CreatedDaysFilter field={dateField} from={dateFrom} to={dateTo} onChange={setDates} />
       <Select aria-label="Hạn" className={FILTER_SELECT} value={url.due ?? ''} onChange={(event) => setFilter({ due: (event.target.value || null) as DesignBoardFilters['due'] | null })}>
         <option value="">Mọi hạn</option>
         {DUE.map((entry) => (
@@ -1305,7 +1339,7 @@ function BoardScreen({ mayCreate, mayManage, mayWork, mayDecide }: { mayCreate: 
   const rareChips = [
     url.product ? { key: 'product', text: `Sản phẩm: ${products.find((product) => product.name === url.product)?.label || url.product}`, clear: { product: null } } : null,
     url.by ? { key: 'by', text: `Người yêu cầu: ${requesters.find((person) => person.name === url.by)?.full_name || url.by}`, clear: { by: null } } : null,
-    url.from || url.to ? { key: 'created', text: createdText(url.from ?? '', url.to ?? ''), clear: { from: null, to: null } } : null,
+    dateFrom || dateTo ? { key: 'created', text: createdText(dateFrom, dateTo, dateField), clear: { from: null, to: null, done_from: null, done_to: null } } : null,
     url.due ? { key: 'due', text: `Hạn: ${DUE.find((entry) => entry.key === url.due)?.label ?? url.due}`, clear: { due: null } } : null,
     url.priority ? { key: 'priority', text: `Mức ưu tiên: ${PRIORITY_FILTER.find((entry) => entry.key === url.priority)?.label ?? url.priority}`, clear: { priority: null } } : null,
   ].filter((chip) => chip !== null)
@@ -1328,14 +1362,16 @@ function BoardScreen({ mayCreate, mayManage, mayWork, mayDecide }: { mayCreate: 
       <Toggle pressed={Boolean(url.unassigned)} onChange={(next) => setFilter({ unassigned: next ? 1 : null, designer: null })}>
         Chưa giao
       </Toggle>
-      <Select aria-label="Loại việc" className={FILTER_SELECT} value={url.type ?? ''} onChange={(event) => setFilter({ type: (event.target.value || null) as DesignWorkType | null })}>
-        <option value="">Mọi loại việc</option>
-        {WORK_TYPES.map((type) => (
-          <option key={type} value={type}>
-            {DESIGN_WORK_TYPE_LABEL[type]}
-          </option>
-        ))}
-      </Select>
+      {scope ? null : (
+        <Select aria-label="Loại việc" className={FILTER_SELECT} value={url.type ?? ''} onChange={(event) => setFilter({ type: (event.target.value || null) as DesignWorkType | null })}>
+          <option value="">Mọi loại việc</option>
+          {WORK_TYPES.map((type) => (
+            <option key={type} value={type}>
+              {DESIGN_WORK_TYPE_LABEL[type]}
+            </option>
+          ))}
+        </Select>
+      )}
       <Select aria-label="Loại thiết kế" className={FILTER_SELECT} value={url.category ?? ''} onChange={(event) => setFilter({ category: event.target.value || null })}>
         <option value="">Mọi loại thiết kế</option>
         {categories.map((category) => (
@@ -1390,8 +1426,8 @@ function BoardScreen({ mayCreate, mayManage, mayWork, mayDecide }: { mayCreate: 
           Ưu tiên trước
         </Toggle>
       )}
-      {list || queueOn ? null : (
-        // The queue leaves the done tasks out, so the done column would only be empty.
+      {list || queueOn || doneRanged ? null : (
+        // The queue leaves the done tasks out, so the done column would only be empty; a range of approval days says how far back to look.
         <Toggle pressed={url.done !== 'all'} onChange={(next) => setFilter({ done: next ? null : 'all' })}>
           Xong 30 ngày
         </Toggle>
@@ -1421,7 +1457,7 @@ function BoardScreen({ mayCreate, mayManage, mayWork, mayDecide }: { mayCreate: 
       {/* The shell's top bar already names the page on a phone: the title stays for screen readers only, so the actions fit one row. */}
       <div className="contents mobile:[&_h1]:sr-only mobile:[&>div>div:first-child]:absolute">
       <PageHeader
-        title="Bảng thiết kế"
+        title={scope ? SCOPE_SETUP[scope].title : 'Bảng thiết kế'}
         actions={
           <>
             <div role="group" aria-label="Cách xem" className="flex gap-1">
@@ -1451,7 +1487,7 @@ function BoardScreen({ mayCreate, mayManage, mayWork, mayDecide }: { mayCreate: 
                 </Button>
               ))}
             </div>
-            {partner ? null : <SavedViewsMenu list="design_board" skipDefault={Boolean(url.task || presetId)} />}
+            {partner ? null : <SavedViewsMenu list={scope ? `design_board_${scope}` : 'design_board'} skipDefault={Boolean(url.task || presetId)} />}
             {list ? null : <ShortcutHint open={keys.help} onOpenChange={keys.setHelp} mayDecide={mayDecide} mayCreate={mayCreate} maySelect={mayManage} mineLabel={preset?.keyed ? preset.label : 'Của tôi'} />}
             {phone ? null : createButton}
           </>
@@ -1509,6 +1545,7 @@ function BoardScreen({ mayCreate, mayManage, mayWork, mayDecide }: { mayCreate: 
           ) : null}
         </>
       )}
+      <FilterTotals totals={filterTotals.data} />
       {chips.length ? (
         <div role="group" aria-label="Lọc thêm đang bật" className="flex min-w-0 flex-wrap items-center gap-2">
           {chips.map((chip) => (
@@ -1665,7 +1702,7 @@ function BoardScreen({ mayCreate, mayManage, mayWork, mayDecide }: { mayCreate: 
         onClose={() => setCreating(null)}
         onCreated={(created, _prefill, brief) => {
           setCreating(null)
-          if (hiddenByFilters(list ? rowFilters : shared, brief, created.sku, todayInVietnam(), list, session.user)) {
+          if (hiddenByFilters(list ? rowFilters : shared, brief, created.sku, todayInVietnam(), list, session.user, allStores.find((entry) => entry.name === brief.design_store)?.internal)) {
             setToast({ id: Date.now(), text: `Đã tạo task ${created.sku}. Bộ lọc đang ẩn task này.`, next: 'Mở task', task: created.task, filters: filtersNow })
           } else say(`Đã tạo task ${created.sku}`)
           reload()

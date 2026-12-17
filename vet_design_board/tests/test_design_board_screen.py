@@ -672,6 +672,222 @@ class TestOtherStore(BoardCase):
 		self.assertEqual((len(capped["rows"]), capped["total"]), (1, listed["total"]))
 
 
+class TestScopes(BoardCase):
+	"""Each screen of the board is the same board locked to a part of its tasks: by work type, and for design tasks by
+	whether their store is the company's own."""
+
+	def setUp(self):
+		super().setUp()
+		frappe.db.set_value(STORE, "XYZ", "internal", 1)
+		self.video = self.new(work_type="video", product="VMUG")["task"]
+		# An order task sits in an internal store in production; here its work type is all that tells it apart.
+		self.order = self.new()["task"]
+		frappe.db.set_value(TASK, self.order, "work_type", "order")
+		self.designs = {self.todo, self.working, self.handed_in, self.done, self.returned, self.paused}
+
+	def board_names(self, filters, user=LEAD) -> set[str]:
+		return {name for names in self.cards(user, filters).values() for name in names}
+
+	def test_each_scope_shows_its_tasks_and_no_other_in_every_column(self):
+		self.assertEqual(self.board_names({"scope": "templates"}), self.designs)
+		self.assertEqual(self.board_names({"scope": "internal"}), {self.other})
+		self.assertEqual(self.board_names({"scope": "video"}), {self.video})
+		self.assertEqual(self.board_names({"scope": "order"}), {self.order})
+		self.assertEqual(
+			self.board_names({}), self.designs | {self.other, self.video, self.order}, "no scope: every task"
+		)
+
+	def test_the_list_the_grid_and_the_totals_read_the_same_scope(self):
+		listed = self.designs | {self.voided}
+		for scope, expected in (
+			("templates", listed),
+			("internal", {self.other}),
+			("video", {self.video}),
+			("order", {self.order}),
+		):
+			with self.subTest(scope=scope):
+				filters = {"scope": scope}
+				rows = self.as_user(LEAD, design_board.rows, filters, 0, 100)
+				self.assertEqual({row.name for row in rows["rows"]}, expected)
+				self.assertEqual(rows["total"], len(expected))
+				grid = self.as_user(LEAD, design_board.grid, filters)
+				self.assertEqual({row.name for row in grid["rows"]}, expected)
+				self.assertEqual(
+					self.as_user(LEAD, design_board.grid, filters, page_length=0)["total"], len(expected)
+				)
+				self.assertEqual(
+					self.as_user(LEAD, design_board.filter_totals, filters)["erp"]["tasks"], len(expected)
+				)
+
+	def test_the_other_reads_keep_the_scope(self):
+		# A move heard of a task of another screen brings no card, and counts stay the screen's own.
+		heard = self.as_user(LEAD, design_board.changed, [self.video], {"scope": "templates"})
+		self.assertNotIn(self.video, heard["cards"])
+		self.assertTrue(all(self.video not in column["names"] for column in heard["columns"].values()))
+		page = self.as_user(LEAD, design_board.column, "todo", {"scope": "video"})
+		self.assertEqual([card.name for card in page["cards"]], [self.video])
+		# What the search boxes offer, too.
+		frappe.db.set_value(TASK, self.video, "theme", "Reel of cats")
+		frappe.db.set_value(TASK, self.todo, "theme", "Cats on mugs")
+		offered = self.as_user(LEAD, design_board.suggest, "theme", {"scope": "video", "theme": "cats"})
+		self.assertEqual(offered, [{"theme": "Reel of cats", "count": 1}])
+
+	def test_late_counts_are_those_of_the_screen(self):
+		frappe.db.set_value(TASK, self.video, "deadline", now_datetime() - timedelta(days=1))
+
+		def late(scope):
+			columns = self.as_user(LEAD, design_board.board, {"scope": scope})["columns"]
+			return {status: column["late"] for status, column in columns.items()}
+
+		self.assertEqual(late("video")["todo"], 1)
+		self.assertEqual(late("templates")["todo"], 0)
+
+	def test_a_scope_never_widens_what_the_person_may_read(self):
+		self.assertEqual(self.board_names({"scope": "templates"}, SELLER_A), self.designs)
+		self.assertEqual(self.board_names({"scope": "internal"}, SELLER_A), set())
+		# The seller of the internal store's channel reads it there, and still not the other store.
+		self.assertEqual(self.board_names({"scope": "internal"}, SELLER_B), {self.other})
+		self.assertEqual(self.board_names({"scope": "templates"}, SELLER_B), set())
+
+	def test_a_work_type_beside_a_scope_narrows_it_and_cannot_leave_it(self):
+		self.assertEqual(self.board_names({"scope": "video", "work_type": "design"}), set())
+		self.assertEqual(self.board_names({"scope": "video", "work_type": "video"}), {self.video})
+
+	def test_a_scope_that_is_none_of_the_screens_is_refused(self):
+		for wrong in ("nope", "design", 5, ["video"], {"a": 1}):
+			with self.subTest(scope=wrong):
+				self.assertRaises(
+					frappe.ValidationError, self.as_user, LEAD, design_board.board, {"scope": wrong}
+				)
+		# An empty scope is none.
+		self.assertEqual(self.board_names({"scope": ""}), self.designs | {self.other, self.video, self.order})
+
+	def test_an_internal_screen_with_no_internal_store_read_shows_no_task(self):
+		frappe.db.set_value(STORE, "XYZ", "internal", 0)
+		# A task with no store is not in a store that is internal.
+		frappe.db.set_value(TASK, self.todo, "design_store", None)
+		self.assertEqual(self.board_names({"scope": "internal"}), set())
+		self.assertIn(self.other, self.board_names({"scope": "templates"}))
+
+	def test_the_options_say_which_stores_are_the_companys_own(self):
+		stores = {store.name: store.internal for store in self.as_user(LEAD, design_board.options)["stores"]}
+		self.assertEqual((stores["XYZ"], stores["ABC"]), (1, 0))
+
+
+class TestApprovalDays(BoardCase):
+	"""The day a task was approved bounds the board, the list and the totals, and lifts the cut of the done column."""
+
+	def setUp(self):
+		super().setUp()
+		self.long_ago = getdate() - timedelta(days=design_board.DONE_DAYS + 10)
+		frappe.db.set_value(TASK, self.done, {"done_day": self.long_ago, "points": 3})
+
+	def done_names(self, filters, user=SELLER_A) -> list[str]:
+		return self.cards(user, filters)["done"]
+
+	def test_a_range_lifts_the_cut_of_the_done_column_and_leaves_the_tasks_not_done_out(self):
+		self.assertEqual(self.done_names({}), [])
+		ranged = {"done_from": str(self.long_ago), "done_to": str(self.long_ago)}
+		self.assertEqual(self.done_names(ranged), [self.done])
+		self.assertEqual(self.cards(SELLER_A, ranged)["todo"], [])
+		# Both days are included; a day past either end leaves the task out.
+		self.assertEqual(self.done_names({"done_from": str(self.long_ago)}), [self.done])
+		self.assertEqual(self.done_names({"done_to": str(self.long_ago)}), [self.done])
+		self.assertEqual(self.done_names({"done_from": str(self.long_ago + timedelta(days=1))}), [])
+		self.assertEqual(self.done_names({"done_to": str(self.long_ago - timedelta(days=1))}), [])
+		# A task with no approval day is not "before" any day.
+		self.assertEqual(self.cards(SELLER_A, {"done_to": str(getdate())})["todo"], [])
+
+	def test_the_list_the_grid_and_the_search_boxes_read_the_range_too(self):
+		inside = {"done_from": str(self.long_ago), "done_to": str(self.long_ago)}
+		outside = {"done_from": str(getdate())}
+		for read in (design_board.rows, design_board.grid):
+			with self.subTest(read=read.__name__):
+				self.assertEqual(
+					[row.name for row in self.as_user(SELLER_A, read, inside)["rows"]], [self.done]
+				)
+				self.assertEqual(self.as_user(SELLER_A, read, outside)["rows"], [])
+
+	def test_a_day_that_is_none_is_refused(self):
+		for key in ("done_from", "done_to"):
+			for wrong in ("2026-13-01", "yesterday", 5, "20261209", "9999-12-31"):
+				with self.subTest(key=key, wrong=wrong):
+					self.assertRaises(
+						frappe.ValidationError, self.as_user, SELLER_A, design_board.board, {key: wrong}
+					)
+
+
+class TestFilterTotals(BoardCase):
+	"""The toolbar's total: the tasks and the points of the done ones under the filters, the board's own and Lark's apart."""
+
+	def totals(self, filters=None, user=SELLER_A):
+		return self.as_user(user, design_board.filter_totals, filters)
+
+	def test_it_counts_the_tasks_and_adds_the_points_of_the_done_ones_only(self):
+		frappe.db.set_value(TASK, self.done, "points", 3)
+		frappe.db.set_value(TASK, self.todo, "points", 5)
+		listed = self.as_user(SELLER_A, design_board.rows, None, 0, 100)
+		self.assertEqual(
+			self.totals(), {"erp": {"tasks": listed["total"], "points": 3}, "lark": {"tasks": 0, "points": 0}}
+		)
+
+	def test_it_agrees_with_the_grids_bar_under_the_same_filters(self):
+		for filters in (None, {"status": "done"}, {"design_store": "ABC", "q": "MUG"}):
+			with self.subTest(filters=filters):
+				bar = self.as_user(SELLER_A, design_board.grid, filters, page_length=0)
+				found = self.totals(filters)
+				self.assertEqual(found["erp"]["tasks"] + found["lark"]["tasks"], bar["total"])
+				self.assertEqual(found["erp"]["points"] + found["lark"]["points"], bar["sums"]["points"])
+
+	def test_by_column_counts_what_the_boards_columns_hold_and_no_other_task(self):
+		old = self.done_task()
+		frappe.db.set_value(
+			TASK, old, {"done_day": getdate() - timedelta(days=design_board.DONE_DAYS + 5), "points": 4}
+		)
+		columns = self.as_user(SELLER_A, design_board.board)["columns"]
+		held = sum(column["count"] for column in columns.values())
+		on_board = self.as_user(SELLER_A, design_board.filter_totals, None, 1)["erp"]
+		every = self.totals()["erp"]
+		self.assertEqual(on_board["tasks"], held)
+		# The void task and the done task past the cut are in the list and the grid, not on the board.
+		self.assertEqual(every["tasks"], held + 2)
+		self.assertEqual(every["points"] - on_board["points"], 4)
+		# Every done task is on the board when it is asked for.
+		all_done = self.as_user(SELLER_A, design_board.filter_totals, {"all_done": 1}, 1)["erp"]
+		self.assertEqual(all_done["points"], every["points"])
+
+	def test_the_lark_rows_are_counted_apart_and_never_added_to_the_boards_own(self):
+		frappe.db.set_value(TASK, self.legacy_task("done"), "points", 7)
+		both = self.totals(None, LEAD)
+		self.assertEqual(both["lark"], {"tasks": 1, "points": 7})
+		self.assertNotEqual(both["erp"]["tasks"], both["lark"]["tasks"])
+		# A source the filters leave out is not read, and says none rather than zero.
+		only_erp = self.totals({"legacy": 0}, LEAD)
+		self.assertEqual((only_erp["lark"], only_erp["erp"]), (None, both["erp"]))
+		only_lark = self.totals({"legacy": 1}, LEAD)
+		self.assertEqual((only_lark["erp"], only_lark["lark"]), (None, both["lark"]))
+
+	def test_it_follows_the_scope_and_the_range_of_approval_days(self):
+		frappe.db.set_value(TASK, self.done, "points", 3)
+		self.assertEqual(self.totals({"scope": "video"}, LEAD)["erp"], {"tasks": 0, "points": 0})
+		today = {"done_from": str(getdate()), "done_to": str(getdate())}
+		self.assertEqual(self.totals({"scope": "templates", **today}, LEAD)["erp"], {"tasks": 1, "points": 3})
+		self.assertEqual(
+			self.totals({"done_from": str(getdate() + timedelta(days=1))}, LEAD)["erp"]["tasks"], 0
+		)
+
+	def test_it_is_for_the_board_readers_and_counts_nothing_of_another_store(self):
+		self.assertRaises(frappe.PermissionError, self.as_user, OUTSIDER, design_board.filter_totals, None)
+		# The seller of the other store does not count the first store's tasks.
+		self.assertEqual(self.totals(None, SELLER_B)["erp"]["tasks"], 1)
+		self.assertEqual(self.totals({"design_store": "ABC"}, SELLER_B)["erp"]["tasks"], 0)
+
+	def test_a_filter_that_is_none_is_refused(self):
+		self.assertRaises(
+			frappe.ValidationError, self.as_user, SELLER_A, design_board.filter_totals, {"nope": 1}
+		)
+
+
 class TestGridPages(BoardCase):
 	"""The grid sorts, groups and adds up in the server, so no row of it is out of reach."""
 

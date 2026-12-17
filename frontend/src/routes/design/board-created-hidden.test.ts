@@ -4,8 +4,8 @@ import { hiddenByFilters } from './board-created-hidden'
 
 const TODAY = '2026-12-13'
 const args: CreateArgs = { work_type: 'design', design_store: 'S1', category: 'CAT-MUG', personalized: 0, quantity: 1, theme: 'Cats and dogs', priority: 0 }
-const hidden = (filters: Parameters<typeof hiddenByFilters>[0], given: Partial<CreateArgs> = {}, list = false, sku = 'MUG-ABC70') =>
-  hiddenByFilters(filters, { ...args, ...given }, sku, TODAY, list, 'me@example.test')
+const hidden = (filters: Parameters<typeof hiddenByFilters>[0], given: Partial<CreateArgs> = {}, list = false, sku = 'MUG-ABC70', internalStore?: 0 | 1) =>
+  hiddenByFilters(filters, { ...args, ...given }, sku, TODAY, list, 'me@example.test', internalStore)
 
 describe('hiddenByFilters', () => {
   it('hides nothing without filters or with filters the task meets', () => {
@@ -31,6 +31,24 @@ describe('hiddenByFilters', () => {
     expect(hidden({ assigned: 'me', open: 1 })).toBe(false)
     expect(hidden({ assigned: 'me', open: 1 }, { designer: 'a@example.test' })).toBe(true)
     expect(hidden({ assigned: 'me', open: 1 }, { designer: 'me@example.test' })).toBe(false)
+  })
+
+  it('hides a task from a screen of another work type, and from every range of approval days, which a new task is not in', () => {
+    expect(hidden({ scope: 'templates' })).toBe(false)
+    expect(hidden({ scope: 'internal' })).toBe(false)
+    expect(hidden({ scope: 'video' })).toBe(true)
+    expect(hidden({ scope: 'video' }, { work_type: 'video' })).toBe(false)
+    expect(hidden({ scope: 'templates' }, { work_type: 'video' })).toBe(true)
+    // Nobody makes an order task here.
+    expect(hidden({ scope: 'order' })).toBe(true)
+    // The store the task is made in: the company's own is not on the templates screen, nor another on the internal one; an unknown store hides nothing for sure.
+    expect(hidden({ scope: 'templates' }, {}, false, 'MUG-ABC70', 1)).toBe(true)
+    expect(hidden({ scope: 'templates' }, {}, false, 'MUG-ABC70', 0)).toBe(false)
+    expect(hidden({ scope: 'internal' }, {}, false, 'MUG-ABC70', 0)).toBe(true)
+    expect(hidden({ scope: 'internal' }, {}, false, 'MUG-ABC70', 1)).toBe(false)
+    expect(hidden({ scope: 'internal' })).toBe(false)
+    expect(hidden({ done_from: '2026-12-01' })).toBe(true)
+    expect(hidden({ done_to: TODAY })).toBe(true)
   })
 
   it('hides a task from a view that keeps only the tasks with a picture, which a new one has not', () => {

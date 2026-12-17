@@ -13,13 +13,22 @@ const has = (text: string | undefined, part: string) => fold(text ?? '').include
  * Whether the filters in force surely hide the task just created from `args` (it is new: "Chờ làm", not from Lark,
  * asked for `today` by the person who made it). Only what the dialog knows is tested, and only to a certain "no": the
  * requester, the free filter, the kind of day a deadline falls on and the product of a design task are left alone.
- * `list` is true where the status filter applies (the list and the gallery); `user` is the person who made it.
+ * `list` is true where the status filter applies (the list and the gallery); `user` is the person who made it;
+ * `internalStore` is the `internal` flag of the store it was made in, when the options know it.
  */
-export function hiddenByFilters(filters: DesignBoardFilters, args: CreateArgs, sku: string, today: string, list: boolean, user: string): boolean {
-  const { design_store, designer, work_type, status, due, unassigned, assigned, legacy, q, priority, from, to, category, product, theme, cover } = filters
+export function hiddenByFilters(filters: DesignBoardFilters, args: CreateArgs, sku: string, today: string, list: boolean, user: string, internalStore?: 0 | 1): boolean {
+  const { scope, design_store, designer, work_type, status, due, unassigned, assigned, legacy, q, priority, from, to, done_from, done_to, category, product, theme, cover } = filters
   return (
     (design_store !== undefined && design_store !== args.design_store) ||
     (work_type !== undefined && work_type !== args.work_type) ||
+    // The screen's work type: a task made here is a design or a video, never an order task.
+    (scope !== undefined && (scope === 'order' || args.work_type !== (scope === 'video' ? 'video' : 'design'))) ||
+    // The store the task is made in is the company's own or not: only a store the options name is known.
+    (internalStore !== undefined && scope === 'templates' && Boolean(internalStore)) ||
+    (internalStore !== undefined && scope === 'internal' && !internalStore) ||
+    // A task just made is not approved.
+    done_from !== undefined ||
+    done_to !== undefined ||
     (category !== undefined && category !== args.category) ||
     (designer !== undefined && designer !== args.designer) ||
     (unassigned !== undefined && Boolean(args.designer)) ||

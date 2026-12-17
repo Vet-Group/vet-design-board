@@ -7,6 +7,7 @@
   it (a board read again keeps what "Xem thêm" loaded); a done card only for `DONE_DAYS` unless the filter `all_done` is on; a void task is in no column;
 - `column(status, filters, start)`: the next `PAGE` cards of one column;
 - `rows(filters, start, page_length, order_by)`: one page of the list view and its total;
+- `filter_totals(filters)`: how many tasks and how many points of done tasks the filters match, the board's own and the Lark rows apart;
 - `grid(filters, sort, group, key, start, page_length)`: the grid view, which sorts, groups and adds up in the server: a page of
   its rows (at most `GRID_MAX` an answer) and their total, or with no `page_length` the totals of the bar and the groups' headers;
 - `task(name)`: the sheet of one task: its fields (with `sales`), rounds with the pins on their images (`design_pins`),
@@ -24,7 +25,9 @@ another store is counted nowhere and answers as one that does not exist. Filters
 void: with `assigned`, a designer's queue), `unassigned` (no designer yet), `legacy` (absent: every task, the board's own first in a column; 0: the board's own tasks; 1: only the
 rows taken over from Lark), `q` (start of the SKU),
 `all_done`, `cover` (1: only tasks with a picture), `priority` (1: high and urgent, 2: urgent only), `sort` (`priority`: the urgent ones first in each
-column), `from` and `to` (the day the task was asked for, both included), `category`, `product`, `requested_by` (not for
+column), `from` and `to` (the day the task was asked for, both included), `done_from` and `done_to` (the day it was approved, both
+included: with one of them the done column is not cut to `DONE_DAYS`), `scope` (the screen the board is locked to: `templates`,
+`internal`, `video` or `order`, see `SCOPES`), `category`, `product`, `requested_by` (not for
 a partner, who reads no requester), `theme` (a part of the theme) and `cond`, the free filter: up to
 `free_filter.MAX_ROWS` conditions "field, operator, value" joined by all or any of them, on the allow-list of
 `core.board_free_filter` only. Nothing here writes.
@@ -91,8 +94,13 @@ STATUS_EVENTS = (
 	# The designer took the round back: in progress again (`design_task.recall_submission`).
 	"submission_recalled",
 )
+# The four screens of the board, each a scope locked by its route. The work type decides: an order task sits in the internal
+# store VET but is only on the order screen. `templates` and `internal` are the design tasks of the other stores and of the
+# internal ones.
+SCOPES = frozenset({"templates", "internal", "video", "order"})
 FILTERS = frozenset(
 	{
+		"scope",
 		"design_store",
 		"designer",
 		"work_type",
@@ -111,6 +119,8 @@ FILTERS = frozenset(
 		"sort",
 		"from",
 		"to",
+		"done_from",
+		"done_to",
 		"category",
 		"product",
 		"requested_by",
@@ -249,9 +259,34 @@ def overdue_filters(now) -> list:
 	return [["deadline", "is", "set"], ["deadline", "<", now], ["status", "not in", list(flow.NOT_ACTIVE)]]
 
 
+def _done_ranged(given: dict) -> bool:
+	"""Whether the filters bound the day a task was approved."""
+	return given.get("done_from") not in (None, "") or given.get("done_to") not in (None, "")
+
+
+def _scope_where(scope) -> list:
+	"""The filters of a screen's scope. The internal stores are read through the store register, so a person never
+	reaches a store they may not read by naming it."""
+	if not isinstance(scope, str) or scope not in SCOPES:
+		frappe.throw(_("Bộ lọc không hợp lệ."))
+	if scope in ("video", "order"):
+		return [["work_type", "=", scope]]
+	internal = frappe.get_list(STORE, filters={"internal": 1}, pluck="name", limit_page_length=0)
+	if scope == "internal":
+		# No internal store seen: no task. A store in the list would not do: the list reads an empty store as "", which
+		# would match the tasks that have none; no name is empty.
+		return [
+			["work_type", "=", "design"],
+			*([["design_store", "in", internal]] if internal else [["name", "in", [""]]]),
+		]
+	return [["work_type", "=", "design"], *([["design_store", "not in", internal]] if internal else [])]
+
+
 def _where(given: dict) -> tuple[list, list]:
 	"""(filters, or-filters) of `given`, whatever the column."""
 	where = []
+	if given.get("scope") not in (None, ""):
+		where += _scope_where(given["scope"])
 	legacy = given.get("legacy")
 	if legacy not in (None, ""):
 		if legacy not in (0, 1, "0", "1"):
@@ -299,6 +334,17 @@ def _where(given: dict) -> tuple[list, list]:
 		if day is None:
 			frappe.throw(_("Bộ lọc không hợp lệ."))
 		where.append(["requested_at", op, get_datetime(day + timedelta(days=shift))])
+	for key, op in (("done_from", ">="), ("done_to", "<=")):
+		value = given.get(key)
+		if value in (None, ""):
+			continue
+		day = free_filter.day_of(value)
+		if day is None:
+			frappe.throw(_("Bộ lọc không hợp lệ."))
+		where.append(["done_day", op, day])
+	if _done_ranged(given):
+		# An empty day compares as 0001-01-01, so a task not done would be "before" any day.
+		where.append(["done_day", "is", "set"])
 	priority = given.get("priority")
 	if priority not in (None, ""):
 		if priority not in (flow.HIGH, flow.URGENT, str(flow.HIGH), str(flow.URGENT)):
@@ -351,9 +397,10 @@ def _mixed(given: dict) -> bool:
 
 
 def _in_column(status: str, given: dict) -> list:
-	"""The filters of one column: its status, and for done the last `DONE_DAYS` unless `all_done`."""
+	"""The filters of one column: its status, and for done the last `DONE_DAYS` unless `all_done` or a range of approval days
+	(`done_from`, `done_to`) is asked for, which says how far back to look."""
 	extra = [["status", "=", status]]
-	if status == flow.DONE and not cint(given.get("all_done")):
+	if status == flow.DONE and not cint(given.get("all_done")) and not _done_ranged(given):
 		extra.append(["done_day", ">=", (now_datetime() - timedelta(days=DONE_DAYS)).date()])
 	return extra
 
@@ -601,7 +648,7 @@ def _page(
 	return _cards(found) if cards else found
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["GET"])
 def options() -> dict:
 	access.require(READ)
 	designers = frappe.get_all(
@@ -613,7 +660,7 @@ def options() -> dict:
 	stores = frappe.get_list(
 		STORE,
 		filters={"status": ["in", ["live", "legacy"]]},
-		fields=["name", "label", "status", "default_designer"],
+		fields=["name", "label", "status", "default_designer", "internal"],
 		order_by="name asc",
 		limit_page_length=0,
 	)
@@ -961,6 +1008,48 @@ def grid(
 			total = _count(where, either)
 	# The flags are worked out before `_cards` hides a requester from a design partner, on the names the moves compare.
 	return {"rows": _cards(_editable(found)), "total": total}
+
+
+# A read, light: the toolbar's total of the filters in force, in whichever view.
+@frappe.whitelist(methods=["GET"])
+def filter_totals(filters: dict | str | None = None, by_column: int = 0) -> dict:
+	"""How many tasks the filters match and how many points their done tasks hold, the board's own tasks (`erp`) and the
+	rows taken over from Lark (`lark`) apart: the two are paid by different books, so they are never added up. The source
+	the filters leave out is None. The same filters and store scope as `grid`. With `by_column` the tasks are those the
+	board's columns hold (no void task, the done ones as `_in_column` cuts them), so the total agrees with the board; else
+	every task the filters match, as the list and the grid do."""
+	access.require(READ)
+	given = _parse(filters)
+	where, either = _where(given)
+	parts = (
+		[[["status", "not in", [flow.DONE, flow.VOID]]], _in_column(flow.DONE, given)]
+		if cint(by_column)
+		else [[]]
+	)
+	found = {0: {"tasks": 0, "points": 0}, 1: {"tasks": 0, "points": 0}}
+	for part in parts:
+		for row in frappe.get_list(
+			TASK,
+			filters=_flat(where + part),
+			or_filters=either,
+			fields=[
+				"is_legacy",
+				"status",
+				{"COUNT": "*", "as": "total"},
+				{"SUM": "points", "as": "points"},
+			],
+			group_by="is_legacy, status",
+			limit_page_length=0,
+		):
+			source = found[cint(row.is_legacy)]
+			source["tasks"] += int(row.total)
+			if row.status == flow.DONE:
+				source["points"] += flt(row.points)
+	legacy = given.get("legacy")
+	return {
+		key: found[flag] if legacy in (None, "") or cint(legacy) == flag else None
+		for key, flag in (("erp", 0), ("lark", 1))
+	}
 
 
 def _grid_sums(where: list, either: list) -> dict:

@@ -15,6 +15,7 @@ import type {
   DesignOverview,
   DesignOverviewQuery,
   DesignDuplicate,
+  DesignFilterTotals,
   DesignGridTotals,
   DesignPriority,
   DesignSkuMatch,
@@ -43,6 +44,7 @@ export const DESIGN_BOARD_METHOD = {
   changed: `${SCREEN}.changed`,
   rows: `${SCREEN}.rows`,
   grid: `${SCREEN}.grid`,
+  filterTotals: `${SCREEN}.filter_totals`,
   task: `${SCREEN}.task`,
   duplicates: `${SCREEN}.duplicates`,
   suggest: `${SCREEN}.suggest`,
@@ -285,6 +287,10 @@ export const designRowsParams = (filters: DesignBoardFilters, page: number, sort
 
 export const useDesignRows = (filters: DesignBoardFilters, page: number, sort: string, enabled = true): Query<DesignTaskRows> =>
   useQuery(DESIGN_BOARD_METHOD.rows, designRowsParams(filters, page, sort), enabled, { keepPrevious: true })
+
+/** The tasks and points of the filters in force, for the toolbar of every view; the board's own and the Lark rows apart. `byColumn`: the tasks the board's columns hold, not every one the filters match. */
+export const useDesignFilterTotals = (filters: DesignBoardFilters, enabled = true, byColumn = false): Query<DesignFilterTotals> =>
+  useQuery(DESIGN_BOARD_METHOD.filterTotals, { ...filterParams(filters), ...(byColumn ? { by_column: 1 } : {}) }, enabled, { keepPrevious: true })
 
 /** Rows a read of the grid asks for at a time. */
 export const DESIGN_GRID_PAGE = 100
