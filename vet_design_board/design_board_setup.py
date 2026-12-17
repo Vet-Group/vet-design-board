@@ -10,6 +10,7 @@ from frappe import _
 from vet_erp.contract import access
 from vet_erp.contract.access import UNSCOPED, store_scope
 
+from vet_design_board.core import design_points as core_points
 from vet_design_board.core import design_sku as core_sku
 
 STORE, COUNTER, PRODUCT, CATEGORY, SKU = (
@@ -89,9 +90,15 @@ def missing() -> list[str]:
 	if not settings.designers:
 		found.append(_("Cài đặt bảng thiết kế chưa có designer nào."))
 	listed = {row.user for row in settings.designers}
-	scored = set(
-		frappe.get_all(TASK, filters={"status": "done", "points": [">", 0]}, pluck="designer", distinct=True)
-	)
+	scored = {
+		core_points.points_owner(t.work_type, t.designer, t.first_designer)
+		for t in frappe.get_all(
+			TASK,
+			filters={"status": "done", "points": [">", 0]},
+			fields=["work_type", "designer", "first_designer"],
+			distinct=True,
+		)
+	}
 	scored |= set(
 		frappe.get_all(
 			REQUEST, filters={"status": "Accepted", "points": [">", 0]}, pluck="designer", distinct=True

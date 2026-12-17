@@ -120,6 +120,12 @@ def bonus(params: Params, month_points: Number, required: Number) -> Bonus:
 	return Bonus(excess, ratio, f"tier{tier}", excess, int(amount))
 
 
+def points_owner(work_type: str, designer: str | None, first_designer: str | None) -> str | None:
+	"""Who a done task's points belong to: its designer, except for an order task, whose points are written by the first
+	hand-in and stay with the designer who made it, whoever answers a later fix (`design_task.assign` of a pending fix)."""
+	return (first_designer or designer) if work_type == "order" else designer
+
+
 def leader_bonus(params: Params, team_excess: Number) -> tuple[int, int]:
 	"""(rate, amount) of the team leader for the summed excess of the team's own designers (outsourced ones excluded)."""
 	excess = dec(team_excess)

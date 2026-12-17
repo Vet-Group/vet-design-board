@@ -11,6 +11,7 @@ Pure functions, no Frappe.
 import unicodedata
 from datetime import datetime
 
+from vet_design_board.core import design_points
 from vet_design_board.core import design_task_flow as flow
 
 # The columns the grid sorts by: the ids of its columns.
@@ -147,11 +148,26 @@ def group_key(group: str, row: dict) -> str:
 	return "" if value in (None, "") else str(value)
 
 
-def totals(rows: list[dict], group: str | None, sold: dict[str, int] | None) -> dict:
+def owner_of(row: dict) -> str | None:
+	"""Who the points of `row` are paid to (`design_points.points_owner`): the grid lists an order task whose fix was given
+	to another designer under that one, and sums its points by its owner."""
+	return design_points.points_owner(row.get("work_type"), row.get("designer"), row.get("first_designer"))
+
+
+def credited(row: dict, narrowed: bool) -> bool:
+	"""Whether the points of done `row` are summed. Under a filter on a designer (`narrowed`) a task listed under its current
+	designer, who is not its owner, adds none: they are another designer's. The owner's own filter does not list the
+	task, so the points screen is the book of pay."""
+	return not narrowed or owner_of(row) == row.get("designer")
+
+
+def totals(rows: list[dict], group: str | None, sold: dict[str, int] | None, narrowed: bool = False) -> dict:
 	"""What the grid adds up over `rows`: the rounds, the points of the done tasks and, when `sold` (orders by SKU) is
 	given, the orders, where a SKU that several tasks share counts once. With `group`, each group's tasks and points of
 	done tasks, labelled with the name beside its key where the row has one."""
-	points = lambda found: sum((row.get("points") or 0) for row in found if row["status"] == DONE)  # noqa: E731
+	points = lambda found: sum(  # noqa: E731
+		(row.get("points") or 0) for row in found if row["status"] == DONE and credited(row, narrowed)
+	)
 	sums = {"rounds_count": sum(row.get("rounds_count") or 0 for row in rows), "points": points(rows)}
 	if sold is not None:
 		sums["sales"] = sum(sold.get(sku, 0) for sku in {row["sku"] for row in rows if row.get("sku")})
@@ -160,13 +176,24 @@ def totals(rows: list[dict], group: str | None, sold: dict[str, int] | None) -> 
 		found: dict[str, list[dict]] = {}
 		for row in rows:
 			found.setdefault(group_key(group, row), []).append(row)
+		# A group by designer lists a task under its current designer and adds its points to its owner's group, which
+		# stands (with no task of its own) when the owner has no other task here.
+		owned: dict[str, float] | None = None
+		if group == "designer":
+			owned = {}
+			for row in rows:
+				if row["status"] == DONE:
+					owner = owner_of(row) or ""
+					owned[owner] = owned.get(owner, 0) + (row.get("points") or 0)
+			for owner in owned:
+				found.setdefault(owner, [])
 		label = {"designer": "designer_name", "category": "category_name"}.get(group)
 		groups = [
 			{
 				"key": key,
 				"label": next((row.get(label) for row in found_rows if label and row.get(label)), None),
 				"count": len(found_rows),
-				"points": points(found_rows),
+				"points": points(found_rows) if owned is None else owned.get(key, 0),
 			}
 			for key, found_rows in found.items()
 		]

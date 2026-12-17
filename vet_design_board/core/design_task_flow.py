@@ -27,7 +27,8 @@ STATUSES = (TODO, IN_PROGRESS, SUBMITTED, RETURNED, DONE, PAUSED, VOID)
 
 # action -> (statuses it starts from, status it ends in; None keeps the status)
 MOVES: dict[str, tuple[frozenset[str], str | None]] = {
-	"assign": (frozenset({TODO, IN_PROGRESS, RETURNED, PAUSED}), None),
+	# A done task is given to another designer only for a pending fix of an order task (`design_task.assign` checks it).
+	"assign": (frozenset({TODO, IN_PROGRESS, RETURNED, PAUSED, DONE}), None),
 	"update": (frozenset({TODO, PAUSED}), None),
 	"claim": (frozenset({TODO}), IN_PROGRESS),
 	# The designer gives a task back before any round is handed in.

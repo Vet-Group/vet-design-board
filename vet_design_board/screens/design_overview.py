@@ -27,6 +27,7 @@ from vet_erp.contract import access
 from vet_design_board import design_points
 from vet_design_board.core import board_free_filter as free_filter
 from vet_design_board.core import design_lead_stats
+from vet_design_board.core import design_points as core_points
 from vet_design_board.core import design_task_flow as flow
 from vet_design_board.design_board_setup import ROUND, TASK
 from vet_design_board.screens import design_board
@@ -39,8 +40,15 @@ STATS = "design.points.read"
 ALL = "all"
 
 
-def _grouped(where: list, by_status: bool = False) -> list:
-	keys = ["designer", "design_store", *(["status"] if by_status else [])]
+def _grouped(where: list, by_status: bool = False, owned: bool = False) -> list:
+	"""The tasks counted by designer and store (and status); with `owned`, also by what names who their points are paid to
+	(`design_points.owner_sql`), which `add` reads."""
+	keys = [
+		"designer",
+		"design_store",
+		*(["status"] if by_status else []),
+		*(["work_type", "first_designer"] if owned else []),
+	]
 	return frappe.get_list(
 		TASK,
 		filters=where,
@@ -89,11 +97,20 @@ def overview(
 
 	def add(rows: list, count: str | None = None) -> None:
 		for row in rows:
-			cell = cells.setdefault((row.designer, row.design_store), dict.fromkeys(COUNTS, 0))
+			# A done task counts for the designer its points are paid to; the open ones, for who holds the work.
+			who = (
+				core_points.points_owner(row.work_type, row.designer, row.first_designer)
+				if count == flow.DONE
+				else row.designer
+			)
+			cell = cells.setdefault((who, row.design_store), dict.fromkeys(COUNTS, 0))
 			cell[count or row.status] += int(row.n)
 
 	add(_grouped([*where, ["status", "in", list(OPEN)]], by_status=True))
-	add(_grouped([*where, ["status", "=", flow.DONE], ["done_day", "between", [first, last]]]), flow.DONE)
+	add(
+		_grouped([*where, ["status", "=", flow.DONE], ["done_day", "between", [first, last]]], owned=True),
+		flow.DONE,
+	)
 	late = [*where, *design_board.overdue_filters(now_datetime(), fixes=True)]
 	add(_grouped(free_filter.joined(late, "and")), "overdue")
 	rows = [
@@ -124,6 +141,9 @@ def designer_stats(
 	would narrow HR to the stores it asks designs for; the store scope is the one outside the board
 	(`access.store_condition(outside_audience=True)`), as for the points, so HR judges every designer.
 
+	An order task belongs to the designer who first handed it in, even when another answered a later fix
+	(`design_points.owner_sql`), so its on-time is judged on that hand-in.
+
 	The fields used: `done_day` (the month), `original_deadline` or else `deadline` (an order task that was sent back for a fix
 	got a new deadline, but its first hand-in is judged against the one it was made for), `done_at` (the approval moment), `started_at` (the claim
 	moment) and `rounds_count` (submissions; revisions = submissions - 1). A recalled round counts as a submission, as
@@ -144,7 +164,8 @@ def designer_stats(
 		conditions.append(scope)
 	extra = "".join(f" and {condition}" for condition in conditions)
 	# nosemgrep: frappe-sql-format-injection  # constants, %(name)s placeholders and the store condition (escaped) are formatted in
-	query = f"""select t.designer, count(*) as done,
+	owner = design_points.owner_sql("t")
+	query = f"""select {owner} as designer, count(*) as done,
 			sum(coalesce(t.original_deadline, t.deadline) is not null and t.done_at is not null) as with_deadline,
 			sum(coalesce(t.original_deadline, t.deadline) is not null and t.done_at is not null
 				and t.done_at <= coalesce(t.original_deadline, t.deadline)) as on_time,
@@ -153,8 +174,8 @@ def designer_stats(
 				then timestampdiff(second, t.started_at, t.done_at) end) / 86400 as avg_lead_days
 		from `tab{TASK}` t
 		where t.status = 'done' and t.done_day between %(first)s and %(last)s
-			and ifnull(t.designer, '') != ''{extra}
-		group by t.designer"""
+			and ifnull({owner}, '') != ''{extra}
+		group by {owner}"""
 	rows = [
 		{
 			"designer": row.designer,

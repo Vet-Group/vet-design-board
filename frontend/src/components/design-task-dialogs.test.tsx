@@ -759,6 +759,22 @@ describe('steps of the sheet', () => {
     await waitFor(() => expect(onDone).toHaveBeenCalledWith('Đã giao MUG-ABC61 cho Designer Two'))
   })
 
+  it('hands a pending fix of an order task to another designer and says the points stay', async () => {
+    runs.assign.mockResolvedValue('done')
+    const onDone = vi.fn()
+    render(<AssignStep task={fields({ status: 'done', fix_requested: 1, designer: DESIGNER })} options={options()} onBack={vi.fn()} onDone={onDone} />)
+    expect(screen.getByText(/Điểm và hạn sửa giữ nguyên/)).toBeTruthy()
+    await choose(null, 'Designer', /^Designer Two/)
+    await userEvent.click(screen.getByRole('button', { name: 'Giao' }))
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith('Đã giao MUG-ABC61 cho Designer Two'))
+    expect(runs.assign).toHaveBeenCalledWith({ task: 'DT-0001', designer: expect.any(String), seen_status: 'done' })
+  })
+
+  it('says nothing about points when a task is given before it is done', () => {
+    render(<AssignStep task={fields({ designer: DESIGNER })} options={options()} onBack={vi.fn()} onDone={vi.fn()} />)
+    expect(screen.queryByText(/Điểm và hạn sửa giữ nguyên/)).toBeNull()
+  })
+
   it('says so, and gives nothing to send, when no other designer can take the task', async () => {
     const onDone = vi.fn()
     const given = options()

@@ -995,7 +995,14 @@ GRID_LEAN = [
 	"points",
 	"is_legacy",
 	"fix_requested",
+	"first_designer",
 ]
+
+
+def _by_designer(given: dict) -> bool:
+	"""Whether the filters narrow the tasks to a designer's own (`designer`, `assigned`): then a task listed under its
+	current designer whose points are another's (`board_grid.credited`) adds none to the sums."""
+	return bool(given.get("designer") or given.get("assigned"))
 
 
 # A read, but the pages are sent as a POST like `column` (`useMutation`); the totals are a GET.
@@ -1028,10 +1035,10 @@ def grid(
 	if not length:
 		lean, truncated = _grid_lean(where, either, group, order)
 		sold = None if access.is_partner(frappe.session.user) else _sales(row["sku"] for row in lean)
-		found = board_grid.totals(lean, group, sold)
+		found = board_grid.totals(lean, group, sold, _by_designer(given))
 		if truncated:
 			# The rounds and the points are of every task the filters match; the orders stay those of the rows read.
-			found["sums"].update(_grid_sums(where, either))
+			found["sums"].update(_grid_sums(where, either, _by_designer(given)))
 		return {
 			**found,
 			"total": _count(where, either) if truncated else found["total"],
@@ -1068,7 +1075,9 @@ def grid(
 def filter_totals(filters: dict | str | None = None, by_column: int = 0) -> dict:
 	"""How many tasks the filters match and how many points their done tasks hold, the board's own tasks (`erp`) and the
 	rows taken over from Lark (`lark`) apart: the two are paid by different books, so they are never added up. The source
-	the filters leave out is None. The same filters and store scope as `grid`. With `by_column` the tasks are those the
+	the filters leave out is None. The same filters and store scope as `grid`. A task is listed under its current designer, and
+	its points go to the designer they are paid to (`board_grid.credited`): under a filter on a designer, the points of an
+	order task whose fix was given to him are not his. With `by_column` the tasks are those the
 	board's columns hold (no void task, the done ones as `_in_column` cuts them), so the total agrees with the board; else
 	every task the filters match, as the list and the grid do. `lark_unmapped`, only when there are any, is the part of
 	`lark` whose task has no ERP designer."""
@@ -1078,6 +1087,7 @@ def filter_totals(filters: dict | str | None = None, by_column: int = 0) -> dict
 		return {"erp": None, "lark": None}
 	given = _parse(filters)
 	where, either = _where(given)
+	narrowed = _by_designer(given)
 	legacy = given.get("legacy")
 	lark_read = legacy in (None, "") or cint(legacy) == 1
 	parts = (
@@ -1098,15 +1108,19 @@ def filter_totals(filters: dict | str | None = None, by_column: int = 0) -> dict
 				fields=[
 					"is_legacy",
 					"status",
+					"work_type",
+					"designer",
+					"first_designer",
 					{"COUNT": "*", "as": "total"},
 					{"SUM": "points", "as": "points"},
 				],
-				group_by="is_legacy, status",
+				group_by="is_legacy, status, work_type, designer, first_designer",
 				limit_page_length=0,
 			):
 				source = unmapped if only_unmapped else found[cint(row.is_legacy)]
 				source["tasks"] += int(row.total)
-				if row.status == flow.DONE:
+				# A Lark row has no first designer and is no order task: `credited` leaves its points as they are.
+				if row.status == flow.DONE and board_grid.credited(row, narrowed):
 					source["points"] += flt(row.points)
 	totals = {
 		key: found[flag] if legacy in (None, "") or cint(legacy) == flag else None
@@ -1118,20 +1132,29 @@ def filter_totals(filters: dict | str | None = None, by_column: int = 0) -> dict
 	return totals
 
 
-def _grid_sums(where: list, either: list) -> dict:
+def _grid_sums(where: list, either: list, narrowed: bool = False) -> dict:
 	"""The rounds and the points of the done tasks of every task the filters match, added up by the database: what the
 	grid's bar says when there are more tasks than `_grid_lean` reads."""
 	rows = frappe.get_list(
 		TASK,
 		filters=_flat(where),
 		or_filters=either,
-		fields=["status", {"SUM": "rounds_count", "as": "rounds"}, {"SUM": "points", "as": "points"}],
-		group_by="status",
+		fields=[
+			"status",
+			"work_type",
+			"designer",
+			"first_designer",
+			{"SUM": "rounds_count", "as": "rounds"},
+			{"SUM": "points", "as": "points"},
+		],
+		group_by="status, work_type, designer, first_designer",
 		limit_page_length=0,
 	)
 	return {
 		"rounds_count": sum(cint(row.rounds) for row in rows),
-		"points": sum(flt(row.points) for row in rows if row.status == flow.DONE),
+		"points": sum(
+			flt(row.points) for row in rows if row.status == flow.DONE and board_grid.credited(row, narrowed)
+		),
 	}
 
 
@@ -1463,7 +1486,8 @@ def _actions(doc, facts: dict | None = None) -> dict:
 	fulfillment = order and design_order.holds(facts)
 
 	def not_now(action: str) -> bool:
-		if action == "cancel_fix":
+		if action == "cancel_fix" or (action == "assign" and doc.status == flow.DONE):
+			# A done order task is given to another designer only while a fix is asked of it, as it is taken back.
 			return not (order and doc.status == flow.DONE and cint(doc.fix_requested))
 		if action in ("edit_submission", "recall_submission"):
 			return doc.status != flow.SUBMITTED or not doc.rounds or bool(doc.rounds[-1].decision)
@@ -1495,6 +1519,8 @@ def _actions(doc, facts: dict | None = None) -> dict:
 			reason = NO_RIGHT
 		elif not via_fulfillment and design_requester.not_theirs(feature, doc, user):
 			reason = "Chỉ người yêu cầu task này làm được."
+		elif action == "assign" and doc.status == flow.DONE and not design_requester.is_creative_lead(user):
+			reason = NO_RIGHT
 		elif doc.is_legacy and not (action == "annotate" and doc.status == flow.DONE):
 			reason = READ_ONLY
 		elif not_now(action):

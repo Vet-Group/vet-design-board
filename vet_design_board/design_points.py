@@ -3,6 +3,8 @@ writes of a month: its hand inputs, its close and reopening, a category changed 
 before the close. Every write needs `design.points.manage`; reopening a month is a System Manager's. A month covers
 every store, so only a person who sees every store changes it (`require_every_store`).
 
+- The points of an order task belong to its first designer (`first_designer`, `owner_sql`), whoever answers a later fix;
+  those of any other task, to its designer.
 - Points count on the approval day of a done task (rows taken over from Lark included, order rows too) and on the
   acceptance day of a scored order-bound request (`request_points`), site time. Every number read from the database
   enters as `Decimal(str(value))`, so no float reaches the formulas.
@@ -92,6 +94,12 @@ def params(settings: Document | None = None) -> core.Params:
 # ---------------------------------------------------------------- reading
 
 
+def owner_sql(alias: str = "") -> str:
+	"""`core.points_owner` as SQL for the task table (aliased `alias`), to select, group or compare by."""
+	a = f"{alias}." if alias else ""
+	return f"if({a}work_type = 'order', coalesce(nullif({a}first_designer, ''), {a}designer), {a}designer)"
+
+
 def points_by_day(
 	year_month: str, designer: str | None = None, *, lock: bool = False
 ) -> list[tuple[str, date, Decimal]]:
@@ -100,17 +108,24 @@ def points_by_day(
 	first, last = bounds(year_month)
 	start, end = times(year_month)
 	values = {"first": first, "last": last, "start": start, "end": end, "designer": designer}
-	mine = " and designer = %(designer)s" if designer else ""
+	mine = f" and {owner_sql()} = %(designer)s" if designer else ""
+	request_mine = " and designer = %(designer)s" if designer else ""
 	locking = " for update" if lock else ""
 	items: dict[tuple[str, date], list[Decimal]] = {}
-	for query in (
-		"select designer, done_day, points from `tabVET Design Task` where status = 'done' "
-		"and done_day between %(first)s and %(last)s and ifnull(designer, '') != ''",
-		"select designer, decided_at, points from `tabVET Design Request` where status = 'Accepted' "
-		"and decided_at >= %(start)s and decided_at < %(end)s and points > 0 and ifnull(designer, '') != ''",
+	for query, owned in (
+		(
+			f"select {owner_sql()}, done_day, points from `tabVET Design Task` where status = 'done' "
+			f"and done_day between %(first)s and %(last)s and ifnull({owner_sql()}, '') != ''",
+			mine,
+		),
+		(
+			"select designer, decided_at, points from `tabVET Design Request` where status = 'Accepted' "
+			"and decided_at >= %(start)s and decided_at < %(end)s and points > 0 and ifnull(designer, '') != ''",
+			request_mine,
+		),
 	):
 		# nosemgrep: frappe-sql-format-injection  # only the fixed clauses above are joined in
-		for who, day, points in frappe.db.sql(query + mine + locking, values):
+		for who, day, points in frappe.db.sql(query + owned + locking, values):
 			items.setdefault((who, getdate(day)), []).append(_dec(points))
 	return [(who, day, core.day_points(points)) for (who, day), points in sorted(items.items())]
 
