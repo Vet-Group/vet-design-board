@@ -12,15 +12,17 @@ from frappe.utils import getdate, now_datetime
 from vet_erp.contract import testing
 
 from vet_design_board import (
+	design_lark,
 	design_order,
 	design_reminder,
 	design_task,
 	design_task_notice,
 	design_withdraw,
 )
+from vet_design_board.core import board_free_filter as free_filter
 from vet_design_board.core import design_lark_card
 from vet_design_board.design_board_setup import CATEGORY, PRODUCT, SKU, STORE, TASK
-from vet_design_board.screens import design_board
+from vet_design_board.screens import design_board, design_overview
 from vet_design_board.tests.design_board_testing import channel_store
 
 DRAWER, APPROVER, OUTSIDER, DESIGN = (
@@ -538,6 +540,107 @@ class TestPendingFix(OrderTaskCase):
 		found = design_reminder.due_tasks(now)
 		self.assertEqual([row.name for row in found[DRAWER][design_lark_card.OVERDUE]], [task])
 		self.assertEqual(found[DRAWER][design_lark_card.TODAY], [])
+
+	def test_the_status_filter_follows_the_column_a_task_stands_in(self):
+		task = self.done_task()
+		other = self.done_task()
+		self.fix()  # the latest done task of the placement is asked
+		pending = frappe.db.get_value(TASK, {"fix_requested": 1}, "name")
+		(plain,) = {task, other} - {pending}
+		scope = {"scope": "order"}
+
+		def listed(**filters) -> set[str]:
+			rows = self.as_user(testing.LEAD, design_board.rows, {**scope, **filters}, 0, 100)
+			self.assertEqual(rows["total"], len(rows["rows"]))
+			return {row.name for row in rows["rows"]}
+
+		self.assertEqual(listed(status="returned"), {pending})
+		self.assertEqual(listed(status="done"), {plain})
+		self.assertEqual(self.held(testing.LEAD, scope)["returned"], (1, [pending]))
+		# Done tasks of any age: the list has no cut of 30 days.
+		frappe.db.set_value(TASK, plain, "done_day", getdate() - timedelta(days=design_board.DONE_DAYS + 5))
+		self.assertEqual(listed(status="done"), {plain})
+		for op, value, expected in (
+			("is", "returned", {pending}),
+			("is", "done", {plain}),
+			("is_not", "returned", {plain}),
+			("is_not", "done", {pending}),
+		):
+			cond = {"match": "all", "rows": [{"field": "status", "op": op, "value": value}]}
+			with self.subTest(op=op, value=value):
+				self.assertEqual(listed(cond=cond), expected)
+
+	def test_the_stats_judge_the_first_hand_in_by_the_deadline_it_was_made_for(self):
+		task = self.done_task()
+		first = now_datetime() - timedelta(hours=3)
+		frappe.db.set_value(TASK, task, "deadline", first)
+		self.fix()
+		self.assertLess(
+			abs(frappe.db.get_value(TASK, task, "original_deadline") - first), timedelta(seconds=1)
+		)
+
+		def drawer_stats() -> dict:
+			rows = self.as_user(testing.LEAD, design_overview.designer_stats)["rows"]
+			(row,) = [r for r in rows if r["designer"] == DRAWER]
+			return {key: row[key] for key in ("done", "with_deadline", "on_time")}
+
+		# Late, and the fresh deadline of the fix does not make it on time; neither does the answer to the fix.
+		self.assertEqual(drawer_stats(), {"done": 1, "with_deadline": 1, "on_time": 0})
+		self.hand_in(task, self.master(pixel=(1, 2, 3, 255)))
+		self.fix()
+		self.assertLess(
+			abs(frappe.db.get_value(TASK, task, "original_deadline") - first), timedelta(seconds=1)
+		)
+		self.as_user(APPROVER, design_task.cancel_fix, task, "done")
+		self.assertEqual(drawer_stats(), {"done": 1, "with_deadline": 1, "on_time": 0})
+		# A task handed in before its deadline stays on time after a fix.
+		other = self.done_task()
+		frappe.db.set_value(TASK, other, "deadline", now_datetime() + timedelta(hours=5))
+		self.fix()
+		self.assertEqual(drawer_stats(), {"done": 2, "with_deadline": 2, "on_time": 1})
+		sheet = self.as_user(DRAWER, design_board.task, other)
+		self.assertNotIn("original_deadline", sheet["task"])
+
+	def test_the_overview_the_digest_and_the_still_list_count_a_pending_fix_as_open(self):
+		task = self.done_task()
+		self.fix()
+		frappe.db.set_value(TASK, task, "deadline", now_datetime() - timedelta(hours=1))
+		cells = self.as_user(testing.LEAD, design_overview.overview)["cells"]
+		mine = [c for c in cells if c["designer"] == DRAWER]
+		self.assertEqual((sum(c["overdue"] for c in mine), sum(c["done"] for c in mine)), (1, 1))
+		self.assertEqual(sum(c["returned"] for c in mine), 0)
+		late = free_filter.joined(
+			[
+				["design_store", "=", self.board_store],
+				*design_board.overdue_filters(now_datetime(), fixes=True),
+			],
+			"and",
+		)
+		self.assertEqual(frappe.get_all(TASK, filters=late, pluck="name"), [task])
+		self.assertEqual(
+			frappe.get_all(TASK, filters=late, fields=[{"COUNT": "*", "as": "total"}])[0].total, 1
+		)
+		found = design_lark._activity(self.board_store, now_datetime() + timedelta(days=1))
+		self.assertEqual([row[0] for row in found], [task])
+		self.as_user(APPROVER, design_task.cancel_fix, task, "done")
+		self.assertEqual(design_lark._activity(self.board_store, now_datetime() + timedelta(days=1)), [])
+
+	def test_a_pending_fix_of_someone_else_is_in_no_overdue_or_mine_count_of_another_designer(self):
+		task = self.done_task()
+		self.fix()
+		frappe.db.set_value(TASK, task, "deadline", now_datetime() - timedelta(hours=1))
+		for filters in (
+			{"mine": 1, "due": "overdue"},
+			{"mine": 1, "open": 1},
+			{"mine": 1, "status": "returned"},
+		):
+			with self.subTest(filters=filters):
+				columns = self.as_user(DESIGNER_B, design_board.board, filters)["columns"]
+				self.assertEqual(
+					{s: (c["count"], c["late"]) for s, c in columns.items() if c["count"] or c["late"]}, {}
+				)
+				mine = self.as_user(DRAWER, design_board.board, filters)["columns"]["returned"]
+				self.assertEqual((mine["count"], [card.name for card in mine["cards"]]), (1, [task]))
 
 	def test_the_board_hears_of_the_move_and_reads_the_task_in_its_new_column(self):
 		task = self.done_task()

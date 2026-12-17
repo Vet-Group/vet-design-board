@@ -91,6 +91,12 @@ STATUS_EVENTS = (
 	"returned",
 	"paused",
 	"resumed",
+	# An order task enters "Cần sửa" with a fix asked, and is done again with the hand-in that answers it or the ask taken back.
+	"fix_requested",
+	"fix_cancelled",
+	"file_taken_in",
+	"file_linked",
+	"file_kept",
 	# The designer took the round back: in progress again (`design_task.recall_submission`).
 	"submission_recalled",
 )
@@ -311,7 +317,10 @@ def _where(given: dict) -> tuple[list, list]:
 		elif field == "requested_by" and partner:
 			# A partner reads no requester, so a link that names one (shared by staff) shows no task rather than an error.
 			value = "-"
-		where.append([field, "=", value])
+		if field == "status":
+			where += flow.column_filters(value)
+		else:
+			where.append([field, "=", value])
 	now = now_datetime()
 	due = given.get("due")
 	if due == "overdue":
@@ -406,13 +415,9 @@ def _in_column(status: str, given: dict) -> list:
 	"""The filters of one column: its status, and for done the last `DONE_DAYS` unless `all_done` or a range of approval days
 	(`done_from`, `done_to`) is asked for, which says how far back to look. An order task done with a fix asked of it
 	stands in "Cần sửa" (`flow.column_of`), never in "Xong", so the cut does not drop it."""
-	if status == flow.RETURNED:
-		return [flow.or_fix_pending(["status", "=", status])]
-	extra = [["status", "=", status]]
-	if status == flow.DONE:
-		extra.append(["fix_requested", "=", 0])
-		if not cint(given.get("all_done")) and not _done_ranged(given):
-			extra.append(["done_day", ">=", (now_datetime() - timedelta(days=DONE_DAYS)).date()])
+	extra = flow.column_filters(status)
+	if status == flow.DONE and not cint(given.get("all_done")) and not _done_ranged(given):
+		extra.append(["done_day", ">=", (now_datetime() - timedelta(days=DONE_DAYS)).date()])
 	return extra
 
 
@@ -959,6 +964,7 @@ GRID_LEAN = [
 	"rounds_count",
 	"points",
 	"is_legacy",
+	"fix_requested",
 ]
 
 
@@ -1509,7 +1515,7 @@ def task(name: str) -> dict:
 		raise frappe.PermissionError
 	doc.apply_fieldlevel_read_permissions()
 	# The cover is the board card's (`_cards`): never its object key here.
-	hidden = ("rounds", "events", "cover_thumb", "cover_source", "order_key")
+	hidden = ("rounds", "events", "cover_thumb", "cover_source", "order_key", "original_deadline")
 	fields = {k: v for k, v in doc.as_dict(no_default_fields=True).items() if k not in hidden}
 	fields["name"] = doc.name
 	fields["brief_shape"] = brief_shape(fields.get("brief_shape"))

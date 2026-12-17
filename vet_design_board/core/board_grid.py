@@ -11,6 +11,8 @@ Pure functions, no Frappe.
 import unicodedata
 from datetime import datetime
 
+from vet_design_board.core import design_task_flow as flow
+
 # The columns the grid sorts by: the ids of its columns.
 SORTS = (
 	"sku",
@@ -85,7 +87,7 @@ _KEYS = {
 	"sku": lambda row: _text(row.get("sku")),
 	"theme": lambda row: _text(row.get("theme")),
 	"status": lambda row: (
-		STATUS_RANK.index(row["status"]) if row["status"] in STATUS_RANK else len(STATUS_RANK)
+		STATUS_RANK.index(column_of(row)) if column_of(row) in STATUS_RANK else len(STATUS_RANK)
 	),
 	"designer": lambda row: _name(row, "designer"),
 	"deadline": lambda row: row.get("deadline"),
@@ -132,9 +134,16 @@ def ordered(rows: list[dict], order: tuple[str, bool] | None) -> list[dict]:
 	return [row for _key, row in found] + [row for key, row in keys if key is None]
 
 
+def column_of(row: dict) -> str:
+	"""The column of the board `row` stands in (`design_task_flow.column_of`): its status, but "returned" for a done task
+	with a fix asked."""
+	return flow.column_of(row["status"], row.get("fix_requested"))
+
+
 def group_key(group: str, row: dict) -> str:
-	"""The key of the group `row` falls in; a task with nobody, no store or no category falls in the group "" ."""
-	value = row.get(group)
+	"""The key of the group `row` falls in; a task with nobody, no store or no category falls in the group "" . A group
+	by status is by column."""
+	value = column_of(row) if group == "status" else row.get(group)
 	return "" if value in (None, "") else str(value)
 
 

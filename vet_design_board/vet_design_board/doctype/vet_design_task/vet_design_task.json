@@ -51,6 +51,7 @@
   "brief_shape",
   "fix_requested",
   "fix_note",
+  "original_deadline",
   "void_reason",
   "note",
   "is_legacy",
@@ -358,6 +359,15 @@
    "fieldname": "fix_requested",
    "fieldtype": "Check",
    "label": "Cần sửa file",
+   "read_only": 1
+  },
+  {
+   "description": "The deadline before the first fix was asked (`design_order.request_fix` gives the task a new one); empty while none was. The designer stats judge the first hand-in against it.",
+   "fieldname": "original_deadline",
+   "fieldtype": "Datetime",
+   "hidden": 1,
+   "label": "Hạn trước khi sửa file",
+   "no_copy": 1,
    "read_only": 1
   },
   {

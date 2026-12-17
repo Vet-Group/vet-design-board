@@ -192,6 +192,15 @@ def test_a_done_task_with_a_fix_asked_stands_in_returned_and_is_late_or_urgent_l
 	assert flow.FIX_WITHIN == timedelta(hours=24)
 
 
+def test_column_filters_say_which_tasks_stand_in_a_column():
+	assert flow.column_filters("todo") == [["status", "=", "todo"]]
+	assert flow.column_filters("todo", True) == [["status", "!=", "todo"]]
+	assert flow.column_filters("done") == [["status", "=", "done"], ["fix_requested", "=", 0]]
+	assert flow.column_filters("returned") == [flow.or_fix_pending(["status", "=", "returned"])]
+	assert flow.column_filters("returned", True) == [["status", "!=", "returned"], ["fix_requested", "=", 0]]
+	assert flow.column_filters("done", True) == [[["status", "!=", "done"], "or", ["fix_requested", "=", 1]]]
+
+
 def test_the_pending_fix_group_is_the_filter_or_a_done_task_with_a_fix():
 	cond = ["status", "=", "returned"]
 	assert flow.or_fix_pending(cond) == [

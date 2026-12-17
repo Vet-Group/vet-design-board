@@ -3,7 +3,8 @@ has in each store, by status. It replaces the Lark dashboards of design and of v
 
 `overview(month, work_type, design_store, legacy)` counts, per designer and store, the tasks in each column of the board
 now (to do, in progress, waiting for approval, to revise, paused), the tasks done in `month` (by their approval day) and
-the tasks overdue as the board's `due = overdue` filter finds them. Each count is a grouped `frappe.get_list`, so the
+the tasks overdue as the board's `due = overdue` filter finds them (an order task done with a fix asked of it is overdue
+like an open one, while the columns count it by its status, done). Each count is a grouped `frappe.get_list`, so the
 DocPerms and the store register decide what is counted, as on the board; a void task counts nowhere. `legacy` is the
 source: 0 (the default) counts the board's own tasks, 1 only the rows taken over from Lark, `all` both. People come as on
 the board (`design_board._people`): a partner reads their names, never a user id.
@@ -24,6 +25,7 @@ from frappe.utils import cint, getdate, now_datetime
 from vet_erp.contract import access
 
 from vet_design_board import design_points
+from vet_design_board.core import board_free_filter as free_filter
 from vet_design_board.core import design_lead_stats
 from vet_design_board.core import design_task_flow as flow
 from vet_design_board.design_board_setup import ROUND, TASK
@@ -92,7 +94,8 @@ def overview(
 
 	add(_grouped([*where, ["status", "in", list(OPEN)]], by_status=True))
 	add(_grouped([*where, ["status", "=", flow.DONE], ["done_day", "between", [first, last]]]), flow.DONE)
-	add(_grouped([*where, *design_board.overdue_filters(now_datetime())]), "overdue")
+	late = [*where, *design_board.overdue_filters(now_datetime(), fixes=True)]
+	add(_grouped(free_filter.joined(late, "and")), "overdue")
 	rows = [
 		{"designer": designer, "design_store": store, **counts}
 		for (designer, store), counts in sorted(
@@ -121,7 +124,8 @@ def designer_stats(
 	would narrow HR to the stores it asks designs for; the store scope is the one outside the board
 	(`access.store_condition(outside_audience=True)`), as for the points, so HR judges every designer.
 
-	The fields used: `done_day` (the month), `deadline`, `done_at` (the approval moment), `started_at` (the claim
+	The fields used: `done_day` (the month), `original_deadline` or else `deadline` (an order task that was sent back for a fix
+	got a new deadline, but its first hand-in is judged against the one it was made for), `done_at` (the approval moment), `started_at` (the claim
 	moment) and `rounds_count` (submissions; revisions = submissions - 1). A recalled round counts as a submission, as
 	a withdrawn one does, on purpose: recalling a round to dodge a return must not pay. A task taken over from Lark has no
 	submissions counted and may lack `started_at`, `done_at` or `deadline`: it drops out of the metric that needs the
@@ -141,8 +145,9 @@ def designer_stats(
 	extra = "".join(f" and {condition}" for condition in conditions)
 	# nosemgrep: frappe-sql-format-injection  # constants, %(name)s placeholders and the store condition (escaped) are formatted in
 	query = f"""select t.designer, count(*) as done,
-			sum(t.deadline is not null and t.done_at is not null) as with_deadline,
-			sum(t.deadline is not null and t.done_at is not null and t.done_at <= t.deadline) as on_time,
+			sum(coalesce(t.original_deadline, t.deadline) is not null and t.done_at is not null) as with_deadline,
+			sum(coalesce(t.original_deadline, t.deadline) is not null and t.done_at is not null
+				and t.done_at <= coalesce(t.original_deadline, t.deadline)) as on_time,
 			avg(case when t.rounds_count >= 1 then t.rounds_count - 1 end) as avg_revisions,
 			avg(case when t.started_at is not null and t.done_at >= t.started_at
 				then timestampdiff(second, t.started_at, t.done_at) end) / 86400 as avg_lead_days

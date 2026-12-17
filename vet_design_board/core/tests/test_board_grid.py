@@ -173,3 +173,14 @@ def test_each_group_counts_its_tasks_and_the_points_of_its_done_ones_and_takes_t
 	]
 	by_status = grid.totals(rows, "status", None)["groups"]
 	assert {(g["key"], g["count"]) for g in by_status} == {("done", 1), ("todo", 2)}
+
+
+def test_a_done_task_with_a_fix_asked_sorts_and_groups_in_the_returned_column_and_keeps_its_points():
+	fix = task("fix", status="done", fix_requested=1, points=3)
+	plain = task("plain", status="done", fix_requested=0, points=2)
+	assert grid.group_key("status", fix) == "returned"
+	assert grid.group_key("status", plain) == "done"
+	assert names(grid.ordered([plain, fix], ("status", False))) == ["fix", "plain"]
+	found = grid.totals([fix, plain], "status", None)
+	assert {group["key"]: group["points"] for group in found["groups"]} == {"returned": 3, "done": 2}
+	assert found["sums"]["points"] == 5

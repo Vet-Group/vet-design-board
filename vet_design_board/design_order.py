@@ -19,7 +19,7 @@ a designer submits one file, and vet_erp puts it in use in the same transaction.
 - `submit_order` is the designer's submit: `take_in_board_file` of vet_erp runs first, since vet_erp asks `of_designs`
   for an open task of the session user, and the task is made done after it, in one savepoint, so a refusal of vet_erp
   rolls the whole submit back. The points are written once, by the first submit that is taken in; a fix round
-  (`request_fix`, which keeps the task done with `fix_requested`, puts its key back and gives it a new 24 h deadline)
+  (`request_fix`, which keeps the task done with `fix_requested`, puts its key back and gives it a new 24 h deadline, keeping the old one in `original_deadline` for the stats)
   changes no points; `cancel_fix` takes a pending fix back, again with no change of points. A task with a pending fix
   is open work: the board puts it in "Cần sửa" (`flow.column_of`) and the reminder counts it.
 - `of_designs` only reads, with `for update` (as `_held`), so what vet_erp decides under the lock of the design row sees
@@ -325,7 +325,8 @@ def request_fix(design, placement, note) -> dict:
 	task stays done but is open work (`flow.column_of`): it gets a fresh deadline of `flow.FIX_WITHIN` from now."""
 	access.require(FULFILLMENT)
 	rows = frappe.db.sql(
-		"select name, events_count, fix_requested from `tabVET Design Task` where work_type = %s and is_legacy = 0 "
+		"select name, events_count, fix_requested, deadline, original_deadline from `tabVET Design Task` "
+		"where work_type = %s and is_legacy = 0 "
 		"and order_design = %s and placement = %s and status = %s order by done_at desc limit 1 for update",
 		(ORDER, design, placement, flow.DONE),
 		as_dict=True,
@@ -349,6 +350,8 @@ def request_fix(design, placement, note) -> dict:
 		fix_note=note,
 		order_key=key,
 		deadline=now_datetime() + flow.FIX_WITHIN,
+		# The first hand-in stays judged against the deadline it was made for, whatever the fixes after it.
+		original_deadline=row.original_deadline or row.deadline,
 	)
 	if not moved:
 		design_task._refuse_moved(row.name)

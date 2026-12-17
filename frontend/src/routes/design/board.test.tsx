@@ -3047,6 +3047,8 @@ describe('the screens of the board, each locked to a scope by its route', () => 
 
   it('folds the review column of the order screen until the person opens it, keeps "Cần sửa" open for the fixes Fulfillment asked, and folds nothing on another screen', async () => {
     state.board = query(board([card({ status: 'todo' }), card({ name: 'DT-2', sku: 'MUG-ABC62', status: 'submitted' }), card({ name: 'DT-3', sku: 'MUG-ABC63', status: 'returned' })]))
+    // What the screen remembered before "Cần sửa" held fixes (it folded it) is not carried over.
+    window.localStorage.setItem('vet.design-collapsed:seller@example.test:order', JSON.stringify(['returned']))
     renderBoard('/design/orders', SELLER, ['VET Seller'], 'order')
     expect(screen.getByRole('button', { name: /^Mở cột Chờ duyệt/ })).toBeTruthy()
     expect(screen.queryByRole('button', { name: /^Mở cột Cần sửa/ })).toBeNull()
@@ -3054,7 +3056,7 @@ describe('the screens of the board, each locked to a scope by its route', () => 
     await userEvent.click(screen.getByRole('button', { name: /^Mở cột Chờ duyệt/ }))
     await waitFor(() => expect(screen.queryByRole('button', { name: /^Mở cột Chờ duyệt/ })).toBeNull())
     // The choice is kept for this screen alone.
-    expect(JSON.parse(window.localStorage.getItem('vet.design-collapsed:seller@example.test:order') ?? '[]')).toEqual([])
+    expect(JSON.parse(window.localStorage.getItem('vet.design-collapsed:seller@example.test:order:v2') ?? '[]')).toEqual([])
     expect(window.localStorage.getItem('vet.design-collapsed:seller@example.test')).toBeNull()
     cleanup()
     renderBoard('/design/video', SELLER, ['VET Seller'], 'video')

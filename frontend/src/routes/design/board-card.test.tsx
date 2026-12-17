@@ -47,6 +47,16 @@ describe('BoardCard', () => {
     expect(screen.queryByText(/^Hạn /)).toBeNull()
   })
 
+  it('gives a pending fix due today the amber chip, and names its column "Cần sửa" on a gallery tile', () => {
+    const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' })
+    const view = renderCard({ work_type: 'order', status: 'done', fix_requested: 1, deadline: `${today} 23:59:00` })
+    expect(screen.getByText('Hạn hôm nay 23:59').className).toContain('text-warn')
+    view.unmount()
+    render(<BoardCard card={card({ work_type: 'order', status: 'done', fix_requested: 1 })} options={options()} density="wide" onOpen={vi.fn()} gallery />)
+    expect(screen.getByText('Cần sửa')).toBeTruthy()
+    expect(screen.queryByText('Xong')).toBeNull()
+  })
+
   it('fetches the large picture once when a mouse reaches the quick look, not on a touch or on focus of the card', () => {
     const fetched: { src: string; referrerPolicy: string }[] = []
     vi.stubGlobal(
@@ -477,6 +487,12 @@ describe('BoardCard claim button', () => {
 })
 
 describe('columnAge', () => {
+  it('counts a pending fix by its days in "Cần sửa"', () => {
+    const now = new Date('2026-12-10T09:00:00+07:00')
+    expect(columnAge(card({ status: 'done', fix_requested: 1, status_since: '2026-12-01 08:00:00' }), now)).toEqual({ text: 'cần sửa 9 ngày', late: true })
+    expect(columnAge(card({ status: 'done', fix_requested: 0, status_since: '2026-12-01 08:00:00' }), now)).toBeNull()
+  })
+
   const now = new Date('2026-12-10T12:00:00+07:00')
   it('counts the whole days a task of the board has waited to be taken or been worked on', () => {
     expect(columnAge(card({ status: 'todo', requested_at: '2026-12-07 09:00:00' }), now)).toEqual({ text: 'chờ nhận 3 ngày', late: false })

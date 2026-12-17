@@ -14,7 +14,7 @@ import {
   todayInVietnam,
   personColours,
 } from '@vet/ui'
-import { DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, isOrderTask, skuLabel } from '../../lib/design-board-api'
+import { columnOf, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, isOrderTask, skuLabel } from '../../lib/design-board-api'
 import type { DesignBoardOptions, DesignTaskCard, DesignTaskStatus } from '../../types/design-board'
 
 const loadLightbox = () => import('../../components/design-lightbox')
@@ -158,7 +158,7 @@ export const storeLabel = (options: DesignBoardOptions | null, store: string): s
   options?.stores.find((entry) => entry.name === store)?.label || store
 
 /** A done task with no fix asked of it: one with a fix asked is open work again, in "Cần sửa". */
-const finished = (card: DesignTaskCard) => card.status === 'done' && !card.fix_requested
+const finished = (card: DesignTaskCard) => columnOf(card) === 'done'
 
 /** The deadline of a task still to finish: late in red with how late, due today in amber, else the day. Colour is never the only sign. */
 function DueChip({ card }: { card: DesignTaskCard }) {
@@ -166,7 +166,7 @@ function DueChip({ card }: { card: DesignTaskCard }) {
   // A Lark row is finished on Lark: the column header counts it apart, the card does not nag.
   if (card.overdue) return card.is_legacy ? null : <Badge tone="danger">Quá hạn {lateDays(card.deadline)} ngày</Badge>
   const when = formatServerDatetime(card.deadline)
-  if (card.deadline.slice(0, 10) === todayInVietnam() && !RESTING.has(card.status)) return <Badge tone="warn">Hạn hôm nay {when.slice(6, 11)}</Badge>
+  if (card.deadline.slice(0, 10) === todayInVietnam() && !RESTING.has(columnOf(card))) return <Badge tone="warn">Hạn hôm nay {when.slice(6, 11)}</Badge>
   return <Badge tone="neutral">Hạn {when.slice(0, 5)}</Badge>
 }
 
@@ -193,13 +193,13 @@ const AGE_WORD: Partial<Record<DesignTaskStatus, string>> = { todo: 'chờ nhậ
  * from a week, except in "Tạm ngưng", where waiting is what a pause is for.
  */
 export function columnAge(card: DesignTaskCard, now: Date = new Date()): { text: string; late: boolean } | null {
-  const word = AGE_WORD[card.status]
+  const word = AGE_WORD[columnOf(card)]
   if (card.is_legacy || !word) return null
   const since = card.status_since ?? (card.status === 'todo' ? card.requested_at : card.status === 'in_progress' ? card.started_at : null)
   if (!since) return null
   const days = Math.floor(Math.max(0, now.getTime() - parseServerDatetime(since).getTime()) / DAY_MS)
   if (days < AGE_SHOWN_DAYS) return null
-  return { text: `${word} ${formatNumber(days)} ngày`, late: card.status !== 'paused' && days >= AGE_LATE_DAYS }
+  return { text: `${word} ${formatNumber(days)} ngày`, late: columnOf(card) !== 'paused' && days >= AGE_LATE_DAYS }
 }
 
 /** What a card's chips are, or null when it has none. */
@@ -232,7 +232,7 @@ function CardChips({ card, status = false, reserve = false }: { card: DesignTask
   const { priority, wait, age } = chips
   return (
     <span className="mt-0.5 flex flex-wrap items-center gap-1 text-left text-[12.5px] tabular-nums">
-      {status ? <Badge tone={STATUS_TONE[card.status]}>{DESIGN_STATUS_LABEL[card.status]}</Badge> : null}
+      {status ? <Badge tone={STATUS_TONE[columnOf(card)]}>{DESIGN_STATUS_LABEL[columnOf(card)]}</Badge> : null}
       <PriorityChip priority={priority} />
       <DueChip card={card} />
       <DueSoonBadge task={card} />
@@ -430,7 +430,7 @@ function GalleryBody({ card }: { card: DesignTaskCard }) {
     <span className="flex min-w-0 flex-col gap-1 text-left text-[12.5px]">
       <SkuLine card={card} />
       <span className="flex min-w-0 items-center gap-1.5">
-        <Badge tone={STATUS_TONE[card.status]}>{DESIGN_STATUS_LABEL[card.status]}</Badge>
+        <Badge tone={STATUS_TONE[columnOf(card)]}>{DESIGN_STATUS_LABEL[columnOf(card)]}</Badge>
         {tone && designer ? (
           <span style={{ color: tone.color, background: tone.background }} title={designer} className="grid size-5 flex-none place-items-center rounded-full text-[9.5px] font-semibold">
             <span aria-hidden>{nameInitials(designer)}</span>

@@ -42,6 +42,7 @@ from vet_erp.contract.egress import SecretBackendUnavailable, get_secret
 from vet_erp.contract.ops import log_error_without_locals, traceback_without_message
 
 from vet_design_board import design_board_hooks
+from vet_design_board.core import board_free_filter as free_filter
 from vet_design_board.core import design_lark_card
 from vet_design_board.core import design_task_flow as flow
 from vet_design_board.design_board_setup import CATEGORY, STORE, TASK
@@ -325,13 +326,19 @@ def _send_digest(store: str, names: dict, tokens: dict) -> None:
 
 	now, rows = now_datetime(), design_lark_card.DIGEST_ROWS
 	own = [["design_store", "=", store], ["is_legacy", "=", 0]]
-	fields = ["name", "sku", "work_type", "category", "status", "deadline", "rounds_count"]
+	fields = ["name", "sku", "work_type", "category", "status", "fix_requested", "deadline", "rounds_count"]
 	# Each section reads the rows it lists and counts the rest: a store with hundreds of late tasks costs the same.
-	late_filters = [*own, *overdue_filters(now)]
+	# An order task done with a fix asked of it is late like any open one (`fixes`): its filters hold a nested group, so
+	# they are joined with "and", and counted by a read, which takes one (`frappe.db.count` does not).
+	late_filters = free_filter.joined([*own, *overdue_filters(now, fixes=True)], "and")
 	late = frappe.get_all(
 		TASK, filters=late_filters, fields=fields, order_by="deadline asc, name asc", limit_page_length=rows
 	)
-	late_total = len(late) if len(late) < rows else frappe.db.count(TASK, late_filters)
+	late_total = (
+		len(late)
+		if len(late) < rows
+		else frappe.get_all(TASK, filters=late_filters, fields=[{"COUNT": "*", "as": "total"}])[0].total
+	)
 	cutoff = now - timedelta(days=design_lark_card.STALE_DAYS)
 	activity = _activity(store, cutoff)
 	still = sorted(
@@ -353,7 +360,7 @@ def _send_digest(store: str, names: dict, tokens: dict) -> None:
 			"sku": task.sku,
 			"work_type": task.work_type,
 			"category": names.get(task.category) or "",
-			"status": task.status,
+			"status": flow.column_of(task.status, task.fix_requested),
 			**extra,
 		}
 
@@ -409,20 +416,23 @@ WORK_EVENTS = (
 	"returned",
 	"approval_withdrawn",
 	"approved",
+	"fix_requested",
 	"resumed",
 	"submission_recalled",
 )
 
 
 def _activity(store: str, cutoff) -> list[tuple]:
-	"""(task, time of its last work, times it was returned) of the open ERP tasks of `store` with no work since `cutoff`
-	or returned `RETURNED_ROUNDS` times: one query for the store, whatever the number of its tasks."""
+	"""(task, time of its last work, times it was returned) of the open ERP tasks of `store` (an order task done with a fix
+	asked of it too, whose clock starts at the ask) with no work since `cutoff` or returned `RETURNED_ROUNDS` times: one
+	query for the store, whatever the number of its tasks."""
 	rows = frappe.db.sql(
 		"""select t.name, max(case when e.event in %(work)s then e.`at` end) as last_work,
 			sum(e.event in ('returned', 'approval_withdrawn')) as times_returned
 		from `tabVET Design Task` t
 		join `tabVET Design Task Event` e on e.parent = t.name and e.parenttype = %(task)s
-		where t.design_store = %(store)s and t.is_legacy = 0 and t.status not in %(inactive)s
+		where t.design_store = %(store)s and t.is_legacy = 0
+			and (t.status not in %(inactive)s or t.fix_requested = 1)
 		group by t.name
 		having last_work < %(cutoff)s or times_returned >= %(rounds)s""",
 		{

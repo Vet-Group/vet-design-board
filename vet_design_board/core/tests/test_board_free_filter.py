@@ -27,9 +27,9 @@ def test_the_rows_of_each_kind_become_the_filters_of_the_list():
 	assert build(rows(("sku", "starts_with", "MUG-"))) == [["sku", "like", "MUG-%"]]
 	assert build(rows(("theme", "is_empty"))) == [["theme", "is", "not set"]]
 	assert build(rows(("designer", "is_not_empty"))) == [["designer", "is", "set"]]
-	assert build(rows(("category", "is", "C1"), ("status", "is_not", "done"))) == [
+	assert build(rows(("category", "is", "C1"), ("status", "is_not", "todo"))) == [
 		["category", "=", "C1"],
-		["status", "!=", "done"],
+		["status", "!=", "todo"],
 	]
 	assert build(rows(("quantity", "gt", "5"), ("rounds_count", "eq", "0"), ("quantity", "lt", "9"))) == [
 		["quantity", ">", 5],
@@ -57,9 +57,26 @@ def test_a_day_is_a_day_in_the_servers_time_from_its_first_moment_to_the_next_da
 	assert build(rows(("deadline", "is_empty"))) == [["deadline", "is", "not set"]]
 
 
-def test_the_rows_joined_by_any_are_one_group_and_a_day_in_it_is_a_group_of_its_own():
-	one, two = ["theme", "like", "%a%"], ["status", "=", "done"]
+def test_the_status_rows_follow_the_column_a_task_stands_in():
+	pending = [["status", "=", "done"], "and", ["fix_requested", "=", 1]]
+	assert build(rows(("status", "is", "returned"))) == [[["status", "=", "returned"], "or", pending]]
+	assert build(rows(("status", "is", "done"))) == [["status", "=", "done"], ["fix_requested", "=", 0]]
+	assert build(rows(("status", "is_not", "returned"))) == [
+		["status", "!=", "returned"],
+		["fix_requested", "=", 0],
+	]
+	assert build(rows(("status", "is_not", "done"))) == [
+		[["status", "!=", "done"], "or", ["fix_requested", "=", 1]]
+	]
+	# Two filters of one row are one member of an "any" group, joined by "and".
 	assert build(rows(("theme", "contains", "a"), ("status", "is", "done"), match="any")) == [
+		[["theme", "like", "%a%"], "or", [["status", "=", "done"], "and", ["fix_requested", "=", 0]]]
+	]
+
+
+def test_the_rows_joined_by_any_are_one_group_and_a_day_in_it_is_a_group_of_its_own():
+	one, two = ["theme", "like", "%a%"], ["status", "=", "todo"]
+	assert build(rows(("theme", "contains", "a"), ("status", "is", "todo"), match="any")) == [
 		[one, "or", two]
 	]
 	assert build(rows(("theme", "contains", "a"), match="any")) == [one]

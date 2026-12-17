@@ -153,9 +153,9 @@ def _condition(
 		case "starts_with":
 			return [[field, "like", like_escaped(value) + "%"]]
 		case "is" | "eq":
-			return [[field, "=", value]]
+			return flow.column_filters(value) if field == "status" else [[field, "=", value]]
 		case "is_not":
-			return [[field, "!=", value]]
+			return flow.column_filters(value, True) if field == "status" else [[field, "!=", value]]
 		case "gt" | "lt":
 			return [[field, SIMPLE[op], value]]
 		case "is_empty":

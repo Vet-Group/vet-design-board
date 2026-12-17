@@ -160,6 +160,24 @@ def or_fix_pending(cond: list) -> list:
 	return [cond, "or", [["status", "=", DONE], "and", ["fix_requested", "=", 1]]]
 
 
+def column_filters(status: str, negate: bool = False) -> list:
+	"""The filters (all of them must hold) of the tasks that stand in column `status` of the board, or with `negate` of
+	those that do not (`column_of`): a done task with a fix asked is in RETURNED and not in DONE."""
+	if status == RETURNED:
+		return (
+			[["status", "!=", status], ["fix_requested", "=", 0]]
+			if negate
+			else [or_fix_pending(["status", "=", status])]
+		)
+	if status == DONE:
+		return (
+			[[["status", "!=", status], "or", ["fix_requested", "=", 1]]]
+			if negate
+			else [["status", "=", status], ["fix_requested", "=", 0]]
+		)
+	return [["status", "!=" if negate else "=", status]]
+
+
 def is_overdue(deadline: datetime | None, status: str, now: datetime) -> bool:
 	"""A task past its deadline that someone still has to work on."""
 	return deadline is not None and now > deadline and status not in NOT_ACTIVE
