@@ -3011,6 +3011,17 @@ describe('the screens of the board, each locked to a scope by its route', () => 
     expect(screen.getByRole('heading', { name: title })).toBeTruthy()
   })
 
+  it.each([
+    ['templates', '/design/templates', 'Chưa có task mẫu thiết kế store nào.'],
+    ['video', '/design/video', 'Chưa có task video nào.'],
+    ['order', '/design/orders', 'Chưa có task trả đơn khách nào.'],
+    ['internal', '/design/internal', 'Chưa có task thiết kế công ty nào.'],
+  ] as const)('says what the %s screen has none of when it has no task', (scope, path, text) => {
+    renderBoard(path, SELLER, ['VET Seller'], scope)
+    expect(screen.getByText(text)).toBeTruthy()
+    expect(screen.queryByText('Chưa có task nào.')).toBeNull()
+  })
+
   it('keeps the scope in the reads of the list, the grid, the pictures and the search boxes too', () => {
     renderBoard('/design/video?view=list&q=MUG&theme=Cats', SELLER, ['VET Seller'], 'video')
     expect(state.rowsAsked.every((asked) => asked.filters.scope === 'video')).toBe(true)

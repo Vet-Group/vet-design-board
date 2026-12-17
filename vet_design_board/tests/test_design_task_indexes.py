@@ -1,0 +1,27 @@
+"""The composite indexes behind the board's column reads and the scoped screens."""
+
+import frappe
+from frappe.tests import IntegrationTestCase
+
+from vet_design_board.design_board_setup import TASK
+from vet_design_board.vet_design_board.doctype.vet_design_task.vet_design_task import on_doctype_update
+
+
+def indexed_columns(table: str) -> set[tuple[str, ...]]:
+	rows = frappe.db.sql(f"SHOW INDEX FROM `{table}`", as_dict=True)
+	by_name: dict[str, list[tuple[int, str]]] = {}
+	for row in rows:
+		by_name.setdefault(row["Key_name"], []).append((row["Seq_in_index"], row["Column_name"]))
+	return {tuple(column for _, column in sorted(columns)) for columns in by_name.values()}
+
+
+class TestDesignTaskIndexes(IntegrationTestCase):
+	def test_the_hot_filters_have_composite_indexes(self):
+		indexes = indexed_columns(f"tab{TASK}")
+		self.assertIn(("status", "is_legacy", "deadline"), indexes)
+		self.assertIn(("work_type", "status"), indexes)
+
+	def test_adding_them_again_changes_nothing(self):
+		before = indexed_columns(f"tab{TASK}")
+		on_doctype_update()
+		self.assertEqual(indexed_columns(f"tab{TASK}"), before)

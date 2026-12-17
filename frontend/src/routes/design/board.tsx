@@ -877,7 +877,8 @@ function BoardScreen({ scope, mayCreate: mayAsk, mayManage, mayWork, mayDecide }
     ...(url.sort === PRIORITY_FIRST ? { sort: 'priority' as const } : {}),
   }
   const listFilters: DesignBoardFilters = { ...shared, ...(url.status ? { status: url.status } : {}) }
-  const filtered = Object.keys(list ? listFilters : shared).length > 0
+  // The scope is the screen, not a filter of the person.
+  const filtered = Object.keys(list ? listFilters : shared).length > (scope ? 1 : 0)
   // The gallery shows the tasks that have a picture, unless the person turns "Có ảnh" off.
   const coverOnly = gallery && url.cover !== 'all'
   const rowFilters: DesignBoardFilters = coverOnly ? { ...listFilters, cover: 1 } : listFilters
@@ -1146,10 +1147,11 @@ function BoardScreen({ scope, mayCreate: mayAsk, mayManage, mayWork, mayDecide }
   const reviewPreset = presetOn && presetId === 'review'
   const moreActive = [url.legacy != null, url.unassigned, workType, url.due, url.priority, list && !reviewPreset ? url.status : null, list ? null : url.done, url.from || url.to || url.done_from || url.done_to, url.category, url.product, url.by, url.theme, free].filter(Boolean).length
   const ownFilters = activeFilters - (presetOn && preset ? preset.counted : 0)
+  const emptyText = scope ? SCOPE_SETUP[scope].empty : EMPTY
   // No task at all (a first run): not a filter to clear, but a first task to create for a person who may.
   const empty = options.data?.has_tasks === false ? (
     <span className="flex flex-col items-start gap-2">
-      {EMPTY}
+      {emptyText}
       {mayCreate ? (
         <Button size="sm" variant="primary" className="mobile:h-11" onClick={() => create()}>
           Tạo task
@@ -1178,7 +1180,7 @@ function BoardScreen({ scope, mayCreate: mayAsk, mayManage, mayWork, mayDecide }
       </Button>
     </span>
   ) : (
-    EMPTY
+    emptyText
   )
   // The lanes are a layout, not a filter: not counted, but they open the row too, as it holds their toggle.
   const moreOn = moreActive > 0 || (lanes && !list)
