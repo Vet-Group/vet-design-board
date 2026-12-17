@@ -628,13 +628,13 @@ def set_priority(task: str, priority: int) -> str:
 @frappe.whitelist(methods=["POST"])
 def assign(task: str, designer: str, seen_status: str) -> str:
 	"""Give the task to a designer. A done task is given on only while a fix is asked of an order task, and only by a
-	person who sees every store (`design_requester.is_lead`): the new designer answers the fix, the deadline and the
+	Creative Lead (`design_requester.is_creative_lead`): the new designer answers the fix, the deadline and the
 	points stay (they belong to the designer who first handed it in, `core.design_points.points_owner`)."""
 	doc = _task(task, "design.task.manage")
 	pending_fix = doc.status == flow.DONE
 	if pending_fix and not (doc.work_type == "order" and cint(doc.fix_requested)):
 		frappe.throw(_(FIX_ONLY))
-	if pending_fix and not design_requester.is_lead():
+	if pending_fix and not design_requester.is_creative_lead():
 		raise frappe.PermissionError
 	designer = _designer(designer, doc.design_store)
 	if designer == doc.designer:
@@ -645,7 +645,7 @@ def assign(task: str, designer: str, seen_status: str) -> str:
 		if pending_fix
 		else {}
 	)
-	return _move(
+	to = _move(
 		doc,
 		"assign",
 		seen_status,
@@ -653,6 +653,9 @@ def assign(task: str, designer: str, seen_status: str) -> str:
 		designer=designer,
 		**extra,
 	)
+	if pending_fix and doc.designer:
+		design_task_notice.fix_given_away(doc.name, doc.designer)
+	return to
 
 
 @frappe.whitelist(methods=["POST"])

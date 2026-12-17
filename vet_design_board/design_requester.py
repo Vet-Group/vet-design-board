@@ -11,15 +11,15 @@ from vet_erp.contract import access
 from vet_erp.contract.access import DESIGN_OPEN_ROLES, STAFF_ROLE
 
 from vet_design_board.core.design_refusal import refusal
-from vet_design_board.design_board_setup import STORE
+from vet_design_board.design_board_setup import CREATIVE_LEAD, STORE
 
 # The rights over one task of an internal store kept to the person who asked for it; reading and commenting stay open.
 OWN_ONLY = frozenset({"design.task.create", "design.task.manage", "design.task.decide"})
 
 
-def is_lead(user: str | None = None) -> bool:
-	"""The person holds a role that sees every store (`DESIGN_OPEN_ROLES`, the Creative Lead among them)."""
-	return bool(set(frappe.get_roles(user or frappe.session.user)) & set(DESIGN_OPEN_ROLES))
+def is_creative_lead(user: str | None = None) -> bool:
+	"""The person holds the Creative Lead role itself (or System Manager), not only a role that sees every store."""
+	return bool({CREATIVE_LEAD, "System Manager"} & set(frappe.get_roles(user or frappe.session.user)))
 
 
 def staff_only(feature: str, user: str | None = None) -> bool:
@@ -45,7 +45,7 @@ def refuser(feature: str, user: str | None = None):
 	user = user or frappe.session.user
 	stores = _stores()
 	staff = staff_only(feature, user)
-	opens = is_lead(user)
+	opens = bool(set(frappe.get_roles(user)) & set(DESIGN_OPEN_ROLES))
 	limited = access.feature_stores(feature, user)
 
 	def refused(store: str, requested_by: str) -> bool:

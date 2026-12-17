@@ -5,6 +5,7 @@ are the ones this app registers, so vet_erp asks `of_designs` for the designer, 
 import hashlib
 import re
 from datetime import timedelta
+from decimal import Decimal
 from unittest.mock import patch
 
 import frappe
@@ -22,7 +23,7 @@ from vet_design_board import (
 )
 from vet_design_board.core import board_free_filter as free_filter
 from vet_design_board.core import design_lark_card
-from vet_design_board.design_board_setup import CATEGORY, CREATIVE_LEAD, PRODUCT, SKU, STORE, TASK
+from vet_design_board.design_board_setup import CATEGORY, CREATIVE_LEAD, PRODUCT, SETTINGS, SKU, STORE, TASK
 from vet_design_board.screens import design_board, design_overview
 from vet_design_board.screens import design_points as points_screen
 from vet_design_board.tests.design_board_testing import channel_store
@@ -38,6 +39,8 @@ DESIGNER_B = testing.email("order-designer-b")
 STAFF_COORDINATOR = testing.email("order-staff-coordinator")
 # A Seller, who manages the tasks of her stores but is no Creative Lead.
 SELLER = testing.email("order-seller")
+# A person who manages the tasks as a Seller and works them as a Designer, with no Creative Lead role.
+SELLER_DESIGNER = testing.email("order-seller-designer")
 # A Creative Lead who reads the stores of another channel store only.
 OTHER_LEAD = testing.email("order-other-lead")
 OTHER_CHANNEL = "DESBOARD-ORDER-OTHER"
@@ -694,6 +697,7 @@ class TestReassigningAFix(OrderTaskCase):
 		channel_store(OTHER_CHANNEL)
 		testing.make_user(OTHER_LEAD, (CREATIVE_LEAD,))
 		testing.make_user(SELLER, ("VET Seller",))
+		testing.make_user(SELLER_DESIGNER, ("VET Seller", "VET Designer"))
 		frappe.get_doc(
 			{
 				"doctype": "User Permission",
@@ -826,9 +830,12 @@ class TestReassigningAFix(OrderTaskCase):
 	def test_only_a_lead_who_reads_the_store_gives_a_fix_on_to_a_designer_who_does(self):
 		task = self.done_task()
 		self.fix()
-		for user in (DRAWER, DESIGNER_B, OUTSIDER, SELLER):
+		for user in (DRAWER, DESIGNER_B, OUTSIDER, SELLER, SELLER_DESIGNER):
 			with self.subTest(user=user), self.assertRaises(frappe.PermissionError):
 				self.give(task, user=user)
+		# A Designer role, which sees every store, does not make a Seller a lead: the sheet offers no assign either.
+		assign = self.as_user(SELLER_DESIGNER, design_board.task, task)["actions"]["assign"]
+		self.assertFalse(assign["allowed"])
 		with self.assertRaises(frappe.PermissionError):
 			self.give(task, user=OTHER_LEAD)
 		with self.assertRaisesRegex(frappe.ValidationError, "không nhận"):
@@ -846,6 +853,58 @@ class TestReassigningAFix(OrderTaskCase):
 		)
 		self.assertEqual(len(bells), 1)
 		self.assertTrue(bells[0].startswith("Được giao việc"))
+
+	def test_the_month_and_the_bonus_read_the_first_designer_unfiltered(self):
+		task = self.done_task()
+		self.fix()
+		self.give(task)
+		self.hand_in(task, self.master(pixel=(1, 2, 3, 255)), user=DESIGNER_B)
+		month = design_points.month_of(self.field_of(task, "done_day"))
+		rows = {row["designer"]: row for row in design_points.compute_month(month)["rows"]}
+		self.assertEqual(rows[DRAWER]["points"], Decimal(2))
+		self.assertEqual(rows.get(DESIGNER_B, {"points": 0})["points"], 0)
+
+	def test_a_category_changed_after_the_reassignment_rescores_the_first_designers_points_and_tells_them(
+		self,
+	):
+		frappe.db.set_single_value(SETTINGS, "last_lark_month", "2026-01")
+		task = self.done_task()
+		self.fix()
+		self.give(task)
+		better = frappe.get_doc(
+			{"doctype": CATEGORY, "category_name": "Order mug premium", "product": "MUG", "points": 5}
+		).insert(ignore_permissions=True)
+		frappe.db.set_value(CATEGORY, better.name, {"design_kind": design_order.ORDER_KIND, "active": 1})
+		self.as_user(testing.LEAD, design_points.change_category, task, better.name, "Wrong type")
+		self.assertEqual(self.row(task).points, 5)
+		self.assertEqual(self.points_of(DRAWER, task), 5)
+		self.assertEqual(self.points_of(DESIGNER_B, task), 0)
+		heard = lambda user: [  # noqa: E731
+			subject for subject in self.bells(user, task) if subject.startswith("Đổi loại thiết kế")
+		]
+		self.assertEqual((len(heard(DRAWER)), heard(DESIGNER_B)), (1, []))
+
+	def test_the_old_designer_is_told_the_fix_was_taken_away_and_the_new_one_gets_the_fix_card(self):
+		task = self.done_task()
+		self.fix()
+		with patch.object(design_lark, "queue_designer") as queue:
+			self.give(task)
+		queue.assert_called_once_with(task, design_lark_card.FIX, 1)
+		told = [s for s in self.bells(DRAWER, task) if s.startswith("Việc sửa đã giao cho người khác")]
+		self.assertEqual(len(told), 1)
+		# A second ask goes to the designer who holds the fix now.
+		self.hand_in(task, self.master(pixel=(1, 2, 3, 255)), user=DESIGNER_B)
+		self.fix()
+		self.assertEqual(self.row(task).designer, DESIGNER_B)
+		self.assertEqual(self.field_of(task, "first_designer"), DRAWER)
+		self.assertEqual(frappe.db.count("VET Design Task Round", {"parent": task}), 2)
+
+	def bells(self, user: str, task: str) -> list[str]:
+		return frappe.get_all(
+			"Notification Log",
+			filters={"for_user": user, "document_type": TASK, "document_name": task},
+			pluck="subject",
+		)
 
 	def field_of(self, task: str, field: str):
 		return frappe.db.get_value(TASK, task, field)

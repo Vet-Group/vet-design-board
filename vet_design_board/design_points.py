@@ -3,6 +3,8 @@ writes of a month: its hand inputs, its close and reopening, a category changed 
 before the close. Every write needs `design.points.manage`; reopening a month is a System Manager's. A month covers
 every store, so only a person who sees every store changes it (`require_every_store`).
 
+- The points of an order task belong to its first designer (`first_designer`, `owner_sql`), whoever answers a later fix;
+  those of any other task, to its designer.
 - Points count on the approval day of a done task (rows taken over from Lark included, order rows too) and on the
   acceptance day of a scored order-bound request (`request_points`), site time. Every number read from the database
   enters as `Decimal(str(value))`, so no float reaches the formulas.

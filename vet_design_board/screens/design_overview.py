@@ -27,6 +27,7 @@ from vet_erp.contract import access
 from vet_design_board import design_points
 from vet_design_board.core import board_free_filter as free_filter
 from vet_design_board.core import design_lead_stats
+from vet_design_board.core import design_points as core_points
 from vet_design_board.core import design_task_flow as flow
 from vet_design_board.design_board_setup import ROUND, TASK
 from vet_design_board.screens import design_board
@@ -39,8 +40,15 @@ STATS = "design.points.read"
 ALL = "all"
 
 
-def _grouped(where: list, by_status: bool = False) -> list:
-	keys = ["designer", "design_store", *(["status"] if by_status else [])]
+def _grouped(where: list, by_status: bool = False, owned: bool = False) -> list:
+	"""The tasks counted by designer and store (and status); with `owned`, also by what names who their points are paid to
+	(`design_points.owner_sql`), which `add` reads."""
+	keys = [
+		"designer",
+		"design_store",
+		*(["status"] if by_status else []),
+		*(["work_type", "first_designer"] if owned else []),
+	]
 	return frappe.get_list(
 		TASK,
 		filters=where,
@@ -89,11 +97,20 @@ def overview(
 
 	def add(rows: list, count: str | None = None) -> None:
 		for row in rows:
-			cell = cells.setdefault((row.designer, row.design_store), dict.fromkeys(COUNTS, 0))
+			# A done task counts for the designer its points are paid to; the open ones, for who holds the work.
+			who = (
+				core_points.points_owner(row.work_type, row.designer, row.first_designer)
+				if count == flow.DONE
+				else row.designer
+			)
+			cell = cells.setdefault((who, row.design_store), dict.fromkeys(COUNTS, 0))
 			cell[count or row.status] += int(row.n)
 
 	add(_grouped([*where, ["status", "in", list(OPEN)]], by_status=True))
-	add(_grouped([*where, ["status", "=", flow.DONE], ["done_day", "between", [first, last]]]), flow.DONE)
+	add(
+		_grouped([*where, ["status", "=", flow.DONE], ["done_day", "between", [first, last]]], owned=True),
+		flow.DONE,
+	)
 	late = [*where, *design_board.overdue_filters(now_datetime(), fixes=True)]
 	add(_grouped(free_filter.joined(late, "and")), "overdue")
 	rows = [

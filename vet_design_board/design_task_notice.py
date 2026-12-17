@@ -28,6 +28,7 @@ from vet_erp.contract.notices import push as push_to
 
 from vet_design_board import design_board_hooks, design_lark
 from vet_design_board.core import design_lark_card
+from vet_design_board.core.design_points import points_owner
 from vet_design_board.design_board_setup import CREATIVE_LEAD, FULFILLMENT, ORDER_LINE, TASK
 
 REALTIME = "vet_design_task"
@@ -73,7 +74,18 @@ def after_move(name: str, action: str) -> None:
 	task = frappe.db.get_value(
 		TASK,
 		name,
-		["name", "status", "sku", "designer", "requested_by", "rounds_count", "order_line", "work_type"],
+		[
+			"name",
+			"status",
+			"sku",
+			"designer",
+			"first_designer",
+			"requested_by",
+			"rounds_count",
+			"order_line",
+			"work_type",
+			"fix_requested",
+		],
 		as_dict=True,
 	)
 	# A general design task made with no designer waits for the Creative Lead to give it out (`flow.claim_problem`).
@@ -92,7 +104,10 @@ def after_move(name: str, action: str) -> None:
 		design_lark.queue(name, "submitted", task.rounds_count)
 	elif action == "comment":
 		design_lark.queue_comment(name, frappe.session.user)
-	if action in ("create", "revise", "assign"):
+	if action == "assign" and cint(task.fix_requested):
+		# A pending fix given on is a fix to make, with its 24 h, not a new task.
+		design_lark.queue_designer(name, design_lark_card.FIX, cint(task.rounds_count))
+	elif action in ("create", "revise", "assign"):
 		design_lark.queue_designer(name, design_lark_card.ASSIGNED, cint(task.rounds_count))
 	elif action in ("return", "request_fix"):
 		design_lark.queue_designer(name, design_lark_card.FIX, cint(task.rounds_count))
@@ -103,6 +118,13 @@ def _tell_leads(task, words: str, skipped: set) -> None:
 	"""The bell of every Creative Lead but those `skipped`; `notify_record` gives it only to a lead who reads the task."""
 	for lead in sorted(set(get_users_with_role(CREATIVE_LEAD)) - skipped):
 		notices.notify_record(TASK, lead, task.name, f"{_(words)}: {task.sku}")
+
+
+def fix_given_away(name: str, previous: str) -> None:
+	"""The designer who had a pending fix is told it was given to another."""
+	task = frappe.db.get_value(TASK, name, ["name", "sku", "order_line"], as_dict=True)
+	task.previous = previous
+	_tell(task, "assign", "previous", "Việc sửa đã giao cho người khác", None)
 
 
 def tell_board(name: str) -> None:
@@ -135,7 +157,12 @@ def _tell(task, action: str, field: str, bell: str | None, push: str | None) -> 
 	if field == OTHER_PARTY:
 		# The designer's comment is for the person who asked, anyone else's for the designer; never for its author.
 		field = "requested_by" if frappe.session.user == task.designer else "designer"
-	user = task.get(field)
+	# The points of a rescored order task are its first designer's, whoever holds a fix of it now.
+	user = (
+		points_owner(task.work_type, task.designer, task.first_designer)
+		if action == "change_category"
+		else task.get(field)
+	)
 	if not user or user == frappe.session.user:
 		return
 	if not frappe.has_permission(TASK, "read", task.name, user=user):

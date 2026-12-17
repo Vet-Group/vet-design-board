@@ -184,3 +184,22 @@ def test_a_done_task_with_a_fix_asked_sorts_and_groups_in_the_returned_column_an
 	found = grid.totals([fix, plain], "status", None)
 	assert {group["key"]: group["points"] for group in found["groups"]} == {"returned": 3, "done": 2}
 	assert found["sums"]["points"] == 5
+
+
+def test_a_fix_given_to_another_designer_is_listed_under_him_and_its_points_go_to_its_owner():
+	given = task(
+		"t", status="done", fix_requested=1, work_type="order", designer="b", first_designer="a", points=2
+	)
+	own = task("o", status="done", work_type="order", designer="b", first_designer="b", points=3)
+	groups = {
+		g["key"]: (g["count"], g["points"]) for g in grid.totals([given, own], "designer", None)["groups"]
+	}
+	assert groups == {"b": (2, 3), "a": (0, 2)}
+	# Overall the points are the same; under a filter on a designer, the listed task adds none that are another's.
+	assert grid.totals([given, own], None, None)["sums"]["points"] == 5
+	assert grid.totals([given, own], None, None, narrowed=True)["sums"]["points"] == 3
+	# Any other task is paid to its designer, whoever handed it in first.
+	plain = task("p", status="done", designer="b", first_designer="a", points=4)
+	assert grid.totals([plain], "designer", None)["groups"] == [
+		{"key": "b", "label": None, "count": 1, "points": 4}
+	]
