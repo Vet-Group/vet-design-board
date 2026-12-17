@@ -56,6 +56,8 @@ export const mayEdit = (field: EditField, row: DesignTaskRow, options: DesignBoa
 /** Why the cell of `field` does not edit, in the person's words; null where it does, or where the server said nothing. */
 export function lockReason(field: EditField, row: DesignTaskRow, options: DesignBoardOptions | null): string | null {
   if (mayEdit(field, row, options) || !row.editable) return null
+  // A done task's category changes in its sheet, which asks the reason.
+  if (field === 'category' && row.locked?.rescore === 'sheet') return 'Đổi trong task (cần lý do).'
   const status = DESIGN_STATUS_LABEL[row.status]
   switch (row.locked?.[KEY[field]]) {
     case 'legacy':

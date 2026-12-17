@@ -669,7 +669,7 @@ export interface DesignCategoryChanged {
   points: number | null
   was_points: number | null
 }
-export const useChangeDesignCategory = (): Mutation<{ task: string; category: string; reason?: string }, DesignCategoryChanged> =>
+export const useChangeDesignCategory = (): Mutation<{ task: string; category: string; reason?: string; seen_status?: string }, DesignCategoryChanged> =>
   useMutation(DESIGN_BOARD_METHOD.changeCategory)
 export const useLockDesignPoints = (): Mutation<{ tasks: string }, { locked: string[]; skipped: string[] }> =>
   useMutation(DESIGN_BOARD_METHOD.lockPoints)

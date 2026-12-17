@@ -650,8 +650,9 @@ def claim(task: str, seen_status: str, category: str | None = None) -> str:
 	if doc.work_type == "order" and not doc.is_legacy:
 		from vet_design_board import design_order
 
-		# None while there is no order category to pick: the task is scored 0 until one is chosen.
-		if cat := design_order.category_needed(category):
+		# None while there is no order category to pick: the task is scored 0 until one is chosen. One the Creative Lead
+		# chose is kept.
+		if not design_order.keeps_category(doc, category) and (cat := design_order.category_needed(category)):
 			values["category"] = cat.name
 			if changed := design_order.category_note(doc.category, cat):
 				notes.append(changed)
@@ -978,7 +979,8 @@ def approve(task: str, seen_round: int, seen_edits: int = 0) -> str:
 		(flow.SUBMITTED,),
 		flow.DONE,
 		event={"event": "approved", "note": f"Lần {seen_round}"},
-		where={"rounds_count": (seen_round,)},
+		# The category the points were read from: a change of it since makes the approval refuse.
+		where={"rounds_count": (seen_round,), "category": (doc.category,)},
 		done_at=now,
 		done_day=now.date(),
 		points=float(points),

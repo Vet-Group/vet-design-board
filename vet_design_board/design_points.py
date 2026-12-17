@@ -377,15 +377,16 @@ def reopen_month(year_month: str, reason: str) -> None:
 
 
 @frappe.whitelist(methods=["POST"])
-def change_category(task: str, category: str, reason: str | None = None) -> dict:
+def change_category(
+	task: str, category: str, reason: str | None = None, seen_status: str | None = None
+) -> dict:
 	"""Score a task with another category, in any status but `void`: an order task with one of the order kind, a design
 	task with one of its product. Before the approval only the category is written (the approval, and the first
 	hand-in of an order task, score by the category then current). A done task is scored again, with a reason, while
-	its month is open and its points are not locked. The designer is told. Answers the status and, for a done task,
-	its points after and before."""
+	its month is open and its points are not locked. The designer is told. The same category changes nothing. With
+	`seen_status` the task must still be in it. Answers the status and, for a done task, its points after and before."""
 	doc = design_task._task(task, "design.points.manage")
 	done = doc.status == flow.DONE
-	reason = design_task._reason("change_category" if done else "", reason)
 	cat = design_task.task_category(doc, category)
 	if doc.work_type == "design" and cat.product != doc.product:
 		frappe.throw(_(design_task.OTHER_PRODUCT))
@@ -393,16 +394,21 @@ def change_category(task: str, category: str, reason: str | None = None) -> dict
 		flow.move("change_category", doc.status)
 	except flow.FlowError:
 		frappe.throw(_(MOVED))
+	if seen_status is not None and seen_status != doc.status:
+		design_task._refuse_moved(doc.name, "change_category")
+	if cat.name == doc.category:
+		return {"status": doc.status, "points": None, "was_points": None}
+	reason = design_task._reason("change_category" if done else "", reason)
 	where, values, points = {"events_count": (doc.events_count,)}, {}, None
 	if done:
 		if not doc.done_day:
 			frappe.throw(_(MOVED))
 		open_month(month_of(doc.done_day))
 		# Lark paid the points of a task whose approval was withdrawn in a Lark month (`design_task.withdraw_approval`).
+		# An order task is scored for one, as at its first hand-in.
+		quantity = 1 if doc.work_type == "order" else cint(doc.quantity)
 		points = float(
-			0
-			if cint(doc.points_paid_elsewhere)
-			else core.task_points(str(cat.points or 0), cint(doc.quantity))
+			0 if cint(doc.points_paid_elsewhere) else core.task_points(str(cat.points or 0), quantity)
 		)
 		where["points_status"], values["points"] = ("open",), points
 	moved = design_task.write(

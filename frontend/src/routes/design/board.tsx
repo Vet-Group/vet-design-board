@@ -947,7 +947,7 @@ function BoardScreen({ mayCreate, mayManage, mayWork, mayDecide }: { mayCreate: 
   useEffect(() => {
     reloadNow.current = reloadAll
     const send = (row: DesignTaskRow, change: GridChange) =>
-      'priority' in change ? setPriority({ task: row.name, priority: change.priority }) : 'designer' in change ? assign({ task: row.name, designer: change.designer, seen_status: row.status }) : 'category' in change && rescores(row) ? rescore({ task: row.name, category: change.category }).then((changed) => changed.status) : updateBrief({ task: row.name, seen_status: row.status, changes: JSON.stringify(change) })
+      'priority' in change ? setPriority({ task: row.name, priority: change.priority }) : 'designer' in change ? assign({ task: row.name, designer: change.designer, seen_status: row.status }) : 'category' in change && rescores(row) ? rescore({ task: row.name, category: change.category, seen_status: row.status }).then((changed) => changed.status) : updateBrief({ task: row.name, seen_status: row.status, changes: JSON.stringify(change) })
     saveNow.current = async (row, change) => {
       try {
         await send(row, change)

@@ -659,6 +659,11 @@ describe('BoardGrid', () => {
       expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ name: 'DT-9' }), { category: 'CAT-FULL' })
     })
 
+    it('sends the Creative Lead to the sheet for the category of a done task, and says why a cell stays shut', () => {
+      renderGrid({ rows: [todo({ status: 'done', editable: { ...EVERY_EDIT, update: false, category: false, rescore: false }, locked: { category: 'closed', rescore: 'sheet' } })], setup: { cols: ['sku', 'category'], csize: null, rowh: null } })
+      expect(reasonOf(cellOf('MUG-Z9', 'category'))).toBe('Đổi trong task (cần lý do).')
+    })
+
     it('closes a list on Escape without saving, and gives the focus back to its cell', async () => {
       const { save } = renderGrid({ rows: [todo()] })
       await userEvent.click(cellOf('MUG-Z9', 'priority'))

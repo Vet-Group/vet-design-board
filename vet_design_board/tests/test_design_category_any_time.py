@@ -98,6 +98,34 @@ class TestEveryStatus(PointsCase):
 		self.as_user(SELLER_A, design_task.approve, task, 1)
 		self.assertEqual(self.field(task, "points"), 5)
 
+	def test_an_approval_refuses_when_the_category_changed_after_it_read_it(self):
+		task = self.in_status("submitted")
+		real = design_task.write
+
+		def changed_meanwhile(*args, **kwargs):
+			frappe.db.set_value(TASK, task, "category", self.premium)
+			return real(*args, **kwargs)
+
+		with (
+			patch.object(design_task, "write", side_effect=changed_meanwhile),
+			self.assertRaisesRegex(frappe.ValidationError, "đã đổi trạng thái"),
+		):
+			self.as_user(SELLER_A, design_task.approve, task, 1)
+		self.assertEqual(self.field(task, "status"), "submitted")
+
+	def test_the_same_category_writes_nothing_and_tells_nobody(self):
+		task = self.in_status("in_progress")
+		events = frappe.get_all(EVENT, filters={"parent": task}, pluck="event")
+		self.as_user(LEAD, design_points.change_category, task, self.mug)
+		self.assertEqual(frappe.get_all(EVENT, filters={"parent": task}, pluck="event"), events)
+		self.assertEqual(bells(DRAWER, task), [])
+
+	def test_a_grid_that_saw_another_status_is_told_the_task_changed_not_that_a_reason_is_needed(self):
+		task = self.in_status("done")
+		with self.assertRaisesRegex(frappe.ValidationError, "đã đổi trạng thái"):
+			self.as_user(LEAD, design_points.change_category, task, self.premium, None, "in_progress")
+		self.assertEqual(self.field(task, "category"), self.mug)
+
 	def test_a_category_of_another_product_a_stranger_and_a_stale_read_change_nothing(self):
 		task = self.in_status("in_progress")
 		with self.assertRaisesRegex(frappe.ValidationError, "mã sản phẩm khác"):
@@ -135,6 +163,9 @@ class TestEveryStatus(PointsCase):
 					continue
 				rows = {r.name: r for r in self.as_user(LEAD, design_board.grid, None)["rows"]}
 				self.assertEqual(rows[task].editable["rescore"], status != "done")
+				if status == "done":
+					# The cell sends the Lead to the sheet, which asks the reason.
+					self.assertEqual(rows[task].locked["rescore"], "sheet")
 				# The seller who asked for it has no right to the points: the brief's own edit stays theirs.
 				rows = {r.name: r for r in self.as_user(SELLER_A, design_board.grid, None)["rows"]}
 				self.assertFalse(rows[task].editable["rescore"])
@@ -185,7 +216,8 @@ class TestOrderTask(OrderTaskCase):
 		self.assertEqual(bells(ORDER_DRAWER, task), [f"{BELL}: {frappe.db.get_value(TASK, task, 'sku')}"])
 		self.hand_in(task)
 		self.assertEqual(self.row(task).points, 5)
-		# A done order task is checked the same way, and scored again with a reason.
+		# A done order task is checked the same way, and scored again with a reason, for one as at its first hand-in.
+		frappe.db.set_value(TASK, task, "quantity", 3)
 		with self.assertRaisesRegex(frappe.ValidationError, "không dùng cho task trả đơn"):
 			self.change(task, self.other_kind.name, "Đúng loại")
 		self.change(task, self.category, "Đúng loại")
@@ -198,25 +230,64 @@ class TestOrderTask(OrderTaskCase):
 		self.assertFalse(design_board.task(task)["task"]["category_locked"])
 		self.change(task, self.harder.name)
 		self.assertTrue(design_board.task(task)["task"]["category_locked"])
-		# The designer still names the category they claimed with: the Lead's wins.
-		self.hand_in(task, category=self.category)
+		# A pick of another category, from a sheet opened before the change, is refused; none keeps the Lead's.
+		with self.assertRaisesRegex(frappe.ValidationError, "Creative Lead đã chọn loại thiết kế"):
+			self.hand_in(task, category=self.category)
+		self.assertEqual(self.row(task).status, "in_progress")
+		self.hand_in(task)
 		self.assertEqual(
 			(self.row(task).points, frappe.db.get_value(TASK, task, "category")), (5, self.harder.name)
 		)
 
-	def test_a_change_before_the_claim_or_none_leaves_the_designers_pick_to_override(self):
-		task = self.open()["task"]
+	def test_the_lock_outlives_an_unclaim_and_binds_the_claim_too(self):
+		task = self.claimed()
 		self.change(task, self.harder.name)
-		self.as_user(ORDER_DRAWER, design_task.claim, task, "todo", self.category)
-		self.assertEqual(frappe.db.get_value(TASK, task, "category"), self.category)
-		self.assertFalse(design_board.task(task)["task"]["category_locked"])
+		self.as_user(ORDER_DRAWER, design_task.unclaim, task, "in_progress")
+		self.assertTrue(design_board.task(task)["task"]["category_locked"])
+		card = next(c for c in design_board.rows({}, 0, 500)["rows"] if c.name == task)
+		self.assertTrue(card.category_locked)
+		with self.assertRaisesRegex(frappe.ValidationError, "Creative Lead đã chọn loại thiết kế"):
+			self.as_user(ORDER_DRAWER, design_task.claim, task, "todo", self.category)
+		self.assertEqual(self.row(task).status, "todo")
+		self.as_user(ORDER_DRAWER, design_task.claim, task, "todo")
+		self.assertEqual(frappe.db.get_value(TASK, task, "category"), self.harder.name)
 		self.hand_in(task, category=self.harder.name)
 		self.assertEqual(self.row(task).points, 5)
 
-	def test_a_brief_edit_of_the_category_after_the_claim_locks_it_too(self):
+	def test_a_change_before_the_claim_is_the_leads_choice_too(self):
+		task = self.open()["task"]
+		self.change(task, self.harder.name)
+		with self.assertRaisesRegex(frappe.ValidationError, "Creative Lead đã chọn loại thiết kế"):
+			self.as_user(ORDER_DRAWER, design_task.claim, task, "todo", self.category)
+		self.as_user(ORDER_DRAWER, design_task.claim, task, "todo", self.harder.name)
+		self.assertEqual(frappe.db.get_value(TASK, task, "category"), self.harder.name)
+
+	def test_a_lock_on_a_category_no_longer_in_use_lets_the_designer_pick_again(self):
+		task = self.claimed()
+		self.change(task, self.harder.name)
+		frappe.db.set_value(CATEGORY, self.harder.name, "active", 0)
+		self.assertFalse(design_board.task(task)["task"]["category_locked"])
+		self.hand_in(task, category=self.category)
+		self.assertEqual(
+			(self.row(task).points, frappe.db.get_value(TASK, task, "category")), (2, self.category)
+		)
+
+	def test_a_brief_edit_of_the_category_does_not_lock_the_designers_pick(self):
 		task = self.claimed()
 		self.as_user(LEAD, design_task.pause, task, "in_progress", "Chờ khách")
 		self.as_user(LEAD, design_task.update, task, "paused", {"category": self.harder.name})
-		self.assertTrue(design_board.task(task)["task"]["category_locked"])
+		self.assertFalse(design_board.task(task)["task"]["category_locked"])
 		with self.assertRaisesRegex(frappe.ValidationError, "không dùng cho task trả đơn"):
 			self.as_user(LEAD, design_task.update, task, "paused", {"category": self.other_kind.name})
+		self.as_user(LEAD, design_task.resume, task)
+		self.hand_in(task, category=self.category)
+		self.assertEqual(frappe.db.get_value(TASK, task, "category"), self.category)
+
+	def test_the_same_category_changes_nothing(self):
+		task = self.claimed()
+		events = self.events(task)
+		out = self.change(task, self.category)
+		self.assertEqual(out["points"], None)
+		self.assertEqual(self.events(task), events)
+		self.assertEqual(bells(ORDER_DRAWER, task), [])
+		self.assertFalse(design_board.task(task)["task"]["category_locked"])

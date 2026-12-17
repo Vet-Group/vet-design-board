@@ -488,6 +488,10 @@ def _cards(rows: list) -> list[dict]:
 			and row.status == flow.TODO
 			and flow.claim_problem(row.work_type, row.designer, user) is None
 		)
+	# An order task whose category the Creative Lead chose is claimed with it: the card offers no list to pick from.
+	chosen = design_order.locked_among(rows)
+	for row in rows:
+		row["category_locked"] = row.name in chosen
 	since = _status_since([row.name for row in rows if not row.get("is_legacy")])
 	edits = _last_edits([row for row in rows if row.status == flow.SUBMITTED and not row.get("is_legacy")])
 	returns = _returns([row.name for row in rows if cint(row.rounds_count)])
@@ -1068,11 +1072,17 @@ def _editable(rows: list[dict]) -> list[dict]:
 		locks.update(dict.fromkeys(GRID_BRIEF, locks["update"]))
 		# `rescore`: the Creative Lead's change of the category, in every status but a done or voided task's (the sheet
 		# changes a done one, with a reason).
-		held = _lock(
-			row,
-			"change_category",
-			bool(score_refused) and not score_refused(row.design_store, row.requested_by),
-		)
+		own_points = bool(score_refused) and not score_refused(row.design_store, row.requested_by)
+		held = _lock(row, "change_category", own_points)
+		# A done task is changed in its sheet, with a reason: the cell says so instead of "closed".
+		if (
+			held == "closed"
+			and row.status == flow.DONE
+			and own_points
+			and row.done_day
+			and not design_points.fence(design_points.month_of(row.done_day))
+		):
+			held = "sheet"
 		locks["rescore"] = "store" if held == "role" and score else held
 		row["editable"] = {key: lock is None for key, lock in locks.items()}
 		row["locked"] = {key: lock for key, lock in locks.items() if lock}

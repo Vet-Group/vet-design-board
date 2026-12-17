@@ -1667,11 +1667,11 @@ describe('DesignBoard grid', () => {
       changeCategoryRun.mockResolvedValue({ status: 'in_progress', points: null, was_points: null })
       renderBoard('/design/board?view=grid', MANAGER)
       await pick('MUG-ABC61', 'category', /Mug full print/)
-      await waitFor(() => expect(changeCategoryRun).toHaveBeenCalledWith({ task: 'DT-1', category: 'CAT-FULL' }))
+      await waitFor(() => expect(changeCategoryRun).toHaveBeenCalledWith({ task: 'DT-1', category: 'CAT-FULL', seen_status: 'in_progress' }))
       expect(updateRun).not.toHaveBeenCalled()
       await screen.findByText(/Đã đổi loại thiết kế MUG-ABC61/)
       await userEvent.click(screen.getByRole('button', { name: 'Hoàn tác' }))
-      await waitFor(() => expect(changeCategoryRun).toHaveBeenLastCalledWith({ task: 'DT-1', category: 'CAT-WRAP' }))
+      await waitFor(() => expect(changeCategoryRun).toHaveBeenLastCalledWith({ task: 'DT-1', category: 'CAT-WRAP', seen_status: 'in_progress' }))
     })
 
     it('takes a change back from "Hoàn tác" with the old value', async () => {

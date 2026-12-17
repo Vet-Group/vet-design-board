@@ -926,8 +926,8 @@ const ORDER_DELIVERY_LABEL: Record<OrderDelivery, string> = { file: 'File in', l
 
 /**
  * The categories an order task is scored by (`design_order.categories`), each with its points: what the designer picks
- * as they claim the task, or changes before its first hand-in. `locked` says why it no longer changes: somebody set it after
- * the claim, and the hand-in keeps it.
+ * as they claim the task, or changes before its first hand-in. `locked` says why it no longer changes: the Creative Lead chose it,
+ * and the hand-in keeps it.
  */
 export function OrderCategoryPicker({ options, value, onChange, locked }: { options: DesignBoardOptions | null | undefined; value: string; onChange: (category: string) => void; locked?: string }) {
   const choices: ComboOption[] = (options?.order_categories ?? []).map((category) => ({
@@ -1002,7 +1002,7 @@ function SendResultStep({
   // The points are set at the first hand-in only: a fix of a done task keeps its category. With no order category to
   // pick, the task is handed in without one (`design_order.category_needed`).
   const scored = order && task.status !== 'done' && Boolean(options?.order_categories?.length)
-  // Somebody set the category after the claim: the hand-in keeps it and the designer's pick is not sent.
+  // The Creative Lead chose the category: the hand-in keeps it and the designer's pick is not sent.
   const kept = scored && task.category_locked === true
   const byLink = order && delivery === 'link'
   const ready = order
