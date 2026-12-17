@@ -39,6 +39,7 @@ CLOSED = "Tháng {0} đã chốt."
 LARK_MONTH = "Tháng {0} là tháng của Lark, ERP không sửa."
 NO_FENCE = "Chưa đặt tháng cuối của Lark trong cài đặt bảng thiết kế."
 MOVED = "Task đã đổi trạng thái, tải lại để xem."
+POINTS_LOCKED = "Điểm đã chốt."
 MAX_TASKS = 500
 # The columns of a designer's row of a month, by the kind of value they hold.
 DECIMALS = ("workdays", "leave_days", "required_points", "points", "excess", "ratio", "bonus_points")
@@ -396,14 +397,17 @@ def change_category(
 		frappe.throw(_(MOVED))
 	if seen_status is not None and seen_status != doc.status:
 		design_task._refuse_moved(doc.name, "change_category")
+	if done:
+		if not doc.done_day:
+			frappe.throw(_(MOVED))
+		open_month(month_of(doc.done_day))
+		if doc.points_status != "open":
+			frappe.throw(_(POINTS_LOCKED))
 	if cat.name == doc.category:
 		return {"status": doc.status, "points": None, "was_points": None}
 	reason = design_task._reason("change_category" if done else "", reason)
 	where, values, points = {"events_count": (doc.events_count,)}, {}, None
 	if done:
-		if not doc.done_day:
-			frappe.throw(_(MOVED))
-		open_month(month_of(doc.done_day))
 		# Lark paid the points of a task whose approval was withdrawn in a Lark month (`design_task.withdraw_approval`).
 		# An order task is scored for one, as at its first hand-in.
 		quantity = 1 if doc.work_type == "order" else cint(doc.quantity)
