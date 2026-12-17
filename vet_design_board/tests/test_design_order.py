@@ -43,6 +43,7 @@ SELLER = testing.email("order-seller")
 SELLER_DESIGNER = testing.email("order-seller-designer")
 # A Creative Lead who reads the stores of another channel store only.
 OTHER_LEAD = testing.email("order-other-lead")
+CREATIVE = testing.email("order-creative-lead")
 OTHER_CHANNEL = "DESBOARD-ORDER-OTHER"
 # The internal store's own channel store: an internal store shares its channel store with no other store.
 FALLBACK_CHANNEL = "DESBOARD-ORDER-IN"
@@ -696,6 +697,7 @@ class TestReassigningAFix(OrderTaskCase):
 		super().setUpClass()
 		channel_store(OTHER_CHANNEL)
 		testing.make_user(OTHER_LEAD, (CREATIVE_LEAD,))
+		testing.make_user(CREATIVE, (CREATIVE_LEAD,))
 		testing.make_user(SELLER, ("VET Seller",))
 		testing.make_user(SELLER_DESIGNER, ("VET Seller", "VET Designer"))
 		frappe.get_doc(
@@ -716,7 +718,7 @@ class TestReassigningAFix(OrderTaskCase):
 	def fix(self) -> None:
 		self.as_user(APPROVER, design_order.request_fix, DESIGN, "front", "Cạnh bị cắt")
 
-	def give(self, task: str, designer=DESIGNER_B, seen="done", user=testing.LEAD):
+	def give(self, task: str, designer=DESIGNER_B, seen="done", user=CREATIVE):
 		return self.as_user(user, design_task.assign, task, designer, seen)
 
 	def points_of(self, designer: str, task: str) -> float:
@@ -810,10 +812,10 @@ class TestReassigningAFix(OrderTaskCase):
 		with self.assertRaisesRegex(frappe.ValidationError, "chờ sửa file"):
 			self.give(task)
 		self.assertEqual(self.row(task).designer, DRAWER)
-		assign = self.as_user(testing.LEAD, design_board.task, task)["actions"]["assign"]
+		assign = self.as_user(CREATIVE, design_board.task, task)["actions"]["assign"]
 		self.assertEqual(assign["allowed"], False)
 		self.fix()
-		self.assertTrue(self.as_user(testing.LEAD, design_board.task, task)["actions"]["assign"]["allowed"])
+		self.assertTrue(self.as_user(CREATIVE, design_board.task, task)["actions"]["assign"]["allowed"])
 		# A done task of another kind with a fix asked is no order task's fix.
 		frappe.db.set_value(TASK, task, "work_type", "design")
 		with self.assertRaisesRegex(frappe.ValidationError, "chờ sửa file"):
@@ -875,7 +877,7 @@ class TestReassigningAFix(OrderTaskCase):
 			{"doctype": CATEGORY, "category_name": "Order mug premium", "product": "MUG", "points": 5}
 		).insert(ignore_permissions=True)
 		frappe.db.set_value(CATEGORY, better.name, {"design_kind": design_order.ORDER_KIND, "active": 1})
-		self.as_user(testing.LEAD, design_points.change_category, task, better.name, "Wrong type")
+		self.as_user(CREATIVE, design_points.change_category, task, better.name, "Wrong type")
 		self.assertEqual(self.row(task).points, 5)
 		self.assertEqual(self.points_of(DRAWER, task), 5)
 		self.assertEqual(self.points_of(DESIGNER_B, task), 0)
