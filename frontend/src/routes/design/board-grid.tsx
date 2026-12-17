@@ -1,6 +1,6 @@
 import { flexRender, getCoreRowModel, useReactTable, type ColumnDef, type ColumnSizingState, type Row, type SortingState, type Table } from '@tanstack/react-table'
 import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual'
-import { ArrowDown, ArrowUp, ArrowUpDown, Barcode, Calendar, ChevronDown, ChevronRight, CircleChevronDown, CircleDot, Columns3, Flag, Hash, ListTree, Lock, Maximize2, Package, Pencil, Rows3, Store, TrendingUp, Type, User, type LucideIcon } from 'lucide-react'
+import { ArrowDown, ArrowUp, ArrowUpDown, Barcode, Calendar, ChevronDown, ChevronRight, CircleChevronDown, CircleDot, Columns3, Flag, Hash, ListTree, Maximize2, Package, Pencil, Rows3, Store, TrendingUp, Type, User, type LucideIcon } from 'lucide-react'
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Badge, Button, Checkbox, DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger, MOBILE_QUERY, Popover, PopoverContent, PopoverTrigger, Skeleton, cn, formatDate, formatNumber, formatServerDatetime, personColours, storeTone, useMediaQuery, type UiError } from '@vet/ui'
@@ -472,6 +472,8 @@ interface GridRowProps {
   act: CellActions
 }
 
+const EDIT_MARK = 'pointer-events-none absolute right-1.5 top-2 size-3.5 text-muted group-hover/cell:text-fg-2 group-focus/cell:text-fg-2'
+
 /** One row. Memoised: a move of the focus or of the editor draws the rows it concerns, not the thousand others. */
 const GridRow = memo(function GridRow({ row, itemKey, number, index, at, measure, stopCol, open, options, editing, phone, editor, busy, act }: GridRowProps) {
   const tint = open ? 'bg-selected' : 'bg-surface group-hover:bg-app'
@@ -520,11 +522,13 @@ const GridRow = memo(function GridRow({ row, itemKey, number, index, at, measure
             role="gridcell"
             data-cell={id}
             data-reason={reason ?? undefined}
+            // The reason is for whoever rests the pointer on a locked cell, and for a screen reader: a click on it says nothing.
+            title={reason ?? undefined}
+            aria-describedby={tip}
             tabIndex={stopCol === id ? 0 : -1}
             // In a grid that edits, every cell that does not is said to be read only.
             aria-readonly={editing && !can ? true : undefined}
             aria-busy={saving || undefined}
-            aria-describedby={tip}
             onClick={can && isPicked(field) && !opened ? (event) => ownClick(event) && act.edit(row.id, field, null) : undefined}
             onDoubleClick={can && !isPicked(field) && !opened ? (event) => ownClick(event) && act.edit(row.id, field, null) : undefined}
             className={cn(
@@ -533,7 +537,6 @@ const GridRow = memo(function GridRow({ row, itemKey, number, index, at, measure
               END.has(id) && 'text-right',
               id === 'sku' ? 'sticky z-[1]' : 'relative',
               can && !opened && 'cursor-pointer pr-6 hover:shadow-[inset_0_0_0_1px_var(--color-line-strong)]',
-              reason && 'cursor-not-allowed pr-6 hover:text-muted focus:text-muted',
             )}
             style={pinned(id)}
           >
@@ -544,20 +547,18 @@ const GridRow = memo(function GridRow({ row, itemKey, number, index, at, measure
             ) : (
               body
             )}
+            {/* The mark of a cell that edits: always there, faint, and clearer on the cell's hover and focus. A locked cell has none. */}
             {can && !opened ? (
               isPicked(field) ? (
-                <ChevronDown aria-hidden className="pointer-events-none absolute right-1.5 top-2 size-3.5 text-muted opacity-0 group-hover/cell:opacity-100 group-focus/cell:opacity-100" />
+                <ChevronDown aria-hidden className={EDIT_MARK} />
               ) : (
-                <Pencil aria-hidden className="pointer-events-none absolute right-1.5 top-2 size-3.5 text-muted opacity-0 group-hover/cell:opacity-100 group-focus/cell:opacity-100" />
+                <Pencil aria-hidden className={EDIT_MARK} />
               )
             ) : null}
             {reason ? (
-              <>
-                <Lock aria-hidden className="pointer-events-none absolute right-1.5 top-2 size-3 text-muted opacity-0 group-hover/cell:opacity-100 group-focus/cell:opacity-100" />
-                <span id={tip} hidden>
-                  {reason}
-                </span>
-              </>
+              <span id={tip} className="sr-only">
+                {reason}
+              </span>
             ) : null}
             {saving ? <span aria-hidden className="absolute right-1.5 top-2.5 size-1.5 animate-pulse rounded-full bg-accent" /> : null}
           </td>
@@ -632,7 +633,7 @@ export function BoardGrid({
   const arriving = useRef<{ row: string; col: string; gentle: boolean } | null>(null)
   // The line that holds the focus (a group's header, the end of the rows) stays drawn when it scrolls out of the window.
   const [held, setHeld] = useState<string | null>(null)
-  // Why the cell under the pointer or the focus does not edit, drawn over the grid.
+  // Why the focused cell does not edit, drawn over the grid.
   const [tip, setTip] = useState<{ text: string; left: number; top: number; above: boolean } | null>(null)
   const tableRef = useRef<HTMLTableElement>(null)
   const scroller = useRef<HTMLDivElement>(null)
@@ -851,13 +852,14 @@ export function BoardGrid({
     const target = event.target as HTMLElement
     setHeld(target.closest('tr[data-key]')?.getAttribute('data-key') ?? null)
     if (target.dataset.cell !== undefined && target.closest('tr[data-row]')) setCursorCol(target.dataset.cell)
-    showTip(target)
+    // A click or an arrow key on a locked cell says nothing: its reason comes on its hover, or on the Enter or F2 that asks for it.
+    setTip(null)
   }
   const releaseFocus = (event: FocusEvent<HTMLTableElement>) => {
     if (!event.currentTarget.contains(event.relatedTarget)) setHeld(null)
     setTip(null)
   }
-  /** Draws why the cell under the pointer or the focus does not edit, under it (over it near the bottom of the window). */
+  /** Draws why the focused cell does not edit, under it (over it near the bottom of the window). */
   const showTip = (target: EventTarget | null) => {
     const cell = target instanceof HTMLElement ? target.closest<HTMLElement>('[data-reason]') : null
     const text = cell?.dataset.reason
@@ -879,6 +881,8 @@ export function BoardGrid({
     const id = from.closest<HTMLElement>('tr[data-row]')?.dataset.row
     if (col === undefined || id === undefined) return
     const { key } = event
+    // Any key but the one that asks for an edit takes the reason down (Escape, and a move the edge of the grid clamps).
+    if (key !== 'Enter' && key !== 'F2') setTip(null)
     // The row's button opens the task itself.
     if (col === '#' && (key === 'Enter' || key === ' ')) return
     const task = byName[id]?.original
@@ -891,9 +895,12 @@ export function BoardGrid({
     if (key === ' ' || (key === 'Enter' && command)) onOpen(id)
     else if (key === 'Enter' || key === 'F2') {
       if (can) act.edit(id, field, null)
-      // A cell that does not edit says why on its focus already: Enter there opens nothing.
       else if (key === 'Enter' && field === null) onOpen(id)
-      else return
+      // A locked cell opens nothing: it says why, quietly, under itself.
+      else {
+        showTip(from)
+        return
+      }
     } else if (can && !isPicked(field) && key.length === 1 && !command && !event.altKey) act.edit(id, field, key)
     else if (key === 'ArrowDown' || key === 'ArrowUp') to = [index + (key === 'ArrowDown' ? 1 : -1), at]
     else if (key === 'ArrowLeft' || key === 'ArrowRight') to = [index, at + (key === 'ArrowRight' ? 1 : -1)]
@@ -1091,8 +1098,6 @@ export function BoardGrid({
           onKeyDown={walkCells}
           onFocus={holdFocus}
           onBlur={releaseFocus}
-          onPointerOver={(event) => showTip(event.target)}
-          onPointerLeave={() => setTip(null)}
           className="table-fixed border-separate border-spacing-0" style={{ width: table.getTotalSize() + INDEX_WIDTH }}>
           <colgroup>
             <col style={{ width: INDEX_WIDTH }} />
