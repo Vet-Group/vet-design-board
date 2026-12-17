@@ -3012,14 +3012,20 @@ describe('the screens of the board, each locked to a scope by its route', () => 
   })
 
   it.each([
-    ['templates', '/design/templates', 'Chưa có task mẫu thiết kế store nào.'],
-    ['video', '/design/video', 'Chưa có task video nào.'],
-    ['order', '/design/orders', 'Chưa có task trả đơn khách nào.'],
-    ['internal', '/design/internal', 'Chưa có task thiết kế công ty nào.'],
+    ['templates', '/design/templates', 'Không có task mẫu thiết kế store.'],
+    ['video', '/design/video', 'Không có task video.'],
+    ['order', '/design/orders', 'Không có task trả đơn khách.'],
+    ['internal', '/design/internal', 'Không có task thiết kế công ty.'],
   ] as const)('says what the %s screen has none of when it has no task', (scope, path, text) => {
     renderBoard(path, SELLER, ['VET Seller'], scope)
     expect(screen.getByText(text)).toBeTruthy()
     expect(screen.queryByText('Chưa có task nào.')).toBeNull()
+  })
+
+  it('still says no task matches, with the button to clear, on a scoped screen with a real filter', () => {
+    renderBoard('/design/video?q=MUG', SELLER, ['VET Seller'], 'video')
+    expect(screen.getByText('Không có task khớp bộ lọc.')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Xoá bộ lọc' })).toBeTruthy()
   })
 
   it('keeps the scope in the reads of the list, the grid, the pictures and the search boxes too', () => {

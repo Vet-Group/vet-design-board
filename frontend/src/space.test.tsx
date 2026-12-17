@@ -57,8 +57,8 @@ describe('the data of the space', () => {
     for (const path of paths) expect(paths.filter((other) => other.startsWith(`${path}/`))).toEqual([])
   })
 
-  it('shows "Trả đơn khách" only to a person who works or manages tasks', () => {
-    expect(SPACE.sub.find((screen) => screen.id === 'design-orders')?.features).toEqual(['design.task.work', 'design.task.manage'])
+  it('shows "Trả đơn khách" only to designers and the Creative Lead', () => {
+    expect(SPACE.sub.find((screen) => screen.id === 'design-orders')?.features).toEqual(['design.task.work', 'design.points.manage'])
   })
 
   it('names only features of the design board', () => {

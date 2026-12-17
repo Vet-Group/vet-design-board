@@ -878,7 +878,7 @@ function BoardScreen({ scope, mayCreate: mayAsk, mayManage, mayWork, mayDecide }
   }
   const listFilters: DesignBoardFilters = { ...shared, ...(url.status ? { status: url.status } : {}) }
   // The scope is the screen, not a filter of the person.
-  const filtered = Object.keys(list ? listFilters : shared).length > (scope ? 1 : 0)
+  const filtered = Object.keys(list ? listFilters : shared).some((key) => key !== 'scope')
   // The gallery shows the tasks that have a picture, unless the person turns "Có ảnh" off.
   const coverOnly = gallery && url.cover !== 'all'
   const rowFilters: DesignBoardFilters = coverOnly ? { ...listFilters, cover: 1 } : listFilters
