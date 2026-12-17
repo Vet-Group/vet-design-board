@@ -39,7 +39,6 @@ CLOSED = "Tháng {0} đã chốt."
 LARK_MONTH = "Tháng {0} là tháng của Lark, ERP không sửa."
 NO_FENCE = "Chưa đặt tháng cuối của Lark trong cài đặt bảng thiết kế."
 MOVED = "Task đã đổi trạng thái, tải lại để xem."
-POINTS_LOCKED = "Điểm đã chốt."
 MAX_TASKS = 500
 # The columns of a designer's row of a month, by the kind of value they hold.
 DECIMALS = ("workdays", "leave_days", "required_points", "points", "excess", "ratio", "bonus_points")
@@ -402,7 +401,7 @@ def change_category(
 			frappe.throw(_(MOVED))
 		open_month(month_of(doc.done_day))
 		if doc.points_status != "open":
-			frappe.throw(_(POINTS_LOCKED))
+			frappe.throw(_(MOVED))
 	if cat.name == doc.category:
 		return {"status": doc.status, "points": None, "was_points": None}
 	reason = design_task._reason("change_category" if done else "", reason)
