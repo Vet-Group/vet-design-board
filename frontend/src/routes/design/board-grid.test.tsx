@@ -499,8 +499,10 @@ describe('BoardGrid', () => {
     const popup = (field: string, sku: string) => screen.getByRole('dialog', { name: `Sửa ${field} của ${sku}` })
     const inPopup = (field: string, sku: string) => within(popup(field, sku))
     const tip = () => document.querySelector('[data-grid-tip]')?.textContent ?? null
-    /** The reason a screen reader is told for a cell. */
-    const reasonOf = (cell: HTMLElement) => document.getElementById(cell.getAttribute('aria-describedby') ?? '')?.textContent ?? null
+    /** The reason a locked cell gives to whoever rests the pointer on it (and a screen reader is told). */
+    const reasonOf = (cell: HTMLElement) => cell.getAttribute('title')
+    /** Whether a cell carries the mark of a cell that edits: a pencil, or a chevron for a field picked from a list. */
+    const marked = (cell: HTMLElement) => cell.querySelector('svg.lucide-pencil, svg.lucide-chevron-down') !== null
     const DEADLINE = '2099-01-02T10:30'
     const locked = (keys: string[], code: DesignGridLock): Pick<DesignTaskRow, 'editable' | 'locked'> => ({
       editable: { ...EVERY_EDIT, ...Object.fromEntries(keys.map((key) => [key, false])) },
@@ -540,7 +542,7 @@ describe('BoardGrid', () => {
       expect(edits('MUG-F6')).toEqual([false, false, false, false, false, false])
       // A column that never edits is read only, with nothing to explain.
       expect(cellOf('MUG-A1', 'status').getAttribute('aria-readonly')).toBe('true')
-      expect(cellOf('MUG-A1', 'status').hasAttribute('aria-describedby')).toBe(false)
+      expect(cellOf('MUG-A1', 'status').hasAttribute('title')).toBe(false)
       expect(reasonOf(cellOf('MUG-B2', 'priority'))).toBe('Chỉ người tạo task, Creative Lead hoặc Ops Lead đổi được mức ưu tiên.')
       expect(reasonOf(cellOf('MUG-C3', 'theme'))).toBe('Task ở trạng thái Đang thiết kế: chỉ đổi được khi Chờ làm hoặc Tạm ngưng.')
       expect(reasonOf(cellOf('MUG-D4', 'designer'))).toBe('Task nhập từ Lark chỉ để xem.')
@@ -548,21 +550,48 @@ describe('BoardGrid', () => {
       expect(reasonOf(cellOf('MUG-G7', 'theme'))).toBe('Bạn không có quyền đổi ô này.')
       expect(reasonOf(cellOf('MUG-E5', 'deadline'))).toBe('Task đã xong, không sửa được nữa.')
       // Rows the server said nothing of say nothing.
-      expect(cellOf('MUG-F6', 'priority').hasAttribute('aria-describedby')).toBe(false)
+      expect(cellOf('MUG-F6', 'priority').hasAttribute('title')).toBe(false)
     })
 
-    it('shows why a locked cell does not edit on its hover and its focus, and opens no editor on a click or Enter', async () => {
+    it('marks the cells that edit, always and not only on hover, and draws a locked cell as plain text with no lock and no edit cursor', () => {
+      renderGrid({
+        rows: [todo({ name: 'DT-1', sku: 'MUG-A1' }), todo({ name: 'DT-3', sku: 'MUG-C3', status: 'in_progress', ...locked(BRIEF, 'status') })],
+        setup: { cols: ['sku', 'theme', 'status', 'designer', 'deadline', 'priority', 'category', 'quantity'], csize: null, rowh: null },
+      })
+      for (const field of ['priority', 'designer', 'deadline', 'category', 'theme', 'quantity']) {
+        const open = cellOf('MUG-A1', field)
+        expect(open.querySelector(['theme', 'quantity'].includes(field) ? 'svg.lucide-pencil' : 'svg.lucide-chevron-down')).not.toBeNull()
+        expect(open.className).toContain('cursor-pointer')
+      }
+      // The status column never edits; the locked cells of an edited row are plain.
+      for (const field of ['status', 'theme', 'deadline', 'category', 'quantity']) {
+        const plain = cellOf('MUG-C3', field)
+        expect(marked(plain)).toBe(false)
+        expect(plain.className).not.toMatch(/cursor-/)
+      }
+      expect(marked(cellOf('MUG-C3', 'priority'))).toBe(true)
+      expect(document.querySelector('svg.lucide-lock')).toBeNull()
+    })
+
+    it('says nothing on a click, a hover or an arrow key on a locked cell, and gives its reason on its title and, quietly, on Enter or F2', async () => {
       const { save, onOpen } = renderGrid({ rows: [todo({ ...locked(['assign'], 'store') })] })
       const designer = cellOf('MUG-Z9', 'designer')
       const reason = 'Bạn không quản lý store này: chỉ người tạo task hoặc người quản lý store đổi được.'
+      expect(designer.getAttribute('title')).toBe(reason)
       fireEvent.pointerOver(designer)
-      expect(tip()).toBe(reason)
-      fireEvent.pointerLeave(grid())
       expect(tip()).toBeNull()
       await userEvent.click(designer)
+      await userEvent.dblClick(designer)
       expect(document.activeElement).toBe(designer)
+      expect(tip()).toBeNull()
+      expect(screen.queryByRole('alert')).toBeNull()
+      await userEvent.keyboard('{Enter}')
       expect(tip()).toBe(reason)
-      await userEvent.keyboard('{Enter}{F2}')
+      // Moving on clears it.
+      await userEvent.keyboard('{ArrowRight}')
+      expect(tip()).toBeNull()
+      await userEvent.keyboard('{ArrowLeft}{F2}')
+      expect(tip()).toBe(reason)
       expect(screen.queryByRole('listbox')).toBeNull()
       expect(onOpen).not.toHaveBeenCalled()
       expect(save).not.toHaveBeenCalled()
