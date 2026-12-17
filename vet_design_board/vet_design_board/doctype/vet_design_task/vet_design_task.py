@@ -5,9 +5,10 @@
 inserts its rounds and events one row at a time; a whole document is saved only when the service creates a task and
 when the Lark import takes one over. Desk, REST and scripts are refused, and a task is never deleted or renamed."""
 
+import frappe
 from frappe.model.document import Document
 
-from vet_design_board.design_board_setup import IMPORT_FLAG, TASK_WRITE, refuse_delete, refuse_unless
+from vet_design_board.design_board_setup import IMPORT_FLAG, TASK, TASK_WRITE, refuse_delete, refuse_unless
 
 
 class VETDesignTask(Document):
@@ -21,3 +22,9 @@ class VETDesignTask(Document):
 
 	def before_rename(self, old, new, merge=False):
 		refuse_delete()
+
+
+def on_doctype_update():
+	# The board's column reads filter `status` and order `is_legacy, deadline`; a scoped screen filters `work_type`.
+	frappe.db.add_index(TASK, ["status", "is_legacy", "deadline"])
+	frappe.db.add_index(TASK, ["work_type", "status"])
