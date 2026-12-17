@@ -835,11 +835,17 @@ function BoardScreen({ scope, mayCreate, mayManage, mayWork, mayDecide }: { scop
   // An address that names a view (`?view=`) is as explicit as one that names a filter.
   // A scoped screen has no work type to choose: the one in its address is not a filter of it.
   const workType = scope ? null : url.type
-  const noFilter = !(url.view || url.lanes || url.store || url.designer || url.unassigned || url.assigned || url.asked || url.open || workType || url.due || url.priority || url.mine || url.legacy != null || url.q?.trim() || url.status || url.done || url.from || url.to || url.done_from || url.done_to || url.category || url.product || url.by || url.theme?.trim() || url.cond)
+  const options = useDesignBoardOptions()
+  const allStores = options.data?.stores ?? []
+  // The screen offers the stores its tasks sit in; a task is made in any live one.
+  const stores = storesOf(scope, allStores)
+  // A store of the address that is not one of the screen's is no filter of it, as a work type is not (a link or a view of another screen).
+  const store = scope && options.data && url.store && !stores.some((entry) => entry.name === url.store) ? null : url.store
+  const noFilter = !(url.view || url.lanes || store || url.designer || url.unassigned || url.assigned || url.asked || url.open || workType || url.due || url.priority || url.mine || url.legacy != null || url.q?.trim() || url.status || url.done || url.from || url.to || url.done_from || url.done_to || url.category || url.product || url.by || url.theme?.trim() || url.cond)
 
   const shared: DesignBoardFilters = {
     ...(scope ? { scope } : {}),
-    ...(url.store ? { design_store: url.store } : {}),
+    ...(store ? { design_store: store } : {}),
     ...(url.designer ? { designer: url.designer } : {}),
     ...(url.unassigned ? { unassigned: 1 as const } : {}),
     ...(url.assigned ? { assigned: url.assigned } : {}),
@@ -872,7 +878,6 @@ function BoardScreen({ scope, mayCreate, mayManage, mayWork, mayDecide }: { scop
   const coverOnly = gallery && url.cover !== 'all'
   const rowFilters: DesignBoardFilters = coverOnly ? { ...listFilters, cover: 1 } : listFilters
 
-  const options = useDesignBoardOptions()
   const filterKey = boardKey(boardFilters)
   const counts = shown?.key === filterKey ? shown.counts : {}
   const halted = stopped?.key === filterKey ? stopped.by : {}
@@ -880,7 +885,7 @@ function BoardScreen({ scope, mayCreate, mayManage, mayWork, mayDecide }: { scop
   const pageRows = useDesignRows(rowFilters, url.page, sort, list && !grid)
   const gridRead = useDesignGrid(listFilters, url.sort ?? '', url.group ?? '', grid)
   // The toolbar's total says what the view's own filters match, whichever view it is. A design partner is not let read it (`vet_contract.PARTNER_METHODS`, which erp lists too).
-  const filterTotals = useDesignFilterTotals(list ? rowFilters : shared, !partner)
+  const filterTotals = useDesignFilterTotals(list ? rowFilters : boardFilters, !partner, !list)
   // The grid keeps its rows by group, and reads its totals apart from them; the other views read a page.
   const rows = grid ? { data: gridRead.totals && { rows: Object.values(gridRead.rows).flat(), total: gridRead.totals.total }, loading: gridRead.totals === null && !gridRead.error, error: gridRead.error, offline: gridRead.offline, reload: gridRead.reload } : pageRows
   const listTop = useRef<HTMLDivElement>(null)
@@ -925,6 +930,8 @@ function BoardScreen({ scope, mayCreate, mayManage, mayWork, mayDecide }: { scop
   // full read is old, reads everything. As often as a full read (`SCREEN_GAP_MS`): `changed` asks the same counts.
   useDesignTaskMoves((moved) => {
     if (list || !moved || Date.now() - readAll.current > FULL_READ_MS) return reloadAll()
+    // The board reads only the moved cards: the total follows the move too.
+    filterTotals.reload()
     patch(moved).then((result) => result === 'fallback' && reloadAll(), reloadAll)
   }, SCREEN_GAP_MS)
 
@@ -1105,11 +1112,11 @@ function BoardScreen({ scope, mayCreate, mayManage, mayWork, mayDecide }: { scop
     }
   }
 
-  const allStores = options.data?.stores ?? []
-  // The screen offers the stores its tasks sit in; a task is made in any live one.
-  const stores = storesOf(scope, allStores)
-  // "Tạo task" starts on the store the board is narrowed to, when the form offers it (a live store).
-  const create = () => setCreating({ prefill: allStores.some((store) => store.name === url.store && store.status === 'live') ? { design_store: url.store! } : null })
+  // "Tạo task" starts on the store the board is narrowed to, when the form offers it (a live store), and on the work type of the video screen.
+  const create = () => {
+    const prefill: TaskPrefill = { ...(scope === 'video' ? { work_type: 'video' as const } : {}), ...(store && allStores.some((entry) => entry.name === store && entry.status === 'live') ? { design_store: store } : {}) }
+    setCreating({ prefill: Object.keys(prefill).length ? prefill : null })
+  }
   const designers = options.data?.designers ?? []
   const categories = options.data?.categories ?? []
   const products = options.data?.products ?? []
@@ -1128,7 +1135,7 @@ function BoardScreen({ scope, mayCreate, mayManage, mayWork, mayDecide }: { scop
   const nextReview = submitted?.find((entry) => entry.name !== url.task)?.name ?? null
   const withSales = grid ? gridRead.totals?.sums.sales !== undefined : (rows.data?.rows.some((row) => row.sales !== undefined) ?? false)
   const tableColumns = useMemo(() => listColumns(options.data, open, withSales), [options.data, open, withSales])
-  const activeFilters = [url.store, url.designer, url.unassigned, url.assigned, url.asked, url.open, workType, url.due, url.priority, url.mine, url.legacy != null, list ? url.status : null, list ? null : url.done, gallery ? url.cover : null, url.from || url.to || url.done_from || url.done_to, url.category, url.product, url.by, url.theme, free].filter(Boolean).length
+  const activeFilters = [store, url.designer, url.unassigned, url.assigned, url.asked, url.open, workType, url.due, url.priority, url.mine, url.legacy != null, list ? url.status : null, list ? null : url.done, gallery ? url.cover : null, url.from || url.to || url.done_from || url.done_to, url.category, url.product, url.by, url.theme, free].filter(Boolean).length
   // The role preset's own filters (a status for the lead, the designer and the open statuses for a designer, mine for a
   // seller) are the person's default view, not filters to count or clear.
   const reviewPreset = presetOn && presetId === 'review'
@@ -1250,7 +1257,7 @@ function BoardScreen({ scope, mayCreate, mayManage, mayWork, mayDecide }: { scop
           </Button>
         </div>
       ) : null}
-      <Select aria-label="Store" className={FILTER_SELECT} value={url.store ?? ''} onChange={(event) => setFilter({ store: event.target.value || null })}>
+      <Select aria-label="Store" className={FILTER_SELECT} value={store ?? ''} onChange={(event) => setFilter({ store: event.target.value || null })}>
         <option value="">Mọi store</option>
         {stores.map((store) => (
           <option key={store.name} value={store.name}>
@@ -1479,7 +1486,7 @@ function BoardScreen({ scope, mayCreate, mayManage, mayWork, mayDecide }: { scop
                 </Button>
               ))}
             </div>
-            {partner ? null : <SavedViewsMenu list="design_board" skipDefault={Boolean(url.task || presetId)} />}
+            {partner ? null : <SavedViewsMenu list={scope ? `design_board_${scope}` : 'design_board'} skipDefault={Boolean(url.task || presetId)} />}
             {list ? null : <ShortcutHint open={keys.help} onOpenChange={keys.setHelp} mayDecide={mayDecide} mayCreate={mayCreate} maySelect={mayManage} mineLabel={preset?.keyed ? preset.label : 'Của tôi'} />}
             {phone ? null : createButton}
           </>
@@ -1694,7 +1701,7 @@ function BoardScreen({ scope, mayCreate, mayManage, mayWork, mayDecide }: { scop
         onClose={() => setCreating(null)}
         onCreated={(created, _prefill, brief) => {
           setCreating(null)
-          if (hiddenByFilters(list ? rowFilters : shared, brief, created.sku, todayInVietnam(), list, session.user)) {
+          if (hiddenByFilters(list ? rowFilters : shared, brief, created.sku, todayInVietnam(), list, session.user, allStores.find((entry) => entry.name === brief.design_store)?.internal)) {
             setToast({ id: Date.now(), text: `Đã tạo task ${created.sku}. Bộ lọc đang ẩn task này.`, next: 'Mở task', task: created.task, filters: filtersNow })
           } else say(`Đã tạo task ${created.sku}`)
           reload()

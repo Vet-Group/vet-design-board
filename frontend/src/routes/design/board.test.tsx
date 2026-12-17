@@ -33,11 +33,12 @@ const state: {
   shownAsked: object[]
   /** What the toolbar's total is told, and what it was asked with. */
   totals: DesignFilterTotals | null
-  totalsAsked: DesignBoardFilters[]
+  totalsAsked: { filters: DesignBoardFilters; byColumn: boolean }[]
   /** Adds a store of the company's own work to the options. */
   internalStore: boolean
 } = { board: query<DesignBoardColumns>(null), rows: query<DesignTaskRows>(null), larkRows: null, sheet: null, duplicates: [], hasTasks: true, boardAsked: [], suggest: { theme: [], q: [] }, suggestAsked: [], rowsAsked: [], shownAsked: [], totals: null, totalsAsked: [], internalStore: false }
 const columnRun = vi.fn()
+const totalsReload = vi.fn()
 const patchRun = vi.fn()
 const live = vi.hoisted(() => ({ moves: undefined as ((names: string[] | null) => void) | undefined, gap: 0 }))
 const createRun = vi.fn()
@@ -68,7 +69,7 @@ vi.mock('../../lib/design-board-realtime', async (importOriginal) => ({
   },
 }))
 // The saved views of the board are the Workspace's menu, checked in erp; here it reads nothing.
-vi.mock('@vet/ui-src/components/saved-views-menu', () => ({ SavedViewsMenu: () => null }))
+vi.mock('@vet/ui-src/components/saved-views-menu', () => ({ SavedViewsMenu: ({ list }: { list: string }) => <i data-testid="saved-views" data-list={list} /> }))
 vi.mock('@vet/ui-src/lib/frappe-core', async (original) => (await import('@vet/ui/test-support')).withBoot(await original<object>()))
 vi.mock('../../lib/design-board-api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../lib/design-board-api')>()),
@@ -90,9 +91,9 @@ vi.mock('../../lib/design-board-api', async (importOriginal) => ({
     }
     return optionQueries.get(key) as Query<DesignBoardOptions>
   },
-  useDesignFilterTotals: (filters: DesignBoardFilters, enabled = true) => {
-    if (enabled) state.totalsAsked.push(filters)
-    return query(enabled ? state.totals : null)
+  useDesignFilterTotals: (filters: DesignBoardFilters, enabled = true, byColumn = false) => {
+    if (enabled) state.totalsAsked.push({ filters, byColumn })
+    return { ...query(enabled ? state.totals : null), reload: totalsReload }
   },
   useDesignBoard: (filters: DesignBoardFilters, enabled: boolean, shown?: object) => {
     if (enabled) state.boardAsked.push(filters)
@@ -230,6 +231,7 @@ beforeEach(() => {
   state.totals = null
   state.totalsAsked = []
   state.internalStore = false
+  totalsReload.mockReset()
   columnRun.mockReset()
   patchRun.mockReset().mockResolvedValue('patched')
   createRun.mockReset()
@@ -2989,14 +2991,14 @@ describe('the screens of the board, each locked to a scope by its route', () => 
   it.each(SCREENS)('asks every read with the scope %s and says its screen in the title', (scope, path, title) => {
     renderBoard(path, SELLER, ['VET Seller'], scope)
     expect(lastBoardFilters()).toEqual({ scope })
-    expect(state.totalsAsked.at(-1)).toEqual({ scope })
+    expect(state.totalsAsked.at(-1)?.filters).toEqual({ scope })
     expect(screen.getByRole('heading', { name: title })).toBeTruthy()
   })
 
   it('keeps the scope in the reads of the list, the grid, the pictures and the search boxes too', () => {
     renderBoard('/design/video?view=list&q=MUG&theme=Cats', SELLER, ['VET Seller'], 'video')
     expect(state.rowsAsked.every((asked) => asked.filters.scope === 'video')).toBe(true)
-    expect(state.totalsAsked.at(-1)).toMatchObject({ scope: 'video', q: 'MUG' })
+    expect(state.totalsAsked.at(-1)?.filters).toMatchObject({ scope: 'video', q: 'MUG' })
   })
 
   it('has no scope on the board of every task, which keeps its title and its work type', () => {
@@ -3044,9 +3046,37 @@ describe('the screens of the board, each locked to a scope by its route', () => 
     expect(screen.queryByRole('button', { name: /^Mở cột/ })).toBeNull()
   })
 
-  it('does not start a new task in a store the screen does not offer, but keeps the store the person narrowed to', () => {
+  it('keeps the store the person narrowed to when the screen offers it, and drops one it does not', () => {
+    state.internalStore = true
     renderBoard('/design/templates?store=E2EDS', SELLER, ['VET Seller'], 'templates')
     expect(lastBoardFilters()).toEqual({ scope: 'templates', design_store: 'E2EDS' })
+    cleanup()
+    // The company's own store is not a store of the templates screen: a link or a view of another screen names it.
+    renderBoard('/design/templates?store=VET', SELLER, ['VET Seller'], 'templates')
+    expect(lastBoardFilters()).toEqual({ scope: 'templates' })
+    expect((screen.getByRole('combobox', { name: 'Store' }) as HTMLSelectElement).value).toBe('')
+  })
+
+  it('keeps a list of saved views for each screen, and the list of the board of every task apart', () => {
+    renderBoard('/design/video', SELLER, ['VET Seller'], 'video')
+    expect(screen.getByTestId('saved-views').dataset.list).toBe('design_board_video')
+    cleanup()
+    renderBoard('/design/orders', SELLER, ['VET Seller'], 'order')
+    expect(screen.getByTestId('saved-views').dataset.list).toBe('design_board_order')
+    cleanup()
+    renderBoard('/design/board')
+    expect(screen.getByTestId('saved-views').dataset.list).toBe('design_board')
+  })
+
+  it('starts a new task of the video screen as a video, and of the other screens as the form does', async () => {
+    renderBoard('/design/video', SELLER, ['VET Seller'], 'video')
+    await userEvent.click(await screen.findByRole('button', { name: 'Tạo task' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Tạo task' })
+    expect((within(dialog).getByRole('radio', { name: 'Video' }) as HTMLInputElement).checked).toBe(true)
+    cleanup()
+    renderBoard('/design/templates', SELLER, ['VET Seller'], 'templates')
+    await userEvent.click(await screen.findByRole('button', { name: 'Tạo task' }))
+    expect((within(await screen.findByRole('dialog', { name: 'Tạo task' })).getByRole('radio', { name: 'Thiết kế' }) as HTMLInputElement).checked).toBe(true)
   })
 })
 
@@ -3098,6 +3128,21 @@ describe('the approval day filter and the total of the filters', () => {
     cleanup()
     renderBoard('/design/board?view=gallery')
     expect(screen.getByText(/Tổng theo bộ lọc: ERP 12 task/)).toBeTruthy()
+  })
+
+  it('asks the total of the board by its columns, and of the list, grid and pictures by every task', () => {
+    renderBoard('/design/board?done=all')
+    expect(state.totalsAsked.at(-1)).toEqual({ filters: { all_done: 1 }, byColumn: true })
+    cleanup()
+    renderBoard('/design/board?view=gallery')
+    expect(state.totalsAsked.at(-1)).toEqual({ filters: { cover: 1 }, byColumn: false })
+  })
+
+  it('reads the total again when a move elsewhere is heard, as it reads the board', async () => {
+    renderBoard('/design/board')
+    totalsReload.mockClear()
+    await act(async () => live.moves?.(['DT-0001']))
+    expect(totalsReload).toHaveBeenCalled()
   })
 
   it('reads no total for a design partner, whose account the server lets read no such total', () => {

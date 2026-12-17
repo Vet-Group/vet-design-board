@@ -764,6 +764,8 @@ class TestScopes(BoardCase):
 
 	def test_an_internal_screen_with_no_internal_store_read_shows_no_task(self):
 		frappe.db.set_value(STORE, "XYZ", "internal", 0)
+		# A task with no store is not in a store that is internal.
+		frappe.db.set_value(TASK, self.todo, "design_store", None)
 		self.assertEqual(self.board_names({"scope": "internal"}), set())
 		self.assertIn(self.other, self.board_names({"scope": "templates"}))
 
@@ -836,6 +838,23 @@ class TestFilterTotals(BoardCase):
 				found = self.totals(filters)
 				self.assertEqual(found["erp"]["tasks"] + found["lark"]["tasks"], bar["total"])
 				self.assertEqual(found["erp"]["points"] + found["lark"]["points"], bar["sums"]["points"])
+
+	def test_by_column_counts_what_the_boards_columns_hold_and_no_other_task(self):
+		old = self.done_task()
+		frappe.db.set_value(
+			TASK, old, {"done_day": getdate() - timedelta(days=design_board.DONE_DAYS + 5), "points": 4}
+		)
+		columns = self.as_user(SELLER_A, design_board.board)["columns"]
+		held = sum(column["count"] for column in columns.values())
+		on_board = self.as_user(SELLER_A, design_board.filter_totals, None, 1)["erp"]
+		every = self.totals()["erp"]
+		self.assertEqual(on_board["tasks"], held)
+		# The void task and the done task past the cut are in the list and the grid, not on the board.
+		self.assertEqual(every["tasks"], held + 2)
+		self.assertEqual(every["points"] - on_board["points"], 4)
+		# Every done task is on the board when it is asked for.
+		all_done = self.as_user(SELLER_A, design_board.filter_totals, {"all_done": 1}, 1)["erp"]
+		self.assertEqual(all_done["points"], every["points"])
 
 	def test_the_lark_rows_are_counted_apart_and_never_added_to_the_boards_own(self):
 		frappe.db.set_value(TASK, self.legacy_task("done"), "points", 7)

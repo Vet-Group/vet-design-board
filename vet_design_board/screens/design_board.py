@@ -273,8 +273,12 @@ def _scope_where(scope) -> list:
 		return [["work_type", "=", scope]]
 	internal = frappe.get_list(STORE, filters={"internal": 1}, pluck="name", limit_page_length=0)
 	if scope == "internal":
-		# No internal store seen: no task, not every one (an empty list is no filter).
-		return [["work_type", "=", "design"], ["design_store", "in", internal or [""]]]
+		# No internal store seen: no task. A store in the list would not do: the list reads an empty store as "", which
+		# would match the tasks that have none; no name is empty.
+		return [
+			["work_type", "=", "design"],
+			*([["design_store", "in", internal]] if internal else [["name", "in", [""]]]),
+		]
 	return [["work_type", "=", "design"], *([["design_store", "not in", internal]] if internal else [])]
 
 
@@ -640,7 +644,7 @@ def _page(
 	return _cards(found) if cards else found
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["GET"])
 def options() -> dict:
 	access.require(READ)
 	designers = frappe.get_all(
@@ -1004,22 +1008,44 @@ def grid(
 
 # A read, light: the toolbar's total of the filters in force, in whichever view.
 @frappe.whitelist(methods=["GET"])
-def filter_totals(filters: dict | str | None = None) -> dict:
+def filter_totals(filters: dict | str | None = None, by_column: int = 0) -> dict:
 	"""How many tasks the filters match and how many points their done tasks hold, the board's own tasks (`erp`) and the
 	rows taken over from Lark (`lark`) apart: the two are paid by different books, so they are never added up. The source
-	the filters leave out is None. The same filters and store scope as `grid`."""
+	the filters leave out is None. The same filters and store scope as `grid`. With `by_column` the tasks are those the
+	board's columns hold (no void task, the done ones as `_in_column` cuts them), so the total agrees with the board; else
+	every task the filters match, as the list and the grid do."""
 	access.require(READ)
 	given = _parse(filters)
 	where, either = _where(given)
+	parts = (
+		[[["status", "not in", [flow.DONE, flow.VOID]]], _in_column(flow.DONE, given)]
+		if cint(by_column)
+		else [[]]
+	)
+	found = {0: {"tasks": 0, "points": 0}, 1: {"tasks": 0, "points": 0}}
+	for part in parts:
+		for row in frappe.get_list(
+			TASK,
+			filters=_flat(where + part),
+			or_filters=either,
+			fields=[
+				"is_legacy",
+				"status",
+				{"COUNT": "*", "as": "total"},
+				{"SUM": "points", "as": "points"},
+			],
+			group_by="is_legacy, status",
+			limit_page_length=0,
+		):
+			source = found[cint(row.is_legacy)]
+			source["tasks"] += int(row.total)
+			if row.status == flow.DONE:
+				source["points"] += flt(row.points)
 	legacy = given.get("legacy")
-	found = {}
-	for key, flag in (("erp", 0), ("lark", 1)):
-		if legacy in (None, "") or cint(legacy) == flag:
-			here = [*where, ["is_legacy", "=", flag]]
-			found[key] = {"tasks": _count(here, either), "points": _grid_sums(here, either)["points"]}
-		else:
-			found[key] = None
-	return found
+	return {
+		key: found[flag] if legacy in (None, "") or cint(legacy) == flag else None
+		for key, flag in (("erp", 0), ("lark", 1))
+	}
 
 
 def _grid_sums(where: list, either: list) -> dict:

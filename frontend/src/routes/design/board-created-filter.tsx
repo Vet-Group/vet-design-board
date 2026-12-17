@@ -66,6 +66,12 @@ export function CreatedDaysFilter({ field, from, to, onChange }: { field: DateFi
   const set = from !== '' || to !== ''
   // With no range there is nothing to move: the switch only remembers the person's choice for the next one.
   const [pick, setPick] = useState<DateField>(field)
+  // The range set from outside (a link, a saved view, Back) says which day it counts: the switch follows it.
+  const [seen, setSeen] = useState<DateField>(field)
+  if (seen !== field) {
+    setSeen(field)
+    setPick(field)
+  }
   const chosen = set ? field : pick
   const name = FIELD_NAME[chosen]
   const today = todayInVietnam()

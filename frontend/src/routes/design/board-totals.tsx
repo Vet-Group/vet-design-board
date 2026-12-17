@@ -12,7 +12,7 @@ export function FilterTotals({ totals }: { totals: DesignFilterTotals | null }) 
   const parts = [totals.erp && part('ERP', totals.erp), totals.lark && part('Lark', totals.lark)].filter(Boolean)
   if (!parts.length) return null
   return (
-    <p className="m-0 text-[12.5px] tabular-nums text-muted" title="Điểm là của các task đã xong">
+    <p className="m-0 text-[12.5px] tabular-nums text-muted">
       Tổng theo bộ lọc: {parts.join(' | ')}
     </p>
   )
