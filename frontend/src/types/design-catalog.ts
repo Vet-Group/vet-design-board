@@ -120,4 +120,6 @@ export interface DesignChannelStore {
 export interface DesignStoreList {
   rows: DesignStoreRow[]
   channel_stores: DesignChannelStore[]
+  /** Only a person with every store unlinks a design store. */
+  can_unlink: boolean
 }

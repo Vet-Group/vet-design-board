@@ -295,13 +295,15 @@ def _reserved_channels() -> set[str]:
 def stores() -> dict:
 	"""The design stores the person reads (only the board's readers: a product owner has no part in them), and for the
 	Creative Lead the channel stores one may be linked to: those of the person's store scope that no partner's or
-	internal store holds (name and display name only: the DocType holds credentials)."""
+	internal store holds (name and display name only: the DocType holds credentials). `can_unlink` is true for a person
+	with every store only: see `set_store_channel`."""
 	_require_reader()
-	rows, channels = [], []
+	rows, channels, can_unlink = [], [], False
 	if access.allows(READ):
 		rows = frappe.get_list(STORE, fields=STORE_FIELDS, order_by="store_code asc", limit_page_length=0)
 	if access.allows(MANAGE):
 		own, reserved = _own_channels(), _reserved_channels()
+		can_unlink = own is None
 		channels = [
 			row
 			for row in frappe.get_all(
@@ -309,14 +311,15 @@ def stores() -> dict:
 			)
 			if row.name.lower() not in reserved and (own is None or row.name.lower() in own)
 		]
-	return {"rows": rows, "channel_stores": channels}
+	return {"rows": rows, "channel_stores": channels, "can_unlink": can_unlink}
 
 
 @frappe.whitelist(methods=["POST"])
 def set_store_channel(store: str, channel_store: str | None = None) -> dict:
 	"""Link the design store `store` to the channel store `channel_store`, or unlink it when none is given. Only that field
 	changes: the status, the partner and internal flags stay. A person limited to some channel stores changes only a
-	store on one of them, to one of them. A partner's store and an internal store are refused, since their channel
+	store on one of them, to one of them, and never unlinks one: a store with no channel store is seen only by the people
+	with every store, so the save of the Lead's own unlink would be refused. A partner's store and an internal store are refused, since their channel
 	store decides who sees them (`vet_contract.STORE_BOUND`) and no order item goes to them; the store DocType refuses
 	a channel store a partner's store holds."""
 	access.require(MANAGE)
@@ -330,6 +333,8 @@ def set_store_channel(store: str, channel_store: str | None = None) -> dict:
 	if doc.partner or doc.internal:
 		frappe.throw(_("Store của đối tác hoặc store nội bộ không gắn store kênh bán ở đây."))
 	if channel_store in (None, ""):
+		if own is not None:
+			frappe.throw(_("Chỉ người có mọi store mới bỏ được store kênh bán của một store thiết kế."))
 		channel_store = None
 	else:
 		# The name as stored: the lookup ignores case.

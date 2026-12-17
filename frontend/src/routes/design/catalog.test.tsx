@@ -95,8 +95,9 @@ const designStore = (extra: Partial<DesignStoreRow> = {}): DesignStoreRow => ({
   channel_store: null,
   ...extra,
 })
-const storesOf = (rows: DesignStoreRow[], channels = true): DesignStoreList => ({
+const storesOf = (rows: DesignStoreRow[], channels = true, canUnlink = true): DesignStoreList => ({
   rows,
+  can_unlink: canUnlink,
   channel_stores: channels
     ? [
         { name: 'SHOP-A', display_name: 'Shop A' },
@@ -487,6 +488,15 @@ describe('DesignCatalog', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Lưu' }))
     expect(setStoreChannel).toHaveBeenCalledWith({ store: 'VET-B' })
     expect(await screen.findByText('Đã bỏ store kênh bán của VB')).toBeTruthy()
+  })
+
+  it('offers a person limited to some stores no way to unlink a store', async () => {
+    state.stores = query(storesOf([designStore({ channel_store: 'SHOP-A' })], true, false))
+    renderCatalog('/design/catalog?tab=stores')
+    await userEvent.click(within(screen.getByRole('table', { name: 'Store thiết kế' })).getByRole('button', { name: 'Đổi store kênh bán của VA' }))
+    const dialog = screen.getByRole('dialog', { name: 'Store kênh bán của VA' })
+    expect(within(dialog).queryByRole('option', { name: 'Chưa gắn' })).toBeNull()
+    expect(within(dialog).getAllByRole('option')).toHaveLength(2)
   })
 
   it('keeps the dialog open with the refusal when the server refuses the link', async () => {

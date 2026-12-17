@@ -419,7 +419,7 @@ function CatalogScreen() {
         />
       ) : null}
       {product ? <ProductDialog row={product === 'new' ? null : product} lines={options.data?.lines ?? []} onClose={() => setProduct(null)} onDone={done} /> : null}
-      {store ? <StoreChannelDialog row={store} channels={storeList.data?.channel_stores ?? []} onClose={() => setStore(null)} onDone={done} /> : null}
+      {store ? <StoreChannelDialog row={store} channels={storeList.data?.channel_stores ?? []} canUnlink={storeList.data?.can_unlink ?? false} onClose={() => setStore(null)} onDone={done} /> : null}
       {codeOf ? <ProductCodeDialog rows={codeOf} products={allProducts} lines={options.data?.lines ?? []} onClose={() => setCodeOf(null)} onDone={done} /> : null}
       <ActionToast toast={toast} onNext={() => setToast(null)} onClose={() => setToast(null)} />
     </div>
@@ -468,8 +468,8 @@ function StoreTab({ query, canEdit, density, onEdit }: { query: Query<DesignStor
   )
 }
 
-/** Link a design store to a channel store, or unlink it (`set_store_channel`); nothing else of the store changes. */
-function StoreChannelDialog({ row, channels, onClose, onDone }: { row: DesignStoreRow; channels: DesignChannelStore[]; onClose: () => void; onDone: (text: string) => void }) {
+/** Link a design store to a channel store, or unlink it (`set_store_channel`); nothing else of the store changes. Only a person with every store unlinks. */
+function StoreChannelDialog({ row, channels, canUnlink, onClose, onDone }: { row: DesignStoreRow; channels: DesignChannelStore[]; canUnlink: boolean; onClose: () => void; onDone: (text: string) => void }) {
   const save = useSetStoreChannel()
   const [channel, setChannel] = useState(row.channel_store ?? '')
   const [error, setError] = useState<UiError | null>(null)
@@ -491,7 +491,7 @@ function StoreChannelDialog({ row, channels, onClose, onDone }: { row: DesignSto
           {error ? <ErrorNotice error={error} /> : null}
           <Field label="Store kênh bán">
             <Select value={channel} onChange={(event) => setChannel(event.target.value)}>
-              <option value="">Chưa gắn</option>
+              {canUnlink ? <option value="">Chưa gắn</option> : null}
               {offered.map((entry) => (
                 <option key={entry.name} value={entry.name}>
                   {entry.display_name ? `${entry.name} · ${entry.display_name}` : entry.name}
