@@ -7,7 +7,7 @@ import { DESIGN_FEATURE } from './lib/design-board-api'
 import BoardSpace from './space'
 import { SPACE } from './space-data'
 
-vi.mock('./routes/design/board', () => ({ DesignBoard: () => <h1>screen board</h1> }))
+vi.mock('./routes/design/board', () => ({ DesignBoard: ({ scope }: { scope?: string }) => <h1>{`screen ${scope ?? 'board'}`}</h1> }))
 vi.mock('./routes/design/points', () => ({ DesignPoints: () => <h1>screen points</h1> }))
 vi.mock('./routes/design/requests', () => ({ DesignRequests: () => <h1>screen requests</h1> }))
 vi.mock('./routes/design/overview', () => ({ DesignOverview: () => <h1>screen overview</h1> }))
@@ -50,6 +50,13 @@ describe('the data of the space', () => {
     }
   })
 
+  // The sidebar of the shell marks the screen whose path starts the address, so no path may start another.
+  it('has distinct screens, none under the path of another', () => {
+    const paths = SPACE.sub.map((screen) => screen.path)
+    expect(new Set(paths).size).toBe(paths.length)
+    for (const path of paths) expect(paths.filter((other) => other.startsWith(`${path}/`))).toEqual([])
+  })
+
   it('names only features of the design board', () => {
     const known = new Set<string>(Object.values(DESIGN_FEATURE))
     for (const screen of SPACE.sub) for (const key of screen.features) expect(known, `${screen.id}: ${key}`).toContain(key)
@@ -57,9 +64,11 @@ describe('the data of the space', () => {
 })
 
 describe('the routes of the space', () => {
+  // The screens of the board are the same page with a scope: the name of the scope, not of the route.
+  const SCOPE_OF: Record<string, string> = { orders: 'order' }
   it.each(SPACE.sub.map((entry) => [entry.path, entry.id.replace('design-', '')] as const))('open %s', (path, name) => {
     open(path)
-    expect(screen.getByRole('heading', { name: `screen ${name}` })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: `screen ${SCOPE_OF[name] ?? name}` })).toBeTruthy()
   })
 
   it('have no page at /design itself, nor under an unknown name', () => {

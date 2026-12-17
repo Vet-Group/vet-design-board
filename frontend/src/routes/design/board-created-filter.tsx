@@ -18,26 +18,33 @@ import {
   type DayRangePreset,
 } from '@vet/ui'
 
-const NAME = 'Ngày tạo'
+/** The day a range counts: the day the task was asked for (`from`, `to`) or the day it was approved (`done_from`, `done_to`). */
+export type DateField = 'created' | 'done'
+
+const FIELD_NAME: Record<DateField, string> = { created: 'Ngày tạo', done: 'Ngày duyệt' }
+const FIELDS: readonly DateField[] = ['created', 'done']
+const NAME = FIELD_NAME.created
+/** Months before the last one that have a preset of their own. */
+const EARLIER_MONTHS = 2
 
 export function createdPresets(today: string): DayRangePreset[] {
   const firstOfMonth = `${today.slice(0, 7)}-01`
-  const lastMonthEnd = addDays(firstOfMonth, -1)
   const daysBack = (days: number) => ({ label: `${days} ngày qua`, from: addDays(today, 1 - days), to: today })
-  return [
-    { label: 'Hôm nay', from: today, to: today },
-    daysBack(7),
-    daysBack(30),
-    { label: 'Tháng này', from: firstOfMonth, to: today },
-    { label: 'Tháng trước', from: `${lastMonthEnd.slice(0, 7)}-01`, to: lastMonthEnd },
-  ]
+  const months: DayRangePreset[] = []
+  let end = addDays(firstOfMonth, -1)
+  for (let back = 0; back <= EARLIER_MONTHS; back++) {
+    const from = `${end.slice(0, 7)}-01`
+    months.push({ label: back === 0 ? 'Tháng trước' : `Tháng ${end.slice(5, 7)}/${end.slice(0, 4)}`, from, to: end })
+    end = addDays(from, -1)
+  }
+  return [{ label: 'Hôm nay', from: today, to: today }, daysBack(7), daysBack(30), { label: 'Tháng này', from: firstOfMonth, to: today }, ...months]
 }
 
 const shortDay = (day: string) => `${day.slice(8, 10)}/${day.slice(5, 7)}`
 
 /** The words of the button: the preset a range is, else its days; a range open at one end says which. */
-export function createdLabel(from: string, to: string, presets: DayRangePreset[]): string {
-  if (!from && !to) return NAME
+export function createdLabel(from: string, to: string, presets: DayRangePreset[], name = NAME): string {
+  if (!from && !to) return name
   const preset = presets.find((entry) => entry.from === from && entry.to === to)
   if (preset) return preset.label
   if (from && to) return from === to ? shortDay(from) : `${shortDay(from)} – ${shortDay(to)}`
@@ -45,26 +52,47 @@ export function createdLabel(from: string, to: string, presets: DayRangePreset[]
 }
 
 /** The range in words, as its chip says it: "Ngày tạo: 7 ngày qua". */
-export const createdText = (from: string, to: string): string => `${NAME}: ${createdLabel(from, to, createdPresets(todayInVietnam()))}`
+export const createdText = (from: string, to: string, field: DateField = 'created'): string =>
+  `${FIELD_NAME[field]}: ${createdLabel(from, to, createdPresets(todayInVietnam()), FIELD_NAME[field])}`
 
 /**
- * "Ngày tạo" of the board: the days a task was asked for (Vietnam time), both ends included, in a popover on a computer
- * and a sheet on a phone, with a button that drops the range.
+ * The date filter of the board: the days a task was asked for ("Ngày tạo") or approved ("Ngày duyệt", Vietnam time), both
+ * ends included, one range at a time. The switch at the top of the picker says which; with a range set, it moves the
+ * range to the other day. A popover on a computer and a sheet on a phone, with a button that drops the range.
  */
-export function CreatedDaysFilter({ from, to, onChange }: { from: string; to: string; onChange: (range: DayRange) => void }) {
+export function CreatedDaysFilter({ field, from, to, onChange }: { field: DateField; from: string; to: string; onChange: (field: DateField, range: DayRange) => void }) {
   const phone = useMediaQuery(MOBILE_QUERY)
   const [open, setOpen] = useState(false)
+  const set = from !== '' || to !== ''
+  // With no range there is nothing to move: the switch only remembers the person's choice for the next one.
+  const [pick, setPick] = useState<DateField>(field)
+  const chosen = set ? field : pick
+  const name = FIELD_NAME[chosen]
   const today = todayInVietnam()
   const presets = createdPresets(today)
-  const set = from !== '' || to !== ''
-  const label = createdLabel(from, to, presets)
+  const label = createdLabel(from, to, presets, name)
   const apply = (range: DayRange) => {
-    onChange(range)
+    onChange(chosen, range)
     setOpen(false)
   }
-  const picker = <DateRangePicker from={from} to={to} today={today} presets={presets} onChange={apply} />
+  const switchTo = (next: DateField) => {
+    setPick(next)
+    if (set && next !== field) onChange(next, { from, to })
+  }
+  const picker = (
+    <>
+      <div role="group" aria-label="Lọc theo ngày" className="flex gap-1 pb-2 mobile:px-4">
+        {FIELDS.map((entry) => (
+          <Button key={entry} size="sm" className="mobile:h-11" variant={entry === chosen ? 'ink' : 'secondary'} aria-pressed={entry === chosen} onClick={() => switchTo(entry)}>
+            {FIELD_NAME[entry]}
+          </Button>
+        ))}
+      </div>
+      <DateRangePicker from={from} to={to} today={today} presets={presets} onChange={apply} />
+    </>
+  )
   const trigger = (
-    <Button size="sm" aria-label={set ? `${NAME}: ${label}` : NAME} title={NAME} className={cn('mobile:h-11 min-w-0 mobile:flex-1 mobile:justify-start', set && 'border-fg')}>
+    <Button size="sm" aria-label={set ? `${name}: ${label}` : name} title={name} className={cn('mobile:h-11 min-w-0 mobile:flex-1 mobile:justify-start', set && 'border-fg')}>
       <CalendarDays className="size-4" aria-hidden />
       <span className="truncate">{label}</span>
     </Button>
@@ -74,20 +102,20 @@ export function CreatedDaysFilter({ from, to, onChange }: { from: string; to: st
       {phone ? (
         <Dialog open={open} onOpenChange={setOpen}>
           <DialogTrigger asChild>{trigger}</DialogTrigger>
-          <DialogContent title={NAME} placement="bottom" className="px-0">
+          <DialogContent title={name} placement="bottom" className="px-0">
             {picker}
           </DialogContent>
         </Dialog>
       ) : (
         <Popover open={open} onOpenChange={setOpen}>
           <PopoverTrigger asChild>{trigger}</PopoverTrigger>
-          <PopoverContent aria-label={NAME} className="w-[440px]">
+          <PopoverContent aria-label={name} className="w-[440px]">
             {picker}
           </PopoverContent>
         </Popover>
       )}
       {set ? (
-        <Button size="icon" variant="ghost" aria-label="Bỏ lọc ngày tạo" title="Bỏ lọc ngày tạo" onClick={() => onChange({ from: '', to: '' })}>
+        <Button size="icon" variant="ghost" aria-label={`Bỏ lọc ${name.toLowerCase()}`} title={`Bỏ lọc ${name.toLowerCase()}`} onClick={() => onChange(field, { from: '', to: '' })}>
           <X className="size-4" aria-hidden />
         </Button>
       ) : null}

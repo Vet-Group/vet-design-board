@@ -139,6 +139,8 @@ SAVED_VIEW_LISTS = (
 			"theme",
 			"from",
 			"to",
+			"done_from",
+			"done_to",
 			"category",
 			"product",
 			"by",

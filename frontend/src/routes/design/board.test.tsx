@@ -11,7 +11,7 @@ import { mockListSizes } from '../../test-support/list-sizes'
 import { choose } from '../../test-support/combobox'
 import { actions, board, card, fields, options, round, row, sheet, DESIGNER, NOT_NOW, NO_RIGHT, OTHER_DESIGNER } from '../../test-support/design-board-fixtures'
 import type { DesignGrid } from '../../lib/design-board-api'
-import type { DesignBoardColumns, DesignBoardFilters, DesignTaskCard, DesignBoardOptions, DesignDuplicate, DesignSkuSuggestion, DesignTaskRow, DesignTaskRows, DesignTaskSheet, DesignThemeSuggestion } from '../../types/design-board'
+import type { DesignBoardColumns, DesignBoardFilters, DesignBoardScope, DesignFilterTotals, DesignTaskCard, DesignBoardOptions, DesignDuplicate, DesignSkuSuggestion, DesignTaskRow, DesignTaskRows, DesignTaskSheet, DesignThemeSuggestion } from '../../types/design-board'
 import { countScope, DesignBoard } from './board'
 import { CHECKING, NO_MOVE } from './board-drag'
 
@@ -31,7 +31,12 @@ const state: {
   suggestAsked: { field: 'theme' | 'q'; filters: DesignBoardFilters }[]
   rowsAsked: { filters: DesignBoardFilters; page: number; sort: string }[]
   shownAsked: object[]
-} = { board: query<DesignBoardColumns>(null), rows: query<DesignTaskRows>(null), larkRows: null, sheet: null, duplicates: [], hasTasks: true, boardAsked: [], suggest: { theme: [], q: [] }, suggestAsked: [], rowsAsked: [], shownAsked: [] }
+  /** What the toolbar's total is told, and what it was asked with. */
+  totals: DesignFilterTotals | null
+  totalsAsked: DesignBoardFilters[]
+  /** Adds a store of the company's own work to the options. */
+  internalStore: boolean
+} = { board: query<DesignBoardColumns>(null), rows: query<DesignTaskRows>(null), larkRows: null, sheet: null, duplicates: [], hasTasks: true, boardAsked: [], suggest: { theme: [], q: [] }, suggestAsked: [], rowsAsked: [], shownAsked: [], totals: null, totalsAsked: [], internalStore: false }
 const columnRun = vi.fn()
 const patchRun = vi.fn()
 const live = vi.hoisted(() => ({ moves: undefined as ((names: string[] | null) => void) | undefined, gap: 0 }))
@@ -45,7 +50,7 @@ const pauseRun = vi.fn()
 const moved: [string, unknown][] = []
 const assignRun = vi.fn()
 const priorityRun = vi.fn()
-const optionQueries = new Map<boolean, Query<DesignBoardOptions>>()
+const optionQueries = new Map<string, Query<DesignBoardOptions>>()
 const gridAnswers = new WeakMap<object, { group: string; answer: DesignGrid }>()
 const updateRun = vi.fn()
 
@@ -77,8 +82,17 @@ vi.mock('../../lib/design-board-api', async (importOriginal) => ({
   // One answer per `hasTasks`, as the real hook gives one until the options change: a new object on each render would
   // make the board read the options again and redraw the grid under a click.
   useDesignBoardOptions: () => {
-    if (!optionQueries.has(state.hasTasks)) optionQueries.set(state.hasTasks, query({ ...options(), has_tasks: state.hasTasks }))
-    return optionQueries.get(state.hasTasks) as Query<DesignBoardOptions>
+    const key = `${state.hasTasks}|${state.internalStore}`
+    if (!optionQueries.has(key)) {
+      const base = options()
+      const stores = state.internalStore ? [...base.stores, { name: 'VET', label: 'VET company', status: 'live' as const, default_designer: null, may_ask: true, internal: 1 as const }] : base.stores
+      optionQueries.set(key, query({ ...base, stores, has_tasks: state.hasTasks }))
+    }
+    return optionQueries.get(key) as Query<DesignBoardOptions>
+  },
+  useDesignFilterTotals: (filters: DesignBoardFilters, enabled = true) => {
+    if (enabled) state.totalsAsked.push(filters)
+    return query(enabled ? state.totals : null)
   },
   useDesignBoard: (filters: DesignBoardFilters, enabled: boolean, shown?: object) => {
     if (enabled) state.boardAsked.push(filters)
@@ -171,7 +185,7 @@ async function openRareFilters() {
   return screen.findByRole('group', { name: 'Lọc thêm' })
 }
 
-function renderBoard(url: string, features: string[] = SELLER, roles: string[] = ['VET Seller']) {
+function renderBoard(url: string, features: string[] = SELLER, roles: string[] = ['VET Seller'], scope?: DesignBoardScope) {
   bootState.boot = bootOf(roles, { features })
   bootState.pending = false
   window.history.pushState({}, '', url)
@@ -181,7 +195,7 @@ function renderBoard(url: string, features: string[] = SELLER, roles: string[] =
       <NuqsAdapter>
         <SessionProvider value={{ user: 'seller@example.test', full_name: 'Seller', roles }}>
           <Routes>
-            <Route path="/design/board" element={<DesignBoard />} />
+            <Route path="/design/*" element={<DesignBoard scope={scope} />} />
           </Routes>
         </SessionProvider>
       </NuqsAdapter>
@@ -213,6 +227,9 @@ beforeEach(() => {
   state.suggestAsked = []
   state.rowsAsked = []
   state.shownAsked = []
+  state.totals = null
+  state.totalsAsked = []
+  state.internalStore = false
   columnRun.mockReset()
   patchRun.mockReset().mockResolvedValue('patched')
   createRun.mockReset()
@@ -2957,6 +2974,147 @@ describe('the claim button on a card', () => {
     await within(toast()).findByText('Đã nhận việc MUG-ABC61')
     await new Promise((resolve) => requestAnimationFrame(() => resolve(null)))
     expect(document.activeElement).toBe(search)
+  })
+})
+
+describe('the screens of the board, each locked to a scope by its route', () => {
+  const storeNames = () => within(screen.getByRole('combobox', { name: 'Store' })).getAllByRole('option').map((option) => option.textContent)
+  const SCREENS = [
+    ['templates', '/design/templates', 'Mẫu thiết kế store'],
+    ['video', '/design/video', 'Video'],
+    ['order', '/design/orders', 'Trả đơn khách'],
+    ['internal', '/design/internal', 'Thiết kế công ty'],
+  ] as const
+
+  it.each(SCREENS)('asks every read with the scope %s and says its screen in the title', (scope, path, title) => {
+    renderBoard(path, SELLER, ['VET Seller'], scope)
+    expect(lastBoardFilters()).toEqual({ scope })
+    expect(state.totalsAsked.at(-1)).toEqual({ scope })
+    expect(screen.getByRole('heading', { name: title })).toBeTruthy()
+  })
+
+  it('keeps the scope in the reads of the list, the grid, the pictures and the search boxes too', () => {
+    renderBoard('/design/video?view=list&q=MUG&theme=Cats', SELLER, ['VET Seller'], 'video')
+    expect(state.rowsAsked.every((asked) => asked.filters.scope === 'video')).toBe(true)
+    expect(state.totalsAsked.at(-1)).toMatchObject({ scope: 'video', q: 'MUG' })
+  })
+
+  it('has no scope on the board of every task, which keeps its title and its work type', () => {
+    renderBoard('/design/board')
+    expect(lastBoardFilters()).toEqual({})
+    expect(screen.getByRole('heading', { name: 'Bảng thiết kế' })).toBeTruthy()
+  })
+
+  it('has no work type to choose, and ignores one in the address', async () => {
+    renderBoard('/design/orders?type=video', SELLER, ['VET Seller'], 'order')
+    expect(lastBoardFilters()).toEqual({ scope: 'order' })
+    await openMoreFilters()
+    expect(screen.queryByRole('combobox', { name: 'Loại việc' })).toBeNull()
+    cleanup()
+    renderBoard('/design/board')
+    await openMoreFilters()
+    expect(screen.getByRole('combobox', { name: 'Loại việc' })).toBeTruthy()
+  })
+
+  it('offers the stores its tasks sit in, and every store on the other screens', () => {
+    state.internalStore = true
+    renderBoard('/design/templates', SELLER, ['VET Seller'], 'templates')
+    expect(storeNames()).toEqual(['Mọi store', 'Demo design store', 'Old Lark store'])
+    cleanup()
+    renderBoard('/design/internal', SELLER, ['VET Seller'], 'internal')
+    expect(storeNames()).toEqual(['Mọi store', 'VET company'])
+    cleanup()
+    renderBoard('/design/video', SELLER, ['VET Seller'], 'video')
+    expect(storeNames()).toEqual(['Mọi store', 'Demo design store', 'Old Lark store', 'VET company'])
+  })
+
+  it('folds the review and return columns of the order screen until the person opens them, and no other screen', async () => {
+    state.board = query(board([card({ status: 'todo' }), card({ name: 'DT-2', sku: 'MUG-ABC62', status: 'submitted' }), card({ name: 'DT-3', sku: 'MUG-ABC63', status: 'returned' })]))
+    renderBoard('/design/orders', SELLER, ['VET Seller'], 'order')
+    expect(screen.getByRole('button', { name: /^Mở cột Chờ duyệt/ })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /^Mở cột Cần sửa/ })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /^Mở cột Chờ làm/ })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: /^Mở cột Chờ duyệt/ }))
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^Mở cột Chờ duyệt/ })).toBeNull())
+    // The choice is kept for this screen alone.
+    expect(JSON.parse(window.localStorage.getItem('vet.design-collapsed:seller@example.test:order') ?? '[]')).toEqual(['returned'])
+    expect(window.localStorage.getItem('vet.design-collapsed:seller@example.test')).toBeNull()
+    cleanup()
+    renderBoard('/design/video', SELLER, ['VET Seller'], 'video')
+    expect(screen.queryByRole('button', { name: /^Mở cột/ })).toBeNull()
+  })
+
+  it('does not start a new task in a store the screen does not offer, but keeps the store the person narrowed to', () => {
+    renderBoard('/design/templates?store=E2EDS', SELLER, ['VET Seller'], 'templates')
+    expect(lastBoardFilters()).toEqual({ scope: 'templates', design_store: 'E2EDS' })
+  })
+})
+
+describe('the approval day filter and the total of the filters', () => {
+  it('asks the server for the days the task was approved', () => {
+    renderBoard('/design/board?done_from=2026-12-01&done_to=2026-12-05')
+    expect(lastBoardFilters()).toEqual({ done_from: '2026-12-01', done_to: '2026-12-05' })
+    const chips = screen.getByRole('group', { name: 'Lọc thêm đang bật' })
+    expect(within(chips).getByText('Ngày duyệt: 01/12 – 05/12')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Lọc nâng cao (1)' })).toBeTruthy()
+  })
+
+  it('has no "Xong 30 ngày" cut while a range of approval days says how far back to look', async () => {
+    renderBoard('/design/board?done_from=2026-12-01')
+    await openMoreFilters()
+    expect(screen.queryByRole('button', { name: 'Xong 30 ngày' })).toBeNull()
+    cleanup()
+    renderBoard('/design/board')
+    await openMoreFilters()
+    expect(screen.getByRole('button', { name: 'Xong 30 ngày' })).toBeTruthy()
+  })
+
+  it('drops both days of the approval range from its chip', async () => {
+    renderBoard('/design/board?done_from=2026-12-01&done_to=2026-12-05')
+    const chips = screen.getByRole('group', { name: 'Lọc thêm đang bật' })
+    await userEvent.click(within(chips).getByRole('button', { name: 'Bỏ lọc: Ngày duyệt: 01/12 – 05/12' }))
+    await waitFor(() => expect(lastBoardFilters()).toEqual({}))
+    await waitFor(() => {
+      const params = new URLSearchParams(window.location.search)
+      expect([params.get('done_from'), params.get('done_to')]).toEqual([null, null])
+    })
+  })
+
+  it('moves the range to the other day when the switch of the date filter is pressed, one range at a time', async () => {
+    renderBoard('/design/board?from=2026-12-01&to=2026-12-05')
+    await userEvent.click(within(await openRareFilters()).getByRole('button', { name: /^Ngày tạo/ }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Ngày duyệt' }))
+    await waitFor(() => expect(lastBoardFilters()).toEqual({ done_from: '2026-12-01', done_to: '2026-12-05' }))
+    await waitFor(() => {
+      const params = new URLSearchParams(window.location.search)
+      expect([params.get('from'), params.get('to'), params.get('done_from'), params.get('done_to')]).toEqual([null, null, '2026-12-01', '2026-12-05'])
+    })
+  })
+
+  it('says the tasks and the points of the filters apart for the board and for Lark, in every view', () => {
+    state.totals = { erp: { tasks: 12, points: 30.5 }, lark: { tasks: 80, points: 160 } }
+    renderBoard('/design/board')
+    expect(screen.getByText('Tổng theo bộ lọc: ERP 12 task · 30,5 điểm | Lark 80 task · 160 điểm')).toBeTruthy()
+    cleanup()
+    renderBoard('/design/board?view=gallery')
+    expect(screen.getByText(/Tổng theo bộ lọc: ERP 12 task/)).toBeTruthy()
+  })
+
+  it('reads no total for a design partner, whose account the server lets read no such total', () => {
+    state.totals = { erp: { tasks: 3, points: 4 }, lark: null }
+    renderBoard('/design/board', SELLER, ['VET Design Partner'])
+    expect(state.totalsAsked).toEqual([])
+    expect(screen.queryByText(/Tổng theo bộ lọc/)).toBeNull()
+  })
+
+  it('says only the source the filters leave in, and nothing before the total is read', () => {
+    state.totals = { erp: { tasks: 3, points: 4 }, lark: null }
+    renderBoard('/design/board?legacy=0')
+    expect(screen.getByText('Tổng theo bộ lọc: ERP 3 task · 4 điểm')).toBeTruthy()
+    cleanup()
+    state.totals = null
+    renderBoard('/design/board')
+    expect(screen.queryByText(/Tổng theo bộ lọc/)).toBeNull()
   })
 })
 

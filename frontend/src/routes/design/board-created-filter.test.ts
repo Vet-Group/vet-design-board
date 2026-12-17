@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createdLabel, createdPresets } from './board-created-filter'
+import { createdLabel, createdPresets, createdText } from './board-created-filter'
 
 describe('createdLabel', () => {
   const presets = createdPresets('2026-12-09')
@@ -9,6 +9,24 @@ describe('createdLabel', () => {
     expect(createdLabel('2026-12-09', '2026-12-09', presets)).toBe('Hôm nay')
     expect(createdLabel('2026-12-03', '2026-12-09', presets)).toBe('7 ngày qua')
     expect(createdLabel('2026-11-01', '2026-11-30', presets)).toBe('Tháng trước')
+  })
+
+  it('has a preset for each of the last months before the one before, named by its month', () => {
+    expect(createdLabel('2026-10-01', '2026-10-31', presets)).toBe('Tháng 10/2026')
+    expect(createdLabel('2026-09-01', '2026-09-30', presets)).toBe('Tháng 09/2026')
+    // Over a year's end, and a short month.
+    const january = createdPresets('2027-01-15')
+    expect(january.map((entry) => [entry.label, entry.from, entry.to]).slice(-3)).toEqual([
+      ['Tháng trước', '2026-12-01', '2026-12-31'],
+      ['Tháng 11/2026', '2026-11-01', '2026-11-30'],
+      ['Tháng 10/2026', '2026-10-01', '2026-10-31'],
+    ])
+  })
+
+  it('names the day the range counts when none is set, and in its chip', () => {
+    expect(createdLabel('', '', presets, 'Ngày duyệt')).toBe('Ngày duyệt')
+    expect(createdText('2026-12-02', '2026-12-05')).toBe('Ngày tạo: 02/12 – 05/12')
+    expect(createdText('2026-12-02', '2026-12-05', 'done')).toBe('Ngày duyệt: 02/12 – 05/12')
   })
 
   it('names other ranges by their days, and a range open at one end by the end it has', () => {

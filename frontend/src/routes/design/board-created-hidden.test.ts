@@ -33,6 +33,18 @@ describe('hiddenByFilters', () => {
     expect(hidden({ assigned: 'me', open: 1 }, { designer: 'me@example.test' })).toBe(false)
   })
 
+  it('hides a task from a screen of another work type, and from every range of approval days, which a new task is not in', () => {
+    expect(hidden({ scope: 'templates' })).toBe(false)
+    expect(hidden({ scope: 'internal' })).toBe(false)
+    expect(hidden({ scope: 'video' })).toBe(true)
+    expect(hidden({ scope: 'video' }, { work_type: 'video' })).toBe(false)
+    expect(hidden({ scope: 'templates' }, { work_type: 'video' })).toBe(true)
+    // Nobody makes an order task here.
+    expect(hidden({ scope: 'order' })).toBe(true)
+    expect(hidden({ done_from: '2026-12-01' })).toBe(true)
+    expect(hidden({ done_to: TODAY })).toBe(true)
+  })
+
   it('hides a task from a view that keeps only the tasks with a picture, which a new one has not', () => {
     expect(hidden({ cover: 1 })).toBe(true)
     expect(hidden({})).toBe(false)

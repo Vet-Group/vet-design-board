@@ -170,8 +170,25 @@ export interface DesignGridTotals {
   truncated?: boolean
 }
 
+/** The screens of the board, each the same board locked to a part of the tasks (`design_board.SCOPES`); none is the board of every task. */
+export type DesignBoardScope = 'templates' | 'internal' | 'video' | 'order'
+
+/** What the toolbar says of the filters in force (`design_board.filter_totals`): per source, never added; null for a source the filters leave out. */
+export interface DesignFilterTotals {
+  erp: DesignSourceTotal | null
+  lark: DesignSourceTotal | null
+}
+
+export interface DesignSourceTotal {
+  tasks: number
+  /** The points of the done tasks. */
+  points: number
+}
+
 /** The filters the screen sends; a key left out is no filter (`design_board.FILTERS`). */
 export interface DesignBoardFilters {
+  /** The screen the board is locked to. */
+  scope?: DesignBoardScope
   design_store?: string
   designer?: string
   work_type?: DesignWorkType
@@ -199,6 +216,9 @@ export interface DesignBoardFilters {
   /** The first and last day (`YYYY-MM-DD`) the task was asked for, both included. */
   from?: string
   to?: string
+  /** The first and last day (`YYYY-MM-DD`) the task was approved, both included; the done column is then not cut to 30 days. */
+  done_from?: string
+  done_to?: string
   category?: string
   /** A product code of the SKU. */
   product?: string
@@ -230,6 +250,8 @@ export interface DesignStoreOption {
   default_designer: string | null
   /** Whether the person may ask for a design in the store: the create picker offers these alone. */
   may_ask: boolean
+  /** A store of the company's own work (`VET Design Store.internal`). */
+  internal?: 0 | 1
 }
 
 export interface DesignCategoryOption {

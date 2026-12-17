@@ -16,10 +16,15 @@ const has = (text: string | undefined, part: string) => fold(text ?? '').include
  * `list` is true where the status filter applies (the list and the gallery); `user` is the person who made it.
  */
 export function hiddenByFilters(filters: DesignBoardFilters, args: CreateArgs, sku: string, today: string, list: boolean, user: string): boolean {
-  const { design_store, designer, work_type, status, due, unassigned, assigned, legacy, q, priority, from, to, category, product, theme, cover } = filters
+  const { scope, design_store, designer, work_type, status, due, unassigned, assigned, legacy, q, priority, from, to, done_from, done_to, category, product, theme, cover } = filters
   return (
     (design_store !== undefined && design_store !== args.design_store) ||
     (work_type !== undefined && work_type !== args.work_type) ||
+    // The screen's work type: a task made here is a design or a video, never an order task.
+    (scope !== undefined && (scope === 'order' || args.work_type !== (scope === 'video' ? 'video' : 'design'))) ||
+    // A task just made is not approved.
+    done_from !== undefined ||
+    done_to !== undefined ||
     (category !== undefined && category !== args.category) ||
     (designer !== undefined && designer !== args.designer) ||
     (unassigned !== undefined && Boolean(args.designer)) ||
