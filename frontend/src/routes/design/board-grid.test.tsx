@@ -3,13 +3,18 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { addDays, todayInVietnam } from '@vet/ui'
 import { mockViewport } from '@vet/ui/test-support'
 import { DESIGNER, OTHER_DESIGNER, options, row } from '../../test-support/design-board-fixtures'
 import { ROW, VIEWPORT, mockListSizes } from '../../test-support/list-sizes'
+import { pickDayIn } from '../../test-support/pickers'
 import type { DesignGrid } from '../../lib/design-board-api'
 import type { DesignGridLock, DesignGridTotals, DesignTaskRow } from '../../types/design-board'
 import { BoardGrid, type GridGroup, type GridSetup } from './board-grid'
 import { describeChange, type GridChange, type GridEdit } from './board-grid-edit'
+
+/** The name of a day on the calendar. */
+const spoken = (day: string): string => `Ngày ${Number(day.slice(8))} tháng ${Number(day.slice(5, 7))} năm ${day.slice(0, 4)}`
 
 let restoreSizes = () => {}
 
@@ -505,7 +510,6 @@ describe('BoardGrid', () => {
     const spokenOf = (cell: HTMLElement) => document.getElementById(cell.getAttribute('aria-describedby') ?? '')?.textContent ?? null
     /** Whether a cell carries the mark of a cell that edits: a pencil, or a chevron for a field picked from a list. */
     const marked = (cell: HTMLElement) => cell.querySelector('svg.lucide-pencil, svg.lucide-chevron-down') !== null
-    const DEADLINE = '2099-01-02T10:30'
     const locked = (keys: string[], code: DesignGridLock): Pick<DesignTaskRow, 'editable' | 'locked'> => ({
       editable: { ...EVERY_EDIT, ...Object.fromEntries(keys.map((key) => [key, false])) },
       locked: Object.fromEntries(keys.map((key) => [key, code])),
@@ -675,21 +679,32 @@ describe('BoardGrid', () => {
     })
 
     it('sets, refuses a past time for, and clears the deadline only on "Bỏ hạn"', async () => {
-      const { save } = renderGrid({ rows: [todo({ deadline: '2099-03-04 09:00:00' })] })
+      const today = todayInVietnam()
+      const later = addDays(today, 5)
+      const { save } = renderGrid({ rows: [todo({ deadline: `${addDays(today, 1)} 09:00:00` })] })
       await userEvent.click(cellOf('MUG-Z9', 'deadline'))
-      const input = () => inPopup('hạn', 'MUG-Z9').getByLabelText('Hạn') as HTMLInputElement
-      const saveButton = () => inPopup('hạn', 'MUG-Z9').getByRole('button', { name: 'Lưu' }) as HTMLButtonElement
-      expect(input().value).toBe('2099-03-04T09:00')
-      expect(inPopup('hạn', 'MUG-Z9').getByText('Giờ VN')).toBeTruthy()
-      fireEvent.change(input(), { target: { value: '2001-01-02T10:30' } })
-      expect(inPopup('hạn', 'MUG-Z9').getByText(/Hạn đã qua/)).toBeTruthy()
+      const dialog = () => popup('hạn', 'MUG-Z9')
+      const inside = () => inPopup('hạn', 'MUG-Z9')
+      const time = () => inside().getByLabelText('Giờ') as HTMLInputElement
+      const saveButton = () => inside().getByRole('button', { name: 'Lưu' }) as HTMLButtonElement
+      expect(time().value).toBe('09:00')
+      expect(inside().getByText('giờ VN')).toBeTruthy()
       expect(saveButton().disabled).toBe(true)
-      // A field emptied by hand is not a clear.
-      fireEvent.change(input(), { target: { value: '' } })
+      // Today at midnight is past: the calendar offers today, the clock refuses it.
+      await userEvent.clear(time())
+      await userEvent.type(time(), '00:00')
+      await pickDayIn(dialog(), today)
+      expect(inside().getByText(/Hạn đã qua/)).toBeTruthy()
       expect(saveButton().disabled).toBe(true)
-      fireEvent.change(input(), { target: { value: DEADLINE } })
+      // A day before today cannot be picked at all.
+      expect((inside().getByRole('button', { name: spoken(addDays(today, -1)) }) as HTMLButtonElement).disabled).toBe(true)
+      await pickDayIn(dialog(), later)
+      await userEvent.clear(time())
+      await userEvent.type(time(), '10:30')
+      await userEvent.tab()
+      expect(inside().queryByText(/Hạn đã qua/)).toBeNull()
       await userEvent.click(saveButton())
-      expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ name: 'DT-9' }), { deadline: '2099-01-02 10:30:00' })
+      expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ name: 'DT-9' }), { deadline: `${later} 10:30:00` })
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
       await userEvent.click(cellOf('MUG-Z9', 'deadline'))
       await userEvent.click(inPopup('hạn', 'MUG-Z9').getByRole('button', { name: 'Bỏ hạn' }))

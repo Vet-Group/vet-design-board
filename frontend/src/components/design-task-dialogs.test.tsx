@@ -152,7 +152,7 @@ describe('CreateTaskDialog', () => {
     await choose(dialog, 'Loại thiết kế', 'Short reel')
     expect(createButton().disabled).toBe(true)
     expect(within(dialog).getByText('Còn thiếu: Sản phẩm')).toBeTruthy()
-    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Sản phẩm' }), 'REEL-15')
+    await choose(dialog, 'Sản phẩm', 'REEL-15')
     await userEvent.click(createButton())
     await waitFor(() => expect(runs.create).toHaveBeenCalledWith(expect.objectContaining({ work_type: 'video', category: 'CAT-REEL', product: 'REEL-15' })))
   })

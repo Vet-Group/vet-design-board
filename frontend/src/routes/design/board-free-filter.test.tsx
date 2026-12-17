@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mockViewport } from '@vet/ui/test-support'
+import { choose, listed } from '../../test-support/combobox'
 import { options } from '../../test-support/design-board-fixtures'
+import { pickDay } from '../../test-support/pickers'
 import { condFilter, condFits, condToUrl, describeRow, ConditionBuilder, MAX_ROWS, parseCond, rowComplete, valueChoices, type FreeCond } from './board-free-filter'
 
 const COND: FreeCond = {
@@ -101,6 +103,8 @@ describe('ConditionBuilder', () => {
     return onApply
   }
 
+  const rowsOf = () => screen.getAllByRole('listitem').filter((entry) => within(entry).queryByRole('combobox', { name: 'Trường' }))
+
   it('builds conditions of a field, an operator and a value, joined by any, and hands them over', async () => {
     const onChange = open()
     const apply = screen.getByRole('button', { name: 'Áp dụng' }) as HTMLButtonElement
@@ -110,9 +114,9 @@ describe('ConditionBuilder', () => {
     expect(apply.disabled).toBe(false)
     expect(screen.queryByRole('group', { name: 'Cách ghép điều kiện' })).toBeNull()
     await userEvent.click(screen.getByRole('button', { name: 'Thêm điều kiện' }))
-    await userEvent.selectOptions(screen.getAllByRole('combobox', { name: 'Trường' })[1] as HTMLElement, 'status')
+    await choose(rowsOf()[1] as HTMLElement, 'Trường', 'Trạng thái')
     expect(apply.disabled).toBe(true)
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Giá trị' }), 'done')
+    await choose(rowsOf()[1] as HTMLElement, 'Giá trị', 'Xong')
     await userEvent.click(screen.getByRole('button', { name: 'Bất kỳ điều kiện' }))
     await userEvent.click(apply)
     expect(onChange).toHaveBeenCalledWith({
@@ -126,31 +130,49 @@ describe('ConditionBuilder', () => {
 
   it('offers each field its own operators and the control of its value', async () => {
     open()
-    const [field] = screen.getAllByRole('combobox', { name: 'Trường' }) as [HTMLElement]
-    const operators = () => within(screen.getByRole('combobox', { name: 'Điều kiện' })).getAllByRole('option').map((entry) => entry.textContent)
-    expect(operators()).toEqual(['chứa', 'không chứa', 'để trống', 'không để trống'])
-    await userEvent.selectOptions(field, 'sku')
-    expect(operators()).toEqual(['bắt đầu bằng', 'chứa'])
-    await userEvent.selectOptions(field, 'deadline')
-    expect(operators()).toEqual(['trước ngày', 'sau ngày', 'vào ngày', 'để trống', 'không để trống'])
-    expect(screen.getByLabelText('Ngày').getAttribute('type')).toBe('date')
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Điều kiện' }), 'is_empty')
-    expect(screen.queryByLabelText('Ngày')).toBeNull()
-    await userEvent.selectOptions(field, 'quantity')
-    expect(operators()).toEqual(['bằng', 'lớn hơn', 'nhỏ hơn'])
+    const operators = () => listed(null, 'Điều kiện')
+    expect(await operators()).toEqual(['chứa', 'không chứa', 'để trống', 'không để trống'])
+    await choose(null, 'Trường', 'SKU')
+    expect(await operators()).toEqual(['bắt đầu bằng', 'chứa'])
+    await choose(null, 'Trường', 'Hạn')
+    expect(await operators()).toEqual(['trước ngày', 'sau ngày', 'vào ngày', 'để trống', 'không để trống'])
+    // A day is taken from the calendar of the board, not from the browser's own date input.
+    expect(screen.getByRole('button', { name: /^Ngày/ }).getAttribute('type')).toBe('button')
+    expect(document.querySelector('input[type="date"]')).toBeNull()
+    await choose(null, 'Điều kiện', 'để trống')
+    expect(screen.queryByRole('button', { name: /^Ngày/ })).toBeNull()
+    await choose(null, 'Trường', 'Số lượng')
+    expect(await operators()).toEqual(['bằng', 'lớn hơn', 'nhỏ hơn'])
     expect(screen.getByRole('spinbutton', { name: 'Giá trị' })).toBeTruthy()
-    await userEvent.selectOptions(field, 'has_sales')
-    expect(operators()).toEqual(['Có', 'Không'])
+    await choose(null, 'Trường', 'Có Sales')
+    expect(await operators()).toEqual(['Có', 'Không'])
     expect(screen.queryByRole('textbox', { name: 'Giá trị' })).toBeNull()
     expect((screen.getByRole('button', { name: 'Áp dụng' }) as HTMLButtonElement).disabled).toBe(false)
   })
 
-  it('hands over a day as it is typed', async () => {
+  it('hands over a day taken from the calendar, and shows it again when the filter reopens', async () => {
     const onChange = open()
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Trường' }), 'requested_at')
-    fireEvent.change(screen.getByLabelText('Ngày'), { target: { value: '2026-12-10' } })
+    await choose(null, 'Trường', 'Ngày tạo')
+    expect(screen.getByRole('button', { name: /^Ngày/ }).textContent).toBe('Chọn ngày')
+    await pickDay('Ngày', '2026-12-10')
+    // The button names the day as the other dates of the board do.
+    expect(screen.getByRole('button', { name: /^Ngày/ }).textContent).toBe('T5 10/12/2026')
     await userEvent.click(screen.getByRole('button', { name: 'Áp dụng' }))
     expect(onChange).toHaveBeenCalledWith({ match: 'all', rows: [{ field: 'requested_at', op: 'before', value: '2026-12-10' }] })
+    cleanup()
+    open({ match: 'all', rows: [{ field: 'requested_at', op: 'before', value: '2026-12-10' }] })
+    expect(screen.getByRole('button', { name: /^Ngày/ }).textContent).toBe('T5 10/12/2026')
+  })
+
+  it('lists the values of a pick field in a box that is searched by typing, as the other filters of the board are', async () => {
+    open({ match: 'all', rows: [{ field: 'status', op: 'is', value: '' }] })
+    expect(document.querySelector('select')).toBeNull()
+    expect(await listed(null, 'Giá trị')).toContain('Đang thiết kế')
+    await userEvent.click(screen.getByRole('combobox', { name: 'Giá trị' }))
+    await userEvent.keyboard('xong')
+    expect(within(await screen.findByRole('listbox')).getAllByRole('option').map((entry) => entry.textContent)).toEqual(['Xong'])
+    await userEvent.keyboard('zzz')
+    expect(await screen.findByText('Không có giá trị khớp.')).toBeTruthy()
   })
 
   it('starts from what is applied, drops a row, and clears them all', async () => {
@@ -172,13 +194,13 @@ describe('ConditionBuilder', () => {
   })
 
   it('offers the requester to staff and not to a design partner', async () => {
-    const names = () => within(screen.getByRole('combobox', { name: 'Trường' })).getAllByRole('option').map((entry) => entry.textContent)
     open()
-    expect(names()).toContain('Người yêu cầu')
+    expect(await listed(null, 'Trường')).toContain('Người yêu cầu')
     cleanup()
     open(null, true)
-    expect(names()).not.toContain('Người yêu cầu')
-    expect(names()).toContain('Designer')
+    const names = await listed(null, 'Trường')
+    expect(names).not.toContain('Người yêu cầu')
+    expect(names).toContain('Designer')
   })
 })
 

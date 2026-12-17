@@ -1,6 +1,8 @@
 import { Plus, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { Button, Input, Select } from '@vet/ui'
+import { Button, Input } from '@vet/ui'
+import { Combobox } from '../../components/combobox'
+import { DatePicker } from '../../components/date-picker'
 import { chipExit } from './board-motion'
 import { DESIGN_COLUMNS, DESIGN_PRIORITIES, DESIGN_PRIORITY_LABEL, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL } from '../../lib/design-board-api'
 import type { DesignBoardOptions, DesignFreeFilter, DesignTaskStatus, DesignWorkType } from '../../types/design-board'
@@ -176,17 +178,10 @@ function ValueControl({ row, options, onChange }: { row: FreeRow; options: Desig
   const className = 'min-w-[160px] flex-1 mobile:w-full mobile:flex-none'
   if (kind === 'pick') {
     return (
-      <Select aria-label="Giá trị" className={className} value={row.value} onChange={(event) => onChange(event.target.value)}>
-        <option value="">Chọn…</option>
-        {valueChoices(row.field, options).map((choice) => (
-          <option key={choice.value} value={choice.value}>
-            {choice.label}
-          </option>
-        ))}
-      </Select>
+      <Combobox aria-label="Giá trị" boxClassName={className} placeholder="Chọn…" emptyText="Không có giá trị khớp." options={valueChoices(row.field, options)} value={row.value} onChange={onChange} />
     )
   }
-  if (kind === 'date') return <Input aria-label="Ngày" type="date" className={className} value={row.value} onChange={(event) => onChange(event.target.value)} />
+  if (kind === 'date') return <DatePicker aria-label="Ngày" className={className} value={row.value} onChange={onChange} />
   if (kind === 'number') return <Input aria-label="Giá trị" type="number" inputMode="numeric" min={0} max={999999999} className={className} value={row.value} onChange={(event) => onChange(event.target.value)} />
   return <Input aria-label="Giá trị" className={className} maxLength={MAX_TEXT} autoComplete="off" value={row.value} onChange={(event) => onChange(event.target.value)} />
 }
@@ -206,20 +201,20 @@ export function ConditionBuilder({ cond, options, partner, onApply }: { cond: Fr
       <ul className="m-0 flex list-none flex-col gap-2 p-0">
         {rows.map((row, index) => (
           <li key={index} className="flex min-w-0 flex-wrap items-center gap-2">
-            <Select aria-label="Trường" className={CONTROL} value={row.field} onChange={(event) => update(index, { field: event.target.value, op: firstOp(event.target.value), value: '' })}>
-              {offered(row).map((field) => (
-                <option key={field} value={field}>
-                  {metaOf(field).label}
-                </option>
-              ))}
-            </Select>
-            <Select aria-label="Điều kiện" className={CONTROL} value={row.op} onChange={(event) => update(index, { op: event.target.value, ...(NO_VALUE.has(event.target.value) ? { value: '' } : {}) })}>
-              {metaOf(row.field).ops.map((op) => (
-                <option key={op} value={op}>
-                  {OP_LABEL[op]}
-                </option>
-              ))}
-            </Select>
+            <Combobox
+              aria-label="Trường"
+              boxClassName={CONTROL}
+              options={offered(row).map((field) => ({ value: field, label: metaOf(field).label }))}
+              value={row.field}
+              onChange={(field) => update(index, { field, op: firstOp(field), value: '' })}
+            />
+            <Combobox
+              aria-label="Điều kiện"
+              boxClassName={CONTROL}
+              options={metaOf(row.field).ops.map((op) => ({ value: op, label: OP_LABEL[op] ?? op }))}
+              value={row.op}
+              onChange={(op) => update(index, { op, ...(NO_VALUE.has(op) ? { value: '' } : {}) })}
+            />
             <ValueControl row={row} options={options} onChange={(value) => update(index, { value })} />
             <Button size="icon" variant="ghost" aria-label={`Bỏ điều kiện ${index + 1}`} title={`Bỏ điều kiện ${index + 1}`} onClick={() => setRows(rows.filter((_, at) => at !== index))}>
               <X className="size-4" aria-hidden />

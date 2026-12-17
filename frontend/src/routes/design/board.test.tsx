@@ -5,10 +5,11 @@ import userEvent from '@testing-library/user-event'
 import { NuqsAdapter } from 'nuqs/adapters/react-router/v7'
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { SessionProvider, type UiError, type Query } from '@vet/ui'
+import { addDays, SessionProvider, todayInVietnam, type UiError, type Query } from '@vet/ui'
 import { bootOf, bootState, settleThenCleanup, mockViewport, query } from '@vet/ui/test-support'
 import { mockListSizes } from '../../test-support/list-sizes'
 import { choose, listed } from '../../test-support/combobox'
+import { pickDayIn } from '../../test-support/pickers'
 import { actions, board, card, fields, options, round, row, sheet, DESIGNER, NOT_NOW, NO_RIGHT, OTHER_DESIGNER } from '../../test-support/design-board-fixtures'
 import type { DesignGrid } from '../../lib/design-board-api'
 import type { DesignBoardColumns, DesignBoardFilters, DesignBoardScope, DesignFilterTotals, DesignTaskCard, DesignBoardOptions, DesignDuplicate, DesignSkuSuggestion, DesignTaskRow, DesignTaskRows, DesignTaskSheet, DesignThemeSuggestion } from '../../types/design-board'
@@ -1818,9 +1819,11 @@ describe('DesignBoard grid', () => {
       await waitFor(() => expect(assignRun).toHaveBeenCalledWith({ task: 'DT-1', designer: DESIGNER, seen_status: 'todo' }))
       await userEvent.click(await cell('MUG-ABC61', 'deadline'))
       const popup = screen.getByRole('dialog', { name: 'Sửa hạn của MUG-ABC61' })
-      fireEvent.change(within(popup).getByLabelText('Hạn'), { target: { value: '2099-01-02T10:30' } })
+      // The day comes from the calendar and the time from the box beside it, which holds 17:00 until it is changed.
+      const day = addDays(todayInVietnam(), 5)
+      await pickDayIn(popup, day)
       await userEvent.click(within(popup).getByRole('button', { name: 'Lưu' }))
-      await waitFor(() => expect(updateRun).toHaveBeenCalledWith({ task: 'DT-1', seen_status: 'todo', changes: JSON.stringify({ deadline: '2099-01-02 10:30:00' }) }))
+      await waitFor(() => expect(updateRun).toHaveBeenCalledWith({ task: 'DT-1', seen_status: 'todo', changes: JSON.stringify({ deadline: `${day} 17:00:00` }) }))
       ;(await cell('MUG-ABC61', 'theme')).focus()
       await userEvent.keyboard('{Enter}Dogs{Enter}')
       await waitFor(() => expect(updateRun).toHaveBeenLastCalledWith({ task: 'DT-1', seen_status: 'todo', changes: JSON.stringify({ theme: 'Dogs' }) }))

@@ -35,6 +35,7 @@ import {
   orderLink,
   NotFound,
 } from '@vet/ui'
+import { MonthPicker } from '../../components/date-picker'
 import { DESIGN_FEATURE, designTaskPath, useDesignBoardOptions } from '../../lib/design-board-api'
 import {
   TIER_LABEL,
@@ -186,13 +187,7 @@ function PointsScreen({ everyone, readsBoard }: { everyone: boolean; readsBoard:
         }
       />
       <div className="flex flex-wrap items-center gap-3">
-        <Input
-          aria-label="Tháng"
-          type="month"
-          className="w-auto"
-          value={month}
-          onChange={(event) => (YEAR_MONTH.test(event.target.value) ? void setUrl({ month: event.target.value, designer: null }) : undefined)}
-        />
+        <MonthPicker aria-label="Tháng" className="w-[170px]" value={month} onChange={(next) => void setUrl({ month: next, designer: null })} />
         {page ? (
           <span className="text-[13px] text-muted">
             {page.status === 'closed' && page.closed_at ? `Đã chốt ${formatServerDatetime(page.closed_at)} · ${nameOf(page.closed_by)}` : 'Chưa chốt'}

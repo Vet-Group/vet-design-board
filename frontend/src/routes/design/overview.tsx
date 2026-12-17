@@ -8,8 +8,6 @@ import {
   OfflineNotice,
   QueryState,
   Button,
-  Input,
-  Select,
   hasFeature,
   formatNumber,
   todayInVietnam,
@@ -26,6 +24,8 @@ import {
   useDesignLeadStats,
   useDesignOverview,
 } from '../../lib/design-board-api'
+import { Combobox } from '../../components/combobox'
+import { MonthPicker } from '../../components/date-picker'
 import { YEAR_MONTH, monthLabel } from '../../lib/design-points-api'
 import type { DesignOverviewCell, DesignOverviewCount, DesignOverviewQuery, LeadStatsQuery } from '../../types/design-board'
 import { DesignerPerformance } from './designer-performance'
@@ -35,7 +35,7 @@ const COUNTS: DesignOverviewCount[] = ['todo', 'in_progress', 'submitted', 'retu
 const WORK_TYPES = ['design', 'video'] as const
 const TABS = ['counts', 'performance', 'lead'] as const
 const SOURCES = ['1', 'all'] as const
-const FILTER_SELECT = 'w-auto max-w-[220px] mobile:w-[calc(50%-4px)] mobile:max-w-none'
+const FILTER_BOX = 'w-[170px] mobile:w-[calc(50%-4px)]'
 const EMPTY = 'Không có task nào khớp bộ lọc.'
 const EMPTY_STATS = 'Không có task nào xong trong tháng này theo bộ lọc.'
 const NOBODY = 'Chưa giao'
@@ -159,38 +159,37 @@ function OverviewScreen({ canBoard, canStats }: { canBoard: boolean; canStats: b
     <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <PageHeader title="Tổng quan thiết kế" />
       <div role="group" aria-label="Bộ lọc" className="flex min-w-0 flex-wrap items-center gap-2">
-        <Select aria-label="Loại việc" className={FILTER_SELECT} value={url.type ?? ''} onChange={(event) => void setUrl({ type: (event.target.value || null) as (typeof WORK_TYPES)[number] | null })}>
-          <option value="">Mọi loại việc</option>
-          {WORK_TYPES.map((type) => (
-            <option key={type} value={type}>
-              {DESIGN_WORK_TYPE_LABEL[type]}
-            </option>
-          ))}
-        </Select>
-        {canBoard ? (
-          <Select aria-label="Store" className={FILTER_SELECT} value={url.store ?? ''} onChange={(event) => void setUrl({ store: event.target.value || null })}>
-            <option value="">Mọi store</option>
-            {stores.map((store) => (
-              <option key={store.name} value={store.name}>
-                {store.label || store.name}
-              </option>
-            ))}
-          </Select>
-        ) : null}
-        <Input
-          aria-label={lead ? 'Tháng' : 'Tháng tính task xong'}
-          type="month"
-          className="w-auto mobile:w-[calc(50%-4px)]"
-          value={month}
-          onChange={(event) => (YEAR_MONTH.test(event.target.value) ? void setUrl({ month: event.target.value }) : undefined)}
+        <Combobox
+          aria-label="Loại việc"
+          boxClassName={FILTER_BOX}
+          options={[{ value: '', label: 'Mọi loại việc' }, ...WORK_TYPES.map((type) => ({ value: type, label: DESIGN_WORK_TYPE_LABEL[type] }))]}
+          value={url.type ?? ''}
+          onChange={(next) => void setUrl({ type: (next || null) as (typeof WORK_TYPES)[number] | null })}
         />
+        {canBoard ? (
+          <Combobox
+            aria-label="Store"
+            boxClassName={FILTER_BOX}
+            options={[{ value: '', label: 'Mọi store' }, ...stores.map((store) => ({ value: store.name, label: store.label || store.name }))]}
+            value={url.store ?? ''}
+            emptyText="Không có store khớp."
+            onChange={(next) => void setUrl({ store: next || null })}
+          />
+        ) : null}
+        <MonthPicker aria-label={lead ? 'Tháng' : 'Tháng tính task xong'} className={FILTER_BOX} value={month} onChange={(next) => void setUrl({ month: next })} />
         {/* The board's own tasks by default: points and performance are judged on them, the Lark rows only on request. */}
         {lead ? null : (
-          <Select aria-label="Nguồn" className={FILTER_SELECT} value={url.legacy ?? ''} onChange={(event) => void setUrl({ legacy: (event.target.value || null) as (typeof SOURCES)[number] | null })}>
-            <option value="">Task ERP</option>
-            <option value="1">Lịch sử Lark</option>
-            <option value="all">Mọi nguồn</option>
-          </Select>
+          <Combobox
+            aria-label="Nguồn"
+            boxClassName={FILTER_BOX}
+            options={[
+              { value: '', label: 'Task ERP' },
+              { value: '1', label: 'Lịch sử Lark' },
+              { value: 'all', label: 'Mọi nguồn' },
+            ]}
+            value={url.legacy ?? ''}
+            onChange={(next) => void setUrl({ legacy: (next || null) as (typeof SOURCES)[number] | null })}
+          />
         )}
       </div>
       {canStats ? (

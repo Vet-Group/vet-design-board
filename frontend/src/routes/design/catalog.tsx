@@ -34,13 +34,14 @@ import {
   useBoot,
   NotFound,
 } from '@vet/ui'
+import { Combobox } from '../../components/combobox'
 import { DESIGN_FEATURE, uploadPrivateImage } from '../../lib/design-board-api'
 import { CATEGORY_PAGE, useCategoryPage, useDesignCatalogOptions, useDesignStores, usePointsImpact, useSaveCategory, useSaveProduct, useSetProductCode, useSetStoreChannel } from '../../lib/design-catalog-api'
 import type { DesignStoreList, DesignCategoryFilters, DesignCategoryRow, DesignChannelStore, DesignProductLine, DesignProductRow, DesignStoreRow, DesignSupplierRef } from '../../types/design-catalog'
 import { Toggle } from './board'
 
 const TOAST_MS = 6000
-const FILTER_SELECT = 'w-auto max-w-[220px] mobile:w-[calc(50%-4px)] mobile:max-w-none'
+const FILTER_BOX = 'w-[190px] mobile:w-[calc(50%-4px)]'
 const EMPTY = 'Chưa có loại thiết kế nào.'
 const NO_MATCH = 'Không có loại thiết kế khớp bộ lọc.'
 /** What a new value of the points changes (`design_catalog.py`): a task takes its points when it is approved. */
@@ -309,29 +310,36 @@ function CatalogScreen() {
       ) : (
         <>
           <div role="group" aria-label="Bộ lọc" className="flex min-w-0 flex-wrap items-center gap-2">
-            <Select aria-label="Sản phẩm" className={FILTER_SELECT} value={url.product ?? ''} onChange={(event) => setFilter({ product: event.target.value || null })}>
-              <option value="">Mọi sản phẩm</option>
-              {allProducts
-                .filter((entry) => entry.active || entry.name === url.product)
-                .map((entry) => (
-                  <option key={entry.name} value={entry.name}>
-                    {entry.label ? `${entry.name} · ${entry.label}` : entry.name}
-                  </option>
-                ))}
-            </Select>
-            <Select aria-label="Nhóm" className={FILTER_SELECT} value={url.group ?? ''} onChange={(event) => setFilter({ group: event.target.value || null })}>
-              <option value="">Mọi nhóm</option>
-              {(options.data?.groups ?? []).map((group) => (
-                <option key={group} value={group}>
-                  {group}
-                </option>
-              ))}
-            </Select>
-            <Select aria-label="Trạng thái" className={FILTER_SELECT} value={url.active ?? ''} onChange={(event) => setFilter({ active: event.target.value === '' ? null : Number(event.target.value) })}>
-              <option value="">Mọi trạng thái</option>
-              <option value="1">Đang dùng</option>
-              <option value="0">Đã tắt</option>
-            </Select>
+            <Combobox
+              aria-label="Sản phẩm"
+              boxClassName={FILTER_BOX}
+              options={[
+                { value: '', label: 'Mọi sản phẩm' },
+                ...allProducts.filter((entry) => entry.active || entry.name === url.product).map((entry) => ({ value: entry.name, label: entry.name, detail: entry.label || undefined })),
+              ]}
+              value={url.product ?? ''}
+              emptyText="Không có sản phẩm khớp."
+              onChange={(next) => setFilter({ product: next || null })}
+            />
+            <Combobox
+              aria-label="Nhóm"
+              boxClassName={FILTER_BOX}
+              options={[{ value: '', label: 'Mọi nhóm' }, ...(options.data?.groups ?? []).map((group) => ({ value: group, label: group }))]}
+              value={url.group ?? ''}
+              emptyText="Không có nhóm khớp."
+              onChange={(next) => setFilter({ group: next || null })}
+            />
+            <Combobox
+              aria-label="Trạng thái"
+              boxClassName={FILTER_BOX}
+              options={[
+                { value: '', label: 'Mọi trạng thái' },
+                { value: '1', label: 'Đang dùng' },
+                { value: '0', label: 'Đã tắt' },
+              ]}
+              value={url.active === null || url.active === undefined ? '' : String(url.active)}
+              onChange={(next) => setFilter({ active: next === '' ? null : Number(next) })}
+            />
             {can.products ? (
               <Toggle pressed={Boolean(url.unconfirmed)} onChange={(next) => setFilter({ unconfirmed: next ? 1 : null })}>
                 Chưa có mã mới

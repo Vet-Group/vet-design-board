@@ -6,6 +6,7 @@ import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SessionProvider, type Query, type Paged } from '@vet/ui'
 import { bootOf, bootState, settleThenCleanup, mockViewport, query } from '@vet/ui/test-support'
+import { choose, listed } from '../../test-support/combobox'
 import type { DesignCatalogOptions, DesignCategoryFilters, DesignCategoryRow, DesignPointsImpact, DesignStoreList, DesignStoreRow } from '../../types/design-catalog'
 import { DesignCatalog } from './catalog'
 
@@ -196,9 +197,9 @@ describe('DesignCatalog', () => {
   it('keeps the filters and the search in the address and asks the server with them', async () => {
     renderCatalog('/design/catalog')
     expect(state.asked.at(-1)).toEqual({ filters: {}, q: '', page: 1, sort: '' })
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Sản phẩm' }), 'MUG')
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Nhóm' }), 'Mug')
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Trạng thái' }), '0')
+    await choose(null, 'Sản phẩm', 'MUG')
+    await choose(null, 'Nhóm', 'Mug')
+    await choose(null, 'Trạng thái', 'Đã tắt')
     await userEvent.type(screen.getByRole('searchbox', { name: 'Tìm loại thiết kế' }), 'mug')
     await waitFor(() => expect(Object.fromEntries(search())).toEqual({ product: 'MUG', group: 'Mug', active: '0', q: 'mug' }))
     expect(state.asked.at(-1)).toEqual({ filters: { product: 'MUG', group_name: 'Mug', active: 0 }, q: 'mug', page: 1, sort: '' })
@@ -427,8 +428,10 @@ describe('DesignCatalog', () => {
   it('never offers a code turned off: not in the filter, and not to turn back on', async () => {
     state.options = query(catalogOf(PRODUCTS_CAN))
     renderCatalog('/design/catalog', PRODUCTS)
-    const filter = screen.getByLabelText('Sản phẩm') as HTMLSelectElement
-    expect(Array.from(filter.options).map((option) => option.value)).toEqual(['', 'MUG'])
+    const names = await listed(null, 'Sản phẩm')
+    expect(names).toHaveLength(2)
+    expect(names[0]).toBe('Mọi sản phẩm')
+    expect(names[1]).toMatch(/^MUG/)
     await settleThenCleanup()
     renderCatalog('/design/catalog?tab=products', PRODUCTS)
     const table = screen.getByRole('table', { name: 'Sản phẩm thiết kế' })

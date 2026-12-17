@@ -693,16 +693,19 @@ function CreateForm({ options, prefill, onClose, onCreated, onOpenTask }: { opti
           </PickerField>
           <CategoryPicker categories={categoriesFor(workType)} value={category} onChange={setCategory} needsProduct={workType === 'design'} required />
           {workType === 'video' ? (
-            <Field label={required('Sản phẩm')}>
-              <Select aria-required value={product} onChange={(event) => setProduct(event.target.value)}>
-                <option value="">Chọn sản phẩm video</option>
-                {options.video_products.map((entry) => (
-                  <option key={entry.name} value={entry.name}>
-                    {entry.label ? `${entry.name} · ${entry.label}` : entry.name}
-                  </option>
-                ))}
-              </Select>
-            </Field>
+            <PickerField label={required('Sản phẩm')}>
+              {(aria) => (
+                <Combobox
+                  {...aria}
+                  aria-required
+                  options={options.video_products.map((entry) => ({ value: entry.name, label: entry.name, detail: entry.label || undefined }))}
+                  value={product}
+                  onChange={setProduct}
+                  placeholder="Chọn sản phẩm video"
+                  emptyText="Không có sản phẩm khớp."
+                />
+              )}
+            </PickerField>
           ) : chosen?.product ? (
             // Shown once a design type names it: the type's picker already says which product goes with it.
             <FieldRow label="Sản phẩm">{chosen.product}</FieldRow>
@@ -1044,21 +1047,19 @@ function SendResultStep({
     >
       {scored ? <OrderCategoryPicker options={options} value={kept ? (task.category ?? '') : category} onChange={setCategory} locked={kept ? 'Creative Lead đã đổi loại thiết kế, lần gửi này giữ loại đó.' : undefined} /> : null}
       {order ? (
-        <Field label="Cách giao">
-          <Select
-            value={delivery}
-            onChange={(event) => {
-              setDelivery(event.target.value as OrderDelivery)
-              images.setFiles([])
-            }}
-          >
-            {(Object.keys(ORDER_DELIVERY_LABEL) as OrderDelivery[]).map((key) => (
-              <option key={key} value={key}>
-                {ORDER_DELIVERY_LABEL[key]}
-              </option>
-            ))}
-          </Select>
-        </Field>
+        <PickerField label="Cách giao">
+          {(aria) => (
+            <Combobox
+              {...aria}
+              options={(Object.keys(ORDER_DELIVERY_LABEL) as OrderDelivery[]).map((key) => ({ value: key, label: ORDER_DELIVERY_LABEL[key] }))}
+              value={delivery}
+              onChange={(next) => {
+                setDelivery(next as OrderDelivery)
+                images.setFiles([])
+              }}
+            />
+          )}
+        </PickerField>
       ) : null}
       {order && !byLink ? null : (
         <Field label={byLink ? required('Link NAS file in') : 'Link kết quả'} hint={byLink ? 'Một link http(s), smb:// hoặc đường dẫn \\\\nas\\… tới file in.' : ready ? undefined : 'Cần link hoặc ảnh.'}>

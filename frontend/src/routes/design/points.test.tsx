@@ -8,6 +8,7 @@ import { SessionProvider, formatNumber, todayInVietnam, type Query } from '@vet/
 import { shiftMonth } from '../../lib/design-points-api'
 import { bootOf, bootState, settleThenCleanup, mockViewport, query } from '@vet/ui/test-support'
 import { DESIGNER, OTHER_DESIGNER, options } from '../../test-support/design-board-fixtures'
+import { pickMonth } from '../../test-support/pickers'
 import type { DesignerMonth, DesignPointsMonth, DesignPointsRow } from '../../types/design-points'
 import { DesignPoints } from './points'
 
@@ -127,6 +128,15 @@ describe('DesignPoints', () => {
     first.unmount()
     renderPoints('/design/points', DESIGNER_KEYS, ['VET Designer'])
     expect(state.asked.at(-1)).toBe(thisMonth)
+  })
+
+  it('takes the month from the month picker, in the address and in what is asked, with no designer open', async () => {
+    renderPoints(`/design/points?month=${MONTH}&designer=${encodeURIComponent(DESIGNER)}`, LEAD)
+    expect(document.querySelector('input[type="month"]')).toBeNull()
+    await pickMonth('Tháng', '2026-03')
+    await waitFor(() => expect(state.asked.at(-1)).toBe('2026-03'))
+    expect(window.location.search).toContain('month=2026-03')
+    expect(window.location.search).not.toContain('designer=')
   })
 
   it('shows a loading state, then the words of an empty month', () => {

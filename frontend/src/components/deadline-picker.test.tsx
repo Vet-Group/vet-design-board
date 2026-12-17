@@ -167,3 +167,128 @@ describe('DeadlinePicker', () => {
     expect(popover.className).toContain('max-h-[var(--radix-popover-content-available-height)]')
   })
 })
+
+describe('the time of the deadline', () => {
+  const monday = () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(at('2026-12-14T03:00:00Z'))
+  }
+  const clock = () => screen.getByLabelText('Giờ') as HTMLInputElement
+
+  it('is a short box and a few usual times, never the browser time input, with "giờ VN" in one piece', async () => {
+    monday()
+    render(<Harness initial="2026-12-18T17:00" />)
+    await userEvent.click(trigger())
+    expect(document.querySelector('input[type="time"]')).toBeNull()
+    expect(clock().value).toBe('17:00')
+    expect(screen.getByText('giờ VN').className).toContain('whitespace-nowrap')
+    const slots = within(screen.getByRole('group', { name: 'Giờ hay chọn' }))
+    expect(slots.getAllByRole('button').map((slot) => slot.textContent)).toEqual(['09:00', '12:00', '17:00', '18:00'])
+    expect(slots.getByRole('button', { name: '17:00' }).getAttribute('aria-pressed')).toBe('true')
+    await userEvent.click(slots.getByRole('button', { name: '09:00' }))
+    expect(trigger().textContent).toBe('T6 18/12/2026 · 09:00')
+    expect(clock().value).toBe('09:00')
+    expect(slots.getByRole('button', { name: '09:00' }).getAttribute('aria-pressed')).toBe('true')
+  })
+
+  it('reads what is typed as a time of day: "9h30", "1730" and "8" on a blur, "17:45" as it is typed', async () => {
+    monday()
+    render(<Harness initial="2026-12-18T17:00" />)
+    await userEvent.click(trigger())
+    await userEvent.clear(clock())
+    await userEvent.type(clock(), '9h30')
+    await userEvent.tab()
+    expect(clock().value).toBe('09:30')
+    expect(trigger().textContent).toBe('T6 18/12/2026 · 09:30')
+    await userEvent.clear(clock())
+    await userEvent.type(clock(), '1730')
+    await userEvent.tab()
+    expect(trigger().textContent).toBe('T6 18/12/2026 · 17:30')
+    await userEvent.clear(clock())
+    await userEvent.type(clock(), '17:45')
+    expect(trigger().textContent).toBe('T6 18/12/2026 · 17:45')
+    await userEvent.clear(clock())
+    await userEvent.type(clock(), '8')
+    await userEvent.tab()
+    expect(clock().value).toBe('08:00')
+  })
+
+  it('refuses 24:00 and 12:60: the box is marked, the deadline keeps its time, and an emptied box goes back to it', async () => {
+    monday()
+    render(<Harness initial="2026-12-18T17:00" />)
+    await userEvent.click(trigger())
+    await userEvent.clear(clock())
+    await userEvent.type(clock(), '25:99')
+    // Half typed is not yet a mistake; the mark comes with the blur.
+    expect(clock().getAttribute('aria-invalid')).toBeNull()
+    await userEvent.tab()
+    expect(clock().getAttribute('aria-invalid')).toBe('true')
+    expect(screen.getByRole('alert').textContent).toBe('Giờ từ 00:00 đến 23:59')
+    expect(trigger().textContent).toBe('T6 18/12/2026 · 17:00')
+    await userEvent.clear(clock())
+    await userEvent.tab()
+    expect(clock().value).toBe('17:00')
+    expect(clock().getAttribute('aria-invalid')).toBeNull()
+  })
+
+  it('moves by a quarter of an hour with the arrow keys, round the clock', async () => {
+    monday()
+    render(<Harness initial="2026-12-18T23:50" />)
+    await userEvent.click(trigger())
+    clock().focus()
+    await userEvent.keyboard('{ArrowUp}')
+    expect(trigger().textContent).toBe('T6 18/12/2026 · 00:05')
+    await userEvent.keyboard('{ArrowDown}{ArrowDown}')
+    expect(trigger().textContent).toBe('T6 18/12/2026 · 23:35')
+  })
+})
+
+describe('the calendar of the deadline', () => {
+  const monday = () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(at('2026-12-14T03:00:00Z'))
+  }
+
+  it('moves to the ends of the week with Home and End, and by a month or a year with PageDown and PageUp', async () => {
+    monday()
+    render(<Harness initial="2026-12-17T17:00" />)
+    await userEvent.click(trigger())
+    const chosen = screen.getByRole('button', { name: 'Ngày 17 tháng 12 năm 2026' })
+    chosen.focus()
+    await userEvent.keyboard('{End}')
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Ngày 20 tháng 12 năm 2026' }))
+    await userEvent.keyboard('{Home}')
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Ngày 14 tháng 12 năm 2026' }))
+    await userEvent.keyboard('{PageDown}')
+    expect(screen.getByText('Tháng 1/2027')).toBeTruthy()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Ngày 14 tháng 1 năm 2027' }))
+    // A day that the next month lacks falls on its last day: 31 January to 28 February.
+    await userEvent.keyboard('{End}{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}')
+    await userEvent.keyboard('{Shift>}{PageDown}{/Shift}')
+    expect(screen.getByText('Tháng 2/2028')).toBeTruthy()
+    // PageUp never goes before today: from January it lands on the first day that can be picked.
+    await userEvent.keyboard('{Shift>}{PageUp}{PageUp}{/Shift}')
+    expect(screen.getByText('Tháng 12/2026')).toBeTruthy()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Ngày 14 tháng 12 năm 2026' }))
+  })
+
+  it('closes on Escape and gives the focus back to its button', async () => {
+    monday()
+    render(<Harness />)
+    await userEvent.click(trigger())
+    expect(screen.getByRole('dialog', { name: 'Chọn hạn' })).toBeTruthy()
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.activeElement).toBe(trigger())
+  })
+
+  it('marks today, and gives the quick choices the selected look of the other toggles of the board', async () => {
+    monday()
+    render(<Harness initial="2026-12-15T17:00" />)
+    await userEvent.click(trigger())
+    expect(screen.getByRole('button', { name: 'Ngày 14 tháng 12 năm 2026' }).getAttribute('aria-current')).toBe('date')
+    const tomorrow = within(screen.getByRole('group', { name: 'Chọn nhanh' })).getByRole('button', { name: 'Ngày mai' })
+    expect(tomorrow.getAttribute('aria-pressed')).toBe('true')
+    expect(tomorrow.className).toContain('bg-ink')
+  })
+})

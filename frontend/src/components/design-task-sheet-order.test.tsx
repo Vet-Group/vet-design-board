@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mockViewport, query, allowForLoadedMachine } from '@vet/ui/test-support'
+import { choose } from '../test-support/combobox'
 import { DESIGNER, NOT_NOW, actions, fields, options, round, sheet } from '../test-support/design-board-fixtures'
 import { ORDER_REFUSED } from '../lib/design-board-api'
 import type { DesignOrderSheet, DesignTaskAction, DesignTaskSheet as SheetData } from '../types/design-board'
@@ -248,7 +249,7 @@ describe('the hand-in of an order task as a link on the NAS', () => {
     const props = renderSheet(orderSheet({ task: orderTask({ status: 'in_progress' }), actions: actions(['submit'], REFUSED, NOT_NOW) }))
     runs.submit.mockResolvedValue({ status: 'done', state: 'link' })
     await userEvent.click(screen.getByRole('button', { name: 'Gửi kết quả' }))
-    await userEvent.selectOptions(screen.getByLabelText('Cách giao'), 'link')
+    await choose(null, 'Cách giao', 'Link NAS file in')
     const input = screen.getByLabelText('Ảnh xem trước: Chọn file') as HTMLInputElement
     expect(input.accept).toBe('image/png,image/jpeg,image/webp')
     await userEvent.upload(input, new File(['x'], 'preview.webp', { type: 'image/webp' }))
