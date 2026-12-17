@@ -26,13 +26,15 @@ def order_key(design: str, placement: str) -> str:
 	return f"{design}|{placement}"
 
 
-def pick_store(stores: list[dict], channel_store: str, chosen: str | None) -> tuple[str | None, dict | None]:
+def pick_store(
+	stores: list[dict], channel_store: str, chosen: str | None, fallback: str | None = None
+) -> tuple[str | None, dict | None]:
 	"""(the design store, None) the task goes to, or (None, the answer the order page shows instead).
 
 	`stores` are design stores, each with `name`, `label`, `status`, `partner`, `internal` and `channel_store`. Only a live
 	store of the company (neither a partner's nor an internal one) whose channel store is `channel_store` is a candidate.
-	One candidate is the store; several need `chosen` to be one of them (`{"stores": [...]}` otherwise); none says so
-	(`{"no_store": channel_store}`)."""
+	One candidate is the store; several need `chosen` to be one of them (`{"stores": [...]}` otherwise); none goes to
+	`fallback` when there is one, and otherwise says so (`{"no_store": channel_store}`)."""
 	found = sorted(
 		(
 			s
@@ -45,7 +47,7 @@ def pick_store(stores: list[dict], channel_store: str, chosen: str | None) -> tu
 		key=lambda s: s["name"],
 	)
 	if not found:
-		return None, {"no_store": channel_store}
+		return (fallback, None) if fallback else (None, {"no_store": channel_store})
 	if chosen in {s["name"] for s in found}:
 		return chosen, None
 	if len(found) == 1 and not chosen:

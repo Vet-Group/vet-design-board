@@ -159,6 +159,8 @@ class TestOpening(OrderTaskCase):
 		self.assertNotEqual(again["task"], task)
 
 	def test_no_store_and_several_stores_make_no_task(self):
+		if fallback := frappe.db.get_value(STORE, {"store_code": design_order.ORDER_FALLBACK_STORE}):
+			frappe.db.set_value(STORE, fallback, "status", "closed")
 		frappe.db.set_value(STORE, self.board_store, "status", "closed")
 		self.assertEqual(self.open(), {"no_store": self.store()})
 		frappe.db.set_value(STORE, self.board_store, "status", "live")
@@ -168,6 +170,14 @@ class TestOpening(OrderTaskCase):
 		self.assertEqual(frappe.db.count(TASK, {"order_key": KEY}), 0)
 		made = self.open(design_store=other)
 		self.assertEqual(frappe.db.get_value(TASK, made["task"], "design_store"), other)
+
+	def test_an_order_no_live_store_takes_goes_to_the_fallback_store(self):
+		for name in frappe.get_all(STORE, {"channel_store": self.store()}, pluck="name"):
+			frappe.db.set_value(STORE, name, "status", "closed")
+		fallback = self.make_store(design_order.ORDER_FALLBACK_STORE, internal=1, status="live")
+		made = self.open()
+		self.assertTrue(made["created"])
+		self.assertEqual(frappe.db.get_value(TASK, made["task"], "design_store"), fallback)
 
 
 class TestSubmitting(OrderTaskCase):
