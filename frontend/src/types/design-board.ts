@@ -182,6 +182,8 @@ export type DesignBoardScope = 'templates' | 'internal' | 'video' | 'order'
 export interface DesignFilterTotals {
   erp: DesignSourceTotal | null
   lark: DesignSourceTotal | null
+  /** The part of `lark` whose task has no ERP designer; absent when there is none. */
+  lark_unmapped?: DesignSourceTotal
 }
 
 export interface DesignSourceTotal {

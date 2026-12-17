@@ -1,10 +1,10 @@
-import { Plus, SlidersHorizontal, X } from 'lucide-react'
-import { useState, type ReactNode } from 'react'
-import { Button, Dialog, DialogBody, DialogContent, DialogTrigger, Input, MOBILE_QUERY, Popover, PopoverContent, PopoverTrigger, Select, cn, useMediaQuery } from '@vet/ui'
+import { Plus, X } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { Button, Input, Select } from '@vet/ui'
+import { chipExit } from './board-motion'
 import { DESIGN_COLUMNS, DESIGN_PRIORITIES, DESIGN_PRIORITY_LABEL, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL } from '../../lib/design-board-api'
 import type { DesignBoardOptions, DesignFreeFilter, DesignTaskStatus, DesignWorkType } from '../../types/design-board'
 
-const NAME = 'Lọc nâng cao'
 /** The most conditions the server takes (`board_free_filter.MAX_ROWS`). */
 export const MAX_ROWS = 8
 const MAX_TEXT = 100
@@ -191,8 +191,8 @@ function ValueControl({ row, options, onChange }: { row: FreeRow; options: Desig
   return <Input aria-label="Giá trị" className={className} maxLength={MAX_TEXT} autoComplete="off" value={row.value} onChange={(event) => onChange(event.target.value)} />
 }
 
-/** The conditions being edited; "Áp dụng" hands them over, "Xoá" drops them all. */
-function Panel({ cond, options, partner, onApply }: { cond: FreeCond | null; options: DesignBoardOptions | null; partner: boolean; onApply: (cond: FreeCond | null) => void }) {
+/** The builder of conditions "field, operator, value", the last section of the panel "Lọc": "Áp dụng" hands them over, "Xoá" drops them all. */
+export function ConditionBuilder({ cond, options, partner, onApply }: { cond: FreeCond | null; options: DesignBoardOptions | null; partner: boolean; onApply: (cond: FreeCond | null) => void }) {
   const [match, setMatch] = useState<FreeCond['match']>(cond?.match ?? 'all')
   const [rows, setRows] = useState<FreeRow[]>(() => (cond?.rows.length ? cond.rows : [blank()]))
   const update = (index: number, patch: Partial<FreeRow>) => setRows(rows.map((row, at) => (at === index ? { ...row, ...patch } : row)))
@@ -266,111 +266,37 @@ function Panel({ cond, options, partner, onApply }: { cond: FreeCond | null; opt
   )
 }
 
-/**
- * "Lọc nâng cao": the button of the filter row that opens the builder of conditions "field, operator, value", in a
- * popover on a computer and a sheet on a phone. What is applied waits in the address; the builder starts from it each time.
- * `quick` are the fixed filters few people reach for, above the builder: they apply at once, and `quickCount` of them
- * are on.
- */
-export function FreeFilter({
-  cond,
-  options,
-  partner,
-  onChange,
-  quick,
-  quickCount = 0,
-}: {
-  cond: FreeCond | null
-  options: DesignBoardOptions | null
-  partner: boolean
-  onChange: (cond: FreeCond | null) => void
-  quick?: ReactNode
-  quickCount?: number
-}) {
-  const phone = useMediaQuery(MOBILE_QUERY)
-  const [open, setOpen] = useState(false)
-  const count = (cond?.rows.length ?? 0) + quickCount
-  const apply = (next: FreeCond | null) => {
-    onChange(next)
-    setOpen(false)
-  }
-  const builder = <Panel cond={cond} options={options} partner={partner} onApply={apply} />
-  const panel = quick ? (
-    <div className="flex min-w-0 flex-col gap-2">
-      <p id="free-filter-quick" className="m-0 text-[12.5px] font-medium text-muted">
-        Lọc thêm
-      </p>
-      <div role="group" aria-labelledby="free-filter-quick" className="flex min-w-0 flex-wrap items-center gap-2 border-b border-divider pb-3">
-        {quick}
-      </div>
-      <p id="free-filter-conditions" className="m-0 pt-1 text-[12.5px] font-medium text-muted">
-        Điều kiện
-      </p>
-      <div role="group" aria-labelledby="free-filter-conditions" className="min-w-0">
-        {builder}
-      </div>
-    </div>
-  ) : (
-    builder
+/** A filter that is on, in words, with the button that drops it: the chip leaves in a short fade, then `onDrop` runs. `id` is how the row of chips follows it as the others move. */
+export function FilterChip({ id, text, drop, onDrop }: { id?: string; text: string; drop: string; onDrop: () => void }) {
+  const chip = useRef<HTMLSpanElement>(null)
+  const leaving = useRef(false)
+  const stop = useRef<(() => void) | null>(null)
+  // A chip that says something else (or is gone) is no longer the one that was leaving: its fade stops, and its button works.
+  useEffect(
+    () => () => {
+      stop.current?.()
+      stop.current = null
+      leaving.current = false
+    },
+    [id, text],
   )
-  const trigger = (
-    <Button size="sm" className={cn('mobile:h-11 mobile:w-full mobile:justify-start', count > 0 && 'border-fg')}>
-      <SlidersHorizontal className="size-4" aria-hidden />
-      {count ? `${NAME} (${count})` : NAME}
-    </Button>
-  )
-  return phone ? (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>{trigger}</DialogTrigger>
-      <DialogContent title={NAME} placement="bottom">
-        <DialogBody>{panel}</DialogBody>
-      </DialogContent>
-    </Dialog>
-  ) : (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>{trigger}</PopoverTrigger>
-      <PopoverContent aria-label={NAME} className="w-[720px] max-w-[calc(100vw-2rem)] p-3">
-        {panel}
-      </PopoverContent>
-    </Popover>
-  )
-}
-
-/** A filter that is on, in words, with the button that drops it. */
-export function FilterChip({ text, drop, onDrop }: { text: string; drop: string; onDrop: () => void }) {
   return (
-    <span className="inline-flex min-h-8 min-w-0 items-center gap-1 rounded-pill border border-line bg-surface pl-3 pr-1 text-[13px] mobile:min-h-11">
+    <span ref={chip} data-chip={id} className="inline-flex min-h-8 min-w-0 items-center gap-1 rounded-pill border border-line bg-surface pl-3 pr-1 text-[13px] mobile:min-h-11">
       <span className="truncate">{text}</span>
       <button
         type="button"
         aria-label={`${drop}: ${text}`}
         title={drop}
-        onClick={onDrop}
+        onClick={() => {
+          if (leaving.current) return
+          leaving.current = true
+          if (chip.current) stop.current = chipExit(chip.current, onDrop)
+          else onDrop()
+        }}
         className="inline-flex size-6 shrink-0 items-center justify-center rounded-pill text-muted hover:bg-selected hover:text-fg mobile:-my-2.5 mobile:size-11"
       >
         <X className="size-3.5" aria-hidden />
       </button>
     </span>
-  )
-}
-
-/** The conditions applied, each a chip that drops it, under the filter bar. */
-export function FreeFilterChips({ cond, options, onChange }: { cond: FreeCond | null; options: DesignBoardOptions | null; onChange: (cond: FreeCond | null) => void }) {
-  if (!cond) return null
-  return (
-    <div role="group" aria-label="Điều kiện lọc nâng cao" className="flex min-w-0 flex-wrap items-center gap-2">
-      {cond.rows.length > 1 ? <span className="text-[12.5px] text-muted">{cond.match === 'all' ? 'Tất cả điều kiện:' : 'Bất kỳ điều kiện:'}</span> : null}
-      {cond.rows.map((row, index) => (
-        <FilterChip
-          key={index}
-          text={describeRow(row, options)}
-          drop="Bỏ điều kiện"
-          onDrop={() => {
-            const rows = cond.rows.filter((_, at) => at !== index)
-            onChange(rows.length ? { ...cond, rows } : null)
-          }}
-        />
-      ))}
-    </div>
   )
 }

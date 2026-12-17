@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mockViewport } from '@vet/ui/test-support'
 import { options } from '../../test-support/design-board-fixtures'
-import { condFilter, condFits, condToUrl, describeRow, FreeFilter, FreeFilterChips, MAX_ROWS, parseCond, rowComplete, valueChoices, type FreeCond } from './board-free-filter'
+import { condFilter, condFits, condToUrl, describeRow, ConditionBuilder, MAX_ROWS, parseCond, rowComplete, valueChoices, type FreeCond } from './board-free-filter'
 
 const COND: FreeCond = {
   match: 'any',
@@ -94,16 +94,15 @@ describe('the words of the conditions', () => {
   })
 })
 
-describe('FreeFilter', () => {
-  const open = async (cond: FreeCond | null = null, partner = false) => {
-    const onChange = vi.fn()
-    render(<FreeFilter cond={cond} options={options()} partner={partner} onChange={onChange} />)
-    await userEvent.click(screen.getByRole('button', { name: /^Lọc nâng cao/ }))
-    return onChange
+describe('ConditionBuilder', () => {
+  const open = (cond: FreeCond | null = null, partner = false) => {
+    const onApply = vi.fn()
+    render(<ConditionBuilder cond={cond} options={options()} partner={partner} onApply={onApply} />)
+    return onApply
   }
 
   it('builds conditions of a field, an operator and a value, joined by any, and hands them over', async () => {
-    const onChange = await open()
+    const onChange = open()
     const apply = screen.getByRole('button', { name: 'Áp dụng' }) as HTMLButtonElement
     // A condition with no value is not one yet.
     expect(apply.disabled).toBe(true)
@@ -123,11 +122,10 @@ describe('FreeFilter', () => {
         { field: 'status', op: 'is', value: 'done' },
       ],
     })
-    expect(screen.queryByRole('button', { name: 'Áp dụng' })).toBeNull()
   })
 
   it('offers each field its own operators and the control of its value', async () => {
-    await open()
+    open()
     const [field] = screen.getAllByRole('combobox', { name: 'Trường' }) as [HTMLElement]
     const operators = () => within(screen.getByRole('combobox', { name: 'Điều kiện' })).getAllByRole('option').map((entry) => entry.textContent)
     expect(operators()).toEqual(['chứa', 'không chứa', 'để trống', 'không để trống'])
@@ -148,7 +146,7 @@ describe('FreeFilter', () => {
   })
 
   it('hands over a day as it is typed', async () => {
-    const onChange = await open()
+    const onChange = open()
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Trường' }), 'requested_at')
     fireEvent.change(screen.getByLabelText('Ngày'), { target: { value: '2026-12-10' } })
     await userEvent.click(screen.getByRole('button', { name: 'Áp dụng' }))
@@ -156,20 +154,18 @@ describe('FreeFilter', () => {
   })
 
   it('starts from what is applied, drops a row, and clears them all', async () => {
-    const onChange = await open(COND)
+    const onChange = open(COND)
     expect(screen.getAllByRole('combobox', { name: 'Trường' })).toHaveLength(3)
     expect(screen.getByRole('button', { name: 'Bất kỳ điều kiện' }).getAttribute('aria-pressed')).toBe('true')
     await userEvent.click(screen.getByRole('button', { name: 'Bỏ điều kiện 3' }))
     await userEvent.click(screen.getByRole('button', { name: 'Áp dụng' }))
     expect(onChange).toHaveBeenLastCalledWith({ match: 'any', rows: COND.rows.slice(0, 2) })
-    await userEvent.click(screen.getByRole('button', { name: /^Lọc nâng cao/ }))
     await userEvent.click(screen.getByRole('button', { name: 'Xoá' }))
     expect(onChange).toHaveBeenLastCalledWith(null)
   })
 
-  it('counts its conditions on the button and takes no more than the server does', async () => {
-    await open(COND)
-    expect(screen.getByRole('button', { name: 'Lọc nâng cao (3)' })).toBeTruthy()
+  it('takes no more conditions than the server does', async () => {
+    open(COND)
     for (let at = 3; at < MAX_ROWS; at += 1) await userEvent.click(screen.getByRole('button', { name: 'Thêm điều kiện' }))
     expect(screen.getAllByRole('combobox', { name: 'Trường' })).toHaveLength(MAX_ROWS)
     expect((screen.getByRole('button', { name: 'Thêm điều kiện' }) as HTMLButtonElement).disabled).toBe(true)
@@ -177,42 +173,12 @@ describe('FreeFilter', () => {
 
   it('offers the requester to staff and not to a design partner', async () => {
     const names = () => within(screen.getByRole('combobox', { name: 'Trường' })).getAllByRole('option').map((entry) => entry.textContent)
-    await open()
+    open()
     expect(names()).toContain('Người yêu cầu')
     cleanup()
-    await open(null, true)
+    open(null, true)
     expect(names()).not.toContain('Người yêu cầu')
     expect(names()).toContain('Designer')
-  })
-
-  it('is a sheet on a phone', async () => {
-    mockViewport(390)
-    await open()
-    expect(screen.getByRole('dialog', { name: 'Lọc nâng cao' })).toBeTruthy()
-    expect(screen.getByRole('combobox', { name: 'Trường' })).toBeTruthy()
-  })
-})
-
-describe('FreeFilterChips', () => {
-  it('shows nothing without a filter', () => {
-    render(<FreeFilterChips cond={null} options={options()} onChange={vi.fn()} />)
-    expect(screen.queryByRole('group', { name: 'Điều kiện lọc nâng cao' })).toBeNull()
-  })
-
-  it('says how the conditions join and drops one at a time, the last one clearing the filter', async () => {
-    const onChange = vi.fn()
-    const { rerender } = render(<FreeFilterChips cond={COND} options={options()} onChange={onChange} />)
-    const chips = screen.getByRole('group', { name: 'Điều kiện lọc nâng cao' })
-    expect(within(chips).getByText('Bất kỳ điều kiện:')).toBeTruthy()
-    expect(within(chips).getByText('Chủ đề chứa Tết')).toBeTruthy()
-    expect(within(chips).getByText('Trạng thái là Xong')).toBeTruthy()
-    await userEvent.click(within(chips).getByRole('button', { name: 'Bỏ điều kiện: Trạng thái là Xong' }))
-    expect(onChange).toHaveBeenLastCalledWith({ match: 'any', rows: [COND.rows[0], COND.rows[2]] })
-    const one: FreeCond = { match: 'all', rows: [COND.rows[0] as FreeCond['rows'][number]] }
-    rerender(<FreeFilterChips cond={one} options={options()} onChange={onChange} />)
-    expect(screen.queryByText('Tất cả điều kiện:')).toBeNull()
-    await userEvent.click(screen.getByRole('button', { name: 'Bỏ điều kiện: Chủ đề chứa Tết' }))
-    expect(onChange).toHaveBeenLastCalledWith(null)
   })
 })
 
