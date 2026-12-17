@@ -524,6 +524,8 @@ class TestStoreChannel(CatalogCase):
 		doc = frappe.get_doc(STORE, self.store("DCQ", None).name)
 		doc.channel_store, doc.partner = "DCST-CO", 1
 		self.assertRaises(frappe.ValidationError, doc.save)
+		# The flag turned on a store that shares its channel store with another company store; alone on it, it may.
+		self.store("DCR", "DCST-CO", live=False)
 		doc = frappe.get_doc(STORE, "DCS")
 		doc.partner = 1
 		self.assertRaises(frappe.ValidationError, doc.save)
