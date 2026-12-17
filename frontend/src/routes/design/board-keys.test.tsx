@@ -136,6 +136,12 @@ describe('boardKey', () => {
     expect([boardKey(on('q'), null, false), boardKey(on('/'), null, false)]).toEqual(['mine', 'search'])
     expect([boardKey(on('f'), null, false), boardKey(on('d'), null, false)]).toEqual(['filter', 'date'])
     expect(boardKey(on('f', { metaKey: true }), null, false)).toBeNull()
+    // A cell of the grid starts its editor with the key: F and D are text there, the other keys are as they were.
+    const cell = document.createElement('td')
+    cell.dataset.cell = 'theme'
+    const inCell = (key: string) => ({ ...on(key), target: cell })
+    expect([boardKey(inCell('f'), null, false), boardKey(inCell('d'), null, false)]).toEqual([null, null])
+    expect(boardKey(inCell('q'), null, false)).toBe('mine')
     expect([boardKey(on('n'), null, false), boardKey(on('n'), null, false, document, true)]).toEqual([null, 'create'])
     expect([boardKey(on('x'), null, false), boardKey(on('X', { shiftKey: true }), null, false)]).toEqual([null, 'clear'])
     expect(boardKey(on('q', { ctrlKey: true }), null, false)).toBeNull()
@@ -433,6 +439,7 @@ describe('the keys of the board', () => {
     renderBoard(LEAD, ['design.task.create'])
     expect(screen.getByRole('combobox', { name: 'Tìm SKU' }).getAttribute('aria-keyshortcuts')).toBe('/')
     expect(screen.getByRole('button', { name: 'Lọc' }).getAttribute('aria-keyshortcuts')).toBe('F')
+    expect(screen.getByRole('button', { name: 'Ngày tạo' }).getAttribute('aria-keyshortcuts')).toBe('D')
     expect(screen.getByRole('button', { name: 'Của tôi' }).getAttribute('aria-keyshortcuts')).toBe('Q')
     expect(screen.getAllByRole('button', { name: 'Tạo task' })[0]!.getAttribute('aria-keyshortcuts')).toBe('N')
   })

@@ -347,7 +347,9 @@ function Board({
   // A card that turns up in another column or place (a drag, a decision, another person's move) glides there from where it was.
   useCardFlight(columns.map((column) => `${column.status}:${column.cards.map((card) => (lanes ? `${card.name}@${laneKey(card)}` : card.name)).join(',')}`).join(';'), drag.dragging)
   // A phone shows one column behind its tab: nothing folds there.
-  const forced = (status: DesignColumnStatus) => !phone && doneOnly && status !== 'done'
+  // Only a column with no task: a fix waiting on a done order task keeps its day of approval, so "Cần sửa" can still hold some.
+  const forcedStatuses = new Set(columns.filter((column) => doneOnly && column.status !== 'done' && column.count === 0).map((column) => column.status))
+  const forced = (status: DesignColumnStatus) => !phone && forcedStatuses.has(status)
   const folded = (status: DesignColumnStatus) => forced(status) || (!phone && collapsed.has(status))
   // A column with no task draws as the strip too, so the others keep their room; the strip opens while a card is dragged.
   const bare = (column: ColumnView) => !phone && !lanes && column.count === 0 && drag.dragging === null
@@ -1164,7 +1166,7 @@ function BoardScreen({ scope, mayCreate: mayAsk, mayManage, mayWork, mayDecide }
   const boardCards = columns?.flatMap((column) => column.cards) ?? []
   // The cards of a folded column are out of sight: they leave the selection.
   // So are those of a shut lane.
-  const shownCards = columns?.filter((column) => phone || !(doneOnly && column.status !== 'done') && !collapsed.has(column.status)).flatMap((column) => (lanes ? column.cards.filter((card) => !shutLanes.has(laneKey(card))) : column.cards)) ?? null
+  const shownCards = columns?.filter((column) => phone || !(doneOnly && column.status !== 'done' && column.count === 0) && !collapsed.has(column.status)).flatMap((column) => (lanes ? column.cards.filter((card) => !shutLanes.has(laneKey(card))) : column.cards)) ?? null
   const selection = useBoardSelection(shownCards, `${list}|${filterKey}`)
   const selecting = selection.picked.length > 0 || selection.busy
   const keys = useBoardKeys({

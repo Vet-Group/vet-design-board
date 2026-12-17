@@ -27,6 +27,7 @@ export type DateField = 'created' | 'done'
 const fieldName = (field: DateField, scope?: DesignBoardScope) => (field === 'created' ? 'Ngày tạo' : scope === 'order' ? 'Ngày xong' : 'Ngày duyệt')
 const FIELDS: readonly DateField[] = ['created', 'done']
 const NAME = fieldName('created')
+const DATE_BUTTON = 'board-date-button'
 
 const dayOf = (day: string) => new Date(`${day}T00:00:00Z`)
 const lastOfMonth = (day: string) => new Date(Date.UTC(Number(day.slice(0, 4)), Number(day.slice(5, 7)), 0)).toISOString().slice(0, 10)
@@ -68,9 +69,16 @@ export function createdLabel(from: string, to: string, presets: DayRangePreset[]
   return from ? `Từ ${shortDay(from, withYear)}` : `Đến ${shortDay(to, withYear)}`
 }
 
-/** Whether a range is one or more calendar months (the current one counted from its first day to today), so it steps by months. */
+/** The presets that are a number of days: from the 1st to today they are still that many days (today, the last 7), and step by them. */
+const DAY_PRESETS = ['Hôm nay', 'Hôm qua', '7 ngày qua', '30 ngày qua', 'Tuần này']
+
+/** Whether a range is one or more calendar months (the current one counted from its first day to today, unless a preset of days names it), so it steps by months. */
 export function wholeMonths(from: string, to: string, today: string): boolean {
-  return Boolean(from && to && from === firstOfMonth(from) && (to === lastOfMonth(to) || to === today))
+  if (!from || !to || from !== firstOfMonth(from)) return false
+  if (to === lastOfMonth(to)) return true
+  if (to !== today) return false
+  const named = createdPresets(today).find((entry) => entry.from === from && entry.to === to)
+  return !named || !DAY_PRESETS.includes(named.label)
 }
 
 /**
@@ -103,6 +111,8 @@ function MonthStrip({ from, to, today, onPick }: { from: string; to: string; tod
   const row = useRef<HTMLDivElement>(null)
   const first = (month: number) => `${year}-${String(month).padStart(2, '0')}-01`
   const enabled = (month: number) => first(month) <= today
+  // The tab stop stays on a month that can be picked when the year changes to one with fewer of them.
+  const tab = Math.max(1, Math.min(stop, MONTHS.filter(enabled).length))
   const move = (to: number) => {
     const target = Math.max(1, Math.min(12, to))
     if (!enabled(target)) return
@@ -126,7 +136,7 @@ function MonthStrip({ from, to, today, onPick }: { from: string; to: string; tod
         onKeyDown={(event) => {
           if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
           event.preventDefault()
-          move(stop + (event.key === 'ArrowRight' ? 1 : -1))
+          move(tab + (event.key === 'ArrowRight' ? 1 : -1))
         }}
       >
         {MONTHS.map((month) => {
@@ -140,7 +150,7 @@ function MonthStrip({ from, to, today, onPick }: { from: string; to: string; tod
               aria-label={`Tháng ${month} năm ${year}`}
               aria-pressed={on}
               disabled={!enabled(month)}
-              tabIndex={month === stop ? 0 : -1}
+              tabIndex={month === tab ? 0 : -1}
               onFocus={() => setStop(month)}
               onClick={() => onPick(range)}
               className={cn(
@@ -239,7 +249,7 @@ export function CreatedDaysFilter({
     </>
   )
   const trigger = (
-    <Button size="sm" aria-label={set ? `${name}: ${label}` : name} title={name} className={cn('mobile:h-11 min-w-0 mobile:flex-1 mobile:justify-start', set && 'border-fg')}>
+    <Button id={DATE_BUTTON} size="sm" aria-keyshortcuts="D" aria-label={set ? `${name}: ${label}` : name} title={name} className={cn('mobile:h-11 min-w-0 mobile:flex-1 mobile:justify-start', set && 'border-fg')}>
       <CalendarDays className="size-4" aria-hidden />
       {set ? (
         <span className="flex min-w-0 items-baseline gap-1">
@@ -286,7 +296,18 @@ export function CreatedDaysFilter({
       )}
       {set ? (
         <>
-          <Button size="icon" variant="ghost" aria-label={`Bỏ lọc ${name.toLowerCase()}`} title={`Bỏ lọc ${name.toLowerCase()}`} onClick={() => onChange(field, { from: '', to: '' })}>
+          <Button
+            size="icon"
+            variant="ghost"
+            className="mobile:size-11"
+            aria-label={`Bỏ lọc ${name.toLowerCase()}`}
+            title={`Bỏ lọc ${name.toLowerCase()}`}
+            onClick={() => {
+              onChange(field, { from: '', to: '' })
+              // The X leaves with the range: the focus goes back to the button that opens the picker.
+              requestAnimationFrame(() => document.getElementById(DATE_BUTTON)?.focus())
+            }}
+          >
             <X className="size-4" aria-hidden />
           </Button>
           <Button size="icon" variant="ghost" className="mobile:size-11" aria-label={months ? 'Tháng trước' : 'Kỳ trước'} title={months ? 'Tháng trước' : 'Kỳ trước'} disabled={!previous} onClick={() => step(-1)}>

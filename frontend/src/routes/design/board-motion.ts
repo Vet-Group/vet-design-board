@@ -42,12 +42,18 @@ export function chipEnter(element: HTMLElement, step: number): void {
   play(element, [{ opacity: 0, transform: 'translateY(-2px) scale(0.94)' }, { opacity: 1, transform: 'none' }], { duration: CHIP_ENTER_MS, easing: EASE_OUT, delay: Math.min(step, STAGGER_STEPS) * STAGGER_MS })
 }
 
-/** A chip leaves in 100 ms, 70 % of its enter, then `done` removes it; at once where there is nothing to play. */
-export function chipExit(element: HTMLElement, done: () => void): void {
+/** A chip leaves in 100 ms, 70 % of its enter, then `done` removes it; at once where there is nothing to play. Returns what stops it: the chip stays as it was and `done` does not run. */
+export function chipExit(element: HTMLElement, done: () => void): () => void {
   const animation = play(element, [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(0.96)' }], { duration: CHIP_EXIT_MS, easing: EASE_IN, fill: 'forwards' })
-  if (!animation) return done()
+  if (!animation) {
+    done()
+    return () => undefined
+  }
   animation.onfinish = done
-  animation.oncancel = done
+  return () => {
+    animation.onfinish = null
+    animation.cancel()
+  }
 }
 
 /** The label of the date control slides 8 px the way the period went (back from the left, forward from the right) while it fades in. */

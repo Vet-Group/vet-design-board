@@ -1428,7 +1428,7 @@ describe('DesignBoard address', () => {
     expect(screen.getByRole('button', { name: 'Ngày tạo: 01/12 – 05/12' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Lọc (4)' })).toBeTruthy()
     const chips = screen.getByRole('group', { name: 'Bộ lọc đang bật' })
-    expect(within(chips).getAllByRole('button')).toHaveLength(4)
+    expect(within(chips).getAllByRole('button', { name: /^Bỏ lọc:/ })).toHaveLength(4)
     expect(within(chips).getByText('Sản phẩm: MUG')).toBeTruthy()
     expect(within(chips).getByText('Chủ đề: Cats')).toBeTruthy()
     expect(within(chips).getByText('Loại thiết kế: Mug wrap')).toBeTruthy()
@@ -1475,7 +1475,7 @@ describe('DesignBoard address', () => {
   it('keeps the focus in the chips: the next one takes it when one is dropped', async () => {
     renderBoard('/design/board?due=overdue&priority=2&product=MUG')
     const chips = () => within(screen.getByRole('group', { name: 'Bộ lọc đang bật' }))
-    expect(chips().getAllByRole('button').map((button) => button.getAttribute('aria-label'))).toEqual(['Bỏ lọc: Sản phẩm: MUG', 'Bỏ lọc: Hạn: Quá hạn', 'Bỏ lọc: Mức ưu tiên: Chỉ khẩn'])
+    expect(chips().getAllByRole('button').map((button) => button.getAttribute('aria-label')).filter(Boolean)).toEqual(['Bỏ lọc: Sản phẩm: MUG', 'Bỏ lọc: Hạn: Quá hạn', 'Bỏ lọc: Mức ưu tiên: Chỉ khẩn'])
     await userEvent.click(chips().getByRole('button', { name: 'Bỏ lọc: Hạn: Quá hạn' }))
     await waitFor(() => expect(document.activeElement).toBe(chips().getByRole('button', { name: 'Bỏ lọc: Mức ưu tiên: Chỉ khẩn' })))
   })
@@ -1517,6 +1517,33 @@ describe('DesignBoard address', () => {
     expect(screen.queryByRole('group', { name: 'Bộ lọc đang bật' })).toBeNull()
     // The address is written after the state, on the router's own schedule.
     await waitFor(() => expect(new URLSearchParams(window.location.search).get('cond')).toBeNull())
+  })
+
+  it('keeps the second of two conditions on screen and working when the first is dropped', async () => {
+    // The browser's animations, which jsdom has not: a chip's exit is played (fill forwards) and ends when the test says so.
+    const exits: Array<{ onfinish: (() => void) | null; cancel: () => void }> = []
+    const animate = vi.fn((_keyframes: unknown, options: { fill?: string }) => {
+      const animation = { onfinish: null as (() => void) | null, cancel: vi.fn() }
+      if (options.fill === 'forwards') exits.push(animation)
+      return animation
+    })
+    Object.defineProperty(HTMLElement.prototype, 'animate', { configurable: true, value: animate })
+    try {
+      const cond = JSON.stringify(['all', ['theme', 'contains', 'Tết'], ['status', 'is', 'done']])
+      renderBoard(`/design/board?cond=${encodeURIComponent(cond)}`)
+      const chips = () => within(screen.getByRole('group', { name: 'Bộ lọc đang bật' }))
+      await userEvent.click(chips().getByRole('button', { name: 'Bỏ lọc: Chủ đề chứa Tết' }))
+      expect(exits).toHaveLength(1)
+      act(() => exits[0]!.onfinish?.())
+      await waitFor(() => expect(chips().queryByRole('button', { name: 'Bỏ lọc: Chủ đề chứa Tết' })).toBeNull())
+      // The chip that is left is the second one, still its own: no fade is on it, and its button works.
+      await userEvent.click(chips().getByRole('button', { name: /^Bỏ lọc: Trạng thái/ }))
+      expect(exits).toHaveLength(2)
+      act(() => exits[1]!.onfinish?.())
+      await waitFor(() => expect(lastBoardFilters()).toEqual({}))
+    } finally {
+      Reflect.deleteProperty(HTMLElement.prototype, 'animate')
+    }
   })
 
   it('opens the builder of the panel with the conditions of the address, and shuts it when none is set', async () => {
@@ -1682,6 +1709,24 @@ describe('DesignBoard SKU wrapping and list pictures', () => {
 })
 
 describe('DesignBoard grid', () => {
+  it('leaves F and D to the cell of the grid that is focused: the key starts its editor, no panel opens', async () => {
+    state.rows = query({ rows: [row({ name: 'DT-1', sku: 'MUG-A1', theme: 'Cats', status: 'todo', editable: { priority: true, assign: true, update: true, category: true, theme: true, quantity: true, deadline: true } })], total: 1 })
+    renderBoard('/design/board?view=grid&cols=sku,theme')
+    const cell = await waitFor(() => {
+      const found = document.querySelector<HTMLElement>('[data-cell="theme"]')
+      if (!found) throw new Error('no cell')
+      return found
+    })
+    await userEvent.click(cell)
+    await userEvent.keyboard('d')
+    expect(screen.getByRole('textbox')).toMatchObject({ value: 'd' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    await userEvent.keyboard('{Escape}')
+    await userEvent.keyboard('f')
+    expect(screen.getByRole('textbox')).toMatchObject({ value: 'f' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
   // jsdom lays nothing out, and the grid draws only the rows in its window.
   let restoreSizes = () => {}
   beforeEach(() => {
@@ -3379,23 +3424,26 @@ describe('the approval day filter and the total of the filters', () => {
     expect(within(await openFilter()).getByRole('button', { name: 'Xong 30 ngày' })).toBeTruthy()
   })
 
-  it('folds the columns a range of approval days leaves empty, keeps the saved fold as it was and offers the grid', async () => {
-    state.board = query(board([card({ status: 'todo' }), card({ name: 'DT-2', sku: 'MUG-ABC62', status: 'done' })]))
-    window.localStorage.setItem('vet.design-collapsed:seller@example.test', JSON.stringify(['returned']))
-    renderBoard('/design/board?done_from=2026-12-01')
+  it('folds the empty columns a range of approval days leaves, keeps the saved fold as it was and offers the grid', async () => {
+    window.localStorage.setItem('vet.design-collapsed:seller@example.test', JSON.stringify(['paused']))
+    // A fix waiting on a done order task keeps its day of approval: "Cần sửa" holds it and stays open. Lanes keep the empty columns as cells.
+    state.board = query(board([card({ name: 'DT-2', sku: 'MUG-ABC62', status: 'done' }), card({ name: 'DT-3', sku: 'MUG-ABC63', status: 'returned' })]))
+    renderBoard('/design/board?done_from=2026-12-01&lanes=designer')
     const cells = (status: string) => Array.from(document.querySelectorAll(`[data-column="${status}"]`))
     expect(cells('todo').every((cell) => cell.hasAttribute('data-collapsed'))).toBe(true)
     expect(cells('submitted').every((cell) => cell.hasAttribute('data-collapsed'))).toBe(true)
+    expect(cells('returned').some((cell) => cell.hasAttribute('data-collapsed'))).toBe(false)
     expect(cells('done').some((cell) => cell.hasAttribute('data-collapsed'))).toBe(false)
     // Folded by the filter: nothing to open, and the person's own choice is not written over.
     expect(screen.queryByRole('button', { name: /^Mở cột Chờ làm/ })).toBeNull()
     expect(screen.getByRole('button', { name: 'Thu gọn cột Xong' })).toBeTruthy()
-    expect(window.localStorage.getItem('vet.design-collapsed:seller@example.test')).toBe(JSON.stringify(['returned']))
+    expect(screen.getByRole('button', { name: 'Thu gọn cột Cần sửa' })).toBeTruthy()
+    expect(window.localStorage.getItem('vet.design-collapsed:seller@example.test')).toBe(JSON.stringify(['paused']))
     await userEvent.click(screen.getByRole('button', { name: 'Xem dạng lưới' }))
     await waitFor(() => expect(new URLSearchParams(window.location.search).get('view')).toBe('grid'))
     expect(new URLSearchParams(window.location.search).get('done_from')).toBe('2026-12-01')
     expect(screen.queryByRole('button', { name: 'Xem dạng lưới' })).toBeNull()
-    expect(window.localStorage.getItem('vet.design-collapsed:seller@example.test')).toBe(JSON.stringify(['returned']))
+    expect(window.localStorage.getItem('vet.design-collapsed:seller@example.test')).toBe(JSON.stringify(['paused']))
   })
 
   it('offers no grid without a range of approval days, and the list for it on a phone', async () => {

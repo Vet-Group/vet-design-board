@@ -72,6 +72,23 @@ describe('wholeMonths', () => {
   })
 })
 
+describe('a range from the 1st to today that a preset of days names', () => {
+  it('is the day of the 1st, not a month, on the 1st', () => {
+    expect(wholeMonths('2026-12-01', '2026-12-01', '2026-12-01')).toBe(false)
+    expect(shiftRange('2026-12-01', '2026-12-01', -1, '2026-12-01')).toEqual({ from: '2026-11-30', to: '2026-11-30' })
+  })
+
+  it('is the last 7 days on the 7th, and steps by 7 days', () => {
+    expect(wholeMonths('2026-12-01', '2026-12-07', '2026-12-07')).toBe(false)
+    expect(shiftRange('2026-12-01', '2026-12-07', -1, '2026-12-07')).toEqual({ from: '2026-11-24', to: '2026-11-30' })
+  })
+
+  it('is the month so far on any other day', () => {
+    expect(wholeMonths('2026-12-01', '2026-12-08', '2026-12-08')).toBe(true)
+    expect(shiftRange('2026-12-01', '2026-12-08', -1, '2026-12-08')).toEqual({ from: '2026-11-01', to: '2026-11-30' })
+  })
+})
+
 describe('shiftRange', () => {
   it('moves whole months by whole months, over month ends, a leap day and a year end', () => {
     expect(shiftRange('2026-11-01', '2026-11-30', -1, TODAY)).toEqual({ from: '2026-10-01', to: '2026-10-31' })

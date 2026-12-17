@@ -1,5 +1,5 @@
 import { Plus, X } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Button, Input, Select } from '@vet/ui'
 import { chipExit } from './board-motion'
 import { DESIGN_COLUMNS, DESIGN_PRIORITIES, DESIGN_PRIORITY_LABEL, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL } from '../../lib/design-board-api'
@@ -270,6 +270,16 @@ export function ConditionBuilder({ cond, options, partner, onApply }: { cond: Fr
 export function FilterChip({ id, text, drop, onDrop }: { id?: string; text: string; drop: string; onDrop: () => void }) {
   const chip = useRef<HTMLSpanElement>(null)
   const leaving = useRef(false)
+  const stop = useRef<(() => void) | null>(null)
+  // A chip that says something else (or is gone) is no longer the one that was leaving: its fade stops, and its button works.
+  useEffect(
+    () => () => {
+      stop.current?.()
+      stop.current = null
+      leaving.current = false
+    },
+    [id, text],
+  )
   return (
     <span ref={chip} data-chip={id} className="inline-flex min-h-8 min-w-0 items-center gap-1 rounded-pill border border-line bg-surface pl-3 pr-1 text-[13px] mobile:min-h-11">
       <span className="truncate">{text}</span>
@@ -280,7 +290,7 @@ export function FilterChip({ id, text, drop, onDrop }: { id?: string; text: stri
         onClick={() => {
           if (leaving.current) return
           leaving.current = true
-          if (chip.current) chipExit(chip.current, onDrop)
+          if (chip.current) stop.current = chipExit(chip.current, onDrop)
           else onDrop()
         }}
         className="inline-flex size-6 shrink-0 items-center justify-center rounded-pill text-muted hover:bg-selected hover:text-fg mobile:-my-2.5 mobile:size-11"

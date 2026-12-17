@@ -98,9 +98,14 @@ export function filterChips({ url, options, free, list, queueOn, reviewPreset, a
     url.legacy != null ? { key: 'legacy', text: `Nguồn: ${url.legacy ? SOURCES[1].label : SOURCES[0].label}`, clear: { legacy: null } } : null,
     !list && url.done === 'all' && !queueOn && !doneRanged ? { key: 'done', text: 'Xong 30 ngày: Tắt', clear: { done: null } } : null,
   ]
+  // A condition keeps its key when another one before it goes (the same condition twice is told by its place among its twins).
+  const twins = new Map<string, number>()
   const conditions = (free?.rows ?? []).map<Chip>((row, index) => {
     const rows = (free?.rows ?? []).filter((_, at) => at !== index)
-    return { key: `cond:${index}`, text: describeRow(row, options), clear: { cond: free && rows.length ? condToUrl({ ...free, rows }) : null } }
+    const same = JSON.stringify([row.field, row.op, row.value])
+    const nth = twins.get(same) ?? 0
+    twins.set(same, nth + 1)
+    return { key: `cond:${same}#${nth}`, text: describeRow(row, options), clear: { cond: free && rows.length ? condToUrl({ ...free, rows }) : null } }
   })
   return [...chips.filter((chip) => chip !== null), ...conditions]
 }

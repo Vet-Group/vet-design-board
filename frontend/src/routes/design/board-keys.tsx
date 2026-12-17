@@ -43,6 +43,8 @@ export function boardKey(event: KeyPress, focused: DesignTaskCard | null, mayDec
   const altGr = event.getModifierState?.('AltGraph') === true && !/^[a-z]$/i.test(event.key)
   if (event.defaultPrevented || ((event.altKey || event.ctrlKey) && !altGr) || event.metaKey || typedIn(event.target)) return null
   if (root.querySelector(OVERLAY)) return null
+  // A key on a cell of the grid starts its editor: F and D (the head's own keys) are text there.
+  const inCell = event.target instanceof Element && event.target.closest('[data-cell]') !== null
   const decides = Boolean(focused && mayDecide && focused.status === 'submitted' && !focused.is_legacy)
   switch (event.key.toLowerCase()) {
     case 'j':
@@ -62,9 +64,9 @@ export function boardKey(event: KeyPress, focused: DesignTaskCard | null, mayDec
     case 'q':
       return 'mine'
     case 'f':
-      return 'filter'
+      return inCell ? null : 'filter'
     case 'd':
-      return 'date'
+      return inCell ? null : 'date'
     case '/':
       return 'search'
     case 'n':

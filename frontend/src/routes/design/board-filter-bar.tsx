@@ -192,6 +192,7 @@ export function FilterBar(props: FilterBarProps) {
         Xoá lọc
       </Button>
     ) : null
+  const firstCondition = chips.findIndex((chip) => chip.key.startsWith('cond:'))
   const resultLine = (
     <div ref={line} className="flex min-h-7 min-w-0 flex-wrap items-center gap-x-4 gap-y-1.5">
       {totals ? <FilterTotals totals={totals.data} loading={totals.loading} error={totals.error} /> : null}
@@ -204,13 +205,15 @@ export function FilterBar(props: FilterBarProps) {
         <div role="group" aria-label="Bộ lọc đang bật" className="flex min-w-0 flex-wrap items-center gap-2">
           {chips.map((chip, index) => (
             <span key={chip.key} className="contents">
-              {chip.key === 'cond:0' && (free?.rows.length ?? 0) > 1 ? <span className="text-[12.5px] text-muted">{free?.match === 'all' ? 'Tất cả điều kiện:' : 'Bất kỳ điều kiện:'}</span> : null}
+              {index === firstCondition && (free?.rows.length ?? 0) > 1 ? <span className="text-[12.5px] text-muted">{free?.match === 'all' ? 'Tất cả điều kiện:' : 'Bất kỳ điều kiện:'}</span> : null}
               <FilterChip id={chip.key} text={chip.text} drop="Bỏ lọc" onDrop={() => dropChip(index, chip.clear)} />
             </span>
           ))}
+          {clearButton}
         </div>
-      ) : null}
-      {clearButton}
+      ) : (
+        clearButton
+      )}
     </div>
   )
 
@@ -222,13 +225,14 @@ export function FilterBar(props: FilterBarProps) {
           {create}
           <Dialog open={filterOpen} onOpenChange={onFilterOpen}>
             <DialogTrigger asChild>{trigger}</DialogTrigger>
-            <DialogContent placement="bottom" title="Lọc">
+            {/* The sheet's own bottom padding would let the body show under the buttons: the footer takes it. */}
+            <DialogContent placement="bottom" title="Lọc" className="pb-0">
               <DialogBody>
                 <div role="group" aria-label="Bộ lọc">
                   {sections}
                 </div>
               </DialogBody>
-              <DialogFooter>
+              <DialogFooter className="pb-[calc(12px+env(safe-area-inset-bottom))]">
                 {ownFilters > 0 ? (
                   <Button size="lg" variant="ghost" onClick={clear}>
                     Xoá lọc
@@ -274,7 +278,7 @@ export function FilterBar(props: FilterBarProps) {
               {sections}
             </div>
             <div className="flex min-h-12 items-center justify-between gap-3 border-t border-divider px-3 py-2">
-              {totals ? <FilterTotals totals={totals.data} loading={totals.loading} error={totals.error} /> : <span />}
+              {totals ? <FilterTotals quiet totals={totals.data} loading={totals.loading} error={totals.error} /> : <span />}
               {ownFilters > 0 ? (
                 <Button size="sm" variant="ghost" onClick={clear}>
                   Xoá lọc

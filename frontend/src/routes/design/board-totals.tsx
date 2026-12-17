@@ -24,7 +24,7 @@ function Source({ label, total }: { label: string; total: DesignSourceTotal }) {
  * tasks and the rows taken over from Lark are said apart, never added up: their points are paid from different books. The line
  * keeps its place: two bars on the first read, the old numbers dimmed while new ones come, "—" on an error, and the real zero.
  */
-export function FilterTotals({ totals, loading = false, error = null }: { totals: DesignFilterTotals | null; loading?: boolean; error?: UiError | null }) {
+export function FilterTotals({ totals, loading = false, error = null, quiet = false }: { totals: DesignFilterTotals | null; loading?: boolean; error?: UiError | null; quiet?: boolean }) {
   const sources = totals
     ? [
         totals.erp && { label: totals.lark ? 'ERP ' : '', total: totals.erp },
@@ -43,8 +43,9 @@ export function FilterTotals({ totals, loading = false, error = null }: { totals
   if (!totals && error) return <span title={error.detail || error.title}>—</span>
   if (!sources.length) return null
   return (
-    <div role="status" aria-atomic aria-busy={loading || undefined} className={`flex min-w-0 flex-wrap items-center gap-x-4 gap-y-0.5 text-[12.5px] tabular-nums text-muted transition-opacity duration-150 ${loading ? 'opacity-50' : ''}`}>
-      <span className="sr-only">{spoken}</span>
+    // `quiet` is the copy of the line that shows while the panel is open: the line behind it is the one that speaks.
+    <div role={quiet ? undefined : 'status'} aria-hidden={quiet || undefined} aria-atomic={quiet ? undefined : true} aria-busy={loading || undefined} className={`flex min-w-0 flex-wrap items-center gap-x-4 gap-y-0.5 text-[12.5px] tabular-nums text-muted transition-opacity duration-150 ${loading ? 'opacity-50' : ''}`}>
+      {quiet ? null : <span className="sr-only">{spoken}</span>}
       {sources.map((entry) => (
         <Source key={entry.label} label={entry.label} total={entry.total} />
       ))}
