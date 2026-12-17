@@ -609,17 +609,19 @@ class TestQueue(BoardCase):
 		lark = self.legacy_task()
 		lark_mine = self.legacy_task()
 		frappe.db.set_value(TASK, lark_mine, "designer", DRAWER)
-		everyone = self.listed(LEAD)
+		# Compare with what each person reads anyway: the queue narrows the board, it never adds a store.
+		everyone = self.listed(DRAWER)
 		self.assertIn(lark, self.names_of(everyone))
 		nobody = {row.name for row in everyone if not row.designer and not row.is_legacy}
 		self.assertTrue(nobody)
 		mine = {row.name for row in everyone if row.designer == DRAWER}
+		unheld_for_lead = {row.name for row in self.listed(LEAD) if not row.designer and not row.is_legacy}
 		self.assertTrue(mine)
 		self.assertIn(lark_mine, mine)
 		self.assertEqual({row.name for row in self.listed(DRAWER, {"assigned": "me_or_none"})}, mine | nobody)
 		self.assertNotIn(lark, self.names_of(self.listed(DRAWER, {"assigned": "me_or_none"})))
 		# Another person's tasks are not in it; the lead holds none, so only the unheld ones are.
-		self.assertEqual({row.name for row in self.listed(LEAD, {"assigned": "me_or_none"})}, nobody)
+		self.assertEqual({row.name for row in self.listed(LEAD, {"assigned": "me_or_none"})}, unheld_for_lead)
 		queue = {"assigned": "me_or_none", "open": 1}
 		self.assertEqual(
 			{row.name for row in self.listed(DRAWER, queue)},
