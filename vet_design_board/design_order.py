@@ -183,7 +183,9 @@ def open_for_line(
 		filters={"channel_store": channel_store},
 		fields=["name", "label", "status", "partner", "internal", "channel_store"],
 	)
-	fallback = frappe.db.get_value(STORE, {"store_code": ORDER_FALLBACK_STORE, "status": "live"}, "name")
+	fallback = frappe.db.get_value(
+		STORE, {"store_code": ORDER_FALLBACK_STORE, "status": "live", "internal": 1, "partner": 0}, "name"
+	)
 	store, asked = rules.pick_store(stores, channel_store, design_store, fallback)
 	if asked:
 		return asked
