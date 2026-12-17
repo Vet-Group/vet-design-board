@@ -6,7 +6,7 @@ import { autoScrollForElements, autoScrollWindowForElements } from '@atlaskit/pr
 import { useCallback, useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { cn, type UiError } from '@vet/ui'
 import type { CardDensity } from './board-card'
-import { claimCategory, claimNeedsStep, claimWithUndo, type MoveRunner, type UndoMove, skuLabel, unclaimWithUndo, useClaimDesignTask, useDesignTaskRead, usePauseDesignTask, useResumeDesignTask, useUnclaimDesignTask } from '../../lib/design-board-api'
+import { claimCategory, claimNeedsStep, claimWithUndo, columnOf, type MoveRunner, type UndoMove, skuLabel, unclaimWithUndo, useClaimDesignTask, useDesignTaskRead, usePauseDesignTask, useResumeDesignTask, useUnclaimDesignTask } from '../../lib/design-board-api'
 import type { DesignActionState, DesignColumnStatus, DesignTaskAction, DesignTaskCard, DesignTaskSheet } from '../../types/design-board'
 
 /** The step of the sheet a dropped card opens, for a move that asks for files, a decision or a reason. */
@@ -83,7 +83,7 @@ function flashLanded(task: string, to: DesignColumnStatus) {
 
 /** Null on the card's own column: no move, nothing to say. */
 function stateOf(column: DesignColumnStatus, drag: Drag | null): DropState | null {
-  if (!drag || column === (drag.sheet?.task.status ?? drag.card.status)) return null
+  if (!drag || column === columnOf(drag.sheet?.task ?? drag.card)) return null
   if (drag.error) return { allowed: false, reason: errorText(drag.error), lead: null }
   return drag.sheet ? dropState(column, drag.sheet) : { allowed: false, reason: CHECKING, lead: null }
 }

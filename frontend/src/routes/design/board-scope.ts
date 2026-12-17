@@ -18,9 +18,9 @@ const OPEN_QUEUE: ScreenPresets = { ...BOARD_PRESETS, designer: 'queue' }
 export const SCOPE_SETUP: Record<DesignBoardScope, ScopeSetup> = {
   templates: { title: 'Mẫu thiết kế store', internal: false, folded: [], presets: BOARD_PRESETS },
   video: { title: 'Video', internal: null, folded: [], presets: OPEN_QUEUE },
-  // An order task is done by its designer alone: nobody reviews it, so these two columns stay empty.
-  // Nobody reviews an order task, and whoever asks for a design has none of their own here: the Lead and the requesters start on the board.
-  order: { title: 'Trả đơn khách', internal: null, folded: ['submitted', 'returned'], presets: { lead: null, designer: 'queue', requester: null } },
+  // An order task is done by its designer alone: nobody reviews it, so "Chờ duyệt" stays empty; "Cần sửa" holds the done tasks Fulfillment asked a fix of.
+  // Whoever asks for a design has none of their own here: the Lead and the requesters start on the board.
+  order: { title: 'Trả đơn khách', internal: null, folded: ['submitted'], presets: { lead: null, designer: 'queue', requester: null } },
   internal: { title: 'Thiết kế công ty', internal: true, folded: [], presets: BOARD_PRESETS },
 }
 

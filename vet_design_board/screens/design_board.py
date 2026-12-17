@@ -2,7 +2,7 @@
 
 - `options()`: the stores the person sees (live and Lark history), active categories, video products, the people who
   work design tasks, and the person's design feature keys;
-- `board(filters, shown)`: per column (status), its count, how many of the board's own tasks are late (`flow.is_overdue`) and
+- `board(filters, shown)`: per column (status; an order task done with a fix asked of it stands in "Cần sửa", `flow.column_of`), its count, how many of the board's own tasks are late (`flow.is_overdue`) and
   how many Lark rows are (`late_lark`: they finish on Lark), and its first `PAGE` cards, or as many as `shown` names for
   it (a board read again keeps what "Xem thêm" loaded); a done card only for `DONE_DAYS` unless the filter `all_done` is on; a void task is in no column;
 - `column(status, filters, start)`: the next `PAGE` cards of one column;
@@ -22,7 +22,7 @@
 Every read is `frappe.get_list`, so the DocPerms and the store register decide what is seen before any limit: a task of
 another store is counted nowhere and answers as one that does not exist. Filters: `design_store`, `designer`,
 `work_type`, `status`, `due` (`overdue`, `today`, `week`), `mine` (given to me or asked by me), `assigned` (`me`: given to me, as the session says who; `me_or_none`: given to me, or to nobody yet on the board's own tasks), `asked` (`me`: asked by me), `open` (not done and not
-void: with `assigned`, a designer's queue), `unassigned` (no designer yet), `legacy` (absent: every task, the board's own first in a column; 0: the board's own tasks; 1: only the
+void, but an order task done with a fix asked of it is open: with `assigned`, a designer's queue), `unassigned` (no designer yet), `legacy` (absent: every task, the board's own first in a column; 0: the board's own tasks; 1: only the
 rows taken over from Lark), `q` (start of the SKU),
 `all_done`, `cover` (1: only tasks with a picture), `priority` (1: high and urgent, 2: urgent only), `sort` (`priority`: the urgent ones first in each
 column), `from` and `to` (the day the task was asked for, both included), `done_from` and `done_to` (the day it was approved, both
@@ -91,6 +91,12 @@ STATUS_EVENTS = (
 	"returned",
 	"paused",
 	"resumed",
+	# An order task enters "Cần sửa" with a fix asked, and is done again with the hand-in that answers it or the ask taken back.
+	"fix_requested",
+	"fix_cancelled",
+	"file_taken_in",
+	"file_linked",
+	"file_kept",
 	# The designer took the round back: in progress again (`design_task.recall_submission`).
 	"submission_recalled",
 )
@@ -253,10 +259,16 @@ def require_read():
 	access.require(READ)
 
 
-def overdue_filters(now) -> list:
+def overdue_filters(now, fixes: bool = False) -> list:
 	"""The tasks `flow.is_overdue` flags late. A task without a deadline is never late, and is left out by name: the
-	list compares an empty Datetime as 0001-01-01, so `deadline < now` alone would take it."""
-	return [["deadline", "is", "set"], ["deadline", "<", now], ["status", "not in", list(flow.NOT_ACTIVE)]]
+	list compares an empty Datetime as 0001-01-01, so `deadline < now` alone would take it. With `fixes` a done order task
+	waiting for a fix is late too (`flow.column_of`); that group needs `_flat` among other filters."""
+	active = ["status", "not in", list(flow.NOT_ACTIVE)]
+	return [
+		["deadline", "is", "set"],
+		["deadline", "<", now],
+		flow.or_fix_pending(active) if fixes else active,
+	]
 
 
 def _done_ranged(given: dict) -> bool:
@@ -305,11 +317,14 @@ def _where(given: dict) -> tuple[list, list]:
 		elif field == "requested_by" and partner:
 			# A partner reads no requester, so a link that names one (shared by staff) shows no task rather than an error.
 			value = "-"
-		where.append([field, "=", value])
+		if field == "status":
+			where += flow.column_filters(value)
+		else:
+			where.append([field, "=", value])
 	now = now_datetime()
 	due = given.get("due")
 	if due == "overdue":
-		where += overdue_filters(now)
+		where += overdue_filters(now, fixes=True)
 	elif due in ("today", "week"):
 		start = get_datetime(now.date())
 		end = start + timedelta(days=1 if due == "today" else 7)
@@ -359,7 +374,7 @@ def _where(given: dict) -> tuple[list, list]:
 		if opened not in (0, 1, "0", "1"):
 			frappe.throw(_("Bộ lọc không hợp lệ."))
 		if cint(opened):
-			where.append(["status", "not in", [flow.DONE, flow.VOID]])
+			where.append(flow.or_fix_pending(["status", "not in", [flow.DONE, flow.VOID]]))
 	for key, field in (("assigned", "designer"), ("asked", "requested_by")):
 		person = given.get(key)
 		if person not in (None, ""):
@@ -404,8 +419,9 @@ def _mixed(given: dict) -> bool:
 
 def _in_column(status: str, given: dict) -> list:
 	"""The filters of one column: its status, and for done the last `DONE_DAYS` unless `all_done` or a range of approval days
-	(`done_from`, `done_to`) is asked for, which says how far back to look."""
-	extra = [["status", "=", status]]
+	(`done_from`, `done_to`) is asked for, which says how far back to look. An order task done with a fix asked of it
+	stands in "Cần sửa" (`flow.column_of`), never in "Xong", so the cut does not drop it."""
+	extra = flow.column_filters(status)
 	if status == flow.DONE and not cint(given.get("all_done")) and not _done_ranged(given):
 		extra.append(["done_day", ">=", (now_datetime() - timedelta(days=DONE_DAYS)).date()])
 	return extra
@@ -425,35 +441,43 @@ def _count(where: list, either: list) -> int:
 
 
 def _counts(where: list, either: list, given: dict) -> dict[str, int]:
-	"""Per status, the tasks each column holds under the filters of the board (`_in_column`): one grouped read for every
-	column, not a count each. "Xong" is cut to its last days, so it is counted apart when it is cut."""
+	"""Per column (`flow.column_of`: a done order task with a fix asked stands in "Cần sửa"), the tasks each column holds
+	under the filters of the board (`_in_column`): one grouped read for every column, not a count each. "Xong" is cut to its
+	last days, so it is counted apart when it is cut (and then without any fix asked)."""
 	rows = frappe.get_list(
 		TASK,
 		filters=_flat(where),
 		or_filters=either,
-		fields=["status", {"COUNT": "*", "as": "total"}],
-		group_by="status",
+		fields=["status", "fix_requested", {"COUNT": "*", "as": "total"}],
+		group_by="status, fix_requested",
 		limit_page_length=0,
 	)
-	counts = {row.status: int(row.total) for row in rows}
+	counts: dict[str, int] = {}
+	for row in rows:
+		column = flow.column_of(row.status, cint(row.fix_requested))
+		counts[column] = counts.get(column, 0) + int(row.total)
 	cut = _in_column(flow.DONE, given)
-	if len(cut) > 1 and counts.get(flow.DONE):
+	if any(one[0] == "done_day" for one in cut) and counts.get(flow.DONE):
 		counts[flow.DONE] = _count(where + cut, either)
 	return counts
 
 
 def _late(where: list, either: list) -> dict[tuple[str, int], int]:
-	"""Per status and source (`is_legacy`), the tasks `flow.is_overdue` flags late under the filters of the board: one
+	"""Per column and source (`is_legacy`), the tasks `flow.is_overdue` flags late under the filters of the board: one
 	grouped read for every column, not a count each. A pair with none late is not in the answer."""
 	rows = frappe.get_list(
 		TASK,
-		filters=_flat(where + overdue_filters(now_datetime())),
+		filters=_flat(where + overdue_filters(now_datetime(), fixes=True)),
 		or_filters=either,
-		fields=["status", "is_legacy", {"COUNT": "*", "as": "total"}],
-		group_by="status, is_legacy",
+		fields=["status", "fix_requested", "is_legacy", {"COUNT": "*", "as": "total"}],
+		group_by="status, fix_requested, is_legacy",
 		limit_page_length=0,
 	)
-	return {(row.status, cint(row.is_legacy)): int(row.total) for row in rows}
+	late: dict[tuple[str, int], int] = {}
+	for row in rows:
+		key = (flow.column_of(row.status, cint(row.fix_requested)), cint(row.is_legacy))
+		late[key] = late.get(key, 0) + int(row.total)
+	return late
 
 
 def _people(rows: list) -> list:
@@ -546,7 +570,9 @@ def _cards(rows: list) -> list[dict]:
 		row["cover_full"] = source if row["cover"] else None
 		row["category_name"] = categories.get(row.category)
 		deadline = get_datetime(row.deadline) if row.deadline else None
-		row["overdue"] = flow.is_overdue(deadline, row.status, now)
+		row["overdue"] = flow.is_overdue(
+			deadline, flow.column_of(row.status, cint(row.get("fix_requested"))), now
+		)
 		row["due_soon"] = due_soon(row, deadline, now)
 		row["brief_shape"] = brief_shape(row.get("brief_shape"))
 	user = frappe.session.user
@@ -592,7 +618,7 @@ def _returns(names: list[str]) -> dict[str, int]:
 def due_soon(row, deadline, now) -> bool:
 	"""Whether the card shows "Gấp": an order task due within hours (`flow.is_due_soon`), a done one too while a fix of
 	it is asked for."""
-	status = flow.RETURNED if row.status == flow.DONE and cint(row.get("fix_requested")) else row.status
+	status = flow.column_of(row.status, cint(row.get("fix_requested")))
 	return row.work_type == "order" and flow.is_due_soon(deadline, status, now)
 
 
@@ -968,6 +994,7 @@ GRID_LEAN = [
 	"rounds_count",
 	"points",
 	"is_legacy",
+	"fix_requested",
 ]
 
 
@@ -1048,7 +1075,7 @@ def filter_totals(filters: dict | str | None = None, by_column: int = 0) -> dict
 	given = _parse(filters)
 	where, either = _where(given)
 	parts = (
-		[[["status", "not in", [flow.DONE, flow.VOID]]], _in_column(flow.DONE, given)]
+		[[flow.or_fix_pending(["status", "not in", [flow.DONE, flow.VOID]])], _in_column(flow.DONE, given)]
 		if cint(by_column)
 		else [[]]
 	)
@@ -1268,7 +1295,7 @@ def suggest(field: str, filters: dict | str | None = None) -> list[dict]:
 		return [dict(row) for row in found]
 	# The count is what a pick shows: the open columns, and done ones as the done column holds them.
 	totals: dict[str, int] = {}
-	for part in ([["status", "!=", flow.DONE]], _in_column(flow.DONE, given)):
+	for part in ([flow.or_fix_pending(["status", "!=", flow.DONE])], _in_column(flow.DONE, given)):
 		for row in frappe.get_list(
 			TASK,
 			filters=_flat(where + part),
@@ -1518,7 +1545,7 @@ def task(name: str) -> dict:
 		raise frappe.PermissionError
 	doc.apply_fieldlevel_read_permissions()
 	# The cover is the board card's (`_cards`): never its object key here.
-	hidden = ("rounds", "events", "cover_thumb", "cover_source", "order_key")
+	hidden = ("rounds", "events", "cover_thumb", "cover_source", "order_key", "original_deadline")
 	fields = {k: v for k, v in doc.as_dict(no_default_fields=True).items() if k not in hidden}
 	fields["name"] = doc.name
 	fields["brief_shape"] = brief_shape(fields.get("brief_shape"))

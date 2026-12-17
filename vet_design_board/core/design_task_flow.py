@@ -64,6 +64,8 @@ MAX_REASON = 1000
 NOT_ACTIVE = frozenset({DONE, VOID, PAUSED})
 # How close to its deadline an order task is marked urgent ("Gấp").
 URGENT_WITHIN = timedelta(hours=6)
+# How long the designer has to fix a file Fulfillment sent back, from the ask (the 24 h a new order task has).
+FIX_WITHIN = timedelta(hours=24)
 # How soon a task is wanted, stored as a number so that a sort by it puts the urgent ones first.
 NORMAL, HIGH, URGENT = 0, 1, 2
 PRIORITIES = (NORMAL, HIGH, URGENT)
@@ -144,6 +146,36 @@ def claim_problem(work_type: str, designer: str | None, user: str) -> str | None
 	if designer:
 		return GIVEN_TO_OTHER
 	return None if work_type in OPEN_QUEUE else WAITS_FOR_LEAD
+
+
+def column_of(status: str, fix_requested) -> str:
+	"""The column of the board a task stands in: an order task that is done with a fix asked of it waits for its designer
+	in "Cần sửa" (`RETURNED`), as open work, while its status stays done and its points stay."""
+	return RETURNED if status == DONE and fix_requested else status
+
+
+def or_fix_pending(cond: list) -> list:
+	"""The filter `cond` or a pending fix (done, with a fix asked), as the nested group `frappe.get_list` reads among
+	filters joined by "and"."""
+	return [cond, "or", [["status", "=", DONE], "and", ["fix_requested", "=", 1]]]
+
+
+def column_filters(status: str, negate: bool = False) -> list:
+	"""The filters (all of them must hold) of the tasks that stand in column `status` of the board, or with `negate` of
+	those that do not (`column_of`): a done task with a fix asked is in RETURNED and not in DONE."""
+	if status == RETURNED:
+		return (
+			[["status", "!=", status], ["fix_requested", "=", 0]]
+			if negate
+			else [or_fix_pending(["status", "=", status])]
+		)
+	if status == DONE:
+		return (
+			[[["status", "!=", status], "or", ["fix_requested", "=", 1]]]
+			if negate
+			else [["status", "=", status], ["fix_requested", "=", 0]]
+		)
+	return [["status", "!=" if negate else "=", status]]
 
 
 def is_overdue(deadline: datetime | None, status: str, now: datetime) -> bool:

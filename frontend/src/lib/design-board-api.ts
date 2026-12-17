@@ -102,6 +102,9 @@ export const DESIGN_FEATURE = {
 
 export const DESIGN_COLUMNS: readonly DesignColumnStatus[] = ['todo', 'in_progress', 'submitted', 'returned', 'done', 'paused']
 
+/** The column of the board a task stands in (`design_task_flow.column_of`): its status, but "Cần sửa" for an order task done with a fix asked of it. */
+export const columnOf = (task: { status: DesignTaskStatus; fix_requested?: 0 | 1 }): DesignTaskStatus => (task.status === 'done' && task.fix_requested ? 'returned' : task.status)
+
 export const DESIGN_STATUS_LABEL: Record<DesignTaskStatus, string> = {
   todo: 'Chờ làm',
   in_progress: 'Đang thiết kế',

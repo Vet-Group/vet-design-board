@@ -18,7 +18,8 @@ function readCollapsed(key: string, fallback: readonly DesignColumnStatus[]): De
 
 /** The columns of the board `user` folded to a strip, remembered on this browser; the screen's own (`fallback`) until one is folded or opened. */
 export function useCollapsedColumns(user: string, scope?: string, fallback: readonly DesignColumnStatus[] = []): [ReadonlySet<DesignColumnStatus>, (status: DesignColumnStatus) => void] {
-  const key = COLLAPSED_KEY + user + (scope ? `:${scope}` : '')
+  // The order screen's key is a version on: it once folded "Cần sửa", which now holds the fixes Fulfillment asked, so that choice is not carried over.
+  const key = COLLAPSED_KEY + user + (scope ? `:${scope}` : '') + (scope === 'order' ? ':v2' : '')
   const [collapsed, setCollapsed] = useState(() => readCollapsed(key, fallback))
   const toggle = (status: DesignColumnStatus) => {
     const next = collapsed.includes(status) ? collapsed.filter((entry) => entry !== status) : [...collapsed, status]
