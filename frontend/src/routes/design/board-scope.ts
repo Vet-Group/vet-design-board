@@ -1,3 +1,4 @@
+import { BOARD_PRESETS, type ScreenPresets } from '../../lib/remembered-design-board'
 import type { DesignBoardScope, DesignColumnStatus, DesignStoreOption } from '../../types/design-board'
 
 /** What a screen of the board is: the same board locked to a part of the tasks (`design_board.SCOPES`). */
@@ -7,14 +8,20 @@ export interface ScopeSetup {
   internal: boolean | null
   /** The columns that start folded, for a person who has not folded or opened one here. */
   folded: readonly DesignColumnStatus[]
+  /** The first view of the Creative Lead and of a Designer here. */
+  presets: ScreenPresets
 }
 
+/** Order and video work is an open queue: a designer takes the task nobody holds, so their first view is theirs and the unheld ones. */
+const OPEN_QUEUE: ScreenPresets = { lead: 'review', designer: 'queue' }
+
 export const SCOPE_SETUP: Record<DesignBoardScope, ScopeSetup> = {
-  templates: { title: 'Mẫu thiết kế store', internal: false, folded: [] },
-  video: { title: 'Video', internal: null, folded: [] },
+  templates: { title: 'Mẫu thiết kế store', internal: false, folded: [], presets: BOARD_PRESETS },
+  video: { title: 'Video', internal: null, folded: [], presets: OPEN_QUEUE },
   // An order task is done by its designer alone: nobody reviews it, so these two columns stay empty.
-  order: { title: 'Trả đơn khách', internal: null, folded: ['submitted', 'returned'] },
-  internal: { title: 'Thiết kế công ty', internal: true, folded: [] },
+  // Nobody reviews an order task, so the Lead has no review view here.
+  order: { title: 'Trả đơn khách', internal: null, folded: ['submitted', 'returned'], presets: { lead: null, designer: 'queue' } },
+  internal: { title: 'Thiết kế công ty', internal: true, folded: [], presets: BOARD_PRESETS },
 }
 
 /** The stores a screen offers in its filter: only those its tasks can sit in. */

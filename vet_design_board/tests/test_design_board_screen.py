@@ -108,6 +108,37 @@ class TestColumns(BoardCase):
 						frappe.ValidationError, self.as_user, SELLER_A, design_board.board, None, wrong
 					)
 
+	def test_the_grouped_counts_are_the_counts_of_one_read_per_column(self):
+		# A done task past the days "Xong" keeps is held by no column, as a count of its own would say.
+		frappe.db.set_value(
+			TASK, self.done, "done_day", getdate() - timedelta(days=design_board.DONE_DAYS + 1)
+		)
+		newer = self.done_task()
+		for user, filters in (
+			(LEAD, None),
+			(SELLER_A, None),
+			(SELLER_B, None),
+			(DRAWER, {"assigned": "me"}),
+			(LEAD, {"status": "done"}),
+			(LEAD, {"status": "todo"}),
+			(LEAD, {"done_from": "2000-01-01"}),
+			(LEAD, {"all_done": 1}),
+			(LEAD, {"mine": 1}),
+		):
+			with self.subTest(user=user, filters=filters):
+				given = design_board._parse(filters)
+				where, either = self.as_user(user, design_board._where, given)
+				columns = self.as_user(user, design_board.board, filters)["columns"]
+				changed = self.as_user(user, design_board.changed, [], filters)["columns"]
+				for status in design_board.COLUMNS:
+					expected = self.as_user(
+						user, design_board._count, where + design_board._in_column(status, given), either
+					)
+					self.assertEqual(columns[status]["count"], expected, status)
+					self.assertEqual(changed[status]["count"], expected, status)
+		self.assertNotIn(self.done, self.cards(LEAD)["done"])
+		self.assertIn(newer, self.cards(LEAD)["done"])
+
 	def test_each_column_counts_its_late_tasks_as_the_overdue_filter_finds_them(self):
 		yesterday = now_datetime() - timedelta(days=1)
 		# A task past its deadline is late only while someone still has to work on it.
@@ -555,6 +586,33 @@ class TestQueue(BoardCase):
 				self.assertRaises(
 					frappe.ValidationError, self.as_user, DRAWER, design_board.board, {"assigned": wrong}
 				)
+
+	def test_assigned_me_or_none_is_the_tasks_given_to_the_person_and_those_nobody_holds(self):
+		everyone = self.listed(LEAD)
+		nobody = {row.name for row in everyone if not row.designer}
+		self.assertTrue(nobody)
+		mine = {row.name for row in everyone if row.designer == DRAWER}
+		self.assertTrue(mine)
+		self.assertEqual({row.name for row in self.listed(DRAWER, {"assigned": "me_or_none"})}, mine | nobody)
+		# Another person's tasks are not in it; the lead holds none, so only the unheld ones are.
+		self.assertEqual({row.name for row in self.listed(LEAD, {"assigned": "me_or_none"})}, nobody)
+		queue = {"assigned": "me_or_none", "open": 1}
+		self.assertEqual(
+			{row.name for row in self.listed(DRAWER, queue)},
+			{
+				row.name
+				for row in everyone
+				if row.status not in ("done", "void") and row.name in mine | nobody
+			},
+		)
+		# The board's columns say the same, and the other value stays refused for `asked`.
+		self.assertEqual(
+			{name for names in self.cards(DRAWER, {"assigned": "me_or_none"}).values() for name in names},
+			mine | nobody,
+		)
+		self.assertRaises(
+			frappe.ValidationError, self.as_user, DRAWER, design_board.board, {"asked": "me_or_none"}
+		)
 
 	def test_the_queue_is_what_the_designer_has_to_work_on_and_the_free_filter_narrows_it(self):
 		queue = {"assigned": "me", "open": 1}

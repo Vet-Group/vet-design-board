@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { presetFor, readPresetChoice, writePresetChoice } from './remembered-design-board'
+import { BOARD_PRESETS, presetFor, readPresetChoice, writePresetChoice } from './remembered-design-board'
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -20,6 +20,29 @@ describe('presetFor', () => {
   })
 })
 
+describe('presetFor on a screen', () => {
+  const OPEN_QUEUE = { lead: 'review', designer: 'queue' } as const
+  const ORDERS = { lead: null, designer: 'queue' } as const
+
+  it('is the board\'s own table unless a screen gives another', () => {
+    expect(presetFor(['VET Creative Lead'], BOARD_PRESETS)).toBe('review')
+    expect(presetFor(['VET Designer'], BOARD_PRESETS)).toBe('mine')
+  })
+
+  it('gives the Lead no view where nothing is reviewed, and does not fall to the roles after hers', () => {
+    expect(presetFor(['VET Creative Lead', 'VET Staff'], ORDERS)).toBeNull()
+    expect(presetFor(['VET Creative Lead', 'VET Designer'], ORDERS)).toBeNull()
+    expect(presetFor(['VET Creative Lead'], OPEN_QUEUE)).toBe('review')
+  })
+
+  it('gives a Designer the open queue where the work nobody holds is claimed, and keeps the other roles', () => {
+    expect(presetFor(['VET Designer', 'VET Staff'], ORDERS)).toBe('queue')
+    expect(presetFor(['VET Designer'], OPEN_QUEUE)).toBe('queue')
+    expect(presetFor(['VET Seller'], ORDERS)).toBe('requested')
+    expect(presetFor(['VET Warehouse'], ORDERS)).toBeNull()
+  })
+})
+
 describe('remembered choice', () => {
   it('opens the view of the role until the person chooses all, and keeps that per person', () => {
     expect(readPresetChoice('a@example.test')).toBe('preset')
@@ -28,6 +51,19 @@ describe('remembered choice', () => {
     expect(readPresetChoice('b@example.test')).toBe('preset')
     writePresetChoice('a@example.test', 'preset')
     expect(window.localStorage.getItem('vet.design.board.preset:a@example.test')).toBeNull()
+  })
+
+  it('keeps one choice per screen, and the board\'s own under the key it always had', () => {
+    writePresetChoice('a@example.test', 'all', 'order')
+    expect(readPresetChoice('a@example.test', 'order')).toBe('all')
+    expect(readPresetChoice('a@example.test', 'video')).toBe('preset')
+    expect(readPresetChoice('a@example.test')).toBe('preset')
+    expect(window.localStorage.getItem('vet.design.board.preset:a@example.test:order')).toBe('all')
+    writePresetChoice('a@example.test', 'all')
+    expect(window.localStorage.getItem('vet.design.board.preset:a@example.test')).toBe('all')
+    writePresetChoice('a@example.test', 'preset', 'order')
+    expect(readPresetChoice('a@example.test', 'order')).toBe('preset')
+    expect(readPresetChoice('a@example.test')).toBe('all')
   })
 
   it('does not throw when the browser blocks storage', () => {
