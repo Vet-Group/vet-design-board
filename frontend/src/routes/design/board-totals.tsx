@@ -29,7 +29,7 @@ export function FilterTotals({ totals, loading = false, error = null, quiet = fa
     ? [
         totals.erp && { label: totals.lark ? 'ERP ' : '', total: totals.erp },
         totals.lark && { label: 'Lark ', total: totals.lark },
-        totals.lark && totals.lark_unmapped && { label: 'Lark chưa map designer ', total: totals.lark_unmapped },
+        totals.lark && totals.lark_unmapped && { label: 'Lark chưa gắn designer ', total: totals.lark_unmapped },
       ].filter((entry) => entry !== null && entry !== undefined)
     : []
   const text = sources.map((entry) => said(entry.label, entry.total)).join('; ')
