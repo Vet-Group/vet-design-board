@@ -239,9 +239,12 @@ jobs:
         working-directory: app/frontend
         run: npm ci
 
-      # The libraries shared with the shell are the versions of erp's frontend/package.json.
+      # The libraries shared with the shell are the versions of erp's frontend/package.json; here they may lead the
+      # erp-ref tag inside a major, erp's child-apps job then demands them equal.
       - name: Versions
         working-directory: app/frontend
+        env:
+          VET_ALLOW_LEAD: '1'
         run: npm run check:versions
 
       - name: ESLint
