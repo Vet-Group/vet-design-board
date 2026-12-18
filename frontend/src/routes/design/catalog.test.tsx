@@ -292,10 +292,13 @@ describe('DesignCatalog', () => {
     expect(within(dialog).getByText('Điểm tối đa là 1.000 cho mỗi đơn vị.')).toBeTruthy()
     expect((within(dialog).getByRole('button', { name: 'Lưu' }) as HTMLButtonElement).disabled).toBe(true)
     await userEvent.click(within(dialog).getByLabelText('Đang dùng'))
-    expect(within(dialog).getByRole('alert').textContent).toMatch(/^4 task đã duyệt dùng loại này\. Tắt loại thì/)
+    // The field's own error is announced too (an alert since @vet/ui 0.1.7), next to the warning about the tasks.
+    const alerts = () => within(dialog).getAllByRole('alert').map((node) => node.textContent ?? '')
+    expect(alerts()).toContain('Điểm tối đa là 1.000 cho mỗi đơn vị.')
+    expect(alerts().filter((text) => /^4 task đã duyệt dùng loại này\. Tắt loại thì/.test(text))).toHaveLength(1)
     await userEvent.click(within(dialog).getByLabelText('Đang dùng'))
     await userEvent.selectOptions(within(dialog).getByLabelText('Sản phẩm'), '')
-    expect(within(dialog).getByRole('alert').textContent).toMatch(/Đổi sản phẩm thì/)
+    expect(alerts().filter((text) => /Đổi sản phẩm thì/.test(text))).toHaveLength(1)
   })
 
   it('shows a design partner who typed the address no screen when the server refuses the catalog', () => {
