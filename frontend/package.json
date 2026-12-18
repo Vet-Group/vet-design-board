@@ -15,12 +15,12 @@
     "check:versions": "node scripts/check-versions.mjs"
   },
   "dependencies": {
-    "@atlaskit/pragmatic-drag-and-drop": "4.0.0",
-    "@atlaskit/pragmatic-drag-and-drop-auto-scroll": "3.2.1",
+    "@atlaskit/pragmatic-drag-and-drop": "4.0.1",
+    "@atlaskit/pragmatic-drag-and-drop-auto-scroll": "3.2.2",
     "@tanstack/react-table": "8.21.3",
-    "@tanstack/react-virtual": "3.14.34",
+    "@tanstack/react-virtual": "3.15.3",
     "lucide-react": "1.49.0",
-    "yet-another-react-lightbox": "3.33.1"
+    "yet-another-react-lightbox": "3.33.2"
   },
   "devDependencies": {
     "@eslint/js": "9.39.5",
@@ -40,7 +40,7 @@
     "nuqs": "2.10.3",
     "react": "19.3.0",
     "react-dom": "19.3.0",
-    "react-router-dom": "7.18.7",
+    "react-router-dom": "7.18.8",
     "swr": "2.5.1",
     "typescript": "5.9.3",
     "typescript-eslint": "8.71.0",
