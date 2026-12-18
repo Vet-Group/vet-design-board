@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
-import { Button, fromDatetimeLocal, Input, personColours, Popover, PopoverContent, PopoverTrigger } from '@vet/ui'
+import { Button, fromDatetimeLocal, personColours, Popover, PopoverContent, PopoverTrigger } from '@vet/ui'
+import { calendarContent } from '../../components/calendar'
 import { Combobox, type ComboOption } from '../../components/combobox'
+import { DeadlinePanel } from '../../components/deadline-picker'
 import { isPast, localOf, PAST_DEADLINE } from '../../components/design-task-dialogs'
 import { DESIGN_PRIORITIES, DESIGN_PRIORITY_LABEL, DESIGN_STATUS_LABEL, skuLabel } from '../../lib/design-board-api'
 import type { DesignBoardOptions, DesignGridEditKey, DesignPriority, DesignTaskRow } from '../../types/design-board'
@@ -223,8 +225,9 @@ function DeadlineEditor({ row, onCommit, onCancel, label, children }: EditorProp
   const [draft, setDraft] = useState(was)
   // An empty deadline clears it only when "Bỏ hạn" was pressed: a field emptied by a stray key saves nothing.
   const [cleared, setCleared] = useState(false)
+  const [timeValid, setTimeValid] = useState(true)
   const bad = draft !== '' && draft !== was && (fromDatetimeLocal(draft) === null || isPast(draft))
-  const ready = cleared ? was !== '' : draft !== '' && draft !== was && !bad
+  const ready = cleared ? was !== '' : timeValid && draft !== '' && draft !== was && !bad
   const save = (event: FormEvent) => {
     event.preventDefault()
     if (ready) onCommit({ deadline: cleared ? null : fromDatetimeLocal(draft) }, 'here')
@@ -234,38 +237,35 @@ function DeadlineEditor({ row, onCommit, onCancel, label, children }: EditorProp
       <PopoverTrigger asChild>
         <span className="block min-w-0">{children}</span>
       </PopoverTrigger>
-      <PopoverContent aria-label={label} className="w-[260px] p-3" onCloseAutoFocus={(event) => event.preventDefault()}>
-        <form onSubmit={save} className="grid gap-2.5">
-          <Input
-            type="datetime-local"
-            aria-label="Hạn"
-            aria-invalid={bad}
+      <PopoverContent aria-label={label} {...calendarContent} onCloseAutoFocus={(event) => event.preventDefault()}>
+        <form onSubmit={save}>
+          <DeadlinePanel
             value={draft}
-            onChange={(event) => {
-              setDraft(event.target.value)
+            onTimeValidityChange={setTimeValid}
+            onChange={(next) => {
+              setDraft(next)
               setCleared(false)
             }}
           />
-          <span className="text-[12.5px] text-muted">Giờ VN</span>
-          {bad ? <p className="m-0 text-[12.5px] text-danger-strong">{PAST_DEADLINE}</p> : null}
-          {was !== '' && !cleared ? (
-            <Button
-              size="sm"
-              variant="ghost"
-              className="justify-self-start"
-              onClick={() => {
-                setDraft('')
-                setCleared(true)
-              }}
-            >
-              Bỏ hạn
-            </Button>
-          ) : null}
-          <div className="flex justify-end gap-2">
-            <Button size="sm" variant="ghost" onClick={() => onCancel('here')}>
+          {bad ? <p className="m-0 px-3 pb-2 text-[12.5px] text-danger-strong">{PAST_DEADLINE}</p> : null}
+          <div className="flex items-center gap-2 border-t border-divider px-3 py-2.5">
+            {was !== '' && !cleared ? (
+              <Button
+                size="sm"
+                variant="ghost"
+                className="mobile:h-11"
+                onClick={() => {
+                  setDraft('')
+                  setCleared(true)
+                }}
+              >
+                Bỏ hạn
+              </Button>
+            ) : null}
+            <Button size="sm" variant="ghost" className="ml-auto mobile:h-11" onClick={() => onCancel('here')}>
               Hủy
             </Button>
-            <Button type="submit" size="sm" variant="primary" disabled={!ready}>
+            <Button type="submit" size="sm" variant="primary" className="mobile:h-11" disabled={!ready}>
               Lưu
             </Button>
           </div>

@@ -97,6 +97,8 @@ export interface ComboboxProps {
   emptyText?: string
   disabled?: boolean
   className?: string
+  /** The classes of the box round the button, for its width in a row (the button fills it). */
+  boxClassName?: string
   id?: string
   'aria-label'?: string
   'aria-labelledby'?: string
@@ -126,6 +128,7 @@ export function Combobox({
   emptyText = 'Không có kết quả.',
   disabled = false,
   className,
+  boxClassName,
   defaultOpen = false,
   onOpenChange,
   ...aria
@@ -191,7 +194,7 @@ export function Combobox({
   })
   return (
     <Popover open={open} onOpenChange={(next) => (next ? show('') : setOpen(false))}>
-      <div className="relative min-w-0">
+      <div className={cn('relative min-w-0', boxClassName)}>
         <PopoverTrigger asChild>
           <button
             type="button"

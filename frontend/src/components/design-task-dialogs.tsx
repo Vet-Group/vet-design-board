@@ -559,6 +559,7 @@ function CreateForm({ options, prefill, onClose, onCreated, onOpenTask }: { opti
   const [reuseTyped, setReuseTyped] = useState('')
   const [quantity, setQuantity] = useState(String(prefill?.quantity ?? 1))
   const [theme, setTheme] = useState(prefill?.theme ?? '')
+  const [timeValid, setTimeValid] = useState(true)
   const [deadline, setDeadline] = useState(localOf(prefill?.deadline))
   // Empty by default (owner decision 2026-12-16): a design task then waits for the Creative Lead, a video task for any
   // designer. Only a copied task brings its designer.
@@ -583,7 +584,7 @@ function CreateForm({ options, prefill, onClose, onCreated, onOpenTask }: { opti
       [!fixed && !reuse && reuseTyped.trim() !== '', 'chọn SKU dùng lại', 'Dùng lại mã thiết kế'],
     ] as const
   ).filter(([gap]) => gap)
-  const ready = missing.length === 0 && quantityOk(quantity) && !isPast(deadline)
+  const ready = timeValid && missing.length === 0 && quantityOk(quantity) && !isPast(deadline)
   // A refusal shows at the top of a body that may be scrolled down to the button: bring it into view.
   const errorAt = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -693,16 +694,19 @@ function CreateForm({ options, prefill, onClose, onCreated, onOpenTask }: { opti
           </PickerField>
           <CategoryPicker categories={categoriesFor(workType)} value={category} onChange={setCategory} needsProduct={workType === 'design'} required />
           {workType === 'video' ? (
-            <Field label={required('Sản phẩm')}>
-              <Select aria-required value={product} onChange={(event) => setProduct(event.target.value)}>
-                <option value="">Chọn sản phẩm video</option>
-                {options.video_products.map((entry) => (
-                  <option key={entry.name} value={entry.name}>
-                    {entry.label ? `${entry.name} · ${entry.label}` : entry.name}
-                  </option>
-                ))}
-              </Select>
-            </Field>
+            <PickerField label={required('Sản phẩm')}>
+              {(aria) => (
+                <Combobox
+                  {...aria}
+                  aria-required
+                  options={options.video_products.map((entry) => ({ value: entry.name, label: entry.name, detail: entry.label || undefined }))}
+                  value={product}
+                  onChange={setProduct}
+                  placeholder="Chọn sản phẩm video"
+                  emptyText="Không có sản phẩm khớp."
+                />
+              )}
+            </PickerField>
           ) : chosen?.product ? (
             // Shown once a design type names it: the type's picker already says which product goes with it.
             <FieldRow label="Sản phẩm">{chosen.product}</FieldRow>
@@ -739,6 +743,7 @@ function CreateForm({ options, prefill, onClose, onCreated, onOpenTask }: { opti
           onTheme={setTheme}
           deadline={deadline}
           onDeadline={setDeadline}
+          onTimeValidityChange={setTimeValid}
           deadlineError={isPast(deadline) ? PAST_DEADLINE : undefined}
           designer={designer}
           onDesigner={setDesigner}
@@ -787,6 +792,7 @@ function BriefFields(props: {
   deadline: string
   onDeadline: (value: string) => void
   deadlineError?: string
+  onTimeValidityChange: (valid: boolean) => void
   designer: string
   onDesigner: (value: string) => void
   designers: DesignBoardOptions['designers']
@@ -807,7 +813,7 @@ function BriefFields(props: {
       <Section title="Ai làm, khi nào" wide={props.wide}>
         <DesignerSelect designers={props.designers} value={props.designer} onChange={props.onDesigner} {...(props.unassignable === false ? { empty: null } : NO_DESIGNER[props.workType])} />
         {props.priority}
-        <DeadlineField value={props.deadline} onChange={props.onDeadline} error={props.deadlineError} />
+        <DeadlineField value={props.deadline} onChange={props.onDeadline} onTimeValidityChange={props.onTimeValidityChange} error={props.deadlineError} />
         <Field label="Số lượng" error={quantityOk(props.quantity) ? undefined : `Từ 1 đến ${MAX_QUANTITY}`}>
           <Input type="number" inputMode="numeric" min={1} max={MAX_QUANTITY} value={props.quantity} onChange={(event) => props.onQuantity(event.target.value)} />
         </Field>
@@ -839,6 +845,7 @@ export function EditBriefStep({ task, options, onBack, onDone }: { task: DesignT
   const [category, setCategory] = useState(task.category ?? '')
   const [quantity, setQuantity] = useState(String(task.quantity ?? 1))
   const [theme, setTheme] = useState(task.theme ?? '')
+  const [timeValid, setTimeValid] = useState(true)
   const [deadline, setDeadline] = useState(localOf(task.deadline))
   const [designer, setDesigner] = useState(task.designer ?? '')
   const [requestText, setRequestText] = useState(task.request_text ?? '')
@@ -849,7 +856,7 @@ export function EditBriefStep({ task, options, onBack, onDone }: { task: DesignT
   const step = useStepRun(onDone)
   // A deadline already past stays as it is; only a new one must lie ahead.
   const newPastDeadline = deadline !== localOf(task.deadline) && isPast(deadline)
-  const ready = Boolean(category) && quantityOk(quantity) && !newPastDeadline && !step.busy
+  const ready = timeValid && Boolean(category) && quantityOk(quantity) && !newPastDeadline && !step.busy
 
   const save = () =>
     void step.run(async (wrote) => {
@@ -897,6 +904,7 @@ export function EditBriefStep({ task, options, onBack, onDone }: { task: DesignT
         onTheme={setTheme}
         deadline={deadline}
         onDeadline={setDeadline}
+        onTimeValidityChange={setTimeValid}
         deadlineError={newPastDeadline ? PAST_DEADLINE : undefined}
         designer={designer}
         onDesigner={setDesigner}
@@ -1044,21 +1052,19 @@ function SendResultStep({
     >
       {scored ? <OrderCategoryPicker options={options} value={kept ? (task.category ?? '') : category} onChange={setCategory} locked={kept ? 'Creative Lead đã đổi loại thiết kế, lần gửi này giữ loại đó.' : undefined} /> : null}
       {order ? (
-        <Field label="Cách giao">
-          <Select
-            value={delivery}
-            onChange={(event) => {
-              setDelivery(event.target.value as OrderDelivery)
-              images.setFiles([])
-            }}
-          >
-            {(Object.keys(ORDER_DELIVERY_LABEL) as OrderDelivery[]).map((key) => (
-              <option key={key} value={key}>
-                {ORDER_DELIVERY_LABEL[key]}
-              </option>
-            ))}
-          </Select>
-        </Field>
+        <PickerField label="Cách giao">
+          {(aria) => (
+            <Combobox
+              {...aria}
+              options={(Object.keys(ORDER_DELIVERY_LABEL) as OrderDelivery[]).map((key) => ({ value: key, label: ORDER_DELIVERY_LABEL[key] }))}
+              value={delivery}
+              onChange={(next) => {
+                setDelivery(next as OrderDelivery)
+                images.setFiles([])
+              }}
+            />
+          )}
+        </PickerField>
       ) : null}
       {order && !byLink ? null : (
         <Field label={byLink ? required('Link NAS file in') : 'Link kết quả'} hint={byLink ? 'Một link http(s), smb:// hoặc đường dẫn \\\\nas\\… tới file in.' : ready ? undefined : 'Cần link hoặc ảnh.'}>

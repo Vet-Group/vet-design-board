@@ -1,12 +1,14 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NuqsAdapter } from 'nuqs/adapters/react-router/v7'
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SessionProvider, type Query, todayInVietnam } from '@vet/ui'
 import { bootOf, bootState, settleThenCleanup, mockViewport, query } from '@vet/ui/test-support'
+import { choose } from '../../test-support/combobox'
 import { DESIGNER, OTHER_DESIGNER, leadStats, options } from '../../test-support/design-board-fixtures'
+import { pickMonth } from '../../test-support/pickers'
 import type { DesignOverview as Overview, DesignOverviewCell, DesignOverviewQuery, DesignerStats, DesignerStatsRow, LeadStats, LeadStatsQuery } from '../../types/design-board'
 import { DesignOverview } from './overview'
 
@@ -136,10 +138,10 @@ describe('DesignOverview', () => {
   it('keeps the filters and the status counted in the address and asks the server again', async () => {
     renderOverview('/design/overview?month=2026-11')
     expect(screen.getByRole('button', { name: 'Xong 11/2026 3' })).toBeTruthy()
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Loại việc' }), 'video')
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Store' }), 'E2EDS')
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Nguồn' }), 'Lịch sử Lark')
-    fireEvent.change(screen.getByLabelText('Tháng tính task xong'), { target: { value: '2026-10' } })
+    await choose(null, 'Loại việc', 'Video')
+    await choose(null, 'Store', 'Demo design store')
+    await choose(null, 'Nguồn', 'Lịch sử Lark')
+    await pickMonth('Tháng tính task xong', '2026-10')
     await userEvent.click(screen.getByRole('button', { name: 'Quá hạn 1' }))
     await waitFor(() => expect(Object.fromEntries(search())).toEqual({ month: '2026-10', type: 'video', store: 'E2EDS', legacy: '1', count: 'overdue' }))
     expect(state.asked.at(-1)).toEqual({ month: '2026-10', work_type: 'video', design_store: 'E2EDS', legacy: 1 })
@@ -152,7 +154,7 @@ describe('DesignOverview', () => {
 
   it('counts both sources on "Mọi nguồn", and its links open the board on both', async () => {
     renderOverview('/design/overview')
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Nguồn' }), 'Mọi nguồn')
+    await choose(null, 'Nguồn', 'Mọi nguồn')
     await waitFor(() => expect(state.asked.at(-1)).toEqual({ month: expect.any(String), legacy: 'all' }))
     expect(within(rowNamed('Designer One')).getAllByRole('link')[0]?.getAttribute('href')).toBe(
       `/design/board?view=list&status=todo&store=E2EDS&designer=${encodeURIComponent(DESIGNER)}`,
@@ -207,7 +209,7 @@ describe('DesignOverview', () => {
       expect(screen.getByRole('button', { name: 'Hiệu suất designer' }).getAttribute('aria-pressed')).toBe('true')
       // The status buttons belong to the counts only.
       expect(screen.queryByRole('group', { name: 'Đếm theo' })).toBeNull()
-      fireEvent.change(screen.getByLabelText('Tháng tính task xong'), { target: { value: '2026-10' } })
+      await pickMonth('Tháng tính task xong', '2026-10')
       await waitFor(() => expect(Object.fromEntries(search())).toEqual({ month: '2026-10', tab: 'performance' }))
       expect(state.askedStats.at(-1)).toEqual({ params: { month: '2026-10' }, enabled: true })
       await userEvent.click(screen.getByRole('button', { name: 'Số task' }))

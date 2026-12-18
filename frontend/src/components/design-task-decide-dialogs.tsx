@@ -234,6 +234,7 @@ export function ReviseStep({
   const [text, setText] = useState('')
   const [category, setCategory] = useState(task.category ?? '')
   const [deadline, setDeadline] = useState('')
+  const [timeValid, setTimeValid] = useState(true)
   const [designer, setDesigner] = useState(task.designer ?? '')
   const revise = useReviseDesignTask()
   const [requestKey] = useState(newRequestKey)
@@ -249,7 +250,7 @@ export function ReviseStep({
           </Button>
           <Button
             variant="primary"
-            disabled={text.trim() === '' || isPast(deadline) || step.busy}
+            disabled={!timeValid || text.trim() === '' || isPast(deadline) || step.busy}
             onClick={() =>
               void step.run(async () => {
                 const answer = await revise.run({
@@ -273,7 +274,7 @@ export function ReviseStep({
         <Textarea rows={4} value={text} onChange={(event) => setText(event.target.value)} />
       </Field>
       <CategoryPicker categories={options.categories} value={category} onChange={setCategory} product={task.work_type === 'design' ? task.product : null} />
-      <DeadlineField value={deadline} onChange={setDeadline} error={isPast(deadline) ? PAST_DEADLINE : undefined} />
+      <DeadlineField value={deadline} onChange={setDeadline} onTimeValidityChange={setTimeValid} error={isPast(deadline) ? PAST_DEADLINE : undefined} />
       <DesignerSelect designers={options.designers} value={designer} onChange={setDesigner} />
     </Step>
   )

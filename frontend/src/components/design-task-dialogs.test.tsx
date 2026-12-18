@@ -101,6 +101,25 @@ describe('CreateTaskDialog', () => {
     )
   })
 
+  it('blocks creating with an invalid time and Escape discards its partial prefix', async () => {
+    const { dialog } = openCreate()
+    await choose(dialog, 'Loại thiết kế', 'Mug wrap')
+    await userEvent.click(within(dialog).getByRole('button', { name: /^Hạn/ }))
+    await userEvent.click(screen.getByRole('button', { name: 'Ngày mai' }))
+    const input = screen.getByLabelText('Giờ')
+    await userEvent.clear(input)
+    await userEvent.type(input, '12:60')
+    expect(createButton().disabled).toBe(true)
+    await userEvent.keyboard('{Control>}{Enter}{/Control}')
+    expect(runs.create).not.toHaveBeenCalled()
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog', { name: 'Chọn hạn' })).toBeNull()
+    expect(createButton().disabled).toBe(false)
+    await userEvent.click(createButton())
+    await waitFor(() => expect(runs.create).toHaveBeenCalledTimes(1))
+    expect(runs.create.mock.calls[0]?.[0].deadline).toMatch(/17:00:00$/)
+  })
+
   it('marks the fields it waits for, keeps "Tạo task" grey until it can create, and creates with Ctrl+Enter', async () => {
     const { onCreated, dialog } = openCreate()
     // A red mark a screen reader skips: the field keeps its name and says it is required.
@@ -152,7 +171,7 @@ describe('CreateTaskDialog', () => {
     await choose(dialog, 'Loại thiết kế', 'Short reel')
     expect(createButton().disabled).toBe(true)
     expect(within(dialog).getByText('Còn thiếu: Sản phẩm')).toBeTruthy()
-    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Sản phẩm' }), 'REEL-15')
+    await choose(dialog, 'Sản phẩm', 'REEL-15')
     await userEvent.click(createButton())
     await waitFor(() => expect(runs.create).toHaveBeenCalledWith(expect.objectContaining({ work_type: 'video', category: 'CAT-REEL', product: 'REEL-15' })))
   })
