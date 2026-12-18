@@ -449,6 +449,31 @@ describe('BoardGrid', () => {
     expect(grid().querySelectorAll('col')[2]?.style.width).toBe('200px')
   })
 
+  it('resizes a column from the keyboard on the handle at its edge, by 16px within 60-600, and keeps the width as a drag does', async () => {
+    const { onSetup } = renderGrid({ setup: { cols: ['sku', 'status'], csize: ['status:200'], rowh: null } })
+    const handle = screen.getByRole('separator', { name: 'Độ rộng cột Trạng thái' })
+    expect(handle.getAttribute('aria-orientation')).toBe('vertical')
+    expect(handle.getAttribute('aria-valuenow')).toBe('200')
+    expect([handle.getAttribute('aria-valuemin'), handle.getAttribute('aria-valuemax')]).toEqual(['60', '600'])
+    handle.focus()
+    expect(document.activeElement).toBe(handle)
+    await userEvent.keyboard('{ArrowRight}')
+    expect(handle.getAttribute('aria-valuenow')).toBe('216')
+    expect(grid().querySelectorAll('col')[2]?.style.width).toBe('216px')
+    expect(onSetup.mock.lastCall?.[0].csize).toEqual(['status:216'])
+    expect(JSON.parse(window.localStorage.getItem('vet.design.grid:seller@example.test') ?? '{}').sizes.status).toBe(216)
+    await userEvent.keyboard('{ArrowLeft}{ArrowLeft}')
+    expect(handle.getAttribute('aria-valuenow')).toBe('184')
+    // Held at the ends of the range.
+    for (let press = 0; press < 40; press += 1) await userEvent.keyboard('{ArrowRight}')
+    expect(handle.getAttribute('aria-valuenow')).toBe('600')
+    for (let press = 0; press < 40; press += 1) await userEvent.keyboard('{ArrowLeft}')
+    expect(handle.getAttribute('aria-valuenow')).toBe('60')
+    // Other keys leave the width alone.
+    await userEvent.keyboard('{ArrowDown}x')
+    expect(handle.getAttribute('aria-valuenow')).toBe('60')
+  })
+
   it('hides, shows and moves columns, keeps the choice for the next visit of this person, and puts it back', async () => {
     const { unmount } = renderGrid()
     await userEvent.click(screen.getByRole('button', { name: /^Cột/ }))
