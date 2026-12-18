@@ -685,11 +685,15 @@ describe('DesignTaskSheet states', () => {
     expect(within(screen.getByRole('region', { name: 'Kết quả thiết kế' })).queryByText('Đã duyệt')).toBeNull()
   })
 
-  it('names the file of each image of a round under it, with its download', () => {
+  it('names the file of each image of a round under it, with a download that saves it in place', () => {
     renderSheet(submitted({ rounds: [round({ result_files: '/private/files/front%20v2.png' })] }))
     const rounds = screen.getByRole('region', { name: 'Kết quả thiết kế' })
     expect(within(rounds).getByText('front v2.png')).toBeTruthy()
-    expect(within(rounds).getByRole('link', { name: 'Tải front v2.png' }).getAttribute('href')).toBe('/private/files/front%20v2.png')
+    const link = within(rounds).getByRole('link', { name: 'Tải front v2.png' })
+    // Through `open_file` with download=1, so the store sends it as an attachment; no new tab.
+    expect(link.getAttribute('href')).toBe('/api/method/vet_erp.api.files.open_file?file_url=%2Fprivate%2Ffiles%2Ffront%2520v2.png&download=1')
+    expect(link.hasAttribute('download')).toBe(true)
+    expect(link.getAttribute('target')).toBeNull()
   })
 
   it('lets the designer edit the round waiting for a decision from its card, the toast offering the way back', async () => {

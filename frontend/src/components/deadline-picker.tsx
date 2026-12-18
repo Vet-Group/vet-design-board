@@ -1,5 +1,5 @@
 import { useCallback, useId, useState, type ReactNode } from 'react'
-import { addDays, Button, isFutureLocal, Popover, PopoverContent, todayInVietnam } from '@vet/ui'
+import { addDays, Button, cn, isFutureLocal, Popover, PopoverContent, todayInVietnam } from '@vet/ui'
 import { calendarContent, DayCalendar, PickerButton, weekdayOf, WEEKDAYS } from './calendar'
 import { PickerField } from './combobox'
 import { TimeField } from './time-field'
@@ -60,6 +60,12 @@ export interface DeadlinePanelProps {
 }
 
 /**
+ * The pop-up of a deadline: only the quick choices and the calendar scroll, so the time and the button that closes it stay
+ * at its foot on a low screen.
+ */
+export const deadlineContent = { ...calendarContent, className: cn(calendarContent.className, 'flex flex-col overflow-hidden') }
+
+/**
  * What a deadline is chosen with, drawn without its popover so that the grid's editor can hold it too: the quick choices,
  * the month calendar (days before today cannot be picked) and the time. A time chosen before a day waits for the day.
  */
@@ -76,22 +82,24 @@ export function DeadlinePanel({ value, onChange, footer, onTimeValidityChange, i
   const id = useId()
   return (
     <>
-      <div role="group" aria-label="Chọn nhanh" className="flex flex-wrap gap-1.5 border-b border-divider p-2.5">
-        {deadlineChips(now, time).map((chip) => (
-          <Button
-            key={chip.label}
-            size="sm"
-            className="mobile:h-11"
-            variant={chip.value === value ? 'ink' : 'secondary'}
-            aria-pressed={chip.value === value}
-            onClick={() => onChange(chip.value)}
-          >
-            {chip.label}
-          </Button>
-        ))}
-      </div>
-      <div className="p-3">
-        <DayCalendar value={day} min={todayInVietnam(now)} today={todayInVietnam(now)} onPick={(next) => onChange(`${next}T${time}`)} />
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+        <div role="group" aria-label="Chọn nhanh" className="flex flex-wrap gap-1.5 border-b border-divider p-2.5">
+          {deadlineChips(now, time).map((chip) => (
+            <Button
+              key={chip.label}
+              size="sm"
+              className="mobile:h-11"
+              variant={chip.value === value ? 'ink' : 'secondary'}
+              aria-pressed={chip.value === value}
+              onClick={() => onChange(chip.value)}
+            >
+              {chip.label}
+            </Button>
+          ))}
+        </div>
+        <div className="p-3">
+          <DayCalendar value={day} min={todayInVietnam(now)} today={todayInVietnam(now)} onPick={(next) => onChange(`${next}T${time}`)} />
+        </div>
       </div>
       <div className="border-t border-divider px-3 py-2.5">
         <TimeField
@@ -127,7 +135,7 @@ export function DeadlinePicker({ value, onChange, disabled = false, onTimeValidi
   return (
     <Popover open={open} onOpenChange={(next) => { if (next || timeValid) setOpen(next) }}>
       <PickerButton text={value ? deadlineText(value) : ''} placeholder="Chọn hạn" disabled={disabled} onClear={() => change('')} clearLabel="Bỏ hạn" {...aria} />
-      <PopoverContent aria-label="Chọn hạn" {...calendarContent} onEscapeKeyDown={() => { validity(true); setOpen(false) }}>
+      <PopoverContent aria-label="Chọn hạn" {...deadlineContent} onEscapeKeyDown={() => { validity(true); setOpen(false) }}>
         <DeadlinePanel
           value={value}
           onChange={change}

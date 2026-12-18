@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { Button, fromDatetimeLocal, personColours, Popover, PopoverContent, PopoverTrigger } from '@vet/ui'
-import { calendarContent } from '../../components/calendar'
 import { Combobox, type ComboOption } from '../../components/combobox'
-import { DeadlinePanel } from '../../components/deadline-picker'
+import { DeadlinePanel, deadlineContent } from '../../components/deadline-picker'
 import { isPast, localOf, PAST_DEADLINE } from '../../components/design-task-dialogs'
 import { DESIGN_PRIORITIES, DESIGN_PRIORITY_LABEL, DESIGN_STATUS_LABEL, skuLabel } from '../../lib/design-board-api'
 import type { DesignBoardOptions, DesignGridEditKey, DesignPriority, DesignTaskRow } from '../../types/design-board'
@@ -237,8 +236,8 @@ function DeadlineEditor({ row, onCommit, onCancel, label, children }: EditorProp
       <PopoverTrigger asChild>
         <span className="block min-w-0">{children}</span>
       </PopoverTrigger>
-      <PopoverContent aria-label={label} {...calendarContent} onCloseAutoFocus={(event) => event.preventDefault()}>
-        <form onSubmit={save}>
+      <PopoverContent aria-label={label} {...deadlineContent} onCloseAutoFocus={(event) => event.preventDefault()}>
+        <form onSubmit={save} className="flex min-h-0 flex-1 flex-col">
           <DeadlinePanel
             value={draft}
             onTimeValidityChange={setTimeValid}

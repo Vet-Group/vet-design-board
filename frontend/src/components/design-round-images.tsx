@@ -52,6 +52,19 @@ export function fileName(url: string): string {
   }
 }
 
+const SITE_FILE = /^\/(?:private\/)?files\//
+
+/**
+ * The attributes of a link that saves a file. A file of this site goes through `open_file` with `download=1`, which
+ * tells the store to send it as an attachment: the `download` attribute alone is ignored once the link is sent on to
+ * the store, so the browser opened the picture instead. A file elsewhere opens in a new tab, as before.
+ */
+export function downloadLink(url: string) {
+  return SITE_FILE.test(url)
+    ? { href: `/api/method/vet_erp.api.files.open_file?file_url=${encodeURIComponent(url)}&download=1`, download: '' }
+    : { href: url, download: '', target: '_blank', rel: 'noreferrer noopener' }
+}
+
 /** The images a round sent (one URL a line), named by the round and their place, each with the round's pins on it. */
 export const roundPictures = (round: DesignTaskRound): Picture[] => {
   const pins = (round.pins ?? []).map((pin, index) => ({ url: pin.file_url, n: index + 1, x: pin.x, y: pin.y, note: pin.note }))
@@ -115,10 +128,7 @@ function MediumTile({ picture, onOpen }: { picture: Picture; onOpen: () => void 
           {name.short}
         </span>
         <a
-          href={picture.url}
-          download
-          target="_blank"
-          rel="noreferrer"
+          {...downloadLink(picture.url)}
           className="grid size-8 shrink-0 place-items-center rounded-control text-fg-2 hover:bg-selected mobile:size-11"
           aria-label={`Tải ${name.full}`}
           title={`Tải ${name.full}`}
