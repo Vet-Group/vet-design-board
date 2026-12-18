@@ -158,12 +158,17 @@ describe('DeadlinePicker', () => {
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Ngày 9 tháng 2 năm 2027' }))
   })
 
-  it('scrolls inside itself on a short screen', async () => {
+  it('scrolls only the choices and the calendar on a short screen, the time and "Xong" staying at its foot', async () => {
     monday()
     render(<Harness />)
     await userEvent.click(trigger())
     const popover = screen.getByRole('dialog', { name: 'Chọn hạn' })
-    expect(popover.className).toContain('overflow-y-auto')
+    expect(popover.className).toContain('overflow-hidden')
+    expect(popover.className).not.toContain('overflow-y-auto')
+    const scroller = screen.getByRole('group', { name: 'Chọn nhanh' }).parentElement!
+    expect(scroller.className).toContain('overflow-y-auto')
+    expect(scroller.contains(screen.getByLabelText('Giờ'))).toBe(false)
+    expect(scroller.contains(screen.getByRole('button', { name: 'Xong' }))).toBe(false)
     expect(popover.className).toContain('mobile:w-[334px]')
     expect(popover.className).toContain('max-h-[var(--radix-popover-content-available-height)]')
   })

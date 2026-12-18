@@ -144,6 +144,8 @@ export default function DesignLightbox({
       // `maxZoom` holds for the custom slide types only; an image slide's comes from its own size.
       zoom={{ scrollToZoom: true, supports: ['pinned'], maxZoom: PINNED_MAX_ZOOM }}
       labels={LABELS}
+      // A click on the dark space around the picture closes it, as Escape and the close button do.
+      controller={{ closeOnBackdropClick: true }}
       toolbar={{ buttons: [...decisions, 'close'] }}
       carousel={{ finite: true, imageProps: { referrerPolicy: 'no-referrer' } }}
       render={{

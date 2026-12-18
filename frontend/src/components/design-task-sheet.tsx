@@ -3,7 +3,7 @@ import { ChevronRight, Ellipsis, Lock, Pencil, Undo2, X } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { CategoryStep, DecisionStep, ReasonStep, ReviseStep, type NameOf, type ReasonAction } from './design-task-decide-dialogs'
 import { addImages, AnnotateStep, AssignStep, EditBriefStep, OrderClaimStep, resultTakes, skippedText, SubmitStep, type TaskPrefill } from './design-task-dialogs'
-import { Pictures, RoundCompare, RoundFileCheck, roundPictures, type Review } from './design-round-images'
+import { downloadLink, Pictures, RoundCompare, RoundFileCheck, roundPictures, type Review } from './design-round-images'
 import { editedPictures, RoundBefore } from './design-round-edit'
 import { FixedChecklist, pinnedRound, RoundPins } from './design-round-pins'
 import { ReferenceCompare, referencePictures } from './design-reference-compare'
@@ -785,7 +785,7 @@ function BriefLine({ name, value }: { name: string; value: string }) {
       {photo ? (
         <>
           {SHOWN_PHOTO.test(url) ? <img src={url} alt={`Ảnh khách: ${name}`} loading="lazy" referrerPolicy="no-referrer" className="max-h-24 w-fit max-w-full rounded-control border border-line object-contain" /> : null}
-          <a href={url} target="_blank" rel="noreferrer noopener" referrerPolicy="no-referrer" download className="text-[13px] font-medium underline">
+          <a {...downloadLink(url)} referrerPolicy="no-referrer" className="text-[13px] font-medium underline">
             Tải ảnh
           </a>
         </>

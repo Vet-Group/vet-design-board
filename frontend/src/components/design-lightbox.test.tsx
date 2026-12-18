@@ -21,6 +21,21 @@ describe('DesignLightbox', () => {
     expect(screen.getByRole('img', { name: 'Ảnh 1' }).getAttribute('src')).toBe('/private/files/a.png')
   })
 
+  it('closes on a click on the dark space around the picture, not on the picture', async () => {
+    const onClose = vi.fn()
+    const { baseElement } = render(<DesignLightbox pictures={[{ url: '/private/files/a.png', label: 'Ảnh 1' }]} index={0} onClose={onClose} />)
+    const picture = await screen.findByRole('img', { name: 'Ảnh 1' })
+    const click = (target: Element) => {
+      fireEvent.pointerDown(target, { pointerId: 1, button: 0 })
+      fireEvent.pointerUp(target, { pointerId: 1, button: 0 })
+    }
+    click(picture)
+    expect(onClose).not.toHaveBeenCalled()
+    click(baseElement.querySelector('.yarl__slide')!)
+    // The lightbox fades out first, then tells the sheet it closed.
+    await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
+  })
+
   it('plays a video of the round, names each file and shows a strip of the round to move through', async () => {
     const pictures = [
       { url: '/private/files/a.png', label: 'Lần 2 · ảnh 1' },
