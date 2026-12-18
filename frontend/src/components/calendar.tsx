@@ -64,7 +64,7 @@ const focusStop = (event: Event) => {
 export const calendarContent = {
   ref: enter,
   style: POPOVER_ORIGIN,
-  className: 'max-h-[var(--radix-popover-content-available-height)] w-[304px] overflow-y-auto overscroll-contain text-[13px]',
+  className: 'max-h-[var(--radix-popover-content-available-height)] w-[304px] mobile:w-[334px] overflow-y-auto overscroll-contain text-[13px]',
   onOpenAutoFocus: focusStop,
   onWheel: (event: { stopPropagation: () => void }) => event.stopPropagation(),
   onTouchMove: (event: { stopPropagation: () => void }) => event.stopPropagation(),

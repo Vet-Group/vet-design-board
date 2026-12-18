@@ -1,4 +1,4 @@
-import { useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Button, cn, controlClass } from '@vet/ui'
 
 /** The times people ask for most: the start of the day, noon and the end of the working day, on one row of the popover. */
@@ -30,14 +30,18 @@ const shifted = (time: string, minutes: number): string => {
  * that does not read is marked, and a blur puts the last good time back when it is empty. `children` stand after the label
  * "giờ VN", in the same row.
  */
-export function TimeField({ id, value, onChange, children }: { id: string; value: string; onChange: (value: string) => void; children?: ReactNode }) {
+export function TimeField({ id, value, onChange, onValidityChange, children }: { id: string; value: string; onChange: (value: string) => void; onValidityChange?: (valid: boolean) => void; children?: ReactNode }) {
   const [draft, setDraft] = useState(value)
+  const accepted = useRef(value)
   // A time set from outside (a slot, a quick choice of the deadline) is what the box shows.
   const [seen, setSeen] = useState(value)
   if (seen !== value) {
     setSeen(value)
     setDraft(value)
   }
+  useEffect(() => {
+    onValidityChange?.(parseTime(draft) !== null)
+  }, [draft, onValidityChange])
   // The mark waits for the blur: a time half typed is not yet a mistake.
   const [left, setLeft] = useState(false)
   const bad = left && draft.trim() !== '' && parseTime(draft) === null
@@ -52,14 +56,24 @@ export function TimeField({ id, value, onChange, children }: { id: string; value
     setLeft(true)
     const time = parseTime(draft)
     if (time) take(time)
-    else if (draft.trim() === '') setDraft(value)
+    else {
+      setSeen(accepted.current)
+      onChange(accepted.current)
+      if (draft.trim() === '') setDraft(accepted.current)
+    }
   }
   const onKey = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.nativeEvent.isComposing || event.keyCode === 229) return
-    if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+    if (event.key === 'Escape') {
+      take(parseTime(draft) ?? accepted.current)
+      setLeft(false)
+    } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
       event.preventDefault()
       take(shifted(parseTime(draft) ?? value, event.key === 'ArrowUp' ? 15 : -15))
-    } else if (event.key === 'Enter' && parseTime(draft) !== null && parseTime(draft) !== value) {
+    } else if (event.key === 'Enter' && parseTime(draft) === null) {
+      event.preventDefault()
+      settle()
+    } else if (event.key === 'Enter' && draft !== value) {
       // Enter takes the time typed; a second Enter then goes on to the form around it.
       event.preventDefault()
       settle()
@@ -85,14 +99,17 @@ export function TimeField({ id, value, onChange, children }: { id: string; value
           onChange={(event) => {
             setDraft(event.target.value)
             setLeft(false)
-            // A time that reads is taken as it is typed ("930", "9h30", "17:45"), so a click that closes the popover or
-            // saves never loses it; one or two digits ("8", "17") wait for the blur, as they may be the start of more.
-            const typed = event.target.value.trim().length >= 3 ? parseTime(event.target.value) : null
-            if (typed !== null && typed !== value) {
+            // Publish short times too before pointer dismissal; keep the raw text so typing more never moves the caret.
+            const typed = parseTime(event.target.value)
+            if (typed === null) {
+              setSeen(accepted.current)
+              if (value !== accepted.current) onChange(accepted.current)
+            } else if (typed !== value) {
               setSeen(typed)
               onChange(typed)
             }
           }}
+          onFocus={() => { accepted.current = value }}
           onBlur={settle}
           onKeyDown={onKey}
           className={cn(controlClass, 'h-8 w-[84px] text-center tabular-nums mobile:h-11 aria-[invalid=true]:border-danger')}

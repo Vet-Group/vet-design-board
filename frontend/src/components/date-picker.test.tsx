@@ -184,3 +184,16 @@ describe('MonthPicker', () => {
     expect(screen.getByRole('status').textContent).toBe('2026-06')
   })
 })
+
+it.each([['1000-01', 'Xem năm trước', 'ArrowLeft'], ['9999-12', 'Xem năm sau', 'ArrowRight']])('keeps the month within the four-digit year boundary %s', async (initial, disabled, arrow) => {
+  render(<Month initial={initial} />)
+  await userEvent.click(monthButton())
+  expect((screen.getByRole('button', { name: disabled }) as HTMLButtonElement).disabled).toBe(true)
+  const focused = document.activeElement
+  await userEvent.keyboard(`{${arrow}}`)
+  expect(document.activeElement).toBe(focused)
+  await userEvent.keyboard(disabled === 'Xem năm trước' ? '{PageUp}' : '{PageDown}')
+  expect(document.activeElement).toBe(focused)
+  await userEvent.keyboard('{Enter}')
+  expect(screen.getByRole('status').textContent).toBe(initial)
+})

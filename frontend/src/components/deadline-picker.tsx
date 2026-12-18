@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from 'react'
+import { useCallback, useId, useState, type ReactNode } from 'react'
 import { addDays, Button, isFutureLocal, Popover, PopoverContent, todayInVietnam } from '@vet/ui'
 import { calendarContent, DayCalendar, PickerButton, weekdayOf, WEEKDAYS } from './calendar'
 import { PickerField } from './combobox'
@@ -46,6 +46,7 @@ export interface DeadlinePickerProps {
   'aria-labelledby'?: string
   'aria-describedby'?: string
   'aria-invalid'?: boolean
+  onTimeValidityChange?: (valid: boolean) => void
 }
 
 export interface DeadlinePanelProps {
@@ -54,15 +55,22 @@ export interface DeadlinePanelProps {
   onChange: (value: string) => void
   /** Stands in the row of the time, after "giờ VN" (the popover's "Xong"). */
   footer?: ReactNode
+  initialTime?: string
+  onTimeValidityChange?: (valid: boolean) => void
 }
 
 /**
  * What a deadline is chosen with, drawn without its popover so that the grid's editor can hold it too: the quick choices,
  * the month calendar (days before today cannot be picked) and the time. A time chosen before a day waits for the day.
  */
-export function DeadlinePanel({ value, onChange, footer }: DeadlinePanelProps) {
+export function DeadlinePanel({ value, onChange, footer, onTimeValidityChange, initialTime = END_OF_DAY }: DeadlinePanelProps) {
   const [day = '', stamp = ''] = value.split('T')
-  const [waiting, setWaiting] = useState(() => stamp || END_OF_DAY)
+  const [waiting, setWaiting] = useState(() => stamp || initialTime)
+  const [seenStamp, setSeenStamp] = useState(stamp)
+  if (seenStamp !== stamp) {
+    setSeenStamp(stamp)
+    if (stamp) setWaiting(stamp)
+  }
   const time = stamp || waiting
   const now = new Date()
   const id = useId()
@@ -89,6 +97,7 @@ export function DeadlinePanel({ value, onChange, footer }: DeadlinePanelProps) {
         <TimeField
           id={`${id}-time`}
           value={time}
+          onValidityChange={onTimeValidityChange}
           onChange={(next) => {
             setWaiting(next)
             if (day) onChange(`${day}T${next}`)
@@ -106,17 +115,26 @@ export function DeadlinePanel({ value, onChange, footer }: DeadlinePanelProps) {
  * The value is the one of a `datetime-local` input, in Vietnam time, so a caller judges it as before (`isPast`). It can be
  * cleared.
  */
-export function DeadlinePicker({ value, onChange, disabled = false, ...aria }: DeadlinePickerProps) {
+export function DeadlinePicker({ value, onChange, disabled = false, onTimeValidityChange, ...aria }: DeadlinePickerProps) {
   const [open, setOpen] = useState(false)
+  const [lastTime, setLastTime] = useState(value.split('T')[1] || END_OF_DAY)
+  const change = (next: string) => {
+    if (next) setLastTime(next.split('T')[1] || END_OF_DAY)
+    onChange(next)
+  }
+  const [timeValid, setTimeValid] = useState(true)
+  const validity = useCallback((valid: boolean) => { setTimeValid(valid); onTimeValidityChange?.(valid) }, [onTimeValidityChange])
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PickerButton text={value ? deadlineText(value) : ''} placeholder="Chọn hạn" disabled={disabled} onClear={() => onChange('')} clearLabel="Bỏ hạn" {...aria} />
-      <PopoverContent aria-label="Chọn hạn" {...calendarContent}>
+    <Popover open={open} onOpenChange={(next) => { if (next || timeValid) setOpen(next) }}>
+      <PickerButton text={value ? deadlineText(value) : ''} placeholder="Chọn hạn" disabled={disabled} onClear={() => change('')} clearLabel="Bỏ hạn" {...aria} />
+      <PopoverContent aria-label="Chọn hạn" {...calendarContent} onEscapeKeyDown={() => { validity(true); setOpen(false) }}>
         <DeadlinePanel
           value={value}
-          onChange={onChange}
+          onChange={change}
+          initialTime={lastTime}
+          onTimeValidityChange={validity}
           footer={
-            <Button size="sm" variant="primary" className="ml-auto mobile:h-11" onClick={() => setOpen(false)}>
+            <Button size="sm" variant="primary" className="ml-auto mobile:h-11" disabled={!timeValid} onClick={() => setOpen(false)}>
               Xong
             </Button>
           }
@@ -127,10 +145,10 @@ export function DeadlinePicker({ value, onChange, disabled = false, ...aria }: D
 }
 
 /** "Hạn": its label, the picker and the line of error under it. */
-export function DeadlineField({ value, onChange, error }: { value: string; onChange: (value: string) => void; error?: string }) {
+export function DeadlineField({ value, onChange, error, onTimeValidityChange }: { value: string; onChange: (value: string) => void; error?: string; onTimeValidityChange?: (valid: boolean) => void }) {
   return (
     <PickerField label="Hạn" error={error}>
-      {(aria) => <DeadlinePicker value={value} onChange={onChange} {...aria} />}
+      {(aria) => <DeadlinePicker value={value} onChange={onChange} onTimeValidityChange={onTimeValidityChange} {...aria} />}
     </PickerField>
   )
 }

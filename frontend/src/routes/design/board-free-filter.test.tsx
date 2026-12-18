@@ -164,6 +164,17 @@ describe('ConditionBuilder', () => {
     expect(screen.getByRole('button', { name: /^Ngày/ }).textContent).toBe('T5 10/12/2026')
   })
 
+  it('clears a filter date without applying an empty condition and lets a day be chosen again', async () => {
+    const onApply = open({ match: 'all', rows: [{ field: 'deadline', op: 'on', value: '2026-12-10' }] })
+    await userEvent.click(screen.getByRole('button', { name: 'Bỏ ngày' }))
+    expect((screen.getByRole('button', { name: 'Áp dụng' }) as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getByRole('button', { name: /^Ngày/ }).textContent).toBe('Chọn ngày')
+    expect(onApply).not.toHaveBeenCalled()
+    await pickDay('Ngày', '2026-12-11')
+    await userEvent.click(screen.getByRole('button', { name: 'Áp dụng' }))
+    expect(onApply).toHaveBeenCalledWith({ match: 'all', rows: [{ field: 'deadline', op: 'on', value: '2026-12-11' }] })
+  })
+
   it('lists the values of a pick field in a box that is searched by typing, as the other filters of the board are', async () => {
     open({ match: 'all', rows: [{ field: 'status', op: 'is', value: '' }] })
     expect(document.querySelector('select')).toBeNull()

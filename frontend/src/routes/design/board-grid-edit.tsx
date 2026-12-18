@@ -225,8 +225,9 @@ function DeadlineEditor({ row, onCommit, onCancel, label, children }: EditorProp
   const [draft, setDraft] = useState(was)
   // An empty deadline clears it only when "Bỏ hạn" was pressed: a field emptied by a stray key saves nothing.
   const [cleared, setCleared] = useState(false)
+  const [timeValid, setTimeValid] = useState(true)
   const bad = draft !== '' && draft !== was && (fromDatetimeLocal(draft) === null || isPast(draft))
-  const ready = cleared ? was !== '' : draft !== '' && draft !== was && !bad
+  const ready = cleared ? was !== '' : timeValid && draft !== '' && draft !== was && !bad
   const save = (event: FormEvent) => {
     event.preventDefault()
     if (ready) onCommit({ deadline: cleared ? null : fromDatetimeLocal(draft) }, 'here')
@@ -240,6 +241,7 @@ function DeadlineEditor({ row, onCommit, onCancel, label, children }: EditorProp
         <form onSubmit={save}>
           <DeadlinePanel
             value={draft}
+            onTimeValidityChange={setTimeValid}
             onChange={(next) => {
               setDraft(next)
               setCleared(false)

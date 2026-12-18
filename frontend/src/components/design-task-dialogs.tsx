@@ -559,6 +559,7 @@ function CreateForm({ options, prefill, onClose, onCreated, onOpenTask }: { opti
   const [reuseTyped, setReuseTyped] = useState('')
   const [quantity, setQuantity] = useState(String(prefill?.quantity ?? 1))
   const [theme, setTheme] = useState(prefill?.theme ?? '')
+  const [timeValid, setTimeValid] = useState(true)
   const [deadline, setDeadline] = useState(localOf(prefill?.deadline))
   // Empty by default (owner decision 2026-12-16): a design task then waits for the Creative Lead, a video task for any
   // designer. Only a copied task brings its designer.
@@ -583,7 +584,7 @@ function CreateForm({ options, prefill, onClose, onCreated, onOpenTask }: { opti
       [!fixed && !reuse && reuseTyped.trim() !== '', 'chọn SKU dùng lại', 'Dùng lại mã thiết kế'],
     ] as const
   ).filter(([gap]) => gap)
-  const ready = missing.length === 0 && quantityOk(quantity) && !isPast(deadline)
+  const ready = timeValid && missing.length === 0 && quantityOk(quantity) && !isPast(deadline)
   // A refusal shows at the top of a body that may be scrolled down to the button: bring it into view.
   const errorAt = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -742,6 +743,7 @@ function CreateForm({ options, prefill, onClose, onCreated, onOpenTask }: { opti
           onTheme={setTheme}
           deadline={deadline}
           onDeadline={setDeadline}
+          onTimeValidityChange={setTimeValid}
           deadlineError={isPast(deadline) ? PAST_DEADLINE : undefined}
           designer={designer}
           onDesigner={setDesigner}
@@ -790,6 +792,7 @@ function BriefFields(props: {
   deadline: string
   onDeadline: (value: string) => void
   deadlineError?: string
+  onTimeValidityChange: (valid: boolean) => void
   designer: string
   onDesigner: (value: string) => void
   designers: DesignBoardOptions['designers']
@@ -810,7 +813,7 @@ function BriefFields(props: {
       <Section title="Ai làm, khi nào" wide={props.wide}>
         <DesignerSelect designers={props.designers} value={props.designer} onChange={props.onDesigner} {...(props.unassignable === false ? { empty: null } : NO_DESIGNER[props.workType])} />
         {props.priority}
-        <DeadlineField value={props.deadline} onChange={props.onDeadline} error={props.deadlineError} />
+        <DeadlineField value={props.deadline} onChange={props.onDeadline} onTimeValidityChange={props.onTimeValidityChange} error={props.deadlineError} />
         <Field label="Số lượng" error={quantityOk(props.quantity) ? undefined : `Từ 1 đến ${MAX_QUANTITY}`}>
           <Input type="number" inputMode="numeric" min={1} max={MAX_QUANTITY} value={props.quantity} onChange={(event) => props.onQuantity(event.target.value)} />
         </Field>
@@ -842,6 +845,7 @@ export function EditBriefStep({ task, options, onBack, onDone }: { task: DesignT
   const [category, setCategory] = useState(task.category ?? '')
   const [quantity, setQuantity] = useState(String(task.quantity ?? 1))
   const [theme, setTheme] = useState(task.theme ?? '')
+  const [timeValid, setTimeValid] = useState(true)
   const [deadline, setDeadline] = useState(localOf(task.deadline))
   const [designer, setDesigner] = useState(task.designer ?? '')
   const [requestText, setRequestText] = useState(task.request_text ?? '')
@@ -852,7 +856,7 @@ export function EditBriefStep({ task, options, onBack, onDone }: { task: DesignT
   const step = useStepRun(onDone)
   // A deadline already past stays as it is; only a new one must lie ahead.
   const newPastDeadline = deadline !== localOf(task.deadline) && isPast(deadline)
-  const ready = Boolean(category) && quantityOk(quantity) && !newPastDeadline && !step.busy
+  const ready = timeValid && Boolean(category) && quantityOk(quantity) && !newPastDeadline && !step.busy
 
   const save = () =>
     void step.run(async (wrote) => {
@@ -900,6 +904,7 @@ export function EditBriefStep({ task, options, onBack, onDone }: { task: DesignT
         onTheme={setTheme}
         deadline={deadline}
         onDeadline={setDeadline}
+        onTimeValidityChange={setTimeValid}
         deadlineError={newPastDeadline ? PAST_DEADLINE : undefined}
         designer={designer}
         onDesigner={setDesigner}
