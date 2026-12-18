@@ -273,7 +273,7 @@ describe('DesignTaskSheet per person', () => {
     // Nothing of the main flow is open on a done task: every move waits in the menu.
     expect(barButtons()).toEqual(['Thêm'])
     await openMore()
-    expect(menuLabels()).toEqual(['Yêu cầu sửa thêm', 'Thêm SKU khác', 'Cập nhật đánh giá', 'Đổi loại thiết kế', 'Chốt điểm', 'Huỷ SKU'])
+    expect(menuLabels()).toEqual(['Yêu cầu sửa thêm', 'Thêm SKU khác', 'Cập nhật đánh giá', 'Đổi loại thiết kế', 'Chốt điểm', 'Huỷ SKU', 'Chép link task'])
     await userEvent.click(screen.getByRole('menuitem', { name: 'Chốt điểm' }))
     expect(runs.lock).toHaveBeenCalledWith({ tasks: '["DT-0001"]' })
     expect(await screen.findByText('Task đã đổi trạng thái, tải lại để xem.')).toBeTruthy()
@@ -289,7 +289,7 @@ describe('DesignTaskSheet per person', () => {
       })
     const props = renderSheet(done(true))
     await openMore()
-    expect(menuLabels()).toEqual(['Yêu cầu sửa thêm', 'Rút duyệt'])
+    expect(menuLabels()).toEqual(['Yêu cầu sửa thêm', 'Rút duyệt', 'Chép link task'])
     await userEvent.click(screen.getByRole('menuitem', { name: 'Rút duyệt' }))
     const step = screen.getByRole('region', { name: 'Rút duyệt' })
     expect(step.textContent).toContain('Task về Cần sửa, điểm lần duyệt này bị gỡ cho tới khi duyệt lại.')

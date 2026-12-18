@@ -39,7 +39,7 @@ import {
   orderPath,
   useMediaQuery,
 } from '@vet/ui'
-import { AMAZON_LISTING_LABEL, CREATIVE_RATIO_LABEL, DESIGN_PRIORITIES, DESIGN_PRIORITY_LABEL, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, claimCategory, claimWithUndo, isOrderTask, type MoveRunner, ORDER_REFUSED, skuLabel, type Undoable, unclaimWithUndo, type UndoMove, useApproveDesignTask, useCancelDesignFix, useClaimDesignTask, useDesignTask, useLockDesignPoints, useResumeDesignTask, useSetDesignPriority, useUnclaimDesignTask, VIDEO_REVIEW_LABEL } from '../lib/design-board-api'
+import { AMAZON_LISTING_LABEL, CREATIVE_RATIO_LABEL, DESIGN_PRIORITIES, DESIGN_PRIORITY_LABEL, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, claimCategory, claimWithUndo, designTaskPath, isOrderTask, type MoveRunner, ORDER_REFUSED, skuLabel, type Undoable, unclaimWithUndo, type UndoMove, useApproveDesignTask, useCancelDesignFix, useClaimDesignTask, useDesignTask, useLockDesignPoints, useResumeDesignTask, useSetDesignPriority, useUnclaimDesignTask, VIDEO_REVIEW_LABEL } from '../lib/design-board-api'
 import { useDesignTaskChanged } from '../lib/design-board-realtime'
 import type { DesignActionState, DesignBoardOptions, DesignBriefShape, DesignOrderSheet, DesignPriority, DesignPrintSpec, DesignTaskFields, DesignTaskLink, DesignTaskSheet as SheetData, DesignTaskStatus } from '../types/design-board'
 
@@ -566,6 +566,14 @@ function SheetBody({
     })
     return saved
   }
+  // Through a promise, so that a browser with no clipboard (a page that is not secure) is told as a refusal is.
+  const copyLink = () =>
+    void Promise.resolve()
+      .then(() => navigator.clipboard.writeText(`${location.origin}${designTaskPath(task.name)}`))
+      .then(
+        () => onSay('Đã chép link task.'),
+        () => onSay('Không chép được link. Hãy chép từ thanh địa chỉ.'),
+      )
   const press = (key: ButtonKey) => {
     opener.current = key
     if (key === 'claim' && isOrderTask(task) && options?.order_categories?.length) {
@@ -685,7 +693,7 @@ function SheetBody({
             />
             </div>
           ) : (
-            <ActionBar barRef={bar} entries={entries.filter((entry) => !pinned.includes(entry))} states={states} busy={busy || !options} onPress={press} fold={phone ? 'phone' : 'desktop'} />
+            <ActionBar barRef={bar} entries={entries.filter((entry) => !pinned.includes(entry))} states={states} busy={busy || !options} onPress={press} fold={phone ? 'phone' : 'desktop'} onCopyLink={copyLink} />
           )}
           {/* A task waiting on its Creative Lead puts the hand-ins first, so the work shows without a scroll; DOM order = visual order. */}
           {reviewing ? roundsBlock : null}
@@ -922,6 +930,7 @@ function ActionBar({
   onPress,
   pinned = false,
   fold,
+  onCopyLink,
 }: {
   barRef: React.RefObject<HTMLDivElement | null>
   entries: typeof BUTTONS
@@ -931,6 +940,8 @@ function ActionBar({
   pinned?: boolean
   /** Past the main moves, the others wait in a "Thêm" menu: by `foldActions` on a phone, by `mainActions` on a computer. */
   fold?: 'phone' | 'desktop'
+  /** The link of the task, as the last item of the "Thêm" menu when the bar has one. */
+  onCopyLink?: () => void
 }) {
   if (!entries.length) return null
   const { shown, more } = fold === 'phone' ? foldActions(entries, states) : fold === 'desktop' ? mainActions(entries, states) : { shown: entries, more: [] }
@@ -1007,6 +1018,14 @@ function ActionBar({
                 </Fragment>
               )
             })}
+            {onCopyLink ? (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem className="mobile:min-h-11" onSelect={onCopyLink}>
+                  Chép link task
+                </DropdownMenuItem>
+              </>
+            ) : null}
           </DropdownMenuContent>
         </DropdownMenu>
       ) : null}
