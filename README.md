@@ -45,8 +45,10 @@ space's id, label, icon, order, screens with the feature keys that show them, an
   dependency (`allow-remote=root`, which npm 12 needs). UI fixes that other apps share go to `vet-ui`, not here. The
   install of React, the router, nuqs, SWR, the Frappe SDK and the peers of `@vet/ui` comes from an `erp` checkout: set
   `VET_ERP_DIR` to its root and run `npm ci` in its `frontend/` first. The libraries this app shares with the shell are
-  exact versions equal to the ones in that checkout's `frontend/package.json`; `@vet/ui` may be a newer patch of the
-  same 0.minor than the shell's (`npm run check:versions` fails on any other drift); the tests and the types resolve the
+  exact versions equal to the ones in that checkout's `frontend/package.json` (this app's CI sets `VET_ALLOW_LEAD=1`
+  so a library may move here first, inside a major; erp's `child-apps` job demands them equal, so the erp pin of the
+  tag takes the same versions); `@vet/ui` may be a newer patch of the same 0.minor than the shell's
+  (`npm run check:versions` fails on any other drift); the tests and the types resolve the
   shared libraries there, so there is one React.
 - In `frontend/`: `npm ci`, then `npm run lint`, `npm run typecheck` (writes the git-ignored `tsconfig.erp.json`),
   `npm test` and `npm run build`; then `python -I scripts/check-space-file.py` checks `space.json` the way the Workspace
