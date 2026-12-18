@@ -133,6 +133,7 @@ export function useBoardKeys({
   onClaimStep,
   onSelect,
   onAction,
+  onUndo,
 }: {
   cards: DesignTaskCard[]
   enabled: boolean
@@ -149,6 +150,8 @@ export function useBoardKeys({
   /** Selects the focused card on X; null where the person may not select (or a bulk action runs): X is then no key of the board. */
   onSelect: ((task: string) => void) | null
   onAction: (action: BoardAction) => void
+  /** Takes back the move the toast on screen offers to (Ctrl or Cmd + Z); null while no toast offers one. */
+  onUndo: (() => void) | null
 }) {
   const read = useDesignTaskRead().run
   const approve = useApproveDesignTask().run
@@ -227,15 +230,25 @@ export function useBoardKeys({
   }
 
   // What the listeners, bound once, read when a key is pressed.
-  const latest = useRef({ cards, enabled, mayDecide, mayCreate, selecting, approveCard, claimCard, lookAt, onDecide, onSelect, onAction })
+  const latest = useRef({ cards, enabled, mayDecide, mayCreate, selecting, approveCard, claimCard, lookAt, onDecide, onSelect, onAction, onUndo })
   useEffect(() => {
-    latest.current = { cards, enabled, mayDecide, mayCreate, selecting, approveCard, claimCard, lookAt, onDecide, onSelect, onAction }
+    latest.current = { cards, enabled, mayDecide, mayCreate, selecting, approveCard, claimCard, lookAt, onDecide, onSelect, onAction, onUndo }
   })
 
   useEffect(() => {
     let spaceTaken = false
     const onKeyDown = (event: KeyboardEvent) => {
       const current = latest.current
+      // Ctrl or Cmd + Z (not the Shift one, which is redo) is the toast's "Hoàn tác" once, unless a field, a dialog or an open list takes the key.
+      if (event.key.toLowerCase() === 'z' && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey) {
+        if (!current.onUndo || event.defaultPrevented || typedIn(event.target) || document.querySelector(OVERLAY)) return
+        event.preventDefault()
+        if (event.repeat) return
+        const undo = current.onUndo
+        // Until the board has drawn again without the toast, a second press finds none.
+        latest.current = { ...current, onUndo: null }
+        return undo()
+      }
       const element = document.activeElement instanceof HTMLElement ? document.activeElement.closest<HTMLElement>(CARD) : null
       const focused = (element && current.cards.find((card) => card.name === element.dataset.task)) ?? null
       const key = boardKey(event, focused, current.mayDecide, document, current.mayCreate)
@@ -309,6 +322,7 @@ const SHORTCUTS: { keys: string[]; text: string; lead?: true; create?: true; min
   { keys: ['Esc'], text: 'Bỏ chọn các thẻ', select: true },
   { keys: ['Shift', 'X'], text: 'Xoá lọc' },
   { keys: ['Ctrl', 'K'], text: 'Tìm nhanh' },
+  { keys: ['Ctrl', 'Z'], text: 'Hoàn tác khi thông báo có nút "Hoàn tác" (Cmd + Z cũng được)' },
 ]
 
 /** The "?" of the board's head: the keys of the board, A and R only for who may decide, N only for who may create, X and Esc only for who may select. The ? key opens it too. */

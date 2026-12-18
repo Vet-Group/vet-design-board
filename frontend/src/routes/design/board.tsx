@@ -1171,6 +1171,7 @@ function BoardScreen({ scope, mayCreate: mayAsk, mayManage, mayWork, mayDecide }
   const shownCards = columns?.filter((column) => phone || !(doneOnly && column.status !== 'done' && column.count === 0) && !collapsed.has(column.status)).flatMap((column) => (lanes ? column.cards.filter((card) => !shutLanes.has(laneKey(card))) : column.cards)) ?? null
   const selection = useBoardSelection(shownCards, `${list}|${filterKey}`)
   const selecting = selection.picked.length > 0 || selection.busy
+  const toastUndo = shownToast?.undo
   const keys = useBoardKeys({
     cards: boardCards,
     enabled: !list && columns !== null,
@@ -1183,6 +1184,12 @@ function BoardScreen({ scope, mayCreate: mayAsk, mayManage, mayWork, mayDecide }
     onDecide: (task) => void setUrl({ task, decide: 1, step: null }),
     onClaimStep: (task) => void setUrl({ task, decide: null, step: 'claim' }),
     onSelect: mayManage && !selection.busy ? selection.toggle : null,
+    onUndo: toastUndo
+      ? () => {
+          void takeBack(toastUndo)
+          setToast(null)
+        }
+      : null,
     onAction: (action) => {
       // Where the role's first view is the person's own work the toggle is that view's button: the key turns it as the button does, and remembers it.
       if (action === 'mine') {

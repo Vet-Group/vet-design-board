@@ -395,6 +395,42 @@ describe('the keys of the board', () => {
     expect(await screen.findByText('Đã hoàn tác')).toBeTruthy()
   })
 
+  it('takes back the move of the toast on Ctrl+Z or Cmd+Z, once, and only while the toast offers it', async () => {
+    readRun.mockResolvedValue(sheet({ task: fields({ name: 'DT-0001', status: 'todo' }), actions: actions(['claim']) }))
+    claimRun.mockResolvedValue('in_progress')
+    unclaimRun.mockResolvedValue('todo')
+    renderBoard(['VET Designer'])
+    cardButton('MUG-ABC61').focus()
+    // No toast yet: nothing to take back, and the key stays the browser's.
+    expect(fireEvent.keyDown(document.activeElement!, { key: 'z', ctrlKey: true, cancelable: true })).toBe(true)
+    press('t')
+    await screen.findByRole('button', { name: 'Hoàn tác' })
+    // A field keeps the key (it is its own undo), and Shift is redo.
+    press('z', screen.getByLabelText('Tìm SKU'), { ctrlKey: true })
+    press('z', cardButton('MUG-ABC61'), { ctrlKey: true, shiftKey: true })
+    expect(unclaimRun).not.toHaveBeenCalled()
+    expect(fireEvent.keyDown(cardButton('MUG-ABC61'), { key: 'z', metaKey: true, cancelable: true })).toBe(false)
+    press('z', cardButton('MUG-ABC61'), { ctrlKey: true })
+    expect(await screen.findByText('Đã hoàn tác')).toBeTruthy()
+    // The toast is gone: a third press has nothing to take back.
+    press('z', cardButton('MUG-ABC61'), { ctrlKey: true })
+    expect(unclaimRun).toHaveBeenCalledTimes(1)
+    expect(unclaimRun).toHaveBeenCalledWith({ task: 'DT-0001', seen_status: 'in_progress' })
+  })
+
+  it('leaves Ctrl+Z alone while a dialog is open over the board', async () => {
+    readRun.mockResolvedValue(sheet({ task: fields({ name: 'DT-0001', status: 'todo' }), actions: actions(['claim']) }))
+    claimRun.mockResolvedValue('in_progress')
+    renderBoard(['VET Designer'])
+    cardButton('MUG-ABC61').focus()
+    press('t')
+    await screen.findByRole('button', { name: 'Hoàn tác' })
+    press('?')
+    await screen.findByRole('dialog', { name: 'Phím tắt của bảng' })
+    press('z', document.activeElement ?? document.body, { ctrlKey: true })
+    expect(unclaimRun).not.toHaveBeenCalled()
+  })
+
   it('takes nothing on T when the server refuses it, or the card is not waiting in "Chờ làm"', async () => {
     readRun.mockResolvedValue(sheet({ actions: actions([], { claim: { allowed: false, reason: 'Task này đã có người nhận.' } }) }))
     renderBoard(['VET Designer'])
