@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { FrappeContext } from 'frappe-react-sdk'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { personColours } from '@vet/ui'
 import { card, options } from '../../test-support/design-board-fixtures'
@@ -81,6 +82,53 @@ describe('BoardCard', () => {
       expect(fetched).toEqual([{ src: '/private/files/warm-once.png', referrerPolicy: 'no-referrer' }])
     } finally {
       vi.unstubAllGlobals()
+    }
+  })
+
+  it('reads the sheet ahead once a mouse or the focus rests on the card, not on a fly-over or a touch, and not again within 30 seconds', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    const get = vi.fn(() => Promise.resolve({ message: {} }))
+    const task = 'DT-WARM-1'
+    try {
+      // A task of its own: what was read ahead is remembered for a while, beyond a test.
+      render(
+        <FrappeContext.Provider value={{ call: { get } } as never}>
+          <BoardCard card={card({ name: task })} options={options()} density="wide" onOpen={vi.fn()} />
+        </FrappeContext.Provider>,
+      )
+      const opener = screen.getByRole('button', { name: /^MUG-ABC61/ })
+      // A fly-over, a touch and a click send nothing.
+      fireEvent.pointerEnter(opener, { pointerType: 'mouse' })
+      await act(() => vi.advanceTimersByTimeAsync(60))
+      fireEvent.pointerLeave(opener)
+      fireEvent.pointerEnter(opener, { pointerType: 'touch' })
+      fireEvent.pointerEnter(opener, { pointerType: 'mouse' })
+      fireEvent.click(opener)
+      await act(() => vi.advanceTimersByTimeAsync(500))
+      expect(get).not.toHaveBeenCalled()
+      // A mouse that rests reads the sheet, with the call and the parameters the sheet itself reads with.
+      fireEvent.pointerEnter(opener, { pointerType: 'mouse' })
+      await act(() => vi.advanceTimersByTimeAsync(150))
+      expect(get).toHaveBeenCalledTimes(1)
+      expect(get).toHaveBeenCalledWith('vet_design_board.screens.design_board.task', { name: task })
+      // Again within 30 seconds, by the mouse or the focus: nothing more.
+      fireEvent.pointerLeave(opener)
+      fireEvent.pointerEnter(opener, { pointerType: 'mouse' })
+      fireEvent.focus(opener)
+      await act(() => vi.advanceTimersByTimeAsync(500))
+      expect(get).toHaveBeenCalledTimes(1)
+      // After 30 seconds the focus reads it again, and leaving the card before the pause takes the read back.
+      await act(() => vi.advanceTimersByTimeAsync(30_000))
+      fireEvent.blur(opener)
+      fireEvent.focus(opener)
+      fireEvent.blur(opener)
+      await act(() => vi.advanceTimersByTimeAsync(500))
+      expect(get).toHaveBeenCalledTimes(1)
+      fireEvent.focus(opener)
+      await act(() => vi.advanceTimersByTimeAsync(150))
+      expect(get).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
     }
   })
 

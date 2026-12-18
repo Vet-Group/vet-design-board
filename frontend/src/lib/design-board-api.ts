@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useFrappeGetCall } from 'frappe-react-sdk'
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { FrappeContext, useFrappeGetCall, useSWRConfig, type FrappeConfig } from 'frappe-react-sdk'
 import { toUiError, useMutation, useQuery, type Mutation, type Query, type UiError } from '@vet/ui'
 import type {
   AmazonListing,
@@ -493,8 +493,39 @@ export function useDesignGrid(filters: DesignBoardFilters, sort: string, group: 
 export const useDesignColumnPage = (): Mutation<{ status: DesignColumnStatus; filters: string; start: number }, DesignBoardColumn> =>
   useMutation(DESIGN_BOARD_METHOD.column)
 
-export const useDesignTask = (name: string | null): Query<DesignTaskSheet> =>
-  useQuery(DESIGN_BOARD_METHOD.task, name ? { name } : undefined, name !== null)
+export const useDesignTask = (name: string | null): Query<DesignTaskSheet> => {
+  const query = useQuery<DesignTaskSheet>(DESIGN_BOARD_METHOD.task, name ? { name } : undefined, name !== null)
+  // A task read before (ahead, or on an earlier open) shows at once, with no skeleton: the read that follows replaces it.
+  return query.data && query.loading ? { ...query, loading: false } : query
+}
+
+/** A sheet read ahead stays as it was read for this long: asking again within it sends nothing. */
+const PREFETCH_FRESH_MS = 30_000
+const prefetched = new Map<string, number>()
+
+/**
+ * Reads the sheet of a task into the cache that `useDesignTask` reads from, so that opening it shows the task at once
+ * (the sheet still reads again as it opens). Only an answer that came back is written, and never over one already
+ * there: a read ahead still on its way must not make SWR drop the sheet's own read. A task read ahead in the last
+ * `PREFETCH_FRESH_MS` is not read again; a read that fails is left for the sheet to do.
+ */
+export function usePrefetchDesignTask(): (name: string) => void {
+  const call = (useContext(FrappeContext) as FrappeConfig | null)?.call
+  const { mutate } = useSWRConfig()
+  return useCallback(
+    (name: string) => {
+      const key = queryKey(DESIGN_BOARD_METHOD.task, { name })
+      const at = prefetched.get(key)
+      if (!call || (at !== undefined && Date.now() - at < PREFETCH_FRESH_MS)) return
+      prefetched.set(key, Date.now())
+      call
+        .get(DESIGN_BOARD_METHOD.task, { name })
+        .then((answer) => mutate(key, (current: unknown) => current ?? answer, { revalidate: false }))
+        .catch(() => prefetched.delete(key))
+    },
+    [call, mutate],
+  )
+}
 
 /** The sheet of a card read as it starts to be dragged: the server's answer for each move says where it may drop. */
 export const useDesignTaskRead = (): Mutation<{ name: string }, DesignTaskSheet> => useMutation(DESIGN_BOARD_METHOD.task)

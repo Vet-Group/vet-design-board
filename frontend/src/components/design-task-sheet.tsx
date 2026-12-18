@@ -39,7 +39,7 @@ import {
   orderPath,
   useMediaQuery,
 } from '@vet/ui'
-import { AMAZON_LISTING_LABEL, CREATIVE_RATIO_LABEL, DESIGN_PRIORITIES, DESIGN_PRIORITY_LABEL, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, claimCategory, claimWithUndo, isOrderTask, type MoveRunner, ORDER_REFUSED, skuLabel, type Undoable, unclaimWithUndo, type UndoMove, useApproveDesignTask, useCancelDesignFix, useClaimDesignTask, useDesignTask, useLockDesignPoints, useResumeDesignTask, useSetDesignPriority, useUnclaimDesignTask, VIDEO_REVIEW_LABEL } from '../lib/design-board-api'
+import { AMAZON_LISTING_LABEL, CREATIVE_RATIO_LABEL, DESIGN_PRIORITIES, DESIGN_PRIORITY_LABEL, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, claimCategory, claimWithUndo, designTaskPath, isOrderTask, type MoveRunner, ORDER_REFUSED, skuLabel, type Undoable, unclaimWithUndo, type UndoMove, useApproveDesignTask, useCancelDesignFix, useClaimDesignTask, useDesignTask, useLockDesignPoints, useResumeDesignTask, useSetDesignPriority, useUnclaimDesignTask, VIDEO_REVIEW_LABEL } from '../lib/design-board-api'
 import { useDesignTaskChanged } from '../lib/design-board-realtime'
 import type { DesignActionState, DesignBoardOptions, DesignBriefShape, DesignOrderSheet, DesignPriority, DesignPrintSpec, DesignTaskFields, DesignTaskLink, DesignTaskSheet as SheetData, DesignTaskStatus } from '../types/design-board'
 
@@ -212,6 +212,8 @@ export function DesignTaskSheet(props: {
   reviewer?: boolean
   onClose: () => void
   onOpenTask: (name: string) => void
+  /** J (1) and K (-1) in the open sheet: the board opens the next or the previous task of the column, and does nothing at its end. */
+  onStep?: (step: 1 | -1) => void
   /** Looks the link's name up as a SKU on the board, offered when no task answers to it. */
   onSearch?: (text: string) => void
   onCreateFrom: (prefill: TaskPrefill) => void
@@ -221,6 +223,9 @@ export function DesignTaskSheet(props: {
 }) {
   return props.task ? <OpenSheet key={props.task} {...props} task={props.task} /> : null
 }
+
+/** What lies over the sheet and keeps its keys: a confirmation, an open menu or list, the lightbox of a picture, a pin being placed. */
+const OVER_SHEET = '[role="alertdialog"], [role="menu"], [role="listbox"], .yarl__portal, [data-pin-composer]'
 
 /** How long a message of the sheet stays when it has no button. */
 const TOAST_MS = 6000
@@ -245,6 +250,7 @@ function OpenSheet({
   reviewer = false,
   onClose,
   onOpenTask,
+  onStep,
   onSearch,
   onCreateFrom,
   onDone,
@@ -327,6 +333,7 @@ function OpenSheet({
                 move={move}
                 reviewer={reviewer}
                 onOpenTask={onOpenTask}
+                onStep={onStep}
                 onCreateFrom={onCreateFrom}
                 onDone={(message, wasDecision, takeBack) => {
                   say(message, wasDecision, takeBack)
@@ -415,6 +422,7 @@ function SheetBody({
   move,
   reviewer,
   onOpenTask,
+  onStep,
   onCreateFrom,
   onDone,
   onPinned,
@@ -428,6 +436,7 @@ function SheetBody({
   move: MoveRunner
   reviewer: boolean
   onOpenTask: (name: string) => void
+  onStep?: (step: 1 | -1) => void
   onCreateFrom: (prefill: TaskPrefill) => void
   onDone: (message: string, decided?: boolean, takeBack?: () => void) => void
   onPinned: (message: string) => void
@@ -489,6 +498,25 @@ function SheetBody({
     opener.current = null
     pencilOpener.current = null
   }, [step])
+
+  // J and K go to the next and the previous task of the column, while the person is only reading: no step open or on its
+  // way, no field with the focus or with words in it (a comment being written), nothing laid over the sheet.
+  useEffect(() => {
+    if (!onStep || step || busy) return
+    const onKey = (event: KeyboardEvent) => {
+      const key = event.key.toLowerCase()
+      if ((key !== 'j' && key !== 'k') || event.repeat || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
+      const target = event.target
+      if (target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))) return
+      if (document.querySelectorAll('[role="dialog"]').length !== 1 || document.querySelector(OVER_SHEET)) return
+      const written = Array.from(document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('[role="dialog"] textarea, [role="dialog"] input:is(:not([type]), [type="text"], [type="search"], [type="url"], [type="number"], [type="email"])'))
+      if (written.some((field) => field.value.trim() !== '')) return
+      event.preventDefault()
+      onStep(key === 'j' ? 1 : -1)
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [onStep, step, busy])
 
   const back = () => {
     setAsking(null)
@@ -566,6 +594,15 @@ function SheetBody({
     })
     return saved
   }
+  // Through a promise, so that a browser with no clipboard (a page that is not secure) is told as a refusal is. The shell
+  // serves its screens under /workspace (the router's basename), as the link of the Lark card does.
+  const copyLink = () =>
+    void Promise.resolve()
+      .then(() => navigator.clipboard.writeText(`${location.origin}/workspace${designTaskPath(task.name)}`))
+      .then(
+        () => onSay('Đã chép link task.'),
+        () => onSay('Không chép được link. Hãy chép từ thanh địa chỉ.'),
+      )
   const press = (key: ButtonKey) => {
     opener.current = key
     if (key === 'claim' && isOrderTask(task) && options?.order_categories?.length) {
@@ -685,7 +722,7 @@ function SheetBody({
             />
             </div>
           ) : (
-            <ActionBar barRef={bar} entries={entries.filter((entry) => !pinned.includes(entry))} states={states} busy={busy || !options} onPress={press} fold={phone ? 'phone' : 'desktop'} />
+            <ActionBar barRef={bar} entries={entries.filter((entry) => !pinned.includes(entry))} states={states} busy={busy || !options} onPress={press} fold={phone ? 'phone' : 'desktop'} onCopyLink={copyLink} />
           )}
           {/* A task waiting on its Creative Lead puts the hand-ins first, so the work shows without a scroll; DOM order = visual order. */}
           {reviewing ? roundsBlock : null}
@@ -922,6 +959,7 @@ function ActionBar({
   onPress,
   pinned = false,
   fold,
+  onCopyLink,
 }: {
   barRef: React.RefObject<HTMLDivElement | null>
   entries: typeof BUTTONS
@@ -931,6 +969,8 @@ function ActionBar({
   pinned?: boolean
   /** Past the main moves, the others wait in a "Thêm" menu: by `foldActions` on a phone, by `mainActions` on a computer. */
   fold?: 'phone' | 'desktop'
+  /** The link of the task, as the last item of the "Thêm" menu when the bar has one. */
+  onCopyLink?: () => void
 }) {
   if (!entries.length) return null
   const { shown, more } = fold === 'phone' ? foldActions(entries, states) : fold === 'desktop' ? mainActions(entries, states) : { shown: entries, more: [] }
@@ -1007,6 +1047,14 @@ function ActionBar({
                 </Fragment>
               )
             })}
+            {onCopyLink ? (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem className="mobile:min-h-11" onSelect={onCopyLink}>
+                  Chép link task
+                </DropdownMenuItem>
+              </>
+            ) : null}
           </DropdownMenuContent>
         </DropdownMenu>
       ) : null}

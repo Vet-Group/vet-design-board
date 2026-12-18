@@ -53,7 +53,7 @@ import { Toggle } from './board-toggle'
 import { ColumnScroll, DragCard, DropColumn, laneKey, scrollWhileHeld, useBoardDrag, type BoardDrag } from './board-drag'
 import { useCardFlight } from './board-flip'
 import { groupLanes, LaneHeader, LANES_HINT } from './board-lanes'
-import { cardElement, errorText, nextInColumn, ShortcutHint, useBoardKeys } from './board-keys'
+import { cardElement, errorText, neighbourInColumn, nextInColumn, ShortcutHint, useBoardKeys } from './board-keys'
 import { BulkBar, useBoardSelection } from './board-select'
 import type {
   DesignBoardColumns,
@@ -1171,6 +1171,7 @@ function BoardScreen({ scope, mayCreate: mayAsk, mayManage, mayWork, mayDecide }
   const shownCards = columns?.filter((column) => phone || !(doneOnly && column.status !== 'done' && column.count === 0) && !collapsed.has(column.status)).flatMap((column) => (lanes ? column.cards.filter((card) => !shutLanes.has(laneKey(card))) : column.cards)) ?? null
   const selection = useBoardSelection(shownCards, `${list}|${filterKey}`)
   const selecting = selection.picked.length > 0 || selection.busy
+  const toastUndo = shownToast?.undo
   const keys = useBoardKeys({
     cards: boardCards,
     enabled: !list && columns !== null,
@@ -1183,6 +1184,12 @@ function BoardScreen({ scope, mayCreate: mayAsk, mayManage, mayWork, mayDecide }
     onDecide: (task) => void setUrl({ task, decide: 1, step: null }),
     onClaimStep: (task) => void setUrl({ task, decide: null, step: 'claim' }),
     onSelect: mayManage && !selection.busy ? selection.toggle : null,
+    onUndo: toastUndo
+      ? () => {
+          void takeBack(toastUndo)
+          setToast(null)
+        }
+      : null,
     onAction: (action) => {
       // Where the role's first view is the person's own work the toggle is that view's button: the key turns it as the button does, and remembers it.
       if (action === 'mine') {
@@ -1474,6 +1481,11 @@ function BoardScreen({ scope, mayCreate: mayAsk, mayManage, mayWork, mayDecide }
         move={move}
         onClose={() => open(null)}
         onOpenTask={open}
+        onStep={(step) => {
+          const next = url.task ? neighbourInColumn(url.task, step) : null
+          // Replaced, not pushed: going through fifteen tasks with J must not take fifteen Backs to leave the sheet.
+          if (next) void setUrl({ task: next, decide: null, step: null }, { history: 'replace' })
+        }}
         onSearch={(text) => void setUrl({ task: null, decide: null, step: null, q: text.trim() || null, page: 1 })}
         onCreateFrom={(prefill) => {
           open(null)

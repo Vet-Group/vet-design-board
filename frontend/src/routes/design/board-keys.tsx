@@ -99,15 +99,25 @@ function lookedRound(sheet: DesignTaskSheet): DesignTaskRound | null {
 
 export const cardElement = (name: string): HTMLElement | undefined => Array.from(document.querySelectorAll<HTMLElement>(CARD)).find((element) => element.dataset.task === name)
 
-/** The card the focus goes to once `name` leaves its column: the one under it, else the one above. */
-export function nextInColumn(name: string): string | null {
+/** The cards of the column of `name` in J and K order (on a board of lanes the column is several cells), and where `name` stands among them. */
+function columnOf(name: string): { list: HTMLElement[]; at: number } | null {
   const element = cardElement(name)
   const status = element?.closest<HTMLElement>('[data-column]')?.dataset.column
   if (!element || !status) return null
-  // The whole column, in J and K order: on a board of lanes the column is several cells.
   const list = cardElements().filter((entry) => entry.closest<HTMLElement>('[data-column]')?.dataset.column === status)
-  const at = list.indexOf(element)
-  return (list[at + 1] ?? list[at - 1])?.dataset.task ?? null
+  return { list, at: list.indexOf(element) }
+}
+
+/** The card the focus goes to once `name` leaves its column: the one under it, else the one above. */
+export function nextInColumn(name: string): string | null {
+  const column = columnOf(name)
+  return column ? (column.list[column.at + 1] ?? column.list[column.at - 1])?.dataset.task ?? null : null
+}
+
+/** The card after (`step` 1) or before (-1) `name` in its column, as the board draws it under its filters; null at the end of the column. */
+export function neighbourInColumn(name: string, step: 1 | -1): string | null {
+  const column = columnOf(name)
+  return column?.list[column.at + step]?.dataset.task ?? null
 }
 
 const cardElements = (): HTMLElement[] =>
@@ -133,6 +143,7 @@ export function useBoardKeys({
   onClaimStep,
   onSelect,
   onAction,
+  onUndo,
 }: {
   cards: DesignTaskCard[]
   enabled: boolean
@@ -149,6 +160,8 @@ export function useBoardKeys({
   /** Selects the focused card on X; null where the person may not select (or a bulk action runs): X is then no key of the board. */
   onSelect: ((task: string) => void) | null
   onAction: (action: BoardAction) => void
+  /** Takes back the move the toast on screen offers to (Ctrl or Cmd + Z); null while no toast offers one. */
+  onUndo: (() => void) | null
 }) {
   const read = useDesignTaskRead().run
   const approve = useApproveDesignTask().run
@@ -227,15 +240,25 @@ export function useBoardKeys({
   }
 
   // What the listeners, bound once, read when a key is pressed.
-  const latest = useRef({ cards, enabled, mayDecide, mayCreate, selecting, approveCard, claimCard, lookAt, onDecide, onSelect, onAction })
+  const latest = useRef({ cards, enabled, mayDecide, mayCreate, selecting, approveCard, claimCard, lookAt, onDecide, onSelect, onAction, onUndo })
   useEffect(() => {
-    latest.current = { cards, enabled, mayDecide, mayCreate, selecting, approveCard, claimCard, lookAt, onDecide, onSelect, onAction }
+    latest.current = { cards, enabled, mayDecide, mayCreate, selecting, approveCard, claimCard, lookAt, onDecide, onSelect, onAction, onUndo }
   })
 
   useEffect(() => {
     let spaceTaken = false
     const onKeyDown = (event: KeyboardEvent) => {
       const current = latest.current
+      // Ctrl or Cmd + Z (not the Shift one, which is redo) is the toast's "Hoàn tác" once, unless a field, a dialog or an open list takes the key.
+      if (event.key.toLowerCase() === 'z' && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey) {
+        if (!current.onUndo || event.defaultPrevented || typedIn(event.target) || document.querySelector(OVERLAY)) return
+        event.preventDefault()
+        if (event.repeat) return
+        const undo = current.onUndo
+        // Until the board has drawn again without the toast, a second press finds none.
+        latest.current = { ...current, onUndo: null }
+        return undo()
+      }
       const element = document.activeElement instanceof HTMLElement ? document.activeElement.closest<HTMLElement>(CARD) : null
       const focused = (element && current.cards.find((card) => card.name === element.dataset.task)) ?? null
       const key = boardKey(event, focused, current.mayDecide, document, current.mayCreate)
@@ -294,7 +317,7 @@ export function useBoardKeys({
 }
 
 const SHORTCUTS: { keys: string[]; text: string; lead?: true; create?: true; mine?: true; select?: true }[] = [
-  { keys: ['J', 'K'], text: 'Thẻ sau, thẻ trước' },
+  { keys: ['J', 'K'], text: 'Thẻ sau, thẻ trước (cả khi đang mở task, cùng cột)' },
   { keys: ['Space'], text: 'Xem nhanh ảnh' },
   { keys: ['Enter'], text: 'Mở task' },
   { keys: ['A'], text: 'Duyệt kết quả đang chờ', lead: true },
@@ -309,6 +332,7 @@ const SHORTCUTS: { keys: string[]; text: string; lead?: true; create?: true; min
   { keys: ['Esc'], text: 'Bỏ chọn các thẻ', select: true },
   { keys: ['Shift', 'X'], text: 'Xoá lọc' },
   { keys: ['Ctrl', 'K'], text: 'Tìm nhanh' },
+  { keys: ['Ctrl', 'Z'], text: 'Hoàn tác khi thông báo có nút "Hoàn tác" (Cmd + Z cũng được)' },
 ]
 
 /** The "?" of the board's head: the keys of the board, A and R only for who may decide, N only for who may create, X and Esc only for who may select. The ? key opens it too. */

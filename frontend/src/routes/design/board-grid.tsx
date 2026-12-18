@@ -396,6 +396,10 @@ function gridColumns(options: DesignBoardOptions | null, withSales: boolean, lin
 const ALL_COLUMNS = gridColumns(null, true, '', 0, () => undefined)
 export const GRID_COLUMN_IDS = ALL_COLUMNS.map((column) => column.id as string)
 /** The width each column comes with: only a width that differs from it goes to the address (a saved view's query is short). */
+const MIN_WIDTH = 60
+const MAX_WIDTH = 600
+/** What an arrow key on a column's edge widens or narrows it by. */
+const RESIZE_STEP = 16
 const DEFAULT_WIDTHS = Object.fromEntries(ALL_COLUMNS.map((column) => [column.id as string, column.size]))
 
 /** On a phone a tap on a row opens its task, unless it was on a button or a link, or ended a text selection. */
@@ -693,7 +697,7 @@ export function BoardGrid({
     // The new width applies when the drag ends: the rows are drawn once, not on every move of the mouse.
     onColumnSizingChange: (updater) => setPrefs({ sizes: typeof updater === 'function' ? updater(prefs.sizes) : updater }),
     columnResizeMode: 'onEnd',
-    defaultColumn: { minSize: 60, maxSize: 600 },
+    defaultColumn: { minSize: MIN_WIDTH, maxSize: MAX_WIDTH },
   })
   const resizing = table.getState().columnSizingInfo
 
@@ -1129,14 +1133,26 @@ export function BoardGrid({
                       <span className="truncate">{label}</span>
                       {sort === 'asc' ? <ArrowUp aria-hidden className="size-3.5 flex-none" /> : sort === 'desc' ? <ArrowDown aria-hidden className="size-3.5 flex-none" /> : null}
                     </button>
-                    {/* Drag the edge to widen the column; a double click puts it back. */}
+                    {/* Drag the edge to widen the column, or reach it with Tab and use the left and right arrows; a double click puts it back. */}
                     <span
-                      aria-hidden
+                      role="separator"
+                      tabIndex={0}
+                      aria-orientation="vertical"
+                      aria-label={`Độ rộng cột ${label}`}
+                      aria-valuenow={Math.round(header.column.getSize())}
+                      aria-valuemin={MIN_WIDTH}
+                      aria-valuemax={MAX_WIDTH}
+                      onKeyDown={(event) => {
+                        if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+                        event.preventDefault()
+                        const width = Math.min(Math.max(Math.round(header.column.getSize()) + (event.key === 'ArrowRight' ? RESIZE_STEP : -RESIZE_STEP), MIN_WIDTH), MAX_WIDTH)
+                        table.setColumnSizing((sizes) => ({ ...sizes, [header.column.id]: width }))
+                      }}
                       onMouseDown={header.getResizeHandler()}
                       onTouchStart={header.getResizeHandler()}
                       onDoubleClick={() => header.column.resetSize()}
                       style={header.column.getIsResizing() ? { transform: `translateX(${resizing.deltaOffset ?? 0}px)` } : undefined}
-                      className={cn('absolute -right-1 top-0 z-[1] h-full w-2 cursor-col-resize touch-none select-none hover:bg-line-strong', header.column.getIsResizing() && 'bg-accent')}
+                      className={cn('absolute -right-1 top-0 z-[1] h-full w-2 cursor-col-resize touch-none select-none hover:bg-line-strong focus-visible:bg-accent focus-visible:outline-none', header.column.getIsResizing() && 'bg-accent')}
                     />
                   </th>
                 )

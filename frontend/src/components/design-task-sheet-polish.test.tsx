@@ -193,7 +193,7 @@ describe('DesignTaskSheet cancel', () => {
   it('is one entry for the requester and for the person who voids: no separate "Rút yêu cầu"', async () => {
     renderSheet(sheet({ actions: actions(['priority', 'void', 'pause'], {}, NOT_NOW) }))
     await openMore()
-    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Tạm ngưng', 'Huỷ task'])
+    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Tạm ngưng', 'Huỷ task', 'Chép link task'])
   })
 
   it('withdraws for the requester: asks for a reason first, then says so and hands focus back', async () => {
@@ -319,11 +319,32 @@ describe('DesignTaskSheet on a phone', () => {
     expect(within(others).getAllByRole('button').map((button) => button.textContent)).toEqual(['Giao cho', 'Sửa yêu cầu', 'Thêm'])
     await userEvent.click(within(others).getByRole('button', { name: 'Thêm' }))
     const items = screen.getAllByRole('menuitem')
-    expect(items.map((item) => item.textContent)).toEqual(['Tạm ngưng', 'Thêm SKU khác', 'Huỷ task'])
+    expect(items.map((item) => item.textContent)).toEqual(['Tạm ngưng', 'Thêm SKU khác', 'Huỷ task', 'Chép link task'])
     expect(items[2]!.className).toContain('text-danger-strong')
-    expect(screen.getAllByRole('separator')).toHaveLength(1)
+    // One before the moves that end the task, one before the link.
+    expect(screen.getAllByRole('separator')).toHaveLength(2)
     await userEvent.click(items[2]!)
     expect(screen.queryByRole('group', { name: 'Thao tác' })).toBeNull()
+  })
+
+  it('copies the link of the task from the "Thêm" menu and says so, or says it could not', async () => {
+    const writeText = vi.fn<(text: string) => Promise<void>>(() => Promise.resolve())
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    renderSheet(sheet({ actions: actions(['assign', 'update', 'pause', 'sibling', 'void', 'priority']) }))
+    await userEvent.click(screen.getByRole('button', { name: 'Thêm' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Chép link task' }))
+    expect(writeText).toHaveBeenCalledTimes(1)
+    expect(writeText).toHaveBeenCalledWith(`${location.origin}/workspace/design/board?task=${encodeURIComponent(sheet().task.name)}`)
+    expect((await screen.findByRole('status', { name: 'Kết quả thao tác' })).textContent).toBe('Đã chép link task.')
+    // A browser that refuses the write, or has no clipboard at all (a page that is not secure).
+    writeText.mockRejectedValueOnce(new Error('denied'))
+    await userEvent.click(screen.getByRole('button', { name: 'Thêm' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Chép link task' }))
+    await waitFor(() => expect(screen.getByRole('status', { name: 'Kết quả thao tác' }).textContent).toContain('Không chép được link'))
+    Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true })
+    await userEvent.click(screen.getByRole('button', { name: 'Thêm' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Chép link task' }))
+    await waitFor(() => expect(screen.getByRole('status', { name: 'Kết quả thao tác' }).textContent).toContain('Không chép được link'))
   })
 
   it('gives the focus back to the "Thêm" button after a step opened from its menu', async () => {
@@ -361,10 +382,10 @@ describe('DesignTaskSheet on a phone', () => {
     await userEvent.click(more)
     expect(more.getAttribute('aria-expanded')).toBe('true')
     const items = screen.getAllByRole('menuitem')
-    expect(items.map((item) => item.textContent)).toEqual(['Tạm ngưngTask đang tạm ngưng.', 'Thêm SKU khác', 'Huỷ task'])
+    expect(items.map((item) => item.textContent)).toEqual(['Tạm ngưngTask đang tạm ngưng.', 'Thêm SKU khác', 'Huỷ task', 'Chép link task'])
     expect(items[0]!.getAttribute('aria-disabled')).toBe('true')
     expect(items[2]!.className).toContain('text-danger-strong')
-    expect(screen.getAllByRole('separator')).toHaveLength(1)
+    expect(screen.getAllByRole('separator')).toHaveLength(2)
   })
 
   it('keeps a refused move of the menu in the keyboard order, reads its reason, and does nothing when it is chosen', async () => {
@@ -413,7 +434,7 @@ describe('DesignTaskSheet on a phone', () => {
     const bar = screen.getByRole('group', { name: 'Thao tác' })
     expect(within(bar).getAllByRole('button').map((button) => button.textContent)).toEqual(['Gửi kết quả', 'Trả lại việc', 'Giao cho', 'Thêm'])
     await userEvent.click(within(bar).getByRole('button', { name: 'Thêm' }))
-    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Sửa yêu cầu', 'Tạm ngưng'])
+    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Sửa yêu cầu', 'Tạm ngưng', 'Chép link task'])
   })
 
   it('shows a single allowed move that would be alone in the menu as a plain button', () => {
