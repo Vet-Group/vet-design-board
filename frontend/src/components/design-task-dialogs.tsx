@@ -107,6 +107,27 @@ function focusField(root: HTMLElement, label: string) {
   if (found?.htmlFor) document.getElementById(found.htmlFor)?.focus()
 }
 
+/** What a reason field says when its step is confirmed with none; the server answers the same (`design_task_flow.REASON_MISSING`). */
+const REASON_MISSING = 'Cần ghi lý do.'
+
+/**
+ * The reason a step needs before its confirm: the field turns red only once the confirm is pressed with none (not while it
+ * is still empty and untouched), and the focus goes back to it. `ready` says whether the step may go on.
+ */
+export function useRequiredReason(reason: string, label = 'Lý do') {
+  const [tried, setTried] = useState(false)
+  const missing = reason.trim() === ''
+  return {
+    error: tried && missing ? REASON_MISSING : undefined,
+    ready: (event: { currentTarget: Element }) => {
+      setTried(true)
+      const root = event.currentTarget.closest('section')
+      if (missing && root instanceof HTMLElement) focusField(root, label)
+      return !missing
+    },
+  }
+}
+
 /**
  * The label of a field that must be filled, with a red mark a screen reader skips: the control says `aria-required`, and
  * the field keeps its name ("Còn thiếu" at the foot names what is missing in words).
