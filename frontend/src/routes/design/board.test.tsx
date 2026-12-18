@@ -1591,6 +1591,62 @@ describe('DesignBoard address', () => {
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: /MUG-ABC61/ })))
   })
 
+  it('opens the next and the previous task of the column on J and K in the open sheet, and nothing past the end', async () => {
+    state.board = query(board([card({ name: 'DT-0001' }), card({ name: 'DT-0002', sku: 'MUG-ABC62' }), card({ name: 'DT-0003', sku: 'MUG-ABC63', status: 'in_progress' })]))
+    const asked = () => new URLSearchParams(window.location.search).get('task')
+    state.sheet = sheet()
+    renderBoard('/design/board?task=DT-0001')
+    await screen.findByRole('dialog', { name: 'MUG-ABC61' })
+    // The first task of the column has none before it.
+    fireEvent.keyDown(document.body, { key: 'k' })
+    expect(asked()).toBe('DT-0001')
+    state.sheet = sheet({ task: fields({ name: 'DT-0002', sku: 'MUG-ABC62' }) })
+    fireEvent.keyDown(document.body, { key: 'j' })
+    await waitFor(() => expect(asked()).toBe('DT-0002'))
+    await screen.findByRole('dialog', { name: 'MUG-ABC62' })
+    // The last of "Chờ làm": the task of the next column is not its next.
+    fireEvent.keyDown(document.body, { key: 'j' })
+    expect(asked()).toBe('DT-0002')
+    state.sheet = sheet()
+    fireEvent.keyDown(document.body, { key: 'K' })
+    await waitFor(() => expect(asked()).toBe('DT-0001'))
+  })
+
+  it('leaves J and K to a field, a comment being written and a key with a modifier in the open sheet', async () => {
+    state.board = query(board([card({ name: 'DT-0001' }), card({ name: 'DT-0002', sku: 'MUG-ABC62' })]))
+    state.sheet = sheet()
+    renderBoard('/design/board?task=DT-0001')
+    const dialog = await screen.findByRole('dialog', { name: 'MUG-ABC61' })
+    const asked = () => new URLSearchParams(window.location.search).get('task')
+    const box = within(dialog).getByRole('textbox', { name: 'Viết bình luận' })
+    // Typed into the field, J is a letter.
+    await userEvent.type(box, 'j')
+    expect(asked()).toBe('DT-0001')
+    // The words stay in the box: with the focus elsewhere, J still keeps the person on the task they are writing about.
+    box.blur()
+    fireEvent.keyDown(document.body, { key: 'j' })
+    expect(asked()).toBe('DT-0001')
+    await userEvent.clear(box)
+    box.blur()
+    fireEvent.keyDown(document.body, { key: 'j', ctrlKey: true })
+    fireEvent.keyDown(document.body, { key: 'j', shiftKey: true })
+    expect(asked()).toBe('DT-0001')
+    state.sheet = sheet({ task: fields({ name: 'DT-0002', sku: 'MUG-ABC62' }) })
+    fireEvent.keyDown(document.body, { key: 'j' })
+    await waitFor(() => expect(asked()).toBe('DT-0002'))
+  })
+
+  it('leaves J and K alone while a step of the sheet is open', async () => {
+    state.board = query(board([card({ name: 'DT-0001' }), card({ name: 'DT-0002', sku: 'MUG-ABC62' })]))
+    state.sheet = sheet({ actions: actions(['pause']) })
+    renderBoard('/design/board?task=DT-0001')
+    const dialog = await screen.findByRole('dialog', { name: 'MUG-ABC61' })
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Tạm ngưng' }))
+    await within(dialog).findByRole('button', { name: 'Quay lại' })
+    fireEvent.keyDown(document.body, { key: 'j' })
+    expect(new URLSearchParams(window.location.search).get('task')).toBe('DT-0001')
+  })
+
   it('says what a step of the open sheet did once, in the sheet, with no toast of the board beside it', async () => {
     state.board = query(board([card()]))
     state.sheet = sheet({ actions: actions(['claim']) })

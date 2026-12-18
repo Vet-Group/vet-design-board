@@ -212,6 +212,8 @@ export function DesignTaskSheet(props: {
   reviewer?: boolean
   onClose: () => void
   onOpenTask: (name: string) => void
+  /** J (1) and K (-1) in the open sheet: the board opens the next or the previous task of the column, and does nothing at its end. */
+  onStep?: (step: 1 | -1) => void
   /** Looks the link's name up as a SKU on the board, offered when no task answers to it. */
   onSearch?: (text: string) => void
   onCreateFrom: (prefill: TaskPrefill) => void
@@ -221,6 +223,9 @@ export function DesignTaskSheet(props: {
 }) {
   return props.task ? <OpenSheet key={props.task} {...props} task={props.task} /> : null
 }
+
+/** What lies over the sheet and keeps its keys: a confirmation, an open menu or list, the lightbox of a picture, a pin being placed. */
+const OVER_SHEET = '[role="alertdialog"], [role="menu"], [role="listbox"], .yarl__portal, [data-pin-composer]'
 
 /** How long a message of the sheet stays when it has no button. */
 const TOAST_MS = 6000
@@ -245,6 +250,7 @@ function OpenSheet({
   reviewer = false,
   onClose,
   onOpenTask,
+  onStep,
   onSearch,
   onCreateFrom,
   onDone,
@@ -327,6 +333,7 @@ function OpenSheet({
                 move={move}
                 reviewer={reviewer}
                 onOpenTask={onOpenTask}
+                onStep={onStep}
                 onCreateFrom={onCreateFrom}
                 onDone={(message, wasDecision, takeBack) => {
                   say(message, wasDecision, takeBack)
@@ -415,6 +422,7 @@ function SheetBody({
   move,
   reviewer,
   onOpenTask,
+  onStep,
   onCreateFrom,
   onDone,
   onPinned,
@@ -428,6 +436,7 @@ function SheetBody({
   move: MoveRunner
   reviewer: boolean
   onOpenTask: (name: string) => void
+  onStep?: (step: 1 | -1) => void
   onCreateFrom: (prefill: TaskPrefill) => void
   onDone: (message: string, decided?: boolean, takeBack?: () => void) => void
   onPinned: (message: string) => void
@@ -489,6 +498,25 @@ function SheetBody({
     opener.current = null
     pencilOpener.current = null
   }, [step])
+
+  // J and K go to the next and the previous task of the column, while the person is only reading: no step open or on its
+  // way, no field with the focus or with words in it (a comment being written), nothing laid over the sheet.
+  useEffect(() => {
+    if (!onStep || step || busy) return
+    const onKey = (event: KeyboardEvent) => {
+      const key = event.key.toLowerCase()
+      if ((key !== 'j' && key !== 'k') || event.repeat || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
+      const target = event.target
+      if (target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))) return
+      if (document.querySelectorAll('[role="dialog"]').length !== 1 || document.querySelector(OVER_SHEET)) return
+      const written = Array.from(document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('[role="dialog"] textarea, [role="dialog"] input:not([type="checkbox"], [type="radio"], [type="file"], [type="hidden"])'))
+      if (written.some((field) => field.value.trim() !== '')) return
+      event.preventDefault()
+      onStep(key === 'j' ? 1 : -1)
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [onStep, step, busy])
 
   const back = () => {
     setAsking(null)

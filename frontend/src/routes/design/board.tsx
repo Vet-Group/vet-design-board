@@ -53,7 +53,7 @@ import { Toggle } from './board-toggle'
 import { ColumnScroll, DragCard, DropColumn, laneKey, scrollWhileHeld, useBoardDrag, type BoardDrag } from './board-drag'
 import { useCardFlight } from './board-flip'
 import { groupLanes, LaneHeader, LANES_HINT } from './board-lanes'
-import { cardElement, errorText, nextInColumn, ShortcutHint, useBoardKeys } from './board-keys'
+import { cardElement, errorText, neighbourInColumn, nextInColumn, ShortcutHint, useBoardKeys } from './board-keys'
 import { BulkBar, useBoardSelection } from './board-select'
 import type {
   DesignBoardColumns,
@@ -1481,6 +1481,10 @@ function BoardScreen({ scope, mayCreate: mayAsk, mayManage, mayWork, mayDecide }
         move={move}
         onClose={() => open(null)}
         onOpenTask={open}
+        onStep={(step) => {
+          const next = url.task ? neighbourInColumn(url.task, step) : null
+          if (next) open(next)
+        }}
         onSearch={(text) => void setUrl({ task: null, decide: null, step: null, q: text.trim() || null, page: 1 })}
         onCreateFrom={(prefill) => {
           open(null)

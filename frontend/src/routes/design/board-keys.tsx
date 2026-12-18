@@ -99,15 +99,25 @@ function lookedRound(sheet: DesignTaskSheet): DesignTaskRound | null {
 
 export const cardElement = (name: string): HTMLElement | undefined => Array.from(document.querySelectorAll<HTMLElement>(CARD)).find((element) => element.dataset.task === name)
 
-/** The card the focus goes to once `name` leaves its column: the one under it, else the one above. */
-export function nextInColumn(name: string): string | null {
+/** The cards of the column of `name` in J and K order (on a board of lanes the column is several cells), and where `name` stands among them. */
+function columnOf(name: string): { list: HTMLElement[]; at: number } | null {
   const element = cardElement(name)
   const status = element?.closest<HTMLElement>('[data-column]')?.dataset.column
   if (!element || !status) return null
-  // The whole column, in J and K order: on a board of lanes the column is several cells.
   const list = cardElements().filter((entry) => entry.closest<HTMLElement>('[data-column]')?.dataset.column === status)
-  const at = list.indexOf(element)
-  return (list[at + 1] ?? list[at - 1])?.dataset.task ?? null
+  return { list, at: list.indexOf(element) }
+}
+
+/** The card the focus goes to once `name` leaves its column: the one under it, else the one above. */
+export function nextInColumn(name: string): string | null {
+  const column = columnOf(name)
+  return column ? (column.list[column.at + 1] ?? column.list[column.at - 1])?.dataset.task ?? null : null
+}
+
+/** The card after (`step` 1) or before (-1) `name` in its column, as the board draws it under its filters; null at the end of the column. */
+export function neighbourInColumn(name: string, step: 1 | -1): string | null {
+  const column = columnOf(name)
+  return column?.list[column.at + step]?.dataset.task ?? null
 }
 
 const cardElements = (): HTMLElement[] =>
@@ -307,7 +317,7 @@ export function useBoardKeys({
 }
 
 const SHORTCUTS: { keys: string[]; text: string; lead?: true; create?: true; mine?: true; select?: true }[] = [
-  { keys: ['J', 'K'], text: 'Thẻ sau, thẻ trước' },
+  { keys: ['J', 'K'], text: 'Thẻ sau, thẻ trước (cả khi đang mở task, cùng cột)' },
   { keys: ['Space'], text: 'Xem nhanh ảnh' },
   { keys: ['Enter'], text: 'Mở task' },
   { keys: ['A'], text: 'Duyệt kết quả đang chờ', lead: true },
