@@ -509,7 +509,7 @@ function SheetBody({
       const target = event.target
       if (target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))) return
       if (document.querySelectorAll('[role="dialog"]').length !== 1 || document.querySelector(OVER_SHEET)) return
-      const written = Array.from(document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('[role="dialog"] textarea, [role="dialog"] input:not([type="checkbox"], [type="radio"], [type="file"], [type="hidden"])'))
+      const written = Array.from(document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('[role="dialog"] textarea, [role="dialog"] input:is(:not([type]), [type="text"], [type="search"], [type="url"], [type="number"], [type="email"])'))
       if (written.some((field) => field.value.trim() !== '')) return
       event.preventDefault()
       onStep(key === 'j' ? 1 : -1)
@@ -594,10 +594,11 @@ function SheetBody({
     })
     return saved
   }
-  // Through a promise, so that a browser with no clipboard (a page that is not secure) is told as a refusal is.
+  // Through a promise, so that a browser with no clipboard (a page that is not secure) is told as a refusal is. The shell
+  // serves its screens under /workspace (the router's basename), as the link of the Lark card does.
   const copyLink = () =>
     void Promise.resolve()
-      .then(() => navigator.clipboard.writeText(`${location.origin}${designTaskPath(task.name)}`))
+      .then(() => navigator.clipboard.writeText(`${location.origin}/workspace${designTaskPath(task.name)}`))
       .then(
         () => onSay('Đã chép link task.'),
         () => onSay('Không chép được link. Hãy chép từ thanh địa chỉ.'),

@@ -505,7 +505,8 @@ const prefetched = new Map<string, number>()
 
 /**
  * Reads the sheet of a task into the cache that `useDesignTask` reads from, so that opening it shows the task at once
- * (the sheet still reads again as it opens, and the newer answer replaces this one). A task read ahead in the last
+ * (the sheet still reads again as it opens). Only an answer that came back is written, and never over one already
+ * there: a read ahead still on its way must not make SWR drop the sheet's own read. A task read ahead in the last
  * `PREFETCH_FRESH_MS` is not read again; a read that fails is left for the sheet to do.
  */
 export function usePrefetchDesignTask(): (name: string) => void {
@@ -517,7 +518,10 @@ export function usePrefetchDesignTask(): (name: string) => void {
       const at = prefetched.get(key)
       if (!call || (at !== undefined && Date.now() - at < PREFETCH_FRESH_MS)) return
       prefetched.set(key, Date.now())
-      mutate(key, call.get(DESIGN_BOARD_METHOD.task, { name }), { revalidate: false }).catch(() => prefetched.delete(key))
+      call
+        .get(DESIGN_BOARD_METHOD.task, { name })
+        .then((answer) => mutate(key, (current: unknown) => current ?? answer, { revalidate: false }))
+        .catch(() => prefetched.delete(key))
     },
     [call, mutate],
   )

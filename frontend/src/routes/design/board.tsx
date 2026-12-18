@@ -1483,7 +1483,8 @@ function BoardScreen({ scope, mayCreate: mayAsk, mayManage, mayWork, mayDecide }
         onOpenTask={open}
         onStep={(step) => {
           const next = url.task ? neighbourInColumn(url.task, step) : null
-          if (next) open(next)
+          // Replaced, not pushed: going through fifteen tasks with J must not take fifteen Backs to leave the sheet.
+          if (next) void setUrl({ task: next, decide: null, step: null }, { history: 'replace' })
         }}
         onSearch={(text) => void setUrl({ task: null, decide: null, step: null, q: text.trim() || null, page: 1 })}
         onCreateFrom={(prefill) => {

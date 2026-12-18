@@ -645,6 +645,19 @@ describe('usePrefetchDesignTask', () => {
     expect(get).toHaveBeenCalledTimes(4)
   })
 
+  it('keeps the read the sheet started while a read ahead was on its way, when the read ahead fails', async () => {
+    let fail: (reason: unknown) => void = () => {}
+    get.mockImplementationOnce(() => new Promise((_, reject) => (fail = reject)))
+    const { result } = renderHook(() => usePrefetchDesignTask(), { wrapper })
+    act(() => result.current('DT-RACE'))
+    get.mockResolvedValue({ message: sheet() })
+    const opened = renderHook(() => useDesignTask('DT-RACE'), { wrapper })
+    await waitFor(() => expect(opened.result.current.data?.task.name).toBe(sheet().task.name))
+    await act(async () => fail({ httpStatus: 502 }))
+    expect(opened.result.current.data?.task.name).toBe(sheet().task.name)
+    expect(opened.result.current.error).toBeFalsy()
+  })
+
   it('reads nothing where there is no connection to the server', async () => {
     const { result } = renderHook(() => usePrefetchDesignTask())
     await act(async () => result.current('DT-NO-CALL'))

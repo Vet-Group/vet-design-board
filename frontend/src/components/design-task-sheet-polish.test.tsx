@@ -334,7 +334,7 @@ describe('DesignTaskSheet on a phone', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Thêm' }))
     await userEvent.click(screen.getByRole('menuitem', { name: 'Chép link task' }))
     expect(writeText).toHaveBeenCalledTimes(1)
-    expect(writeText).toHaveBeenCalledWith(`${location.origin}/design/board?task=${encodeURIComponent(sheet().task.name)}`)
+    expect(writeText).toHaveBeenCalledWith(`${location.origin}/workspace/design/board?task=${encodeURIComponent(sheet().task.name)}`)
     expect((await screen.findByRole('status', { name: 'Kết quả thao tác' })).textContent).toBe('Đã chép link task.')
     // A browser that refuses the write, or has no clipboard at all (a page that is not secure).
     writeText.mockRejectedValueOnce(new Error('denied'))
