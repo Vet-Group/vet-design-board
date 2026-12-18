@@ -4,9 +4,9 @@ import type { ReactNode } from 'react'
 import { FrappeContext, useFrappeGetCall, useSWRConfig } from 'frappe-react-sdk'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { UiError } from '@vet/ui'
-import { board, card, row } from '../test-support/design-board-fixtures'
+import { board, card, row, sheet } from '../test-support/design-board-fixtures'
 import type { DesignBoardChanges, DesignBoardColumns, DesignColumnStatus } from '../types/design-board'
-import { boardKey, DESIGN_COLUMNS, designTaskPath, moveCard, patchBoard, useBoardPatch, MAX_UPLOAD_BYTES, UPLOADS_AT_ONCE, uploadImages, useDesignGrid, useOptimisticMove } from './design-board-api'
+import { boardKey, DESIGN_COLUMNS, designTaskPath, moveCard, patchBoard, useBoardPatch, MAX_UPLOAD_BYTES, UPLOADS_AT_ONCE, uploadImages, useDesignGrid, useDesignTask, useOptimisticMove, usePrefetchDesignTask } from './design-board-api'
 
 describe('moveCard', () => {
   const before = board([card({ name: 'DT-1' }), card({ name: 'DT-2', sku: 'MUG-ABC62' }), card({ name: 'DT-3', status: 'in_progress' })], { todo: 40 })
@@ -607,5 +607,47 @@ describe('useDesignGrid', () => {
     renderHook(() => useDesignGrid({ design_store: 'OFF' }, '', '', false), { wrapper })
     expect(get).not.toHaveBeenCalled()
     expect(post).not.toHaveBeenCalled()
+  })
+})
+
+describe('usePrefetchDesignTask', () => {
+  const get = vi.fn()
+  const wrapper = ({ children }: { children: ReactNode }) => <FrappeContext.Provider value={{ call: { get, post: vi.fn() } } as never}>{children}</FrappeContext.Provider>
+  const TASK = 'vet_design_board.screens.design_board.task'
+  afterEach(() => {
+    get.mockReset()
+    vi.useRealTimers()
+  })
+
+  it('puts the sheet where `useDesignTask` reads it, so that opening it shows the task with no wait', async () => {
+    get.mockResolvedValue({ message: sheet() })
+    const { result } = renderHook(() => usePrefetchDesignTask(), { wrapper })
+    await act(async () => result.current('DT-READ-AHEAD'))
+    expect(get).toHaveBeenCalledWith(TASK, { name: 'DT-READ-AHEAD' })
+    const opened = renderHook(() => useDesignTask('DT-READ-AHEAD'), { wrapper })
+    expect(opened.result.current.loading).toBe(false)
+    expect(opened.result.current.data?.task.name).toBe(sheet().task.name)
+  })
+
+  it('reads a task once in 30 seconds, and again after, and tries again after a read that failed', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    get.mockResolvedValue({ message: sheet() })
+    const { result } = renderHook(() => usePrefetchDesignTask(), { wrapper })
+    await act(async () => result.current('DT-FRESH'))
+    await act(async () => result.current('DT-FRESH'))
+    expect(get).toHaveBeenCalledTimes(1)
+    vi.setSystemTime(Date.now() + 31_000)
+    await act(async () => result.current('DT-FRESH'))
+    expect(get).toHaveBeenCalledTimes(2)
+    get.mockRejectedValueOnce({ httpStatus: 500 })
+    await act(async () => result.current('DT-FAILS'))
+    await act(async () => result.current('DT-FAILS'))
+    expect(get).toHaveBeenCalledTimes(4)
+  })
+
+  it('reads nothing where there is no connection to the server', async () => {
+    const { result } = renderHook(() => usePrefetchDesignTask())
+    await act(async () => result.current('DT-NO-CALL'))
+    expect(get).not.toHaveBeenCalled()
   })
 })

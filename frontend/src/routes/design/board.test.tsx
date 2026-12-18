@@ -161,6 +161,7 @@ vi.mock('../../lib/design-board-api', async (importOriginal) => ({
   useResumeDesignTask: () => ({ run: resumeRun, busy: false }),
   useCancelDesignFix: () => ({ run: vi.fn(), busy: false }),
   usePauseDesignTask: () => ({ run: pauseRun, busy: false }),
+  usePrefetchDesignTask: () => vi.fn(),
   useAssignDesignTask: () => ({ run: assignRun, busy: false }),
   useSetDesignPriority: () => ({ run: priorityRun, busy: false }),
   useUpdateDesignTask: () => ({ run: updateRun, busy: false }),

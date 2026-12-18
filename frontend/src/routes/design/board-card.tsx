@@ -1,5 +1,5 @@
 import { ImageIcon, Lock, Maximize2 } from 'lucide-react'
-import { Fragment, lazy, memo, Suspense, useState, type KeyboardEvent } from 'react'
+import { Fragment, lazy, memo, Suspense, useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { briefShapeText, DueSoonBadge, lateDays, PriorityChip, SalesChip, STATUS_TONE } from '../../components/design-task-sheet'
 import {
   Badge,
@@ -14,7 +14,7 @@ import {
   todayInVietnam,
   personColours,
 } from '@vet/ui'
-import { columnOf, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, isOrderTask, skuLabel } from '../../lib/design-board-api'
+import { columnOf, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, isOrderTask, skuLabel, usePrefetchDesignTask } from '../../lib/design-board-api'
 import type { DesignBoardOptions, DesignTaskCard, DesignTaskStatus } from '../../types/design-board'
 
 const loadLightbox = () => import('../../components/design-lightbox')
@@ -37,6 +37,9 @@ function warmQuickLook(full: string) {
   picture.referrerPolicy = 'no-referrer'
   picture.src = full
 }
+
+/** How long a mouse stays on a card, or the focus on it, before its sheet is read ahead: a quick fly-over reads nothing. */
+const WARM_SHEET_MS = 120
 
 /** How the board draws its cards: wide puts the cover on top; compact ("Gọn") the whole SKU across the top, then a small square beside one line of words each. */
 export type CardDensity = 'wide' | 'compact'
@@ -513,6 +516,15 @@ export const BoardCard = memo(function BoardCard({
 }) {
   const [looking, setLooking] = useState(false)
   const [claiming, setClaiming] = useState(false)
+  // The sheet is read ahead once the mouse or the focus has rested on the card, so that opening it shows the task at once.
+  const prefetch = usePrefetchDesignTask()
+  const warming = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const warmSheet = () => {
+    clearTimeout(warming.current)
+    warming.current = setTimeout(() => prefetch(card.name), WARM_SHEET_MS)
+  }
+  const coolSheet = () => clearTimeout(warming.current)
+  useEffect(() => coolSheet, [])
   // The cover that failed to load: no quick look on an image that is not there.
   const [failed, setFailed] = useState<string | null>(null)
   const compact = density === 'compact'
@@ -533,7 +545,15 @@ export const BoardCard = memo(function BoardCard({
         type="button"
         data-task={card.name}
         data-density={density}
-        onClick={(event) => (onSelect && (event.ctrlKey || event.metaKey) ? onSelect(card.name) : onOpen(card.name))}
+        onClick={(event) => {
+          // The sheet reads for itself as it opens.
+          coolSheet()
+          return onSelect && (event.ctrlKey || event.metaKey) ? onSelect(card.name) : onOpen(card.name)
+        }}
+        onPointerEnter={(event) => event.pointerType === 'mouse' && warmSheet()}
+        onPointerLeave={coolSheet}
+        onFocus={warmSheet}
+        onBlur={coolSheet}
         data-selected={selected || undefined}
         onKeyDown={onSpace}
         onKeyUp={onSpace}
