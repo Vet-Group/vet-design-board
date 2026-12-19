@@ -126,8 +126,8 @@ describe('DesignOverview', () => {
     expect(within(one).getAllByRole('link')[0]?.getAttribute('href')).toBe(`/design/board?view=list&status=todo&store=E2EDS&designer=${encodeURIComponent(DESIGNER)}&legacy=0`)
     expect(within(one).getByRole('link', { name: '2 task chờ làm, Designer One, Demo design store' })).toBeTruthy()
     expect(within(table).getByRole('link', { name: '7 task chờ làm, mọi designer, mọi store' })).toBeTruthy()
-    // The tasks nobody holds have no filter of their own on the board: their counts open nothing.
-    expect(within(rowNamed('Chưa giao')).queryAllByRole('link')).toEqual([])
+    // The tasks nobody holds open the board on its unassigned filter.
+    expect(within(rowNamed('Chưa giao')).getAllByRole('link').at(-1)?.getAttribute('href')).toBe('/design/board?view=list&status=todo&unassigned=1&legacy=0')
     const total = rowNamed('Tổng')
     expect(within(total).getAllByRole('cell').map((td) => td.textContent)).toEqual(['6', '1', '7'])
     expect(within(total).getAllByRole('link').at(-1)?.getAttribute('href')).toBe('/design/board?view=list&status=todo&legacy=0')

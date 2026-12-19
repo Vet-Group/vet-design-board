@@ -13,7 +13,7 @@ import { pickDayIn } from '../../test-support/pickers'
 import { actions, board, card, fields, options, round, row, sheet, DESIGNER, NOT_NOW, NO_RIGHT, OTHER_DESIGNER } from '../../test-support/design-board-fixtures'
 import type { DesignGrid } from '../../lib/design-board-api'
 import type { DesignBoardColumns, DesignBoardFilters, DesignBoardScope, DesignFilterTotals, DesignTaskCard, DesignBoardOptions, DesignDuplicate, DesignSkuSuggestion, DesignTaskRow, DesignTaskRows, DesignTaskSheet, DesignThemeSuggestion } from '../../types/design-board'
-import { countScope, DesignBoard } from './board'
+import { countScope, DesignBoard, overviewLink } from './board'
 import { CHECKING, NO_MOVE } from './board-drag'
 
 /** The line of the totals of the filters, among the other live regions of the screen. */
@@ -3222,7 +3222,7 @@ describe('the screens of the board, each locked to a scope by its route', () => 
 
   it.each(SCREENS)('links the %s screen to the overview of that screen only, and the board of every task to none', (scope, path) => {
     renderBoard(path, SELLER, ['VET Seller'], scope)
-    expect(screen.getByRole('link', { name: 'Tổng quan màn này' }).getAttribute('href')).toBe(`/design/overview?scope=${scope}`)
+    expect(screen.getByRole('link', { name: 'Tổng quan màn này' }).getAttribute('href')).toBe(`/design/overview?scope=${scope}&legacy=all`)
     cleanup()
     renderBoard('/design/board')
     expect(screen.queryByRole('link', { name: 'Tổng quan màn này' })).toBeNull()
@@ -3620,6 +3620,14 @@ describe('the approval day filter and the total of the filters', () => {
     state.totals = null
     renderBoard('/design/board')
     expect(totalsLine()).toBeUndefined()
+  })
+})
+
+describe('overviewLink', () => {
+  it('opens the overview of a screen on the source the board shows', () => {
+    expect(overviewLink('templates', null)).toBe('/design/overview?scope=templates&legacy=all')
+    expect(overviewLink('templates', 0)).toBe('/design/overview?scope=templates')
+    expect(overviewLink('order', 1)).toBe('/design/overview?scope=order&legacy=1')
   })
 })
 

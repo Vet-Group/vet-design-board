@@ -734,6 +734,13 @@ function listColumns(options: DesignBoardOptions | null, onOpen: (name: string) 
  * "Quá hạn" keeps only the open tasks past their deadline (`design_board._where`); a status in the free filter narrows
  * the statuses in a way too long to say here.
  */
+/** The overview of a screen counting the source the board shows: the board shows both sources when none is named,
+ * the overview counts ERP tasks unless told otherwise (`legacy=1` Lark, `all` both). */
+export function overviewLink(scope: string, legacy: number | null | undefined): string {
+  const source = legacy == null ? '&legacy=all' : legacy ? '&legacy=1' : ''
+  return `${DESIGN_OVERVIEW_PATH}?scope=${scope}${source}`
+}
+
 export function countScope(url: { status?: DesignTaskStatus | null; open?: number | null; legacy?: number | null; due?: string | null }, free: FreeCond | null): string {
   const overdue = url.due === 'overdue'
   const statuses = url.status
@@ -1330,7 +1337,7 @@ function BoardScreen({ scope, mayCreate: mayAsk, mayManage, mayWork, mayDecide }
             {/* Whoever reads the board reads the overview (`design_overview.overview` and the route share `design.board.read`). */}
             {scope ? (
               <Button asChild size="sm" variant="secondary" className="mobile:size-11 mobile:px-0">
-                <Link to={`${DESIGN_OVERVIEW_PATH}?scope=${scope}`}>
+                <Link to={overviewLink(scope, url.legacy)}>
                   <ChartColumn className="hidden size-4 mobile:block" aria-hidden />
                   <span className="mobile:sr-only">Tổng quan màn này</span>
                 </Link>
