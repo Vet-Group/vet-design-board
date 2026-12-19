@@ -146,6 +146,13 @@ describe('DesignOverview', () => {
     expect(within(nobody).queryByRole('link', { name: '2 task chờ làm, Chưa giao, Không có store' })).toBeNull()
   })
 
+  it('sums the column of no store in the footer whether the server sends an empty or a missing store', () => {
+    const none = null as unknown as string
+    state.overview = query({ month: '2026-12', cells: [cell({ design_store: none, todo: 3 }), cell({ designer: null, designer_name: null, design_store: none, todo: 2 })] })
+    renderOverview('/design/overview')
+    expect(within(rowNamed('Tổng')).getAllByRole('cell').map((td) => td.textContent)).toEqual(['5', '5'])
+  })
+
   it('keeps the filters and the status counted in the address and asks the server again', async () => {
     renderOverview('/design/overview?month=2026-11')
     expect(screen.getByRole('button', { name: 'Xong 11/2026 3' })).toBeTruthy()
