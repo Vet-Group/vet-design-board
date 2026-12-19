@@ -342,4 +342,66 @@ describe('DesignOverview', () => {
       await waitFor(() => expect(Object.fromEntries(search())).toEqual({ tab: 'lead', legacy: '1' }))
     })
   })
+
+  describe('by screen of the board', () => {
+    it('offers every screen under the names of the sidebar and keeps the choice in the address', async () => {
+      renderOverview('/design/overview?type=video', LEAD)
+      await userEvent.click(screen.getByRole('combobox', { name: 'Màn' }))
+      expect(within(await screen.findByRole('listbox')).getAllByRole('option').map((option) => option.textContent)).toEqual(['Tất cả', 'Mẫu thiết kế store', 'Video', 'Trả đơn khách', 'Thiết kế công ty'])
+      await userEvent.keyboard('{Escape}')
+      await choose(null, 'Màn', 'Trả đơn khách')
+      // A screen has decided the work type: the picker goes, and so does what the address said of it.
+      await waitFor(() => expect(Object.fromEntries(search())).toEqual({ scope: 'order' }))
+      expect(screen.queryByRole('combobox', { name: 'Loại việc' })).toBeNull()
+      expect(state.asked.at(-1)).toEqual({ month: todayInVietnam().slice(0, 7), scope: 'order' })
+      await choose(null, 'Màn', 'Tất cả')
+      await waitFor(() => expect(search().has('scope')).toBe(false))
+      expect(screen.getByRole('combobox', { name: 'Loại việc' })).toBeTruthy()
+    })
+
+    it('asks the counts, the performance and the figures of the Lead for the screen', async () => {
+      renderOverview('/design/overview?scope=video&month=2026-11', LEAD)
+      expect(state.asked.at(-1)).toEqual({ month: '2026-11', scope: 'video' })
+      await userEvent.click(screen.getByRole('button', { name: 'Hiệu suất designer' }))
+      await waitFor(() => expect(state.askedStats.at(-1)).toEqual({ params: { month: '2026-11', scope: 'video' }, enabled: true }))
+      await userEvent.click(screen.getByRole('button', { name: 'Chỉ số' }))
+      await waitFor(() => expect(state.askedLead.at(-1)).toEqual({ params: { month: '2026-11', scope: 'video' }, enabled: true }))
+      expect(screen.getByRole('combobox', { name: 'Màn' }).textContent).toContain('Video')
+    })
+
+    it('does not ask for a work type beside a screen', () => {
+      renderOverview('/design/overview?scope=templates&type=video&month=2026-11', LEAD)
+      expect(state.asked.at(-1)).toEqual({ month: '2026-11', scope: 'templates' })
+    })
+
+    it('opens the list of that screen from a count, and from the figures of the Lead', async () => {
+      renderOverview('/design/overview?scope=order&store=E2EDS&type=video', LEAD)
+      expect(within(rowNamed('Designer One')).getAllByRole('link')[0]?.getAttribute('href')).toBe(`/design/orders?view=list&status=todo&store=E2EDS&designer=${encodeURIComponent(DESIGNER)}&legacy=0`)
+      expect(within(rowNamed('Tổng')).getAllByRole('link').at(-1)?.getAttribute('href')).toBe('/design/orders?view=list&status=todo&store=E2EDS&legacy=0')
+      await userEvent.click(screen.getByRole('button', { name: 'Chỉ số' }))
+      const waiting = await screen.findByText(/^Chờ duyệt · bây giờ$/)
+      expect(within(waiting.parentElement as HTMLElement).getByRole('link', { name: 'Chờ duyệt: 4' }).getAttribute('href')).toBe('/design/orders?view=list&status=submitted&legacy=0&store=E2EDS')
+    })
+
+    it.each([
+      ['templates', '/design/templates'],
+      ['video', '/design/video'],
+      ['internal', '/design/internal'],
+    ])('opens the %s screen on %s', (scope, path) => {
+      renderOverview(`/design/overview?scope=${scope}`)
+      expect(within(rowNamed('Tổng')).getAllByRole('link').at(-1)?.getAttribute('href')).toBe(`${path}?view=list&status=todo&legacy=0`)
+    })
+
+    it('clears the screen with the other filters of an empty answer', async () => {
+      state.overview = query({ month: '2026-12', cells: [] })
+      renderOverview('/design/overview?scope=video')
+      await userEvent.click(screen.getByRole('button', { name: 'Xoá bộ lọc' }))
+      await waitFor(() => expect(search().toString()).toBe(''))
+    })
+
+    it('is not offered to a person who does not read the board', () => {
+      renderOverview('/design/overview?scope=video', ['design.points.read'])
+      expect(screen.queryByRole('combobox', { name: 'Màn' })).toBeNull()
+    })
+  })
 })

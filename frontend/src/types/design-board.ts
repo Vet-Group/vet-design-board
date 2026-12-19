@@ -598,6 +598,8 @@ export type DesignOverviewQuery = {
   design_store?: string
   /** The source counted: absent the board's own tasks, 1 the Lark rows, `all` both. */
   legacy?: 1 | 'all'
+  /** The screen of the board whose tasks are counted (`design_board.SCOPES`); absent: every task. */
+  scope?: DesignBoardScope
 }
 
 /** One designer's month in `design_overview.designer_stats`; a metric the tasks cannot give is null, never a wrong number. */

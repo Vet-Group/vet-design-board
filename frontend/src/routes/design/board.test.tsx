@@ -3220,6 +3220,18 @@ describe('the screens of the board, each locked to a scope by its route', () => 
     expect(screen.getByRole('heading', { name: title })).toBeTruthy()
   })
 
+  it.each(SCREENS)('links the %s screen to the overview of that screen only, and the board of every task to none', (scope, path) => {
+    renderBoard(path, SELLER, ['VET Seller'], scope)
+    expect(screen.getByRole('link', { name: 'Tổng quan màn này' }).getAttribute('href')).toBe(`/design/overview?scope=${scope}`)
+    cleanup()
+    renderBoard('/design/board')
+    expect(screen.queryByRole('link', { name: 'Tổng quan màn này' })).toBeNull()
+    cleanup()
+    // Whoever may not read the board reads no screen of it, and so is offered no way to its overview.
+    renderBoard(path, [], ['VET Seller'], scope)
+    expect(screen.queryByRole('link', { name: 'Tổng quan màn này' })).toBeNull()
+  })
+
   it.each([
     ['templates', '/design/templates', 'Không có task mẫu thiết kế store.'],
     ['video', '/design/video', 'Không có task video.'],
