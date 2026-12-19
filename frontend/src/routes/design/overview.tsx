@@ -365,9 +365,9 @@ function Matrix({
             {ordered.map((store) => (
               <td key={store} className={cellClass}>
                 <Count
-                  value={sum(cells.filter((cell) => cell.design_store === store), count)}
+                  value={sum(cells.filter((cell) => (cell.design_store ?? '') === store), count)}
                   to={boardLink(store, null)}
-                  label={name(sum(cells.filter((cell) => cell.design_store === store), count), 'mọi designer', storeLabel(store))}
+                  label={name(sum(cells.filter((cell) => (cell.design_store ?? '') === store), count), 'mọi designer', storeLabel(store))}
                 />
               </td>
             ))}
