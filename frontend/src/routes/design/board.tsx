@@ -727,6 +727,13 @@ function listColumns(options: DesignBoardOptions | null, onOpen: (name: string) 
   ]
 }
 
+/** The overview of a screen counting the source the board shows: the board shows both sources when none is named,
+ * the overview counts ERP tasks unless told otherwise (`legacy=1` Lark, `all` both). */
+export function overviewLink(scope: string, legacy: number | null | undefined): string {
+  const source = legacy == null ? '&legacy=all' : legacy ? '&legacy=1' : ''
+  return `${DESIGN_OVERVIEW_PATH}?scope=${scope}${source}`
+}
+
 /**
  * What the count of a list view covers, said above it. The views count different tasks (the board leaves the void and,
  * by default, the done tasks of past months out; the list, the grid and the pictures count every status and the Lark
@@ -1330,7 +1337,7 @@ function BoardScreen({ scope, mayCreate: mayAsk, mayManage, mayWork, mayDecide }
             {/* Whoever reads the board reads the overview (`design_overview.overview` and the route share `design.board.read`). */}
             {scope ? (
               <Button asChild size="sm" variant="secondary" className="mobile:size-11 mobile:px-0">
-                <Link to={`${DESIGN_OVERVIEW_PATH}?scope=${scope}`}>
+                <Link to={overviewLink(scope, url.legacy)}>
                   <ChartColumn className="hidden size-4 mobile:block" aria-hidden />
                   <span className="mobile:sr-only">Tổng quan màn này</span>
                 </Link>

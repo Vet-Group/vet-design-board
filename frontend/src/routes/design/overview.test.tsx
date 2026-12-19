@@ -126,13 +126,24 @@ describe('DesignOverview', () => {
     expect(within(one).getAllByRole('link')[0]?.getAttribute('href')).toBe(`/design/board?view=list&status=todo&store=E2EDS&designer=${encodeURIComponent(DESIGNER)}&legacy=0`)
     expect(within(one).getByRole('link', { name: '2 task chờ làm, Designer One, Demo design store' })).toBeTruthy()
     expect(within(table).getByRole('link', { name: '7 task chờ làm, mọi designer, mọi store' })).toBeTruthy()
-    // The tasks nobody holds have no filter of their own on the board: their counts open nothing.
-    expect(within(rowNamed('Chưa giao')).queryAllByRole('link')).toEqual([])
+    // The tasks nobody holds open the board on its unassigned filter.
+    expect(within(rowNamed('Chưa giao')).getAllByRole('link').at(-1)?.getAttribute('href')).toBe('/design/board?view=list&status=todo&unassigned=1&legacy=0')
     const total = rowNamed('Tổng')
     expect(within(total).getAllByRole('cell').map((td) => td.textContent)).toEqual(['6', '1', '7'])
     expect(within(total).getAllByRole('link').at(-1)?.getAttribute('href')).toBe('/design/board?view=list&status=todo&legacy=0')
     expect(screen.getByRole('button', { name: 'Chờ làm 7' }).getAttribute('aria-pressed')).toBe('true')
     expect(screen.getByRole('button', { name: 'Quá hạn 1' })).toBeTruthy()
+  })
+
+  it('heads the tasks of no store, and opens a store cell of the unassigned row on the unassigned filter', () => {
+    state.overview = query({ month: '2026-12', cells: [...CELLS, cell({ designer: null, designer_name: null, design_store: '', todo: 2 })] })
+    renderOverview('/design/overview')
+    const table = screen.getByRole('table', { name: 'Chờ làm theo designer và store' })
+    expect(within(table).getAllByRole('columnheader').map((head) => head.textContent)).toEqual(['Designer', 'Demo design store', 'Không có store', 'Old Lark store', 'Tổng'])
+    const nobody = rowNamed('Chưa giao')
+    expect(within(nobody).getByRole('link', { name: '4 task chờ làm, Chưa giao, Demo design store' }).getAttribute('href')).toBe('/design/board?view=list&status=todo&store=E2EDS&unassigned=1&legacy=0')
+    // The board has no filter for the tasks of no store: that cell is a plain number.
+    expect(within(nobody).queryByRole('link', { name: '2 task chờ làm, Chưa giao, Không có store' })).toBeNull()
   })
 
   it('keeps the filters and the status counted in the address and asks the server again', async () => {

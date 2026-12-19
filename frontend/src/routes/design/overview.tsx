@@ -44,6 +44,10 @@ const EMPTY_STATS = 'Không có task nào xong trong tháng này theo bộ lọc
 const NOBODY = 'Chưa giao'
 const cellClass = 'whitespace-nowrap border-b border-divider px-3 py-2 text-right'
 const firstClass = 'sticky left-0 z-[1] min-w-[140px] border-b border-divider bg-surface px-3 py-2 text-left font-normal [overflow-wrap:anywhere]'
+// The total stays in sight at the right edge while the stores scroll under it on a narrow screen.
+const totalClass = `${cellClass} sticky right-0 z-[1] bg-surface`
+// Order tasks carry no store: their column still needs a heading.
+const NO_STORE = 'Không có store'
 
 /** What the address carries (`?scope=&type=&month=&store=&legacy=1|all&count=&tab=`): `scope` is the screen of the board the
  * figures are of (absent: every task), which decides the work type; `count` is the status the table counts, `tab`
@@ -74,11 +78,11 @@ function matrix(cells: DesignOverviewCell[]): { people: PersonRow[]; stores: str
   for (const cell of cells) {
     const key = cell.designer ?? ''
     const row = people.get(key) ?? { designer: cell.designer, name: cell.designer ? cell.designer_name || cell.designer : NOBODY, cells: new Map() }
-    row.cells.set(cell.design_store, cell)
+    row.cells.set(cell.design_store ?? '', cell)
     people.set(key, row)
   }
   const sorted = [...people.values()].sort((a, b) => Number(a.designer === null) - Number(b.designer === null) || a.name.localeCompare(b.name, 'vi'))
-  return { people: sorted, stores: [...new Set(cells.map((cell) => cell.design_store))] }
+  return { people: sorted, stores: [...new Set(cells.map((cell) => cell.design_store ?? ''))] }
 }
 
 const sum = (cells: Iterable<DesignOverviewCell | undefined>, count: DesignOverviewCount): number => {
@@ -137,7 +141,7 @@ function OverviewScreen({ canBoard, canStats }: { canBoard: boolean; canStats: b
   const leadStats = useDesignLeadStats(leadParams, lead)
   const options = useDesignBoardOptions(canBoard)
   const stores = options.data?.stores ?? []
-  const storeLabel = (store: string) => stores.find((entry) => entry.name === store)?.label || store
+  const storeLabel = (store: string) => (store ? stores.find((entry) => entry.name === store)?.label || store : NO_STORE)
   const count = url.count
   const cells = overview.data?.cells ?? []
   const filtered = lead ? Boolean(scope || url.type || url.store) : Boolean(scope || url.type || url.store || url.legacy)
@@ -145,12 +149,14 @@ function OverviewScreen({ canBoard, canStats }: { canBoard: boolean; canStats: b
   // The list of the board under the same filters, narrowed to a store, a designer and the status counted. The board
   // has no month, so its done list would hold more than the done count of the month: that count opens nothing.
   const boardPath = scope ? SCOPE_SETUP[scope].path : DESIGN_BOARD_PATH
-  const boardLink = (store: string | null, designer: string | null): string | null => {
-    if (count === 'done') return null
+  const boardLink = (store: string | null, designer: string | null, unassigned = false): string | null => {
+    // The board has no filter for the tasks of no store, so their column opens nothing rather than every store.
+    if (count === 'done' || store === '') return null
     const query = new URLSearchParams({ view: 'list', ...(count === 'overdue' ? { due: 'overdue' } : { status: count }) })
     const where = store ?? url.store
     if (where) query.set('store', where)
     if (designer) query.set('designer', designer)
+    if (unassigned) query.set('unassigned', '1')
     if (type) query.set('type', type)
     // The board shows both sources when none is named; the overview counts the board's own tasks unless told otherwise,
     // so the link names the source it counted.
@@ -299,7 +305,7 @@ function Matrix({
   caption: string
   count: DesignOverviewCount
   storeLabel: (store: string) => string
-  boardLink: (store: string | null, designer: string | null) => string | null
+  boardLink: (store: string | null, designer: string | null, unassigned?: boolean) => string | null
 }) {
   const { people, stores } = matrix(cells)
   // What a screen reader says of a count link: "3 task chờ làm, <designer>, <store>".
@@ -321,7 +327,9 @@ function Matrix({
               Designer
             </th>
             {ordered.map((store) => head(storeLabel(store), store))}
-            {head('Tổng')}
+            <th scope="col" className={`${totalClass} font-medium`}>
+              Tổng
+            </th>
           </tr>
         </thead>
         <tbody>
@@ -334,15 +342,15 @@ function Matrix({
                 <td key={store} className={cellClass}>
                   <Count
                     value={person.cells.get(store)?.[count] ?? 0}
-                    to={person.designer ? boardLink(store, person.designer) : null}
+                    to={boardLink(store, person.designer, person.designer === null)}
                     label={name(person.cells.get(store)?.[count] ?? 0, person.name, storeLabel(store))}
                   />
                 </td>
               ))}
-              <td className={`${cellClass} font-semibold`}>
+              <td className={`${totalClass} font-semibold`}>
                 <Count
                   value={sum(person.cells.values(), count)}
-                  to={person.designer ? boardLink(null, person.designer) : null}
+                  to={boardLink(null, person.designer, person.designer === null)}
                   label={name(sum(person.cells.values(), count), person.name, 'mọi store')}
                 />
               </td>
@@ -363,7 +371,7 @@ function Matrix({
                 />
               </td>
             ))}
-            <td className={cellClass}>
+            <td className={totalClass}>
               <Count value={sum(cells, count)} to={boardLink(null, null)} label={name(sum(cells, count), 'mọi designer', 'mọi store')} />
             </td>
           </tr>
