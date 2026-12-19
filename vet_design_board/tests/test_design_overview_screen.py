@@ -319,9 +319,11 @@ class TestDesignerStats(BoardCase):
 		self.finished(store="XYZ", started=at(2), done=at(3), deadline=at(4))
 		clip = self.finished(started=at(2), done=at(3), deadline=at(4))
 		frappe.db.set_value(TASK, clip, "work_type", "video")
-		for scope, done in (("templates", 3), ("internal", 1), ("video", 1)):
-			with self.subTest(scope=scope):
-				self.assertEqual(self.stats(scope=scope)[DRAWER]["done"], done)
+		# HR, granted no store on the board, still places each task on its screen: the internal stores are read whole.
+		for user in (LEAD, HR_USER):
+			for scope, done in (("templates", 3), ("internal", 1), ("video", 1)):
+				with self.subTest(user=user, scope=scope):
+					self.assertEqual(self.stats(user, scope=scope)[DRAWER]["done"], done)
 		self.assertEqual(self.stats(scope="order"), {})
 		self.assertEqual(self.stats(scope="")[DRAWER]["done"], 5)
 		self.assertEqual(self.stats(scope="video", work_type="design"), {})

@@ -117,11 +117,13 @@ export function DesignOverview() {
 function OverviewScreen({ canBoard, canStats }: { canBoard: boolean; canStats: boolean }) {
   const [url, setUrl] = useQueryStates(urlParsers, { history: 'push' })
   const month = url.month && YEAR_MONTH.test(url.month) ? url.month : todayInVietnam().slice(0, 7)
+  // Only a reader of the board picks a screen: for anyone else a `scope` in the address is ignored, never a hidden filter.
+  const scope = canBoard ? url.scope : null
   // A screen has decided the work type already: the picker is hidden and what the address says of it is not asked.
-  const type = url.scope ? null : url.type
+  const type = scope ? null : url.type
   const params: DesignOverviewQuery = {
     month,
-    ...(url.scope ? { scope: url.scope } : {}),
+    ...(scope ? { scope } : {}),
     ...(type ? { work_type: type } : {}),
     ...(url.store ? { design_store: url.store } : {}),
     ...(url.legacy === '1' ? { legacy: 1 as const } : url.legacy === 'all' ? { legacy: 'all' as const } : {}),
@@ -129,7 +131,7 @@ function OverviewScreen({ canBoard, canStats }: { canBoard: boolean; canStats: b
   // The Creative Lead's figures read the board's own tasks, so the overview they take the load from names no source.
   const lead = canStats && url.tab === 'lead'
   const performance = canStats && !lead && (url.tab === 'performance' || !canBoard)
-  const leadParams: LeadStatsQuery = { month, ...(url.scope ? { scope: url.scope } : {}), ...(type ? { work_type: type } : {}), ...(url.store ? { design_store: url.store } : {}) }
+  const leadParams: LeadStatsQuery = { month, ...(scope ? { scope } : {}), ...(type ? { work_type: type } : {}), ...(url.store ? { design_store: url.store } : {}) }
   const overview = useDesignOverview(lead ? leadParams : params, canBoard)
   const stats = useDesignerStats(params, performance)
   const leadStats = useDesignLeadStats(leadParams, lead)
@@ -138,11 +140,11 @@ function OverviewScreen({ canBoard, canStats }: { canBoard: boolean; canStats: b
   const storeLabel = (store: string) => stores.find((entry) => entry.name === store)?.label || store
   const count = url.count
   const cells = overview.data?.cells ?? []
-  const filtered = lead ? Boolean(url.scope || url.type || url.store) : Boolean(url.scope || url.type || url.store || url.legacy)
+  const filtered = lead ? Boolean(scope || url.type || url.store) : Boolean(scope || url.type || url.store || url.legacy)
 
   // The list of the board under the same filters, narrowed to a store, a designer and the status counted. The board
   // has no month, so its done list would hold more than the done count of the month: that count opens nothing.
-  const boardPath = url.scope ? SCOPE_SETUP[url.scope].path : DESIGN_BOARD_PATH
+  const boardPath = scope ? SCOPE_SETUP[scope].path : DESIGN_BOARD_PATH
   const boardLink = (store: string | null, designer: string | null): string | null => {
     if (count === 'done') return null
     const query = new URLSearchParams({ view: 'list', ...(count === 'overdue' ? { due: 'overdue' } : { status: count }) })
@@ -173,11 +175,11 @@ function OverviewScreen({ canBoard, canStats }: { canBoard: boolean; canStats: b
             aria-label="Màn"
             boxClassName={FILTER_BOX}
             options={[{ value: '', label: 'Tất cả' }, ...SCOPES.map((scope) => ({ value: scope, label: SCOPE_SETUP[scope].title }))]}
-            value={url.scope ?? ''}
+            value={scope ?? ''}
             onChange={(next) => void setUrl({ scope: (next || null) as DesignBoardScope | null, ...(next ? { type: null } : {}) })}
           />
         ) : null}
-        {url.scope ? null : (
+        {scope ? null : (
           <Combobox
             aria-label="Loại việc"
             boxClassName={FILTER_BOX}

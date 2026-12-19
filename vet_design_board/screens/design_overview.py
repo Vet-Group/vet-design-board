@@ -84,18 +84,20 @@ def _narrow(work_type, design_store) -> list:
 	return where
 
 
-def _scope(scope) -> list:
+def _scope(scope, every_store: bool = False) -> list:
 	"""The filters of the board screen `scope`, none for an empty one; one that is not a screen is refused."""
-	return [] if scope in (None, "") else design_board._scope_where(scope)
+	return [] if scope in (None, "") else design_board._scope_where(scope, every_store)
 
 
-def _scope_conditions(scope, values: dict) -> list[str]:
+def _scope_conditions(scope, values: dict, every_store: bool = False) -> list[str]:
 	"""`_scope(scope)` as SQL conditions on the tasks (alias `t`), with the values of the placeholders added to `values`.
 	The operators and fields come from `_scope_where`, never from the caller."""
 	conditions = []
-	for i, (field, op, value) in enumerate(_scope(scope)):
+	for i, (field, op, value) in enumerate(_scope(scope, every_store)):
 		values[f"scope_{i}"] = tuple(value) if isinstance(value, list) else value
-		conditions.append(f"t.`{field}` {op} %(scope_{i})s")
+		# As `get_list` reads it for the board: a task with no store is "not in" any list of stores.
+		column = f"ifnull(t.`{field}`, '')" if op == "not in" else f"t.`{field}`"
+		conditions.append(f"{column} {op} %(scope_{i})s")
 	return conditions
 
 
@@ -184,9 +186,9 @@ def designer_stats(
 	conditions = [f"t.`{field}` = %({field})s" for field, _op, _value in narrow]
 	if source is not None:
 		conditions.append("t.is_legacy = %(legacy)s")
-	conditions += _scope_conditions(scope, values)
-	if scope := access.store_condition(TASK, alias="t", outside_audience=True):
-		conditions.append(scope)
+	conditions += _scope_conditions(scope, values, every_store=True)
+	if store_scope := access.store_condition(TASK, alias="t", outside_audience=True):
+		conditions.append(store_scope)
 	extra = "".join(f" and {condition}" for condition in conditions)
 	# nosemgrep: frappe-sql-format-injection  # constants, %(name)s placeholders and the store condition (escaped) are formatted in
 	owner = design_points.owner_sql("t")
@@ -229,8 +231,8 @@ def _scoped(narrow: list, values: dict, scope=None) -> str:
 	values.update({field: value for field, _op, value in narrow})
 	conditions = ["t.is_legacy = 0", *(f"t.`{field}` = %({field})s" for field, _op, _value in narrow)]
 	conditions += _scope_conditions(scope, values)
-	if scope := access.store_condition(TASK, alias="t"):
-		conditions.append(scope)
+	if store_scope := access.store_condition(TASK, alias="t"):
+		conditions.append(store_scope)
 	return "".join(f" and {condition}" for condition in conditions)
 
 

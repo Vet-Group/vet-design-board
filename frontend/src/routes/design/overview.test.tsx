@@ -400,8 +400,11 @@ describe('DesignOverview', () => {
     })
 
     it('is not offered to a person who does not read the board', () => {
-      renderOverview('/design/overview?scope=video', ['design.points.read'])
+      renderOverview('/design/overview?month=2026-11&scope=video', ['design.points.read'])
       expect(screen.queryByRole('combobox', { name: 'Màn' })).toBeNull()
+      // A screen in the address is not a hidden filter for them: nothing asked carries it, and the work type stays.
+      expect(state.askedStats.at(-1)).toEqual({ params: { month: '2026-11' }, enabled: true })
+      expect(screen.getByRole('combobox', { name: 'Loại việc' })).toBeTruthy()
     })
   })
 })
