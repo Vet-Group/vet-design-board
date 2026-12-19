@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NuqsAdapter } from 'nuqs/adapters/react-router/v7'
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
@@ -273,7 +273,9 @@ describe('DesignPoints', () => {
     await userEvent.click(button('Mở lại tháng')!)
     const dialog = screen.getByRole('dialog', { name: 'Mở lại tháng 11/2026' })
     const confirm = within(dialog).getByRole('button', { name: 'Mở lại tháng' }) as HTMLButtonElement
-    expect(confirm.disabled).toBe(true)
+    // A confirm with no reason is refused in the dialog: the field says a reason is needed.
+    fireEvent.click(confirm)
+    expect(screen.getByText('Cần ghi lý do.')).toBeTruthy()
     await userEvent.type(within(dialog).getByLabelText('Lý do'), 'Sai ngày nghỉ')
     await userEvent.click(confirm)
     await waitFor(() => expect(reopenMonth).toHaveBeenCalledWith({ year_month: MONTH, reason: 'Sai ngày nghỉ' }))
