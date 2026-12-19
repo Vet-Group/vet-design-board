@@ -27,12 +27,15 @@ import {
 import { Combobox } from '../../components/combobox'
 import { MonthPicker } from '../../components/date-picker'
 import { YEAR_MONTH, monthLabel } from '../../lib/design-points-api'
-import type { DesignOverviewCell, DesignOverviewCount, DesignOverviewQuery, LeadStatsQuery } from '../../types/design-board'
+import type { DesignBoardScope, DesignOverviewCell, DesignOverviewCount, DesignOverviewQuery, LeadStatsQuery } from '../../types/design-board'
+import { SCOPE_SETUP } from './board-scope'
 import { DesignerPerformance } from './designer-performance'
 import { LeadStatsView } from './lead-stats'
 
 const COUNTS: DesignOverviewCount[] = ['todo', 'in_progress', 'submitted', 'returned', 'paused', 'done', 'overdue']
 const WORK_TYPES = ['design', 'video'] as const
+/** The screens of the board, in the order of the sidebar. */
+const SCOPES = ['templates', 'video', 'order', 'internal'] as const satisfies readonly DesignBoardScope[]
 const TABS = ['counts', 'performance', 'lead'] as const
 const SOURCES = ['1', 'all'] as const
 const FILTER_BOX = 'w-[170px] mobile:w-[calc(50%-4px)]'
@@ -42,10 +45,12 @@ const NOBODY = 'Chưa giao'
 const cellClass = 'whitespace-nowrap border-b border-divider px-3 py-2 text-right'
 const firstClass = 'sticky left-0 z-[1] min-w-[140px] border-b border-divider bg-surface px-3 py-2 text-left font-normal [overflow-wrap:anywhere]'
 
-/** What the address carries (`?type=&month=&store=&legacy=1|all&count=&tab=`): `count` is the status the table counts, `tab`
+/** What the address carries (`?scope=&type=&month=&store=&legacy=1|all&count=&tab=`): `scope` is the screen of the board the
+ * figures are of (absent: every task), which decides the work type; `count` is the status the table counts, `tab`
  * says whether the page shows those counts, the performance of the designers (`performance`) or the Creative Lead's
  * figures (`lead`); the last two are only for a person with `design.points.read`. */
 const urlParsers = {
+  scope: parseAsStringLiteral(SCOPES),
   type: parseAsStringLiteral(WORK_TYPES),
   month: parseAsString,
   store: parseAsString,
@@ -112,16 +117,21 @@ export function DesignOverview() {
 function OverviewScreen({ canBoard, canStats }: { canBoard: boolean; canStats: boolean }) {
   const [url, setUrl] = useQueryStates(urlParsers, { history: 'push' })
   const month = url.month && YEAR_MONTH.test(url.month) ? url.month : todayInVietnam().slice(0, 7)
+  // Only a reader of the board picks a screen: for anyone else a `scope` in the address is ignored, never a hidden filter.
+  const scope = canBoard ? url.scope : null
+  // A screen has decided the work type already: the picker is hidden and what the address says of it is not asked.
+  const type = scope ? null : url.type
   const params: DesignOverviewQuery = {
     month,
-    ...(url.type ? { work_type: url.type } : {}),
+    ...(scope ? { scope } : {}),
+    ...(type ? { work_type: type } : {}),
     ...(url.store ? { design_store: url.store } : {}),
     ...(url.legacy === '1' ? { legacy: 1 as const } : url.legacy === 'all' ? { legacy: 'all' as const } : {}),
   }
   // The Creative Lead's figures read the board's own tasks, so the overview they take the load from names no source.
   const lead = canStats && url.tab === 'lead'
   const performance = canStats && !lead && (url.tab === 'performance' || !canBoard)
-  const leadParams: LeadStatsQuery = { month, ...(url.type ? { work_type: url.type } : {}), ...(url.store ? { design_store: url.store } : {}) }
+  const leadParams: LeadStatsQuery = { month, ...(scope ? { scope } : {}), ...(type ? { work_type: type } : {}), ...(url.store ? { design_store: url.store } : {}) }
   const overview = useDesignOverview(lead ? leadParams : params, canBoard)
   const stats = useDesignerStats(params, performance)
   const leadStats = useDesignLeadStats(leadParams, lead)
@@ -130,42 +140,54 @@ function OverviewScreen({ canBoard, canStats }: { canBoard: boolean; canStats: b
   const storeLabel = (store: string) => stores.find((entry) => entry.name === store)?.label || store
   const count = url.count
   const cells = overview.data?.cells ?? []
-  const filtered = lead ? Boolean(url.type || url.store) : Boolean(url.type || url.store || url.legacy)
+  const filtered = lead ? Boolean(scope || url.type || url.store) : Boolean(scope || url.type || url.store || url.legacy)
 
   // The list of the board under the same filters, narrowed to a store, a designer and the status counted. The board
   // has no month, so its done list would hold more than the done count of the month: that count opens nothing.
+  const boardPath = scope ? SCOPE_SETUP[scope].path : DESIGN_BOARD_PATH
   const boardLink = (store: string | null, designer: string | null): string | null => {
     if (count === 'done') return null
     const query = new URLSearchParams({ view: 'list', ...(count === 'overdue' ? { due: 'overdue' } : { status: count }) })
     const where = store ?? url.store
     if (where) query.set('store', where)
     if (designer) query.set('designer', designer)
-    if (url.type) query.set('type', url.type)
+    if (type) query.set('type', type)
     // The board shows both sources when none is named; the overview counts the board's own tasks unless told otherwise,
     // so the link names the source it counted.
     if (url.legacy !== 'all') query.set('legacy', url.legacy === '1' ? '1' : '0')
-    return `${DESIGN_BOARD_PATH}?${query.toString()}`
+    return `${boardPath}?${query.toString()}`
   }
 
   // A list of the board under the filters of the Creative Lead's figures: its own tasks, whatever the status or person.
   const leadLink = (extra: Record<string, string>): string => {
     const query = new URLSearchParams({ view: 'list', ...extra, legacy: '0' })
     if (url.store) query.set('store', url.store)
-    if (url.type) query.set('type', url.type)
-    return `${DESIGN_BOARD_PATH}?${query.toString()}`
+    if (type) query.set('type', type)
+    return `${boardPath}?${query.toString()}`
   }
 
   return (
     <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <PageHeader title="Tổng quan thiết kế" />
       <div role="group" aria-label="Bộ lọc" className="flex min-w-0 flex-wrap items-center gap-2">
-        <Combobox
-          aria-label="Loại việc"
-          boxClassName={FILTER_BOX}
-          options={[{ value: '', label: 'Mọi loại việc' }, ...WORK_TYPES.map((type) => ({ value: type, label: DESIGN_WORK_TYPE_LABEL[type] }))]}
-          value={url.type ?? ''}
-          onChange={(next) => void setUrl({ type: (next || null) as (typeof WORK_TYPES)[number] | null })}
-        />
+        {canBoard ? (
+          <Combobox
+            aria-label="Màn"
+            boxClassName={FILTER_BOX}
+            options={[{ value: '', label: 'Tất cả' }, ...SCOPES.map((scope) => ({ value: scope, label: SCOPE_SETUP[scope].title }))]}
+            value={scope ?? ''}
+            onChange={(next) => void setUrl({ scope: (next || null) as DesignBoardScope | null, ...(next ? { type: null } : {}) })}
+          />
+        ) : null}
+        {scope ? null : (
+          <Combobox
+            aria-label="Loại việc"
+            boxClassName={FILTER_BOX}
+            options={[{ value: '', label: 'Mọi loại việc' }, ...WORK_TYPES.map((work) => ({ value: work, label: DESIGN_WORK_TYPE_LABEL[work] }))]}
+            value={url.type ?? ''}
+            onChange={(next) => void setUrl({ type: (next || null) as (typeof WORK_TYPES)[number] | null })}
+          />
+        )}
         {canBoard ? (
           <Combobox
             aria-label="Store"
@@ -225,14 +247,14 @@ function OverviewScreen({ canBoard, canStats }: { canBoard: boolean; canStats: b
           overview={canBoard ? overview : null}
           month={month}
           filtered={filtered}
-          onClear={() => void setUrl({ type: null, store: null })}
+          onClear={() => void setUrl({ scope: null, type: null, store: null })}
           link={canBoard ? leadLink : null}
         />
       ) : performance ? (
         <QueryState query={stats} rows={6}>
           {(data) =>
             data.rows.length === 0 ? (
-              <EmptyNotice text={EMPTY_STATS} filtered={filtered} onClear={() => void setUrl({ type: null, store: null, legacy: null })} />
+              <EmptyNotice text={EMPTY_STATS} filtered={filtered} onClear={() => void setUrl({ scope: null, type: null, store: null, legacy: null })} />
             ) : (
               <DesignerPerformance rows={data.rows} caption={`Hiệu suất designer ${monthLabel(month)}`} />
             )
@@ -242,7 +264,7 @@ function OverviewScreen({ canBoard, canStats }: { canBoard: boolean; canStats: b
         <QueryState query={overview} rows={6}>
           {(data) =>
             data.cells.length === 0 ? (
-              <EmptyNotice text={EMPTY} filtered={filtered} onClear={() => void setUrl({ type: null, store: null, legacy: null })} />
+              <EmptyNotice text={EMPTY} filtered={filtered} onClear={() => void setUrl({ scope: null, type: null, store: null, legacy: null })} />
             ) : (
               <Matrix cells={data.cells} caption={`${countLabel(count, month)} theo designer và store`} count={count} storeLabel={storeLabel} boardLink={boardLink} />
             )

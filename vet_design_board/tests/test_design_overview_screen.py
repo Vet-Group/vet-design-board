@@ -13,8 +13,8 @@ from vet_erp.contract import testing
 from vet_erp.contract.testing import PARTNER_ROLE
 
 from vet_design_board import design_task
-from vet_design_board.design_board_setup import CATEGORY, CREATIVE_LEAD, ROUND, TASK
-from vet_design_board.screens import design_overview
+from vet_design_board.design_board_setup import CATEGORY, CREATIVE_LEAD, ROUND, STORE, TASK
+from vet_design_board.screens import design_board, design_overview
 from vet_design_board.tests.design_board_testing import (
 	CHANNEL_A,
 	DRAWER,
@@ -23,6 +23,7 @@ from vet_design_board.tests.design_board_testing import (
 	LEAD_SELLER,
 	OUTSIDER,
 	SELLER_A,
+	SELLER_B,
 	channel_store,
 )
 from vet_design_board.tests.test_design_board_screen import BoardCase
@@ -81,6 +82,64 @@ class TestOverview(BoardCase):
 			with self.subTest(legacy=wrong):
 				self.assertRaises(frappe.ValidationError, self.counts, SELLER_A, legacy=wrong)
 		self.assertRaises(frappe.ValidationError, self.as_user, SELLER_A, design_overview.overview, None, "x")
+
+
+class TestOverviewScopes(BoardCase):
+	"""Each screen of the board is a scope of the overview: what it counts is what the board lists for that screen."""
+
+	def setUp(self):
+		super().setUp()
+		self.month = str(frappe.db.get_value(TASK, self.done, "done_day"))[:7]
+		frappe.db.set_value(STORE, "XYZ", "internal", 1)
+		self.video = self.new(work_type="video", product="VMUG")["task"]
+		# An order task sits in an internal store in production; here its work type is all that tells it apart.
+		self.order = self.new()["task"]
+		frappe.db.set_value(TASK, self.order, "work_type", "order")
+
+	def cells(self, user, **kwargs) -> list[dict]:
+		return self.as_user(user, design_overview.overview, month=self.month, **kwargs)["cells"]
+
+	def test_a_screen_counts_the_cards_the_board_lists_in_each_column_for_it(self):
+		frappe.db.set_value(TASK, self.video, "deadline", now_datetime() - timedelta(days=1))
+		for scope in sorted(design_board.SCOPES):
+			with self.subTest(scope=scope):
+				cards = self.cards(LEAD, {"scope": scope})
+				cells = self.cells(LEAD, scope=scope)
+				for status in (*design_overview.OPEN, "done"):
+					self.assertEqual(sum(cell[status] for cell in cells), len(cards[status]), status)
+		late = {
+			scope: sum(cell["overdue"] for cell in self.cells(LEAD, scope=scope))
+			for scope in design_board.SCOPES
+		}
+		self.assertEqual(late, {"templates": 0, "internal": 0, "video": 1, "order": 0})
+
+	def test_no_screen_is_every_screen_together(self):
+		everything = self.counts_of(self.cells(LEAD))
+		self.assertEqual(self.counts_of(self.cells(LEAD, scope="")), everything)
+		together = dict.fromkeys(design_overview.COUNTS, 0)
+		for scope in design_board.SCOPES:
+			for key, n in self.counts_of(self.cells(LEAD, scope=scope)).items():
+				together[key] += n
+		self.assertEqual(together, everything)
+
+	def counts_of(self, cells) -> dict:
+		return {key: sum(cell[key] for cell in cells) for key in design_overview.COUNTS}
+
+	def test_a_screen_never_widens_what_the_person_may_read(self):
+		self.assertEqual(self.cells(SELLER_A, scope="internal"), [])
+		self.assertEqual(
+			[(c["design_store"], c["todo"]) for c in self.cells(SELLER_B, scope="internal")], [("XYZ", 1)]
+		)
+		self.assertEqual(self.cells(SELLER_B, scope="templates"), [])
+
+	def test_a_work_type_beside_a_screen_narrows_it_and_cannot_leave_it(self):
+		self.assertEqual(self.cells(LEAD, scope="video", work_type="design"), [])
+		self.assertEqual([c["todo"] for c in self.cells(LEAD, scope="video", work_type="video")], [1])
+
+	def test_a_scope_that_is_none_of_the_screens_is_refused(self):
+		for wrong in ("nope", "design", "all"):
+			with self.subTest(scope=wrong):
+				self.assertRaises(frappe.ValidationError, self.cells, LEAD, scope=wrong)
 
 
 class TestPartnerOverview(BoardCase):
@@ -253,6 +312,24 @@ class TestDesignerStats(BoardCase):
 		self.assertEqual(self.stats(LIMITED_LEAD)[DRAWER]["done"], 3)
 		self.assertEqual(self.stats(LEAD, design_store="XYZ")[DRAWER]["done"], 1)
 		self.assertEqual(self.stats(LIMITED_LEAD, design_store="XYZ"), {})
+
+	def test_a_screen_counts_only_its_own_done_tasks_and_a_wrong_one_is_refused(self):
+		self.seed()
+		frappe.db.set_value(STORE, "XYZ", "internal", 1)
+		self.finished(store="XYZ", started=at(2), done=at(3), deadline=at(4))
+		clip = self.finished(started=at(2), done=at(3), deadline=at(4))
+		frappe.db.set_value(TASK, clip, "work_type", "video")
+		# HR, granted no store on the board, still places each task on its screen: the internal stores are read whole.
+		for user in (LEAD, HR_USER):
+			for scope, done in (("templates", 3), ("internal", 1), ("video", 1)):
+				with self.subTest(user=user, scope=scope):
+					self.assertEqual(self.stats(user, scope=scope)[DRAWER]["done"], done)
+		self.assertEqual(self.stats(scope="order"), {})
+		self.assertEqual(self.stats(scope="")[DRAWER]["done"], 5)
+		self.assertEqual(self.stats(scope="video", work_type="design"), {})
+		self.assertRaises(
+			frappe.ValidationError, self.as_user, LEAD, design_overview.designer_stats, scope="nope"
+		)
 
 	def test_the_filters_narrow_the_rows_and_a_wrong_one_is_refused(self):
 		self.seed()
@@ -458,6 +535,26 @@ class TestLeadStats(BoardCase):
 		self.assertEqual(self.lead(LIMITED_LEAD_2)["review"]["decided"], 1)
 		self.assertEqual(self.lead(LEAD, design_store="XYZ")["review"]["decided"], 1)
 		self.assertEqual(self.lead(LIMITED_LEAD_2, design_store="XYZ")["review"]["decided"], 0)
+
+	def test_a_screen_counts_only_its_own_tasks_and_the_board_lists_its_waiting_ones(self):
+		frappe.db.set_value(STORE, "XYZ", "internal", 1)
+		self.decided()
+		self.decided(store="XYZ")
+		clip = self.decided()
+		frappe.db.set_value(TASK, clip, "work_type", "video")
+		frappe.db.set_value(TASK, self.handed_in, "work_type", "video")
+		for scope, decided in (("templates", 1), ("internal", 1), ("video", 1), ("order", 0)):
+			with self.subTest(scope=scope):
+				answer = self.lead(scope=scope)
+				self.assertEqual(answer["review"]["decided"], decided)
+				self.assertEqual(
+					answer["pending"]["count"], len(self.cards(LEAD, {"scope": scope})["submitted"])
+				)
+		self.assertEqual(self.lead(scope="video")["pending"]["count"], 1)
+		self.assertEqual(self.lead(scope="")["review"]["decided"], 3)
+		self.assertRaises(
+			frappe.ValidationError, self.as_user, LEAD, design_overview.lead_stats, scope="nope"
+		)
 
 	def test_the_filters_narrow_the_figures_and_a_wrong_one_is_refused(self):
 		self.decided()

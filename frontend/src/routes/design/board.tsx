@@ -1,7 +1,8 @@
 import type { ColumnDef } from '@tanstack/react-table'
-import { ChevronDown, ChevronsLeft, ChevronsRight, Columns3, Images, List, Plus, Table2 } from 'lucide-react'
+import { ChartColumn, ChevronDown, ChevronsLeft, ChevronsRight, Columns3, Images, List, Plus, Table2 } from 'lucide-react'
 import { parseAsArrayOf, parseAsInteger, parseAsString, parseAsStringLiteral, useQueryStates } from 'nuqs'
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import {
   ActionToast,
   type Toast,
@@ -32,7 +33,7 @@ import {
 } from '@vet/ui'
 import { CreateTaskDialog, type TaskPrefill } from '../../components/design-task-dialogs'
 import { DesignTaskSheet, PriorityChip, STATUS_TONE, SalesChip } from '../../components/design-task-sheet'
-import { boardKey, claimWithUndo, DESIGN_COLUMNS, DESIGN_FEATURE, DESIGN_GRID_SORT_LIMIT, DESIGN_ROWS_PAGE, DESIGN_SHOWN_MAX, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, skuLabel, useAssignDesignTask, useBoardPatch, useDesignBoard, useDesignBoardOptions, useDesignColumnPage, useChangeDesignCategory, useClaimDesignTask, useDesignFilterTotals, useDesignGrid, useDesignRows, useDesignSuggest, useOptimisticMove, useSetDesignPriority, useUnclaimDesignTask, useUpdateDesignTask, type ShownCards, type UndoMove } from '../../lib/design-board-api'
+import { boardKey, claimWithUndo, DESIGN_COLUMNS, DESIGN_FEATURE, DESIGN_OVERVIEW_PATH, DESIGN_GRID_SORT_LIMIT, DESIGN_ROWS_PAGE, DESIGN_SHOWN_MAX, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, skuLabel, useAssignDesignTask, useBoardPatch, useDesignBoard, useDesignBoardOptions, useDesignColumnPage, useChangeDesignCategory, useClaimDesignTask, useDesignFilterTotals, useDesignGrid, useDesignRows, useDesignSuggest, useOptimisticMove, useSetDesignPriority, useUnclaimDesignTask, useUpdateDesignTask, type ShownCards, type UndoMove } from '../../lib/design-board-api'
 import { useDesignTaskMoves } from '../../lib/design-board-realtime'
 import { presetFor, readPresetChoice, writePresetChoice, type BoardPresetId } from '../../lib/remembered-design-board'
 import { useCollapsedColumns, useLarkFolds } from './board-collapse'
@@ -1326,6 +1327,15 @@ function BoardScreen({ scope, mayCreate: mayAsk, mayManage, mayWork, mayDecide }
                 </Button>
               ))}
             </div>
+            {/* Whoever reads the board reads the overview (`design_overview.overview` and the route share `design.board.read`). */}
+            {scope ? (
+              <Button asChild size="sm" variant="secondary" className="mobile:size-11 mobile:px-0">
+                <Link to={`${DESIGN_OVERVIEW_PATH}?scope=${scope}`}>
+                  <ChartColumn className="hidden size-4 mobile:block" aria-hidden />
+                  <span className="mobile:sr-only">Tổng quan màn này</span>
+                </Link>
+              </Button>
+            ) : null}
             {partner ? null : <SavedViewsMenu list={scope ? `design_board_${scope}` : 'design_board'} skipDefault={Boolean(url.task || presetId)} />}
             {list ? null : <ShortcutHint open={keys.help} onOpenChange={keys.setHelp} mayDecide={mayDecide} mayCreate={mayCreate} maySelect={mayManage} mineLabel={preset?.keyed ? preset.label : 'Của tôi'} />}
             {phone ? null : createButton}

@@ -276,14 +276,17 @@ def _done_ranged(given: dict) -> bool:
 	return given.get("done_from") not in (None, "") or given.get("done_to") not in (None, "")
 
 
-def _scope_where(scope) -> list:
+def _scope_where(scope, every_store: bool = False) -> list:
 	"""The filters of a screen's scope. The internal stores are read through the store register, so a person never
 	reaches a store they may not read by naming it."""
 	if not isinstance(scope, str) or scope not in SCOPES:
 		frappe.throw(_("Bộ lọc không hợp lệ."))
 	if scope in ("video", "order"):
 		return [["work_type", "=", scope]]
-	internal = frappe.get_list(STORE, filters={"internal": 1}, pluck="name", limit_page_length=0)
+	# `every_store`: a figure read outside the board's store rights (HR's designer stats) needs every internal store to
+	# place its tasks on the right screen; the rows themselves are still limited by the caller's own store condition.
+	read = frappe.get_all if every_store else frappe.get_list
+	internal = read(STORE, filters={"internal": 1}, pluck="name", limit_page_length=0)
 	if scope == "internal":
 		# No internal store seen: no task. A store in the list would not do: the list reads an empty store as "", which
 		# would match the tasks that have none; no name is empty.

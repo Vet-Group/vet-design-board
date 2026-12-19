@@ -1,7 +1,7 @@
 """Tổng quan thiết kế (`/design/overview`), for a person with `design.board.read`: how many design tasks each designer
 has in each store, by status. It replaces the Lark dashboards of design and of video work.
 
-`overview(month, work_type, design_store, legacy)` counts, per designer and store, the tasks in each column of the board
+`overview(month, work_type, design_store, legacy, scope)` counts, per designer and store, the tasks in each column of the board
 now (to do, in progress, waiting for approval, to revise, paused), the tasks done in `month` (by their approval day) and
 the tasks overdue as the board's `due = overdue` filter finds them (an order task done with a fix asked of it is overdue
 like an open one, while the columns count it by its status, done). Each count is a grouped `frappe.get_list`, so the
@@ -9,14 +9,17 @@ DocPerms and the store register decide what is counted, as on the board; a void 
 source: 0 (the default) counts the board's own tasks, 1 only the rows taken over from Lark, `all` both. People come as on
 the board (`design_board._people`): a partner reads their names, never a user id.
 
-`designer_stats(month, work_type, design_store, legacy)` is the performance of each designer in `month`, for a person
+`designer_stats(month, work_type, design_store, legacy, scope)` is the performance of each designer in `month`, for a person
 with `design.points.read` (Creative Lead, HR, System Manager): it judges people, so the overview's own gate is not
 enough. Nothing here writes.
 
-`lead_stats(month, work_type, design_store)` is the Creative Lead's dashboard, for the same people as `designer_stats`:
+`lead_stats(month, work_type, design_store, scope)` is the Creative Lead's dashboard, for the same people as `designer_stats`:
 the waiting time for approval and the share of returned rounds in `month`, the tasks waiting for approval now, and the
 tasks done per day and per week. It reads the board's own tasks only (the Lark rows have no rounds) and, unlike
 `designer_stats`, under the board's store scope, so a count here is the number of rows the board lists for it.
+
+Each of the three takes the board's `scope` (one of `design_board.SCOPES`, empty for every task): the tasks of one screen
+of the board, read through `design_board._scope_where`, so a figure is that screen's own.
 """
 
 import frappe
@@ -81,18 +84,40 @@ def _narrow(work_type, design_store) -> list:
 	return where
 
 
+def _scope(scope, every_store: bool = False) -> list:
+	"""The filters of the board screen `scope`, none for an empty one; one that is not a screen is refused."""
+	return [] if scope in (None, "") else design_board._scope_where(scope, every_store)
+
+
+def _scope_conditions(scope, values: dict, every_store: bool = False) -> list[str]:
+	"""`_scope(scope)` as SQL conditions on the tasks (alias `t`), with the values of the placeholders added to `values`.
+	The operators and fields come from `_scope_where`, never from the caller."""
+	conditions = []
+	for i, (field, op, value) in enumerate(_scope(scope, every_store)):
+		values[f"scope_{i}"] = tuple(value) if isinstance(value, list) else value
+		# As `get_list` reads it for the board: a task with no store is "not in" any list of stores.
+		column = f"ifnull(t.`{field}`, '')" if op == "not in" else f"t.`{field}`"
+		conditions.append(f"{column} {op} %(scope_{i})s")
+	return conditions
+
+
 @frappe.whitelist(methods=["GET"])
 def overview(
 	month: str | None = None,
 	work_type: str | None = None,
 	design_store: str | None = None,
 	legacy: int | str = 0,
+	scope: str | None = None,
 ) -> dict:
 	access.require(design_board.READ)
 	month = month or now_datetime().strftime("%Y-%m")
 	first, last = design_points.bounds(month)
 	source = _source(legacy)
-	where = [*([] if source is None else [["is_legacy", "=", source]]), *_narrow(work_type, design_store)]
+	where = [
+		*([] if source is None else [["is_legacy", "=", source]]),
+		*_narrow(work_type, design_store),
+		*_scope(scope),
+	]
 	cells: dict[tuple, dict] = {}
 
 	def add(rows: list, count: str | None = None) -> None:
@@ -132,6 +157,7 @@ def designer_stats(
 	work_type: str | None = None,
 	design_store: str | None = None,
 	legacy: int | str = 0,
+	scope: str | None = None,
 ) -> dict:
 	"""One row per designer for the tasks done in `month` (by their approval day, as `overview` counts them): `done`,
 	`on_time_rate` (done at or before the deadline, of the done tasks that had one), `avg_revisions` (returns before
@@ -160,8 +186,9 @@ def designer_stats(
 	conditions = [f"t.`{field}` = %({field})s" for field, _op, _value in narrow]
 	if source is not None:
 		conditions.append("t.is_legacy = %(legacy)s")
-	if scope := access.store_condition(TASK, alias="t", outside_audience=True):
-		conditions.append(scope)
+	conditions += _scope_conditions(scope, values, every_store=True)
+	if store_scope := access.store_condition(TASK, alias="t", outside_audience=True):
+		conditions.append(store_scope)
 	extra = "".join(f" and {condition}" for condition in conditions)
 	# nosemgrep: frappe-sql-format-injection  # constants, %(name)s placeholders and the store condition (escaped) are formatted in
 	owner = design_points.owner_sql("t")
@@ -197,13 +224,15 @@ WAIT = "timestampdiff(second, r.submitted_at, r.decided_at)"
 FOUR_HOURS, ONE_DAY = 4 * 3600, 24 * 3600
 
 
-def _scoped(narrow: list, values: dict) -> str:
+def _scoped(narrow: list, values: dict, scope=None) -> str:
 	"""The `and ...` conditions of the board's own tasks (alias `t`) under the `work_type` / `design_store` that were
-	given and the board's store scope (not `outside_audience`), with the values of the placeholders added to `values`."""
+	given, the screen `scope` and the board's store scope (not `outside_audience`), with the values of the placeholders
+	added to `values`."""
 	values.update({field: value for field, _op, value in narrow})
 	conditions = ["t.is_legacy = 0", *(f"t.`{field}` = %({field})s" for field, _op, _value in narrow)]
-	if scope := access.store_condition(TASK, alias="t"):
-		conditions.append(scope)
+	conditions += _scope_conditions(scope, values)
+	if store_scope := access.store_condition(TASK, alias="t"):
+		conditions.append(store_scope)
 	return "".join(f" and {condition}" for condition in conditions)
 
 
@@ -223,6 +252,7 @@ def lead_stats(
 	month: str | None = None,
 	work_type: str | None = None,
 	design_store: str | None = None,
+	scope: str | None = None,
 ) -> dict:
 	"""The figures of `month` for the Creative Lead.
 
@@ -240,7 +270,7 @@ def lead_stats(
 	start, end = design_points.times(month)
 	now = now_datetime()
 	values = {"start": start, "end": end, "first": first, "last": last}
-	extra = _scoped(_narrow(work_type, design_store), values)
+	extra = _scoped(_narrow(work_type, design_store), values, scope)
 	# nosemgrep: frappe-sql-format-injection  # constants, %(name)s placeholders and the store condition (escaped) are formatted in
 	decided_query = f"""select r.designer, nullif(trim(c.design_kind), '') as kind, count(*) as decided,
 			sum(r.decision = 'returned') as returned, sum({WAIT}) as wait_sum,
