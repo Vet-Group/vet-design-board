@@ -78,11 +78,11 @@ function matrix(cells: DesignOverviewCell[]): { people: PersonRow[]; stores: str
   for (const cell of cells) {
     const key = cell.designer ?? ''
     const row = people.get(key) ?? { designer: cell.designer, name: cell.designer ? cell.designer_name || cell.designer : NOBODY, cells: new Map() }
-    row.cells.set(cell.design_store, cell)
+    row.cells.set(cell.design_store ?? '', cell)
     people.set(key, row)
   }
   const sorted = [...people.values()].sort((a, b) => Number(a.designer === null) - Number(b.designer === null) || a.name.localeCompare(b.name, 'vi'))
-  return { people: sorted, stores: [...new Set(cells.map((cell) => cell.design_store))] }
+  return { people: sorted, stores: [...new Set(cells.map((cell) => cell.design_store ?? ''))] }
 }
 
 const sum = (cells: Iterable<DesignOverviewCell | undefined>, count: DesignOverviewCount): number => {
@@ -150,7 +150,8 @@ function OverviewScreen({ canBoard, canStats }: { canBoard: boolean; canStats: b
   // has no month, so its done list would hold more than the done count of the month: that count opens nothing.
   const boardPath = scope ? SCOPE_SETUP[scope].path : DESIGN_BOARD_PATH
   const boardLink = (store: string | null, designer: string | null, unassigned = false): string | null => {
-    if (count === 'done') return null
+    // The board has no filter for the tasks of no store, so their column opens nothing rather than every store.
+    if (count === 'done' || store === '') return null
     const query = new URLSearchParams({ view: 'list', ...(count === 'overdue' ? { due: 'overdue' } : { status: count }) })
     const where = store ?? url.store
     if (where) query.set('store', where)

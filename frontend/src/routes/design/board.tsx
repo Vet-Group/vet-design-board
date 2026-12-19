@@ -727,13 +727,6 @@ function listColumns(options: DesignBoardOptions | null, onOpen: (name: string) 
   ]
 }
 
-/**
- * What the count of a list view covers, said above it. The views count different tasks (the board leaves the void and,
- * by default, the done tasks of past months out; the list, the grid and the pictures count every status and the Lark
- * history), which otherwise reads as a wrong count. The pictures view's pager already says its tasks have a picture.
- * "Quá hạn" keeps only the open tasks past their deadline (`design_board._where`); a status in the free filter narrows
- * the statuses in a way too long to say here.
- */
 /** The overview of a screen counting the source the board shows: the board shows both sources when none is named,
  * the overview counts ERP tasks unless told otherwise (`legacy=1` Lark, `all` both). */
 export function overviewLink(scope: string, legacy: number | null | undefined): string {
@@ -741,6 +734,13 @@ export function overviewLink(scope: string, legacy: number | null | undefined): 
   return `${DESIGN_OVERVIEW_PATH}?scope=${scope}${source}`
 }
 
+/**
+ * What the count of a list view covers, said above it. The views count different tasks (the board leaves the void and,
+ * by default, the done tasks of past months out; the list, the grid and the pictures count every status and the Lark
+ * history), which otherwise reads as a wrong count. The pictures view's pager already says its tasks have a picture.
+ * "Quá hạn" keeps only the open tasks past their deadline (`design_board._where`); a status in the free filter narrows
+ * the statuses in a way too long to say here.
+ */
 export function countScope(url: { status?: DesignTaskStatus | null; open?: number | null; legacy?: number | null; due?: string | null }, free: FreeCond | null): string {
   const overdue = url.due === 'overdue'
   const statuses = url.status
