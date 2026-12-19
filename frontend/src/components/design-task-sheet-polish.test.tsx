@@ -205,7 +205,11 @@ describe('DesignTaskSheet cancel', () => {
     const reason = within(step).getByRole('textbox', { name: 'Lý do' })
     expect(reason).toBe(document.activeElement)
     const confirm = within(step).getByRole('button', { name: 'Huỷ task' }) as HTMLButtonElement
-    expect(confirm.disabled).toBe(true)
+    await userEvent.click(confirm)
+    expect(within(step).getByRole('alert').textContent).toBe('Cần ghi lý do.')
+    expect(reason.getAttribute('aria-invalid')).toBe('true')
+    expect(reason).toBe(document.activeElement)
+    expect(runs.withdraw).not.toHaveBeenCalled()
     await userEvent.type(reason, '  Khách đổi ý ')
     await userEvent.click(confirm)
     await waitFor(() => expect(props.onDone).toHaveBeenCalledWith('Đã huỷ task MUG-ABC61'))

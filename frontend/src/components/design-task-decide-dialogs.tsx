@@ -15,7 +15,7 @@ import { DeadlineField } from './deadline-picker'
 import { Pictures, RoundFileCheck, roundPictures, type Picture } from './design-round-images'
 import { ReferenceCompare } from './design-reference-compare'
 import { editSummary } from '../lib/design-round-edit'
-import { CategoryPicker, DesignerSelect, isPast, PAST_DEADLINE, Step, useStepRun, type StepDone, type TaskPrefill } from './design-task-dialogs'
+import { CategoryPicker, DesignerSelect, isPast, PAST_DEADLINE, Step, useRequiredReason, useStepRun, type StepDone, type TaskPrefill } from './design-task-dialogs'
 import { DESIGN_STATUS_LABEL, type MoveRunner, newRequestKey, skuLabel, useApproveDesignTask, useChangeDesignCategory, usePauseDesignTask, useReturnDesignTask, useReviseDesignTask, useVoidDesignSku, useVoidDesignTask, useWithdrawDesignApproval } from '../lib/design-board-api'
 import type { DesignBoardOptions, DesignTaskFields, DesignTaskRound } from '../types/design-board'
 
@@ -140,13 +140,15 @@ export function ReasonStep({
 }) {
   const [reason, setReason] = useState('')
   const [replace, setReplace] = useState(false)
+  const required = useRequiredReason(reason)
   const pause = usePauseDesignTask()
   const voidTask = useVoidDesignTask()
   const voidSku = useVoidDesignSku()
   const withdrawApproval = useWithdrawDesignApproval()
   const step = useStepRun(onDone)
   const title = REASON_TITLE[action]
-  const confirm = () =>
+  const confirm = (event: { currentTarget: Element }) => {
+    if (!required.ready(event)) return
     void step.run(async () => {
       const text = reason.trim()
       if (action === 'pause') {
@@ -165,6 +167,7 @@ export function ReasonStep({
       if (replace) onReplace(replacementOf(task))
       return `Đã huỷ task ${skuLabel(task.sku)}`
     })
+  }
   return (
     <Step
       title={title}
@@ -174,7 +177,7 @@ export function ReasonStep({
           <Button onClick={onBack} disabled={step.busy}>
             Quay lại
           </Button>
-          <Button variant={action === 'pause' ? 'primary' : 'danger'} disabled={reason.trim() === '' || step.busy} onClick={confirm}>
+          <Button variant={action === 'pause' ? 'primary' : 'danger'} disabled={step.busy} onClick={confirm}>
             {step.busy ? 'Đang ghi…' : title}
           </Button>
         </>
@@ -189,7 +192,7 @@ export function ReasonStep({
           <p className="m-0 text-[13px]">Task về Cần sửa, điểm lần duyệt này bị gỡ cho tới khi duyệt lại.</p>
         </>
       ) : null}
-      <ReasonField value={reason} onChange={setReason} label="Lý do" />
+      <ReasonField value={reason} onChange={setReason} label="Lý do" error={required.error} />
       {action === 'void' ? (
         <label className="flex items-center gap-2 text-[13px] font-medium">
           <input type="checkbox" className="size-4 accent-accent" checked={replace} onChange={(event) => setReplace(event.target.checked)} />

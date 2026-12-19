@@ -211,7 +211,7 @@ function TypedEditor({ field, row, seed, onCommit, onCancel, label }: EditorProp
         onChange={(event) => setDraft(event.target.value)}
         onKeyDown={onKey}
         onBlur={() => end('away')}
-        className="h-7 w-full min-w-0 rounded-control border border-accent bg-surface px-1.5 text-[13px] text-fg outline-none aria-[invalid=true]:border-danger"
+        className="h-7 w-full min-w-0 rounded-control border border-fg bg-surface px-1.5 text-[13px] text-fg outline-none aria-[invalid=true]:border-danger"
       />
       {valid ? null : <span className="text-[12px] text-danger-strong">Từ 1 đến {MAX_QUANTITY.toLocaleString('vi-VN')}</span>}
     </span>

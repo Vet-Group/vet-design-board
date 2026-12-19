@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Step, useStepRun, type StepDone } from './design-task-dialogs'
+import { Step, useRequiredReason, useStepRun, type StepDone } from './design-task-dialogs'
 import { ReasonField, Button, Box } from '@vet/ui'
 import { type MoveRunner, skuLabel, useWithdrawDesignTask } from '../lib/design-board-api'
 import type { DesignTaskFields } from '../types/design-board'
@@ -22,6 +22,7 @@ export function WithdrawStep({
   onDone: StepDone
 }) {
   const [reason, setReason] = useState('')
+  const required = useRequiredReason(reason)
   const withdraw = useWithdrawDesignTask()
   const step = useStepRun(onDone)
   return (
@@ -35,8 +36,9 @@ export function WithdrawStep({
           </Button>
           <Button
             variant="danger"
-            disabled={reason.trim() === '' || step.busy}
-            onClick={() =>
+            disabled={step.busy}
+            onClick={(event) =>
+              required.ready(event) &&
               void step.run(async () => {
                 await move(task.name, 'void', () => withdraw.run({ task: task.name, seen_status: task.status, reason: reason.trim() }))
                 return `Đã huỷ task ${skuLabel(task.sku)}`
@@ -51,7 +53,7 @@ export function WithdrawStep({
       <Box tone="warn">
         Task sẽ bị huỷ và không mở lại được. Designer đã được giao sẽ nhận thông báo.
       </Box>
-      <ReasonField value={reason} onChange={setReason} label="Lý do" />
+      <ReasonField value={reason} onChange={setReason} label="Lý do" error={required.error} />
     </Step>
   )
 }
