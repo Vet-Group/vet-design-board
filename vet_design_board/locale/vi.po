@@ -1,0 +1,247 @@
+# Vietnamese translations for vet_design_board.
+msgid ""
+msgstr ""
+"Project-Id-Version: vet_design_board VERSION\n"
+"Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
+"POT-Creation-Date: 2026-12-20 16:24+0700\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language: vi\n"
+"Language-Team: vi <LL@li.org>\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=utf-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Generated-By: Babel 2.19.0\n"
+
+msgid "0 normal, 1 high, 2 urgent. Set by the requester when the task is made; afterwards by the requester, a Creative Lead or an admin (`design_task.set_priority`)."
+msgstr "0 bình thường, 1 cao, 2 gấp. Người yêu cầu đặt khi tạo task; sau đó do người yêu cầu, Creative Lead hoặc admin đổi (`design_task.set_priority`)."
+
+msgid "A brief of a store to a designer on the design board. Written only by vet_design.design_task."
+msgstr "Một yêu cầu của một Store giao cho một designer trên board thiết kế. Chỉ do vet_design.design_task ghi."
+
+msgid "A comment on a design task, in the round the task was in. Written only by vet_design.design_comment."
+msgstr "Một bình luận về task thiết kế, thuộc vòng mà task đang ở. Chỉ do vet_design.design_comment ghi."
+
+msgid "A designer of the design board: their Lark code, whether they are outsourced (outside the team's excess), and whether they are listed each month."
+msgstr "Designer của board thiết kế: mã Lark, có phải thuê ngoài không (ngoài phần vượt của team) và có được liệt kê mỗi tháng không."
+
+msgid "A kind of design work and the points it is worth."
+msgstr "Một loại công việc thiết kế và số điểm tương ứng."
+
+msgid "A month of the designers' points: the inputs set by hand while it is open, the snapshot of points and bonus once it is closed. Written only by vet_design.design_points and the Lark import; never deleted or renamed."
+msgstr "Một tháng tính điểm của designer: các giá trị nhập tay khi tháng còn mở, ảnh chụp điểm và thưởng khi tháng đã đóng. Chỉ do vet_design.design_points và việc nhập từ Lark ghi; không bao giờ xoá hay đổi tên."
+
+msgid "A note a reviewer pinned on a point of an image of a design task's round. Written only by vet_design.design_pins."
+msgstr "Ghi chú mà người duyệt ghim lên một điểm của một ảnh trong vòng của task thiết kế. Chỉ do vet_design.design_pins ghi."
+
+msgid "A product code that starts the SKU of a design task."
+msgstr "Mã sản phẩm mở đầu SKU của một task thiết kế."
+
+msgid "A store of the design board: its code makes the SKUs, its counter numbers them. Never deleted or renamed."
+msgstr "Một Store của board thiết kế: mã của nó tạo ra các SKU, bộ đếm của nó đánh số các SKU. Không bao giờ xoá hay đổi tên."
+
+msgid "A void SKU keeps its number: it is never given again."
+msgstr "SKU đã huỷ vẫn giữ số của nó: không bao giờ cấp lại."
+
+msgid "Every SKU the design board gave or took over from Lark, so that no string and no number is given twice. Written only by vet_design.design_sku."
+msgstr "Mọi SKU mà board thiết kế đã cấp hoặc nhận lại từ Lark, để không chuỗi nào và không số nào bị cấp hai lần. Chỉ do vet_design.design_sku ghi."
+
+msgid "Field names and old and new keys; never the text of the task."
+msgstr "Tên các trường và khoá cũ, khoá mới; không bao giờ chứa nội dung của task."
+
+msgid "Fraction of the image height, from 0 to 1."
+msgstr "Tỷ lệ theo chiều cao ảnh, từ 0 đến 1."
+
+msgid "Fraction of the image width, from 0 to 1."
+msgstr "Tỷ lệ theo chiều rộng ảnh, từ 0 đến 1."
+
+msgid "From this excess of the team on, the leader is paid the higher rate."
+msgstr "Từ mức vượt này của team trở lên, trưởng nhóm được trả mức cao hơn."
+
+msgid "Goes live without a floor from a Lark dump."
+msgstr "Chạy chính thức mà không có mức sàn từ bản xuất Lark."
+
+msgid "How many times the designer changed the round while it waited for a decision."
+msgstr "Số lần designer đã đổi vòng khi nó đang chờ quyết định."
+
+msgid "More than 1: the same SKU string was on several Lark rows."
+msgstr "Lớn hơn 1: cùng một chuỗi SKU nằm trên nhiều dòng Lark."
+
+msgid "One designer in a month: the inputs set by hand (workdays, leave, required points) and, once the month is closed, the points and bonus it paid."
+msgstr "Một designer trong một tháng: các giá trị nhập tay (ngày công, ngày nghỉ, điểm yêu cầu) và, khi tháng đã đóng, điểm và thưởng đã chi."
+
+msgid "One of the round's result files."
+msgstr "Một trong các file kết quả của vòng."
+
+msgid "One private file URL per line."
+msgstr "Mỗi dòng một URL file riêng."
+
+msgid "One step in the history of a design task."
+msgstr "Một bước trong lịch sử của task thiết kế."
+
+msgid "One submission of a design task and the decision on it."
+msgstr "Một lần nộp của task thiết kế và quyết định về lần nộp đó."
+
+msgid "Only a live store takes new tasks. A store never goes back to legacy."
+msgstr "Chỉ Store đã chạy chính thức mới nhận task mới. Store không bao giờ quay lại trạng thái legacy."
+
+msgid "Only for a Lark code that fails the store rule: its Lark spelling, while the store code is the live one."
+msgstr "Chỉ dùng cho mã Lark không đạt quy tắc mã Store: cách viết trên Lark của nó, còn mã Store là mã đang dùng thật."
+
+msgid "Plain text typed by a person, at most 2000 characters. Shown as text only; never logged."
+msgstr "Văn bản thuần do người dùng gõ, tối đa 2000 ký tự. Chỉ hiển thị dạng văn bản; không bao giờ ghi log."
+
+msgid "Set at the approval: the category's points times the quantity."
+msgstr "Đặt lúc duyệt: điểm của loại thiết kế nhân với số lượng."
+
+msgid "The Lark \"ID Store\" spelling, hyphens included; ends with a letter once the store goes live."
+msgstr "Cách viết \"ID Store\" trên Lark, kể cả dấu gạch nối; kết thúc bằng một chữ cái khi Store đã chạy chính thức."
+
+msgid "The Lark fields of the row the board does not model, as JSON."
+msgstr "Các trường Lark của dòng mà board không mô hình hoá, dạng JSON."
+
+msgid "The code a supplier uses for a design category."
+msgstr "Mã mà nhà cung cấp dùng cho một loại thiết kế."
+
+msgid "The company's own work (banners, events, recruiting, app images): every staff member may ask for designs here, and sees no other store unless their role does."
+msgstr "Công việc của chính công ty (banner, sự kiện, tuyển dụng, ảnh app): mọi nhân viên đều được yêu cầu thiết kế ở đây, và không thấy Store nào khác trừ khi vai trò của họ cho phép."
+
+msgid "The day of the approval in the site's time zone; points are summed by it."
+msgstr "Ngày duyệt theo múi giờ của site; điểm được cộng theo ngày này."
+
+msgid "The deadline before the first fix was asked (`design_order.request_fix` gives the task a new one); empty while none was. The designer stats judge the first hand-in against it."
+msgstr "Hạn trước khi có yêu cầu sửa đầu tiên (`design_order.request_fix` cấp cho task một hạn mới); để trống khi chưa có yêu cầu sửa. Thống kê designer tính lần nộp đầu tiên theo hạn này."
+
+msgid "The highest number of the store when it went live; the import compares against it."
+msgstr "Số cao nhất của Store lúc chạy chính thức; việc nhập dữ liệu so sánh với số này."
+
+msgid "The image URLs of the round just before its latest edit, one per line."
+msgstr "Các URL ảnh của vòng ngay trước lần sửa gần nhất, mỗi dòng một URL."
+
+msgid "The key the page sent with the request that made the task: a resent request gets this task instead of a second one (`design_task._sent_before`)."
+msgstr "Khoá mà trang gửi kèm yêu cầu tạo task: yêu cầu gửi lại sẽ nhận task này thay vì tạo task thứ hai (`design_task._sent_before`)."
+
+msgid "The links of the round just before its latest edit."
+msgstr "Các link của vòng ngay trước lần sửa gần nhất."
+
+msgid "The lowest ratio of excess to required points that earns a bonus."
+msgstr "Tỷ lệ thấp nhất giữa điểm vượt và điểm yêu cầu để được thưởng."
+
+msgid "The number of a design store: only grows, written by the mint and the Lark import alone."
+msgstr "Số thứ tự của một Store thiết kế: chỉ tăng, chỉ do việc cấp mã và việc nhập từ Lark ghi."
+
+msgid "The number of rounds handed in when the comment was written; 0 before the first."
+msgstr "Số vòng đã nộp lúc viết bình luận; 0 nếu trước vòng đầu tiên."
+
+msgid "The object key of the card's cover in the public preview bucket (`thumb_store`)."
+msgstr "Khoá object của ảnh bìa thẻ trong bucket xem trước công khai (`thumb_store`)."
+
+msgid "The parameters of the designers' points and monthly bonus, the team leader, the last month Lark paid, and the designers of the board."
+msgstr "Thông số tính điểm và thưởng tháng của designer, trưởng nhóm, tháng gần nhất Lark đã chi trả và danh sách designer của board."
+
+msgid "The parameters the close used, as JSON."
+msgstr "Các thông số lúc đóng tháng đã dùng, dạng JSON."
+
+msgid "The private URL of the image the card's cover was made from (`task_cover`)."
+msgstr "URL riêng của ảnh dùng để tạo ảnh bìa của thẻ (`task_cover`)."
+
+msgid "The task the SKU was given for; voiding that task before approval voids the SKU."
+msgstr "Task mà SKU được cấp cho; huỷ task đó trước khi duyệt thì SKU cũng bị huỷ."
+
+msgid "VET Design Board Designer"
+msgstr "Designer của board thiết kế"
+
+msgid "VET Design Board Settings"
+msgstr "Cài đặt board thiết kế"
+
+msgid "VET Design Category"
+msgstr "Loại thiết kế"
+
+msgid "VET Design Category Ref"
+msgstr "Mã nhà cung cấp của loại thiết kế"
+
+msgid "VET Design Counter"
+msgstr "Bộ đếm thiết kế"
+
+msgid "VET Design Month"
+msgstr "Tháng thiết kế"
+
+msgid "VET Design Month Designer"
+msgstr "Designer theo tháng"
+
+msgid "VET Design Partner"
+msgstr "Đối tác thiết kế"
+
+msgid "VET Design Pin"
+msgstr "Ghim ghi chú thiết kế"
+
+msgid "VET Design Product"
+msgstr "Sản phẩm thiết kế"
+
+msgid "VET Design SKU"
+msgstr "SKU thiết kế"
+
+msgid "VET Design Store"
+msgstr "Store thiết kế"
+
+msgid "VET Design Task"
+msgstr "Task thiết kế"
+
+msgid "VET Design Task Comment"
+msgstr "Bình luận task thiết kế"
+
+msgid "VET Design Task Event"
+msgstr "Lịch sử task thiết kế"
+
+msgid "VET Design Task Round"
+msgstr "Vòng task thiết kế"
+
+msgid "VET HR"
+msgstr "HR"
+
+msgid "What Fulfillment asked to fix, while `fix_requested` is set."
+msgstr "Việc Fulfillment yêu cầu sửa, khi `fix_requested` đang được đặt."
+
+msgid "What the server read from each result image: size, DPI, transparency and warnings (JSON)."
+msgstr "Những gì server đọc được từ mỗi ảnh kết quả: kích thước, DPI, nền trong suốt và cảnh báo (JSON)."
+
+msgid "When the Lark dump the floor came from was taken."
+msgstr "Thời điểm lấy bản xuất Lark mà mức sàn này lấy từ đó."
+
+msgid "When the designer marked the note as fixed, handing in the next round; empty while not fixed."
+msgstr "Lúc designer đánh dấu ghi chú đã sửa khi nộp vòng tiếp theo; để trống khi chưa sửa."
+
+msgid "When the last Lark table holding this code was frozen; fixed once the store is live."
+msgstr "Lúc bảng Lark cuối cùng chứa mã này bị đóng băng; cố định khi Store đã chạy chính thức."
+
+msgid "Who may see the store and its SKUs. Empty: only people with every store."
+msgstr "Ai được xem Store và các SKU của nó. Để trống: chỉ người có quyền mọi Store."
+
+msgid "Work type `order`: Fulfillment asked for a fix of the file taken in; the designer submits again."
+msgstr "Loại việc `order`: Fulfillment đã yêu cầu sửa file đã nhận; designer nộp lại."
+
+msgid "Work type `order`: the design whose print file the task draws."
+msgstr "Loại việc `order`: thiết kế mà task vẽ Print file của nó."
+
+msgid "Work type `order`: the order item the task was made from. One task serves every order of the design and placement."
+msgstr "Loại việc `order`: mặt hàng của đơn mà task được tạo từ đó. Một task phục vụ mọi đơn của thiết kế và vị trí in đó."
+
+msgid "Work type `order`: the placement whose print file the task draws."
+msgstr "Loại việc `order`: Placement mà task vẽ Print file của nó."
+
+msgid "Work type `order`: the shape of the customer's brief, as JSON, for a designer who has not claimed the task: the names of the fields shown, how many are pictures and whether anything was typed, never a value (`core.design_order.brief_shape`)."
+msgstr "Loại việc `order`: hình dạng của yêu cầu từ khách, dạng JSON, dành cho designer chưa nhận task: tên các trường được hiển thị, bao nhiêu trường là ảnh và có gõ gì không, không bao giờ chứa giá trị (`core.design_order.brief_shape`)."
+
+msgid "YYYY-MM: the last month whose points Lark paid. ERP never writes it or an earlier month. Once set, only a System Manager changes it."
+msgstr "YYYY-MM: tháng gần nhất mà Lark đã chi trả điểm. ERP không bao giờ ghi tháng này hay tháng trước đó. Khi đã đặt, chỉ System Manager mới sửa được."
+
+msgid "`order` only on rows taken over from Lark."
+msgstr "`order` chỉ có ở các dòng nhận lại từ Lark."
+
+msgid "design|placement while an order task waits for its file or for a fix, empty once it is done or voided: the unique key is what keeps one open task per placement of a design (`design_order`)."
+msgstr "design|placement khi task đơn đang chờ file hoặc chờ sửa, để trống khi đã xong hoặc đã huỷ: khoá duy nhất này giữ cho mỗi Placement của một thiết kế chỉ có một task đang mở (`design_order`)."
+
+msgid "lark: made by the Lark import, holding what HR paid from Lark; ERP never writes it."
+msgstr "lark: do việc nhập từ Lark tạo ra, giữ số tiền HR đã chi từ Lark; ERP không bao giờ ghi."
+
