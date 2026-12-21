@@ -153,7 +153,7 @@ msgid "VET CS"
 msgstr "CS"
 
 msgid "VET Catalog"
-msgstr "Danh mục"
+msgstr "Catalog"
 
 msgid "VET Design Board Designer"
 msgstr "Designer của board thiết kế"
