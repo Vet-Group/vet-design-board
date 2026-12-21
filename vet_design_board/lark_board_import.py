@@ -24,7 +24,7 @@ written as read-only legacy rows, with a JSON report.
   Lark number, SKU and `VET Design` name; the months Lark paid; reconciliation.
 - A task is matched by `legacy_key`: a new one is inserted with its `imported` event; a known one whose points are
   still open and whose Lark values changed is refreshed through `design_task.write` (a field annotated in the ERP is
-  kept); one whose SKU changed is repointed to a legacy registry row of the new SKU (`sku_changed`), voiding the old
+  kept, and `has_sales` is only ever raised); one whose SKU changed is repointed to a legacy registry row of the new SKU (`sku_changed`), voiding the old
   row when no other task holds it. A known task with no designer or requester gets the one an account was found for
   since (`people`), whatever its points. A row `core.conflicts` names is skipped and reported, and its number still
   raises the floor. A second run on the same dump changes nothing.
@@ -368,7 +368,8 @@ def _same(field: str, old, new) -> bool:
 	if field == "done_day":
 		return (getdate(old) if old else None) == (new or None)
 	if field == "has_sales":
-		return cint(old) == cint(new)
+		# The hourly sales job marks tasks Lark knows nothing about: a re-import may raise the flag, never lower it.
+		return cint(old) >= cint(new)
 	return (old or None) == (new or None)
 
 
