@@ -485,6 +485,20 @@ class TestReimport(ImportCase):
 		self.assertEqual(summary["rows"]["brief"], 1)
 		self.assertEqual(self.apply(SECOND)["rows"]["brief"], 0)
 
+	def test_a_reimport_keeps_sales_the_erp_found_and_still_brings_sales_from_lark(self):
+		sold_at = get_datetime("2026-12-01 10:00:00")
+		sold = task_of("recFakeA002").name  # no sales label on Lark
+		# As the hourly sales job marks it: no annotated event.
+		frappe.db.set_value(TASK, sold, {"has_sales": 1, "has_sales_at": sold_at}, update_modified=False)
+		unsold = task_of("recFakeA008").name  # Lark labels it as sold
+		frappe.db.set_value(TASK, unsold, "has_sales", 0, update_modified=False)
+		events = cint(frappe.db.get_value(TASK, sold, "events_count"))
+		rows = self.apply()["rows"]
+		self.assertEqual((rows["updated"], rows["unchanged"]), (1, 20))
+		kept = task_of("recFakeA002")
+		self.assertEqual((kept.has_sales, kept.has_sales_at, kept.events_count), (1, sold_at, events))
+		self.assertEqual(task_of("recFakeA008").has_sales, 1)
+
 	def test_html_in_a_brief_a_reimport_fills_is_sanitized(self):
 		copy = self.dump_copy(SECOND)
 		records = copy / "records" / f"{DESIGN_A}.jsonl"

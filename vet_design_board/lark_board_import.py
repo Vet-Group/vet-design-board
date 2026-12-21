@@ -368,7 +368,8 @@ def _same(field: str, old, new) -> bool:
 	if field == "done_day":
 		return (getdate(old) if old else None) == (new or None)
 	if field == "has_sales":
-		return cint(old) == cint(new)
+		# The hourly sales job marks tasks Lark knows nothing about: a re-import may raise the flag, never lower it.
+		return cint(old) >= cint(new)
 	return (old or None) == (new or None)
 
 
