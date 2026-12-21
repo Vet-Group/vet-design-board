@@ -149,6 +149,12 @@ msgstr "URL riêng của ảnh dùng để tạo ảnh bìa của thẻ (`task_c
 msgid "The task the SKU was given for; voiding that task before approval voids the SKU."
 msgstr "Task mà SKU được cấp cho; huỷ task đó trước khi duyệt thì SKU cũng bị huỷ."
 
+msgid "VET CS"
+msgstr "CS"
+
+msgid "VET Catalog"
+msgstr "Danh mục"
+
 msgid "VET Design Board Designer"
 msgstr "Designer của board thiết kế"
 
@@ -239,9 +245,186 @@ msgstr "YYYY-MM: tháng gần nhất mà Lark đã chi trả điểm. ERP không
 msgid "`order` only on rows taken over from Lark."
 msgstr "`order` chỉ có ở các dòng nhận lại từ Lark."
 
+msgid "allowed"
+msgstr "Được phép"
+
+msgid "analyzed"
+msgstr "Đã phân tích chỉ số"
+
+msgid "annotated"
+msgstr "Cập nhật đánh giá"
+
+msgid "approval_withdrawn"
+msgstr "Rút duyệt"
+
+msgid "approved"
+msgstr "Đã duyệt"
+
+msgid "assigned"
+msgstr "Giao việc"
+
+msgid "awaiting_analysis"
+msgstr "Chờ phân tích chỉ số"
+
+msgid "category_changed"
+msgstr "Đổi loại thiết kế"
+
+msgid "claimed"
+msgstr "Đã nhận việc"
+
+msgid "closed"
+msgstr "Đã đóng"
+
+msgid "confirmed"
+msgstr "Đã xác nhận"
+
+msgid "design"
+msgstr "Thiết kế"
+
 msgid "design|placement while an order task waits for its file or for a fix, empty once it is done or voided: the unique key is what keeps one open task per placement of a design (`design_order`)."
 msgstr "design|placement khi task đơn đang chờ file hoặc chờ sửa, để trống khi đã xong hoặc đã huỷ: khoá duy nhất này giữ cho mỗi Placement của một thiết kế chỉ có một task đang mở (`design_order`)."
 
+msgid "done"
+msgstr "Xong"
+
+msgid "erp"
+msgstr "ERP"
+
+msgid "file_kept"
+msgstr "File đã có sẵn, giữ nguyên"
+
+msgid "file_linked"
+msgstr "Đã gửi link file in"
+
+msgid "file_taken_in"
+msgstr "File đã vào đơn"
+
+msgid "fix_cancelled"
+msgstr "Huỷ yêu cầu sửa file"
+
+msgid "fix_requested"
+msgstr "Yêu cầu sửa file"
+
+msgid "imported"
+msgstr "Nhập từ Lark"
+
+msgid "in_progress"
+msgstr "Đang thiết kế"
+
+msgid "lark"
+msgstr "Lark"
+
 msgid "lark: made by the Lark import, holding what HR paid from Lark; ERP never writes it."
 msgstr "lark: do việc nhập từ Lark tạo ra, giữ số tiền HR đã chi từ Lark; ERP không bao giờ ghi."
+
+msgid "legacy"
+msgstr "Dữ liệu cũ"
+
+msgid "live"
+msgstr "Đang chạy"
+
+msgid "locked"
+msgstr "Đã chốt"
+
+msgid "minted"
+msgstr "Cấp mới"
+
+msgid "needed"
+msgstr "Cần xác nhận"
+
+msgid "not_allowed"
+msgstr "Không được phép"
+
+msgid "not_listed"
+msgstr "Chưa listing"
+
+msgid "not_needed"
+msgstr "Không cần"
+
+msgid "not_run"
+msgstr "Chưa chạy"
+
+msgid "open"
+msgstr "Đang mở"
+
+msgid "order"
+msgstr "Trả đơn"
+
+msgid "original"
+msgstr "Sáng tạo 100%"
+
+msgid "paused"
+msgstr "Tạm ngưng"
+
+msgid "points_locked"
+msgstr "Chốt điểm"
+
+msgid "prioritized"
+msgstr "Đổi mức ưu tiên"
+
+msgid "recalled"
+msgstr "Đã rút kết quả"
+
+msgid "redesign_50"
+msgstr "Redesign trên 50%"
+
+msgid "redesign_70"
+msgstr "Redesign trên 70%"
+
+msgid "redesign_under_50"
+msgstr "Redesign dưới 50%"
+
+msgid "resumed"
+msgstr "Tiếp tục"
+
+msgid "revised"
+msgstr "Tạo task sửa"
+
+msgid "sibling"
+msgstr "SKU anh em"
+
+msgid "sku_voided"
+msgstr "Huỷ SKU"
+
+msgid "submission_edited"
+msgstr "Sửa kết quả"
+
+msgid "submission_recalled"
+msgstr "Rút kết quả về làm"
+
+msgid "tier1"
+msgstr "Bậc 1"
+
+msgid "tier2"
+msgstr "Bậc 2"
+
+msgid "tier3"
+msgstr "Bậc 3"
+
+msgid "todo"
+msgstr "Chờ làm"
+
+msgid "tracking"
+msgstr "Theo dõi"
+
+msgid "unclaimed"
+msgstr "Trả lại việc"
+
+msgid "updated"
+msgstr "Sửa yêu cầu"
+
+msgid "video"
+msgstr "Video"
+
+msgid "void"
+msgstr "Đã huỷ"
+
+msgid "voided"
+msgstr "Huỷ task"
+
+msgid "waiting"
+msgstr "Đang chờ"
+
+msgid "withdrawn"
+msgstr "Rút yêu cầu"
 
