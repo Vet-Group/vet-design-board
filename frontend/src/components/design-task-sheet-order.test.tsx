@@ -96,7 +96,8 @@ describe('the sheet of an order task', () => {
     expect(within(block).getByText(/tối thiểu 4\.500×5\.400 px|tối thiểu 4,500×5,400 px/)).toBeTruthy()
     expect(within(block).getByText('Zebulon')).toBeTruthy()
     expect(within(block).getByRole('img', { name: 'Ảnh sản phẩm TEE-ABC61' })).toBeTruthy()
-    expect(screen.getByText('Trả đơn')).toBeTruthy()
+    // The kind of work stands under the title, once.
+    expect(screen.getAllByText(/Trả đơn/)).toHaveLength(1)
   })
 
   it('links the order number back to the order page, and shows none without the order', () => {
@@ -143,7 +144,7 @@ describe('the sheet of an order task', () => {
 
   it('shows the fix Fulfillment asked for, and the designer hands in one file again', () => {
     renderSheet(orderSheet({ task: orderTask({ status: 'done', fix_requested: 1, fix_note: 'Cạnh bị cắt', rounds_count: 1 }), rounds: [round()], actions: actions(['submit'], REFUSED, NOT_NOW) }))
-    expect(screen.getAllByText('Cần sửa file').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Cần sửa file')).toHaveLength(1)
     expect(screen.getByText('Cạnh bị cắt')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Gửi kết quả' })).toBeTruthy()
     expect(screen.queryByText(/điểm không đổi/)).toBeNull()
@@ -152,13 +153,14 @@ describe('the sheet of an order task', () => {
   it('lets the Creative Lead give a pending fix to another designer, and shows no such control for a done task without a fix', async () => {
     const pending = orderTask({ status: 'done', fix_requested: 1, fix_note: 'Cạnh bị cắt', rounds_count: 1 })
     renderSheet(orderSheet({ task: pending, rounds: [round()], actions: actions(['assign'], REFUSED, NOT_NOW) }))
-    expect(screen.getByRole('button', { name: 'Giao cho' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Đổi designer' })).toBeTruthy()
-    await userEvent.click(screen.getByRole('button', { name: 'Giao cho' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Thêm' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Giao cho' }))
     expect(screen.getByRole('button', { name: 'Giao' })).toBeTruthy()
     cleanup()
     renderSheet(orderSheet({ task: orderTask({ status: 'done', rounds_count: 1 }), rounds: [round()], actions: actions([], { ...REFUSED, assign: { allowed: false, reason: NOT_NOW } }, NOT_NOW) }))
-    expect(buttons()).not.toContain('Giao cho')
+    expect(screen.queryByRole('button', { name: 'Thêm' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Đổi designer' })).toBeNull()
   })
 
   it('lets Fulfillment take a fix back, which says so and leaves the task done', async () => {

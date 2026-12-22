@@ -76,9 +76,10 @@ export function SalesChip({ task }: { task: { sales?: number; has_sales: 0 | 1 }
 /**
  * The sales of a task in its sheet, as two facts with their own words: how many orders hold its SKU (read live, the order
  * an order task was made from among them), and the "Có Sales" a person marked on the task (`Đánh giá`). The card's chip
- * joins them as "Có sales · 12", which beside a mark of "Không" reads as a contradiction.
+ * joins them as "Có sales · 12", which beside a mark of "Không" reads as a contradiction. A done task shows its mark in
+ * "Đánh giá", so only the others carry it here.
  */
-function SheetSales({ task }: { task: { sales?: number; has_sales: 0 | 1 } }) {
+function SheetSales({ task }: { task: { sales?: number; has_sales: 0 | 1; status: DesignTaskStatus } }) {
   return (
     <>
       {task.sales ? (
@@ -86,7 +87,7 @@ function SheetSales({ task }: { task: { sales?: number; has_sales: 0 | 1 } }) {
           {formatNumber(task.sales)} đơn có SKU này
         </Badge>
       ) : null}
-      {task.has_sales ? <Badge tone="success">Có Sales</Badge> : null}
+      {task.has_sales && task.status !== 'done' ? <Badge tone="success">Có Sales</Badge> : null}
     </>
   )
 }
@@ -116,12 +117,10 @@ type ButtonKey = Step | 'claim' | 'unclaim' | 'resume' | 'sibling' | 'lock' | 'c
 /** The steps a link may open the sheet at besides the decision (`?step=`): a card dropped on "Chờ duyệt" or "Tạm ngưng". */
 export type OpenStep = 'submit' | 'pause' | 'claim'
 
-/** The buttons of the sheet in the order they stand, with their words. */
+/** The buttons of the sheet in the order they stand, with their words. "Sửa kết quả" and "Rút kết quả về làm" stand on the round they act on (`RoundsBlock`). */
 const BUTTONS: readonly { key: ButtonKey; label: string; variant?: 'primary' | 'danger' }[] = [
   { key: 'claim', label: 'Nhận việc', variant: 'primary' },
   { key: 'submit', label: 'Gửi kết quả', variant: 'primary' },
-  { key: 'edit', label: 'Sửa kết quả' },
-  { key: 'recall', label: 'Rút kết quả về làm' },
   { key: 'unclaim', label: 'Trả lại việc' },
   { key: 'decide', label: 'Duyệt kết quả', variant: 'primary' },
   { key: 'assign', label: 'Giao cho' },
@@ -460,8 +459,6 @@ function SheetBody({
   const setPriority = useSetDesignPriority()
   const phone = useMediaQuery(MOBILE_QUERY)
   const approve = useApproveDesignTask()
-  const bar = useRef<HTMLDivElement>(null)
-  const pinnedBar = useRef<HTMLDivElement>(null)
   const opener = useRef<ButtonKey | null>(null)
   // The words of the field pencil that opened the step, when one did (`Editable`'s `data-edit`).
   const pencilOpener = useRef<string | null>(null)
@@ -480,7 +477,8 @@ function SheetBody({
   const names = peopleNames(data)
   const nameOf: NameOf = (user) => (user ? names.get(user) || options?.designers.find((entry) => entry.name === user)?.full_name || user : '—')
 
-  const find = (selector: string) => bar.current?.querySelector<HTMLElement>(selector) ?? pinnedBar.current?.querySelector<HTMLElement>(selector)
+  // In a bar of the sheet or on the latest round: a move has one button.
+  const find = (selector: string) => document.querySelector<HTMLElement>(selector)
   useEffect(() => {
     if (!refocus.current) return
     const button = find(`[data-action="${refocus.current}"]`)
@@ -668,19 +666,17 @@ function SheetBody({
       : undefined
   // The times the task was sent back for changes, as the card counts them.
   const returns = data.rounds.filter((round) => round.decision === 'returned' || round.decision === 'withdrawn').length
-  const roundsBlock = <RoundsBlock data={data} nameOf={nameOf} review={review} onPinned={onPinned} onEdit={states.edit && !step ? () => press('edit') : undefined} onRecall={states.recall && !step ? () => press('recall') : undefined} compare={!step} busy={busy} />
+  const roundsBlock = <RoundsBlock data={data} nameOf={nameOf} review={review} onPinned={onPinned} onEdit={states.edit && !step ? () => press('edit') : undefined} onRecall={states.recall && !step ? () => press('recall') : undefined} compare={!step} busy={busy || !options} />
   return (
     <>
       <div className="grid min-w-0 gap-3.5 min-[1100px]:grid-cols-[minmax(0,1fr)_340px] min-[1100px]:gap-5">
         <div className="flex min-w-0 flex-col gap-3.5">
           <div className="flex flex-wrap items-center gap-2">
             <Badge tone={STATUS_TONE[task.status]}>{DESIGN_STATUS_LABEL[task.status]}</Badge>
-            <PriorityChip priority={task.priority} />
+            {/* Said once: a high priority by its field, Lark and "Cần sửa file" by their notices, the kind of work under the title. */}
+            {task.priority === 2 ? <PriorityChip priority={task.priority} /> : null}
             <DueSoonBadge task={task} />
             <SheetSales task={task} />
-            {task.is_legacy ? <Badge tone="line">Lark</Badge> : null}
-            {isOrderTask(task) ? <Badge tone="neutral">Trả đơn</Badge> : null}
-            {task.fix_requested ? <Badge tone="warn">Cần sửa file</Badge> : null}
             {returns ? <Badge tone="neutral">Lần sửa {formatNumber(returns)}</Badge> : null}
           </div>
           {task.is_legacy ? (
@@ -722,7 +718,7 @@ function SheetBody({
             />
             </div>
           ) : (
-            <ActionBar barRef={bar} entries={entries.filter((entry) => !pinned.includes(entry))} states={states} busy={busy || !options} onPress={press} fold={phone ? 'phone' : 'desktop'} onCopyLink={copyLink} />
+            <ActionBar entries={entries.filter((entry) => !pinned.includes(entry))} states={states} busy={busy || !options} onPress={press} fold={phone ? 'phone' : 'desktop'} onCopyLink={copyLink} />
           )}
           {/* A task waiting on its Creative Lead puts the hand-ins first, so the work shows without a scroll; DOM order = visual order. */}
           {reviewing ? roundsBlock : null}
@@ -744,7 +740,7 @@ function SheetBody({
           className="min-[1100px]:sticky min-[1100px]:top-4 min-[1100px]:max-h-[calc(90vh-7.5rem)] min-[1100px]:self-start"
         />
       </div>
-      {step ? null : <ActionBar pinned barRef={pinnedBar} entries={pinned} states={states} busy={busy || !options} onPress={press} />}
+      {step ? null : <ActionBar pinned entries={pinned} states={states} busy={busy || !options} onPress={press} />}
     </>
   )
 }
@@ -952,7 +948,6 @@ function StepView({
  * in the body, so that it sticks to the bottom of the scrolling dialog); every button is at least 44px high there.
  */
 function ActionBar({
-  barRef,
   entries,
   states,
   busy,
@@ -961,7 +956,6 @@ function ActionBar({
   fold,
   onCopyLink,
 }: {
-  barRef: React.RefObject<HTMLDivElement | null>
   entries: typeof BUTTONS
   states: Record<ButtonKey, DesignActionState | null>
   busy: boolean
@@ -976,7 +970,6 @@ function ActionBar({
   const { shown, more } = fold === 'phone' ? foldActions(entries, states) : fold === 'desktop' ? mainActions(entries, states) : { shown: entries, more: [] }
   return (
     <div
-      ref={barRef}
       role="group"
       aria-label={pinned ? 'Thao tác chính' : 'Thao tác'}
       className={cn(
@@ -1063,6 +1056,8 @@ function ActionBar({
 }
 
 const MORE = 'more'
+/** The moves a field of the sheet opens with its pencil: in the bar they wait in the "Thêm" menu, with the reason when refused. */
+const FIELD_MOVES = new Set<ButtonKey>(['assign', 'update', 'annotate', 'category'])
 /** How many moves a phone keeps as buttons above the sheet before the rest go in its "Thêm" menu. */
 const FOLD_AFTER = 2
 
@@ -1079,32 +1074,33 @@ function sameReasonNext(entries: typeof BUTTONS, states: Record<ButtonKey, Desig
  * On a phone: the first moves the person may make stay buttons; the others the person may make, then the moves refused
  * with their reason (it shows under each in the menu, said once for a row of the same), then the ones that end the
  * task go in the "Thêm" menu, so a refused move never pushes an open one out of sight. A single move left over stays
- * a button, a menu of one being a tap more for nothing.
+ * a button, a menu of one being a tap more for nothing, unless a field's pencil makes it too (`FIELD_MOVES`).
  */
 export function foldActions(
   entries: typeof BUTTONS,
   states: Record<ButtonKey, DesignActionState | null>,
 ): { shown: typeof BUTTONS; more: typeof BUTTONS } {
   const open = entries.filter((entry) => states[entry.key]?.allowed)
-  const kept = open.filter((entry) => entry.variant !== 'danger').slice(0, FOLD_AFTER)
+  const kept = open.filter((entry) => entry.variant !== 'danger' && !FIELD_MOVES.has(entry.key)).slice(0, FOLD_AFTER)
   const refused = entries.filter((entry) => !states[entry.key]?.allowed)
   const spare = [
     ...open.filter((entry) => entry.variant !== 'danger' && !kept.includes(entry)),
     ...refused.filter((entry) => entry.variant !== 'danger'),
     ...entries.filter((entry) => entry.variant === 'danger'),
   ]
-  if (spare.length < 2) return { shown: entries, more: [] }
+  if (spare.length < 2 && !spare.some((entry) => FIELD_MOVES.has(entry.key))) return { shown: entries, more: [] }
   return { shown: kept, more: spare }
 }
 
 /** The moves of the main flow: on a computer only those the person may make stand as buttons, the others wait in the menu. */
-const MAIN_MOVES = new Set<ButtonKey>(['claim', 'submit', 'edit', 'unclaim', 'decide', 'assign', 'update', 'cancel_fix'])
+const MAIN_MOVES = new Set<ButtonKey>(['claim', 'submit', 'unclaim', 'decide', 'cancel_fix'])
 const MAIN_MAX = 3
 
 /**
  * On a computer: the main moves stay buttons, at most three, the ones the server allows now first, then the ones it
  * refuses with a reason (the reason stays beside the disabled button). The rest, a refused one with its reason too, go
- * in the "Thêm" menu; a menu of one allowed move would be a tap more for nothing, so that move stays a button.
+ * in the "Thêm" menu; a menu of one allowed move would be a tap more for nothing, so that move stays a button, unless a
+ * field's pencil makes it too (`FIELD_MOVES`).
  */
 export function mainActions(
   entries: typeof BUTTONS,
@@ -1113,7 +1109,7 @@ export function mainActions(
   const main = entries.filter((entry) => MAIN_MOVES.has(entry.key))
   const picked = [...main.filter((entry) => states[entry.key]?.allowed), ...main.filter((entry) => !states[entry.key]?.allowed)].slice(0, MAIN_MAX)
   const more = entries.filter((entry) => !picked.includes(entry))
-  if (more.length === 1 && states[more[0]!.key]?.allowed) return { shown: entries, more: [] }
+  if (more.length === 1 && states[more[0]!.key]?.allowed && !FIELD_MOVES.has(more[0]!.key)) return { shown: entries, more: [] }
   return { shown: entries.filter((entry) => !more.includes(entry)), more }
 }
 
@@ -1436,12 +1432,12 @@ const DECISION: Record<NonNullable<SheetData['rounds'][number]['decision']>, { l
 type Round = SheetData['rounds'][number]
 
 /**
- * "Lần 2", the decision chip, who sent it and when, and when it was last changed. "Chờ duyệt" only on the round a task
- * waiting for a decision shows; an order task's rounds are never decided, so they carry no chip.
+ * "Lần 2", the decision chip, who sent it and when, and when it was last changed. The chip is for an older round, folded
+ * under its head: the latest one has its decision line in sight, or the task's own state while it waits. An order task's
+ * rounds are never decided, so they carry no chip.
  */
 function RoundHead({ round, task, latest, nameOf }: { round: Round; task: DesignTaskFields; latest: boolean; nameOf: NameOf }) {
-  const waiting = latest && task.status === 'submitted' ? { label: 'Chờ duyệt', tone: 'attention' as Tone } : null
-  const decision = isOrderTask(task) ? null : round.decision ? DECISION[round.decision] : waiting
+  const decision = latest || isOrderTask(task) || !round.decision ? null : DECISION[round.decision]
   return (
     <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[13px]">
       <span className="rounded-full border border-line-strong px-2 py-px text-[12px] font-semibold tabular-nums">Lần {round.round_no}</span>
@@ -1529,13 +1525,13 @@ function RoundsBlock({
             {onEdit || onRecall ? (
               <span className="flex flex-wrap gap-2">
                 {onEdit ? (
-                  <Button size="sm" className="mobile:h-11" aria-label={`Sửa kết quả lần ${latest.round_no}`} disabled={busy} onClick={onEdit}>
+                  <Button size="sm" className="mobile:h-11" data-action="edit" aria-label={`Sửa kết quả lần ${latest.round_no}`} disabled={busy} onClick={onEdit}>
                     <Pencil className="size-3.5" aria-hidden />
                     Sửa kết quả
                   </Button>
                 ) : null}
                 {onRecall ? (
-                  <Button size="sm" className="mobile:h-11" aria-label={`Rút kết quả lần ${latest.round_no} về làm`} disabled={busy} onClick={onRecall}>
+                  <Button size="sm" className="mobile:h-11" data-action="recall" aria-label={`Rút kết quả lần ${latest.round_no} về làm`} disabled={busy} onClick={onRecall}>
                     <Undo2 className="size-3.5" aria-hidden />
                     Rút kết quả về làm
                   </Button>
