@@ -12,8 +12,8 @@ const { stores } = options()
 
 describe('TaskCell', () => {
   it('links the title to the task and names its code and store', () => {
-    render(<TaskCell task={card({ theme: 'Mèo Noel' })} stores={stores} href="/design/board?task=DT-0001" />, { wrapper: MemoryRouter })
-    expect(screen.getByRole('link', { name: 'Mèo Noel' }).getAttribute('href')).toBe('/design/board?task=DT-0001')
+    render(<TaskCell task={card({ theme: 'Mèo Noel' })} stores={stores} href="/design/task/DT-0001" />, { wrapper: MemoryRouter })
+    expect(screen.getByRole('link', { name: 'Mèo Noel' }).getAttribute('href')).toBe('/design/task/DT-0001')
     expect(screen.getByText('DT-0001').parentElement?.textContent).toBe('DT-0001, Demo design store')
   })
 })

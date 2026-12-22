@@ -25,11 +25,12 @@ import { Timeline } from '../../components/task/timeline'
 import { useTaskActions } from '../../components/task/use-task-actions'
 import { WorkPanel } from '../../components/task/version-stage'
 import { Due, KindTag, LarkTag, StatusTag } from '../../components/task-tags'
-import { claimEntry, DESIGN_BOARD_PATH, DESIGN_FEATURE, isOrderTask, type MoveRunner, useDesignBoardOptions, useDesignTask, useRemoveDesignPin } from '../../lib/design-board-api'
+import { claimEntry, DESIGN_BOARD_PATH, DESIGN_FEATURE, isOrderTask, type MoveRunner, useDesignBoardOptions, useDesignTask, useRemoveDesignPin, designTaskPath } from '../../lib/design-board-api'
 import { useDesignTaskChanged } from '../../lib/design-board-realtime'
 import { useNextWork } from '../../lib/design-queue-api'
-import { mayStep, readListContext, taskPagePath, useNextReview, useStepTask, type ListContext } from '../../lib/list-context'
+import { mayStep, readListContext, useNextReview, useStepTask, type ListContext } from '../../lib/list-context'
 import { taskTitle, workStatusOf } from '../../lib/task-look'
+import { boardKey } from './board-keys'
 import type { DesignBoardOptions, DesignTaskFields, DesignTaskSheet as SheetData } from '../../types/design-board'
 
 const QUEUE_PATH = '/design/queue'
@@ -86,7 +87,7 @@ function TaskScreen({ name, rights }: { name: string; rights: Rights }) {
   const say = (text: string, buttons: TaskMessage['buttons'] = []) => setMessage((last) => ({ id: (last?.id ?? 0) + 1, text, buttons }))
   const quiet = useCallback(() => setMessage(null), [])
 
-  const open = (task: string, state: ListContext | null = null, replace = false) => guard.leave(() => void navigate(taskPagePath(task), { state, replace }))
+  const open = (task: string, state: ListContext | null = null, replace = false) => guard.leave(() => void navigate(designTaskPath(task), { state, replace }))
   const from = context?.from ?? (rights.work ? 'queue' : 'board')
   const back = context?.back ?? (rights.work ? QUEUE_PATH : DESIGN_BOARD_PATH)
   return (
@@ -103,7 +104,7 @@ function TaskScreen({ name, rights }: { name: string; rights: Rights }) {
             </Link>
           </Button>
           {/* Replaced, not pushed: a walk through fifteen tasks must not take fifteen Backs to leave. */}
-          {context ? <Neighbours context={context} task={name} onOpen={(task, next) => open(task, next, true)} onSay={say} /> : null}
+          {context && (context.params || context.names.length > 1) ? <Neighbours context={context} task={name} onOpen={(task, next) => open(task, next, true)} onSay={say} /> : null}
         </div>
       ) : null}
       {sheet.error?.kind === 'permission' && !sheet.data ? (
@@ -144,7 +145,7 @@ function TaskScreen({ name, rights }: { name: string; rights: Rights }) {
   )
 }
 
-/** "Task 3/12 trong hàng việc", "Trước" and "Sau" of the list the task was opened from. */
+/** "Task 3/12 trong hàng việc", "Trước" and "Sau" of the list the task was opened from; K and J do the same, as on the board. */
 function Neighbours({ context, task, onOpen, onSay }: { context: ListContext; task: string; onOpen: (task: string, context: ListContext) => void; onSay: (text: string) => void }) {
   const step = useStepTask()
   const [busy, setBusy] = useState(false)
@@ -164,11 +165,25 @@ function Neighbours({ context, task, onOpen, onSay }: { context: ListContext; ta
     }
   }
   const off = (by: 1 | -1) => busy || ended.includes(by) || !mayStep(context, task, by)
+  const press = useRef<(by: 1 | -1) => void>(() => undefined)
+  useEffect(() => {
+    press.current = (by) => (off(by) ? undefined : void go(by))
+  })
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const key = event.repeat ? null : boardKey(event, null, false)
+      if (key !== 'next' && key !== 'prev') return
+      event.preventDefault()
+      press.current(key === 'next' ? 1 : -1)
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [])
   return (
     <span className="flex items-center gap-2 text-[13px] text-muted">
       {at < 0 ? null : (
         <span className="mr-1 mobile:hidden">
-          Task {formatNumber((context.start ?? 0) + at + 1)}/{formatNumber(context.total ?? context.names.length)} {FROM[context.from].within}
+          Task {formatNumber((context.start ?? 0) + at + 1)}/{formatNumber(context.total ?? context.names.length)} {context.params ? FROM[context.from].within : 'đang hiện'}
         </span>
       )}
       <Button size="touch" className="px-2.5" disabled={off(-1)} onClick={() => void go(-1)}>

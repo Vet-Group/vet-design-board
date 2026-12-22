@@ -81,9 +81,11 @@ export const DESIGN_BOARD_METHOD = {
 
 export const DESIGN_BOARD_PATH = '/design/board'
 
-/** The board with the sheet of `task` open (`design_board_hooks.task_link`); `decide` opens the decision box too. */
-export const designTaskPath = (task: string, decide = false): string =>
-  `${DESIGN_BOARD_PATH}?task=${encodeURIComponent(task)}${decide ? '&decide=1' : ''}`
+/** The page of one task; `decide` opens the decision too. */
+export const designTaskPath = (task: string, decide = false): string => `/design/task/${encodeURIComponent(task)}${decide ? '?decide=1' : ''}`
+
+/** The address of a task for other people: the one the server sends (`design_board_hooks.task_link`), which leads to its page (`TaskLinkRedirect`). */
+export const taskShareLink = (task: string): string => `${DESIGN_BOARD_PATH}?task=${encodeURIComponent(task)}`
 
 /** The feature keys of the design board (`core/feature_access.py`). */
 export const DESIGN_FEATURE = {

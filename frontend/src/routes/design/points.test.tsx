@@ -302,7 +302,7 @@ describe('DesignPoints', () => {
     const panel = screen.getByRole('complementary', { name: 'Designer One' })
     expect(within(panel).getByRole('region', { name: 'Điểm theo ngày' }).textContent).toContain('03/11/2026')
     const work = within(panel).getByRole('region', { name: 'Task thiết kế' })
-    expect(within(work).getByRole('link', { name: 'MUG-ABC61' }).getAttribute('href')).toBe('/design/board?task=DT-0001')
+    expect(within(work).getByRole('link', { name: 'MUG-ABC61' }).getAttribute('href')).toBe('/design/task/DT-0001')
     expect(work.textContent).not.toContain('TEE-CAT')
     const bound = within(panel).getByRole('region', { name: 'Yêu cầu theo đơn' })
     expect(within(bound).queryByRole('link')).toBeNull()

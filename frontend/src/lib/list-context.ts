@@ -24,9 +24,6 @@ export interface ListContext {
   total?: number
 }
 
-/** The page of one task. */
-export const taskPagePath = (task: string): string => `/design/task/${encodeURIComponent(task)}`
-
 /** The context in the router's `state`; null when there is none, or when it is not one (the history may hold anything). */
 export function readListContext(state: unknown): ListContext | null {
   if (!state || typeof state !== 'object') return null

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { UiError } from '@vet/ui'
-import { claimCategory, type ClaimEntry, claimWithUndo, DESIGN_PRIORITY_LABEL, designTaskPath, isOrderTask, type MoveRunner, skuLabel, type Undoable, unclaimWithUndo, type UndoMove, useApproveDesignTask, useCancelDesignFix, useClaimDesignTask, useLockDesignPoints, useResumeDesignTask, useSetDesignPriority, useUnclaimDesignTask } from '../../lib/design-board-api'
+import { claimCategory, type ClaimEntry, claimWithUndo, DESIGN_PRIORITY_LABEL, isOrderTask, type MoveRunner, skuLabel, taskShareLink, type Undoable, unclaimWithUndo, type UndoMove, useApproveDesignTask, useCancelDesignFix, useClaimDesignTask, useLockDesignPoints, useResumeDesignTask, useSetDesignPriority, useUnclaimDesignTask } from '../../lib/design-board-api'
 import type { DesignBoardOptions, DesignPriority, DesignTaskSheet as SheetData } from '../../types/design-board'
 import type { Review } from '../design-round-images'
 import { addImages, resultTakes, skippedText, type TaskPrefill } from '../design-task-dialogs'
@@ -173,7 +173,7 @@ export function useTaskActions({
   // serves its screens under /workspace (the router's basename), as the link of the Lark card does.
   const copyLink = () =>
     void Promise.resolve()
-      .then(() => navigator.clipboard.writeText(`${location.origin}/workspace${designTaskPath(task.name)}`))
+      .then(() => navigator.clipboard.writeText(`${location.origin}/workspace${taskShareLink(task.name)}`))
       .then(
         () => onSay('Đã chép link task.'),
         () => onSay('Không chép được link. Hãy chép từ thanh địa chỉ.'),

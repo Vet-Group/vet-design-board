@@ -1,6 +1,6 @@
 import type { ColumnDef } from '@tanstack/react-table'
 import { Plus, X } from 'lucide-react'
-import { parseAsInteger, parseAsString, parseAsStringLiteral, useQueryStates } from 'nuqs'
+import { createSerializer, parseAsInteger, parseAsString, parseAsStringLiteral, useQueryStates } from 'nuqs'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import {
@@ -50,6 +50,7 @@ import {
 import { useDesignTaskChanged } from '../../lib/design-board-realtime'
 import { useDesignerMonth } from '../../lib/design-points-api'
 import { useQueueSummary } from '../../lib/design-queue-api'
+import type { ListContext } from '../../lib/list-context'
 import { taskTitle } from '../../lib/task-look'
 import type { DesignBoardFilters, DesignQueueSummary, DesignStoreOption, DesignTaskRow } from '../../types/design-board'
 
@@ -78,6 +79,7 @@ const URL_STATE = {
   sort: parseAsStringLiteral(SORTS).withDefault(DEFAULT_SORT),
   page: parseAsInteger.withDefault(1),
 }
+const addressOf = createSerializer(URL_STATE)
 
 const NO_STORES: DesignStoreOption[] = []
 const errorText = (error: UiError): string => error.detail || error.title
@@ -134,7 +136,17 @@ function QueueScreen({ mayCreate }: { mayCreate: boolean }) {
     if (past) void setUrl({ page: lastPage })
   }, [past, lastPage, setUrl])
 
-  const open = (name: string) => void navigate(designTaskPath(name))
+  // What a task opened from here takes along: the way back to this very list, and the tasks around it.
+  const context: ListContext = {
+    from: 'queue',
+    back: addressOf('/design/queue', url),
+    names: rows.data?.rows.map((row) => row.name) ?? [],
+    params: filters,
+    order: url.sort,
+    start: (page - 1) * DESIGN_ROWS_PAGE,
+    total,
+  }
+  const open = (name: string) => void navigate(designTaskPath(name), { state: context })
   const say = (text: string, more: Omit<QueueToast, 'id' | 'text'> = {}) => setToast((last) => ({ id: (last?.id ?? 0) + 1, text, ...more }))
   const claimed = (task: string, message: string, undo?: UndoMove) => {
     say(message, { task, undo })
@@ -188,7 +200,7 @@ function QueueScreen({ mayCreate }: { mayCreate: boolean }) {
   )
   const pager = total > DESIGN_ROWS_PAGE
   const paging = { page, total, pageSize: DESIGN_ROWS_PAGE, loading: rows.loading, onPageChange: (next: number) => void setUrl({ page: next }) }
-  const columns = queueColumns(stores, claimButton)
+  const columns = queueColumns(stores, context, claimButton)
 
   return (
     <div className="min-w-0">
@@ -209,7 +221,7 @@ function QueueScreen({ mayCreate }: { mayCreate: boolean }) {
           }
         />
       </div>
-      <NextTask summary={whole} stores={stores} />
+      <NextTask summary={whole} stores={stores} context={context} />
       <SteadyTabs<Tab>
         label="Nhóm việc"
         value={url.tab}
@@ -226,7 +238,7 @@ function QueueScreen({ mayCreate }: { mayCreate: boolean }) {
           )
         ) : phone ? (
           <>
-            <TaskCards label={LABEL} rows={rows.data.rows} stores={stores} hrefOf={(task) => designTaskPath(task.name)} action={claimButton} empty={empty} />
+            <TaskCards label={LABEL} rows={rows.data.rows} stores={stores} hrefOf={(task) => designTaskPath(task.name)} state={context} action={claimButton} empty={empty} />
             {pager ? (
               <div className="flex justify-end pt-3">
                 <TablePager label={LABEL} compact {...paging} />
@@ -297,14 +309,14 @@ function QueueScreen({ mayCreate }: { mayCreate: boolean }) {
  * The columns; each but the task has a width of its own, so they stay put from tab to tab. No points: an open task has
  * none yet, and its category does not tell them (`design_task.approve` also counts the quantity and what Lark paid).
  */
-function queueColumns(stores: readonly DesignStoreOption[], claimButton: (task: DesignTaskRow) => ReactNode): ColumnDef<DesignTaskRow>[] {
+function queueColumns(stores: readonly DesignStoreOption[], context: ListContext, claimButton: (task: DesignTaskRow) => ReactNode): ColumnDef<DesignTaskRow>[] {
   return [
     {
       id: 'task',
       header: 'Task',
       enableSorting: false,
       meta: { grow: true, selfOpens: true },
-      cell: ({ row }) => <TaskCell task={row.original} stores={stores} href={designTaskPath(row.original.name)} />,
+      cell: ({ row }) => <TaskCell task={row.original} stores={stores} href={designTaskPath(row.original.name)} state={context} />,
     },
     { id: 'work', header: 'Trạng thái', cell: ({ row }) => <span className="block w-[112px]"><StatusTag task={row.original} /></span> },
     { id: 'kind', header: 'Loại', enableSorting: false, cell: ({ row }) => <span className="block w-[82px]"><KindTag task={row.original} stores={stores} /></span> },
@@ -330,7 +342,7 @@ function queueColumns(stores: readonly DesignStoreOption[], claimButton: (task: 
         <span className="block w-[98px] text-right">
           {claimButton(row.original) ?? (
             <Button variant="ghost" size="touch" asChild>
-              <Link to={designTaskPath(row.original.name)} aria-label={`Mở ${taskTitle(row.original)}`}>
+              <Link to={designTaskPath(row.original.name)} state={context} aria-label={`Mở ${taskTitle(row.original)}`}>
                 Mở
               </Link>
             </Button>
@@ -344,7 +356,7 @@ function queueColumns(stores: readonly DesignStoreOption[], claimButton: (task: 
 const PANEL = 'mb-3 min-w-0 rounded-card border border-line bg-surface'
 
 /** The task to do next, and three numbers of the whole queue: neither follows the tab nor the search. */
-function NextTask({ summary, stores }: { summary: ReturnType<typeof useQueueSummary>; stores: readonly DesignStoreOption[] }) {
+function NextTask({ summary, stores, context }: { summary: ReturnType<typeof useQueueSummary>; stores: readonly DesignStoreOption[]; context: ListContext }) {
   if (!summary.data)
     return summary.error || summary.offline ? (
       <div className="mb-3">
@@ -359,7 +371,7 @@ function NextTask({ summary, stores }: { summary: ReturnType<typeof useQueueSumm
   return (
     <section aria-label="Việc tiếp theo" className={cn(PANEL, 'grid min-h-[122px] grid-cols-[minmax(0,1fr)_auto] mobile:grid-cols-1')}>
       {next ? (
-        <NextTaskCard task={next} stores={stores} />
+        <NextTaskCard task={next} stores={stores} context={context} />
       ) : (
         <p className="m-0 self-center p-4 text-[13.5px] text-fg-2">{counts.todo === 0 && !busyElsewhere(counts) ? 'Hết việc cần làm. Việc mới sẽ hiện ở đây.' : 'Không có việc cần làm ngay.'}</p>
       )}
@@ -375,7 +387,7 @@ function NextTask({ summary, stores }: { summary: ReturnType<typeof useQueueSumm
 /** Tasks that wait for someone else: none to do now, and yet the queue is not empty. */
 const busyElsewhere = (counts: DesignQueueSummary['counts']): boolean => counts.submitted + counts.paused > 0
 
-function NextTaskCard({ task, stores }: { task: NonNullable<DesignQueueSummary['next']>; stores: readonly DesignStoreOption[] }) {
+function NextTaskCard({ task, stores, context }: { task: NonNullable<DesignQueueSummary['next']>; stores: readonly DesignStoreOption[]; context: ListContext }) {
   return (
     <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-4 p-4 mobile:grid-cols-[auto_minmax(0,1fr)] mobile:gap-3 mobile:p-3.5">
       <TaskPicture task={task} className="size-22 rounded-control mobile:size-16 mobile:self-start" />
@@ -392,7 +404,7 @@ function NextTaskCard({ task, stores }: { task: NonNullable<DesignQueueSummary['
       <div className="flex items-center gap-5 mobile:col-span-2 mobile:justify-between">
         <Due task={task} />
         <Button variant="primary" size="lg" asChild>
-          <Link to={designTaskPath(task.name)}>Mở việc này</Link>
+          <Link to={designTaskPath(task.name)} state={context}>Mở việc này</Link>
         </Button>
       </div>
     </div>

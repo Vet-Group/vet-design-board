@@ -1,20 +1,24 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { allowForLoadedMachine, mockViewport, query } from '@vet/ui/test-support'
 import { DESIGNER, NOT_NOW, actions, fields, options, round, sheet } from '../test-support/design-board-fixtures'
 import type { DesignTaskSheet as SheetData } from '../types/design-board'
 import { referencePictures } from './design-reference-compare'
-import { DesignTaskSheet } from './design-task-sheet'
+import { renderTaskPage } from '../test-support/task-page'
 
 const state: { sheet: SheetData | null } = { sheet: null }
 const idle = () => ({ run: vi.fn(), busy: false })
 
-vi.mock('frappe-react-sdk', () => ({ useFrappeEventListener: () => undefined }))
+vi.mock('@vet/ui-src/lib/frappe-core', async (original) => (await import('@vet/ui/test-support')).withBoot(await original<object>()))
+vi.mock('../lib/design-board-realtime', () => ({ useDesignTaskChanged: () => undefined }))
 vi.mock('../lib/design-board-api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../lib/design-board-api')>()),
   useDesignTask: () => query(state.sheet),
+  useDesignBoardOptions: () => query(options()),
+  useCreateDesignTask: () => idle(),
+  useDesignDuplicates: () => query([]),
   useClaimDesignTask: () => idle(),
   useUnclaimDesignTask: () => idle(),
   useResumeDesignTask: () => idle(),
@@ -32,20 +36,9 @@ vi.mock('../lib/design-board-api', async (importOriginal) => ({
 
 allowForLoadedMachine()
 
-function renderSheet(data: SheetData, decide = false) {
+function renderPage(data: SheetData, decide = false, reviewer = false) {
   state.sheet = data
-  render(
-    <DesignTaskSheet
-      task={data.task.name}
-      decide={decide}
-      options={options()}
-      onClose={vi.fn()}
-      onOpenTask={vi.fn()}
-      onCreateFrom={vi.fn()}
-      onDone={vi.fn()}
-      move={vi.fn((_task: string, _to: unknown, run: () => Promise<unknown>) => run()) as never}
-    />,
-  )
+  return renderTaskPage(data.task.name, { search: decide ? '?decide=1' : '', features: ['design.board.read', 'design.task.work', ...(reviewer ? ['design.task.decide'] : [])] })
 }
 
 beforeEach(() => mockViewport(1440))
@@ -81,22 +74,22 @@ describe('So sánh với ảnh tham khảo', () => {
   const COMPARE = 'So sánh với ảnh tham khảo'
 
   it('is offered only with a reference image and a result image', () => {
-    renderSheet(waiting())
+    renderPage(waiting())
     expect(screen.queryByRole('button', { name: COMPARE })).toBeNull()
     cleanup()
-    renderSheet(waiting({ reference_files: ['https://files.test/brief.png'], rounds: [round({ result_files: 'https://files.test/clip.mp4' })] }))
+    renderPage(waiting({ reference_files: ['https://files.test/brief.png'], rounds: [round({ result_files: 'https://files.test/clip.mp4' })] }))
     expect(screen.queryByRole('button', { name: COMPARE })).toBeNull()
     cleanup()
     // The PDF print file of an order task is no picture.
-    renderSheet(waiting({ reference_files: ['https://files.test/brief.png'], rounds: [round({ result_files: 'https://files.test/print.pdf' })] }))
+    renderPage(waiting({ reference_files: ['https://files.test/brief.png'], rounds: [round({ result_files: 'https://files.test/print.pdf' })] }))
     expect(screen.queryByRole('button', { name: COMPARE })).toBeNull()
     cleanup()
-    renderSheet(waiting({ lark_files: LARK.filter((group) => group.field === 'lark_customer_photo') }))
+    renderPage(waiting({ lark_files: LARK.filter((group) => group.field === 'lark_customer_photo') }))
     expect(screen.queryByRole('button', { name: COMPARE })).toBeNull()
   })
 
   it('compares a chosen reference with a chosen result, side by side, with the slider or laid over', async () => {
-    renderSheet(waiting({ reference_files: ['https://files.test/brief.png'], lark_files: LARK }))
+    renderPage(waiting({ reference_files: ['https://files.test/brief.png'], lark_files: LARK }))
     await userEvent.click(screen.getByRole('button', { name: COMPARE }))
     const view = screen.getByRole('region', { name: COMPARE })
     expect(within(view).getAllByRole('button', { pressed: false }).map((button) => button.textContent)).toContain('Thanh trượt')
@@ -120,7 +113,7 @@ describe('So sánh với ảnh tham khảo', () => {
   })
 
   it('offers only the image results of a round that also holds a PDF', async () => {
-    renderSheet(waiting({ reference_files: ['https://files.test/brief.png'], rounds: [round({ result_files: 'https://files.test/print.pdf\nhttps://files.test/art.png\nhttps://files.test/back.png' })] }))
+    renderPage(waiting({ reference_files: ['https://files.test/brief.png'], rounds: [round({ result_files: 'https://files.test/print.pdf\nhttps://files.test/art.png\nhttps://files.test/back.png' })] }))
     await userEvent.click(screen.getByRole('button', { name: COMPARE }))
     const view = screen.getByRole('region', { name: COMPARE })
     expect(within(within(view).getByRole('group', { name: 'Ảnh kết quả' })).getAllByRole('button').map((button) => button.getAttribute('aria-label'))).toEqual(['Lần 1 · ảnh 2', 'Lần 1 · ảnh 3'])
@@ -128,8 +121,8 @@ describe('So sánh với ảnh tham khảo', () => {
   })
 
   it('is in "Duyệt kết quả" too', () => {
-    renderSheet(waiting({ reference_files: ['https://files.test/brief.png'], actions: actions(['approve', 'return'], {}, NOT_NOW) }), true)
-    const step = screen.getByRole('region', { name: 'Duyệt kết quả' })
+    renderPage(waiting({ reference_files: ['https://files.test/brief.png'], actions: actions(['approve', 'return'], {}, NOT_NOW) }), true)
+    const step = screen.getByRole('dialog', { name: 'Duyệt kết quả' })
     expect(within(step).getByRole('button', { name: COMPARE })).toBeTruthy()
     // Only there while the step is open.
     expect(screen.getAllByRole('button', { name: COMPARE })).toHaveLength(1)

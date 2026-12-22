@@ -2,7 +2,7 @@ import type { ColumnDef } from '@tanstack/react-table'
 import { ChartColumn, ChevronDown, ChevronsLeft, ChevronsRight, Columns3, Images, List, Plus, Table2 } from 'lucide-react'
 import { parseAsArrayOf, parseAsInteger, parseAsString, parseAsStringLiteral, useQueryStates } from 'nuqs'
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import {
   ActionToast,
   type Toast,
@@ -32,15 +32,16 @@ import {
   SCREEN_GAP_MS,
 } from '@vet/ui'
 import { CreateTaskDialog, type TaskPrefill } from '../../components/design-task-dialogs'
-import { DesignTaskSheet, PriorityChip, STATUS_TONE, SalesChip } from '../../components/design-task-sheet'
+import { PriorityChip, SalesChip } from '../../components/task/banners'
 import { StatusTag } from '../../components/task-tags'
-import { boardKey, claimWithUndo, DESIGN_COLUMNS, DESIGN_FEATURE, DESIGN_OVERVIEW_PATH, DESIGN_GRID_SORT_LIMIT, DESIGN_ROWS_PAGE, DESIGN_SHOWN_MAX, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, skuLabel, useAssignDesignTask, useBoardPatch, useDesignBoard, useDesignBoardOptions, useDesignColumnPage, useChangeDesignCategory, useClaimDesignTask, useDesignFilterTotals, useDesignGrid, useDesignRows, useDesignSuggest, useOptimisticMove, useSetDesignPriority, useUnclaimDesignTask, useUpdateDesignTask, type ShownCards, type UndoMove } from '../../lib/design-board-api'
+import { boardKey, claimWithUndo, DESIGN_COLUMNS, DESIGN_FEATURE, DESIGN_OVERVIEW_PATH, DESIGN_GRID_SORT_LIMIT, DESIGN_ROWS_PAGE, DESIGN_SHOWN_MAX, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, designTaskPath, skuLabel, useAssignDesignTask, useBoardPatch, useDesignBoard, useDesignBoardOptions, useDesignColumnPage, useChangeDesignCategory, useClaimDesignTask, useDesignFilterTotals, useDesignGrid, useDesignRows, useDesignSuggest, useOptimisticMove, useSetDesignPriority, useUnclaimDesignTask, useUpdateDesignTask, type ShownCards, type UndoMove } from '../../lib/design-board-api'
 import { useDesignTaskMoves } from '../../lib/design-board-realtime'
+import type { ListContext } from '../../lib/list-context'
+import { STATUS_TONE } from '../../lib/task-look'
 import { presetFor, readPresetChoice, writePresetChoice, type BoardPresetId } from '../../lib/remembered-design-board'
 import { useCollapsedColumns, useLarkFolds } from './board-collapse'
 import { BoardCard, CardBody, DueText, SkuText, storeLabel, useCardDensity, type CardDensity } from './board-card'
 import { BoardGallery, GALLERY_DEFAULT_SORT } from './board-gallery'
-import { OrderTaskOnly } from './board-order-task'
 import { BoardGrid, GRID_GROUPS, GRID_HEIGHT_KEYS } from './board-grid'
 import { describeChange, rescores, type GridChange, type GridEdit } from './board-grid-edit'
 import { ListCoverPreview } from './board-list-preview'
@@ -55,7 +56,7 @@ import { Toggle } from './board-toggle'
 import { ColumnScroll, DragCard, DropColumn, laneKey, scrollWhileHeld, useBoardDrag, type BoardDrag } from './board-drag'
 import { useCardFlight } from './board-flip'
 import { groupLanes, LaneHeader, LANES_HINT } from './board-lanes'
-import { cardElement, errorText, neighbourInColumn, nextInColumn, ShortcutHint, useBoardKeys } from './board-keys'
+import { cardElement, columnNames, errorText, nextInColumn, ShortcutHint, useBoardKeys } from './board-keys'
 import { BulkBar, useBoardSelection } from './board-select'
 import type {
   DesignBoardColumns,
@@ -95,11 +96,10 @@ const OPEN_EMPTY = 'Không có task nào đang mở.'
 const PARTNER_ROLE = 'VET Design Partner'
 
 /**
- * What the address carries (`?store=&designer=&unassigned=1&type=&due=&priority=1|2&mine=1&legacy=0|1&q=&view=list|board&lanes=designer&task=&decide=1`,
+ * What the address carries (`?store=&designer=&unassigned=1&type=&due=&priority=1|2&mine=1&legacy=0|1&q=&view=list|board&lanes=designer`,
  * and `from=&to=` for the days the task was asked for, `done_from=&done_to=` for the days it was approved, `category=`, `product=`, `by=` for its requester, `theme=`, `cond=` for the free filter): a link from the
- * bell, Web Push or a Lark card opens the same board, list and sheet for whoever receives it. `done=all` lifts the 30
- * days of "Xong" on the board, and `cover=all` the gallery's pictures only; `status`, `page` and `sort` belong to the list; `step` opens the sheet at the step a card
- * dropped on a column asks for. `view=list` is the phone's; on a computer it opens the grid. `view=grid` lays the list's rows out as a Lark Base grid, grouped by `group=`, sorted by `sort=`, and set up by `cols=` (the columns shown, in order), `csize=` (their widths) and `rowh=` (the row height). `lanes=designer` splits each column of the board into one lane per designer (a computer only; the list, the gallery and a phone ignore it).
+ * bell, Web Push or a Lark card opens the same board and list for whoever receives it. `done=all` lifts the 30
+ * days of "Xong" on the board, and `cover=all` the gallery's pictures only; `status`, `page` and `sort` belong to the list. `view=list` is the phone's; on a computer it opens the grid. `view=grid` lays the list's rows out as a Lark Base grid, grouped by `group=`, sorted by `sort=`, and set up by `cols=` (the columns shown, in order), `csize=` (their widths) and `rowh=` (the row height). `lanes=designer` splits each column of the board into one lane per designer (a computer only; the list, the gallery and a phone ignore it).
  */
 const urlParsers = {
   view: parseAsStringLiteral(['list', 'board', 'gallery', 'grid'] as const),
@@ -125,9 +125,6 @@ const urlParsers = {
   status: parseAsStringLiteral(STATUSES),
   page: parseAsInteger.withDefault(1),
   sort: parseAsString,
-  task: parseAsString,
-  decide: parseAsInteger,
-  step: parseAsStringLiteral(['submit', 'pause', 'claim'] as const),
   from: parseAsString,
   to: parseAsString,
   done_from: parseAsString,
@@ -675,7 +672,7 @@ function listColumns(options: DesignBoardOptions | null, onOpen: (name: string) 
       header: 'SKU',
       // The cell draws its own button: the table must not wrap it in a second one.
       meta: { selfOpens: true },
-      cell: ({ row, table }) => (
+      cell: ({ row }) => (
         <ListCoverPreview cover={row.original.cover}>
           {/* The design at a glance: a designer knows a task by its picture sooner than by its code. */}
           {row.original.cover ? (
@@ -694,7 +691,7 @@ function listColumns(options: DesignBoardOptions | null, onOpen: (name: string) 
               className="size-10 flex-none rounded-[6px] border border-divider bg-app object-contain"
             />
           ) : null}
-          <button type="button" data-task={row.original.name} aria-current={table.options.meta?.openRow === row.original.name ? 'true' : undefined} onClick={() => onOpen(row.original.name)} className={cn('min-w-0 text-left text-[13px] font-semibold', row.original.sku ? 'font-mono [overflow-wrap:anywhere]' : 'text-muted')}>
+          <button type="button" data-task={row.original.name} onClick={() => onOpen(row.original.name)} className={cn('min-w-0 text-left text-[13px] font-semibold', row.original.sku ? 'font-mono [overflow-wrap:anywhere]' : 'text-muted')}>
             {row.original.sku ? <SkuText sku={row.original.sku} /> : skuLabel(row.original.sku)}
           </button>
         </ListCoverPreview>
@@ -764,8 +761,7 @@ function columnsOf(board: DesignBoardColumns): ColumnView[] {
 
 /**
  * Bảng thiết kế (`/design/board`): every design task of the person's stores by status, or as a list, under filters kept
- * in the address. A card opens the task's sheet (`?task=`); a move made there shows on the board at once and comes
- * back if the server refuses it. A card dragged onto another column takes the move that leads there, and the Ctrl+K
+ * in the address. A card opens the page of its task. A card dragged onto another column takes the move that leads there, and the Ctrl+K
  * palette of the Workspace finds a task (`DesignTaskResults`). "Tạo task" for people who ask for design. With a `scope`
  * (`/design/templates`, `/video`, `/orders`, `/internal`) it is the same board locked to a part of the tasks by its route.
  */
@@ -773,7 +769,7 @@ export function DesignBoard({ scope }: { scope?: DesignBoardScope } = {}) {
   const boot = useBoot()
   const allowed = hasFeature(boot.data, DESIGN_FEATURE.read)
   if (!boot.data) return boot.error ? <ErrorNotice error={boot.error} /> : boot.offline ? <OfflineNotice onRetry={boot.reload} /> : <BoardSkeleton />
-  if (!allowed) return hasFeature(boot.data, DESIGN_FEATURE.fulfillment) ? <OrderTaskOnly /> : <NotFound />
+  if (!allowed) return <NotFound />
   return <BoardScreen scope={scope} mayCreate={hasFeature(boot.data, DESIGN_FEATURE.create)} mayManage={hasFeature(boot.data, DESIGN_FEATURE.manage)} mayWork={hasFeature(boot.data, DESIGN_FEATURE.work)} mayDecide={hasFeature(boot.data, DESIGN_FEATURE.decide)} />
 }
 
@@ -957,7 +953,7 @@ function BoardScreen({ scope, mayCreate: mayAsk, mayManage, mayWork, mayDecide }
       say(errorText(error as UiError))
     }
   }
-  // The grid's edits in place are the sheet's own moves, with the status the row showed; the rows are read again after.
+  // The grid's edits in place are the task page's own moves, with the status the row showed; the rows are read again after.
   const setPriority = useSetDesignPriority().run
   const assign = useAssignDesignTask().run
   const updateBrief = useUpdateDesignTask().run
@@ -984,10 +980,28 @@ function BoardScreen({ scope, mayCreate: mayAsk, mayManage, mayWork, mayDecide }
   })
   const gridEdit = useMemo<GridEdit>(() => ({ save: (row, change) => saveNow.current(row, change), reload: () => reloadNow.current() }), [])
   // Stable, so the memoised cards (`BoardCard`) keep their render while the board changes around them.
-  const open = useCallback((name: string | null) => void setUrl({ task: name, decide: null, step: null }), [setUrl])
+  const goTo = useNavigate()
+  const { pathname } = useLocation()
+  // What a task opened from here takes along. The list and the gallery show the rows of `rows`, which can be read on from; the
+  // columns and the grid have an order of their own, so only the tasks shown go along.
+  const readOn = list && !grid ? JSON.stringify({ params: rowFilters, order: sort, start: (url.page - 1) * DESIGN_ROWS_PAGE }) : null
+  const page = pageRows.data
+  const listed = useMemo(
+    () => (readOn === null ? null : { ...(JSON.parse(readOn) as Pick<ListContext, 'params' | 'order' | 'start'>), names: page?.rows.map((row) => row.name) ?? [], total: page?.total ?? 0 }),
+    [readOn, page],
+  )
+  const open = useCallback(
+    (name: string, { names, search = '' }: { names?: string[]; search?: string } = {}) => {
+      const state: ListContext = { from: 'board', back: `${pathname}${window.location.search}`, ...(listed ?? { names: names ?? columnNames(name) }) }
+      void goTo(`${designTaskPath(name)}${search}`, { state })
+    },
+    [goTo, pathname, listed],
+  )
+  const openCard = useCallback((name: string) => open(name), [open])
+  const openRow = useCallback((name: string, names: string[]) => open(name, { names }), [open])
   const claim = useClaimDesignTask().run
   const unclaim = useUnclaimDesignTask().run
-  // The button on a card ("Nhận việc"): the same call as the sheet's, the server's refusal said in the toast. Bound
+  // The button on a card ("Nhận việc"): the same call as the task page's, the server's refusal said in the toast. Bound
   // once, so the memoised cards keep their render; it reads what is current when it is pressed.
   const claimNow = useRef<(card: DesignTaskCard, category?: string) => Promise<void>>(async () => undefined)
   useEffect(() => {
@@ -1011,7 +1025,7 @@ function BoardScreen({ scope, mayCreate: mayAsk, mayManage, mayWork, mayDecide }
   const drag = useBoardDrag({
     move,
     onSay: say,
-    onStep: (task, step) => void setUrl(step === 'decide' ? { task, decide: 1, step: null } : { task, decide: null, step }),
+    onStep: (task, step) => open(task, { search: step === 'decide' ? '?decide=1' : `?step=${step}` }),
     // The move itself reads the board again (`useOptimisticMove`): no second read here.
     onDone: done,
   })
@@ -1020,7 +1034,7 @@ function BoardScreen({ scope, mayCreate: mayAsk, mayManage, mayWork, mayDecide }
   const setFilter = (patch: Partial<FilterValues>) => go({ ...patch, page: 1 })
 
   // An address with no filter opens the view of the person's role, unless they chose "all" last time; an address that
-  // names a filter or a task wins. It replaces the entry, so Back does not return to the empty board.
+  // names a filter wins. It replaces the entry, so Back does not return to the empty board.
   const opened = useRef(false)
   useEffect(() => {
     if (opened.current) return
@@ -1030,7 +1044,7 @@ function BoardScreen({ scope, mayCreate: mayAsk, mayManage, mayWork, mayDecide }
       void setUrl({ ...preset.on, page: null }, { history: 'replace' })
       return
     }
-    if (!preset || !noFilter || url.task || readPresetChoice(session.user, scope) === 'all') return
+    if (!preset || !noFilter || readPresetChoice(session.user, scope) === 'all') return
     void setUrl({ ...preset.on, page: null }, { history: 'replace' })
     // Runs once, on the first render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1126,11 +1140,8 @@ function BoardScreen({ scope, mayCreate: mayAsk, mayManage, mayWork, mayDecide }
     setFilter(field === 'done' ? { done_from: range.from || null, done_to: range.to || null, from: null, to: null } : { from: range.from || null, to: range.to || null, done_from: null, done_to: null })
   const columns = useMemo(() => (board.data ? columnsOf(board.data) : null), [board.data])
   const boardEmpty = columns?.every((column) => column.count === 0) ?? false
-  // The order the lead sees: the loaded "Chờ duyệt" cards of the board, or the submitted rows of the list page.
-  const submitted = list ? rows.data?.rows.filter((entry) => entry.status === 'submitted') : columns?.find((entry) => entry.status === 'submitted')?.cards
-  const nextReview = submitted?.find((entry) => entry.name !== url.task)?.name ?? null
   const withSales = grid ? gridRead.totals?.sums.sales !== undefined : (rows.data?.rows.some((row) => row.sales !== undefined) ?? false)
-  const tableColumns = useMemo(() => listColumns(options.data, open, withSales), [options.data, open, withSales])
+  const tableColumns = useMemo(() => listColumns(options.data, openCard, withSales), [options.data, openCard, withSales])
   const activeFilters = [store, url.designer, url.unassigned, url.assigned, url.asked, url.open, workType, url.due, url.priority, url.mine, url.legacy != null, list ? url.status : null, list ? null : url.done, gallery ? url.cover : null, url.from || url.to || url.done_from || url.done_to, url.category, url.product, url.by, url.theme, free].filter(Boolean).length
   // The role preset's own filters (a status for the lead, the designer and the open statuses for a designer, mine for a
   // seller) are the person's default view, not filters to count or clear.
@@ -1190,8 +1201,8 @@ function BoardScreen({ scope, mayCreate: mayAsk, mayManage, mayWork, mayDecide }
     move,
     onSay: say,
     onDone: done,
-    onDecide: (task) => void setUrl({ task, decide: 1, step: null }),
-    onClaimStep: (task) => void setUrl({ task, decide: null, step: 'claim' }),
+    onDecide: (task) => open(task, { search: '?decide=1' }),
+    onClaimStep: (task) => open(task, { search: '?step=claim' }),
     onSelect: mayManage && !selection.busy ? selection.toggle : null,
     onUndo: toastUndo
       ? () => {
@@ -1344,7 +1355,7 @@ function BoardScreen({ scope, mayCreate: mayAsk, mayManage, mayWork, mayDecide }
                 </Link>
               </Button>
             ) : null}
-            {partner ? null : <SavedViewsMenu list={scope ? `design_board_${scope}` : 'design_board'} skipDefault={Boolean(url.task || presetId)} />}
+            {partner ? null : <SavedViewsMenu list={scope ? `design_board_${scope}` : 'design_board'} skipDefault={Boolean(presetId)} />}
             {list ? null : <ShortcutHint open={keys.help} onOpenChange={keys.setHelp} mayDecide={mayDecide} mayCreate={mayCreate} maySelect={mayManage} mineLabel={preset?.keyed ? preset.label : 'Của tôi'} />}
             {phone ? null : createButton}
           </>
@@ -1399,13 +1410,12 @@ function BoardScreen({ scope, mayCreate: mayAsk, mayManage, mayWork, mayDecide }
             group={url.group}
             sort={url.sort ?? ''}
             setup={{ cols: url.cols, csize: url.csize, rowh: url.rowh }}
-            openRow={url.task}
             empty={empty}
             edit={gridEdit}
             onGroup={(next) => void setUrl({ group: next })}
             onSort={(next) => void setUrl({ sort: next || null })}
             onSetup={(next) => void setUrl(next, { history: 'replace' })}
-            onOpen={open}
+            onOpen={openRow}
           />
         ) : gallery ? (
           <BoardGallery
@@ -1418,7 +1428,7 @@ function BoardScreen({ scope, mayCreate: mayAsk, mayManage, mayWork, mayDecide }
             options={options.data}
             empty={empty}
             withPicture={coverOnly}
-            onOpen={open}
+            onOpen={openCard}
             onPage={(next) => withViewTransition(() => void setUrl({ page: next }))}
             onSort={(next) => go({ sort: next === GALLERY_DEFAULT_SORT ? null : next, page: 1 })}
           />
@@ -1441,8 +1451,7 @@ function BoardScreen({ scope, mayCreate: mayAsk, mayManage, mayWork, mayDecide }
             getRowId={(row) => row.name}
             density={density}
             loading={rows.loading && !rows.data}
-            openRow={url.task}
-            onOpenRow={open}
+            onOpenRow={openCard}
             openOnRowClick
             renderCard={(row) => <CardBody card={row} options={options.data} />}
             empty={empty}
@@ -1481,7 +1490,7 @@ function BoardScreen({ scope, mayCreate: mayAsk, mayManage, mayWork, mayDecide }
             larkFolded={larkFolded}
             onToggleLark={toggleLark}
             onMore={(status, start) => void loadMore(status, start)}
-            onOpen={open}
+            onOpen={openCard}
             selected={selection.names}
             onSelect={mayManage && !selection.busy ? selection.toggle : undefined}
             lanes={lanes}
@@ -1491,29 +1500,6 @@ function BoardScreen({ scope, mayCreate: mayAsk, mayManage, mayWork, mayDecide }
           />
         </div>
       )}
-      <DesignTaskSheet
-        task={url.task}
-        decide={url.decide === 1}
-        step={url.step}
-        options={options.data}
-        move={move}
-        onClose={() => open(null)}
-        onOpenTask={open}
-        onStep={(step) => {
-          const next = url.task ? neighbourInColumn(url.task, step) : null
-          // Replaced, not pushed: going through fifteen tasks with J must not take fifteen Backs to leave the sheet.
-          if (next) void setUrl({ task: next, decide: null, step: null }, { history: 'replace' })
-        }}
-        onSearch={(text) => void setUrl({ task: null, decide: null, step: null, q: text.trim() || null, page: 1 })}
-        onCreateFrom={(prefill) => {
-          open(null)
-          setCreating({ prefill })
-        }}
-        reviewer={mayDecide}
-        nextReview={nextReview}
-        // The open sheet says what was done itself; a toast beside it would say it twice.
-        onDone={() => reload()}
-      />
       <CreateTaskDialog
         open={creating !== null}
         // The form offers the stores of the screen: a task made in another would leave it.

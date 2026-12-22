@@ -13,6 +13,9 @@ export const WORK_STATUS: Record<DesignTaskStatus, { label: string; tone: Tone }
   void: { label: 'Đã huỷ', tone: 'line' },
 }
 
+/** The tone of a column of the board (its heading and its count); the badge of one task is `StatusTag`. */
+export const STATUS_TONE = Object.fromEntries(Object.entries(WORK_STATUS).map(([status, { tone }]) => [status, tone])) as Record<DesignTaskStatus, Tone>
+
 export const WORK_STATUS_LABEL = Object.fromEntries(Object.entries(WORK_STATUS).map(([status, { label }]) => [status, label])) as Record<DesignTaskStatus, string>
 
 /** The status a person reads: an order task done with a fix asked of it is "Cần sửa", as its column is. */

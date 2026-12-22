@@ -302,7 +302,7 @@ describe('CreateTaskDialog', () => {
     expect(within(region).getByText('Chưa có chủ đề · Xong · 20/11/2026')).toBeTruthy()
     // A link is reachable by keyboard and opens the sheet of the task instead of creating a second one.
     const link = within(region).getByRole('link', { name: 'MUG-ABC55' })
-    expect(link.getAttribute('href')).toBe('/design/board?task=DT-0007')
+    expect(link.getAttribute('href')).toBe('/design/task/DT-0007')
     expect(createButton().disabled).toBe(false)
     await userEvent.click(link)
     expect(onOpenTask).toHaveBeenCalledWith('DT-0007')

@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { UiError } from '@vet/ui'
 import { mockViewport, query, allowForLoadedMachine } from '@vet/ui/test-support'
-import { DESIGNER, NOT_NOW, OTHER_DESIGNER, READ_ONLY, SELLER, actions, fields, options, round, sheet } from '../test-support/design-board-fixtures'
-import type { DesignTaskSheet as SheetData } from '../types/design-board'
-import { DesignTaskSheet } from './design-task-sheet'
+import { DESIGNER, NOT_NOW, OTHER_DESIGNER, READ_ONLY, SELLER, actions, fields, options, round, sheet } from '../../test-support/design-board-fixtures'
+import type { DesignTaskSheet as SheetData } from '../../types/design-board'
+import { renderTaskPage } from '../../test-support/task-page'
 
 const runs = {
   claim: vi.fn(),
@@ -25,10 +25,14 @@ const runs = {
 const state: { sheet: SheetData | null; error: UiError | null } = { sheet: null, error: null }
 const idle = (run: () => unknown = vi.fn()) => ({ run, busy: false })
 
-vi.mock('frappe-react-sdk', () => ({ useFrappeEventListener: () => undefined }))
-vi.mock('../lib/design-board-api', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../lib/design-board-api')>()),
+vi.mock('@vet/ui-src/lib/frappe-core', async (original) => (await import('@vet/ui/test-support')).withBoot(await original<object>()))
+vi.mock('../../lib/design-board-realtime', () => ({ useDesignTaskChanged: () => undefined }))
+vi.mock('../../lib/design-board-api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../lib/design-board-api')>()),
   useDesignTask: () => query(state.error ? null : state.sheet, { error: state.error }),
+  useDesignBoardOptions: () => query(options()),
+  useCreateDesignTask: () => idle(),
+  useDesignDuplicates: () => query([]),
   useClaimDesignTask: () => idle(runs.claim),
   useUnclaimDesignTask: () => idle(runs.unclaim),
   useResumeDesignTask: () => idle(runs.resume),
@@ -57,20 +61,16 @@ vi.mock('../lib/design-board-api', async (importOriginal) => ({
 
 allowForLoadedMachine()
 
-function renderSheet(data: SheetData, decide = false, reviewer = false) {
+const said = () => screen.getByRole('status', { name: 'Kết quả thao tác' }).querySelector('p')?.textContent ?? ''
+
+function renderPage(data: SheetData, decide = false, reviewer = false) {
   state.sheet = data
-  const props = {
-    onClose: vi.fn(),
-    onOpenTask: vi.fn(),
-    onSearch: vi.fn(),
-    onCreateFrom: vi.fn(),
-    onDone: vi.fn(),
-    move: vi.fn((_task: string, _to: unknown, run: () => Promise<unknown>) => run()),
-  }
-  const sheetOf = () => <DesignTaskSheet task={data.task.name} decide={decide} reviewer={reviewer} options={options()} {...props} move={props.move as never} />
-  const view = render(sheetOf())
-  return { ...props, rerender: () => view.rerender(sheetOf()) }
+  return renderTaskPage(data.task.name, { search: decide ? '?decide=1' : '', features: ['design.board.read', 'design.task.work', ...(reviewer ? ['design.task.decide'] : [])] })
 }
+
+/** The one of the versions of the work the panel shows. */
+const show = (version: string) => userEvent.click(within(screen.getByRole('group', { name: 'Bản đang xem' })).getByRole('button', { name: version }))
+const work = () => screen.getByRole('region', { name: 'Bài làm' })
 
 const bar = () => screen.queryByRole('group', { name: 'Thao tác' })
 const barButtons = () => within(screen.getByRole('group', { name: 'Thao tác' })).getAllByRole('button').map((button) => button.textContent)
@@ -89,51 +89,40 @@ afterEach(cleanup)
 const submitted = (extra: Partial<SheetData> = {}) =>
   sheet({ task: fields({ status: 'submitted', designer: DESIGNER, first_designer: DESIGNER, rounds_count: 1 }), rounds: [round()], ...extra })
 
-describe('DesignTaskSheet per person', () => {
+describe('the page of a task: per person', () => {
   it('gives a Seller the decision on a submitted task and another product of the SKU, nothing of the designer', () => {
-    renderSheet(submitted({ actions: actions(['approve', 'return', 'sibling']) }))
-    expect(screen.getByRole('dialog', { name: 'MUG-ABC61' })).toBeTruthy()
-    // A single move past the main flow stays a button: a menu of one is a tap more for nothing.
-    expect(barButtons()).toEqual(['Duyệt kết quả', 'Thêm SKU khác'])
+    renderPage(submitted({ actions: actions(['approve', 'return', 'sibling']) }))
+    expect(barButtons()).toEqual(['Thêm SKU khác', 'Duyệt kết quả'])
   })
 
   it('writes the titles of its blocks in sentence case, not capitals that stack the diacritics', () => {
-    renderSheet(sheet({ actions: actions([], {}, NOT_NOW) }))
-    const titles = screen.getAllByRole('heading', { level: 3 })
+    renderPage(sheet({ actions: actions([], {}, NOT_NOW) }))
+    const titles = screen.getAllByRole('heading', { level: 2 })
     expect(titles.length).toBeGreaterThan(0)
     for (const title of titles) expect(title.className).not.toContain('uppercase')
   })
 
-  it('lets a Designer claim a task and shows why they cannot hand it in yet', async () => {
+  it('lets a Designer claim a task, without the move of whoever holds it', async () => {
     runs.claim.mockResolvedValue('in_progress')
-    const props = renderSheet(
-      sheet({ actions: actions(['claim'], { submit: { allowed: false, reason: 'Chỉ designer của task mới gửi kết quả được.' } }, NOT_NOW) }),
-    )
-    // A main move refused with its reason stays a disabled button, the reason beside it.
-    const submit = screen.getByRole('button', { name: 'Gửi kết quả' }) as HTMLButtonElement
-    expect(submit.disabled).toBe(true)
-    expect(within(bar() as HTMLElement).getByText('Chỉ designer của task mới gửi kết quả được.')).toBeTruthy()
+    renderPage(sheet({ actions: actions(['claim'], { submit: { allowed: false, reason: 'Chỉ designer của task mới gửi kết quả được.' } }, NOT_NOW) }))
+    expect(barButtons()).toEqual(['Nhận việc'])
     await userEvent.click(screen.getByRole('button', { name: 'Nhận việc' }))
-    await waitFor(() => expect(props.onDone).toHaveBeenCalledWith('Đã nhận việc MUG-ABC61'))
-    // The board's toast is under the modal, so the sheet itself says what was done.
-    expect(screen.getByRole('status', { name: 'Kết quả thao tác' }).textContent).toBe('Đã nhận việc MUG-ABC61')
-    expect(props.move.mock.calls[0]?.slice(0, 2)).toEqual(['DT-0001', 'in_progress'])
+    await waitFor(() => expect(said()).toBe('Đã nhận việc MUG-ABC61'))
     expect(runs.claim).toHaveBeenCalledWith({ task: 'DT-0001', seen_status: 'todo' })
   })
 
   it('lets the designer who holds a task give it back, and offers it to nobody else', async () => {
     runs.unclaim.mockResolvedValue('todo')
     const mine = sheet({ task: fields({ status: 'in_progress', designer: DESIGNER }), actions: actions(['unclaim', 'submit'], {}, NOT_NOW) })
-    const props = renderSheet(mine)
-    // The move a designer makes most comes first.
-    expect(barButtons().slice(0, 2)).toEqual(['Gửi kết quả', 'Trả lại việc'])
+    renderPage(mine)
+    // The move a designer makes most stands last, at the edge.
+    expect(barButtons()).toEqual(['Trả lại việc', 'Gửi kết quả'])
     await userEvent.click(screen.getByRole('button', { name: 'Trả lại việc' }))
-    await waitFor(() => expect(props.onDone).toHaveBeenCalledWith('Đã trả lại việc MUG-ABC61'))
-    expect(props.move.mock.calls[0]?.slice(0, 2)).toEqual(['DT-0001', 'todo'])
+    await waitFor(() => expect(said()).toBe('Đã trả lại việc MUG-ABC61'))
     expect(runs.unclaim).toHaveBeenCalledWith({ task: 'DT-0001', seen_status: 'in_progress' })
     cleanup()
     // A reason from the server for anyone else leaves the button out rather than shown disabled.
-    renderSheet(sheet({ task: fields({ status: 'in_progress', designer: DESIGNER }), actions: actions([], { unclaim: { allowed: false, reason: 'Chỉ designer đang giữ task mới trả lại được.' } }, NOT_NOW) }))
+    renderPage(sheet({ task: fields({ status: 'in_progress', designer: DESIGNER }), actions: actions([], { unclaim: { allowed: false, reason: 'Chỉ designer đang giữ task mới trả lại được.' } }, NOT_NOW) }))
     expect(screen.queryByRole('button', { name: 'Trả lại việc' })).toBeNull()
   })
 
@@ -141,15 +130,15 @@ describe('DesignTaskSheet per person', () => {
     runs.pause.mockResolvedValue('paused')
     runs.resume.mockRejectedValueOnce({ kind: 'server', status: 417, title: 'Máy chủ báo lỗi', detail: 'Task đã được tiếp tục bởi người khác.' } satisfies UiError)
     runs.resume.mockResolvedValueOnce('in_progress')
-    const props = renderSheet(sheet({ task: fields({ status: 'in_progress', designer: DESIGNER }), actions: actions(['pause'], {}, NOT_NOW) }))
+    renderPage(sheet({ task: fields({ status: 'in_progress', designer: DESIGNER }), actions: actions(['pause'], {}, NOT_NOW) }))
     await userEvent.click(screen.getByRole('button', { name: 'Tạm ngưng' }))
     await userEvent.type(screen.getByRole('textbox', { name: 'Lý do' }), 'Chờ khách')
     await userEvent.click(screen.getByRole('button', { name: 'Tạm ngưng' }))
-    await waitFor(() => expect(props.onDone).toHaveBeenCalledWith('Đã tạm ngưng MUG-ABC61'))
-    expect(screen.getByRole('status', { name: 'Kết quả thao tác' }).textContent).toBe('Đã tạm ngưng MUG-ABC61')
+    await waitFor(() => expect(said()).toBe('Đã tạm ngưng MUG-ABC61'))
+    expect(said()).toBe('Đã tạm ngưng MUG-ABC61')
     await userEvent.click(screen.getByRole('button', { name: 'Hoàn tác' }))
     // The refusal takes the place of the message, and its button goes with it.
-    await waitFor(() => expect(screen.getByRole('status', { name: 'Kết quả thao tác' }).textContent).toBe('Task đã được tiếp tục bởi người khác.'))
+    await waitFor(() => expect(said()).toBe('Task đã được tiếp tục bởi người khác.'))
     expect(runs.resume).toHaveBeenCalledWith({ task: 'DT-0001' })
     expect(screen.queryByRole('button', { name: 'Hoàn tác' })).toBeNull()
   })
@@ -157,93 +146,75 @@ describe('DesignTaskSheet per person', () => {
   it('takes back a pause, and the focus goes to the button of the pause', async () => {
     runs.pause.mockResolvedValue('paused')
     runs.resume.mockResolvedValue('in_progress')
-    renderSheet(sheet({ task: fields({ status: 'in_progress', designer: DESIGNER }), actions: actions(['pause'], {}, NOT_NOW) }))
+    renderPage(sheet({ task: fields({ status: 'in_progress', designer: DESIGNER }), actions: actions(['pause'], {}, NOT_NOW) }))
     await userEvent.click(screen.getByRole('button', { name: 'Tạm ngưng' }))
     await userEvent.type(screen.getByRole('textbox', { name: 'Lý do' }), 'Chờ khách')
     await userEvent.click(screen.getByRole('button', { name: 'Tạm ngưng' }))
     await userEvent.click(await screen.findByRole('button', { name: 'Hoàn tác' }))
-    await waitFor(() => expect(screen.getByRole('status', { name: 'Kết quả thao tác' }).textContent).toBe('Đã hoàn tác'))
+    await waitFor(() => expect(said()).toBe('Đã hoàn tác'))
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Tạm ngưng' })))
   })
 
-  it('sends one resume for a double click on the undo of a pause, through the runner of the board', async () => {
+  it('sends one resume for a double click on the undo of a pause', async () => {
     runs.pause.mockResolvedValue('paused')
     let answer!: (status: string) => void
     runs.resume.mockReturnValue(new Promise((resolve) => (answer = resolve)))
-    const props = renderSheet(sheet({ task: fields({ status: 'in_progress', designer: DESIGNER }), actions: actions(['pause'], {}, NOT_NOW) }))
+    renderPage(sheet({ task: fields({ status: 'in_progress', designer: DESIGNER }), actions: actions(['pause'], {}, NOT_NOW) }))
     await userEvent.click(screen.getByRole('button', { name: 'Tạm ngưng' }))
     await userEvent.type(screen.getByRole('textbox', { name: 'Lý do' }), 'Chờ khách')
     await userEvent.click(screen.getByRole('button', { name: 'Tạm ngưng' }))
     await screen.findByRole('button', { name: 'Hoàn tác' })
-    props.move.mockClear()
     await userEvent.dblClick(screen.getByRole('button', { name: 'Hoàn tác' }))
     expect(runs.resume).toHaveBeenCalledTimes(1)
-    expect(props.move.mock.calls[0]?.slice(0, 2)).toEqual(['DT-0001', 'in_progress'])
     answer('in_progress')
-    await waitFor(() => expect(screen.getByRole('status', { name: 'Kết quả thao tác' }).textContent).toBe('Đã hoàn tác'))
+    await waitFor(() => expect(said()).toBe('Đã hoàn tác'))
     expect(runs.resume).toHaveBeenCalledTimes(1)
   })
 
-  it('shows no undo while the sheet cannot be read', async () => {
+  it('shows no undo while the task cannot be read', async () => {
     runs.pause.mockResolvedValue('paused')
-    const props = renderSheet(sheet({ task: fields({ status: 'in_progress', designer: DESIGNER }), actions: actions(['pause'], {}, NOT_NOW) }))
+    const view = renderPage(sheet({ task: fields({ status: 'in_progress', designer: DESIGNER }), actions: actions(['pause'], {}, NOT_NOW) }))
     await userEvent.click(screen.getByRole('button', { name: 'Tạm ngưng' }))
     await userEvent.type(screen.getByRole('textbox', { name: 'Lý do' }), 'Chờ khách')
     await userEvent.click(screen.getByRole('button', { name: 'Tạm ngưng' }))
     await screen.findByRole('button', { name: 'Hoàn tác' })
     state.error = { kind: 'server', status: 500, title: 'Máy chủ báo lỗi', detail: 'Lỗi.' }
-    props.rerender()
+    state.sheet = null
+    view.again()
     expect(screen.queryByRole('button', { name: 'Hoàn tác' })).toBeNull()
   })
 
   it('offers no undo after a move that has none', async () => {
     runs.resume.mockResolvedValue('in_progress')
-    renderSheet(sheet({ task: fields({ status: 'paused', designer: DESIGNER }), actions: actions(['resume'], {}, NOT_NOW) }))
+    renderPage(sheet({ task: fields({ status: 'paused', designer: DESIGNER }), actions: actions(['resume'], {}, NOT_NOW) }))
     await userEvent.click(screen.getByRole('button', { name: 'Tiếp tục' }))
     await screen.findByText('Đã tiếp tục MUG-ABC61')
     expect(screen.queryByRole('button', { name: 'Hoàn tác' })).toBeNull()
   })
 
-  it('offers to take back a claim by giving the task back, through the runner of the board', async () => {
+  it('offers to take back a claim by giving the task back', async () => {
     runs.claim.mockResolvedValue('in_progress')
     runs.unclaim.mockResolvedValue('todo')
-    const props = renderSheet(sheet({ actions: actions(['claim'], {}, NOT_NOW) }))
+    renderPage(sheet({ actions: actions(['claim'], {}, NOT_NOW) }))
     await userEvent.click(screen.getByRole('button', { name: 'Nhận việc' }))
     await screen.findByText('Đã nhận việc MUG-ABC61')
-    props.move.mockClear()
     await userEvent.click(screen.getByRole('button', { name: 'Hoàn tác' }))
-    await waitFor(() => expect(screen.getByRole('status', { name: 'Kết quả thao tác' }).textContent).toBe('Đã hoàn tác'))
-    expect(props.move.mock.calls[0]?.slice(0, 2)).toEqual(['DT-0001', 'todo'])
+    await waitFor(() => expect(said()).toBe('Đã hoàn tác'))
     expect(runs.unclaim).toHaveBeenCalledWith({ task: 'DT-0001', seen_status: 'in_progress' })
     expect(screen.queryByRole('button', { name: 'Hoàn tác' })).toBeNull()
     // The button of the claim is back in the bar once the sheet is read again: the focus goes to it.
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Nhận việc' })))
   })
 
-  it('closes a step that is open beside the message when the move is taken back', async () => {
-    runs.claim.mockResolvedValue('in_progress')
-    runs.unclaim.mockResolvedValue('todo')
-    renderSheet(sheet({ actions: actions(['claim', 'submit'], {}, NOT_NOW) }))
-    await userEvent.click(screen.getByRole('button', { name: 'Nhận việc' }))
-    await screen.findByText('Đã nhận việc MUG-ABC61')
-    await userEvent.click(screen.getByRole('button', { name: 'Gửi kết quả' }))
-    expect(screen.getByRole('region', { name: 'Gửi kết quả' })).toBeTruthy()
-    await userEvent.click(screen.getByRole('button', { name: 'Hoàn tác' }))
-    await waitFor(() => expect(screen.getByRole('status', { name: 'Kết quả thao tác' }).textContent).toBe('Đã hoàn tác'))
-    expect(screen.queryByRole('region', { name: 'Gửi kết quả' })).toBeNull()
-  })
-
   it('says what the server answers when it refuses to take back giving a task back', async () => {
     runs.unclaim.mockResolvedValue('todo')
     runs.claim.mockRejectedValueOnce({ kind: 'server', status: 417, title: 'Máy chủ báo lỗi', detail: 'Task đã giao cho người khác.' } satisfies UiError)
     runs.claim.mockResolvedValueOnce('in_progress')
-    const props = renderSheet(sheet({ task: fields({ status: 'in_progress', designer: DESIGNER }), actions: actions(['unclaim'], {}, NOT_NOW) }))
+    renderPage(sheet({ task: fields({ status: 'in_progress', designer: DESIGNER }), actions: actions(['unclaim'], {}, NOT_NOW) }))
     await userEvent.click(screen.getByRole('button', { name: 'Trả lại việc' }))
     await screen.findByText('Đã trả lại việc MUG-ABC61')
-    props.move.mockClear()
     await userEvent.click(screen.getByRole('button', { name: 'Hoàn tác' }))
-    await waitFor(() => expect(screen.getByRole('status', { name: 'Kết quả thao tác' }).textContent).toBe('Task đã giao cho người khác.'))
-    expect(props.move.mock.calls[0]?.slice(0, 2)).toEqual(['DT-0001', 'in_progress'])
+    await waitFor(() => expect(said()).toBe('Task đã giao cho người khác.'))
     expect(runs.claim).toHaveBeenCalledWith({ task: 'DT-0001', seen_status: 'todo' })
     expect(screen.queryByRole('button', { name: 'Hoàn tác' })).toBeNull()
   })
@@ -251,35 +222,35 @@ describe('DesignTaskSheet per person', () => {
   it('takes back giving a task back by claiming it again', async () => {
     runs.unclaim.mockResolvedValue('todo')
     runs.claim.mockResolvedValue('in_progress')
-    renderSheet(sheet({ task: fields({ status: 'in_progress', designer: DESIGNER }), actions: actions(['unclaim'], {}, NOT_NOW) }))
+    renderPage(sheet({ task: fields({ status: 'in_progress', designer: DESIGNER }), actions: actions(['unclaim'], {}, NOT_NOW) }))
     await userEvent.click(screen.getByRole('button', { name: 'Trả lại việc' }))
     await userEvent.click(await screen.findByRole('button', { name: 'Hoàn tác' }))
-    await waitFor(() => expect(screen.getByRole('status', { name: 'Kết quả thao tác' }).textContent).toBe('Đã hoàn tác'))
+    await waitFor(() => expect(said()).toBe('Đã hoàn tác'))
     expect(runs.claim).toHaveBeenCalledWith({ task: 'DT-0001', seen_status: 'todo' })
   })
 
   it('shows a refused claim in the server words, verbatim', async () => {
     runs.claim.mockRejectedValue({ kind: 'server', status: 417, title: 'Máy chủ báo lỗi', detail: 'Task đã giao cho người khác.' } satisfies UiError)
-    const props = renderSheet(sheet({ actions: actions(['claim']) }))
+    renderPage(sheet({ actions: actions(['claim']) }))
     await userEvent.click(screen.getByRole('button', { name: 'Nhận việc' }))
     expect(await screen.findByText('Task đã giao cho người khác.')).toBeTruthy()
-    expect(props.onDone).not.toHaveBeenCalled()
+    expect(said()).toBe('')
   })
 
   it('gives a Creative Lead the points of a done task, and says when the task moved before the lock', async () => {
     const done = sheet({ task: fields({ status: 'done', designer: DESIGNER, done_day: '2026-12-03' }), rounds: [round({ decision: 'approved' })], actions: actions(['revise', 'annotate', 'void_sku', 'sibling', 'change_category', 'lock_points'], {}, NOT_NOW) })
     runs.lock.mockResolvedValueOnce({ locked: [], skipped: ['DT-0001'] })
-    renderSheet(done)
-    // Nothing of the main flow is open on a done task: every move waits in the menu.
-    expect(barButtons()).toEqual(['Thêm'])
+    renderPage(done)
+    // No main move on a done task: two of the others stand beside the menu.
+    expect(barButtons()).toEqual(['Thêm', 'Yêu cầu sửa thêm', 'Thêm SKU khác'])
     await openMore()
-    expect(menuLabels()).toEqual(['Yêu cầu sửa thêm', 'Thêm SKU khác', 'Cập nhật đánh giá', 'Đổi loại thiết kế', 'Chốt điểm', 'Huỷ SKU', 'Chép link task'])
+    expect(menuLabels()).toEqual(['Cập nhật đánh giá', 'Đổi loại thiết kế', 'Chốt điểm', 'Huỷ SKU', 'Chép link task'])
     await userEvent.click(screen.getByRole('menuitem', { name: 'Chốt điểm' }))
     expect(runs.lock).toHaveBeenCalledWith({ tasks: '["DT-0001"]' })
     expect(await screen.findByText('Task đã đổi trạng thái, tải lại để xem.')).toBeTruthy()
   })
 
-  it('offers "Rút duyệt" in the menu of a done task only when the server allows it', async () => {
+  it('offers "Rút duyệt" on a done task only when the server allows it', async () => {
     runs.withdraw.mockResolvedValue('returned')
     const done = (allowed: boolean) =>
       sheet({
@@ -287,40 +258,38 @@ describe('DesignTaskSheet per person', () => {
         rounds: [round({ decision: 'approved' })],
         actions: actions(['revise'], { withdraw_approval: allowed ? { allowed: true, reason: null } : { allowed: false, reason: 'Tháng 2026-06 đã chốt điểm, cần mở lại tháng đó.' } }, NOT_NOW),
       })
-    const props = renderSheet(done(true))
-    await openMore()
-    expect(menuLabels()).toEqual(['Yêu cầu sửa thêm', 'Rút duyệt', 'Chép link task'])
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Rút duyệt' }))
-    const step = screen.getByRole('region', { name: 'Rút duyệt' })
+    renderPage(done(true))
+    expect(barButtons()).toEqual(['Yêu cầu sửa thêm', 'Rút duyệt'])
+    await userEvent.click(screen.getByRole('button', { name: 'Rút duyệt' }))
+    const step = screen.getByRole('dialog', { name: 'Rút duyệt' })
     expect(step.textContent).toContain('Task về Cần sửa, điểm lần duyệt này bị gỡ cho tới khi duyệt lại.')
     await userEvent.type(within(step).getByRole('textbox', { name: 'Lý do' }), 'Sai file')
     await userEvent.click(within(step).getByRole('button', { name: 'Rút duyệt' }))
-    await waitFor(() => expect(props.onDone).toHaveBeenCalledWith('Đã rút duyệt MUG-ABC61'))
+    await waitFor(() => expect(said()).toBe('Đã rút duyệt MUG-ABC61'))
     expect(runs.withdraw).toHaveBeenCalledWith({ task: 'DT-0001', seen_round: 1, reason: 'Sai file' })
-    expect(props.move.mock.calls[0]?.slice(0, 2)).toEqual(['DT-0001', 'returned'])
     cleanup()
-    // Refused for a reason the person can act on (a closed month): shown disabled with that reason beside it.
-    renderSheet(done(false))
-    await openMore()
-    expect(screen.getByRole('menuitem', { name: /^Rút duyệt/ }).getAttribute('aria-disabled')).toBe('true')
-    expect(within(screen.getByRole('menu')).getByText('Tháng 2026-06 đã chốt điểm, cần mở lại tháng đó.')).toBeTruthy()
+    // Refused, whatever the reason: it is no next step of the reader.
+    renderPage(done(false))
+    expect(barButtons()).toEqual(['Yêu cầu sửa thêm'])
     cleanup()
     // No right or wrong status: left out quietly.
-    renderSheet(sheet({ task: fields({ status: 'done' }), actions: actions(['revise'], {}, NOT_NOW) }))
+    renderPage(sheet({ task: fields({ status: 'done' }), actions: actions(['revise'], {}, NOT_NOW) }))
     expect(barButtons()).toEqual(['Yêu cầu sửa thêm'])
   })
 
-  it('labels a withdrawn round with who withdrew it, when and why, and never as approved', () => {
+  it('labels a withdrawn round with who withdrew it, when and why, and never as approved', async () => {
     const withdrawn = round({ decision: 'withdrawn', decided_by: DESIGNER, decided_at: '2026-12-04 08:00:00', return_reason: 'Sai file' })
-    renderSheet(sheet({ task: fields({ status: 'done', designer: DESIGNER }), rounds: [withdrawn, round({ round_no: 2, decision: 'approved', decided_by: DESIGNER, decided_at: '2026-12-05 08:00:00' })], actions: actions() }))
-    const rounds = screen.getByRole('region', { name: 'Kết quả thiết kế' })
-    expect(rounds.textContent).toMatch(/Đã rút duyệt · /)
-    expect(within(rounds).getByRole('region', { name: 'Lý do rút duyệt lần 1' }).textContent).toContain('Sai file')
-    expect(rounds.textContent?.match(/Đã duyệt · /g)).toHaveLength(1)
+    renderPage(sheet({ task: fields({ status: 'done', designer: DESIGNER }), rounds: [withdrawn, round({ round_no: 2, decision: 'approved', decided_by: DESIGNER, decided_at: '2026-12-05 08:00:00' })], actions: actions() }))
+    expect(within(work()).getByText('Đã duyệt')).toBeTruthy()
+    await show('V1')
+    expect(within(work()).getByText('Đã rút duyệt')).toBeTruthy()
+    expect(within(work()).queryByText('Đã duyệt')).toBeNull()
+    expect(work().textContent).toContain('04/12 08:00')
+    expect(screen.getByRole('region', { name: 'Lý do trả lại V1' }).textContent).toContain('Sai file')
   })
 
   it('tells a designer whose approval was withdrawn why, on top of the returned task', () => {
-    renderSheet(sheet({ task: fields({ status: 'returned', designer: DESIGNER }), rounds: [round({ decision: 'withdrawn', decided_by: SELLER, decided_at: '2026-12-04 08:00:00', return_reason: 'Sai file' })], actions: actions(['submit']) }))
+    renderPage(sheet({ task: fields({ status: 'returned', designer: DESIGNER }), rounds: [round({ decision: 'withdrawn', decided_by: SELLER, decided_at: '2026-12-04 08:00:00', return_reason: 'Sai file' })], actions: actions(['submit']) }))
     const notice = screen.getByRole('alert')
     expect(notice.textContent).toContain('Rút duyệt lần 1')
     expect(notice.textContent).toContain('Sai file')
@@ -328,26 +297,22 @@ describe('DesignTaskSheet per person', () => {
 
   it('locks the points of a done task for a Creative Lead', async () => {
     runs.lock.mockResolvedValueOnce({ locked: ['DT-0001'], skipped: [] })
-    const props = renderSheet(sheet({ task: fields({ status: 'done' }), actions: actions(['lock_points'], {}, NOT_NOW) }))
+    renderPage(sheet({ task: fields({ status: 'done' }), actions: actions(['lock_points'], {}, NOT_NOW) }))
     await userEvent.click(screen.getByRole('button', { name: 'Chốt điểm' }))
-    await waitFor(() => expect(props.onDone).toHaveBeenCalledWith('Đã chốt điểm MUG-ABC61'))
+    await waitFor(() => expect(said()).toBe('Đã chốt điểm MUG-ABC61'))
   })
 
-  it('shows why points cannot be re-scored beside the disabled moves of the menu, and leaves out locked points', async () => {
-    const refused = { allowed: false, reason: 'Chưa đặt tháng cuối của Lark trong cài đặt bảng thiết kế.' }
-    renderSheet(sheet({ task: fields({ status: 'done' }), actions: actions([], { change_category: refused, lock_points: refused }, NOT_NOW) }))
-    await openMore()
-    for (const name of [/^Đổi loại thiết kế/, /^Chốt điểm/]) expect(screen.getByRole('menuitem', { name }).getAttribute('aria-disabled')).toBe('true')
-    // Two moves refused in a row for the same reason say it once, under the last.
-    expect(within(screen.getByRole('menu')).getAllByText(refused.reason).filter((line) => !line.className.includes('sr-only'))).toHaveLength(1)
-    cleanup()
-    const locked = { allowed: false, reason: 'Điểm đã chốt.' }
-    renderSheet(sheet({ task: fields({ status: 'done', points_status: 'locked' }), actions: actions([], { change_category: locked, lock_points: locked }, NOT_NOW) }))
-    expect(bar()).toBeNull()
+  it('leaves out the moves of the points the server refuses, for whatever reason', () => {
+    for (const reason of ['Chưa đặt tháng cuối của Lark trong cài đặt bảng thiết kế.', 'Điểm đã chốt.']) {
+      const refused = { allowed: false, reason }
+      renderPage(sheet({ task: fields({ status: 'done' }), actions: actions([], { change_category: refused, lock_points: refused }, NOT_NOW) }))
+      expect(bar()).toBeNull()
+      cleanup()
+    }
   })
 
   it('shows an Ops Lead who only reads the brief and no buttons', () => {
-    renderSheet(submitted())
+    renderPage(submitted())
     expect(bar()).toBeNull()
     const brief = screen.getByRole('region', { name: 'Yêu cầu' })
     expect(within(brief).getByText('Cat on a mug')).toBeTruthy()
@@ -355,31 +320,21 @@ describe('DesignTaskSheet per person', () => {
   })
 
   it('hands focus back to the button that opened a step once the step closes', async () => {
-    renderSheet(sheet({ actions: actions(['assign', 'update']) }))
+    renderPage(sheet({ actions: actions(['assign', 'update']) }))
     await userEvent.click(screen.getByRole('button', { name: 'Giao cho' }))
-    const step = screen.getByRole('region', { name: 'Giao cho' })
+    const step = screen.getByRole('dialog', { name: 'Giao cho' })
     expect(within(step).getByRole('combobox', { name: 'Designer' })).toBe(document.activeElement)
-    await userEvent.click(within(step).getByRole('button', { name: 'Quay lại' }))
+    await userEvent.click(within(step).getByRole('button', { name: 'Huỷ' }))
     await waitFor(() => expect(screen.getByRole('button', { name: 'Giao cho' })).toBe(document.activeElement))
   })
 
-  it('starts "Tạo task" for another product of the SKU from the task', async () => {
-    const props = renderSheet(sheet({ task: fields({ status: 'done', personalized: 1 }), actions: actions(['sibling']) }))
-    await userEvent.click(screen.getByRole('button', { name: 'Thêm SKU khác' }))
-    expect(props.onCreateFrom).toHaveBeenCalledWith({
-      work_type: 'design',
-      design_store: 'E2EDS',
-      personalized: 1,
-      reuse: { name: 'SKU-0001', sku: 'MUG-ABC61' },
-    })
-  })
 })
 
-describe('DesignTaskSheet priority', () => {
+describe('the page of a task: priority', () => {
   const priorityControl = () => screen.queryByRole('combobox', { name: 'Mức ưu tiên' }) as HTMLSelectElement | null
 
   it('gives the person who may change it a control with the three levels, set to the task level', () => {
-    renderSheet(sheet({ task: fields({ priority: 1 }), actions: actions(['priority']) }))
+    renderPage(sheet({ task: fields({ priority: 1 }), actions: actions(['priority']) }))
     const control = priorityControl() as HTMLSelectElement
     expect(control.value).toBe('1')
     expect(within(control).getAllByRole('option').map((option) => option.textContent)).toEqual(['Bình thường', 'Cao', 'Khẩn'])
@@ -387,18 +342,18 @@ describe('DesignTaskSheet priority', () => {
 
   it('saves the picked level when the person leaves the control, once, and says so', async () => {
     runs.priority.mockResolvedValue('todo')
-    const props = renderSheet(sheet({ task: fields({ priority: 1 }), actions: actions(['priority']) }))
+    renderPage(sheet({ task: fields({ priority: 1 }), actions: actions(['priority']) }))
     await userEvent.selectOptions(priorityControl() as HTMLSelectElement, 'Khẩn')
     expect(runs.priority).not.toHaveBeenCalled()
     await userEvent.tab()
     expect(runs.priority).toHaveBeenCalledTimes(1)
     expect(runs.priority).toHaveBeenCalledWith({ task: 'DT-0001', priority: 2 })
-    await waitFor(() => expect(props.onDone).toHaveBeenCalledWith('Đã đổi mức ưu tiên MUG-ABC61: Khẩn'))
+    await waitFor(() => expect(said()).toBe('Đã đổi mức ưu tiên MUG-ABC61: Khẩn'))
   })
 
   it('saves on Enter, and not at each step of the arrow keys', async () => {
     runs.priority.mockResolvedValue('todo')
-    renderSheet(sheet({ task: fields({ priority: 0 }), actions: actions(['priority']) }))
+    renderPage(sheet({ task: fields({ priority: 0 }), actions: actions(['priority']) }))
     const control = priorityControl() as HTMLSelectElement
     control.focus()
     fireEvent.change(control, { target: { value: '1' } })
@@ -410,7 +365,7 @@ describe('DesignTaskSheet priority', () => {
   })
 
   it('saves nothing when the level is the one the server has', async () => {
-    renderSheet(sheet({ task: fields({ priority: 1 }), actions: actions(['priority']) }))
+    renderPage(sheet({ task: fields({ priority: 1 }), actions: actions(['priority']) }))
     const control = priorityControl() as HTMLSelectElement
     control.focus()
     fireEvent.change(control, { target: { value: '2' } })
@@ -423,7 +378,7 @@ describe('DesignTaskSheet priority', () => {
   it('keeps the control enabled while saving and ignores a second save in flight', async () => {
     let finish: (status: string) => void = () => undefined
     runs.priority.mockReturnValue(new Promise<string>((resolve) => (finish = resolve)))
-    renderSheet(sheet({ task: fields({ priority: 0 }), actions: actions(['priority']) }))
+    renderPage(sheet({ task: fields({ priority: 0 }), actions: actions(['priority']) }))
     const control = priorityControl() as HTMLSelectElement
     control.focus()
     fireEvent.change(control, { target: { value: '2' } })
@@ -438,7 +393,7 @@ describe('DesignTaskSheet priority', () => {
   })
 
   it('shows everyone else the level as words with no control, however high it is', () => {
-    renderSheet(sheet({ task: fields({ priority: 2 }), actions: actions([], { priority: { allowed: false, reason: 'Chỉ người yêu cầu hoặc Creative Lead đổi được mức ưu tiên.' } }) }))
+    renderPage(sheet({ task: fields({ priority: 2 }), actions: actions([], { priority: { allowed: false, reason: 'Chỉ người yêu cầu hoặc Creative Lead đổi được mức ưu tiên.' } }) }))
     expect(priorityControl()).toBeNull()
     const brief = screen.getByRole('region', { name: 'Yêu cầu' })
     expect(within(brief).getByText('Khẩn')).toBeTruthy()
@@ -447,103 +402,64 @@ describe('DesignTaskSheet priority', () => {
   })
 
   it('reads Bình thường for a normal task and marks nothing in the head', () => {
-    renderSheet(sheet({ task: fields({ priority: 0 }), actions: actions() }))
+    renderPage(sheet({ task: fields({ priority: 0 }), actions: actions() }))
     expect(within(screen.getByRole('region', { name: 'Yêu cầu' })).getByText('Bình thường')).toBeTruthy()
     expect(screen.queryByText(/^Ưu tiên /)).toBeNull()
   })
 
   it('shows the refusal of the server when the change fails', async () => {
     runs.priority.mockRejectedValue({ kind: 'server', status: 403, title: 'Không có quyền', detail: 'Bạn không có quyền này.' } satisfies UiError)
-    const props = renderSheet(sheet({ actions: actions(['priority']) }))
+    renderPage(sheet({ actions: actions(['priority']) }))
     await userEvent.selectOptions(priorityControl() as HTMLSelectElement, 'Cao')
     await userEvent.tab()
     expect(within(await screen.findByRole('alert')).getByText('Bạn không có quyền này.')).toBeTruthy()
-    expect(props.onDone).not.toHaveBeenCalled()
+    expect(said()).toBe('')
     // The control shows the server's level again, not the one that was refused.
     expect((priorityControl() as HTMLSelectElement).value).toBe('0')
   })
 })
 
-describe('DesignTaskSheet decide link', () => {
+describe('the page of a task: decide link', () => {
   it('opens the decision at once when the person may approve', () => {
-    renderSheet(submitted({ actions: actions(['approve', 'return']) }), true)
-    const step = screen.getByRole('region', { name: 'Duyệt kết quả' })
+    renderPage(submitted({ actions: actions(['approve', 'return']) }), true)
+    const step = screen.getByRole('dialog', { name: 'Duyệt kết quả' })
     expect(within(step).getByText('Trạng thái')).toBeTruthy()
     expect(within(step).getByText('Kết quả')).toBeTruthy()
     expect(bar()).toBeNull()
   })
 
-  it('opens only the sheet for someone who may not approve', () => {
-    renderSheet(submitted({ actions: actions([], { approve: { allowed: false, reason: 'Không tự duyệt kết quả mình gửi.' } }) }), true)
-    expect(screen.queryByRole('region', { name: 'Duyệt kết quả' })).toBeNull()
-    expect(screen.getByText('Không tự duyệt kết quả mình gửi.')).toBeTruthy()
+  it('opens only the page for someone who may not approve', () => {
+    renderPage(submitted({ actions: actions([], { approve: { allowed: false, reason: 'Không tự duyệt kết quả mình gửi.' } }) }), true)
+    expect(screen.queryByRole('dialog', { name: 'Duyệt kết quả' })).toBeNull()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(bar()).toBeNull()
   })
 
   it('approves the round the person saw and closes the decision', async () => {
     runs.approve.mockResolvedValue('done')
-    const props = renderSheet(submitted({ actions: actions(['approve', 'return']) }), true)
+    renderPage(submitted({ actions: actions(['approve', 'return']) }), true)
     await userEvent.click(screen.getByRole('button', { name: 'Duyệt' }))
     expect(runs.approve).toHaveBeenCalledWith({ task: 'DT-0001', seen_round: 1, seen_edits: 0 })
-    await waitFor(() => expect(props.onDone).toHaveBeenCalledWith('Đã duyệt MUG-ABC61'))
-    expect(screen.queryByRole('region', { name: 'Duyệt kết quả' })).toBeNull()
+    await waitFor(() => expect(said()).toBe('Đã duyệt MUG-ABC61'))
+    expect(screen.queryByRole('dialog', { name: 'Duyệt kết quả' })).toBeNull()
   })
 })
 
-describe('DesignTaskSheet comments', () => {
-  it('opens on the comments with the box to write one, and keeps the history behind its tab, each with its row count', async () => {
-    renderSheet(
-      sheet({
-        comments: [{ name: 'c1', round_no: 0, author_name: 'Trần An', body: 'Chữ nhỏ quá', creation: '2026-12-01 10:00:00' }],
-        events: [
-          { idx: 1, event: 'created', by_user: SELLER, at: '2026-12-01 09:00:00', note: null },
-          { idx: 2, event: 'assigned', by_user: SELLER, at: '2026-12-01 09:30:00', note: null },
-        ],
-      }),
-    )
-    const comments = screen.getByRole('tab', { name: 'Bình luận 1' })
-    const history = screen.getByRole('tab', { name: 'Lịch sử 2' })
-    expect(comments.getAttribute('aria-selected')).toBe('true')
-    expect(history.getAttribute('aria-selected')).toBe('false')
-    const panel = screen.getByRole('tabpanel', { name: 'Bình luận 1' })
-    expect(within(panel).getByText('Chữ nhỏ quá')).toBeTruthy()
-    expect(within(panel).getByRole('textbox', { name: 'Viết bình luận' })).toBeTruthy()
-    expect(screen.queryByRole('list', { name: 'Lịch sử' })).toBeNull()
-    await userEvent.click(history)
-    expect(history.getAttribute('aria-selected')).toBe('true')
-    // Newest first, each row with what was done, who and when.
-    const rows = within(screen.getByRole('list', { name: 'Lịch sử' })).getAllByRole('listitem')
-    expect(rows.map((row) => row.textContent)).toEqual([expect.stringMatching(/^Giao việc/), expect.stringMatching(/^Tạo task/)])
-    expect(screen.queryByRole('textbox', { name: 'Viết bình luận' })).toBeNull()
-    // The arrow keys walk the tabs.
-    history.focus()
-    await userEvent.keyboard('{ArrowLeft}')
-    expect(comments.getAttribute('aria-selected')).toBe('true')
-    expect(document.activeElement).toBe(comments)
-  })
-
-  it('keeps a comment typed and not yet sent while the history is looked at', async () => {
-    renderSheet(sheet({ events: [{ idx: 1, event: 'created', by_user: SELLER, at: '2026-12-01 09:00:00', note: null }] }))
-    await userEvent.type(screen.getByRole('textbox', { name: 'Viết bình luận' }), 'Chữ nhỏ quá')
-    await userEvent.click(screen.getByRole('tab', { name: /^Lịch sử/ }))
-    expect(screen.queryByRole('textbox', { name: 'Viết bình luận' })).toBeNull()
-    await userEvent.click(screen.getByRole('tab', { name: /^Bình luận/ }))
-    expect((screen.getByRole('textbox', { name: 'Viết bình luận' }) as HTMLTextAreaElement).value).toBe('Chữ nhỏ quá')
-  })
-
+describe('the page of a task: comments', () => {
   it('says there is none and takes none on a task from Lark', () => {
-    renderSheet(sheet({ task: fields({ is_legacy: 1, status: 'done' }), actions: actions([], {}, READ_ONLY) }))
-    const comments = screen.getByRole('tabpanel')
-    expect(within(comments).getByText('Chưa có bình luận nào.')).toBeTruthy()
+    renderPage(sheet({ task: fields({ is_legacy: 1, status: 'done' }), events: [], actions: actions([], {}, READ_ONLY) }))
+    const comments = screen.getByRole('region', { name: 'Góp ý và lịch sử' })
+    expect(within(comments).getByText('Chưa có góp ý nào.')).toBeTruthy()
     expect(within(comments).queryByRole('textbox')).toBeNull()
   })
 })
 
-describe('DesignTaskSheet states', () => {
+describe('the page of a task: states', () => {
   it('says a task from Lark is read only and links it there, without buttons', () => {
-    renderSheet(
+    renderPage(
       sheet({ task: fields({ is_legacy: 1, legacy_url: 'https://lark.example.test/record/1', status: 'in_progress' }), actions: actions([], {}, READ_ONLY) }),
     )
-    expect(screen.getByText('Task nhập từ Lark, chỉ xem.')).toBeTruthy()
+    expect(screen.getByText('Task nhập từ Lark chỉ để xem.')).toBeTruthy()
     expect(screen.getByRole('link', { name: 'Mở trên Lark' }).getAttribute('href')).toBe('https://lark.example.test/record/1')
     expect(screen.getByRole('link', { name: 'Mở trên Lark' }).className).toContain('mobile:h-11')
     expect(screen.getByText('Lark')).toBeTruthy()
@@ -552,22 +468,22 @@ describe('DesignTaskSheet states', () => {
   })
 
   it('counts the orders that hold the SKU in the header, apart from the "Có Sales" mark a person set, and shows nothing without either', () => {
-    renderSheet(sheet({ task: fields({ sales: 4 }) }))
+    renderPage(sheet({ task: fields({ sales: 4 }) }))
     expect(screen.getByText('4 đơn có SKU này')).toBeTruthy()
     // The count is not the mark: 4 orders beside a mark of "Không" must not read as "Có sales".
     expect(screen.queryByText(/^Có sales/i)).toBeNull()
     cleanup()
-    renderSheet(sheet({ task: fields({ sales: 4, has_sales: 1 }) }))
+    renderPage(sheet({ task: fields({ sales: 4, has_sales: 1 }) }))
     expect(screen.getByText('4 đơn có SKU này')).toBeTruthy()
     expect(screen.getByText('Có Sales')).toBeTruthy()
     cleanup()
-    renderSheet(sheet({ task: fields() }))
+    renderPage(sheet({ task: fields() }))
     expect(screen.queryByText(/đơn có SKU này|^Có sales/i)).toBeNull()
   })
 
   it('shows the files copied from Lark beside the Lark link', () => {
     const lark_files = [{ field: 'lark_result', label: 'Ảnh kết quả', files: [{ url: '/private/files/result-a1b2.png', name: 'result.png' }] }]
-    renderSheet(
+    renderPage(
       sheet({ task: fields({ is_legacy: 1, legacy_url: 'https://lark.example.test/record/1', status: 'done' }), lark_files, actions: actions([], {}, READ_ONLY) }),
     )
     expect(screen.getByRole('link', { name: 'Mở trên Lark' })).toBeTruthy()
@@ -576,7 +492,7 @@ describe('DesignTaskSheet states', () => {
 
   it('shows the note and the Lark result link and level of a task in its brief, and nothing for an empty one', () => {
     const legacy_data = JSON.stringify({ level: 'Dễ', result_link: 'https://example.test/result-1', approval_rate: '90%' })
-    renderSheet(sheet({ task: fields({ is_legacy: 1, status: 'done', note: 'Giữ màu cũ', legacy_data }), actions: actions([], {}, READ_ONLY) }))
+    renderPage(sheet({ task: fields({ is_legacy: 1, status: 'done', note: 'Giữ màu cũ', legacy_data }), actions: actions([], {}, READ_ONLY) }))
     const brief = within(screen.getByRole('region', { name: 'Yêu cầu' }))
     expect(brief.getByText('Ghi chú')).toBeTruthy()
     expect(brief.getByText('Giữ màu cũ')).toBeTruthy()
@@ -584,18 +500,13 @@ describe('DesignTaskSheet states', () => {
     expect(brief.getByText('Cấp độ')).toBeTruthy()
     expect(brief.getByText('Dễ')).toBeTruthy()
     cleanup()
-    renderSheet(sheet({ task: fields({ is_legacy: 1, status: 'done' }), actions: actions([], {}, READ_ONLY) }))
+    renderPage(sheet({ task: fields({ is_legacy: 1, status: 'done' }), actions: actions([], {}, READ_ONLY) }))
     const empty = within(screen.getByRole('region', { name: 'Yêu cầu' }))
     for (const label of ['Ghi chú', 'Link kết quả', 'Cấp độ']) expect(empty.queryByText(label)).toBeNull()
   })
 
-  it('keeps "Cập nhật đánh giá" for a done task from Lark', () => {
-    renderSheet(sheet({ task: fields({ is_legacy: 1, status: 'done' }), actions: actions(['annotate'], {}, READ_ONLY) }))
-    expect(barButtons()).toEqual(['Cập nhật đánh giá'])
-  })
-
   it('names people by the names the server gives, a partner key never shown, and shows the brief images', () => {
-    renderSheet(
+    renderPage(
       sheet({
         task: fields({ designer: 'p-1', designer_name: 'Lan', requested_by: 'p-2', requested_by_name: 'Partner Seller' }),
         events: [{ idx: 1, event: 'created', by_user: 'p-2', by_user_name: 'Partner Seller', at: '2026-12-01 09:00:00', note: null }],
@@ -610,85 +521,53 @@ describe('DesignTaskSheet states', () => {
   })
 
   it('leaves out of the brief the rows that say nothing new: same first designer, a quantity of 1, no deadline, points before done', () => {
-    renderSheet(sheet({ task: fields({ status: 'in_progress', designer: DESIGNER, first_designer: OTHER_DESIGNER, quantity: 3, deadline: null }) }))
+    renderPage(sheet({ task: fields({ status: 'in_progress', designer: DESIGNER, first_designer: OTHER_DESIGNER, quantity: 3, deadline: null }) }))
     const brief = within(screen.getByRole('region', { name: 'Yêu cầu' }))
     expect(brief.getByText('Designer đầu tiên')).toBeTruthy()
     expect(brief.getByText('Số lượng')).toBeTruthy()
     for (const label of ['Hạn', 'Điểm', 'Cá nhân hoá']) expect(brief.queryByText(label)).toBeNull()
     cleanup()
-    renderSheet(sheet({ task: fields({ status: 'done', designer: DESIGNER, first_designer: DESIGNER, quantity: 1, points: 3, requested_by: null }) }))
+    renderPage(sheet({ task: fields({ status: 'done', designer: DESIGNER, first_designer: DESIGNER, quantity: 1, points: 3, requested_by: null }) }))
     const done = within(screen.getByRole('region', { name: 'Yêu cầu' }))
     for (const label of ['Designer đầu tiên', 'Số lượng']) expect(done.queryByText(label)).toBeNull()
     expect(done.getByText('Điểm')).toBeTruthy()
-    // No requester: the time alone, not a dash in front of it.
-    const requester = done.getByText('Người yêu cầu').parentElement?.textContent ?? ''
-    expect(requester).toMatch(/\d{2}:\d{2}/)
-    expect(requester).not.toContain('—')
+    expect(done.getByText('Người yêu cầu').parentElement?.textContent).toBe('Người yêu cầu—')
   })
 
   it('says why a task was voided', () => {
-    renderSheet(sheet({ task: fields({ status: 'void', void_reason: 'Sai store' }), actions: actions([], {}, NOT_NOW) }))
+    renderPage(sheet({ task: fields({ status: 'void', void_reason: 'Sai store' }), actions: actions([], {}, NOT_NOW) }))
     expect(screen.getByText('Đã huỷ task: Sai store')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Thêm SKU khác' })).toBeNull()
   })
 
-  it('lists the rounds newest first, a returned round with its reason in the reason frame', () => {
-    renderSheet(
+  it('shows the newest round first, a returned one with its reason, each with who sent and who decided it', async () => {
+    renderPage(
       submitted({
         rounds: [
           round({ decision: 'returned', decided_by: SELLER, decided_at: '2026-12-02 11:00:00', return_reason: 'Màu chưa đúng' }),
-          round({ round_no: 2, submitted_at: '2026-12-03 09:00:00', decision: 'approved', decided_by: SELLER, decided_at: '2026-12-03 10:00:00' }),
+          round({ round_no: 2, submitted_at: '2026-12-03 09:00:00', edits: 1, edited_at: '2026-12-03 09:41:00', decision: 'approved', decided_by: SELLER, decided_at: '2026-12-03 10:00:00' }),
         ],
       }),
     )
-    const rounds = within(screen.getByRole('region', { name: 'Kết quả thiết kế' })).getAllByRole('listitem')
-    expect(within(rounds[0]!).getByText('Lần 2')).toBeTruthy()
-    expect(rounds[0]?.textContent).toContain('Designer One · ')
-    expect(rounds[0]?.textContent).toContain('Đã duyệt · seller@example.test')
-    expect(rounds[1]?.textContent).toContain('Lần 1')
-    expect(within(screen.getByRole('region', { name: 'Lý do trả sửa lần 1' })).getByText('Màu chưa đúng')).toBeTruthy()
+    expect(work().textContent).toContain('Designer One gửi 03/12 09:00, sửa 03/12 09:41')
+    expect(work().textContent).toContain('Đã duyệtseller@example.test, 03/12 10:00')
+    await show('V1')
+    expect(work().textContent).toContain('Trả sửaseller@example.test, 02/12 11:00')
+    expect(work().textContent).not.toContain('sửa 03/12')
+    expect(within(screen.getByRole('region', { name: 'Lý do trả lại V1' })).getByText('Màu chưa đúng')).toBeTruthy()
   })
 
-  it('heads each round with its number, its decision and when it was last changed, the older ones folded', async () => {
-    renderSheet(
-      submitted({
-        task: fields({ status: 'submitted', designer: DESIGNER, first_designer: DESIGNER, rounds_count: 2 }),
-        rounds: [
-          round({ decision: 'returned', decided_by: SELLER, decided_at: '2026-12-02 11:00:00', return_reason: 'Màu chưa đúng' }),
-          round({ round_no: 2, submitted_at: '2026-12-03 09:00:00', edits: 1, edited_at: '2026-12-03 09:41:00' }),
-        ],
-      }),
-    )
-    const [latest, older] = within(screen.getByRole('region', { name: 'Kết quả thiết kế' })).getAllByRole('listitem')
-    expect(within(latest!).getByText('Chờ duyệt')).toBeTruthy()
-    expect(latest!.textContent).toContain(' · đã sửa 09:41')
-    expect(latest!.querySelector('details')).toBeNull()
-    const folded = older!.querySelector('details')!
-    expect(folded.open).toBe(false)
-    expect(within(older!).getByText('Trả sửa')).toBeTruthy()
-    expect(older!.textContent).not.toContain('đã sửa')
-    await userEvent.click(within(older!).getByText('Lần 1'))
-    expect(folded.open).toBe(true)
+  it('says no decision on a round that waits for one, nor on an order task', () => {
+    for (const data of [submitted(), sheet({ task: fields({ status: 'done', work_type: 'order', designer: DESIGNER, rounds_count: 1 }), rounds: [round({ decision: 'approved' })], actions: actions([], {}, NOT_NOW) })]) {
+      renderPage(data)
+      expect(within(work()).queryByText(/Đã duyệt|Chờ duyệt/)).toBeNull()
+      cleanup()
+    }
   })
 
-  it('says "Chờ duyệt" only on the round a task waiting for a decision shows, and no decision on an order task', () => {
-    const chips = () => within(screen.getByRole('region', { name: 'Kết quả thiết kế' })).queryAllByText('Chờ duyệt')
-    // An older round left undecided (a reassigned task) and the latest of a task back in progress wait on nobody.
-    renderSheet(sheet({ task: fields({ status: 'in_progress', designer: DESIGNER, rounds_count: 2 }), rounds: [round(), round({ round_no: 2 })], actions: actions([], {}, NOT_NOW) }))
-    expect(chips()).toHaveLength(0)
-    cleanup()
-    renderSheet(submitted({ task: fields({ status: 'submitted', designer: DESIGNER, rounds_count: 2 }), rounds: [round(), round({ round_no: 2 })] }))
-    expect(chips()).toHaveLength(1)
-    cleanup()
-    renderSheet(sheet({ task: fields({ status: 'done', work_type: 'order', designer: DESIGNER, rounds_count: 1 }), rounds: [round()], actions: actions([], {}, NOT_NOW) }))
-    expect(chips()).toHaveLength(0)
-    expect(within(screen.getByRole('region', { name: 'Kết quả thiết kế' })).queryByText('Đã duyệt')).toBeNull()
-  })
-
-  it('names the file of each image of a round under it, with a download that saves it in place', () => {
-    renderSheet(submitted({ rounds: [round({ result_files: '/private/files/front%20v2.png' })] }))
-    const rounds = screen.getByRole('region', { name: 'Kết quả thiết kế' })
-    expect(within(rounds).getByText('front v2.png')).toBeTruthy()
+  it('names the file of the image shown, with a download that saves it in place', () => {
+    renderPage(submitted({ rounds: [round({ result_files: '/private/files/front%20v2.png' })] }))
+    const rounds = screen.getByRole('region', { name: 'Bài làm' })
     const link = within(rounds).getByRole('link', { name: 'Tải front v2.png' })
     // Through `open_file` with download=1, so the store sends it as an attachment; no new tab.
     expect(link.getAttribute('href')).toBe('/api/method/vet_erp.api.files.open_file?file_url=%2Fprivate%2Ffiles%2Ffront%2520v2.png&download=1')
@@ -696,76 +575,75 @@ describe('DesignTaskSheet states', () => {
     expect(link.getAttribute('target')).toBeNull()
   })
 
-  it('lets the designer edit the round waiting for a decision from its card, the toast offering the way back', async () => {
+  it('lets the designer edit the round waiting for a decision, the toast offering the way back', async () => {
     runs.edit.mockImplementation(async (args: { seen_edits: number }) => ({ status: 'submitted', edits: args.seen_edits + 1 }))
-    const props = renderSheet(submitted({ actions: actions(['edit_submission'], {}, NOT_NOW) }))
+    renderPage(submitted({ actions: actions(['edit_submission'], {}, NOT_NOW) }))
     expect(barButtons()).toEqual(['Sửa kết quả'])
-    await userEvent.click(screen.getByRole('button', { name: 'Sửa kết quả lần 1' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Sửa kết quả' }))
     expect(screen.getByRole('heading', { name: 'Sửa kết quả' })).toBeTruthy()
     const links = screen.getByRole('textbox', { name: /^Link kết quả/ })
     await userEvent.type(links, '{Enter}https://example.test/result-2')
     await userEvent.click(screen.getByRole('button', { name: 'Lưu' }))
-    await waitFor(() => expect(props.onDone).toHaveBeenCalledWith('Đã sửa kết quả MUG-ABC61'))
+    await waitFor(() => expect(said()).toBe('Đã sửa kết quả MUG-ABC61'))
     expect(runs.edit).toHaveBeenCalledWith(expect.objectContaining({ task: 'DT-0001', seen_round: 1, seen_edits: 0, result_links: 'https://example.test/result-1\nhttps://example.test/result-2' }))
     // "Hoàn tác" sends the round back as it was, against the edit just made.
     await userEvent.click(screen.getByRole('button', { name: 'Hoàn tác' }))
-    await waitFor(() => expect(props.onDone).toHaveBeenCalledWith('Đã hoàn tác'))
+    await waitFor(() => expect(said()).toBe('Đã hoàn tác'))
     expect(runs.edit.mock.calls[1]?.[0]).toEqual({ task: 'DT-0001', seen_round: 1, seen_edits: 1, result_links: 'https://example.test/result-1', result_files: '[]' })
   })
 
   it('offers no edit of the round to anyone the server refuses it', () => {
-    renderSheet(submitted({ actions: actions(['approve', 'return'], { edit_submission: { allowed: false, reason: 'Chỉ designer của task mới sửa kết quả được.' } }) }))
+    renderPage(submitted({ actions: actions(['approve', 'return'], { edit_submission: { allowed: false, reason: 'Chỉ designer của task mới sửa kết quả được.' } }) }))
     expect(screen.queryByRole('button', { name: /Sửa kết quả/ })).toBeNull()
   })
 
   it('lets the designer take the round waiting for a decision back, once confirmed', async () => {
     runs.recall.mockResolvedValue('in_progress')
-    const props = renderSheet(submitted({ actions: actions(['edit_submission', 'recall_submission'], {}, NOT_NOW) }))
+    renderPage(submitted({ actions: actions(['edit_submission', 'recall_submission'], {}, NOT_NOW) }))
     expect(barButtons()).toEqual(['Sửa kết quả', 'Rút kết quả về làm'])
-    await userEvent.click(screen.getByRole('button', { name: 'Rút kết quả lần 1 về làm' }))
-    const step = screen.getByRole('region', { name: 'Rút kết quả về làm tiếp?' })
+    await userEvent.click(screen.getByRole('button', { name: 'Rút kết quả về làm' }))
+    const step = screen.getByRole('dialog', { name: 'Rút kết quả về làm tiếp?' })
     expect(within(step).getByText('Người yêu cầu sẽ không duyệt được lần gửi này cho tới khi bạn gửi lại.')).toBeTruthy()
     expect(runs.recall).not.toHaveBeenCalled()
     await userEvent.click(within(step).getByRole('button', { name: 'Rút kết quả về làm' }))
-    await waitFor(() => expect(props.onDone).toHaveBeenCalledWith('Đã rút kết quả MUG-ABC61 về làm'))
+    await waitFor(() => expect(said()).toBe('Đã rút kết quả MUG-ABC61 về làm'))
     expect(runs.recall).toHaveBeenCalledWith({ task: 'DT-0001', seen_round: 1, seen_edits: 0 })
-    expect(props.move).toHaveBeenCalledWith('DT-0001', 'in_progress', expect.any(Function))
   })
 
   it('leaves the round as it was when the designer goes back from the recall', async () => {
-    renderSheet(submitted({ actions: actions(['recall_submission'], {}, NOT_NOW) }))
+    renderPage(submitted({ actions: actions(['recall_submission'], {}, NOT_NOW) }))
     await userEvent.click(screen.getByRole('button', { name: 'Rút kết quả về làm' }))
-    await userEvent.click(screen.getByRole('button', { name: 'Quay lại' }))
-    expect(screen.queryByRole('region', { name: 'Rút kết quả về làm tiếp?' })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Huỷ' }))
+    expect(screen.queryByRole('dialog', { name: 'Rút kết quả về làm tiếp?' })).toBeNull()
     expect(runs.recall).not.toHaveBeenCalled()
   })
 
   it('offers no recall to anyone the server refuses it', () => {
-    renderSheet(submitted({ actions: actions(['approve', 'return'], { recall_submission: { allowed: false, reason: 'Chỉ designer của task mới rút kết quả được.' } }) }))
+    renderPage(submitted({ actions: actions(['approve', 'return'], { recall_submission: { allowed: false, reason: 'Chỉ designer của task mới rút kết quả được.' } }) }))
     expect(screen.queryByRole('button', { name: /Rút kết quả/ })).toBeNull()
   })
 
   it('heads a recalled round "Đã rút về" and waits on nobody', () => {
-    renderSheet(
+    renderPage(
       sheet({
         task: fields({ status: 'in_progress', designer: DESIGNER, rounds_count: 1 }),
         rounds: [round({ decision: 'recalled', decided_by: DESIGNER, decided_at: '2026-12-02 11:00:00' })],
         actions: actions(['submit'], {}, NOT_NOW),
       }),
     )
-    const rounds = screen.getByRole('region', { name: 'Kết quả thiết kế' })
+    const rounds = screen.getByRole('region', { name: 'Bài làm' })
     expect(within(rounds).getByText('Đã rút về')).toBeTruthy()
-    expect(rounds.textContent).toMatch(/Đã rút về · /)
     expect(within(rounds).queryByText('Chờ duyệt')).toBeNull()
   })
 
   it('marks the images the last edit added and shows the round as it was before that edit', async () => {
     const [a, b, c] = ['/private/files/a.png', '/private/files/b.png', '/private/files/c.png']
-    renderSheet(submitted({ rounds: [round({ edits: 1, edited_at: '2026-12-02 10:30:00', result_files: `${a}\n${c}`, previous_files: `${a}\n${b}`, previous_links: 'https://example.test/result-1' })] }))
-    const rounds = screen.getByRole('region', { name: 'Kết quả thiết kế' })
+    renderPage(submitted({ rounds: [round({ edits: 1, edited_at: '2026-12-02 10:30:00', result_files: `${a}\n${c}`, previous_files: `${a}\n${b}`, previous_links: 'https://example.test/result-1' })] }))
+    const rounds = screen.getByRole('region', { name: 'Bài làm' })
     const tile = (name: string, within_: HTMLElement) => within(within_).getByText(name).closest('figure')!
-    expect(within(tile('c.png', rounds)).getByText('Mới')).toBeTruthy()
-    expect(within(tile('a.png', rounds)).queryByText('Mới')).toBeNull()
+    expect(within(rounds).queryByText('Mới')).toBeNull()
+    await userEvent.click(within(screen.getByRole('group', { name: 'Ảnh của bản này' })).getAllByRole('button')[1]!)
+    expect(within(rounds).getByRole('link', { name: /^Tải c.png/ }).textContent).toBe('Tải c.pngMới')
     expect(screen.queryByRole('region', { name: 'Bản trước khi sửa' })).toBeNull()
     const toggle = screen.getByRole('button', { name: 'Xem bản trước khi sửa' })
     await userEvent.click(toggle)
@@ -782,7 +660,7 @@ describe('DesignTaskSheet states', () => {
     const [a, b, c] = ['/private/files/a.png', '/private/files/b.png', '/private/files/c.png']
     const edited = { edits: 1, edited_at: '2026-12-02 10:30:00', result_files: `${a}\n${c}`, previous_files: `${a}\n${b}`, previous_links: 'https://example.test/result-1' }
     for (const decision of ['approved', 'returned', 'recalled', 'withdrawn'] as const) {
-      renderSheet(sheet({ task: fields({ status: decision === 'approved' ? 'done' : decision === 'recalled' ? 'in_progress' : 'returned', designer: DESIGNER, rounds_count: 1 }), rounds: [round({ ...edited, decision, decided_by: SELLER, decided_at: '2026-12-02 11:00:00' })], actions: actions([], {}, NOT_NOW) }))
+      renderPage(sheet({ task: fields({ status: decision === 'approved' ? 'done' : decision === 'recalled' ? 'in_progress' : 'returned', designer: DESIGNER, rounds_count: 1 }), rounds: [round({ ...edited, decision, decided_by: SELLER, decided_at: '2026-12-02 11:00:00' })], actions: actions([], {}, NOT_NOW) }))
       expect(screen.queryByRole('button', { name: 'Xem bản trước khi sửa' })).toBeNull()
       expect(screen.queryByText('Mới')).toBeNull()
       cleanup()
@@ -790,13 +668,13 @@ describe('DesignTaskSheet states', () => {
   })
 
   it('offers no earlier version of a round never edited', () => {
-    renderSheet(submitted({ rounds: [round({ result_files: '/private/files/a.png' })] }))
+    renderPage(submitted({ rounds: [round({ result_files: '/private/files/a.png' })] }))
     expect(screen.queryByRole('button', { name: 'Xem bản trước khi sửa' })).toBeNull()
     expect(screen.queryByText('Mới')).toBeNull()
   })
 
-  it('keeps the reason of the latest return for the banner alone while the task waits on a fix, and every older one in its round', () => {
-    renderSheet(
+  it('keeps the reason of the latest return for the banner alone while the task waits on a fix, and every older one in its round', async () => {
+    renderPage(
       sheet({
         task: fields({ status: 'returned', designer: DESIGNER, first_designer: DESIGNER, rounds_count: 2 }),
         rounds: [
@@ -806,74 +684,41 @@ describe('DesignTaskSheet states', () => {
         actions: actions(['submit'], {}, NOT_NOW),
       }),
     )
-    expect(screen.getByRole('region', { name: 'Lý do trả sửa lần 1' })).toBeTruthy()
-    expect(screen.queryByRole('region', { name: 'Lý do trả sửa lần 2' })).toBeNull()
     expect(screen.getByRole('alert').textContent).toContain('Chữ quá nhỏ')
-  })
-
-  it.each([
-    ['submitted', true],
-    ['returned', true],
-    ['todo', false],
-    ['in_progress', false],
-  ] as const)('orders the hand-ins against the request in the DOM for a %s task (hand-ins first: %s)', (status, roundsFirst) => {
-    renderSheet(sheet({ task: fields({ status, designer: DESIGNER, first_designer: DESIGNER, rounds_count: 1 }), rounds: [round()] }))
-    const rounds = screen.getByRole('region', { name: 'Kết quả thiết kế' })
-    const brief = screen.getByRole('region', { name: 'Yêu cầu' })
-    const before = roundsFirst ? rounds : brief
-    const after = roundsFirst ? brief : rounds
-    expect(before.compareDocumentPosition(after) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.queryByRole('region', { name: /^Lý do trả lại/ })).toBeNull()
+    await show('V1')
+    expect(screen.getByRole('region', { name: 'Lý do trả lại V1' }).textContent).toContain('Màu chưa đúng')
   })
 
   it('opens a related task from "Liên quan"', async () => {
-    const props = renderSheet(
+    renderPage(
       sheet({ related: { parent: [], revisions: [{ name: 'DT-0002', sku: 'MUG-ABC61', status: 'todo' }], siblings: [], replaces: [], replaced_by: [] } }),
     )
     const related = screen.getByRole('region', { name: 'Liên quan' })
     expect(within(related).getByText('Task sửa thêm (1)')).toBeTruthy()
     await userEvent.click(within(related).getByRole('button', { name: 'MUG-ABC61 · Chờ làm' }))
-    expect(props.onOpenTask).toHaveBeenCalledWith('DT-0002')
+    await waitFor(() => expect(screen.getByTestId('at').textContent).toBe('/design/task/DT-0002'))
   })
 
   it('shows the error of the read with "Thử lại"', () => {
     state.error = { kind: 'server', status: 500, title: 'Máy chủ báo lỗi', detail: 'Lỗi tạm thời.' }
-    renderSheet(sheet())
+    renderPage(sheet())
     expect(screen.getByText('Máy chủ báo lỗi')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Thử lại' })).toBeTruthy()
   })
 
-  it('says a refused link names no task it can show, and offers its name as a SKU search', async () => {
-    state.error = { kind: 'permission', status: 403, title: 'Bạn không có quyền thực hiện việc này', detail: null }
-    const { onSearch } = renderSheet(sheet({ task: fields({ name: 'HOD2DT-DEMO1' }) }))
-    expect(screen.getByText('Không tìm thấy task này')).toBeTruthy()
-    expect(screen.queryByText('Bạn không có quyền thực hiện việc này')).toBeNull()
-    await userEvent.click(screen.getByRole('button', { name: 'Tìm SKU “HOD2DT-DEMO1”' }))
-    expect(onSearch).toHaveBeenCalledWith('HOD2DT-DEMO1')
-  })
-
-  it('offers the way back to the board, not a SKU search, for a refused link of a task name', async () => {
-    state.error = { kind: 'permission', status: 403, title: 'Bạn không có quyền thực hiện việc này', detail: null }
-    const { onSearch, onClose } = renderSheet(sheet({ task: fields({ name: 'duejbonb5v' }) }))
-    expect(screen.getByText('Không tìm thấy task này')).toBeTruthy()
-    expect(screen.queryByRole('button', { name: /^Tìm SKU/ })).toBeNull()
-    await userEvent.click(screen.getByRole('button', { name: 'Về bảng' }))
-    expect(onClose).toHaveBeenCalled()
-    expect(onSearch).not.toHaveBeenCalled()
-  })
-
-  it('shows "Chưa giao", no deadline and late words on a task in hand', () => {
-    renderSheet(sheet({ task: fields({ deadline: '2026-11-01 10:00:00', status: 'in_progress' }) }))
-    const brief = screen.getByRole('region', { name: 'Yêu cầu' })
-    expect(within(brief).getByText('Chưa giao')).toBeTruthy()
-    expect(within(brief).getByText(/Quá hạn \d+ ngày/)).toBeTruthy()
+  it('says nobody took it, and how late it is, on a task in hand', () => {
+    renderPage(sheet({ task: fields({ deadline: '2026-11-01 10:00:00', status: 'in_progress' }) }))
+    expect(within(screen.getByRole('region', { name: 'Yêu cầu' })).getByText('Chưa ai nhận')).toBeTruthy()
+    expect(screen.getByText(/^trễ /)).toBeTruthy()
   })
 })
 
-describe('DesignTaskSheet pictures', () => {
+describe('the page of a task: pictures', () => {
   // The lightbox is a lazy chunk: its first import transforms the whole library, which on a loaded machine takes longer
   // than the one second `findBy*` waits. Importing it here keeps that cost out of the first test's wait for the dialog.
   beforeAll(async () => {
-    await import('./design-lightbox')
+    await import('../../components/design-lightbox')
   })
 
   const twoRounds = () =>
@@ -886,13 +731,13 @@ describe('DesignTaskSheet pictures', () => {
   const current = () => document.querySelector('.yarl__slide_current img')?.getAttribute('alt')
 
   it('opens a picture of a round large and pages through the pictures of that round only', async () => {
-    const props = renderSheet(twoRounds())
+    const view = renderPage(twoRounds())
+    await show('V1')
     await userEvent.click(screen.getByRole('button', { name: 'Xem lớn: Lần 1 · ảnh 1' }))
     const lightbox = await screen.findByRole('dialog', { name: 'Xem ảnh lớn' })
     expect(current()).toBe('Lần 1 · ảnh 1')
     expect(within(lightbox).getByRole('button', { name: 'Phóng to' })).toBeTruthy()
-    // jsdom has no `inert`, so the sheet's focus trap takes focus back from the lightbox, which a browser cannot do:
-    // the keys are pressed on the lightbox itself. The lightbox listens for them from an effect that a busy run may
+    // The keys are pressed on the lightbox itself. The lightbox listens for them from an effect that a busy run may
     // not have run yet when it shows, so the first press is repeated until it lands; the last picture stops it.
     const keys = document.querySelector('.yarl__container') as HTMLElement
     await waitFor(() => {
@@ -901,8 +746,8 @@ describe('DesignTaskSheet pictures', () => {
     })
     fireEvent.keyDown(keys, { key: 'ArrowRight' })
     expect(current()).toBe('Lần 1 · ảnh 2')
-    // A render of the sheet under it (the board reloads) keeps the picture the person is on.
-    props.rerender()
+    // A render of the page under it (the task is read again) keeps the picture the person is on.
+    view.again()
     expect(current()).toBe('Lần 1 · ảnh 2')
     expect(document.querySelector('img[alt="Lần 2 · ảnh 1"].yarl__slide_image')).toBeNull()
     // A busy run can drop a press made while the slide still moves, so it is repeated too; the first picture stops it.
@@ -911,55 +756,56 @@ describe('DesignTaskSheet pictures', () => {
       if (back && current() !== 'Lần 1 · ảnh 1') fireEvent.click(back)
       expect(current()).toBe('Lần 1 · ảnh 1')
     })
-    // Escape closes the lightbox and leaves the sheet open.
+    // Escape closes the lightbox and leaves the page.
     fireEvent.keyDown(keys, { key: 'Escape' })
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Xem ảnh lớn' })).toBeNull())
-    expect(props.onClose).not.toHaveBeenCalled()
+    expect(work()).toBeTruthy()
   })
 
-  it('lets a Creative Lead approve or send back the last round from its lightbox, through the decision of the sheet', async () => {
+  it('lets a Creative Lead approve or send back the last round from its lightbox, through the decision of the page', async () => {
     runs.approve.mockResolvedValue('done')
     const waiting = submitted({
       task: fields({ status: 'submitted', designer: DESIGNER, rounds_count: 2 }),
       rounds: [round({ round_no: 1, result_files: '/private/files/r1.png', decision: 'returned' }), round({ round_no: 2, result_files: '/private/files/r2.png' })],
       actions: actions(['approve', 'return']),
     })
-    const props = renderSheet(waiting, false, true)
+    renderPage(waiting, false, true)
     // An older round decides nothing.
+    await show('V1')
     await userEvent.click(screen.getByRole('button', { name: 'Xem lớn: Lần 1 · ảnh 1' }))
     const older = await screen.findByRole('dialog', { name: 'Xem ảnh lớn' })
     expect(within(older).queryByRole('button', { name: 'Duyệt' })).toBeNull()
     fireEvent.keyDown(document.querySelector('.yarl__container') as HTMLElement, { key: 'Escape' })
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Xem ảnh lớn' })).toBeNull())
+    await show('V2')
     await userEvent.click(screen.getByRole('button', { name: 'Xem lớn: Lần 2 · ảnh 1' }))
     await userEvent.click(within(await screen.findByRole('dialog', { name: 'Xem ảnh lớn' })).getByRole('button', { name: 'Trả sửa' }))
     // "Trả sửa" opens the decision step, where the reason is asked for.
-    expect(await screen.findByRole('region', { name: 'Duyệt kết quả' })).toBeTruthy()
-    await userEvent.click(screen.getByRole('button', { name: 'Quay lại' }))
+    expect(await screen.findByRole('dialog', { name: 'Duyệt kết quả' })).toBeTruthy()
+    await userEvent.click(screen.getByRole('button', { name: 'Huỷ' }))
     await userEvent.click(screen.getByRole('button', { name: 'Xem lớn: Lần 2 · ảnh 1' }))
     await userEvent.click(within(await screen.findByRole('dialog', { name: 'Xem ảnh lớn' })).getByRole('button', { name: 'Duyệt' }))
     await waitFor(() => expect(runs.approve).toHaveBeenCalledWith({ task: 'DT-0001', seen_round: 2, seen_edits: 0 }))
-    expect(props.move.mock.calls.at(-1)?.slice(0, 2)).toEqual(['DT-0001', 'done'])
-    await waitFor(() => expect(props.onDone).toHaveBeenCalledWith('Đã duyệt MUG-ABC61'))
+    await waitFor(() => expect(said()).toBe('Đã duyệt MUG-ABC61'))
   })
 
   it('offers no decision in the lightbox to a person who is not a Creative Lead', async () => {
-    renderSheet(submitted({ rounds: [round({ result_files: '/private/files/r1.png' })], actions: actions(['approve', 'return']) }))
+    renderPage(submitted({ rounds: [round({ result_files: '/private/files/r1.png' })], actions: actions(['approve', 'return']) }))
     await userEvent.click(screen.getByRole('button', { name: 'Xem lớn: Lần 1 · ảnh 1' }))
     const lightbox = await screen.findByRole('dialog', { name: 'Xem ảnh lớn' })
     expect(within(lightbox).queryByRole('button', { name: 'Duyệt' })).toBeNull()
   })
 
   it('opens a brief image large, without arrows when it is the only one', async () => {
-    renderSheet(sheet({ reference_files: ['/private/files/brief.png'] }))
-    await userEvent.click(screen.getByRole('button', { name: 'Xem lớn: Ảnh tham khảo 1' }))
+    renderPage(sheet({ reference_files: ['/private/files/brief.png'] }))
+    await userEvent.click(within(screen.getByRole('region', { name: 'Yêu cầu' })).getByRole('button', { name: 'Xem lớn: Ảnh tham khảo 1' }))
     const lightbox = await screen.findByRole('dialog', { name: 'Xem ảnh lớn' })
     expect(current()).toBe('Ảnh tham khảo 1')
     expect(within(lightbox).queryByRole('button', { name: 'Ảnh sau' })).toBeNull()
   })
 
   it('compares two rounds side by side, the last two to start', async () => {
-    renderSheet(sheet({ ...twoRounds(), rounds: [...twoRounds().rounds, round({ round_no: 3, result_files: '/private/files/r3-a.png' })] }))
+    renderPage(sheet({ ...twoRounds(), rounds: [...twoRounds().rounds, round({ round_no: 3, result_files: '/private/files/r3-a.png' })] }))
     expect(screen.queryByRole('region', { name: 'So sánh các lần gửi' })).toBeNull()
     expect(screen.getByRole('button', { name: 'So sánh các lần gửi' }).className).toContain('mobile:h-11')
     await userEvent.click(screen.getByRole('button', { name: 'So sánh các lần gửi' }))
@@ -976,7 +822,7 @@ describe('DesignTaskSheet pictures', () => {
   })
 
   it('offers no comparison for a single round', () => {
-    renderSheet(submitted())
+    renderPage(submitted())
     expect(screen.queryByRole('button', { name: 'So sánh các lần gửi' })).toBeNull()
   })
 })

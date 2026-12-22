@@ -97,7 +97,6 @@ function renderGrid(extra: { rows?: DesignTaskRow[] | null; total?: number; trun
         options: options(),
         withSales,
         group,
-        openRow: null,
         empty: <p>Không có task</p>,
         edit: { save, reload },
         onGroup,
@@ -188,9 +187,9 @@ describe('BoardGrid', () => {
     await userEvent.click(within(grid()).getAllByText('Mug wrap')[1] as HTMLElement)
     expect(onOpen).not.toHaveBeenCalled()
     await userEvent.click(within(grid()).getByRole('button', { name: 'MUG-C3' }))
-    expect(onOpen).toHaveBeenLastCalledWith('DT-3')
+    expect(onOpen).toHaveBeenLastCalledWith('DT-3', ['DT-1', 'DT-2', 'DT-3'])
     await userEvent.click(within(grid()).getByRole('button', { name: 'Mở task MUG-B2' }))
-    expect(onOpen).toHaveBeenLastCalledWith('DT-2')
+    expect(onOpen).toHaveBeenLastCalledWith('DT-2', ['DT-1', 'DT-2', 'DT-3'])
     expect(onOpen).toHaveBeenCalledTimes(2)
     await userEvent.click(within(grid()).getByRole('button', { name: 'SKU' }))
     expect(onOpen).toHaveBeenCalledTimes(2)
@@ -201,7 +200,7 @@ describe('BoardGrid', () => {
     const { onOpen } = renderGrid({ rows: [row({ name: 'DT-9', sku: 'MUG-Z9', status: 'todo', editable: EVERY_EDIT })] })
     expect(cellOf('MUG-Z9', 'priority').getAttribute('aria-readonly')).toBeNull()
     await userEvent.click(cellOf('MUG-Z9', 'priority'))
-    expect(onOpen).toHaveBeenCalledWith('DT-9')
+    expect(onOpen).toHaveBeenCalledWith('DT-9', ['DT-9'])
     expect(screen.queryByRole('listbox')).toBeNull()
   })
 
@@ -346,7 +345,7 @@ describe('BoardGrid', () => {
     await userEvent.keyboard('{Control>}{Home}{/Control}{ArrowUp}')
     expect(focused()).toEqual(['DT-2', 'points'])
     await userEvent.keyboard(' ')
-    expect(onOpen).toHaveBeenLastCalledWith('DT-2')
+    expect(onOpen).toHaveBeenLastCalledWith('DT-2', ['DT-2', 'DT-1', 'DT-3'])
     // Enter on a cell that never edits opens the task too.
     await userEvent.keyboard('{Enter}')
     expect(onOpen).toHaveBeenCalledTimes(2)
@@ -952,7 +951,7 @@ describe('BoardGrid', () => {
       await waitFor(() => expect(focusedRow()).toBe('DT-0'))
       expect(scroller().scrollTop).toBe(0)
       await userEvent.keyboard(' ')
-      expect(onOpen).toHaveBeenCalledWith('DT-0')
+      expect(onOpen).toHaveBeenCalledWith('DT-0', expect.any(Array))
     })
 
     it('scrolls a row the arrow keys reach past the bottom edge clear of the pinned bottom bar', async () => {

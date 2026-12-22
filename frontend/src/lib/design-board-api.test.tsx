@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { UiError } from '@vet/ui'
 import { board, card, row, sheet } from '../test-support/design-board-fixtures'
 import type { DesignBoardChanges, DesignBoardColumns, DesignColumnStatus } from '../types/design-board'
-import { boardKey, DESIGN_COLUMNS, designTaskPath, moveCard, patchBoard, useBoardPatch, MAX_UPLOAD_BYTES, UPLOADS_AT_ONCE, uploadImages, useDesignGrid, useDesignTask, useOptimisticMove, usePrefetchDesignTask } from './design-board-api'
+import { boardKey, DESIGN_COLUMNS, designTaskPath, taskShareLink, moveCard, patchBoard, useBoardPatch, MAX_UPLOAD_BYTES, UPLOADS_AT_ONCE, uploadImages, useDesignGrid, useDesignTask, useOptimisticMove, usePrefetchDesignTask } from './design-board-api'
 
 describe('moveCard', () => {
   const before = board([card({ name: 'DT-1' }), card({ name: 'DT-2', sku: 'MUG-ABC62' }), card({ name: 'DT-3', status: 'in_progress' })], { todo: 40 })
@@ -46,9 +46,10 @@ describe('moveCard', () => {
 })
 
 describe('designTaskPath', () => {
-  it('opens the sheet, and the decision when asked, as the notices link it', () => {
-    expect(designTaskPath('DT 1')).toBe('/design/board?task=DT%201')
-    expect(designTaskPath('DT-1', true)).toBe('/design/board?task=DT-1&decide=1')
+  it('is the page of the task, with the decision when asked, and is shared as the notices link it', () => {
+    expect(designTaskPath('a/b?c')).toBe('/design/task/a%2Fb%3Fc')
+    expect(designTaskPath('DT-1', true)).toBe('/design/task/DT-1?decide=1')
+    expect(taskShareLink('DT 1')).toBe('/design/board?task=DT%201')
   })
 })
 

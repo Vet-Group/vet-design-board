@@ -10,7 +10,7 @@ export type BoardKey = 'next' | 'prev' | 'look' | 'approve' | 'return' | 'help' 
 /** The keys that act on the board's head (its filters, its "Tạo task", its selection) rather than on a card: the screen answers them. */
 export type BoardAction = 'mine' | 'search' | 'create' | 'clear' | 'deselect' | 'filter' | 'date'
 
-/** What lies over the board and keeps the keys: a dialog (the sheet, the Ctrl+K palette, a form, this hint), an open menu or list, the lightbox, a pin being placed. */
+/** What lies over the board and keeps the keys: a dialog (the Ctrl+K palette, a form, this hint), an open menu or list, the lightbox, a pin being placed. */
 const OVERLAY = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], .yarl__portal, [data-pin-composer]'
 const CARD = '[data-column] [data-task]'
 
@@ -114,20 +114,17 @@ export function nextInColumn(name: string): string | null {
   return column ? (column.list[column.at + 1] ?? column.list[column.at - 1])?.dataset.task ?? null : null
 }
 
-/** The card after (`step` 1) or before (-1) `name` in its column, as the board draws it under its filters; null at the end of the column. */
-export function neighbourInColumn(name: string, step: 1 | -1): string | null {
-  const column = columnOf(name)
-  return column?.list[column.at + step]?.dataset.task ?? null
-}
+/** The tasks of the column of `name`, as the board draws them; only itself when it has no card on the board. */
+export const columnNames = (name: string): string[] => columnOf(name)?.list.flatMap((card) => card.dataset.task ?? []) ?? [name]
 
 const cardElements = (): HTMLElement[] =>
   Array.from(document.querySelectorAll<HTMLElement>(CARD)).filter((element) => (typeof element.checkVisibility === 'function' ? element.checkVisibility() : true))
 
 /**
  * The keys of the board, Linear-style: J and K move the focus to the next or the card before (in the order of the
- * columns), Space opens the quick look of the focused card, Enter its sheet. For who may decide on a card waiting for
- * a decision, A approves the round the board shows, through the same call and checks as "Duyệt" in the sheet, and R
- * opens the sheet's "Duyệt kết quả", where sending the work back asks for its reason. T takes a "Chờ làm" card through
+ * columns), Space opens the quick look of the focused card, Enter its page. For who may decide on a card waiting for
+ * a decision, A approves the round the board shows, through the same call and checks as "Duyệt" on the page of the task, and R
+ * opens that page's "Duyệt kết quả", where sending the work back asks for its reason. T takes a "Chờ làm" card through
  * the call of "Nhận việc"; X selects the focused card (`onSelect`); the keys of the head (Q, F, D, /, N, Shift+X, Escape) are the screen's to answer (`onAction`).
  */
 export function useBoardKeys({
@@ -155,7 +152,7 @@ export function useBoardKeys({
   onSay: (text: string) => void
   onDone: (message: string, undo?: UndoMove) => void
   onDecide: (task: string) => void
-  /** Opens the sheet of an order task at its claim step, to pick the category. */
+  /** Opens the page of an order task at its claim step, to pick the category. */
   onClaimStep: (task: string) => void
   /** Selects the focused card on X; null where the person may not select (or a bulk action runs): X is then no key of the board. */
   onSelect: ((task: string) => void) | null

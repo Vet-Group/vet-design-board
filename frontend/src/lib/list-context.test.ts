@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { besideTask, mayStep, readListContext, taskPagePath, type ListContext } from './list-context'
+import { besideTask, mayStep, readListContext, type ListContext } from './list-context'
 
 const context: ListContext = { from: 'queue', back: '/design/queue?tab=active&page=2', names: ['A', 'B', 'C'], params: { open: 1 }, order: 'due asc', start: 50, total: 60 }
 
@@ -19,10 +19,6 @@ describe('readListContext', () => {
   ])('is none for %s', (_what, state) => {
     expect(readListContext(state)).toBeNull()
   })
-})
-
-it('puts the name of a task in its address safely', () => {
-  expect(taskPagePath('a/b?c')).toBe('/design/task/a%2Fb%3Fc')
 })
 
 describe('mayStep', () => {

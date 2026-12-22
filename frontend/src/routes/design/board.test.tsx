@@ -10,7 +10,7 @@ import { bootOf, bootState, settleThenCleanup, mockViewport, query } from '@vet/
 import { mockListSizes } from '../../test-support/list-sizes'
 import { choose, listed } from '../../test-support/combobox'
 import { pickDayIn } from '../../test-support/pickers'
-import { actions, board, card, fields, options, round, row, sheet, DESIGNER, NOT_NOW, NO_RIGHT, OTHER_DESIGNER } from '../../test-support/design-board-fixtures'
+import { actions, board, card, fields, options, row, sheet, DESIGNER, NOT_NOW, NO_RIGHT, OTHER_DESIGNER } from '../../test-support/design-board-fixtures'
 import type { DesignGrid } from '../../lib/design-board-api'
 import type { DesignBoardColumns, DesignBoardFilters, DesignBoardScope, DesignFilterTotals, DesignTaskCard, DesignBoardOptions, DesignDuplicate, DesignSkuSuggestion, DesignTaskRow, DesignTaskRows, DesignTaskSheet, DesignThemeSuggestion } from '../../types/design-board'
 import { countScope, DesignBoard, overviewLink } from './board'
@@ -219,6 +219,9 @@ function renderBoard(url: string, features: string[] = SELLER, roles: string[] =
   return Object.assign(view, { again: () => view.rerender(tree()) })
 }
 
+/** The task whose page was opened, and what the way there carried. */
+const openedTask = () => /^\/design\/task\/([^/]+)$/.exec(window.location.pathname)?.[1] ?? null
+const carried = () => (window.history.state as { usr?: unknown } | null)?.usr
 const lastBoardFilters = () => state.boardAsked.at(-1)
 // A phone shows each column as the panel of its tab.
 const column = (name: RegExp) => screen.queryByRole('region', { name }) ?? screen.getByRole('tabpanel', { name })
@@ -268,15 +271,7 @@ describe('DesignBoard access and states', () => {
     expect(screen.getByText('Không tìm thấy màn này')).toBeTruthy()
   })
 
-  it('shows only the sheet of the task in the address to a Fulfillment person without the board, and reads no board', async () => {
-    state.sheet = sheet({ task: fields({ work_type: 'order', placement: 'front' }) })
-    renderBoard('/design/board?task=DT-0001', ['fulfillment.design_task'], ['VET Coordinator'])
-    expect(await screen.findByRole('dialog')).toBeTruthy()
-    expect(screen.queryByText('Không tìm thấy màn này')).toBeNull()
-    expect(state.boardAsked).toEqual([])
-  })
-
-  it('has nothing to show a Fulfillment person without the board when no task is in the address', () => {
+  it('has nothing to show a Fulfillment person without the board', () => {
     renderBoard('/design/board', ['fulfillment.design_task'], ['VET Coordinator'])
     expect(screen.getByText('Không tìm thấy màn này')).toBeTruthy()
   })
@@ -902,7 +897,7 @@ describe('DesignBoard columns and cards', () => {
     expect(screen.queryByRole('listbox')).toBeNull()
     await userEvent.keyboard('{ArrowDown}')
     await userEvent.click(await screen.findByRole('option', { name: /MUG-ABC9/ }))
-    await waitFor(() => expect(new URLSearchParams(window.location.search).get('task')).toBe('DT-0009'))
+    await waitFor(() => expect(openedTask()).toBe('DT-0009'))
   })
 
   it('says "Cần sửa" for an order task done with a fix asked of it, in the list view and under the search box, and keeps the words of the others', async () => {
@@ -1594,137 +1589,13 @@ describe('DesignBoard address', () => {
     await waitFor(() => expect(lastBoardFilters()).toEqual({ q: 'MUG-ABC' }))
   })
 
-  it('opens the sheet of a card in the address and gives focus back to the card on close', async () => {
-    state.board = query(board([card()]))
-    state.sheet = sheet()
-    renderBoard('/design/board')
-    const opener = screen.getByRole('button', { name: /MUG-ABC61/ })
-    await userEvent.click(opener)
-    expect(await screen.findByRole('dialog', { name: 'MUG-ABC61' })).toBeTruthy()
-    await waitFor(() => expect(new URLSearchParams(window.location.search).get('task')).toBe('DT-0001'))
-    await userEvent.keyboard('{Escape}')
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: /MUG-ABC61/ })))
-  })
-
-  it('opens the next and the previous task of the column on J and K in the open sheet, and nothing past the end', async () => {
+  it('opens the page of a card, with the way back to this very board and the cards of its column in the order shown', async () => {
     state.board = query(board([card({ name: 'DT-0001' }), card({ name: 'DT-0002', sku: 'MUG-ABC62' }), card({ name: 'DT-0003', sku: 'MUG-ABC63', status: 'in_progress' })]))
-    const asked = () => new URLSearchParams(window.location.search).get('task')
-    state.sheet = sheet()
-    renderBoard('/design/board?task=DT-0001')
-    await screen.findByRole('dialog', { name: 'MUG-ABC61' })
-    // The first task of the column has none before it.
-    fireEvent.keyDown(document.body, { key: 'k' })
-    expect(asked()).toBe('DT-0001')
-    state.sheet = sheet({ task: fields({ name: 'DT-0002', sku: 'MUG-ABC62' }) })
-    fireEvent.keyDown(document.body, { key: 'j' })
-    await waitFor(() => expect(asked()).toBe('DT-0002'))
-    await screen.findByRole('dialog', { name: 'MUG-ABC62' })
-    // The last of "Chờ làm": the task of the next column is not its next.
-    fireEvent.keyDown(document.body, { key: 'j' })
-    expect(asked()).toBe('DT-0002')
-    state.sheet = sheet()
-    fireEvent.keyDown(document.body, { key: 'K' })
-    await waitFor(() => expect(asked()).toBe('DT-0001'))
-  })
-
-  it('leaves J and K to a field, a comment being written and a key with a modifier in the open sheet', async () => {
-    state.board = query(board([card({ name: 'DT-0001' }), card({ name: 'DT-0002', sku: 'MUG-ABC62' })]))
-    state.sheet = sheet()
-    renderBoard('/design/board?task=DT-0001')
-    const dialog = await screen.findByRole('dialog', { name: 'MUG-ABC61' })
-    const asked = () => new URLSearchParams(window.location.search).get('task')
-    const box = within(dialog).getByRole('textbox', { name: 'Viết bình luận' })
-    // Typed into the field, J is a letter.
-    await userEvent.type(box, 'j')
-    expect(asked()).toBe('DT-0001')
-    // The words stay in the box: with the focus elsewhere, J still keeps the person on the task they are writing about.
-    box.blur()
-    fireEvent.keyDown(document.body, { key: 'j' })
-    expect(asked()).toBe('DT-0001')
-    await userEvent.clear(box)
-    box.blur()
-    fireEvent.keyDown(document.body, { key: 'j', ctrlKey: true })
-    fireEvent.keyDown(document.body, { key: 'j', shiftKey: true })
-    expect(asked()).toBe('DT-0001')
-    state.sheet = sheet({ task: fields({ name: 'DT-0002', sku: 'MUG-ABC62' }) })
-    fireEvent.keyDown(document.body, { key: 'j' })
-    await waitFor(() => expect(asked()).toBe('DT-0002'))
-  })
-
-  it('leaves J and K alone while a step of the sheet is open', async () => {
-    state.board = query(board([card({ name: 'DT-0001' }), card({ name: 'DT-0002', sku: 'MUG-ABC62' })]))
-    state.sheet = sheet({ actions: actions(['pause']) })
-    renderBoard('/design/board?task=DT-0001')
-    const dialog = await screen.findByRole('dialog', { name: 'MUG-ABC61' })
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Tạm ngưng' }))
-    await within(dialog).findByRole('button', { name: 'Quay lại' })
-    fireEvent.keyDown(document.body, { key: 'j' })
-    expect(new URLSearchParams(window.location.search).get('task')).toBe('DT-0001')
-  })
-
-  it('says what a step of the open sheet did once, in the sheet, with no toast of the board beside it', async () => {
-    state.board = query(board([card()]))
-    state.sheet = sheet({ actions: actions(['claim']) })
-    claimRun.mockResolvedValue('in_progress')
-    renderBoard('/design/board?task=DT-0001')
-    await userEvent.click(within(await screen.findByRole('dialog', { name: 'MUG-ABC61' })).getByRole('button', { name: 'Nhận việc' }))
-    await waitFor(() => expect(claimRun).toHaveBeenCalled())
-    expect(await screen.findByText('Đã nhận việc MUG-ABC61')).toBeTruthy()
-    expect(screen.getAllByText('Đã nhận việc MUG-ABC61')).toHaveLength(1)
-  })
-
-  it('opens the decision from a link with decide=1 for a person who may approve', () => {
-    state.board = query(board([card({ status: 'submitted' })]))
-    state.sheet = sheet({ task: fields({ status: 'submitted', designer: DESIGNER }), rounds: [round()], actions: actions(['approve', 'return']) })
-    renderBoard('/design/board?task=DT-0001&decide=1')
-    expect(within(screen.getByRole('dialog', { name: 'MUG-ABC61' })).getByRole('region', { name: 'Duyệt kết quả' })).toBeTruthy()
-  })
-
-  describe('after a decision', () => {
-    const waiting = [card({ name: 'DT-0001', status: 'submitted' }), card({ name: 'DT-0002', sku: 'MUG-ABC62', status: 'submitted' }), card({ name: 'DT-0003', sku: 'MUG-ABC63', status: 'submitted' })]
-    const decide = () => {
-      state.sheet = sheet({ task: fields({ status: 'submitted', designer: DESIGNER }), rounds: [round()], actions: actions(['approve', 'return']) })
-      renderBoard('/design/board?task=DT-0001&decide=1')
-      return screen.findByRole('dialog', { name: 'MUG-ABC61' })
-    }
-
-    it('offers "Task tiếp" for the next submitted task of the board after "Duyệt", and opens it on a click', async () => {
-      state.board = query(board(waiting))
-      const dialog = await decide()
-      await userEvent.click(within(dialog).getByRole('button', { name: 'Duyệt' }))
-      expect(await within(dialog).findByText('Đã duyệt MUG-ABC61')).toBeTruthy()
-      await userEvent.click(within(dialog).getByRole('button', { name: 'Task tiếp' }))
-      await waitFor(() => expect(new URLSearchParams(window.location.search).get('task')).toBe('DT-0002'))
-    })
-
-    it('offers it after "Trả sửa" too, and skips the task just decided wherever it stands in the column', async () => {
-      state.board = query(board([...waiting].reverse()))
-      const dialog = await decide()
-      await userEvent.type(within(dialog).getByRole('textbox', { name: /Lý do trả sửa/ }), 'Sửa màu nền.')
-      await userEvent.click(within(dialog).getByRole('button', { name: 'Trả sửa' }))
-      expect(await within(dialog).findByText('Đã trả sửa MUG-ABC61')).toBeTruthy()
-      await userEvent.click(within(dialog).getByRole('button', { name: 'Task tiếp' }))
-      await waitFor(() => expect(new URLSearchParams(window.location.search).get('task')).toBe('DT-0003'))
-    })
-
-    it('has no "Task tiếp" when no other task waits for a decision', async () => {
-      state.board = query(board([waiting[0]!]))
-      const dialog = await decide()
-      await userEvent.click(within(dialog).getByRole('button', { name: 'Duyệt' }))
-      expect(await within(dialog).findByText('Đã duyệt MUG-ABC61')).toBeTruthy()
-      expect(screen.queryByRole('button', { name: 'Task tiếp' })).toBeNull()
-    })
-
-    it('does not offer it after a step that is no decision', async () => {
-      state.board = query(board([card({ name: 'DT-0001', status: 'in_progress' }), card({ name: 'DT-0002', status: 'submitted' })]))
-      state.sheet = sheet({ actions: actions(['claim']) })
-      claimRun.mockResolvedValue('in_progress')
-      renderBoard('/design/board?task=DT-0001')
-      await userEvent.click(within(await screen.findByRole('dialog', { name: 'MUG-ABC61' })).getByRole('button', { name: 'Nhận việc' }))
-      expect(await screen.findByText('Đã nhận việc MUG-ABC61')).toBeTruthy()
-      expect(screen.queryByRole('button', { name: 'Task tiếp' })).toBeNull()
-    })
+    renderBoard('/design/board?store=E2EDS')
+    await userEvent.click(screen.getByRole('button', { name: /MUG-ABC62/ }))
+    expect(window.location.pathname + window.location.search).toBe('/design/task/DT-0002')
+    // The board has no order of its own to read on in.
+    expect(carried()).toEqual({ from: 'board', back: '/design/board?store=E2EDS', names: ['DT-0001', 'DT-0002'] })
   })
 })
 
@@ -1823,7 +1694,11 @@ describe('DesignBoard grid', () => {
     expect(within(grid()).getByRole('button', { name: /Chờ duyệt/, expanded: true })).toBeTruthy()
     // Looked up again right before the click: the grid was drawn again for the group.
     await userEvent.click(within(grid()).getByRole('button', { name: 'MUG-ABC62' }))
-    await waitFor(() => expect(window.location.search).toContain('task=DT-2'))
+    await waitFor(() => expect(openedTask()).toBe('DT-2'))
+    // As grouped: the task waiting for a decision comes before the done one.
+    expect(carried()).toMatchObject({ from: 'board', names: ['DT-0001', 'DT-2'] })
+    expect((carried() as { back: string }).back).toMatch(/^\/design\/board\?.*view=grid/)
+    expect(carried()).not.toHaveProperty('params')
   })
 
   it('keeps the sort and the setup of the grid in the address, so a saved view holds them, and draws the ones an address names', async () => {
@@ -1901,7 +1776,7 @@ describe('DesignBoard grid', () => {
       await userEvent.keyboard('{Enter}Dogs{Enter}')
       await waitFor(() => expect(updateRun).toHaveBeenLastCalledWith({ task: 'DT-1', seen_status: 'todo', changes: JSON.stringify({ theme: 'Dogs' }) }))
       expect(state.rows.reload).toHaveBeenCalledTimes(4)
-      expect(new URLSearchParams(window.location.search).get('task')).toBeNull()
+      expect(openedTask()).toBeNull()
     })
 
     it('changes the category of a row the Creative Lead may rescore through the change of the category, and takes it back the same way', async () => {
@@ -1990,7 +1865,9 @@ describe('DesignBoard gallery', () => {
     await waitFor(() => expect(state.rowsAsked.at(-1)).toMatchObject({ page: 1, sort: 'deadline asc' }))
     await waitFor(() => expect(new URLSearchParams(window.location.search).get('sort')).toBe('deadline asc'))
     await userEvent.click(within(gallery).getByText('MUG-ABC62'))
-    await waitFor(() => expect(window.location.search).toContain('task=DT-2'))
+    await waitFor(() => expect(openedTask()).toBe('DT-2'))
+    // These rows can be read on from: the page of the task gets what they were asked with.
+    expect(carried()).toEqual({ from: 'board', back: '/design/board?view=gallery&sort=deadline+asc', names: ['DT-0001', 'DT-2'], params: { cover: 1 }, order: 'deadline asc', start: 0, total: 120 })
   })
 
   it('orders the gallery by the newest requests unless the address names an order, and the list by deadline', async () => {
@@ -2086,7 +1963,7 @@ describe('DesignBoard create', () => {
     // A toast with a button is not taken away by the clock, as a plain one is (the next test).
     expect(timeouts).not.toHaveBeenCalledWith(expect.any(Function), 6000)
     await userEvent.click(screen.getByRole('button', { name: 'Mở task' }))
-    await waitFor(() => expect(new URLSearchParams(window.location.search).get('task')).toBe('DT-0009'))
+    await waitFor(() => expect(openedTask()).toBe('DT-0009'))
     expect(screen.queryByText(/đang ẩn task này/)).toBeNull()
     timeouts.mockRestore()
   })
@@ -2129,7 +2006,7 @@ describe('DesignBoard create', () => {
     const dialog = screen.getByRole('dialog', { name: 'Tạo task' })
     await choose(dialog, 'Loại thiết kế', 'Mug wrap')
     await userEvent.click(await within(dialog).findByRole('link', { name: 'MUG-ABC55' }))
-    await waitFor(() => expect(new URLSearchParams(window.location.search).get('task')).toBe('DT-0007'))
+    await waitFor(() => expect(openedTask()).toBe('DT-0007'))
     expect(screen.queryByRole('dialog', { name: 'Tạo task' })).toBeNull()
     expect(createRun).not.toHaveBeenCalled()
   })
@@ -2359,7 +2236,7 @@ describe('DesignBoard drag and drop', () => {
     expect(claimRun).not.toHaveBeenCalled()
   })
 
-  it('opens the sheet at "Gửi kết quả" for a card dropped on "Chờ duyệt", a move that asks for files', async () => {
+  it('opens the page at "Gửi kết quả" for a card dropped on "Chờ duyệt", a move that asks for files', async () => {
     const inHand = sheet({ task: fields({ status: 'in_progress', designer: DESIGNER }), actions: actions(['submit']) })
     state.board = query(board([card({ status: 'in_progress', designer: DESIGNER })]))
     state.sheet = inHand
@@ -2368,9 +2245,8 @@ describe('DesignBoard drag and drop', () => {
     await pick(/MUG-ABC61/)
     expect(await within(column(/^Xong/)).findByText(NO_RIGHT)).toBeTruthy()
     expect(dropOn(column(/^Chờ duyệt/))).toBe(true)
-    const dialog = await screen.findByRole('dialog', { name: 'MUG-ABC61' })
-    expect(within(dialog).getByRole('region', { name: 'Gửi kết quả' })).toBeTruthy()
-    await waitFor(() => expect(new URLSearchParams(window.location.search).get('step')).toBe('submit'))
+    await waitFor(() => expect(openedTask()).toBe('DT-0001'))
+    expect(window.location.search).toBe('?step=submit')
   })
 
   it('resumes a paused task dropped on the column it was paused from', async () => {
@@ -2644,15 +2520,10 @@ describe('DesignBoard first view by role', () => {
     expect(screen.getByRole('button', { name: 'Của tôi' })).toBeTruthy()
   })
 
-  it('lets an address that names a filter or a task win', () => {
+  it('lets an address that names a filter win', () => {
     renderBoard('/design/board?store=E2EDS')
     expect(lastBoardFilters()).toEqual({ design_store: 'E2EDS' })
     expect(window.location.search).toBe('?store=E2EDS')
-  })
-
-  it('lets a task link open without the view of the role', () => {
-    renderBoard('/design/board?task=DT-1')
-    expect(lastBoardFilters()).toEqual({})
   })
 
   it('shows no choice to a person whose roles have no view', () => {
@@ -2697,7 +2568,6 @@ describe('DesignBoard bulk actions', () => {
   const bar = () => screen.getByRole('region', { name: /đã chọn/ })
   const noBar = () => expect(screen.queryByRole('region', { name: /đã chọn/ })).toBeNull()
   const toastText = (text: string) => screen.findByText(text)
-  const openedTask = () => new URLSearchParams(window.location.search).get('task')
 
   beforeEach(() => {
     state.board = query(board([todo, working, waiting, finished, paused]))
@@ -2807,9 +2677,6 @@ describe('DesignBoard bulk actions', () => {
     state.sheet = sheet({ task: fields({ name: 'DT-0002', sku: 'MUG-ABC62', status: 'in_progress' }), actions: actions([]) })
     fireEvent.click(cardButton('MUG-ABC62'), { ctrlKey: true })
     await waitFor(() => expect(openedTask()).toBe('DT-0002'))
-    await screen.findByRole('dialog')
-    await userEvent.keyboard('{Escape}')
-    await waitFor(() => expect(openedTask()).toBeNull())
     expect(isPicked('MUG-ABC62')).toBe(false)
     expect(within(bar()).getByText('Đang giao 1/1…')).toBeTruthy()
     await act(async () => finish('todo'))
@@ -2904,17 +2771,6 @@ describe('DesignBoard bulk actions', () => {
     renderBoard('/design/board', MANAGER)
     pick('MUG-ABC61')
     expect((document.querySelector('[data-selecting]') as HTMLElement).className).toContain('pb-40')
-  })
-
-  it('keeps the selection when Escape closes the sheet that was open over the board', async () => {
-    state.sheet = sheet({ task: fields({ name: 'DT-0003', sku: 'MUG-ABC63', status: 'submitted' }), actions: actions([]) })
-    renderBoard('/design/board', MANAGER)
-    pick('MUG-ABC61')
-    fireEvent.click(cardButton('MUG-ABC63'))
-    await screen.findByRole('dialog')
-    await userEvent.keyboard('{Escape}')
-    await waitFor(() => expect(openedTask()).toBeNull())
-    expect(isPicked('MUG-ABC61')).toBe(true)
   })
 
   it('has no selection in the list, nor in the gallery, where Ctrl+click opens the task', async () => {
@@ -3164,7 +3020,7 @@ describe('the claim button on a card', () => {
     expect(button()).toBeNull()
   })
 
-  it('claims the card through the call of the sheet without opening it, and offers the way back', async () => {
+  it('claims the card without opening its task, and offers the way back', async () => {
     state.board = query(board([card({ claimable: true })]))
     claimRun.mockResolvedValue('in_progress')
     unclaimRun.mockResolvedValue('todo')
@@ -3173,7 +3029,7 @@ describe('the claim button on a card', () => {
     await waitFor(() => expect(claimRun).toHaveBeenCalledWith({ task: 'DT-0001', seen_status: 'todo' }))
     expect(moved).toEqual([['DT-0001', 'in_progress']])
     expect(await within(toast()).findByText('Đã nhận việc MUG-ABC61')).toBeTruthy()
-    expect(new URLSearchParams(window.location.search).get('task')).toBeNull()
+    expect(openedTask()).toBeNull()
     expect(screen.queryByRole('dialog')).toBeNull()
     await userEvent.click(screen.getByRole('button', { name: 'Hoàn tác' }))
     await waitFor(() => expect(unclaimRun).toHaveBeenCalledWith({ task: 'DT-0001', seen_status: 'in_progress' }))

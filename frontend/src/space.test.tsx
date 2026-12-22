@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react'
-import { MemoryRouter, Outlet, Route, Routes } from 'react-router-dom'
+import { act, cleanup, render, screen } from '@testing-library/react'
+import { useEffect } from 'react'
+import { MemoryRouter, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { parseAppSpace } from '@vet/ui'
 import { DESIGN_FEATURE } from './lib/design-board-api'
@@ -19,10 +20,22 @@ vi.mock('./routes/design/space', () => ({ DesignSpace: () => <Outlet /> }))
 
 afterEach(cleanup)
 
+let goBack = () => {}
+/** The address, and the browser's Back. */
+function At() {
+  const { pathname, search } = useLocation()
+  const navigate = useNavigate()
+  useEffect(() => {
+    goBack = () => void navigate(-1)
+  }, [navigate])
+  return <p data-testid="at">{pathname + search}</p>
+}
+
 /** The space as the shell mounts it: at `/design/*`, inside the Workspace's own routes. */
-function open(path: string) {
+function open(path: string, before?: string) {
   render(
-    <MemoryRouter initialEntries={[path]}>
+    <MemoryRouter initialEntries={before ? [before, path] : [path]}>
+      <At />
       <Routes>
         <Route path="design/*" element={<BoardSpace />} />
         <Route path="*" element={<h1>shell not found</h1>} />
@@ -63,10 +76,10 @@ describe('the data of the space', () => {
     expect(SPACE.sub.find((screen) => screen.id === 'design-orders')?.features).toEqual(['design.task.work', 'design.points.manage'])
   })
 
-  it('offers "Việc của tôi", right after the board, only to a person who takes design work', () => {
-    const at = SPACE.sub.findIndex((screen) => screen.id === 'design-queue')
-    expect(SPACE.sub[at - 1]?.id).toBe('design-board')
-    expect(SPACE.sub[at]?.features).toEqual(['design.task.work'])
+  it('opens on "Việc của tôi" for a person who takes design work, and on the board for the others', () => {
+    // The shell opens the first screen the person may see.
+    expect(SPACE.sub.slice(0, 2).map((screen) => screen.id)).toEqual(['design-queue', 'design-board'])
+    expect(SPACE.sub[0]?.features).toEqual(['design.task.work'])
   })
 
   it('names only features of the design board', () => {
@@ -81,6 +94,28 @@ describe('the routes of the space', () => {
   it.each(SPACE.sub.map((entry) => [entry.path, entry.id.replace('design-', '')] as const))('open %s', (path, name) => {
     open(path)
     expect(screen.getByRole('heading', { name: `screen ${SCOPE_OF[name] ?? name}` })).toBeTruthy()
+  })
+
+  // Links sent long since: they have to open the task for good.
+  it.each([
+    ['the bell', '/design/board?task=DT-0001', '/design/task/DT-0001'],
+    ['Web Push, to decide', '/design/board?task=DT-0001&decide=1', '/design/task/DT-0001?decide=1'],
+    ['a step', '/design/board?task=DT-0001&step=claim', '/design/task/DT-0001?step=claim'],
+    ['a name with other characters', '/design/board?task=a%2Fb%3Fc', '/design/task/a%2Fb%3Fc'],
+    ['a board with filters, which stay behind', '/design/board?task=DT-0001&store=A&view=list', '/design/task/DT-0001'],
+    ['a board locked to a part of the tasks', '/design/orders?task=DT-0001', '/design/task/DT-0001'],
+    ['another such board', '/design/templates?task=DT-0001&decide=1', '/design/task/DT-0001?decide=1'],
+  ])('lead a link of %s to the page of the task, in the place of the link', (_from, link, page) => {
+    open(link, '/design/points')
+    expect(screen.getByRole('heading', { name: 'screen task' })).toBeTruthy()
+    expect(screen.getByTestId('at').textContent).toBe(page)
+    act(() => goBack())
+    expect(screen.getByRole('heading', { name: 'screen points' })).toBeTruthy()
+  })
+
+  it('keep the board for an address with no task', () => {
+    open('/design/board?store=A&task=')
+    expect(screen.getByRole('heading', { name: 'screen board' })).toBeTruthy()
   })
 
   it('open one task under its name, and no page at /design/task itself', () => {

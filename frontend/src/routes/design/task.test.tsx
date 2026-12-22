@@ -392,9 +392,29 @@ describe('the list around the task', () => {
   it('stops at the ends of a list it cannot read', () => {
     state.tasks.T2 = task('T2')
     open('/design/task/T2', { context: { from: 'board', back: '/design/board?view=grid', names: ['T1', 'T2'] } })
-    expect(screen.getByText('Task 2/2 trong bộ lọc')).toBeTruthy()
+    expect(screen.getByText('Task 2/2 đang hiện')).toBeTruthy()
     expect(step('Trước')).toHaveProperty('disabled', false)
     expect(step('Sau')).toHaveProperty('disabled', true)
+  })
+
+  it('walks with J and K as on the board, but not while typing, with Ctrl, or under a dialog', async () => {
+    for (const name of ['T1', 'T2']) state.tasks[name] = task(name, { status: 'in_progress' }, { actions: actions(['pause']) })
+    open('/design/task/T1', { context: from(['T1', 'T2']) })
+    await userEvent.keyboard('k{Control>}j{/Control}')
+    expect(heading()).toBe('Việc T1')
+    await userEvent.keyboard('j')
+    await waitFor(() => expect(heading()).toBe('Việc T2'))
+    await press('Tạm ngưng')
+    const dialog = await screen.findByRole('dialog', { name: 'Tạm ngưng' })
+    fireEvent.keyDown(dialog, { key: 'k' })
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Huỷ' }))
+    expect(heading()).toBe('Việc T2')
+    const reply = screen.getByRole('textbox', { name: 'Viết trả lời' })
+    await userEvent.type(reply, 'k')
+    expect([heading(), (reply as HTMLTextAreaElement).value]).toEqual(['Việc T2', 'k'])
+    // What was typed is asked about, as for the button.
+    fireEvent.keyDown(document.body, { key: 'k' })
+    expect(await screen.findByRole('dialog', { name: 'Rời task này?' })).toBeTruthy()
   })
 
   it('leaves the open step and what was written behind with the task', async () => {
@@ -460,6 +480,26 @@ describe('the task after this one', () => {
     await approve()
     expect(await within(said()).findByRole('button', { name: 'Task tiếp' })).toBeTruthy()
     expect(JSON.parse(get.mock.calls[0]![1].filters)).toEqual({ legacy: 0, status: 'submitted' })
+  })
+
+  it('"Task tiếp" follows a return too, and no move that decides nothing', async () => {
+    runs.giveBack.mockResolvedValue('returned')
+    state.tasks = { T1: waiting() }
+    get.mockResolvedValue(answer([{ name: 'T9' }]))
+    const { unmount } = open('/design/task/T1', { features: DECIDE })
+    await press('Duyệt kết quả')
+    const dialog = await screen.findByRole('dialog', { name: 'Duyệt kết quả' })
+    await userEvent.type(within(dialog).getByRole('textbox', { name: /Lý do/ }), 'Chữ nhỏ')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Trả sửa' }))
+    expect(await screen.findByRole('button', { name: 'Task tiếp' })).toBeTruthy()
+    expect(runs.giveBack).toHaveBeenCalledWith(expect.objectContaining({ task: 'T1', reason: 'Chữ nhỏ' }))
+    unmount()
+    get.mockClear()
+    state.tasks = { T1: task('T1', { status: 'paused' }, { actions: actions(['resume']) }) }
+    open('/design/task/T1', { features: DECIDE })
+    await press('Tiếp tục')
+    await waitFor(() => expect(textOf(said())).toContain('Đã tiếp tục'))
+    expect(get).not.toHaveBeenCalled()
   })
 
   it('has no "Task tiếp" when none waits, nor for a person who only works', async () => {

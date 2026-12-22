@@ -100,7 +100,7 @@ function renderQueue(url = '/design/queue', features = WORK) {
         <SessionProvider value={{ user: DESIGNER, full_name: 'Designer One', roles: ['VET Designer'] }}>
           <Routes>
             <Route path="/design/queue" element={<DesignQueue />} />
-            <Route path="/design/board" element={<h1>board open</h1>} />
+            <Route path="/design/task/:name" element={<h1>task open</h1>} />
           </Routes>
         </SessionProvider>
       </NuqsAdapter>
@@ -256,11 +256,11 @@ describe('DesignQueue: the table', () => {
 
   it('opens a task by its row, its title and "Mở"', async () => {
     renderQueue()
-    expect(within(lines()[0] as HTMLElement).getByRole('link', { name: 'Mở Hoodie tên khách' }).getAttribute('href')).toBe('/design/board?task=DT-1')
-    expect(screen.getByRole('link', { name: 'Hoodie tên khách' }).getAttribute('href')).toBe('/design/board?task=DT-1')
+    expect(within(lines()[0] as HTMLElement).getByRole('link', { name: 'Mở Hoodie tên khách' }).getAttribute('href')).toBe('/design/task/DT-1')
+    expect(screen.getByRole('link', { name: 'Hoodie tên khách' }).getAttribute('href')).toBe('/design/task/DT-1')
     await userEvent.click(within(lines()[0] as HTMLElement).getByText('Mẫu store'))
-    expect(screen.getByRole('heading', { name: 'board open' })).toBeTruthy()
-    expect(param('task')).toBe('DT-1')
+    expect(screen.getByRole('heading', { name: 'task open' })).toBeTruthy()
+    expect(window.location.pathname).toBe('/design/task/DT-1')
   })
 
   it('offers "Nhận việc" only on a task the person may claim', () => {
@@ -278,10 +278,24 @@ describe('DesignQueue: the table', () => {
 })
 
 describe('DesignQueue: the next task', () => {
+  it.each([
+    ['its row', () => userEvent.click(within(lines()[0] as HTMLElement).getByText('Fulfillment'))],
+    ['its title', () => userEvent.click(screen.getByRole('link', { name: 'Mug ngày cưới' }))],
+    ['the task to do next', () => userEvent.click(within(next()).getByRole('link', { name: 'Mở việc này' }))],
+  ])('sends the way back to this very list and the tasks around along, by %s', async (_way, press) => {
+    state.total = 120
+    renderQueue('/design/queue?q=mug&sort=due+desc&page=2')
+    await press()
+    const { usr } = window.history.state as { usr: { back: string; names: string[] } }
+    expect(usr).toMatchObject({ from: 'queue', params: { assigned: 'me_or_claimable', open: 1, legacy: 0, find: 'mug' }, order: 'due desc', start: 50, total: 120 })
+    expect(usr.names.length).toBeGreaterThan(0)
+    expect(Object.fromEntries(new URLSearchParams(usr.back.split('?')[1]))).toEqual({ q: 'mug', sort: 'due desc', page: '2' })
+  })
+
   it('leads to the task the server names, with the one red button of the screen', () => {
     renderQueue()
     expect(within(next()).getByRole('heading', { name: 'Làm tiếp: Hoodie tên khách' })).toBeTruthy()
-    expect(within(next()).getByRole('link', { name: 'Mở việc này' }).getAttribute('href')).toBe('/design/board?task=DT-1')
+    expect(within(next()).getByRole('link', { name: 'Mở việc này' }).getAttribute('href')).toBe('/design/task/DT-1')
     expect(document.querySelectorAll('.bg-accent')).toHaveLength(1)
   })
 
@@ -402,7 +416,7 @@ describe('DesignQueue: "Nhận việc"', () => {
     renderQueue()
     await userEvent.click(claimOf('Việc thử'))
     await userEvent.click(await within(toast()).findByRole('button', { name: 'Mở task' }))
-    expect(param('task')).toBe('DT-9')
+    expect(window.location.pathname).toBe('/design/task/DT-9')
   })
 })
 

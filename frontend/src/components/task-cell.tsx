@@ -29,15 +29,15 @@ function TaskSub({ task, stores }: { task: DesignTaskCard; stores: Stores }) {
   )
 }
 
-/** Picture, title, one quiet line. The title is a real link, so it opens in a new tab; the row opens the same page. */
-export function TaskCell({ task, stores, href }: { task: DesignTaskCard; stores: Stores; href: string }) {
+/** Picture, title, one quiet line. The title is a real link, so it opens in a new tab; the row opens the same page. `state` goes with it in the router. */
+export function TaskCell({ task, stores, href, state }: { task: DesignTaskCard; stores: Stores; href: string; state?: unknown }) {
   const title = taskTitle(task)
   return (
     <div className="flex min-w-0 items-center gap-3">
       <TaskPicture task={task} />
       <div className="min-w-0">
         <div className="flex min-w-0 items-center gap-1.5">
-          <Link to={href} title={title} className="truncate font-semibold text-fg hover:text-fg">
+          <Link to={href} state={state} title={title} className="truncate font-semibold text-fg hover:text-fg">
             {title}
           </Link>
           {task.is_legacy ? <LarkTag /> : null}
@@ -85,6 +85,7 @@ export function TaskCards<T extends DesignTaskCard>({
   rows,
   stores,
   hrefOf,
+  state,
   action,
   empty,
 }: {
@@ -92,6 +93,8 @@ export function TaskCards<T extends DesignTaskCard>({
   rows: readonly T[]
   stores: Stores
   hrefOf: (task: T) => string
+  /** What each link carries in the router's `state`. */
+  state?: unknown
   action?: (task: T) => ReactNode
   empty: ReactNode
 }) {
@@ -107,7 +110,7 @@ export function TaskCards<T extends DesignTaskCard>({
                   task={task}
                   stores={stores}
                   title={
-                    <Link to={hrefOf(task)} className="text-fg after:absolute after:inset-0 hover:text-fg">
+                    <Link to={hrefOf(task)} state={state} className="text-fg after:absolute after:inset-0 hover:text-fg">
                       {taskTitle(task)}
                     </Link>
                   }
