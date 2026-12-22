@@ -936,6 +936,23 @@ export const claimCategory = (task: { work_type: DesignWorkType; is_legacy: 0 | 
  */
 export const claimNeedsStep = (task: { work_type: DesignWorkType; is_legacy: 0 | 1; category: string | null }): boolean => isOrderTask(task) && !task.category
 
+/** How "Nhận việc" takes a task: not yet, at once with the category to send, or through the step that asks for one. */
+export type ClaimEntry = { way: 'wait' } | { way: 'direct'; category?: string } | { way: 'step' }
+
+/**
+ * The one place that decides how a designer's queue claims a task. `options` null: not read yet. An order task keeps the
+ * category the Creative Lead chose, or its own while that is still offered; one with none, or with one no longer in use (a
+ * claim taken back leaves it on the task), asks for another, and goes without when there is none to pick
+ * (`design_order.category_needed`).
+ */
+export function claimEntry(task: { work_type: DesignWorkType; is_legacy: 0 | 1; category: string | null; category_locked?: boolean }, options: Pick<DesignBoardOptions, 'order_categories'> | null): ClaimEntry {
+  if (!options) return { way: 'wait' }
+  if (!isOrderTask(task)) return { way: 'direct' }
+  const choices = options.order_categories ?? []
+  if (task.category && (task.category_locked || choices.some((choice) => choice.name === task.category))) return { way: 'direct', category: task.category }
+  return choices.length ? { way: 'step' } : { way: 'direct' }
+}
+
 export async function claimWithUndo({ task, sku, seen, move, claim, unclaim, category }: ClaimMoves): Promise<Undoable> {
   await move(task, 'in_progress', () => claim({ task, seen_status: seen, ...(category && { category }) }))
   return { message: `Đã nhận việc ${skuLabel(sku)}`, undo: (again) => again(task, 'todo', () => unclaim({ task, seen_status: 'in_progress' })) }

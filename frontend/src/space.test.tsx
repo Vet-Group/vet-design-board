@@ -9,6 +9,7 @@ import { SPACE } from './space-data'
 
 vi.mock('./routes/design/board', () => ({ DesignBoard: ({ scope }: { scope?: string }) => <h1>{`screen ${scope ?? 'board'}`}</h1> }))
 vi.mock('./routes/design/points', () => ({ DesignPoints: () => <h1>screen points</h1> }))
+vi.mock('./routes/design/queue', () => ({ DesignQueue: () => <h1>screen queue</h1> }))
 vi.mock('./routes/design/requests', () => ({ DesignRequests: () => <h1>screen requests</h1> }))
 vi.mock('./routes/design/overview', () => ({ DesignOverview: () => <h1>screen overview</h1> }))
 vi.mock('./routes/design/catalog', () => ({ DesignCatalog: () => <h1>screen catalog</h1> }))
@@ -59,6 +60,12 @@ describe('the data of the space', () => {
 
   it('shows "Trả đơn khách" only to designers and the Creative Lead', () => {
     expect(SPACE.sub.find((screen) => screen.id === 'design-orders')?.features).toEqual(['design.task.work', 'design.points.manage'])
+  })
+
+  it('offers "Việc của tôi", right after the board, only to a person who takes design work', () => {
+    const at = SPACE.sub.findIndex((screen) => screen.id === 'design-queue')
+    expect(SPACE.sub[at - 1]?.id).toBe('design-board')
+    expect(SPACE.sub[at]?.features).toEqual(['design.task.work'])
   })
 
   it('names only features of the design board', () => {

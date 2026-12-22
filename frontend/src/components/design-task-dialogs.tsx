@@ -1296,10 +1296,11 @@ function EditResultStep({ task, round: opened, dropped, move, onBack, onDone }: 
 
 /** "Giao cho": another designer, who works design tasks and sees the store (the server checks both). */
 /** "Nhận việc" of an order task: the designer picks the category that scores it (`design_order.order_category`). */
-export function OrderClaimStep({ task, options, move, onBack, onDone }: { task: DesignTaskFields; options: DesignBoardOptions | null; move: MoveRunner; onBack: () => void; onDone: StepDone }) {
-  const [category, setCategory] = useState(task.category ?? '')
+export function OrderClaimStep({ task, options, move, onBack, onDone }: { task: Pick<DesignTaskFields, 'name' | 'sku' | 'status' | 'category'>; options: DesignBoardOptions | null; move: MoveRunner; onBack: () => void; onDone: StepDone }) {
   // With no order category to pick, the task is claimed without one (`design_order.category_needed`).
   const some = Boolean(options?.order_categories?.length)
+  // A category no longer offered is not proposed again: the server refuses it.
+  const [category, setCategory] = useState(options?.order_categories?.some((choice) => choice.name === task.category) ? (task.category ?? '') : '')
   const claim = useClaimDesignTask()
   const unclaim = useUnclaimDesignTask()
   const step = useStepRun(onDone)

@@ -152,6 +152,15 @@ export interface DesignBoardChanges {
   cards: Record<string, DesignTaskCard>
 }
 
+/** What stands around a designer's queue (`design_queue.summary`): each tab's count under the search, the rest of the whole queue. */
+export interface DesignQueueSummary {
+  counts: Record<'all' | 'active' | 'todo' | 'returned' | 'in_progress' | 'submitted' | 'paused', number>
+  overdue: number
+  due_today: number
+  /** The task to do next: the reader's own work under way, else one waiting to be claimed; null when there is neither. */
+  next: DesignTaskCard | null
+}
+
 export interface DesignTaskRows {
   rows: DesignTaskRow[]
   total: number
@@ -201,13 +210,14 @@ export interface DesignBoardFilters {
   design_store?: string
   designer?: string
   work_type?: DesignWorkType
-  status?: DesignTaskStatus
+  /** `active`: what a designer works on now, sent back or in progress (`design_board.ACTIVE`). */
+  status?: DesignTaskStatus | 'active'
   due?: 'overdue' | 'today' | 'week'
   mine?: 1
   /** Tasks with no designer yet. */
   unassigned?: 1
-  /** The tasks given to the person who reads (the server knows who); `me_or_none`: those and the tasks nobody holds yet. */
-  assigned?: 'me' | 'me_or_none'
+  /** The tasks given to the person who reads (the server knows who); `me_or_none`: those and the tasks nobody holds yet; `me_or_claimable`: those and the ones they may claim, a designer's queue. */
+  assigned?: 'me' | 'me_or_none' | 'me_or_claimable'
   /** The tasks asked for by the person who reads. */
   asked?: 'me'
   /** Tasks that are not done or void. */
@@ -215,6 +225,8 @@ export interface DesignBoardFilters {
   /** Absent: every task, the board's own first; 0: the board's own tasks only; 1: only the rows taken over from Lark. */
   legacy?: 0 | 1
   q?: string
+  /** A part of the task's name or of its SKU: the search box of a designer's queue. */
+  find?: string
   all_done?: 1
   /** Only the tasks with a picture on their card. */
   cover?: 1

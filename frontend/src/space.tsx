@@ -4,6 +4,7 @@ import { DesignBoard } from './routes/design/board'
 import { DesignCatalog } from './routes/design/catalog'
 import { DesignOverview } from './routes/design/overview'
 import { DesignPoints } from './routes/design/points'
+import { DesignQueue } from './routes/design/queue'
 import { DesignRequests } from './routes/design/requests'
 import { DesignSpace } from './routes/design/space'
 
@@ -18,6 +19,7 @@ export default function BoardSpace() {
       {/* No path of its own: /design alone is not found. */}
       <Route element={<DesignSpace />}>
         <Route path="board" element={<DesignBoard />} />
+        <Route path="queue" element={<DesignQueue />} />
         {/* The same board locked to a part of the tasks; a key apiece, so a person's move between them starts a fresh board. */}
         <Route path="templates" element={<DesignBoard key="templates" scope="templates" />} />
         <Route path="video" element={<DesignBoard key="video" scope="video" />} />
