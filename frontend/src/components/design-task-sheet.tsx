@@ -1010,7 +1010,7 @@ function ActionBar({
               Thêm
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
+          <DropdownMenuContent align="end" className="max-w-[min(340px,calc(100vw-24px))]">
             {more.map((entry, index) => {
               const state = states[entry.key] as DesignActionState
               return (
