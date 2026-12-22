@@ -5,30 +5,22 @@ import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Query } from '@vet/ui'
 import { mockViewport, query, settleThenCleanup } from '@vet/ui/test-support'
-import { DESIGNER, OTHER_DESIGNER, leadStats } from '../../test-support/design-board-fixtures'
-import type { DesignOverview, DesignOverviewCell, LeadStats } from '../../types/design-board'
+import { DESIGNER, leadStats } from '../../test-support/design-board-fixtures'
+import type { LeadStats } from '../../types/design-board'
 import { LeadStatsView } from './lead-stats'
 
-const ZERO = { todo: 0, in_progress: 0, submitted: 0, returned: 0, paused: 0, done: 0, overdue: 0 }
-const cell = (extra: Partial<DesignOverviewCell>): DesignOverviewCell => ({ designer: DESIGNER, designer_name: 'Designer One', design_store: 'E2EDS', ...ZERO, ...extra })
-const CELLS = [
-  cell({ todo: 2, in_progress: 1, submitted: 3, overdue: 1 }),
-  cell({ design_store: 'E2EOLD', in_progress: 1, overdue: 2 }),
-  cell({ designer: OTHER_DESIGNER, designer_name: 'Designer Two', returned: 2, paused: 1, overdue: 4 }),
-  cell({ designer: null, designer_name: null, todo: 4 }),
-]
 const link = (extra: Record<string, string>): string => `/design/board?${new URLSearchParams({ view: 'list', ...extra })}`
 
-function renderLead(props: { stats?: Query<LeadStats>; overview?: Query<DesignOverview> | null; filtered?: boolean; onClear?: () => void; link?: typeof link | null } = {}) {
+function renderLead(props: { stats?: Query<LeadStats>; filtered?: boolean; onClear?: () => void; link?: typeof link | null; onLoad?: (() => void) | null } = {}) {
   return render(
     <MemoryRouter>
       <LeadStatsView
         stats={props.stats ?? query(leadStats())}
-        overview={props.overview === undefined ? query({ month: '2026-12', cells: CELLS }) : props.overview}
         month="2026-12"
         filtered={props.filtered ?? false}
         onClear={props.onClear ?? vi.fn()}
         link={props.link === undefined ? link : props.link}
+        onLoad={props.onLoad === undefined ? vi.fn() : props.onLoad}
       />
     </MemoryRouter>,
   )
@@ -40,13 +32,13 @@ beforeEach(() => mockViewport(1440))
 afterEach(settleThenCleanup)
 
 describe('LeadStatsView', () => {
-  it('shows the five figures of the month and the moment, each with its period and the list it opens', () => {
+  it('shows the four figures of the month and the moment, each with its period and the list it opens', () => {
     renderLead()
-    const waiting = kpi('Chờ duyệt')
+    const waiting = kpi('Chờ duyệt lâu nhất')
     expect(waiting.textContent).toContain('bây giờ')
-    expect(within(waiting).getByText('4')).toBeTruthy()
-    expect(within(waiting).getByText('lâu nhất 26,5 giờ')).toBeTruthy()
-    expect(within(waiting).getByRole('link', { name: 'Chờ duyệt: 4' }).getAttribute('href')).toBe(link({ status: 'submitted' }))
+    // How many wait is a count of the page's first view, not said here again.
+    expect(within(waiting).queryByText(/task chờ duyệt/)).toBeNull()
+    expect(within(waiting).getByRole('link', { name: 'Chờ duyệt lâu nhất: 26,5 giờ' }).getAttribute('href')).toBe(link({ status: 'submitted' }))
     // Clock hours, said so in the title of the card.
     expect(waiting.getAttribute('title')).toBe('Giờ đồng hồ, tính cả đêm và Chủ nhật.')
     const wait = kpi('Chờ duyệt TB')
@@ -56,12 +48,9 @@ describe('LeadStatsView', () => {
     const returned = kpi('Tỉ lệ trả lại')
     expect(within(returned).getByText('42%')).toBeTruthy()
     expect(within(returned).getByText('12 vòng')).toBeTruthy()
-    const done = kpi('Task xong')
-    expect(within(done).getByText('6')).toBeTruthy()
-    expect(within(done).getByText('TB 2,0/ngày')).toBeTruthy()
-    // 1 + 2 + 4 of the overview, whatever the store or the person.
-    const late = kpi('Quá hạn')
-    expect(within(late).getByRole('link', { name: 'Quá hạn: 7' }).getAttribute('href')).toBe(link({ due: 'overdue' }))
+    const done = kpi('Task xong mỗi ngày TB')
+    expect(within(done).getByText('2,0')).toBeTruthy()
+    expect(within(done).queryByText(/task xong/)).toBeNull()
   })
 
   it('draws the throughput by day and by week, the partial week named', async () => {
@@ -88,32 +77,12 @@ describe('LeadStatsView', () => {
     expect(within(people[1] as HTMLElement).getByRole('link', { name: 'Designer One' }).getAttribute('href')).toBe(link({ designer: DESIGNER }))
   })
 
-  it('lists what each designer holds, sortable, the tasks nobody holds last', async () => {
-    renderLead()
-    const table = screen.getByRole('table', { name: 'Tải theo designer' })
-    expect(within(table).getAllByRole('columnheader').map((head) => head.textContent)).toEqual(['Designer', 'Chờ làm', 'Đang thiết kế', 'Cần sửa', 'Chờ duyệt', 'Tạm ngưng', 'Quá hạn'])
-    const names = () => within(table).getAllByRole('rowheader').map((head) => head.textContent)
-    expect(names()).toEqual(['Designer One', 'Designer Two', 'Chưa giao'])
-    const row = (name: string) => within(screen.getByRole('rowheader', { name }).closest('tr') as HTMLElement).getAllByRole('cell').map((td) => td.textContent)
-    expect(row('Designer One')).toEqual(['2', '2', '0', '3', '0', '3'])
-    expect(row('Chưa giao')).toEqual(['4', '0', '0', '0', '0', '0'])
-    expect(within(table).getByRole('link', { name: 'Designer Two' }).getAttribute('href')).toBe(link({ designer: OTHER_DESIGNER }))
-    expect(within(table).queryByRole('link', { name: 'Chưa giao' })).toBeNull()
-    await userEvent.click(screen.getByRole('button', { name: 'Quá hạn' }))
-    expect(names()).toEqual(['Designer Two', 'Designer One', 'Chưa giao'])
-    expect(screen.getByRole('columnheader', { name: 'Quá hạn' }).getAttribute('aria-sort')).toBe('descending')
-  })
-
-  it('turns the table into cards on a phone, each with the numbers above zero', () => {
-    mockViewport(400)
-    renderLead()
-    expect(screen.queryByRole('table', { name: 'Tải theo designer' })).toBeNull()
-    const cards = within(screen.getByRole('list', { name: 'Tải theo designer' })).getAllByRole('listitem')
-    expect(cards.map((card) => card.textContent)).toEqual([
-      'Designer OneChờ làm 2Đang thiết kế 2Chờ duyệt 3Quá hạn 3',
-      'Designer TwoCần sửa 2Tạm ngưng 1Quá hạn 4',
-      'Chưa giaoChờ làm 4',
-    ])
+  it('leaves the load and the late tasks to the counts, which its button opens', async () => {
+    const onLoad = vi.fn()
+    renderLead({ onLoad })
+    expect(screen.queryByText(/^Quá hạn · /)).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Xem tải và task quá hạn theo designer' }))
+    expect(onLoad).toHaveBeenCalled()
   })
 
   it('shows a dash and says there is nothing yet for a month without decided rounds or done tasks', async () => {
@@ -127,7 +96,8 @@ describe('LeadStatsView', () => {
     renderLead({ stats: query(nothing), filtered: true, onClear })
     expect(within(kpi('Chờ duyệt TB')).getByText('Chưa có dữ liệu')).toBeTruthy()
     expect(within(kpi('Tỉ lệ trả lại')).getByText('Chưa có dữ liệu')).toBeTruthy()
-    expect(within(kpi('Chờ duyệt')).queryByRole('link')).toBeNull()
+    expect(within(kpi('Chờ duyệt lâu nhất')).queryByRole('link')).toBeNull()
+    expect(within(kpi('Chờ duyệt lâu nhất')).getByText('Không có task chờ duyệt')).toBeTruthy()
     // One empty block for the rounds, one button to clear the filters.
     expect(screen.getAllByText('Chưa có vòng nào được duyệt hay trả lại trong tháng này theo bộ lọc.')).toHaveLength(1)
     expect(screen.getByText('Chưa có task nào xong trong tháng này theo bộ lọc.')).toBeTruthy()
@@ -137,43 +107,25 @@ describe('LeadStatsView', () => {
     expect(onClear).toHaveBeenCalled()
   })
 
-  it('shows each block as soon as its own read is in, and each failure with a retry', async () => {
+  it('says it is loading, and a failure with a retry, the way to the counts in sight', async () => {
     const reload = vi.fn()
     const view = renderLead({ stats: query<LeadStats>(null, { loading: true }) })
     expect(screen.getByRole('status', { name: 'Đang tải' })).toBeTruthy()
-    // The table of the other read is already there.
-    expect(screen.getByRole('table', { name: 'Tải theo designer' })).toBeTruthy()
     view.unmount()
-    const second = renderLead({ overview: query<DesignOverview>(null, { loading: true }) })
-    expect(within(kpi('Chờ duyệt')).getByText('4')).toBeTruthy()
-    expect(screen.queryByRole('table', { name: 'Tải theo designer' })).toBeNull()
-    expect(screen.getByRole('status', { name: 'Đang tải' })).toBeTruthy()
-    expect(within(kpi('Quá hạn')).queryByText('7')).toBeNull()
-    second.unmount()
     renderLead({ stats: query<LeadStats>(null, { error: { kind: 'server', status: 500, title: 'Máy chủ đang lỗi.', detail: null }, reload }) })
     expect(screen.getByText('Máy chủ đang lỗi.')).toBeTruthy()
     await userEvent.click(screen.getByRole('button', { name: 'Thử lại' }))
     expect(reload).toHaveBeenCalled()
-    expect(screen.getByRole('table', { name: 'Tải theo designer' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Xem tải và task quá hạn theo designer' })).toBeTruthy()
   })
 
-  it('leaves out the counts of the board and every link for a person who does not read the board', () => {
-    renderLead({ overview: null, link: null })
-    expect(screen.queryByText(/^Quá hạn · /)).toBeNull()
-    expect(screen.queryByRole('table', { name: 'Tải theo designer' })).toBeNull()
-    expect(within(kpi('Chờ duyệt')).getByText('4')).toBeTruthy()
+  it('leaves out the way to the counts and every link for a person who does not read the board', () => {
+    renderLead({ link: null, onLoad: null })
+    expect(screen.queryByRole('button', { name: /^Xem tải/ })).toBeNull()
+    // This person has no other view with the two counts: they stay here.
+    expect(within(kpi('Chờ duyệt lâu nhất')).getByText('4 task chờ duyệt')).toBeTruthy()
+    expect(within(kpi('Task xong mỗi ngày TB')).getByText('6 task xong')).toBeTruthy()
     expect(screen.queryAllByRole('link')).toEqual([])
-  })
-
-  it('sorts the designers both ways, also by name, and leaves out a designer who holds nothing', async () => {
-    renderLead({ overview: query({ month: '2026-12', cells: [...CELLS, cell({ designer: 'idle@example.test', designer_name: 'Idle One' })] }) })
-    const names = () => within(screen.getByRole('table', { name: 'Tải theo designer' })).getAllByRole('rowheader').map((head) => head.textContent)
-    expect(names()).toEqual(['Designer One', 'Designer Two', 'Chưa giao'])
-    await userEvent.click(screen.getByRole('button', { name: 'Designer' }))
-    expect(names()).toEqual(['Designer Two', 'Designer One', 'Chưa giao'])
-    expect(screen.getByRole('columnheader', { name: 'Designer' }).getAttribute('aria-sort')).toBe('descending')
-    await userEvent.click(screen.getByRole('button', { name: 'Designer' }))
-    expect(names()).toEqual(['Designer One', 'Designer Two', 'Chưa giao'])
   })
 
   it('never rounds a part up to all of it, and tells a share under one percent', () => {

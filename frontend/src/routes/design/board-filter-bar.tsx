@@ -31,7 +31,7 @@ import { Toggle } from './board-toggle'
 
 /** The designer picker's own entry for the tasks nobody holds: it sets `unassigned` and drops `designer`, as the old toggle did. */
 const UNASSIGNED = '!'
-const FILTER_BUTTON = 'board-filter-button'
+export const FILTER_BUTTON = 'board-filter-button'
 
 /** A view option of the board (lanes, priority first, compact cards): never a filter, so it is not counted and has no chip. */
 export interface DisplayItem {
@@ -70,11 +70,15 @@ export interface FilterBarProps {
   display: DisplayItem[]
   /** What the filters match; null where the person may not read it (a design partner). */
   totals: { data: DesignFilterTotals | null; loading: boolean; error: UiError | null } | null
+  /** The view under the bar adds up a single source itself (the grid's bar): the line then says only what that leaves out. */
+  footer: boolean
   /** One action beside the totals, for a view that cannot show what the filters match. */
   hint?: { label: string; onClick: () => void } | null
   /** The panel's "Xoá lọc" and the line's: the filters of the person, not their role's view. */
   ownFilters: number
   onClear: () => void
+  /** The view under the bar holds its own "Xoá lọc" (it is empty, or its read failed): the line offers none. */
+  clearBelow: boolean
 }
 
 /** Store or designer: one found by typing, dark on its border once it is set. */
@@ -110,7 +114,7 @@ function ViewMenu({ items }: { items: DisplayItem[] }) {
  * a person sees. A phone has the search and "Lọc" in the row, the date under it, and the same sections in a sheet.
  */
 export function FilterBar(props: FilterBarProps) {
-  const { phone, scope, options, stores, store, url, free, partner, filterScope, setFilter, date, dateOpen, onDateOpen, filterOpen, onFilterOpen, lead, extras, search, themeSearch, create, display, totals, hint, ownFilters, onClear } = props
+  const { phone, scope, options, stores, store, url, free, partner, filterScope, setFilter, date, dateOpen, onDateOpen, filterOpen, onFilterOpen, lead, extras, search, themeSearch, create, display, totals, footer, hint, ownFilters, onClear, clearBelow } = props
   const line = useRef<HTMLDivElement>(null)
   const panel = useRef<HTMLDivElement | null>(null)
   const chips = filterChips({ ...filterScope, url, options, free })
@@ -187,7 +191,7 @@ export function FilterBar(props: FilterBarProps) {
     [setFilter],
   )
   const clearButton =
-    ownFilters > 0 ? (
+    ownFilters > 0 && !clearBelow ? (
       <Button size="sm" variant="ghost" className="mobile:h-11" onClick={clearLine}>
         Xoá lọc
       </Button>
@@ -195,7 +199,7 @@ export function FilterBar(props: FilterBarProps) {
   const firstCondition = chips.findIndex((chip) => chip.key.startsWith('cond:'))
   const resultLine = (
     <div ref={line} className="flex min-h-7 min-w-0 flex-wrap items-center gap-x-4 gap-y-1.5">
-      {totals ? <FilterTotals totals={totals.data} loading={totals.loading} error={totals.error} /> : null}
+      {totals ? <FilterTotals footer={footer} totals={totals.data} loading={totals.loading} error={totals.error} /> : null}
       {hint ? (
         <Button size="sm" variant="secondary" className="mobile:h-11" onClick={hint.onClick}>
           {hint.label}

@@ -194,6 +194,7 @@ function PointsScreen({ everyone, readsBoard }: { everyone: boolean; readsBoard:
           </span>
         ) : null}
       </div>
+      {page?.unscored_requests && !query.error ? <UnscoredRequests count={page.unscored_requests} rows={page.unscored_rows ?? []} /> : null}
       {query.error ? (
         <div className="flex flex-col items-start gap-2">
           <ErrorNotice error={query.error} />
@@ -229,8 +230,6 @@ function PointsScreen({ everyone, readsBoard }: { everyone: boolean; readsBoard:
                 <DesignerPanel
                   month={month}
                   row={open}
-                  unscored={page.unscored_requests}
-                  unscoredRows={page.unscored_rows ?? []}
                   linksBoard={readsBoard}
                   onEdit={can?.set_inputs && phone ? () => setEditing(open) : null}
                 />
@@ -307,6 +306,37 @@ function LeaderBlock({ leader, nameOf }: { leader: NonNullable<DesignPointsMonth
   )
 }
 
+/** A part of the page that opens on a press (a native disclosure): its title alone until then. */
+function Fold({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <details>
+      <summary className="cursor-pointer text-[13px] font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-fg mobile:min-h-11 mobile:content-center">{title}</summary>
+      <div className="pt-1.5">{children}</div>
+    </details>
+  )
+}
+
+/** The accepted requests of the month that score nothing for want of a design type, whoever drew them: for who manages the points. */
+function UnscoredRequests({ count, rows }: { count: number; rows: UnscoredRequest[] }) {
+  return (
+    <div className="rounded-card border border-divider p-4">
+      <Fold title={`Yêu cầu theo đơn chưa có loại thiết kế (${formatNumber(count)})`}>
+        <ul className="m-0 flex list-none flex-col gap-1 p-0 text-[13px]">
+          {rows.map((request) => (
+            <li key={request.name} className="flex flex-wrap gap-x-2">
+              <Link to={orderLink(request.order, { design_request: request.name })} className="font-mono underline [word-break:break-all]">
+                {request.design}
+              </Link>
+              <span className="tabular-nums text-muted">{formatDate(request.day)}</span>
+              <span className="text-muted [overflow-wrap:anywhere]">{request.designer_name ?? '—'}</span>
+            </li>
+          ))}
+        </ul>
+      </Fold>
+    </div>
+  )
+}
+
 function Block({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section aria-label={title} className="flex flex-col gap-1.5">
@@ -322,15 +352,11 @@ const cellClass = 'border-b border-divider px-2 py-1.5 text-left font-normal'
 function DesignerPanel({
   month,
   row,
-  unscored,
-  unscoredRows,
   linksBoard,
   onEdit,
 }: {
   month: string
   row: DesignPointsRow
-  unscored: number | undefined
-  unscoredRows: UnscoredRequest[]
   linksBoard: boolean
   onEdit: (() => void) | null
 }) {
@@ -345,23 +371,6 @@ function DesignerPanel({
       <QueryState query={detail} rows={4}>
         {(data) => <DesignerDetail data={data} linksBoard={linksBoard} />}
       </QueryState>
-      {unscored !== undefined ? (
-        <Block title={`Yêu cầu theo đơn chưa có loại thiết kế (${formatNumber(unscored)})`}>
-          {unscoredRows.length ? (
-            <ul className="m-0 flex list-none flex-col gap-1 p-0 text-[13px]">
-              {unscoredRows.map((request) => (
-                <li key={request.name} className="flex flex-wrap gap-x-2">
-                  <Link to={orderLink(request.order, { design_request: request.name })} className="font-mono underline [word-break:break-all]">
-                    {request.design}
-                  </Link>
-                  <span className="tabular-nums text-muted">{formatDate(request.day)}</span>
-                  <span className="text-muted [overflow-wrap:anywhere]">{request.designer_name ?? '—'}</span>
-                </li>
-              ))}
-            </ul>
-          ) : null}
-        </Block>
-      ) : null}
     </div>
   )
 }
@@ -426,7 +435,7 @@ function DesignerDetail({ data, linksBoard }: { data: DesignerMonth; linksBoard:
   const requests = data.requests.map((request) => ({ key: request.name, code: request.design, task: null, category: request.category_name, points: request.points, day: request.day, rounds: null }))
   return (
     <>
-      <Block title="Điểm theo ngày">
+      <Fold title="Điểm theo ngày">
         {data.days.length === 0 ? (
           <p className="m-0 text-[13px] text-muted">—</p>
         ) : (
@@ -438,16 +447,16 @@ function DesignerDetail({ data, linksBoard }: { data: DesignerMonth; linksBoard:
             ))}
           </dl>
         )}
-      </Block>
+      </Fold>
       <WorkTable title="Task thiết kế" rows={tasks} linksBoard={linksBoard} bound={false} />
       <WorkTable title="Yêu cầu theo đơn" rows={requests} linksBoard={linksBoard} bound />
-      <Block title="Chất lượng duyệt">
+      <Fold title="Chất lượng duyệt">
         <dl className="m-0 flex flex-col gap-1">
           <Fact label="Duyệt lần đầu">{formatNumber(data.quality.first)}</Fact>
           <Fact label="Duyệt 2-3 lần">{formatNumber(data.quality.few)}</Fact>
           <Fact label="Trên 3 lần">{formatNumber(data.quality.many)}</Fact>
         </dl>
-      </Block>
+      </Fold>
     </>
   )
 }

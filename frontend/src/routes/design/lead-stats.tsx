@@ -4,25 +4,19 @@ import {
   Button,
   ChartLegend,
   ColumnChart,
-  MOBILE_QUERY,
   QueryState,
   RankedBars,
-  Skeleton,
   StackedBar,
   formatNumber,
   percentOf,
-  useMediaQuery,
   type Query,
 } from '@vet/ui'
-import { DESIGN_STATUS_LABEL } from '../../lib/design-board-api'
-import type { DesignOverview, DesignOverviewCell, LeadStats } from '../../types/design-board'
-import { UNASSIGNED_LANE } from './board-lanes'
-import { Missing, SortHead, cellClass, firstClass } from './designer-performance'
+import type { LeadStats } from '../../types/design-board'
+import { Missing } from './designer-performance'
 
 /** Under this many decided rounds a return rate says little: it is shown dimmed and says so. */
 const FEW = 5
 const EMPTY_REVIEW = 'Chưa có vòng nào được duyệt hay trả lại trong tháng này theo bộ lọc.'
-const LOAD_TITLE = 'Tải theo designer'
 const EMPTY_DONE = 'Chưa có task nào xong trong tháng này theo bộ lọc.'
 const NO_KIND = 'Chưa phân loại'
 const CLOCK_HOURS = 'Giờ đồng hồ, tính cả đêm và Chủ nhật.'
@@ -38,32 +32,9 @@ const shareText = (part: number, whole: number): string => {
 const hours = (value: number): string => `${oneDecimal.format(value)} giờ`
 const dayMonth = (day: string): string => `${day.slice(8, 10)}/${day.slice(5, 7)}`
 
-/** What the load table counts per designer, in the order of the board's columns, then the late ones. */
-const LOAD = ['todo', 'in_progress', 'returned', 'submitted', 'paused', 'overdue'] as const
-type Load = (typeof LOAD)[number]
-const loadLabel = (key: Load): string => (key === 'overdue' ? 'Quá hạn' : DESIGN_STATUS_LABEL[key])
-
-interface LoadRow extends Record<Load, number> {
-  designer: string | null
-  name: string
-}
-
-/** The overview's cells added up over the stores, one row per designer by name; the tasks nobody holds come last. */
-function loadRows(cells: DesignOverviewCell[]): LoadRow[] {
-  const rows = new Map<string, LoadRow>()
-  for (const cell of cells) {
-    const key = cell.designer ?? ''
-    const row = rows.get(key) ?? { designer: cell.designer, name: cell.designer ? cell.designer_name || cell.designer : UNASSIGNED_LANE, todo: 0, in_progress: 0, returned: 0, submitted: 0, paused: 0, overdue: 0 }
-    for (const load of LOAD) row[load] += cell[load]
-    rows.set(key, row)
-  }
-  // A designer who holds nothing is no load.
-  return [...rows.values()].filter((row) => LOAD.some((load) => row[load] > 0))
-}
-
 function Kpi({ label, period, title, to, sub, value, children }: { label: string; period: string; title?: string; to?: string | null; sub?: string | null; value?: string; children: ReactNode }) {
   return (
-    <div title={title} className="flex min-w-0 flex-col gap-1 rounded-card border border-line p-4 mobile:first:col-span-2">
+    <div title={title} className="flex min-w-0 flex-col gap-1 rounded-card border border-line p-4">
       <span className="text-[12.5px] text-muted">
         {label} · {period}
       </span>
@@ -150,100 +121,30 @@ function Rates({
   )
 }
 
-function Load({ rows, caption, link }: { rows: LoadRow[]; caption: string; link: ((designer: string) => string) | null }) {
-  const phone = useMediaQuery(MOBILE_QUERY)
-  const [sort, setSort] = useState<{ key: 'name' | Load; direction: 'asc' | 'desc' }>({ key: 'name', direction: 'asc' })
-  const nobody = rows.find((row) => row.designer === null)
-  const sorted = rows
-    .filter((row) => row.designer !== null)
-    .sort((a, b) => {
-      const order = sort.key === 'name' ? a.name.localeCompare(b.name, 'vi') : a[sort.key] - b[sort.key]
-      return (sort.direction === 'asc' ? order : -order) || a.name.localeCompare(b.name, 'vi')
-    })
-  const ordered = nobody ? [...sorted, nobody] : sorted
-  const toggle = (key: 'name' | Load) => setSort((now) => ({ key, direction: now.key === key ? (now.direction === 'asc' ? 'desc' : 'asc') : key === 'name' ? 'asc' : 'desc' }))
-  const name = (row: LoadRow) =>
-    row.designer && link ? (
-      <Link to={link(row.designer)} className="underline-offset-2 hover:underline mobile:inline-flex mobile:min-h-11 mobile:items-center">
-        {row.name}
-      </Link>
-    ) : (
-      row.name
-    )
-  if (phone) {
-    return (
-      <ul aria-label={caption} className="m-0 flex list-none flex-col gap-2 p-0">
-        {ordered.map((row) => (
-          <li key={row.designer ?? ''} className="flex flex-col gap-1 rounded-card border border-divider p-3 text-[13px]">
-            <span className="font-medium [overflow-wrap:anywhere]">{name(row)}</span>
-            <span className="flex flex-wrap gap-x-3 gap-y-1 tabular-nums text-fg-2">
-              {LOAD.filter((load) => row[load] > 0).map((load) => (
-                <span key={load}>
-                  {loadLabel(load)} {formatNumber(row[load])}
-                </span>
-              ))}
-            </span>
-          </li>
-        ))}
-      </ul>
-    )
-  }
-  return (
-    <div className="overflow-x-auto rounded-card border border-divider">
-      <table className="w-full border-collapse text-[13px] tabular-nums">
-        <caption className="sr-only">{caption}</caption>
-        <thead>
-          <tr>
-            <SortHead first label="Designer" active={sort.key === 'name'} direction={sort.direction} onSort={() => toggle('name')} />
-            {LOAD.map((load) => (
-              <SortHead key={load} label={loadLabel(load)} active={sort.key === load} direction={sort.direction} onSort={() => toggle(load)} />
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {ordered.map((row) => (
-            <tr key={row.designer ?? ''}>
-              <th scope="row" className={firstClass}>
-                {name(row)}
-              </th>
-              {LOAD.map((load) => (
-                <td key={load} className={cellClass}>
-                  {row[load] === 0 ? <span className="text-muted">0</span> : formatNumber(row[load])}
-                </td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  )
-}
-
 /**
  * The Creative Lead's figures of a month (`?tab=lead` of the overview): the waiting time for approval, the returned
- * rounds by kind of design and by designer, the tasks done per day and week, and what each designer holds now. `stats`
- * is `design_overview.lead_stats` and `overview` the board's counts (null for a person who does not read the board);
- * each block shows as soon as its own read is in. `link` makes a list of the board under the same filters, null for a
- * person who cannot open the board: its figures are then plain text.
+ * rounds by kind of design and by designer, and the tasks done per day and week. `stats` is `design_overview.lead_stats`.
+ * What each designer holds now, the late, waiting and done tasks are the counts of the page's first view, which `onLoad` opens. `link`
+ * makes a list of the board under the same filters. Both are null for a person who cannot open the board: the figures
+ * are then plain text.
  */
 export function LeadStatsView({
   stats,
-  overview,
   month,
   filtered,
   onClear,
   link,
+  onLoad,
 }: {
   stats: Query<LeadStats>
-  overview: Query<DesignOverview> | null
   month: string
   filtered: boolean
   onClear: () => void
   link: ((extra: Record<string, string>) => string) | null
+  onLoad: (() => void) | null
 }) {
   const [grain, setGrain] = useState<'day' | 'week'>('day')
   const period = `tháng ${month.slice(5, 7)}`
-  const overdue = overview?.data ? overview.data.cells.reduce((total, cell) => total + cell.overdue, 0) : null
   const to = (extra: Record<string, string>, show: boolean): string | null => (link && show ? link(extra) : null)
   return (
     <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
@@ -258,16 +159,17 @@ export function LeadStatsView({
           const weekLabel = (start: string): string => dayMonth(start < `${month}-01` ? `${month}-01` : start)
           return (
             <>
-              <div className={`grid gap-3 mobile:grid-cols-2 ${overview ? 'grid-cols-5' : 'grid-cols-4'}`}>
+              <div className="grid grid-cols-4 gap-3 mobile:grid-cols-2">
+                {/* How many wait and how many are done are counts of the page's first view: said here only to a person who has not got it. */}
                 <Kpi
-                  label="Chờ duyệt"
+                  label="Chờ duyệt lâu nhất"
                   period="bây giờ"
                   to={to({ status: 'submitted' }, pending.count > 0)}
-                  value={formatNumber(pending.count)}
-                  sub={pending.oldest_hours === null ? null : `lâu nhất ${hours(pending.oldest_hours)}`}
+                  value={pending.oldest_hours === null ? '' : hours(pending.oldest_hours)}
+                  sub={pending.count === 0 ? 'Không có task chờ duyệt' : link ? null : `${formatNumber(pending.count)} task chờ duyệt`}
                   title={CLOCK_HOURS}
                 >
-                  {formatNumber(pending.count)}
+                  {pending.oldest_hours === null ? <Missing /> : hours(pending.oldest_hours)}
                 </Kpi>
                 <Kpi label="Chờ duyệt TB" period={period} sub={noReview ? null : `${shareText(le4h + h4_24, decided)} trong 24 giờ`} title={CLOCK_HOURS}>
                   {review.avg_hours === null ? <Missing /> : hours(review.avg_hours)}
@@ -275,14 +177,9 @@ export function LeadStatsView({
                 <Kpi label="Tỉ lệ trả lại" period={period} sub={noReview ? null : `${formatNumber(decided)} vòng`}>
                   {noReview ? <Missing /> : shareText(returns.total.returned, decided)}
                 </Kpi>
-                <Kpi label="Task xong" period={period} sub={throughput.per_day === null ? null : `TB ${oneDecimal.format(throughput.per_day)}/ngày`}>
-                  {formatNumber(throughput.total)}
+                <Kpi label="Task xong mỗi ngày TB" period={period} sub={link ? null : `${formatNumber(throughput.total)} task xong`}>
+                  {throughput.per_day === null ? <Missing /> : oneDecimal.format(throughput.per_day)}
                 </Kpi>
-                {overview ? (
-                  <Kpi label="Quá hạn" period="bây giờ" to={to({ due: 'overdue' }, Boolean(overdue))} value={formatNumber(overdue ?? 0)}>
-                    {overdue === null ? overview.loading ? <Skeleton className="h-7 w-12" /> : <Missing /> : formatNumber(overdue)}
-                  </Kpi>
-                ) : null}
               </div>
               <div className="grid grid-cols-3 gap-4 mobile:grid-cols-1">
                 <Block title="Task xong" period={period} className={noReview ? 'col-span-3 mobile:col-span-1' : 'col-span-2 mobile:col-span-1'}>
@@ -359,15 +256,10 @@ export function LeadStatsView({
           )
         }}
       </QueryState>
-      {overview ? (
-        <Block title={LOAD_TITLE} period="bây giờ">
-          <QueryState query={overview} rows={4}>
-            {(data) => {
-              const rows = loadRows(data.cells)
-              return rows.length === 0 ? <Empty text="Không có task nào khớp bộ lọc." /> : <Load rows={rows} caption={LOAD_TITLE} link={link ? (designer) => link({ designer }) : null} />
-            }}
-          </QueryState>
-        </Block>
+      {onLoad ? (
+        <Button size="sm" className="justify-self-start mobile:h-11" onClick={onLoad}>
+          Xem tải và task quá hạn theo designer
+        </Button>
       ) : null}
     </div>
   )

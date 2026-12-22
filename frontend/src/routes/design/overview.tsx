@@ -132,11 +132,10 @@ function OverviewScreen({ canBoard, canStats }: { canBoard: boolean; canStats: b
     ...(url.store ? { design_store: url.store } : {}),
     ...(url.legacy === '1' ? { legacy: 1 as const } : url.legacy === 'all' ? { legacy: 'all' as const } : {}),
   }
-  // The Creative Lead's figures read the board's own tasks, so the overview they take the load from names no source.
   const lead = canStats && url.tab === 'lead'
   const performance = canStats && !lead && (url.tab === 'performance' || !canBoard)
   const leadParams: LeadStatsQuery = { month, ...(scope ? { scope } : {}), ...(type ? { work_type: type } : {}), ...(url.store ? { design_store: url.store } : {}) }
-  const overview = useDesignOverview(lead ? leadParams : params, canBoard)
+  const overview = useDesignOverview(params, canBoard && !lead)
   const stats = useDesignerStats(params, performance)
   const leadStats = useDesignLeadStats(leadParams, lead)
   const options = useDesignBoardOptions(canBoard)
@@ -250,11 +249,12 @@ function OverviewScreen({ canBoard, canStats }: { canBoard: boolean; canStats: b
       {lead ? (
         <LeadStatsView
           stats={leadStats}
-          overview={canBoard ? overview : null}
           month={month}
           filtered={filtered}
           onClear={() => void setUrl({ scope: null, type: null, store: null })}
           link={canBoard ? leadLink : null}
+          // The figures are of the board's own tasks: the counts open on that source too.
+          onLoad={canBoard ? () => void setUrl({ tab: null, count: 'overdue', legacy: null }) : null}
         />
       ) : performance ? (
         <QueryState query={stats} rows={6}>
