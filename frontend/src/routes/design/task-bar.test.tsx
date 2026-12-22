@@ -125,6 +125,17 @@ describe('the page of a task: decision', () => {
     expect(within(checklist).getByText('Chưa sửa')).toBeTruthy()
   })
 
+  it('lists them in the decision too, to read only: the step covers the page', () => {
+    const data = inReview()
+    const note = { file_url: '/private/files/old.png', x: 0.5, y: 0.5, author: SELLER, creation: '2026-12-02 10:00:00', mine: 0 as const }
+    data.rounds[0]!.pins = [{ ...note, name: 'p1', note: 'Chữ lệch', resolved_at: '2026-12-03 09:00:00' }, { ...note, name: 'p2', note: 'Màu nhạt' }]
+    renderPage(data, true)
+    const checklist = within(screen.getByRole('dialog', { name: 'Duyệt kết quả' })).getByRole('region', { name: 'Ý góp ý lần 1' })
+    expect(within(checklist).getAllByRole('listitem').map((item) => /(Đã|Chưa) sửa$/.exec(item.textContent ?? '')?.[0])).toEqual(['Đã sửa', 'Chưa sửa'])
+    expect(within(checklist).queryAllByRole('button')).toEqual([])
+    expect(within(checklist).queryAllByRole('checkbox')).toEqual([])
+  })
+
   it('shows no image box for a round of links only', () => {
     renderPage(sheet({ task: fields({ status: 'submitted', designer: DESIGNER, rounds_count: 1 }), rounds: [round()], actions: actions(['approve', 'return'], {}, NOT_NOW) }), true)
     expect(within(screen.getByRole('dialog', { name: 'Duyệt kết quả' })).queryByRole('button', { name: /^Xem lớn/ })).toBeNull()

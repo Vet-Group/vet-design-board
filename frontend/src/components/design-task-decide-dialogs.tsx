@@ -14,6 +14,7 @@ import {
 import { DeadlineField } from './deadline-picker'
 import { Pictures, RoundFileCheck, roundPictures, type Picture } from './design-round-images'
 import { ReferenceCompare } from './design-reference-compare'
+import { FixedChecklist } from './design-round-pins'
 import { editSummary } from '../lib/design-round-edit'
 import { BackWord, CategoryPicker, DesignerSelect, isPast, PAST_DEADLINE, Step, useRequiredReason, useStepRun, type StepDone, type TaskPrefill } from './design-task-dialogs'
 import { DESIGN_STATUS_LABEL, type MoveRunner, newRequestKey, skuLabel, useApproveDesignTask, useChangeDesignCategory, usePauseDesignTask, useReturnDesignTask, useReviseDesignTask, useVoidDesignSku, useVoidDesignTask, useWithdrawDesignApproval } from '../lib/design-board-api'
@@ -31,6 +32,7 @@ export function DecisionStep({
   task,
   round,
   references = [],
+  answered,
   nameOf,
   move,
   onBack,
@@ -40,6 +42,8 @@ export function DecisionStep({
   round: DesignTaskRound
   /** The images of the brief the round may be compared with ("So sánh với ảnh tham khảo"). */
   references?: Picture[]
+  /** The earlier round whose notes this one answers: which are fixed is part of the decision. */
+  answered?: DesignTaskRound
   nameOf: NameOf
   move: MoveRunner
   onBack: () => void
@@ -95,6 +99,7 @@ export function DecisionStep({
         </div>
       ) : null}
       <ReferenceCompare references={references} round={round} />
+      {answered ? <FixedChecklist round={answered} /> : null}
       <ChangeBlock
         title="Thay đổi"
         fields={[{ field: 'status', label: 'Trạng thái', state: 'changed', before: DESIGN_STATUS_LABEL.submitted, value: DESIGN_STATUS_LABEL.done }]}

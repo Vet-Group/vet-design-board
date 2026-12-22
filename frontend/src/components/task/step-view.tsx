@@ -35,7 +35,7 @@ export function StepView({
   const round = data.rounds.at(-1)
   switch (step) {
     case 'decide':
-      return round ? <DecisionStep task={task} round={round} references={referencePictures(data)} nameOf={nameOf} move={move} onBack={onBack} onDone={onDone} /> : null
+      return round ? <DecisionStep task={task} round={round} references={referencePictures(data)} answered={pinnedRound(data.rounds, round.round_no)} nameOf={nameOf} move={move} onBack={onBack} onDone={onDone} /> : null
     case 'claim':
       return <OrderClaimStep task={task} options={options} move={move} onBack={onBack} onDone={onDone} />
     case 'submit':
