@@ -12,6 +12,7 @@ import { TaskActivity } from './design-task-activity'
 import { LarkFilesBlock } from './design-task-lark-files'
 import { WithdrawStep } from './design-task-withdraw'
 import { RecallStep } from './design-task-recall'
+import { StatusTag } from './task-tags'
 import {
   ErrorNotice,
   FieldRow,
@@ -41,17 +42,11 @@ import {
 } from '@vet/ui'
 import { AMAZON_LISTING_LABEL, CREATIVE_RATIO_LABEL, DESIGN_PRIORITIES, DESIGN_PRIORITY_LABEL, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, claimCategory, claimWithUndo, designTaskPath, isOrderTask, type MoveRunner, ORDER_REFUSED, skuLabel, type Undoable, unclaimWithUndo, type UndoMove, useApproveDesignTask, useCancelDesignFix, useClaimDesignTask, useDesignTask, useLockDesignPoints, useResumeDesignTask, useSetDesignPriority, useUnclaimDesignTask, VIDEO_REVIEW_LABEL } from '../lib/design-board-api'
 import { useDesignTaskChanged } from '../lib/design-board-realtime'
+import { WORK_STATUS } from '../lib/task-look'
 import type { DesignActionState, DesignBoardOptions, DesignBriefShape, DesignOrderSheet, DesignPriority, DesignPrintSpec, DesignTaskFields, DesignTaskLink, DesignTaskSheet as SheetData, DesignTaskStatus } from '../types/design-board'
 
-export const STATUS_TONE: Record<DesignTaskStatus, Tone> = {
-  todo: 'info',
-  in_progress: 'review',
-  submitted: 'attention',
-  returned: 'blocked',
-  done: 'success',
-  paused: 'neutral',
-  void: 'neutral',
-}
+/** The tone of a column of the board (its heading and its count); the badge of one task is `StatusTag`. */
+export const STATUS_TONE = Object.fromEntries(Object.entries(WORK_STATUS).map(([status, { tone }]) => [status, tone])) as Record<DesignTaskStatus, Tone>
 
 /** Whole days a task is late, at least one: a deadline passed this morning reads "Quá hạn 1 ngày". */
 export function lateDays(deadline: string, now: Date = new Date()): number {
@@ -674,7 +669,7 @@ function SheetBody({
       <div className="grid min-w-0 gap-3.5 min-[1100px]:grid-cols-[minmax(0,1fr)_340px] min-[1100px]:gap-5">
         <div className="flex min-w-0 flex-col gap-3.5">
           <div className="flex flex-wrap items-center gap-2">
-            <Badge tone={STATUS_TONE[task.status]}>{DESIGN_STATUS_LABEL[task.status]}</Badge>
+            <StatusTag task={task} labels={DESIGN_STATUS_LABEL} />
             <PriorityChip priority={task.priority} />
             <DueSoonBadge task={task} />
             <SheetSales task={task} />

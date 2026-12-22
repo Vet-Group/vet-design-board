@@ -5,6 +5,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { createPortal } from 'react-dom'
 import { Badge, Button, Checkbox, DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger, MOBILE_QUERY, Popover, PopoverContent, PopoverTrigger, Skeleton, cn, formatDate, formatNumber, formatServerDatetime, personColours, storeTone, useMediaQuery, type UiError } from '@vet/ui'
 import { PriorityChip, SalesChip, STATUS_TONE } from '../../components/design-task-sheet'
+import { StatusTag } from '../../components/task-tags'
 import { columnOf, DESIGN_COLUMNS, DESIGN_GRID_SORT_LIMIT, DESIGN_PRIORITY_LABEL, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, skuLabel, type DesignGrid } from '../../lib/design-board-api'
 import type { DesignBoardOptions, DesignGridGroup, DesignGridTotals, DesignPriority, DesignTaskRow } from '../../types/design-board'
 import { DueText, nameInitials, SkuText, storeLabel } from './board-card'
@@ -282,7 +283,7 @@ function gridColumns(options: DesignBoardOptions | null, withSales: boolean, lin
       header: 'Trạng thái',
       size: 120,
       accessorFn: (row) => STATUS_RANK.indexOf(columnOf(row)),
-      cell: ({ row }) => <Badge tone={STATUS_TONE[columnOf(row.original)]}>{DESIGN_STATUS_LABEL[columnOf(row.original)]}</Badge>,
+      cell: ({ row }) => <StatusTag task={row.original} labels={DESIGN_STATUS_LABEL} />,
     },
     {
       id: 'designer',

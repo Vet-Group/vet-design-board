@@ -135,6 +135,8 @@ export interface DesignSkuSuggestion {
   theme: string | null
   status: DesignTaskStatus
   is_legacy: 0 | 1
+  /** As on a card: an order task done with a fix asked of it reads "Cần sửa". */
+  fix_requested?: 0 | 1
 }
 
 export interface DesignBoardColumns {

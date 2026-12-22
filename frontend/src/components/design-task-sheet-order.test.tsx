@@ -141,6 +141,16 @@ describe('the sheet of an order task', () => {
     expect(screen.queryByText(ORDER_REFUSED)).toBeNull()
   })
 
+  it('says "Cần sửa" for a done task with a fix asked of it, and "Xong" for a plain done one', () => {
+    renderSheet(orderSheet({ task: orderTask({ status: 'done', fix_requested: 1, rounds_count: 1 }), rounds: [round()], actions: actions(['submit'], REFUSED, NOT_NOW) }))
+    expect(screen.getByText('Cần sửa')).toBeTruthy()
+    expect(screen.queryByText('Xong')).toBeNull()
+    cleanup()
+    renderSheet(orderSheet({ task: orderTask({ status: 'done', fix_requested: 0, rounds_count: 1 }), rounds: [round()], actions: actions([], REFUSED, NOT_NOW) }))
+    expect(screen.getByText('Xong')).toBeTruthy()
+    expect(screen.queryByText('Cần sửa')).toBeNull()
+  })
+
   it('shows the fix Fulfillment asked for, and the designer hands in one file again', () => {
     renderSheet(orderSheet({ task: orderTask({ status: 'done', fix_requested: 1, fix_note: 'Cạnh bị cắt', rounds_count: 1 }), rounds: [round()], actions: actions(['submit'], REFUSED, NOT_NOW) }))
     expect(screen.getAllByText('Cần sửa file').length).toBeGreaterThan(0)

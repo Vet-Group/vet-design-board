@@ -33,6 +33,7 @@ import {
 } from '@vet/ui'
 import { CreateTaskDialog, type TaskPrefill } from '../../components/design-task-dialogs'
 import { DesignTaskSheet, PriorityChip, STATUS_TONE, SalesChip } from '../../components/design-task-sheet'
+import { StatusTag } from '../../components/task-tags'
 import { boardKey, claimWithUndo, DESIGN_COLUMNS, DESIGN_FEATURE, DESIGN_OVERVIEW_PATH, DESIGN_GRID_SORT_LIMIT, DESIGN_ROWS_PAGE, DESIGN_SHOWN_MAX, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, skuLabel, useAssignDesignTask, useBoardPatch, useDesignBoard, useDesignBoardOptions, useDesignColumnPage, useChangeDesignCategory, useClaimDesignTask, useDesignFilterTotals, useDesignGrid, useDesignRows, useDesignSuggest, useOptimisticMove, useSetDesignPriority, useUnclaimDesignTask, useUpdateDesignTask, type ShownCards, type UndoMove } from '../../lib/design-board-api'
 import { useDesignTaskMoves } from '../../lib/design-board-realtime'
 import { presetFor, readPresetChoice, writePresetChoice, type BoardPresetId } from '../../lib/remembered-design-board'
@@ -712,7 +713,7 @@ function listColumns(options: DesignBoardOptions | null, onOpen: (name: string) 
       id: 'status',
       header: 'Trạng thái',
       enableSorting: false,
-      cell: ({ row }) => <Badge tone={STATUS_TONE[row.original.status]}>{DESIGN_STATUS_LABEL[row.original.status]}</Badge>,
+      cell: ({ row }) => <StatusTag task={row.original} labels={DESIGN_STATUS_LABEL} />,
     },
     { id: 'priority', header: 'Ưu tiên', cell: ({ row }) => (row.original.priority ? <PriorityChip priority={row.original.priority} /> : '—') },
     { id: 'deadline', header: 'Hạn', cell: ({ row }) => <span className="whitespace-nowrap tabular-nums">{row.original.deadline ? <DueText card={row.original} /> : '—'}</span> },
@@ -1227,7 +1228,7 @@ function BoardScreen({ scope, mayCreate: mayAsk, mayManage, mayWork, mayDecide }
           <span className="shrink-0 font-mono text-[12.5px] font-medium">{row.sku}</span>
           <span className="min-w-0 flex-1 truncate text-muted">{row.theme ?? ''}</span>
           {row.is_legacy ? <Badge tone="neutral">Lark</Badge> : null}
-          <Badge tone={STATUS_TONE[row.status]}>{DESIGN_STATUS_LABEL[row.status]}</Badge>
+          <StatusTag task={row} labels={DESIGN_STATUS_LABEL} />
         </>
       )}
     />

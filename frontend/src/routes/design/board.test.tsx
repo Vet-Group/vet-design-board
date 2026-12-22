@@ -4,7 +4,7 @@ import { autoScrollForElements } from '@atlaskit/pragmatic-drag-and-drop-auto-sc
 import userEvent from '@testing-library/user-event'
 import { NuqsAdapter } from 'nuqs/adapters/react-router/v7'
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { addDays, SessionProvider, todayInVietnam, type UiError, type Query } from '@vet/ui'
 import { bootOf, bootState, settleThenCleanup, mockViewport, query } from '@vet/ui/test-support'
 import { mockListSizes } from '../../test-support/list-sizes'
@@ -903,6 +903,22 @@ describe('DesignBoard columns and cards', () => {
     await userEvent.keyboard('{ArrowDown}')
     await userEvent.click(await screen.findByRole('option', { name: /MUG-ABC9/ }))
     await waitFor(() => expect(new URLSearchParams(window.location.search).get('task')).toBe('DT-0009'))
+  })
+
+  it('says "Cần sửa" for an order task done with a fix asked of it, in the list view and under the search box, and keeps the words of the others', async () => {
+    const statuses = [['todo', 'Chờ làm'], ['in_progress', 'Đang thiết kế'], ['submitted', 'Chờ duyệt'], ['returned', 'Cần sửa'], ['done', 'Xong'], ['paused', 'Tạm ngưng'], ['void', 'Đã huỷ']] as const
+    const tasks = [...statuses.map(([status, said]) => ({ status, said, fix_requested: 0 as const })), { status: 'done' as const, said: 'Cần sửa', fix_requested: 1 as const }]
+    state.rows = query({ rows: tasks.map(({ status, fix_requested }, at) => row({ name: `DT-${at}`, work_type: 'order', status, fix_requested })), total: tasks.length })
+    state.suggest.q = tasks.map(({ status, fix_requested }, at) => ({ name: `DT-${at}`, sku: `MUG-ABC${at}`, theme: null, status, is_legacy: 0, fix_requested }))
+    onTestFinished(mockListSizes())
+    renderBoard('/design/board?view=list')
+    // A computer draws the list as the grid.
+    const list = within(await screen.findByRole('grid', { name: 'Lưới task thiết kế' }))
+    for (const label of new Set(tasks.map((task) => task.said))) expect(list.getAllByText(label)).toHaveLength(tasks.filter((task) => task.said === label).length)
+    await userEvent.type(screen.getByRole('combobox', { name: 'Tìm SKU' }), 'MUG-ABC')
+    const offered = await screen.findAllByRole('option')
+    expect(offered).toHaveLength(tasks.length)
+    offered.forEach((option, at) => expect(within(option).getByText(tasks[at]?.said ?? '')).toBeTruthy())
   })
 
   it('draws compact cards by default, switches to wide with the "Gọn" toggle and remembers the choice of the person', async () => {

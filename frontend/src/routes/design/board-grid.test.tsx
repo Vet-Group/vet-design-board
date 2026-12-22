@@ -251,6 +251,12 @@ describe('BoardGrid', () => {
     expect(screen.queryByRole('menuitemradio', { name: 'Sales' })).toBeNull()
   })
 
+  it('says "Cần sửa" for an order task done with a fix asked of it, and "Xong" for a plain done one', () => {
+    renderGrid({ rows: [row({ name: 'DT-1', sku: 'TEE-1', work_type: 'order', status: 'done', fix_requested: 1 }), row({ name: 'DT-2', sku: 'TEE-2', work_type: 'order', status: 'done', fix_requested: 0 })] })
+    expect(screen.getAllByText('Cần sửa')).toHaveLength(1)
+    expect(screen.getAllByText('Xong')).toHaveLength(1)
+  })
+
   it('groups by status in the order of the board, nobody first by designer, with counts, and folds a group or all of them', async () => {
     const { unmount } = renderGrid({ group: 'status' })
     const groups = () => within(grid()).getAllByRole('button', { expanded: true }).map((button) => button.textContent)
