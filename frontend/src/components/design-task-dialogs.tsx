@@ -1007,24 +1007,26 @@ export function OrderCategoryPicker({ options, value, onChange, locked }: { opti
  */
 /**
  * `dropped`: image files dropped on the sheet to open the step, added as if picked. `pinned`: the earlier round whose pins
- * the new round answers; the designer ticks the ones they fixed.
+ * the new round answers; the designer ticks the ones they fixed. `fileOnly`: an order that takes no link this time.
  */
 export function SubmitStep({
   round,
   options,
   pinned,
+  fileOnly,
   ...props
 }: {
   task: DesignTaskFields
   round?: DesignTaskRound
   pinned?: DesignTaskRound
+  fileOnly?: boolean
   options?: DesignBoardOptions | null
   dropped?: readonly File[]
   move: MoveRunner
   onBack: () => void
   onDone: StepDone
 }) {
-  return round ? <EditResultStep {...props} round={round} /> : <SendResultStep {...props} options={options} pinned={pinned} />
+  return round ? <EditResultStep {...props} round={round} /> : <SendResultStep {...props} options={options} pinned={pinned} fileOnly={fileOnly} />
 }
 
 /**
@@ -1174,6 +1176,7 @@ function SendResultStep({
   task,
   options,
   pinned,
+  fileOnly,
   dropped,
   move,
   onBack,
@@ -1182,6 +1185,7 @@ function SendResultStep({
   task: DesignTaskFields
   options?: DesignBoardOptions | null
   pinned?: DesignTaskRound
+  fileOnly?: boolean
   dropped?: readonly File[]
   move: MoveRunner
   onBack: () => void
@@ -1206,7 +1210,7 @@ function SendResultStep({
       }
     >
       <SendCategory task={task} options={options} form={form} />
-      {order ? (
+      {order && !fileOnly ? (
         <PickerField label="Cách giao">
           {(aria) => (
             <Combobox

@@ -6,7 +6,7 @@ import type { MoveRunner } from '../../lib/design-board-api'
 import type { DesignBoardOptions, DesignTaskRound, DesignTaskSheet as SheetData } from '../../types/design-board'
 import { PREVIEW_TYPES, resultTakes, SendCategory, SendLinks, SendNote, SendWord, useSendResult, type StepDone } from '../design-task-dialogs'
 import type { useFreshFiles } from './fresh-files'
-import { specText } from './order-block'
+import { specText, takesNasLink } from './order-block'
 import { UploadZone } from './upload-zone'
 
 /** Where the foot of the page takes what belongs to the open form: what is still missing, and its button. */
@@ -114,13 +114,13 @@ export function SubmitPanel({
               </div>
             ) : null}
           </UploadZone>
-          {order ? (
+          {!order ? (
+            <SendLinks form={form} />
+          ) : takesNasLink(data) ? (
             <Button variant="ghost" size="sm" className="-ml-2.5 justify-self-start mobile:h-11" disabled={form.busy} onClick={() => form.deliver(byLink ? 'file' : 'link')}>
               {byLink ? 'Gửi Print file ở đây' : 'Gửi link NAS và ảnh xem trước'}
             </Button>
-          ) : (
-            <SendLinks form={form} />
-          )}
+          ) : null}
         </div>
       </div>
       <SendCategory task={task} options={options} form={form} />

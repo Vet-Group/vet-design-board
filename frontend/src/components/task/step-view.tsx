@@ -7,6 +7,7 @@ import { AnnotateStep, AssignStep, EditBriefStep, OrderClaimStep, SubmitStep, ty
 import { RecallStep } from '../design-task-recall'
 import { WithdrawStep } from '../design-task-withdraw'
 import type { Step } from './actions'
+import { takesNasLink } from './order-block'
 
 /** The step of a move: what it asks before it is made. */
 export function StepView({
@@ -38,7 +39,7 @@ export function StepView({
     case 'claim':
       return <OrderClaimStep task={task} options={options} move={move} onBack={onBack} onDone={onDone} />
     case 'submit':
-      return <SubmitStep task={task} options={options} pinned={pinnedRound(data.rounds, (round?.round_no ?? 0) + 1)} dropped={dropped ?? undefined} move={move} onBack={onBack} onDone={onDone} />
+      return <SubmitStep task={task} options={options} fileOnly={!takesNasLink(data)} pinned={pinnedRound(data.rounds, (round?.round_no ?? 0) + 1)} dropped={dropped ?? undefined} move={move} onBack={onBack} onDone={onDone} />
     case 'edit':
       return round ? <SubmitStep task={task} round={round} dropped={dropped ?? undefined} move={move} onBack={onBack} onDone={onDone} /> : null
     case 'recall':
