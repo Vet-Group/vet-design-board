@@ -3,11 +3,13 @@ import type { ReactNode } from 'react'
 /**
  * What the page is for, always in reach: a sentence on what comes next and the moves, stuck to the foot of the window
  * and above the tab bar on a phone. `over` floats on its top edge (the message of what was done), so it never covers a
- * button however tall the bar is. Without a `note` only `over` is there.
+ * button however tall the bar is. Without a `note` only `over` is there. The frame of the page has room under its
+ * content on a phone only: a bar pulled down where there is none makes the document taller than the frame, and the menu
+ * scrolls away by as much.
  */
 export function SubmitBar({ note, over, children }: { note: string | null; over?: ReactNode; children?: ReactNode }) {
   return (
-    <div className="sticky bottom-0 z-10 -mx-(--vet-main-pad-x) -mb-(--vet-main-pad-y) mt-auto mobile:bottom-(--vet-tabbar-h)">
+    <div className="sticky bottom-0 z-10 -mx-(--vet-main-pad-x) mt-auto mobile:bottom-(--vet-tabbar-h) mobile:-mb-(--vet-main-pad-y)">
       <div className="pointer-events-none absolute inset-x-0 bottom-full flex justify-end px-(--vet-main-pad-x) pb-3">{over}</div>
       {note === null ? null : (
         <div role="region" aria-label="Thao tác với task" className="border-t border-line bg-surface">

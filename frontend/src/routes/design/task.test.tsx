@@ -582,3 +582,21 @@ it('keeps the bar above the tab bar of a phone, one move and the menu within rea
   expect(foot().parentElement!.className).toContain('mobile:bottom-(--vet-tabbar-h)')
   expect(within(foot()).getAllByRole('button').map((button) => button.textContent)).toEqual(['Thêm', 'Trả lại việc', 'Gửi kết quả'])
 })
+
+it('pulls the bar down only where the frame leaves room under the page, so the menu stays put on a desktop', () => {
+  state.tasks.T1 = task('T1', { status: 'in_progress', designer: DESIGNER })
+  open('/design/task/T1')
+  const classes = foot().parentElement!.className.split(' ')
+  expect(classes).toContain('mobile:-mb-(--vet-main-pad-y)')
+  expect(classes).not.toContain('-mb-(--vet-main-pad-y)')
+})
+
+it.each([
+  ['an order due within hours', { due_soon: true }, 'Gấp'],
+  ['an urgent task', { priority: 2 as const }, 'Ưu tiên khẩn'],
+])('says beside the status that %s is urgent', (_, extra, badge) => {
+  state.tasks.T1 = orderTask('T1', { status: 'in_progress', designer: DESIGNER, ...extra })
+  open('/design/task/T1')
+  const header = screen.getByRole('heading', { level: 1 }).closest('header')!
+  expect(within(header).getByText(badge).previousElementSibling?.textContent).toBe('Đang làm')
+})
