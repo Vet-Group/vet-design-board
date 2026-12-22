@@ -48,7 +48,8 @@ import type { DateField } from './board-created-filter'
 import { SCOPE_SETUP, storesOf } from './board-scope'
 import { SuggestSearch } from './board-suggest'
 import { condFilter, parseCond, type FreeCond } from './board-free-filter'
-import { FilterBar, type DisplayItem } from './board-filter-bar'
+import { FILTER_BUTTON, FilterBar, type DisplayItem } from './board-filter-bar'
+import { bothSources } from './board-totals'
 import { DUE, PRIORITY_FILTER } from './board-filter-defs'
 import { Toggle } from './board-toggle'
 import { ColumnScroll, DragCard, DropColumn, laneKey, scrollWhileHeld, useBoardDrag, type BoardDrag } from './board-drag'
@@ -735,24 +736,24 @@ export function overviewLink(scope: string, legacy: number | null | undefined): 
 }
 
 /**
- * What the count of a list view covers, said above it. The views count different tasks (the board leaves the void and,
+ * What the count of a list view covers, said above it, but for what a chip of the filters says already; null when the
+ * chips say it all. The views count different tasks (the board leaves the void and,
  * by default, the done tasks of past months out; the list, the grid and the pictures count every status and the Lark
  * history), which otherwise reads as a wrong count. The pictures view's pager already says its tasks have a picture.
- * "Quá hạn" keeps only the open tasks past their deadline (`design_board._where`); a status in the free filter narrows
- * the statuses in a way too long to say here.
+ * "Quá hạn" keeps only the open tasks past their deadline (`design_board._where`), which its chip does not say. `preset`:
+ * the role's view is on, whose status or open tasks are no chip (`filterChips`).
  */
-export function countScope(url: { status?: DesignTaskStatus | null; open?: number | null; legacy?: number | null; due?: string | null }, free: FreeCond | null): string {
-  const overdue = url.due === 'overdue'
+export function countScope(url: { status?: DesignTaskStatus | null; open?: number | null; legacy?: number | null; due?: string | null }, free: FreeCond | null, preset = false): string | null {
   const statuses = url.status
-    ? `chỉ ${DESIGN_STATUS_LABEL[url.status]}${overdue ? ', quá hạn' : ''}`
-    : overdue
-      ? 'chỉ task quá hạn chưa xong'
-      : free?.rows.some((row) => row.field === 'status')
-        ? 'theo bộ lọc trạng thái'
-        : url.open
-          ? 'chưa xong'
+    ? preset && `chỉ ${DESIGN_STATUS_LABEL[url.status]}`
+    : url.open
+      ? preset && 'chưa xong'
+      : url.due === 'overdue'
+        ? 'chỉ task chưa xong'
+        : free?.rows.some((row) => row.field === 'status')
+          ? null
           : 'mọi trạng thái, gồm Xong cũ'
-  return [statuses, url.legacy == null ? 'gồm lịch sử Lark' : url.legacy ? 'chỉ lịch sử Lark' : 'chỉ task ERP'].join(' · ')
+  return [statuses, url.legacy == null && 'gồm lịch sử Lark'].filter(Boolean).join(' · ') || null
 }
 
 export { Toggle }
@@ -1044,7 +1045,6 @@ function BoardScreen({ scope, mayCreate: mayAsk, mayManage, mayWork, mayDecide }
     const patch = !on ? off : (gallery || grid) && next.view ? { ...next, view: grid ? ('grid' as const) : ('gallery' as const) } : next
     go({ ...patch, page: 1 })
   }
-  const clear = () => go({ ...CLEARED, page: 1 })
 
   // What a load reads is the board as the last render left it.
   const latest = useRef({ data: board.data })
@@ -1136,43 +1136,49 @@ function BoardScreen({ scope, mayCreate: mayAsk, mayManage, mayWork, mayDecide }
   const reviewPreset = presetOn && presetId === 'review'
   const ownFilters = activeFilters - (presetOn && preset ? preset.counted : 0)
   const emptyText = scope ? SCOPE_SETUP[scope].empty : EMPTY
-  // No task at all (a first run): not a filter to clear, but a first task to create for a person who may.
-  const empty = options.data?.has_tasks === false ? (
-    <span className="flex flex-col items-start gap-2">
-      {emptyText}
-      {mayCreate ? (
-        <Button size="sm" variant="primary" className="mobile:h-11" onClick={() => create()}>
-          Tạo task
-        </Button>
-      ) : null}
-    </span>
-  ) : queueOn && ownFilters === 0 ? (
-    <span className="flex flex-col items-start gap-2">
-      {presetId === 'queue' ? OPEN_EMPTY : QUEUE_EMPTY}
-      <Button size="sm" className="mobile:h-11" onClick={() => choosePreset(false)}>
-        Xem tất cả task
-      </Button>
-    </span>
-  ) : coverOnly ? (
-    <span className="flex flex-col items-start gap-2">
-      {filtered ? NO_MATCH : NO_PICTURE}
-      <Button size="sm" className="mobile:h-11" onClick={() => setFilter({ cover: 'all' })}>
-        Hiện cả task chưa có ảnh
-      </Button>
-    </span>
-  ) : filtered ? (
-    <span className="flex flex-col items-start gap-2">
-      {NO_MATCH}
-      <Button size="sm" className="mobile:h-11" onClick={clear}>
-        Xoá bộ lọc
-      </Button>
-    </span>
-  ) : (
-    emptyText
-  )
+  // The text searched is no filter to count, but it is one to clear.
+  const mayClear = ownFilters > 0 || Boolean(url.q?.trim())
+  // The one button of an empty view: the first task of a first run for a person who may create it, every task when the
+  // role's view holds none, the tasks with no picture, or the filters to clear.
+  const offer =
+    options.data?.has_tasks === false ? (mayCreate ? 'create' : null) : queueOn && ownFilters === 0 ? 'all' : coverOnly ? 'cover' : !filtered ? null : mayClear ? 'clear' : presetOn ? 'all' : null
+  const failed = list ? rows.error : board.error
+  const viewEmpty = !failed && (list ? rows.data?.total === 0 : !board.offline && boardEmpty)
+  // What the empty view offers is not offered above it a second time.
+  const offered = viewEmpty ? offer : null
   // Keeps the role preset: the filters of the person go, the view of their role stays.
   // The preset's sort is only a default: the sort the person chose stays.
   const clearOwn = () => go({ ...CLEARED, ...(presetOn && preset ? { ...preset.on, ...(url.sort ? { sort: url.sort } : {}) } : {}), page: 1 })
+  // The button leaves with the filters: the focus goes to "Lọc", as from the line above.
+  const clearBelow = () => {
+    clearOwn()
+    requestAnimationFrame(() => document.getElementById(FILTER_BUTTON)?.focus())
+  }
+  const empty =
+    offer === null ? (
+      emptyText
+    ) : (
+      <span className="flex flex-col items-start gap-2">
+        {offer === 'create' ? emptyText : queueOn && offer === 'all' ? (presetId === 'queue' ? OPEN_EMPTY : QUEUE_EMPTY) : offer === 'cover' && !filtered ? NO_PICTURE : NO_MATCH}
+        {offer === 'create' ? (
+          <Button size="sm" variant="primary" className="mobile:h-11" aria-keyshortcuts="N" onClick={() => create()}>
+            Tạo task
+          </Button>
+        ) : offer === 'all' ? (
+          <Button size="sm" className="mobile:h-11" onClick={() => choosePreset(false)}>
+            Xem tất cả task
+          </Button>
+        ) : offer === 'cover' ? (
+          <Button size="sm" className="mobile:h-11" onClick={() => setFilter({ cover: 'all' })}>
+            Hiện cả task chưa có ảnh
+          </Button>
+        ) : (
+          <Button size="sm" className="mobile:h-11" onClick={clearBelow}>
+            Xoá lọc
+          </Button>
+        )}
+      </span>
+    )
   const boardCards = columns?.flatMap((column) => column.cards) ?? []
   // The cards of a folded column are out of sight: they leave the selection.
   // So are those of a shut lane.
@@ -1236,9 +1242,12 @@ function BoardScreen({ scope, mayCreate: mayAsk, mayManage, mayWork, mayDecide }
   // filters wait in the panel "Lọc" (`FilterBar`), and each one that is on there is a chip under the row.
   const lead = preset ? (
     <div role="group" aria-label="Chế độ xem" className="flex gap-1">
-      <Button size="sm" className="mobile:h-11" variant={presetOn ? 'secondary' : 'ink'} aria-pressed={!presetOn} onClick={() => choosePreset(false)}>
-        Tất cả
-      </Button>
+      {/* On a phone these wait in the sheet "Lọc", never in sight beside the empty view's button. */}
+      {offered === 'all' && !phone ? null : (
+        <Button size="sm" className="mobile:h-11" variant={presetOn ? 'secondary' : 'ink'} aria-pressed={!presetOn} onClick={() => choosePreset(false)}>
+          Tất cả
+        </Button>
+      )}
       <Button size="sm" className="mobile:h-11" variant={presetOn ? 'ink' : 'secondary'} aria-pressed={presetOn} aria-keyshortcuts={preset.keyed ? 'Q' : undefined} onClick={() => choosePreset(true)}>
         {preset.label}
       </Button>
@@ -1292,8 +1301,12 @@ function BoardScreen({ scope, mayCreate: mayAsk, mayManage, mayWork, mayDecide }
         { key: 'priority', label: 'Ưu tiên trước', checked: url.sort === PRIORITY_FIRST, onChange: (next) => go({ sort: next ? PRIORITY_FIRST : queueOn && presetId === 'mine' ? QUEUE_SORT : null }) },
         { key: 'density', label: 'Gọn', checked: cardDensity === 'compact', onChange: (next) => setCardDensity(next ? 'compact' : 'wide') },
       ]
+  const covers = countScope(url, free, reviewPreset || queueOn)
+  // The points of the two sources are never one sum: until the filters are known to match one, the grid's bar shows none
+  // (an answer that leaves a source out is of the filters before these).
+  const splitPoints = !partner && url.legacy == null && (filterTotals.data?.erp && filterTotals.data.lark ? bothSources(filterTotals.data) : true)
   // On a phone it is the 44px "+" beside the SKU search, not a button of the header's row.
-  const createButton = mayCreate ? (
+  const createButton = mayCreate && offered !== 'create' ? (
     <Button variant="primary" size="touch" aria-keyshortcuts="N" disabled={!options.data} onClick={() => create()} className="mobile:w-11 mobile:px-0">
       <Plus className="size-4" aria-hidden />
       <span className="mobile:sr-only">Tạo task</span>
@@ -1374,8 +1387,10 @@ function BoardScreen({ scope, mayCreate: mayAsk, mayManage, mayWork, mayDecide }
         create={createButton}
         display={display}
         totals={partner ? null : { data: filterTotals.data, loading: filterTotals.loading, error: filterTotals.error }}
+        footer={grid}
         ownFilters={ownFilters}
         onClear={clearOwn}
+        clearBelow={offered === 'clear' || (Boolean(failed) && mayClear)}
       />
       {options.error ? <ErrorNotice error={options.error} /> : null}
       {list && !grid && rows.data?.truncated ? (
@@ -1383,10 +1398,10 @@ function BoardScreen({ scope, mayCreate: mayAsk, mayManage, mayWork, mayDecide }
           Quá {formatNumber(DESIGN_GRID_SORT_LIMIT)} task thì hàng đợi chỉ xếp {formatNumber(DESIGN_GRID_SORT_LIMIT)} task đầu theo hạn. Lọc thêm để thấy hết.
         </Notice>
       ) : null}
-      {list && !rows.error ? <p className="m-0 text-[12.5px] text-muted">Phạm vi: {countScope(url, free)}</p> : null}
+      {list && !rows.error && covers ? <p className="m-0 text-[12.5px] text-muted">Phạm vi: {covers}</p> : null}
       {list ? (
         rows.error ? (
-          <Retry error={rows.error} onRetry={rows.reload} onClear={noFilter ? undefined : clear} />
+          <Retry error={rows.error} onRetry={rows.reload} onClear={mayClear ? clearBelow : undefined} />
         ) : grid && rows.offline && !rows.data ? (
           <OfflineNotice onRetry={rows.reload} />
         ) : grid ? (
@@ -1395,6 +1410,7 @@ function BoardScreen({ scope, mayCreate: mayAsk, mayManage, mayWork, mayDecide }
             grid={gridRead}
             options={options.data}
             withSales={withSales}
+            splitPoints={splitPoints}
             group={url.group}
             sort={url.sort ?? ''}
             setup={{ cols: url.cols, csize: url.csize, rowh: url.rowh }}
@@ -1450,7 +1466,7 @@ function BoardScreen({ scope, mayCreate: mayAsk, mayManage, mayWork, mayDecide }
           </div>
         )
       ) : board.error ? (
-        <Retry error={board.error} onRetry={board.reload} onClear={noFilter ? undefined : clear} />
+        <Retry error={board.error} onRetry={board.reload} onClear={mayClear ? clearBelow : undefined} />
       ) : board.offline ? (
         <OfflineNotice onRetry={board.reload} />
       ) : !columns ? (
@@ -1546,14 +1562,14 @@ function BoardScreen({ scope, mayCreate: mayAsk, mayManage, mayWork, mayDecide }
   )
 }
 
-/** "Xoá bộ lọc" beside "Thử lại": a filter of a shared link the server refuses would otherwise fail again on every try. */
+/** "Xoá lọc" beside "Thử lại": a filter of a shared link the server refuses would otherwise fail again on every try. */
 function Retry({ error, onRetry, onClear }: { error: UiError; onRetry: () => void; onClear?: () => void }) {
   return (
     <div className="flex flex-col items-start gap-2">
       <ErrorNotice error={error} />
       <div className="flex gap-2">
         <Button size="touch" onClick={onRetry}>Thử lại</Button>
-        {onClear ? <Button size="touch" onClick={onClear}>Xoá bộ lọc</Button> : null}
+        {onClear ? <Button size="touch" onClick={onClear}>Xoá lọc</Button> : null}
       </div>
     </div>
   )

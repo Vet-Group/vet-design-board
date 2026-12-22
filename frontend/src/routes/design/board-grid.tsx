@@ -575,11 +575,15 @@ const GridRow = memo(function GridRow({ row, itemKey, number, index, at, measure
 /** What the orders total of a grid past `DESIGN_GRID_SORT_LIMIT` tasks adds up: the rows the server reads, in its order. */
 const PARTIAL_SUM = `Cộng đơn của ${formatNumber(DESIGN_GRID_SORT_LIMIT)} task đầu: task trên bảng trước, rồi theo hạn`
 
+/** Why the bar adds up no points over tasks of the board and rows from Lark: they are paid from different books. */
+const SPLIT_POINTS = 'Điểm ERP và điểm Lark tính riêng, xem ở dòng trên lưới'
+
 export function BoardGrid({
   user,
   grid,
   options,
   withSales,
+  splitPoints = false,
   group,
   sort,
   setup,
@@ -596,6 +600,8 @@ export function BoardGrid({
   grid: DesignGrid
   options: DesignBoardOptions | null
   withSales: boolean
+  /** The rows are of both sources (or it is not known yet): the bar shows no sum of their points. */
+  splitPoints?: boolean
   group: GridGroup | null
   /** The `sort` of the address. */
   sort: string
@@ -1173,7 +1179,11 @@ export function BoardGrid({
                     style={pinned(column.id)}
                   >
                     {/* The server adds the rounds and the points up over every task; the orders, over the rows it read. */}
-                    {sum !== undefined && totals.truncated && column.id === 'sales' ? (
+                    {splitPoints && column.id === 'points' ? (
+                      <span title={SPLIT_POINTS}>
+                        —<span className="sr-only"> ({SPLIT_POINTS})</span>
+                      </span>
+                    ) : sum !== undefined && totals.truncated && column.id === 'sales' ? (
                       <span title={PARTIAL_SUM}>
                         {content}
                         <span className="sr-only"> ({PARTIAL_SUM})</span>
@@ -1190,7 +1200,7 @@ export function BoardGrid({
       </div>
       {totals.truncated && totals.groups ? (
         <p className="m-0 text-[12.5px] text-muted">
-          Mỗi nhóm chỉ đếm và cộng điểm trên {formatNumber(DESIGN_GRID_SORT_LIMIT)} task đầu (task trên bảng trước, rồi theo hạn); hàng Tổng cộng lượt gửi và điểm trên mọi task.
+          Mỗi nhóm chỉ đếm và cộng điểm trên {formatNumber(DESIGN_GRID_SORT_LIMIT)} task đầu (task trên bảng trước, rồi theo hạn); hàng Tổng cộng lượt gửi{splitPoints ? '' : ' và điểm'} trên mọi task.
         </p>
       ) : null}
       {tip
