@@ -1,7 +1,7 @@
 import { ArrowLeft, ChevronLeft, ChevronRight } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { Button, cn, ErrorNotice, formatNumber, hasFeature, LoadingRows, MOBILE_QUERY, NotFound, Notice, OfflineNotice, parseServerDatetime, QueryState, Skeleton, useBoot, useMediaQuery, type UiError } from '@vet/ui'
+import { Button, cn, ErrorNotice, formatNumber, hasFeature, LoadingRows, NotFound, Notice, OfflineNotice, parseServerDatetime, QueryState, Skeleton, useBoot, type UiError } from '@vet/ui'
 import { SheetDrop } from '../../components/design-sheet-drop'
 import { CommentForm } from '../../components/design-task-comments'
 import type { NameOf } from '../../components/design-task-decide-dialogs'
@@ -205,7 +205,6 @@ function TaskBody({
   onOpen: (task: string, context?: ListContext | null) => void
 }) {
   const { task } = data
-  const phone = useMediaQuery(MOBILE_QUERY)
   const [query] = useSearchParams()
   const asked = query.get('step')
   const [creating, setCreating] = useState<TaskPrefill | null>(null)
@@ -322,7 +321,7 @@ function TaskBody({
             <Timeline
               comments={data.comments}
               events={data.events}
-              round={data.rounds.at(-1)}
+              rounds={data.rounds}
               nameOf={nameOf}
               active={active}
               setActive={setActive}
@@ -348,7 +347,7 @@ function TaskBody({
             <ErrorNotice error={failure} />
           </div>
         ) : null}
-        <ActionBar foot barRef={bar} entries={entries} states={states} busy={busy || !options} onPress={press} fold={phone ? 'phone' : 'desktop'} onCopyLink={copyLink} />
+        <ActionBar foot={workStatusOf(task)} barRef={bar} entries={entries} states={states} busy={busy || !options} onPress={press} onCopyLink={copyLink} />
         {rights.work && handedIn ? <NextWork key={workStatusOf(task)} task={task.name} main={!mainMove} onOpen={onOpen} /> : null}
       </SubmitBar>
       {step && options ? <StepDialog key={step} about={title} writtenRef={writtenRef} step={step} data={data} options={options} nameOf={nameOf} move={move} dropped={dropped} onBack={back} onDone={stepDone} onCreateFrom={setCreating} /> : null}

@@ -4,12 +4,17 @@ import { skuLabel } from '../../lib/design-board-api'
 import type { DesignBriefShape, DesignOrderSheet, DesignPrintSpec, DesignTaskFields } from '../../types/design-board'
 import { Block, BriefLine, dash } from './brief'
 
+/** The backgrounds a Print Spec asks for, in the words the catalogue of the Workspace uses. */
+const BACKGROUND_LABEL: Record<string, string> = { transparent: 'nền trong suốt', any: 'nền bất kỳ' }
+
 /** A Print Spec as a line: the size, the density, the background and the formats to draw at. */
 export function specText(spec: DesignPrintSpec): string {
   const size = spec.min_width_px && spec.min_height_px ? `tối thiểu ${formatNumber(spec.min_width_px)}×${formatNumber(spec.min_height_px)} px` : null
   const dpi = spec.dpi ? `${formatNumber(spec.dpi)} DPI` : null
   const ratio = spec.aspect_ratio ? `tỷ lệ ${spec.aspect_ratio}` : null
-  return [size, dpi, ratio, spec.background, spec.formats].filter(Boolean).join(' · ') || '—'
+  const background = spec.background ? (BACKGROUND_LABEL[spec.background] ?? spec.background) : null
+  const formats = spec.formats?.split(',').map((format) => format.trim().toUpperCase()).filter(Boolean).join(', ')
+  return [size, dpi, ratio, background, formats].filter(Boolean).join(' · ') || '—'
 }
 
 /** The shape of a customer's brief, in counts only: "3 thông tin của khách · 1 ảnh khách". */

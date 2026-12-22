@@ -139,6 +139,26 @@ export function foldActions(
   return { shown: kept, more: spare }
 }
 
+/** What a task waits for next, by the status a person reads (`columnOf`). */
+const NEXT_MOVE: Partial<Record<DesignTaskStatus, ButtonKey>> = { todo: 'claim', in_progress: 'submit', returned: 'submit', submitted: 'decide', paused: 'resume' }
+/** A refusal that names whose move it is: another person's, so it is no step of the reader's. */
+const OTHERS_MOVE = /^(Chỉ (người yêu cầu|designer)|Task đã giao cho|Không tự duyệt|.*chờ Creative Lead giao)/
+
+/**
+ * The moves at the foot of the task page. Those the person may make: the main one, one more beside it, the rest in the
+ * "Thêm" menu, so the bar stays one row. Of those refused, only the reader's own next step stands, with its reason: a
+ * move that is another person's is left out.
+ */
+export function pageActions(entries: typeof BUTTONS, states: Record<ButtonKey, DesignActionState | null>, status: DesignTaskStatus): { shown: typeof BUTTONS; more: typeof BUTTONS } {
+  const open = entries.filter((entry) => states[entry.key]?.allowed)
+  const waiting = entries.filter((entry) => entry.key === NEXT_MOVE[status] && !open.includes(entry) && !OTHERS_MOVE.test(states[entry.key]?.reason ?? ''))
+  const calm = open.filter((entry) => entry.variant !== 'danger')
+  const main = [...calm.filter((entry) => entry.variant === 'primary'), ...waiting].slice(0, 1)
+  const beside = calm.filter((entry) => !main.includes(entry)).slice(0, main.length ? 1 : 2)
+  const shown = entries.filter((entry) => main.includes(entry) || beside.includes(entry))
+  return { shown, more: [...calm.filter((entry) => !shown.includes(entry)), ...open.filter((entry) => entry.variant === 'danger')] }
+}
+
 /** The moves of the main flow: on a computer only those the person may make stand as buttons, the others wait in the menu. */
 const MAIN_MOVES = new Set<ButtonKey>(['claim', 'submit', 'edit', 'unclaim', 'decide', 'assign', 'update', 'cancel_fix'])
 const MAIN_MAX = 3

@@ -73,7 +73,7 @@ const CATEGORY = { name: 'CAT-NAME', category_name: 'Đổi tên', points: 1, di
 const task = (name: string, extra: Partial<DesignTaskSheet['task']> = {}, more: Partial<DesignTaskSheet> = {}) => sheet({ task: fields({ name, sku: `SKU-${name}`, theme: `Việc ${name}`, ...extra }), ...more })
 const item = (extra: Partial<DesignOrderSheet> = {}): DesignOrderSheet => ({
   sku: 'TEE-1', variant: 'Áo thun', blank_variant: 'Unisex Tee', colour: 'Đen', size: 'L', store: 'E2EDS', picture: null, order: 'DEMO-1', order_open: true,
-  print_specs: [{ offering: 'OFF-1', placement: 'Front', min_width_px: 4500, min_height_px: 5400, dpi: 300, aspect_ratio: null, background: 'transparent', formats: 'PNG' }], brief: [], ...extra,
+  print_specs: [{ offering: 'OFF-1', placement: 'Front', min_width_px: 4500, min_height_px: 5400, dpi: 300, aspect_ratio: null, background: 'transparent', formats: 'png' }], brief: [], ...extra,
 })
 const orderTask = (name: string, extra: Partial<DesignTaskSheet['task']> = {}, more: Partial<DesignTaskSheet> = {}) =>
   task(name, { work_type: 'order', category: null, placement: 'Front', request_text: null, reference_links: null, ...extra }, { order: item(), ...more })
@@ -134,7 +134,7 @@ describe('the page', () => {
     const brief = screen.getByRole('region', { name: 'Khách yêu cầu' })
     expect(textOf(brief)).toContain('Tên: Lan')
     expect(textOf(brief)).not.toContain('internal')
-    expect(textOf(brief)).toContain('tối thiểu 4.500×5.400 px')
+    expect(textOf(brief)).toContain('tối thiểu 4.500×5.400 px · 300 DPI · nền trong suốt · PNG')
     expect(within(brief).getByRole('link', { name: 'Khuôn in' }).getAttribute('href')).toBe('/catalog-lookup')
     expect(within(brief).getByRole('link', { name: 'DEMO-1' })).toBeTruthy()
     expect(within(brief).queryByText('Điểm')).toBeNull()
@@ -220,11 +220,32 @@ describe('the moves', () => {
     for (const entry of BUTTONS) expect([...shown, ...menu], entry.key).toContain(entry.label)
   })
 
-  it('says beside a refused move why', () => {
-    state.tasks.T1 = task('T1', {}, { actions: actions([], { claim: { allowed: false, reason: 'Task đã giao cho người khác.' } }) })
+  it('says beside the reader\'s own next step why it has to wait', () => {
+    state.tasks.T1 = task('T1', { status: 'in_progress' }, { actions: actions([], { submit: { allowed: false, reason: 'Tháng này đang chốt điểm.' } }) })
     open('/design/task/T1')
-    expect(within(foot()).getByRole('button', { name: 'Nhận việc' })).toHaveProperty('disabled', true)
-    expect(within(foot()).getByText('Task đã giao cho người khác.')).toBeTruthy()
+    expect(within(foot()).getByRole('button', { name: 'Gửi kết quả' })).toHaveProperty('disabled', true)
+    expect(within(foot()).getByText('Tháng này đang chốt điểm.')).toBeTruthy()
+  })
+
+  const REQUESTER = { allowed: false, reason: 'Chỉ người yêu cầu task này làm được.' }
+  const HOLDER = { allowed: false, reason: 'Chỉ designer của task mới gửi kết quả được.' }
+  it.each([
+    ['the designer of a task sent back', 'returned', actions(['submit'], { approve: REQUESTER, return: REQUESTER, assign: REQUESTER, update: REQUESTER, pause: REQUESTER, void: REQUESTER }), ['Gửi kết quả']],
+    ['the designer whose work waits', 'submitted', actions(['edit_submission', 'recall_submission'], { approve: REQUESTER, return: REQUESTER, assign: REQUESTER }), ['Sửa kết quả', 'Rút kết quả về làm']],
+    ['the requester while it is drawn', 'in_progress', actions(['pause', 'assign'], { submit: HOLDER }), ['Giao cho', 'Tạm ngưng']],
+    ['a designer it was not given to', 'todo', actions([], { claim: { allowed: false, reason: 'Task đã giao cho người khác.' } }), []],
+    ['a designer while it waits to be given out', 'todo', actions([], { claim: { allowed: false, reason: 'Task thiết kế chờ Creative Lead giao việc.' } }), []],
+    ['the lead who drew it', 'submitted', actions(['assign'], { approve: { allowed: false, reason: 'Không tự duyệt kết quả mình gửi.' } }), ['Giao cho']],
+  ] as const)('leaves out the moves of another person for %s', (_who, status, given, names) => {
+    state.tasks.T1 = task('T1', { status, rounds_count: 1 }, { rounds: [round()], actions: given })
+    open('/design/task/T1')
+    expect(within(foot()).queryAllByRole('button').map((button) => button.textContent)).toEqual(names)
+  })
+
+  it('keeps the main move, one beside it and the menu, whatever else the person may do', () => {
+    state.tasks.T1 = task('T1', { status: 'submitted' }, { rounds: [round()], actions: actions(['approve', 'return', 'assign', 'update', 'pause', 'void', 'change_category']) })
+    open('/design/task/T1', { features: DECIDE })
+    expect(within(foot()).getAllByRole('button').map((button) => button.textContent)).toEqual(['Thêm', 'Giao cho', 'Duyệt kết quả'])
   })
 
   it('opens a step in one dialog under its own title, once', async () => {
@@ -517,6 +538,21 @@ describe('the work and the talk about it', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Ghim 2: Ý P2' }))
     expect(document.activeElement).toBe(lines[0])
     expect(textOf(lines[0])).toContain('Ghim 2:')
+  })
+
+  it('names the version a move was made on, and gives the reason it was sent back with', () => {
+    state.tasks.T1 = two({
+      events: [
+        { idx: 1, event: 'submitted', by_user: DESIGNER, at: '2026-12-02 10:00:00', note: null },
+        { idx: 2, event: 'returned', by_user: SELLER, at: '2026-12-02 12:00:00', note: 'Lần 1' },
+        { idx: 3, event: 'submission_edited', by_user: DESIGNER, at: '2026-12-03 08:30:00', note: 'Lần 2: ảnh +1' },
+      ],
+    })
+    open('/design/task/T1')
+    const lines = within(screen.getByRole('list', { name: 'Góp ý và lịch sử' })).getAllByRole('listitem').map(textOf)
+    expect(lines.find((line) => line.startsWith('Trả sửa'))).toMatch(/^Trả sửa V1Chữ nhỏ/)
+    expect(lines.find((line) => line.includes('ảnh +1'))).toContain(' V2ảnh +1')
+    expect(lines.join()).not.toContain('Lần')
   })
 
   it('takes back a pin of the person while the round waits for them', async () => {

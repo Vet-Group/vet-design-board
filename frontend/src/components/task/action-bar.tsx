@@ -1,8 +1,8 @@
 import { Fragment } from 'react'
 import { Ellipsis, Lock } from 'lucide-react'
 import { Button, cn, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@vet/ui'
-import type { DesignActionState } from '../../types/design-board'
-import { BUTTONS, foldActions, mainActions, MORE, sameReasonNext, type ButtonKey } from './actions'
+import type { DesignActionState, DesignTaskStatus } from '../../types/design-board'
+import { BUTTONS, foldActions, mainActions, MORE, pageActions, sameReasonNext, type ButtonKey } from './actions'
 
 /**
  * The buttons of the sheet. `pinned` is the bar of the main moves a phone keeps at the foot of the sheet (the last thing
@@ -17,7 +17,7 @@ export function ActionBar({
   pinned = false,
   fold,
   onCopyLink,
-  foot = false,
+  foot,
 }: {
   barRef: React.RefObject<HTMLDivElement | null>
   entries: typeof BUTTONS
@@ -29,11 +29,12 @@ export function ActionBar({
   fold?: 'phone' | 'desktop'
   /** The link of the task, as the last item of the "Thêm" menu when the bar has one. */
   onCopyLink?: () => void
-  /** At the foot of the task page: larger, at the end of the line, the menu first and the main move last. */
-  foot?: boolean
+  /** At the foot of the page of a task in this status: larger, at the end of the line, the menu first and the main move last (`pageActions`). */
+  foot?: DesignTaskStatus
 }) {
   if (!entries.length) return null
-  const { shown: kept, more } = fold === 'phone' ? foldActions(entries, states) : fold === 'desktop' ? mainActions(entries, states) : { shown: entries, more: [] }
+  const { shown: kept, more } = foot ? pageActions(entries, states, foot) : fold === 'phone' ? foldActions(entries, states) : fold === 'desktop' ? mainActions(entries, states) : { shown: entries, more: [] }
+  if (!kept.length && !more.length) return null
   const main = (entry: (typeof BUTTONS)[number]) => entry.variant === 'primary'
   const shown = foot ? [...kept.filter((entry) => !main(entry)), ...kept.filter(main)] : kept
   const size = foot ? 'lg' : 'sm'

@@ -23,15 +23,27 @@ interface Item {
   pin?: { pin: DesignPin; n: number }
 }
 
+/** The moves that end a version with a reason, which the server keeps on the round. */
+const REASONED = new Set<DesignTaskEventKind>(['returned', 'approval_withdrawn'])
+
+/** A move of one version: the server notes it as "Lần 2", the page calls it V2, and the reason comes from the round. */
+function eventWords(event: DesignTaskEvent, rounds: readonly DesignTaskRound[], nameOf: NameOf): Pick<Item, 'title' | 'words'> {
+  const title = DESIGN_EVENT_LABEL[event.event] ?? event.event
+  const [, no, rest] = /^Lần (\d+)(?:: (.*))?$/s.exec(event.note ?? '') ?? []
+  if (!no) return { title, words: historyNote(event.event, event.note, nameOf) }
+  const reason = REASONED.has(event.event) ? rounds.find((round) => round.round_no === Number(no))?.return_reason : null
+  return { title: `${title} V${no}`, words: rest ?? reason }
+}
+
 /** Comments, moves and the pins of the newest round in one line of time, newest first. */
-export function timelineItems({ comments, events, round, nameOf }: { comments: readonly DesignTaskComment[]; events: readonly DesignTaskEvent[]; round: DesignTaskRound | undefined; nameOf: NameOf }): Item[] {
+export function timelineItems({ comments, events, rounds, nameOf }: { comments: readonly DesignTaskComment[]; events: readonly DesignTaskEvent[]; rounds: readonly DesignTaskRound[]; nameOf: NameOf }): Item[] {
+  const round = rounds.at(-1)
   const items: Item[] = [
     ...events.map((event) => ({
       key: `event-${event.idx}`,
       at: event.at ?? '',
       who: event.by_user ? nameOf(event.by_user) : '',
-      title: DESIGN_EVENT_LABEL[event.event] ?? event.event,
-      words: historyNote(event.event, event.note, nameOf),
+      ...eventWords(event, rounds, nameOf),
       sent: HANDED_IN.has(event.event),
     })),
     ...comments.map((comment) => ({ key: `comment-${comment.name}`, at: comment.creation, who: comment.author_name, words: comment.body })),
@@ -45,7 +57,7 @@ export function timelineItems({ comments, events, round, nameOf }: { comments: r
 export function Timeline({
   comments,
   events,
-  round,
+  rounds,
   nameOf,
   active,
   setActive,
@@ -54,8 +66,8 @@ export function Timeline({
 }: {
   comments: readonly DesignTaskComment[]
   events: readonly DesignTaskEvent[]
-  /** The newest round, whose pins stand here. */
-  round: DesignTaskRound | undefined
+  /** The pins of the newest one stand here. */
+  rounds: readonly DesignTaskRound[]
   nameOf: NameOf
   active: string | null
   setActive: (name: string | null) => void
@@ -63,7 +75,8 @@ export function Timeline({
   onRemovePin?: (pin: DesignPin) => void
   removing: boolean
 }) {
-  const items = timelineItems({ comments, events, round, nameOf })
+  const round = rounds.at(-1)
+  const items = timelineItems({ comments, events, rounds, nameOf })
   if (!items.length) return <p className="m-0 text-[13px] text-muted">Chưa có góp ý nào.</p>
   return (
     <ol aria-label="Góp ý và lịch sử" className="m-0 list-none p-0">
