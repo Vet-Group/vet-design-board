@@ -34,11 +34,11 @@ afterEach(settleThenCleanup)
 describe('LeadStatsView', () => {
   it('shows the four figures of the month and the moment, each with its period and the list it opens', () => {
     renderLead()
-    const waiting = kpi('Chờ duyệt')
+    const waiting = kpi('Chờ duyệt lâu nhất')
     expect(waiting.textContent).toContain('bây giờ')
-    expect(within(waiting).getByText('4')).toBeTruthy()
-    expect(within(waiting).getByText('lâu nhất 26,5 giờ')).toBeTruthy()
-    expect(within(waiting).getByRole('link', { name: 'Chờ duyệt: 4' }).getAttribute('href')).toBe(link({ status: 'submitted' }))
+    // How many wait is a count of the page's first view, not said here again.
+    expect(within(waiting).queryByText(/task chờ duyệt/)).toBeNull()
+    expect(within(waiting).getByRole('link', { name: 'Chờ duyệt lâu nhất: 26,5 giờ' }).getAttribute('href')).toBe(link({ status: 'submitted' }))
     // Clock hours, said so in the title of the card.
     expect(waiting.getAttribute('title')).toBe('Giờ đồng hồ, tính cả đêm và Chủ nhật.')
     const wait = kpi('Chờ duyệt TB')
@@ -48,9 +48,9 @@ describe('LeadStatsView', () => {
     const returned = kpi('Tỉ lệ trả lại')
     expect(within(returned).getByText('42%')).toBeTruthy()
     expect(within(returned).getByText('12 vòng')).toBeTruthy()
-    const done = kpi('Task xong')
-    expect(within(done).getByText('6')).toBeTruthy()
-    expect(within(done).getByText('TB 2,0/ngày')).toBeTruthy()
+    const done = kpi('Task xong mỗi ngày TB')
+    expect(within(done).getByText('2,0')).toBeTruthy()
+    expect(within(done).queryByText(/task xong/)).toBeNull()
   })
 
   it('draws the throughput by day and by week, the partial week named', async () => {
@@ -96,7 +96,8 @@ describe('LeadStatsView', () => {
     renderLead({ stats: query(nothing), filtered: true, onClear })
     expect(within(kpi('Chờ duyệt TB')).getByText('Chưa có dữ liệu')).toBeTruthy()
     expect(within(kpi('Tỉ lệ trả lại')).getByText('Chưa có dữ liệu')).toBeTruthy()
-    expect(within(kpi('Chờ duyệt')).queryByRole('link')).toBeNull()
+    expect(within(kpi('Chờ duyệt lâu nhất')).queryByRole('link')).toBeNull()
+    expect(within(kpi('Chờ duyệt lâu nhất')).getByText('Không có task chờ duyệt')).toBeTruthy()
     // One empty block for the rounds, one button to clear the filters.
     expect(screen.getAllByText('Chưa có vòng nào được duyệt hay trả lại trong tháng này theo bộ lọc.')).toHaveLength(1)
     expect(screen.getByText('Chưa có task nào xong trong tháng này theo bộ lọc.')).toBeTruthy()
@@ -121,7 +122,9 @@ describe('LeadStatsView', () => {
   it('leaves out the way to the counts and every link for a person who does not read the board', () => {
     renderLead({ link: null, onLoad: null })
     expect(screen.queryByRole('button', { name: /^Xem tải/ })).toBeNull()
-    expect(within(kpi('Chờ duyệt')).getByText('4')).toBeTruthy()
+    // This person has no other view with the two counts: they stay here.
+    expect(within(kpi('Chờ duyệt lâu nhất')).getByText('4 task chờ duyệt')).toBeTruthy()
+    expect(within(kpi('Task xong mỗi ngày TB')).getByText('6 task xong')).toBeTruthy()
     expect(screen.queryAllByRole('link')).toEqual([])
   })
 

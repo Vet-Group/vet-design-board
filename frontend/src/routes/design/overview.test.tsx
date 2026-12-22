@@ -312,7 +312,7 @@ describe('DesignOverview', () => {
       expect(state.askedLead.at(-1)).toEqual({ params: { month: '2026-11' }, enabled: true })
       expect(state.askedOverview.every((enabled) => !enabled)).toBe(true)
       expect(screen.queryByRole('button', { name: /^Xem tải/ })).toBeNull()
-      expect(screen.getByText('Chờ duyệt · bây giờ')).toBeTruthy()
+      expect(screen.getByText('4 task chờ duyệt')).toBeTruthy()
       // The board is not for this person: nothing here links to it.
       expect(screen.queryAllByRole('link')).toEqual([])
     })
@@ -365,7 +365,7 @@ describe('DesignOverview', () => {
     it('opens the board lists on its own tasks under the filters, and clears them from an empty block', async () => {
       state.lead = query(leadStats({ review: { decided: 0, avg_hours: null, buckets: { le4h: 0, h4_24: 0, over24h: 0 } } }))
       renderOverview('/design/overview?tab=lead&type=video&store=E2EDS&legacy=1', LEAD)
-      expect(within(screen.getByText(/^Chờ duyệt · bây giờ$/).parentElement as HTMLElement).getByRole('link', { name: 'Chờ duyệt: 4' }).getAttribute('href')).toBe(
+      expect(within(screen.getByText(/^Chờ duyệt lâu nhất · bây giờ$/).parentElement as HTMLElement).getByRole('link', { name: /^Chờ duyệt lâu nhất: / }).getAttribute('href')).toBe(
         '/design/board?view=list&status=submitted&legacy=0&store=E2EDS&type=video',
       )
       expect(screen.getAllByText('Chưa có vòng nào được duyệt hay trả lại trong tháng này theo bộ lọc.')).toHaveLength(1)
@@ -410,8 +410,8 @@ describe('DesignOverview', () => {
       expect(within(rowNamed('Designer One')).getAllByRole('link')[0]?.getAttribute('href')).toBe(`/design/orders?view=list&status=todo&store=E2EDS&designer=${encodeURIComponent(DESIGNER)}&legacy=0`)
       expect(within(rowNamed('Tổng')).getAllByRole('link').at(-1)?.getAttribute('href')).toBe('/design/orders?view=list&status=todo&store=E2EDS&legacy=0')
       await userEvent.click(screen.getByRole('button', { name: 'Chỉ số' }))
-      const waiting = await screen.findByText(/^Chờ duyệt · bây giờ$/)
-      expect(within(waiting.parentElement as HTMLElement).getByRole('link', { name: 'Chờ duyệt: 4' }).getAttribute('href')).toBe('/design/orders?view=list&status=submitted&legacy=0&store=E2EDS')
+      const waiting = await screen.findByText(/^Chờ duyệt lâu nhất · bây giờ$/)
+      expect(within(waiting.parentElement as HTMLElement).getByRole('link', { name: /^Chờ duyệt lâu nhất: / }).getAttribute('href')).toBe('/design/orders?view=list&status=submitted&legacy=0&store=E2EDS')
     })
 
     it.each([

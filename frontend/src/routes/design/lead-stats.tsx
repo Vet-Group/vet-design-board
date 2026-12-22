@@ -124,7 +124,7 @@ function Rates({
 /**
  * The Creative Lead's figures of a month (`?tab=lead` of the overview): the waiting time for approval, the returned
  * rounds by kind of design and by designer, and the tasks done per day and week. `stats` is `design_overview.lead_stats`.
- * What each designer holds now and the late tasks are the counts of the page's first view, which `onLoad` opens. `link`
+ * What each designer holds now, the late, waiting and done tasks are the counts of the page's first view, which `onLoad` opens. `link`
  * makes a list of the board under the same filters. Both are null for a person who cannot open the board: the figures
  * are then plain text.
  */
@@ -160,15 +160,16 @@ export function LeadStatsView({
           return (
             <>
               <div className="grid grid-cols-4 gap-3 mobile:grid-cols-2">
+                {/* How many wait and how many are done are counts of the page's first view: said here only to a person who has not got it. */}
                 <Kpi
-                  label="Chờ duyệt"
+                  label="Chờ duyệt lâu nhất"
                   period="bây giờ"
                   to={to({ status: 'submitted' }, pending.count > 0)}
-                  value={formatNumber(pending.count)}
-                  sub={pending.oldest_hours === null ? null : `lâu nhất ${hours(pending.oldest_hours)}`}
+                  value={pending.oldest_hours === null ? '' : hours(pending.oldest_hours)}
+                  sub={pending.count === 0 ? 'Không có task chờ duyệt' : link ? null : `${formatNumber(pending.count)} task chờ duyệt`}
                   title={CLOCK_HOURS}
                 >
-                  {formatNumber(pending.count)}
+                  {pending.oldest_hours === null ? <Missing /> : hours(pending.oldest_hours)}
                 </Kpi>
                 <Kpi label="Chờ duyệt TB" period={period} sub={noReview ? null : `${shareText(le4h + h4_24, decided)} trong 24 giờ`} title={CLOCK_HOURS}>
                   {review.avg_hours === null ? <Missing /> : hours(review.avg_hours)}
@@ -176,8 +177,8 @@ export function LeadStatsView({
                 <Kpi label="Tỉ lệ trả lại" period={period} sub={noReview ? null : `${formatNumber(decided)} vòng`}>
                   {noReview ? <Missing /> : shareText(returns.total.returned, decided)}
                 </Kpi>
-                <Kpi label="Task xong" period={period} sub={throughput.per_day === null ? null : `TB ${oneDecimal.format(throughput.per_day)}/ngày`}>
-                  {formatNumber(throughput.total)}
+                <Kpi label="Task xong mỗi ngày TB" period={period} sub={link ? null : `${formatNumber(throughput.total)} task xong`}>
+                  {throughput.per_day === null ? <Missing /> : oneDecimal.format(throughput.per_day)}
                 </Kpi>
               </div>
               <div className="grid grid-cols-3 gap-4 mobile:grid-cols-1">
