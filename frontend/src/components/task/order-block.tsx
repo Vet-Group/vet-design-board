@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom'
 import { FieldRow, formatNumber, Notice, orderPath } from '@vet/ui'
 import { skuLabel } from '../../lib/design-board-api'
-import type { DesignBriefShape, DesignOrderSheet, DesignPrintSpec, DesignTaskFields } from '../../types/design-board'
+import type { DesignBriefShape, DesignOrderSheet, DesignPrintSpec, DesignTaskFields, DesignTaskSheet } from '../../types/design-board'
 import { Block, BriefLine, dash } from './brief'
 
 /** The backgrounds a Print Spec asks for, in the words the catalogue of the Workspace uses. */
@@ -28,7 +28,16 @@ export function briefShapeText(shape: DesignBriefShape | null | undefined): stri
 }
 
 /** What an order task hands in (`design_order.submit_order`). */
-export const ORDER_DELIVERS = '1 file PNG/JPG/PDF ≤ 50 MB đúng Print Spec, hoặc ảnh xem trước + link NAS'
+const PRINT_FILE = '1 file PNG/JPG/PDF ≤ 50 MB đúng Print Spec'
+export const ORDER_DELIVERS = `${PRINT_FILE}, hoặc ảnh xem trước + link NAS`
+
+/**
+ * Whether an order may be answered with a link on the NAS (`design_order.submit_order`): not for a fix of a task whose
+ * file is in the order, where a link would leave the old file.
+ */
+export const takesNasLink = ({ task, rounds }: Pick<DesignTaskSheet, 'task' | 'rounds'>): boolean => !task.fix_requested || Boolean(rounds.at(-1)?.result_links)
+
+export const orderDelivers = (data: Pick<DesignTaskSheet, 'task' | 'rounds'>): string => (takesNasLink(data) ? ORDER_DELIVERS : PRINT_FILE)
 
 /**
  * "Mặt hàng": the item an order task draws the print file of, as the order shows it (read live, never copied onto the

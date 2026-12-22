@@ -283,6 +283,13 @@ describe('the hand-in of an order task as a link on the NAS', () => {
   })
 })
 
+it('offers no link on the NAS for a fix of a task whose file is in the order', async () => {
+  renderSheet(orderSheet({ task: orderTask({ status: 'done', fix_requested: 1, rounds_count: 1 }), rounds: [round({ result_links: null, result_files: 'https://files.example.test/front.png' })], actions: actions(['submit'], REFUSED, NOT_NOW) }))
+  await userEvent.click(screen.getByRole('button', { name: 'Gửi kết quả' }))
+  expect(screen.getByLabelText('Print file: Chọn file')).toBeTruthy()
+  expect(screen.queryByText('Cách giao')).toBeNull()
+})
+
 describe('the brief of an order task', () => {
   it('copies a value of the brief and shows the customer picture with a way to download it', async () => {
     const writeText = vi.fn(() => Promise.resolve())

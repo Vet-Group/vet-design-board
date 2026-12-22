@@ -10,7 +10,7 @@ import { Pictures } from '../design-round-images'
 import type { NameOf } from '../design-task-decide-dialogs'
 import { FactList, type Fact } from '../fact-list'
 import { BriefLine, larkData, Links, PriorityControl } from './brief'
-import { briefShapeText, ORDER_DELIVERS, specText } from './order-block'
+import { briefShapeText, orderDelivers, specText } from './order-block'
 import { Panel } from './panel'
 
 const LINK = 'font-medium text-fg underline decoration-line-strong underline-offset-2 hover:decoration-ink'
@@ -157,7 +157,7 @@ function facts({ task, order, rounds, actions }: SheetData, options: DesignBoard
           ),
         ]
       : null,
-    isOrder && actions.submit.allowed ? ['Cần giao', ORDER_DELIVERS] : null,
+    isOrder && actions.submit.allowed ? ['Cần giao', orderDelivers({ task, rounds })] : null,
     category ? ['Loại thiết kế', category] : null,
     task.personalized ? ['Cá nhân hoá', 'Có'] : null,
     task.quantity && task.quantity !== 1 ? ['Số lượng', formatNumber(task.quantity)] : null,

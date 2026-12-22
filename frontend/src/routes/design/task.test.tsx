@@ -711,6 +711,19 @@ describe('handing in on the page', () => {
     await waitFor(() => expect(runs.submit).toHaveBeenCalledWith(expect.objectContaining({ result_links: 'smb://nas/front.png', result_files: '["FILE-nho.png"]' })))
   })
 
+  it.each([
+    ['only the print file for a fix of a task whose file is in the order', null, false],
+    ['a link again for a fix of a task handed in as a link', 'smb://nas/front.png', true],
+  ])('takes %s', (_, result_links, offered) => {
+    state.tasks.T1 = orderOf('T1', { ...withCategory, status: 'done', fix_requested: 1, rounds_count: 1 }, { rounds: [round({ result_links, result_files: 'https://files.example.test/front.png' })] })
+    open('/design/task/T1')
+    expect(textOf(panel())).toContain('Print file, Front')
+    expect(within(panel()).queryByRole('button', { name: 'Gửi link NAS và ảnh xem trước' }) !== null).toBe(offered)
+    const brief = textOf(screen.getByRole('region', { name: 'Khách yêu cầu' }))
+    expect(brief).toContain('1 file PNG/JPG/PDF')
+    expect(brief.includes('link NAS')).toBe(offered)
+  })
+
   it('takes up to ten pictures for another task, each with its size and nothing to measure it by', async () => {
     state.tasks.T1 = storeOf('T1')
     open('/design/task/T1')
