@@ -179,10 +179,10 @@ describe('DesignTaskSheet refused moves', () => {
     mockViewport(375)
     renderSheet(done())
     const others = screen.getByRole('group', { name: 'Thao tác' })
-    expect(within(others).getAllByRole('button').map((button) => button.textContent)).toEqual(['Cập nhật đánh giá', 'Rút duyệt', 'Thêm'])
+    expect(within(others).getAllByRole('button').map((button) => button.textContent)).toEqual(['Rút duyệt', 'Thêm'])
     expect(within(others).queryByText('Tháng 2026-12 là tháng của Lark.')).toBeNull()
     await userEvent.click(within(others).getByRole('button', { name: 'Thêm' }))
-    expect(screen.getAllByRole('menuitem').map((item) => item.getAttribute('aria-disabled'))).toEqual(['true', 'true', null])
+    expect(screen.getAllByRole('menuitem').map((item) => item.getAttribute('aria-disabled'))).toEqual(['false', 'true', 'true', null])
     // Shown once, under the last; the first keeps it for a screen reader, which reads each item alone.
     const reasons = within(screen.getByRole('menu')).getAllByText('Tháng 2026-12 là tháng của Lark.')
     expect(reasons.map((reason) => reason.className.includes('sr-only'))).toEqual([true, false])

@@ -212,7 +212,7 @@ describe('DesignCatalog', () => {
     view.unmount()
     renderCatalog('/design/catalog?group=Mug&active=0')
     expect(screen.getByText('Không có loại thiết kế khớp bộ lọc.')).toBeTruthy()
-    await userEvent.click(screen.getByRole('button', { name: 'Xoá bộ lọc' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Xoá lọc' }))
     await waitFor(() => expect(search().get('group')).toBeNull())
     expect(search().get('active')).toBeNull()
   })

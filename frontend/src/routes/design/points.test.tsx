@@ -290,7 +290,7 @@ describe('DesignPoints', () => {
     expect(reload).toHaveBeenCalled()
   })
 
-  it('opens a designer in the side panel: points per day, the work counted, how it passed and the unscored requests', async () => {
+  it('opens a designer in the side panel: the work counted, with the points per day and how it passed folded', async () => {
     state.detail = {
       days: [{ day: '2026-11-03', points: 2 }],
       tasks: [{ name: 'DT-0001', sku: 'MUG-ABC61', work_type: 'design', category: 'CAT-WRAP', category_name: 'Mug wrap', points: 2, day: '2026-11-03', rounds: 2, is_legacy: 0 }],
@@ -300,7 +300,9 @@ describe('DesignPoints', () => {
     renderPoints(`/design/points?month=${MONTH}`, LEAD)
     await userEvent.click(screen.getAllByRole('row')[1]!)
     const panel = screen.getByRole('complementary', { name: 'Designer One' })
-    expect(within(panel).getByRole('region', { name: 'Điểm theo ngày' }).textContent).toContain('03/11/2026')
+    const fold = (title: string) => within(panel).getByText(title).closest('details') as HTMLDetailsElement
+    expect(fold('Điểm theo ngày').open).toBe(false)
+    expect(fold('Điểm theo ngày').textContent).toContain('03/11/2026')
     const work = within(panel).getByRole('region', { name: 'Task thiết kế' })
     expect(within(work).getByRole('link', { name: 'MUG-ABC61' }).getAttribute('href')).toBe('/design/board?task=DT-0001')
     expect(work.textContent).not.toContain('TEE-CAT')
@@ -310,14 +312,29 @@ describe('DesignPoints', () => {
     expect(within(work).getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual(['SKU', 'Loại thiết kế', 'Điểm', 'Ngày xong', 'Lần gửi'])
     expect(bound.textContent).toContain('TEE-CAT')
     expect(bound.textContent).toContain('Tee front')
-    const quality = within(panel).getByRole('region', { name: 'Chất lượng duyệt' })
+    const quality = fold('Chất lượng duyệt')
+    expect(quality.open).toBe(false)
     expect(quality.textContent).toContain('Duyệt lần đầu3')
     expect(quality.textContent).toContain('Duyệt 2-3 lần1')
-    const unscored = within(panel).getByRole('region', { name: 'Yêu cầu theo đơn chưa có loại thiết kế (2)' })
+    expect(within(panel).queryByText(/chưa có loại thiết kế/)).toBeNull()
+    expect(new URLSearchParams(window.location.search).get('designer')).toBe(DESIGNER)
+  })
+
+  it('lists the requests with no design type once, above the table, for who the server sends them to', async () => {
+    const { unmount } = renderPoints('/design/points?month=2026-11', LEAD)
+    const title = screen.getByText('Yêu cầu theo đơn chưa có loại thiết kế (2)')
+    await userEvent.click(title)
+    const unscored = title.closest('details') as HTMLDetailsElement
     expect(within(unscored).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['TEE-CAT04/11/2026Designer One', 'MUG-DOG05/11/2026—'])
     expect(within(unscored).getByRole('link', { name: 'TEE-CAT' }).getAttribute('href')).toBe('/fulfillment/orders/SO-0001?design_request=DRQ-00002')
     expect(within(unscored).getByRole('link', { name: 'MUG-DOG' }).getAttribute('href')).toBe('/fulfillment/orders/SO%200002?design_request=DRQ-00003')
-    expect(new URLSearchParams(window.location.search).get('designer')).toBe(DESIGNER)
+    unmount()
+    const own = monthOf()
+    delete own.unscored_requests
+    delete own.unscored_rows
+    state.month = query(own)
+    renderPoints('/design/points?month=2026-11', LEAD)
+    expect(screen.queryByText(/chưa có loại thiết kế/)).toBeNull()
   })
 
   it('lists the order-bound requests apart from the tasks, each list with its own points subtotal', async () => {

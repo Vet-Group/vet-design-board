@@ -404,7 +404,7 @@ function CatalogScreen() {
                   <span className="flex flex-col items-start gap-2">
                     {NO_MATCH}
                     <Button size="sm" onClick={() => setFilter({ q: null, product: null, group: null, active: null, unconfirmed: null })}>
-                      Xoá bộ lọc
+                      Xoá lọc
                     </Button>
                   </span>
                 ) : (

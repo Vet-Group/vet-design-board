@@ -78,7 +78,7 @@ describe('DesignTaskSheet return banner', () => {
     expect(within(banner).getByText('Cần sửa')).toBeTruthy()
     expect(banner.textContent).toContain('Chị Lan')
     expect(banner.textContent).toContain('lần 1')
-    expect(banner.textContent).toContain('03/12 11:30')
+    expect(banner.textContent).toContain('03/12/2026 11:30')
     expect(banner.textContent).toContain('Sai màu nền')
     expect(banner.textContent).toContain('Thêm chữ')
     expect(before(banner, screen.getByRole('region', { name: 'Yêu cầu' }))).toBe(true)
@@ -295,8 +295,8 @@ describe('DesignTaskSheet on a phone', () => {
     expect(main.className).toContain('bottom-0')
     expect(within(main).getAllByRole('button').map((button) => button.textContent)).toEqual(['Nhận việc'])
     const others = screen.getByRole('group', { name: 'Thao tác' })
-    expect(within(others).getAllByRole('button').map((button) => button.textContent)).toEqual(['Giao cho'])
-    for (const button of screen.getAllByRole('button', { name: /^(Nhận việc|Giao cho)$/ })) expect(button.className).toContain('mobile:min-h-11')
+    expect(within(others).getAllByRole('button').map((button) => button.textContent)).toEqual(['Thêm'])
+    for (const button of screen.getAllByRole('button', { name: /^(Nhận việc|Thêm)$/ })) expect(button.className).toContain('mobile:min-h-11')
     expect(screen.getByRole('button', { name: 'Đóng' }).className).toContain('mobile:size-11')
   })
 
@@ -316,14 +316,14 @@ describe('DesignTaskSheet on a phone', () => {
     await waitFor(() => expect(props.onDone).toHaveBeenCalledWith('Đã nhận việc MUG-ABC61'))
   })
 
-  it('keeps two moves as buttons and folds the others in a "Thêm" menu, the ones that end the task last', async () => {
+  it('keeps two moves as buttons and folds the others in a "Thêm" menu, with those a field opens, the ones that end the task last', async () => {
     mockViewport(375)
     renderSheet(sheet({ actions: actions(['assign', 'update', 'pause', 'sibling', 'void', 'priority']) }))
     const others = screen.getByRole('group', { name: 'Thao tác' })
-    expect(within(others).getAllByRole('button').map((button) => button.textContent)).toEqual(['Giao cho', 'Sửa yêu cầu', 'Thêm'])
+    expect(within(others).getAllByRole('button').map((button) => button.textContent)).toEqual(['Tạm ngưng', 'Thêm SKU khác', 'Thêm'])
     await userEvent.click(within(others).getByRole('button', { name: 'Thêm' }))
     const items = screen.getAllByRole('menuitem')
-    expect(items.map((item) => item.textContent)).toEqual(['Tạm ngưng', 'Thêm SKU khác', 'Huỷ task', 'Chép link task'])
+    expect(items.map((item) => item.textContent)).toEqual(['Giao cho', 'Sửa yêu cầu', 'Huỷ task', 'Chép link task'])
     expect(items[2]!.className).toContain('text-danger-strong')
     // One before the moves that end the task, one before the link.
     expect(screen.getAllByRole('separator')).toHaveLength(2)
@@ -355,40 +355,42 @@ describe('DesignTaskSheet on a phone', () => {
     mockViewport(375)
     renderSheet(sheet({ actions: actions(['claim', 'assign', 'update', 'pause', 'void']) }))
     await userEvent.click(screen.getByRole('button', { name: 'Thêm' }))
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Tạm ngưng' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Sửa yêu cầu' }))
     await userEvent.click(screen.getByRole('button', { name: 'Quay lại' }))
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Thêm' })))
   })
 
   it('folds nothing for a single move left over', () => {
     mockViewport(375)
-    renderSheet(sheet({ actions: actions(['assign', 'update', 'void']) }))
-    expect(within(screen.getByRole('group', { name: 'Thao tác' })).getAllByRole('button').map((button) => button.textContent)).toEqual(['Giao cho', 'Sửa yêu cầu', 'Huỷ task'])
+    renderSheet(sheet({ actions: actions(['pause', 'sibling', 'void']) }))
+    expect(within(screen.getByRole('group', { name: 'Thao tác' })).getAllByRole('button').map((button) => button.textContent)).toEqual(['Tạm ngưng', 'Thêm SKU khác', 'Huỷ task'])
   })
 
   it('keeps the main moves in one bar on a wide screen', () => {
     renderSheet(todo())
     expect(screen.queryByRole('group', { name: 'Thao tác chính' })).toBeNull()
-    expect(within(screen.getByRole('group', { name: 'Thao tác' })).getAllByRole('button').map((button) => button.textContent)).toEqual(['Nhận việc', 'Giao cho'])
+    expect(within(screen.getByRole('group', { name: 'Thao tác' })).getAllByRole('button').map((button) => button.textContent)).toEqual(['Nhận việc', 'Thêm'])
   })
 
   it('keeps only the main moves as buttons on a wide screen and folds the rest in the menu, a refused one with its reason', async () => {
     renderSheet(
       sheet({
-        actions: actions(['assign', 'update', 'sibling', 'void', 'priority'], { pause: { allowed: false, reason: 'Task đang tạm ngưng.' } }),
+        actions: actions(['claim', 'assign', 'sibling', 'void', 'priority'], { update: { allowed: false, reason: 'Task đã đổi.' } }),
       }),
     )
     const bar = screen.getByRole('group', { name: 'Thao tác' })
-    expect(within(bar).getAllByRole('button').map((button) => button.textContent)).toEqual(['Giao cho', 'Sửa yêu cầu', 'Thêm'])
+    expect(within(bar).getAllByRole('button').map((button) => button.textContent)).toEqual(['Nhận việc', 'Thêm'])
     const more = within(bar).getByRole('button', { name: 'Thêm' })
     expect(more.getAttribute('aria-haspopup')).toBe('menu')
     expect(more.getAttribute('aria-expanded')).toBe('false')
     await userEvent.click(more)
     expect(more.getAttribute('aria-expanded')).toBe('true')
     const items = screen.getAllByRole('menuitem')
-    expect(items.map((item) => item.textContent)).toEqual(['Tạm ngưngTask đang tạm ngưng.', 'Thêm SKU khác', 'Huỷ task', 'Chép link task'])
-    expect(items[0]!.getAttribute('aria-disabled')).toBe('true')
-    expect(items[2]!.className).toContain('text-danger-strong')
+    expect(items.map((item) => item.textContent)).toEqual(['Giao cho', 'Sửa yêu cầuTask đã đổi.', 'Thêm SKU khác', 'Huỷ task', 'Chép link task'])
+    expect(items[1]!.getAttribute('aria-disabled')).toBe('true')
+    // The brief says why it is locked too, in sight without the menu.
+    expect(within(screen.getByRole('region', { name: 'Yêu cầu', hidden: true })).getByText('Task đã đổi.')).toBeTruthy()
+    expect(items[3]!.className).toContain('text-danger-strong')
     expect(screen.getAllByRole('separator')).toHaveLength(2)
   })
 
@@ -404,6 +406,9 @@ describe('DesignTaskSheet on a phone', () => {
     expect(refused.getAttribute('tabindex')).toBe('-1')
     expect(refused.hasAttribute('data-radix-collection-item')).toBe(true)
     expect(within(refused).getByText('Task đang tạm ngưng.')).toBeTruthy()
+    // Muted, not faded: the reason has to stay readable.
+    expect(refused.className).toContain('text-muted')
+    expect(refused.className).not.toContain('aria-disabled:opacity')
     // Chosen: nothing happens.
     await userEvent.click(refused)
     // The menu stays open and no step opened.
@@ -418,7 +423,7 @@ describe('DesignTaskSheet on a phone', () => {
     const claim = within(bar).getByRole('button', { name: 'Nhận việc' }) as HTMLButtonElement
     expect(claim.disabled).toBe(true)
     expect(within(bar).getByText('Task đã giao cho người khác.')).toBeTruthy()
-    expect(within(bar).getAllByRole('button').map((button) => button.textContent)).toEqual(['Nhận việc', 'Giao cho'])
+    expect(within(bar).getAllByRole('button').map((button) => button.textContent)).toEqual(['Nhận việc', 'Thêm'])
   })
 
   it('fills the main slots with the allowed moves before the refused ones', () => {
@@ -429,22 +434,23 @@ describe('DesignTaskSheet on a phone', () => {
       }),
     )
     const bar = screen.getByRole('group', { name: 'Thao tác' })
-    expect(within(bar).getAllByRole('button').map((button) => button.textContent)).toEqual(['Gửi kết quả', 'Trả lại việc', 'Giao cho', 'Thêm'])
-    expect(within(bar).queryByText('Task đã giao cho người khác.')).toBeNull()
+    expect(within(bar).getAllByRole('button').map((button) => button.textContent)).toEqual(['Nhận việc', 'Gửi kết quả', 'Trả lại việc', 'Thêm'])
+    expect(within(bar).getByText('Task đã giao cho người khác.')).toBeTruthy()
+    expect(within(bar).queryByText('Task đã đổi.')).toBeNull()
   })
 
-  it('shows at most three main moves as buttons, the others in the menu', async () => {
+  it('keeps the moves a field opens in the menu, however few the buttons are', async () => {
     renderSheet(sheet({ task: fields({ status: 'in_progress', designer: DESIGNER }), actions: actions(['submit', 'unclaim', 'assign', 'update', 'pause'], {}, NOT_NOW) }))
     const bar = screen.getByRole('group', { name: 'Thao tác' })
-    expect(within(bar).getAllByRole('button').map((button) => button.textContent)).toEqual(['Gửi kết quả', 'Trả lại việc', 'Giao cho', 'Thêm'])
+    expect(within(bar).getAllByRole('button').map((button) => button.textContent)).toEqual(['Gửi kết quả', 'Trả lại việc', 'Thêm'])
     await userEvent.click(within(bar).getByRole('button', { name: 'Thêm' }))
-    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Sửa yêu cầu', 'Tạm ngưng', 'Chép link task'])
+    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Giao cho', 'Sửa yêu cầu', 'Tạm ngưng', 'Chép link task'])
   })
 
   it('shows a single allowed move that would be alone in the menu as a plain button', () => {
-    renderSheet(sheet({ actions: actions(['assign', 'update', 'pause']) }))
+    renderSheet(sheet({ actions: actions(['claim', 'pause']) }))
     const bar = screen.getByRole('group', { name: 'Thao tác' })
-    expect(within(bar).getAllByRole('button').map((button) => button.textContent)).toEqual(['Giao cho', 'Sửa yêu cầu', 'Tạm ngưng'])
+    expect(within(bar).getAllByRole('button').map((button) => button.textContent)).toEqual(['Nhận việc', 'Tạm ngưng'])
   })
 
   it('opens the menu from the keyboard and gives the focus back to its button after a step', async () => {
