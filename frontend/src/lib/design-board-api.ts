@@ -162,7 +162,7 @@ export const DESIGN_EVENT_LABEL: Record<DesignTaskEventKind, string> = {
   imported: 'Nhập từ Lark',
   file_taken_in: 'File đã vào đơn',
   file_kept: 'File đã có sẵn, giữ nguyên',
-  file_linked: 'Đã gửi link file in',
+  file_linked: 'Đã gửi link Print file',
   fix_requested: 'Yêu cầu sửa file',
   fix_cancelled: 'Huỷ yêu cầu sửa file',
 }

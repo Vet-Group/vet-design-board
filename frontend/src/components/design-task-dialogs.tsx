@@ -43,7 +43,7 @@ const MAX_IMAGES = 10
 /** What the print file of an order task may be (`take_in_board_file` reads a PNG, a JPG or a PDF). */
 const PRINT_FILE_TYPES = ['image/png', 'image/jpeg', 'application/pdf'] as const
 /** The preview that goes with a link to the print file on the NAS (`design_order.PREVIEW_TYPES`). */
-const PREVIEW_TYPES = ['image/png', 'image/jpeg', 'image/webp'] as const
+export const PREVIEW_TYPES = ['image/png', 'image/jpeg', 'image/webp'] as const
 /** The longest note that goes with a submission: a comment of the task (`design_comment.MAX_BODY`). */
 const MAX_NOTE = 2000
 export const PAST_DEADLINE = 'Hạn đã qua. Chọn một thời điểm sau bây giờ, hoặc để trống.'
@@ -158,8 +158,8 @@ const required = (label: string) => (
   </>
 )
 
-/** Runs `work` with the busy flag and the error of a step: the error stays in the step, in the server's words. */
-export function useStepRun(onDone: StepDone) {
+/** Runs `work` with the busy flag and the error of a step: the error stays in the step, in the server's words, and goes to `onFail`. */
+export function useStepRun(onDone: StepDone, onFail?: (error: UiError) => void) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<UiError | null>(null)
   const [written, setWritten] = useState(false)
@@ -173,6 +173,7 @@ export function useStepRun(onDone: StepDone) {
       else onDone(said.message, said.undo)
     } catch (failure) {
       setError(failure as UiError)
+      onFail?.(failure as UiError)
     } finally {
       setBusy(false)
     }
@@ -267,7 +268,7 @@ export function DesignerSelect({
 }
 
 /** Picked images and their upload: while `upload` runs, the share of each file sent so far (0 to 1). */
-function usePickedImages() {
+export function usePickedImages() {
   const [files, setFiles] = useState<File[]>([])
   const [progress, setProgress] = useState<number[] | null>(null)
   const upload = async () => {
@@ -280,6 +281,7 @@ function usePickedImages() {
   }
   return { files, setFiles, progress, upload }
 }
+export type PickedImages = Pick<ReturnType<typeof usePickedImages>, 'files' | 'progress' | 'upload'> & { setFiles: (files: File[]) => void }
 
 /** One picked image: its preview, its name, how much of it is sent, and "Bỏ" until the upload starts. */
 function PickedImage({ file, progress, onRemove }: { file: File; progress?: number; onRemove?: () => void }) {
@@ -323,9 +325,9 @@ export function addImages(files: File[], incoming: Iterable<File>, max = MAX_IMA
   return { files: next, skipped: all.length - (next.length - files.length) }
 }
 
-/** What `addImages` left out, in the words of the field: images, or the PNG, JPG or PDF of `types`; at most `max`. */
+/** What `addImages` left out, in the words of the field: images, or the kinds of `types`; at most `max`. */
 export const skippedText = (skipped: number, max: number, types?: readonly string[]): string =>
-  `Đã bỏ qua ${skipped} tệp: ${types ? 'chỉ nhận PNG, JPG hoặc PDF' : 'chỉ nhận ảnh'}, tối đa ${max} ${types ? 'file' : 'ảnh'}.`
+  `Đã bỏ qua ${skipped} tệp: ${types ? `chỉ nhận PNG, JPG hoặc ${types.includes('application/pdf') ? 'PDF' : 'WebP'}` : 'chỉ nhận ảnh'}, tối đa ${max} ${types ? 'file' : 'ảnh'}.`
 
 /**
  * What the step that hands in or edits a result takes: at most `max` files (one print file for an order task, else what
@@ -349,6 +351,24 @@ export function pastedName(file: File, at: Date = new Date(), index = 0): File {
   const extension = (generic[1] ?? file.type.split('/')[1]?.split('+')[0] ?? 'png').toLowerCase().replace('jpeg', 'jpg')
   const stamp = `${at.getFullYear()}${pad(at.getMonth() + 1)}${pad(at.getDate())}-${pad(at.getHours())}${pad(at.getMinutes())}${pad(at.getSeconds())}`
   return new File([file], `dan-anh-${stamp}${index ? `-${index + 1}` : ''}.${extension}`, { type: file.type, lastModified: file.lastModified })
+}
+
+/** Files pasted (Ctrl+V) anywhere on the page while the field is there go to `add`; not while it is `off`. */
+export function usePastedFiles(add: (files: File[]) => void, off = false) {
+  useEffect(() => {
+    if (off) return
+    const onPaste = (event: ClipboardEvent) => {
+      const pasted = Array.from(event.clipboardData?.files ?? [])
+      // Text pasted into a field stays text there, even when the copy also carries a picture of it (Excel, Word).
+      const intoField = event.target instanceof HTMLElement && (event.target.isContentEditable || ['INPUT', 'TEXTAREA'].includes(event.target.tagName))
+      if (event.defaultPrevented || !pasted.length || (intoField && event.clipboardData?.types.includes('text/plain'))) return
+      event.preventDefault()
+      const at = new Date()
+      add(pasted.map((file, index) => pastedName(file, at, index)))
+    }
+    document.addEventListener('paste', onPaste)
+    return () => document.removeEventListener('paste', onPaste)
+  }, [add, off])
 }
 
 /**
@@ -393,19 +413,7 @@ export function ImagesField({
     seeded.current = true
     add(seed)
   }, [seed, add])
-  useEffect(() => {
-    const onPaste = (event: ClipboardEvent) => {
-      const pasted = Array.from(event.clipboardData?.files ?? [])
-      // Text pasted into a field stays text there, even when the copy also carries a picture of it (Excel, Word).
-      const intoField = event.target instanceof HTMLElement && (event.target.isContentEditable || ['INPUT', 'TEXTAREA'].includes(event.target.tagName))
-      if (event.defaultPrevented || !pasted.length || (intoField && event.clipboardData?.types.includes('text/plain'))) return
-      event.preventDefault()
-      const at = new Date()
-      add(pasted.map((file, index) => pastedName(file, at, index)))
-    }
-    document.addEventListener('paste', onPaste)
-    return () => document.removeEventListener('paste', onPaste)
-  }, [add])
+  usePastedFiles(add)
   const withFiles = (event: DragEvent<HTMLElement>) => event.dataTransfer.types.includes('Files')
   return (
     <div className="flex flex-col gap-1.5">
@@ -960,15 +968,19 @@ export function EditBriefStep({ task, options, onBack, onDone }: { task: DesignT
 
 /** What the toast of an order task's submit says for what vet_erp did with the file. */
 const TAKE_IN_SAID: Record<DesignOrderTakeIn, (sku: string) => string> = {
-  taken_in: (sku) => `Đã gửi file ${sku}, file đã vào đơn`,
-  duplicate: (sku) => `Đã gửi file ${sku}: file này giống file đang dùng trong đơn, đơn không đổi`,
-  kept_existing: (sku) => `Đã gửi file ${sku}: đơn đang dùng một file khác nên file này chưa được thay vào`,
-  link: (sku) => `Đã gửi link file in ${sku}`,
+  taken_in: (sku) => `Đã gửi Print file ${sku}, file đã vào đơn`,
+  duplicate: (sku) => `Đã gửi Print file ${sku}: file này giống file đang dùng trong đơn, đơn không đổi`,
+  kept_existing: (sku) => `Đã gửi Print file ${sku}: đơn đang dùng một file khác nên file này chưa được thay vào`,
+  link: (sku) => `Đã gửi link Print file ${sku}`,
 }
+
+const LINK_LABEL = 'Link NAS Print file'
+const LINK_HINT = 'Một link http(s), smb:// hoặc đường dẫn \\\\nas\\… tới Print file.'
+const LINK_PLACEHOLDER = 'https://… hoặc \\\\nas\\…'
 
 /** How the designer hands in an order task's print file (`design_order.submit_order`). */
 type OrderDelivery = 'file' | 'link'
-const ORDER_DELIVERY_LABEL: Record<OrderDelivery, string> = { file: 'File in', link: 'Link NAS file in' }
+const ORDER_DELIVERY_LABEL: Record<OrderDelivery, string> = { file: 'Print file', link: LINK_LABEL }
 
 /**
  * The categories an order task is scored by (`design_order.categories`), each with its points: what the designer picks
@@ -1015,6 +1027,149 @@ export function SubmitStep({
   return round ? <EditResultStep {...props} round={round} /> : <SendResultStep {...props} options={options} pinned={pinned} />
 }
 
+/**
+ * What handing in a result asks for and does, whatever draws it: the links, the files, the note, and for an order task the
+ * way it goes, its category and the word that it matches the brief. `gone`: asked once the files are up; a form that is
+ * not there any more hands nothing in.
+ */
+export function useSendResult({
+  task,
+  options,
+  pinned,
+  images,
+  move,
+  gone,
+  onDone,
+  onFail,
+}: {
+  task: DesignTaskFields
+  options?: DesignBoardOptions | null
+  pinned?: DesignTaskRound
+  images: PickedImages
+  move: MoveRunner
+  gone?: () => boolean
+  onDone: StepDone
+  onFail?: (error: UiError) => void
+}) {
+  const order = isOrderTask(task)
+  const [links, setLinks] = useState('')
+  const [note, setNote] = useState('')
+  const [delivery, setDelivery] = useState<OrderDelivery>('file')
+  const [first] = useState(task.category ?? '')
+  const [category, setCategory] = useState(first)
+  const [matched, setMatched] = useState(false)
+  const pins = order ? [] : (pinned?.pins ?? [])
+  const [ticked] = useState(() => pins.filter((pin) => pin.resolved_at).map((pin) => pin.name))
+  const [fixed, setFixed] = useState(ticked)
+  const submit = useSubmitDesignTask()
+  const step = useStepRun(onDone, onFail)
+  // The points are set at the first hand-in only: a fix of a done task keeps its category. With no order category to
+  // pick, the task is handed in without one (`design_order.category_needed`).
+  const scored = order && task.status !== 'done' && Boolean(options?.order_categories?.length)
+  // The Creative Lead chose the category: the hand-in keeps it and the designer's pick is not sent.
+  const kept = scored && task.category_locked === true
+  const byLink = order && delivery === 'link'
+  const linked = links.trim() !== ''
+  const picked = images.files.length > 0
+  /** The first thing still missing, as what to do about it; null when the result can go. */
+  const missing = !order
+    ? linked || picked
+      ? null
+      : 'Chọn ảnh hoặc dán link kết quả để gửi.'
+    : byLink && !linked
+      ? `Dán ${LINK_LABEL} để gửi.`
+      : !picked
+        ? `Chọn ${byLink ? 'ảnh xem trước' : 'Print file'} để gửi.`
+        : scored && !kept && category === ''
+          ? 'Chọn loại thiết kế trước khi gửi kết quả.'
+          : !matched
+            ? 'Xác nhận đã khớp tên/số/màu với yêu cầu để gửi.'
+            : null
+  /** Something was entered that leaving would lose. */
+  const changed = linked || picked || note.trim() !== '' || matched || category !== first || fixed.join() !== ticked.join()
+  const deliver = (next: OrderDelivery) => {
+    setDelivery(next)
+    images.setFiles([])
+  }
+  const send = () =>
+    void step.run(async () => {
+      const resultFiles = await images.upload()
+      if (gone?.()) throw { kind: 'server', status: 0, title: 'Máy chủ báo lỗi', detail: 'Task đã đổi trạng thái, tải lại để xem.' } satisfies UiError
+      const sent = order && !byLink ? undefined : links.trim() || undefined
+      const answer = await move(task.name, order ? 'done' : 'submitted', () =>
+        submit.run({
+          task: task.name,
+          seen_status: task.status,
+          result_links: sent,
+          result_files: resultFiles,
+          note: note.trim() || undefined,
+          category: scored && !kept ? category || undefined : undefined,
+          fixed_pins: pins.length ? JSON.stringify(fixed) : undefined,
+        }),
+      )
+      if (!order) return `Đã gửi kết quả ${skuLabel(task.sku)}`
+      const state = typeof answer === 'string' ? 'taken_in' : answer.state
+      return TAKE_IN_SAID[state](skuLabel(task.sku))
+    })
+  return {
+    order, byLink, scored, kept, links, setLinks, note, setNote, delivery, deliver, category, setCategory, matched, setMatched, pins, fixed, setFixed, missing, changed, send,
+    busy: step.busy,
+    error: step.error,
+  }
+}
+export type SendResult = ReturnType<typeof useSendResult>
+
+/** The category an order task is handed in with, where it is scored by one. */
+export function SendCategory({ task, options, form }: { task: DesignTaskFields; options?: DesignBoardOptions | null; form: SendResult }) {
+  if (!form.scored) return null
+  return <OrderCategoryPicker options={options} value={form.kept ? (task.category ?? '') : form.category} onChange={form.setCategory} locked={form.kept ? 'Creative Lead đã đổi loại thiết kế, lần gửi này giữ loại đó.' : undefined} />
+}
+
+/** What the designer says of the work as they hand it in: that it matches the customer's brief, or which notes it answers. */
+export function SendWord({ pinned, form }: { pinned?: DesignTaskRound; form: SendResult }) {
+  const matchedId = useId()
+  const { order, pins, fixed, setFixed } = form
+  const placeOf = pinned ? pinPlace(pinned) : () => null
+  if (order)
+    return (
+      <div className="flex items-center gap-2">
+        <Checkbox id={matchedId} checked={form.matched} onCheckedChange={(on) => form.setMatched(on === true)} />
+        <label htmlFor={matchedId} className="text-[13px]">
+          Đã khớp tên/số/màu với yêu cầu
+        </label>
+      </div>
+    )
+  if (!pins.length) return null
+  return (
+    <fieldset className="m-0 flex min-w-0 flex-col gap-1 border-0 p-0">
+      <legend className="mb-1 p-0 text-[13px] font-medium">Ý góp ý lần {pinned?.round_no} đã sửa</legend>
+      {pins.map((pin, index) => (
+        <label key={pin.name} className="flex items-start gap-2 py-1 text-[13px] mobile:min-h-11">
+          <input
+            type="checkbox"
+            className="mt-0.5 size-4 flex-none accent-accent"
+            checked={fixed.includes(pin.name)}
+            onChange={(event) => setFixed(event.target.checked ? [...fixed, pin.name] : fixed.filter((name) => name !== pin.name))}
+          />
+          <span className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">
+            {`${index + 1}. `}
+            {placeOf(pin) ? <><span className="text-muted">{`${placeOf(pin)} ·`}</span>{' '}</> : null}
+            {pin.note}
+          </span>
+        </label>
+      ))}
+    </fieldset>
+  )
+}
+
+export function SendNote({ form }: { form: SendResult }) {
+  return (
+    <Field label="Ghi chú (không bắt buộc)" hint="Hiện thành bình luận.">
+      <Textarea rows={3} maxLength={MAX_NOTE} value={form.note} onChange={(event) => form.setNote(event.target.value)} />
+    </Field>
+  )
+}
+
 function SendResultStep({
   task,
   options,
@@ -1032,127 +1187,64 @@ function SendResultStep({
   onBack: () => void
   onDone: StepDone
 }) {
-  const order = isOrderTask(task)
-  const [links, setLinks] = useState('')
   const images = usePickedImages()
-  const [note, setNote] = useState('')
-  const [delivery, setDelivery] = useState<OrderDelivery>('file')
-  const [category, setCategory] = useState(task.category ?? '')
-  const [matched, setMatched] = useState(false)
-  const pins = order ? [] : (pinned?.pins ?? [])
-  const placeOf = pinned ? pinPlace(pinned) : () => null
-  const [fixed, setFixed] = useState<string[]>(() => pins.filter((pin) => pin.resolved_at).map((pin) => pin.name))
-  const submit = useSubmitDesignTask()
-  const step = useStepRun(onDone)
-  const matchedId = useId()
-  // The points are set at the first hand-in only: a fix of a done task keeps its category. With no order category to
-  // pick, the task is handed in without one (`design_order.category_needed`).
-  const scored = order && task.status !== 'done' && Boolean(options?.order_categories?.length)
-  // The Creative Lead chose the category: the hand-in keeps it and the designer's pick is not sent.
-  const kept = scored && task.category_locked === true
-  const byLink = order && delivery === 'link'
-  const ready = order
-    ? images.files.length === 1 && matched && (!scored || kept || category !== '') && (!byLink || links.trim() !== '')
-    : links.trim() !== '' || images.files.length > 0
-  const send = () =>
-    void step.run(async () => {
-      const resultFiles = await images.upload()
-      const sent = order && !byLink ? undefined : links.trim() || undefined
-      const answer = await move(task.name, order ? 'done' : 'submitted', () =>
-        submit.run({
-          task: task.name,
-          seen_status: task.status,
-          result_links: sent,
-          result_files: resultFiles,
-          note: note.trim() || undefined,
-          category: scored && !kept ? category || undefined : undefined,
-          fixed_pins: pins.length ? JSON.stringify(fixed) : undefined,
-        }),
-      )
-      if (!order) return `Đã gửi kết quả ${skuLabel(task.sku)}`
-      const state = typeof answer === 'string' ? 'taken_in' : answer.state
-      return TAKE_IN_SAID[state](skuLabel(task.sku))
-    })
+  const form = useSendResult({ task, options, pinned, images, move, onDone })
+  const { order, byLink } = form
   return (
     <Step
-      title={order ? 'Gửi file in' : 'Gửi kết quả'}
-      error={step.error}
+      title={order ? 'Gửi Print file' : 'Gửi kết quả'}
+      error={form.error}
       buttons={
         <>
-          <Button onClick={onBack} disabled={step.busy}>
+          <Button onClick={onBack} disabled={form.busy}>
             <BackWord />
           </Button>
-          <Button variant="primary" disabled={!ready || step.busy} onClick={send}>
-            {step.busy ? 'Đang gửi…' : 'Gửi kết quả'}
+          <Button variant="primary" disabled={form.missing !== null || form.busy} onClick={form.send}>
+            {form.busy ? 'Đang gửi…' : 'Gửi kết quả'}
           </Button>
         </>
       }
     >
-      {scored ? <OrderCategoryPicker options={options} value={kept ? (task.category ?? '') : category} onChange={setCategory} locked={kept ? 'Creative Lead đã đổi loại thiết kế, lần gửi này giữ loại đó.' : undefined} /> : null}
+      <SendCategory task={task} options={options} form={form} />
       {order ? (
         <PickerField label="Cách giao">
           {(aria) => (
             <Combobox
               {...aria}
               options={(Object.keys(ORDER_DELIVERY_LABEL) as OrderDelivery[]).map((key) => ({ value: key, label: ORDER_DELIVERY_LABEL[key] }))}
-              value={delivery}
-              onChange={(next) => {
-                setDelivery(next as OrderDelivery)
-                images.setFiles([])
-              }}
+              value={form.delivery}
+              onChange={(next) => form.deliver(next as OrderDelivery)}
             />
           )}
         </PickerField>
       ) : null}
-      {order && !byLink ? null : (
-        <Field label={byLink ? required('Link NAS file in') : 'Link kết quả'} hint={byLink ? 'Một link http(s), smb:// hoặc đường dẫn \\\\nas\\… tới file in.' : ready ? undefined : 'Cần link hoặc ảnh.'}>
-          {byLink ? (
-            <Input value={links} onChange={(event) => setLinks(event.target.value)} spellCheck={false} placeholder={'https://… hoặc \\\\nas\\…'} />
-          ) : (
-            <Textarea rows={3} value={links} onChange={(event) => setLinks(event.target.value)} spellCheck={false} />
-          )}
-        </Field>
-      )}
+      <SendLinks form={form} />
       <ImagesField
-        label={byLink ? 'Ảnh xem trước' : order ? 'File in' : 'Ảnh kết quả'}
+        label={byLink ? 'Ảnh xem trước' : order ? 'Print file' : 'Ảnh kết quả'}
         files={images.files}
         onChange={images.setFiles}
         progress={images.progress}
         {...(byLink ? { max: 1, types: PREVIEW_TYPES } : resultTakes(task))}
         seed={dropped}
       />
-      {order ? (
-        <div className="flex items-center gap-2">
-          <Checkbox id={matchedId} checked={matched} onCheckedChange={(on) => setMatched(on === true)} />
-          <label htmlFor={matchedId} className="text-[13px]">
-            Đã khớp tên/số/màu với yêu cầu
-          </label>
-        </div>
-      ) : null}
-      {pins.length ? (
-        <fieldset className="m-0 flex min-w-0 flex-col gap-1 border-0 p-0">
-          <legend className="mb-1 p-0 text-[13px] font-medium">Ý góp ý lần {pinned?.round_no} đã sửa</legend>
-          {pins.map((pin, index) => (
-            <label key={pin.name} className="flex items-start gap-2 py-1 text-[13px] mobile:min-h-11">
-              <input
-                type="checkbox"
-                className="mt-0.5 size-4 flex-none accent-accent"
-                checked={fixed.includes(pin.name)}
-                onChange={(event) => setFixed(event.target.checked ? [...fixed, pin.name] : fixed.filter((name) => name !== pin.name))}
-              />
-              <span className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">
-                {`${index + 1}. `}
-                {placeOf(pin) ? <><span className="text-muted">{`${placeOf(pin)} ·`}</span>{' '}</> : null}
-                {pin.note}
-              </span>
-            </label>
-          ))}
-        </fieldset>
-      ) : null}
-      <Field label="Ghi chú (không bắt buộc)" hint="Hiện thành bình luận.">
-        <Textarea rows={3} maxLength={MAX_NOTE} value={note} onChange={(event) => setNote(event.target.value)} />
-      </Field>
+      <SendWord pinned={pinned} form={form} />
+      <SendNote form={form} />
     </Step>
+  )
+}
+
+/** The link to a print file on the NAS, or the links of a result; nothing where the print file itself is sent. */
+export function SendLinks({ form }: { form: SendResult }) {
+  const { order, byLink, links, setLinks } = form
+  if (order && !byLink) return null
+  return (
+    <Field label={byLink ? required(LINK_LABEL) : 'Link kết quả'} hint={byLink ? LINK_HINT : form.missing ? 'Cần link hoặc ảnh.' : undefined}>
+      {byLink ? (
+        <Input value={links} onChange={(event) => setLinks(event.target.value)} spellCheck={false} placeholder={LINK_PLACEHOLDER} />
+      ) : (
+        <Textarea rows={3} value={links} onChange={(event) => setLinks(event.target.value)} spellCheck={false} />
+      )}
+    </Field>
   )
 }
 

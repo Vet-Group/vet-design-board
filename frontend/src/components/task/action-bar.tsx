@@ -1,4 +1,4 @@
-import { Fragment } from 'react'
+import { Fragment, type ReactNode } from 'react'
 import { Ellipsis, Lock } from 'lucide-react'
 import { Button, cn, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@vet/ui'
 import type { DesignActionState, DesignTaskStatus } from '../../types/design-board'
@@ -18,6 +18,7 @@ export function ActionBar({
   fold,
   onCopyLink,
   foot,
+  tail,
 }: {
   barRef: React.RefObject<HTMLDivElement | null>
   entries: typeof BUTTONS
@@ -31,12 +32,15 @@ export function ActionBar({
   onCopyLink?: () => void
   /** At the foot of the page of a task in this status: larger, at the end of the line, the menu first and the main move last (`pageActions`). */
   foot?: DesignTaskStatus
+  /** The button of the hand-in open on the page: it stands at the end of the bar, for the one of the move. */
+  tail?: ReactNode
 }) {
-  if (!entries.length) return null
+  if (!entries.length && !tail) return null
   const { shown: kept, more } = foot ? pageActions(entries, states, foot) : fold === 'phone' ? foldActions(entries, states) : fold === 'desktop' ? mainActions(entries, states) : { shown: entries, more: [] }
-  if (!kept.length && !more.length) return null
+  if (!kept.length && !more.length && !tail) return null
   const main = (entry: (typeof BUTTONS)[number]) => entry.variant === 'primary'
-  const shown = foot ? [...kept.filter((entry) => !main(entry)), ...kept.filter(main)] : kept
+  const drawn = tail ? kept.filter((entry) => entry.key !== 'submit') : kept
+  const shown = foot ? [...drawn.filter((entry) => !main(entry)), ...drawn.filter(main)] : drawn
   const size = foot ? 'lg' : 'sm'
   const menu = more.length ? (
     <DropdownMenu>
@@ -125,6 +129,7 @@ export function ActionBar({
           </span>
         )
       })}
+      {tail}
       {foot ? null : menu}
     </div>
   )

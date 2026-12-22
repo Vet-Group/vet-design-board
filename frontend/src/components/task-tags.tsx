@@ -56,7 +56,7 @@ function noteOf(task: DueTask, now?: Date): string {
   if (task.overdue) return dueNote(task.deadline, now)
   switch (workStatusOf(task)) {
     case 'submitted':
-      return `đã nộp V${formatNumber(task.rounds_count)}`
+      return `đã gửi V${formatNumber(task.rounds_count)}`
     case 'paused':
       return 'tạm ngưng'
     case 'done':

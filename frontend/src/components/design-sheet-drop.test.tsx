@@ -110,7 +110,7 @@ describe('Dropping images on the sheet', () => {
     dragIn()
     expect(screen.getByText('Thả file để gửi kết quả')).toBeTruthy()
     fireEvent.drop(layer()!, { dataTransfer: { types: ['Files'], files: files('print.pdf') } })
-    expect(within(screen.getByRole('list', { name: 'File in đã chọn' })).getAllByRole('listitem').map((row) => row.textContent)).toEqual(['PDFprint.pdfBỏ'])
+    expect(within(screen.getByRole('list', { name: 'Print file đã chọn' })).getAllByRole('listitem').map((row) => row.textContent)).toEqual(['PDFprint.pdfBỏ'])
   })
 
   it('keeps the page when files are dropped where nothing takes them', () => {

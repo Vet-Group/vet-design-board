@@ -1,9 +1,10 @@
 import { ArrowLeft, ChevronLeft, ChevronRight } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Button, cn, ErrorNotice, formatNumber, hasFeature, LoadingRows, NotFound, Notice, OfflineNotice, parseServerDatetime, QueryState, Skeleton, useBoot, type UiError } from '@vet/ui'
 import { SheetDrop } from '../../components/design-sheet-drop'
 import { CommentForm } from '../../components/design-task-comments'
+import { pinnedRound } from '../../components/design-round-pins'
 import type { NameOf } from '../../components/design-task-decide-dialogs'
 import { CreateTaskDialog, type TaskPrefill } from '../../components/design-task-dialogs'
 import { LarkFilesBlock } from '../../components/design-task-lark-files'
@@ -12,11 +13,13 @@ import { BUTTONS, type OpenStep } from '../../components/task/actions'
 import { FixBanner, PriorityChip, ReturnBanner, SheetSales } from '../../components/task/banners'
 import { peopleNames } from '../../components/task/brief'
 import { BriefPanel } from '../../components/task/brief-panel'
+import { useFreshFiles } from '../../components/task/fresh-files'
 import { useLeaveGuard } from '../../components/task/leave-guard'
 import { Panel } from '../../components/task/panel'
 import { RelatedBlock, ResultBlock } from '../../components/task/rounds'
 import { StepDialog } from '../../components/task/step-dialog'
 import { SubmitBar } from '../../components/task/submit-bar'
+import { SubmitPanel } from '../../components/task/submit-panel'
 import { TaskToast, type TaskMessage } from '../../components/task/task-toast'
 import { Timeline } from '../../components/task/timeline'
 import { useTaskActions } from '../../components/task/use-task-actions'
@@ -76,7 +79,9 @@ function TaskScreen({ name, rights }: { name: string; rights: Rights }) {
   const page = useRef<HTMLDivElement>(null)
   /** Something in the open step was changed. */
   const writtenRef = useRef(false)
-  const guard = useLeaveGuard(() => writtenRef.current || [...(page.current?.querySelectorAll('textarea') ?? [])].some((field) => field.value.trim() !== ''))
+  /** The next version was begun and not sent. */
+  const unsentRef = useRef(false)
+  const guard = useLeaveGuard(() => writtenRef.current || unsentRef.current || [...(page.current?.querySelectorAll('textarea') ?? [])].some((field) => field.value.trim() !== ''))
   const [message, setMessage] = useState<TaskMessage | null>(null)
   const say = (text: string, buttons: TaskMessage['buttons'] = []) => setMessage((last) => ({ id: (last?.id ?? 0) + 1, text, buttons }))
   const quiet = useCallback(() => setMessage(null), [])
@@ -124,6 +129,7 @@ function TaskScreen({ name, rights }: { name: string; rights: Rights }) {
               options={options}
               context={context}
               writtenRef={writtenRef}
+              unsentRef={unsentRef}
               message={message}
               onSay={say}
               onQuiet={quiet}
@@ -187,6 +193,7 @@ function TaskBody({
   options,
   context,
   writtenRef,
+  unsentRef,
   message,
   onSay,
   onQuiet,
@@ -197,7 +204,8 @@ function TaskBody({
   rights: Rights
   options: DesignBoardOptions | null
   context: ListContext | null
-  writtenRef: React.RefObject<boolean>
+  writtenRef: RefObject<boolean>
+  unsentRef: RefObject<boolean>
   message: TaskMessage | null
   onSay: (text: string, buttons?: TaskMessage['buttons']) => void
   onQuiet: () => void
@@ -211,6 +219,13 @@ function TaskBody({
   const [active, setActive] = useState<string | null>(null)
   const nextReview = useNextReview()
   const removePin = useRemoveDesignPin()
+  const images = useFreshFiles()
+  const [refusal, setRefusal] = useState<string | null>(null)
+  /** The task as it was when its result went: the form comes back only with what the server says after that. */
+  const [sent, setSent] = useState<SheetData | null>(null)
+  const [noteSlot, setNoteSlot] = useState<HTMLElement | null>(null)
+  const [buttonSlot, setButtonSlot] = useState<HTMLElement | null>(null)
+  const takeRef = useRef<((files: File[]) => void) | null>(null)
   const legacy = Boolean(task.is_legacy)
 
   const done = (text: string, decided = false, takeBack?: () => void) => {
@@ -232,6 +247,7 @@ function TaskBody({
     move,
     reviewer: rights.decide,
     claimVia: claimEntry,
+    submitHere: (files) => takeRef.current?.(files),
     onCreateFrom: setCreating,
     onDone: done,
     onSay,
@@ -251,7 +267,10 @@ function TaskBody({
 
   const names = peopleNames(data)
   const nameOf: NameOf = (user) => (user ? names.get(user) || options?.designers.find((entry) => entry.name === user)?.full_name || user : '—')
-  const entries = BUTTONS.filter((entry) => states[entry.key])
+  const sending = data.actions.submit.allowed && options !== null && sent !== data
+  // Just after the result went, that move is over.
+  const entries = BUTTONS.filter((entry) => states[entry.key] && !(entry.key === 'submit' && sent === data))
+  const fresh = sending ? images.fresh : []
   const stores = options?.stores ?? NO_OPTIONS.stores
   const category = [...(options?.categories ?? []), ...(options?.order_categories ?? [])].find((entry) => entry.name === task.category)
   const title = taskTitle({ theme: task.theme, sku: task.sku, category_name: category?.category_name ?? '' })
@@ -262,6 +281,39 @@ function TaskBody({
   }
   const mainMove = entries.some((entry) => entry.variant === 'primary' && states[entry.key]?.allowed)
   const handedIn = workStatusOf(task) === 'submitted' || workStatusOf(task) === 'done'
+  const round = data.rounds.at(-1)
+  const form = sending ? (
+    <SubmitPanel
+      data={data}
+      options={options}
+      pinned={pinnedRound(data.rounds, (round?.round_no ?? 0) + 1)}
+      images={{
+        ...images,
+        setFiles: (files) => {
+          setRefusal(null)
+          images.setFiles(files)
+        },
+      }}
+      refusal={refusal}
+      slots={{ note: noteSlot, button: buttonSlot }}
+      next={nextText(data, nameOf)}
+      quiet={step !== null || creating !== null}
+      focused={asked === 'submit'}
+      unsentRef={unsentRef}
+      takeRef={takeRef}
+      move={move}
+      onDone={(text) => {
+        setSent(data)
+        setRefusal(null)
+        images.setFiles([])
+        done(text)
+      }}
+      onFail={(error) => {
+        setRefusal(errorText(error))
+        reload()
+      }}
+    />
+  ) : undefined
 
   return (
     <>
@@ -311,7 +363,7 @@ function TaskBody({
 
       <div className="mb-4 grid grid-cols-1 items-start gap-4 min-[821px]:max-[1180px]:grid-cols-[270px_minmax(0,1fr)] wide:grid-cols-[288px_minmax(0,1fr)_288px]">
         <BriefPanel data={data} options={options} nameOf={nameOf} onPriority={changePriority} onSay={onSay} />
-        <WorkPanel data={data} nameOf={nameOf} review={review} comparable={!step} onPinned={taken} active={active} setActive={setActive}>
+        <WorkPanel data={data} nameOf={nameOf} review={review} comparable={!step} onPinned={taken} active={active} setActive={setActive} fresh={fresh} submit={form}>
           <LarkFilesBlock groups={data.lark_files} />
           {task.status === 'done' && rights.board && (data.actions.annotate.allowed || workStatusOf(task) === 'done') ? <ResultBlock data={data} onEdit={editable} /> : null}
           <RelatedBlock data={data} onOpenTask={(name) => onOpen(name)} />
@@ -341,13 +393,19 @@ function TaskBody({
         </Panel>
       </div>
 
-      <SubmitBar note={legacy ? null : nextText(data, nameOf)} over={<TaskToast message={message} onClose={onQuiet} />}>
+      <SubmitBar note={legacy ? null : sending ? <span ref={setNoteSlot} /> : nextText(data, nameOf)} over={<TaskToast message={message} onClose={onQuiet} />}>
         {failure ? (
           <div className="w-full">
             <ErrorNotice error={failure} />
           </div>
         ) : null}
-        <ActionBar foot={workStatusOf(task)} barRef={bar} entries={entries} states={states} busy={busy || !options} onPress={press} onCopyLink={copyLink} />
+        {/* The form is gone with the move it was for: its refusal still has to be read. */}
+        {refusal && !sending ? (
+          <div className="w-full">
+            <Notice tone="danger" title={refusal} />
+          </div>
+        ) : null}
+        <ActionBar tail={sending ? <span ref={setButtonSlot} className="contents" /> : null} foot={workStatusOf(task)} barRef={bar} entries={entries} states={states} busy={busy || !options} onPress={press} onCopyLink={copyLink} />
         {rights.work && handedIn ? <NextWork key={workStatusOf(task)} task={task.name} main={!mainMove} onOpen={onOpen} /> : null}
       </SubmitBar>
       {step && options ? <StepDialog key={step} about={title} writtenRef={writtenRef} step={step} data={data} options={options} nameOf={nameOf} move={move} dropped={dropped} onBack={back} onDone={stepDone} onCreateFrom={setCreating} /> : null}
@@ -376,8 +434,8 @@ function nextText({ task, actions, order, events }: SheetData, nameOf: NameOf): 
   if (task.status === 'void') return 'Task đã huỷ.'
   if (task.status === 'paused') return 'Task đang tạm ngưng.'
   if (actions.claim.allowed) return isOrder ? 'Nhận việc để xem yêu cầu và bắt đầu.' : 'Nhận việc để bắt đầu.'
-  if (actions.submit.allowed) return isOrder ? 'Nộp xong, file vào thẳng đơn. Không cần ai duyệt.' : 'Nộp xong, người yêu cầu sẽ duyệt.'
-  if (task.status === 'submitted') return actions.approve.allowed ? 'Bài đã nộp, đang chờ bạn duyệt.' : 'Đang chờ người yêu cầu duyệt.'
+  if (actions.submit.allowed) return isOrder ? 'Gửi xong, Print file vào thẳng đơn. Không cần ai duyệt.' : 'Gửi xong, người yêu cầu sẽ duyệt.'
+  if (task.status === 'submitted') return actions.approve.allowed ? 'Kết quả đã gửi, đang chờ bạn duyệt.' : 'Đang chờ người yêu cầu duyệt.'
   if (workStatusOf(task) === 'done') {
     if (!isOrder) return 'Task đã xong.'
     // The file may also have been sent as a link, or left beside one the order had already.

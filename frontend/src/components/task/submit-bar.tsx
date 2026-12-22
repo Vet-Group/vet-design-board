@@ -5,7 +5,7 @@ import type { ReactNode } from 'react'
  * and above the tab bar on a phone. `over` floats on its top edge (the message of what was done), so it never covers a
  * button however tall the bar is. Without a `note` only `over` is there.
  */
-export function SubmitBar({ note, over, children }: { note: string | null; over?: ReactNode; children?: ReactNode }) {
+export function SubmitBar({ note, over, children }: { note: ReactNode; over?: ReactNode; children?: ReactNode }) {
   return (
     <div className="sticky bottom-0 z-10 -mx-(--vet-main-pad-x) -mb-(--vet-main-pad-y) mt-auto mobile:bottom-(--vet-tabbar-h)">
       <div className="pointer-events-none absolute inset-x-0 bottom-full flex justify-end px-(--vet-main-pad-x) pb-3">{over}</div>

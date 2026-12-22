@@ -23,6 +23,7 @@ export function useTaskActions({
   move,
   reviewer,
   claimVia,
+  submitHere,
   onCreateFrom,
   onDone,
   onSay,
@@ -35,6 +36,8 @@ export function useTaskActions({
   reviewer: boolean
   /** How "Nhận việc" takes the task (`claimEntry` for a designer's own screens); without it, as the sheet does. */
   claimVia?: (task: SheetData['task'], options: DesignBoardOptions | null) => ClaimEntry
+  /** The hand-in stands open beside the task, not as a step: it takes the files dropped. */
+  submitHere?: (files: File[]) => void
   onCreateFrom: (prefill: TaskPrefill) => void
   onDone: (message: string, decided?: boolean, takeBack?: () => void) => void
   onSay: (message: string) => void
@@ -66,7 +69,7 @@ export function useTaskActions({
   const lastRound = data.rounds.at(-1) ?? null
   // A link from a submission's notice opens the decision at once, for a person who may decide, and a card dropped on a
   // column opens the step of its move, for a person who may take it; once only.
-  const asked = decide ? (data.actions.approve.allowed && lastRound ? 'decide' : null) : opening && data.actions[opening].allowed ? opening : null
+  const asked = decide ? (data.actions.approve.allowed && lastRound ? 'decide' : null) : opening && data.actions[opening].allowed && !(submitHere && opening === 'submit') ? opening : null
   // A link never claims by itself: it opens the step only where claiming asks for something.
   const opens = !(asked === 'claim' && claimVia && claimVia(task, options).way !== 'step')
   const step: Step | null = asking ?? (dismissed || !opens ? null : asked)
@@ -224,6 +227,7 @@ export function useTaskActions({
       ? {
           label: `Thả ${takes.types ? 'file' : 'ảnh'} để ${dropTo === 'submit' ? 'gửi kết quả' : 'thêm vào kết quả'}`,
           onDrop: (files: File[]) => {
+            if (submitHere && dropTo === 'submit') return submitHere(files)
             // Nothing the step would take: say so, and open nothing.
             const { skipped } = addImages([], files, takes.max, takes.types)
             if (skipped === files.length) return onSay(skippedText(skipped, takes.max, takes.types))

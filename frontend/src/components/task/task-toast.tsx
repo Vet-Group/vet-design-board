@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { X } from 'lucide-react'
-import { Button } from '@vet/ui'
+import { Button, cn } from '@vet/ui'
 
 /** How long a message stays when it has no button. */
 const TOAST_MS = 6000
@@ -30,7 +30,7 @@ export function TaskToast({ message, onClose }: { message: TaskMessage | null; o
           onMouseLeave={() => setHeld(false)}
           onFocus={() => setHeld(true)}
           onBlur={() => setHeld(false)}
-          className="animate-fade-in pointer-events-auto flex min-w-0 max-w-[min(520px,100%)] flex-wrap items-center gap-3 rounded-control bg-ink px-3.5 py-2.5 text-[13px] text-on-ink shadow-pop"
+          className={cn('animate-fade-in pointer-events-auto flex min-w-0 max-w-[min(520px,100%)] items-center gap-3 rounded-control bg-ink px-3.5 py-2.5 text-[13px] text-on-ink shadow-pop', message.buttons.length > 0 && 'flex-wrap')}
         >
           <p className="m-0 min-w-0 flex-auto break-words">{message.text}</p>
           <span className="flex shrink-0 items-center gap-2">

@@ -1,6 +1,7 @@
 import { lazy, Suspense, useState, type PointerEvent } from 'react'
 import { Download } from 'lucide-react'
 import { Thumb, ZoomThumb, Badge, Button, Select, cn, fileLabel, CHECKER, FIT_IMAGE } from '@vet/ui'
+import { sizeText } from '../lib/file-facts'
 import type { DesignFileCheck, DesignFileWarning, DesignTaskRound } from '../types/design-board'
 
 const DesignLightbox = lazy(() => import('./design-lightbox'))
@@ -38,6 +39,8 @@ export interface Picture {
   /** The file's own name, under a `medium` tile. */
   name?: string
   pins?: PicturePin[]
+  /** Its size in pixels, where it is known: "4.500×5.400 px". */
+  size?: string
   /** On a `medium` tile: added by the round's latest edit ("Mới"), or taken out by it ("Đã gỡ", greyed). */
   mark?: 'added' | 'removed'
 }
@@ -74,7 +77,9 @@ export const roundPictures = (round: DesignTaskRound): Picture[] => {
     .map((url, index) => {
       const on = pins.filter((pin) => pin.url === url).map(({ n, x, y, note }) => ({ n, x, y, note }))
       const preview = round.thumbs?.[url]
-      return { url, label: `Lần ${round.round_no} · ảnh ${index + 1}`, name: fileName(url), ...(preview ? { preview } : {}), ...(on.length ? { pins: on } : {}) }
+      // The check lists the images in the order of the round; it may not have run yet.
+      const check = round.file_check?.[index]
+      return { url, label: `Lần ${round.round_no} · ảnh ${index + 1}`, name: fileName(url), ...(preview ? { preview } : {}), ...(check?.width && check.height ? { size: sizeText(check.width, check.height) } : {}), ...(on.length ? { pins: on } : {}) }
     })
 }
 
@@ -93,16 +98,18 @@ export function Pictures({ pictures, size = 'small', review }: { pictures: Pictu
         size === 'medium' ? (
           <MediumTile key={picture.url} picture={picture} onOpen={() => setShown(index)} />
         ) : large ? (
-          <button
-            key={picture.url}
-            type="button"
-            aria-label={`Xem lớn: ${picture.label}`}
-            title="Bấm để xem lớn"
-            onClick={() => setShown(index)}
-            className={cn('relative block aspect-square w-full cursor-zoom-in overflow-hidden rounded-[8px] border border-line p-0 hover:border-line-strong', CHECKER)}
-          >
-            <img src={picture.url} alt={picture.label} loading="lazy" decoding="async" referrerPolicy="no-referrer" className={FIT_IMAGE} />
-          </button>
+          <div key={picture.url} className="flex flex-col gap-1">
+            <button
+              type="button"
+              aria-label={`Xem lớn: ${picture.label}`}
+              title="Bấm để xem lớn"
+              onClick={() => setShown(index)}
+              className={cn('relative block aspect-square w-full cursor-zoom-in overflow-hidden rounded-[8px] border border-line p-0 hover:border-line-strong', CHECKER)}
+            >
+              <img src={picture.url} alt={picture.label} loading="lazy" decoding="async" referrerPolicy="no-referrer" className={FIT_IMAGE} />
+            </button>
+            {picture.size ? <span className="text-center text-[12.5px] text-muted">{picture.size}</span> : null}
+          </div>
         ) : (
           <Thumb key={picture.url} small label={picture.label} url={picture.url} preview={picture.preview} missing="" onOpen={() => setShown(index)} />
         ),
@@ -187,16 +194,18 @@ export const COMPARE_MODES: { key: CompareMode; label: string }[] = [
  * Two rounds, each chosen from the rounds of the task (the two last ones to start): side by side, or one picture of
  * each in the same frame, the left round left of a divider the person drags ("Thanh trượt") or the right round laid
  * over the left one at the opacity they choose ("Chồng ảnh"), or the two subtracted, so what did not change goes black
- * ("Khác biệt"). The pins of the right round stay on its picture, except in the subtraction.
+ * ("Khác biệt"). The pins of the right round stay on its picture, except in the subtraction. The `fresh` pictures, picked
+ * but not sent, are one more to choose, the last.
  */
-export function RoundCompare({ rounds }: { rounds: DesignTaskRound[] }) {
-  const [chosen, setChosen] = useState(() => rounds.slice(-2).map((round) => round.round_no))
+export function RoundCompare({ rounds, fresh = [] }: { rounds: DesignTaskRound[]; fresh?: Picture[] }) {
+  const sources = [...rounds.map((round) => ({ key: String(round.round_no), label: `Lần ${round.round_no}`, pictures: roundPictures(round) })), ...(fresh.length ? [{ key: 'new', label: 'File mới, chưa gửi', pictures: fresh }] : [])]
+  const [chosen, setChosen] = useState(() => sources.slice(-2).map((source) => source.key))
   const [mode, setMode] = useState<CompareMode>('side')
   const [at, setAt] = useState(50)
   const [index, setIndex] = useState(0)
-  const pair = chosen.map((roundNo) => rounds.find((entry) => entry.round_no === roundNo) ?? rounds[0]!)
+  const pair = chosen.map((key) => sources.find((entry) => entry.key === key) ?? sources.at(-1)!)
   // Only pictures overlap: a video of the round stays in the side by side view and the lightbox.
-  const images = pair.map((round) => roundPictures(round).filter((picture) => !videoType(picture.url)))
+  const images = pair.map((source) => source.pictures.filter((picture) => !videoType(picture.url)))
   const most = Math.max(...images.map((list) => list.length))
   // Another round may have fewer pictures than the one chosen before.
   const shownAt = Math.max(0, Math.min(index, most - 1))
@@ -204,20 +213,20 @@ export function RoundCompare({ rounds }: { rounds: DesignTaskRound[] }) {
     <section aria-label="So sánh các lần gửi" className="flex flex-col gap-3">
       <CompareModes modes={COMPARE_MODES} mode={mode} onMode={setMode} />
       <div className="grid grid-cols-2 gap-3">
-        {pair.map((round, side) => (
+        {pair.map((source, side) => (
           <div key={side} className="flex min-w-0 flex-col gap-2">
             <Select
               aria-label={side === 0 ? 'Lần bên trái' : 'Lần bên phải'}
-              value={round.round_no}
-              onChange={(event) => setChosen((current) => current.map((entry, at) => (at === side ? Number(event.target.value) : entry)))}
+              value={source.key}
+              onChange={(event) => setChosen((current) => current.map((entry, at) => (at === side ? event.target.value : entry)))}
             >
-              {rounds.map((entry) => (
-                <option key={entry.round_no} value={entry.round_no}>
-                  Lần {entry.round_no}
+              {sources.map((entry) => (
+                <option key={entry.key} value={entry.key}>
+                  {entry.label}
                 </option>
               ))}
             </Select>
-            {mode === 'side' ? <Pictures key={round.round_no} pictures={roundPictures(round)} size="large" /> : null}
+            {mode === 'side' ? <Pictures key={source.key} pictures={source.pictures} size="large" /> : null}
           </div>
         ))}
       </div>

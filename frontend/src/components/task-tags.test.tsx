@@ -71,7 +71,7 @@ describe('Due', () => {
 
   it('says what a task in review, paused or ended waits for, and that a late one is late', () => {
     due({ status: 'submitted', rounds_count: 2 })
-    expect(screen.getByText('đã nộp V2')).toBeTruthy()
+    expect(screen.getByText('đã gửi V2')).toBeTruthy()
     due({ status: 'paused' })
     expect(screen.getByText('tạm ngưng')).toBeTruthy()
     due({ status: 'done' })

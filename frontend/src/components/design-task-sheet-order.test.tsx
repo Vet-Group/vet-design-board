@@ -188,11 +188,11 @@ describe('the sheet of an order task', () => {
     const props = renderSheet(orderSheet({ task: orderTask({ status: 'in_progress' }), actions: actions(['submit'], REFUSED, NOT_NOW) }))
     runs.submit.mockResolvedValue({ status: 'done', state: 'taken_in' })
     await userEvent.click(screen.getByRole('button', { name: 'Gửi kết quả' }))
-    expect(screen.getByText('Gửi file in')).toBeTruthy()
+    expect(screen.getByText('Gửi Print file')).toBeTruthy()
     expect(screen.queryByLabelText('Link kết quả')).toBeNull()
     const send = screen.getByRole('button', { name: 'Gửi kết quả' }) as HTMLButtonElement
     expect(send.disabled).toBe(true)
-    const input = screen.getByLabelText('File in: Chọn file') as HTMLInputElement
+    const input = screen.getByLabelText('Print file: Chọn file') as HTMLInputElement
     expect(input.multiple).toBe(false)
     expect(input.accept).toBe('image/png,image/jpeg,application/pdf')
     await userEvent.upload(input, new File(['x'], 'front.png', { type: 'image/png' }))
@@ -205,7 +205,7 @@ describe('the sheet of an order task', () => {
     await waitFor(() => expect(runs.submit).toHaveBeenCalled())
     expect(runs.submit).toHaveBeenCalledWith({ task: 'DT-0001', seen_status: 'in_progress', result_links: undefined, result_files: JSON.stringify(['FILE-front.png']), note: undefined, category: 'CAT-WRAP' })
     expect(props.move.mock.calls[0]?.slice(0, 2)).toEqual(['DT-0001', 'done'])
-    await waitFor(() => expect(props.onDone).toHaveBeenCalledWith('Đã gửi file TEE-ABC61, file đã vào đơn'))
+    await waitFor(() => expect(props.onDone).toHaveBeenCalledWith('Đã gửi Print file TEE-ABC61, file đã vào đơn'))
   })
 
   it('shows the category a lead set after the claim locked, and sends none with the hand-in', async () => {
@@ -214,7 +214,7 @@ describe('the sheet of an order task', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Gửi kết quả' }))
     expect((screen.getByRole('combobox', { name: /Loại thiết kế/ }) as HTMLButtonElement).disabled).toBe(true)
     expect(screen.getByText('Creative Lead đã đổi loại thiết kế, lần gửi này giữ loại đó.')).toBeTruthy()
-    await userEvent.upload(screen.getByLabelText('File in: Chọn file'), new File(['x'], 'front.png', { type: 'image/png' }))
+    await userEvent.upload(screen.getByLabelText('Print file: Chọn file'), new File(['x'], 'front.png', { type: 'image/png' }))
     await userEvent.click(screen.getByLabelText(MATCHED))
     await userEvent.click(screen.getByRole('button', { name: 'Gửi kết quả' }))
     await waitFor(() => expect(runs.submit).toHaveBeenCalledWith(expect.objectContaining({ category: undefined })))
@@ -226,7 +226,7 @@ describe('the submit of an order task', () => {
     const props = renderSheet(orderSheet({ task: orderTask({ status: 'in_progress' }), actions: actions(['submit'], REFUSED, NOT_NOW) }))
     runs.submit.mockResolvedValue(answer)
     await userEvent.click(screen.getByRole('button', { name: 'Gửi kết quả' }))
-    await userEvent.upload(screen.getByLabelText('File in: Chọn file'), file)
+    await userEvent.upload(screen.getByLabelText('Print file: Chọn file'), file)
     await userEvent.click(screen.getByLabelText(MATCHED))
     await userEvent.click(screen.getByRole('button', { name: 'Gửi kết quả' }))
     return props
@@ -235,7 +235,7 @@ describe('the submit of an order task', () => {
   it('takes a PDF and leaves out any other kind of file', async () => {
     renderSheet(orderSheet({ task: orderTask({ status: 'in_progress' }), actions: actions(['submit'], REFUSED, NOT_NOW) }))
     await userEvent.click(screen.getByRole('button', { name: 'Gửi kết quả' }))
-    const input = screen.getByLabelText('File in: Chọn file') as HTMLInputElement
+    const input = screen.getByLabelText('Print file: Chọn file') as HTMLInputElement
     await userEvent.upload(input, new File(['x'], 'front.gif', { type: 'image/gif' }), { applyAccept: false })
     expect(screen.getByText(/chỉ nhận PNG, JPG hoặc PDF/)).toBeTruthy()
     expect((screen.getByRole('button', { name: 'Gửi kết quả' }) as HTMLButtonElement).disabled).toBe(true)
@@ -245,9 +245,9 @@ describe('the submit of an order task', () => {
   })
 
   it.each([
-    ['taken_in', 'Đã gửi file TEE-ABC61, file đã vào đơn'],
-    ['duplicate', 'Đã gửi file TEE-ABC61: file này giống file đang dùng trong đơn, đơn không đổi'],
-    ['kept_existing', 'Đã gửi file TEE-ABC61: đơn đang dùng một file khác nên file này chưa được thay vào'],
+    ['taken_in', 'Đã gửi Print file TEE-ABC61, file đã vào đơn'],
+    ['duplicate', 'Đã gửi Print file TEE-ABC61: file này giống file đang dùng trong đơn, đơn không đổi'],
+    ['kept_existing', 'Đã gửi Print file TEE-ABC61: đơn đang dùng một file khác nên file này chưa được thay vào'],
   ])('says what the order did with the file: %s', async (state, said) => {
     const props = await submitWith(new File(['x'], 'front.png', { type: 'image/png' }), { status: 'done', state })
     await waitFor(() => expect(props.onDone).toHaveBeenCalledWith(said))
@@ -259,14 +259,14 @@ describe('the hand-in of an order task as a link on the NAS', () => {
     const props = renderSheet(orderSheet({ task: orderTask({ status: 'in_progress' }), actions: actions(['submit'], REFUSED, NOT_NOW) }))
     runs.submit.mockResolvedValue({ status: 'done', state: 'link' })
     await userEvent.click(screen.getByRole('button', { name: 'Gửi kết quả' }))
-    await choose(null, 'Cách giao', 'Link NAS file in')
+    await choose(null, 'Cách giao', 'Link NAS Print file')
     const input = screen.getByLabelText('Ảnh xem trước: Chọn file') as HTMLInputElement
     expect(input.accept).toBe('image/png,image/jpeg,image/webp')
     await userEvent.upload(input, new File(['x'], 'preview.webp', { type: 'image/webp' }))
     await userEvent.click(screen.getByLabelText(MATCHED))
     const send = screen.getByRole('button', { name: 'Gửi kết quả' }) as HTMLButtonElement
     expect(send.disabled).toBe(true)
-    await userEvent.type(screen.getByLabelText(/Link NAS file in/), 'https://nas.example.test/front.png')
+    await userEvent.type(screen.getByLabelText(/Link NAS Print file/), 'https://nas.example.test/front.png')
     expect(send.disabled).toBe(false)
     await userEvent.click(send)
     await waitFor(() =>
@@ -279,7 +279,7 @@ describe('the hand-in of an order task as a link on the NAS', () => {
         category: 'CAT-WRAP',
       }),
     )
-    await waitFor(() => expect(props.onDone).toHaveBeenCalledWith('Đã gửi link file in TEE-ABC61'))
+    await waitFor(() => expect(props.onDone).toHaveBeenCalledWith('Đã gửi link Print file TEE-ABC61'))
   })
 })
 
@@ -346,7 +346,7 @@ describe('an order task while no order category exists', () => {
     view(sheetOf('in_progress', ['submit']))
     await userEvent.click(screen.getByRole('button', { name: 'Gửi kết quả' }))
     expect(screen.queryByRole('combobox', { name: /Loại thiết kế/ })).toBeNull()
-    await userEvent.upload(screen.getByLabelText('File in: Chọn file'), new File(['x'], 'front.png', { type: 'image/png' }))
+    await userEvent.upload(screen.getByLabelText('Print file: Chọn file'), new File(['x'], 'front.png', { type: 'image/png' }))
     await userEvent.click(screen.getByLabelText(MATCHED))
     await userEvent.click(screen.getByRole('button', { name: 'Gửi kết quả' }))
     await waitFor(() => expect(runs.submit).toHaveBeenCalledWith(expect.objectContaining({ category: undefined })))
