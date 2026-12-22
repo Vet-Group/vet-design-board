@@ -1,12 +1,15 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Button, Dialog, DialogBody, DialogContent, DialogFooter } from '@vet/ui'
 
+/** What the question says: by default, of something written and not sent. */
+const UNSENT = { title: 'Rời task này?', body: 'Nội dung bạn đang viết chưa được gửi và sẽ mất.', go: 'Bỏ và rời đi' }
+
 /**
- * Asks before the page is left while something written on it was not sent. `leave` runs a way out of the page's own; a
+ * Asks before the page is left while something on it would be lost (`unsent`). `leave` runs a way out of the page's own; a
  * link of the Workspace around it is caught too, and the browser asks for a closed tab or a reload. The browser's Back is
- * not caught: the Workspace's router has nothing to hold it with.
+ * not caught: the Workspace's router has nothing to hold it with. `stay` takes the question back, once nothing would be lost.
  */
-export function useLeaveGuard(unsent: () => boolean): { leave: (go: () => void) => void; question: ReactNode } {
+export function useLeaveGuard(unsent: () => boolean, words = UNSENT): { leave: (go: () => void) => void; stay: () => void; question: ReactNode } {
   const [going, setGoing] = useState<(() => void) | null>(null)
   const latest = useRef(unsent)
   const passing = useRef(false)
@@ -37,22 +40,25 @@ export function useLeaveGuard(unsent: () => boolean): { leave: (go: () => void) 
       window.removeEventListener('beforeunload', onUnload)
     }
   }, [])
+  const leave = useCallback((go: () => void) => (latest.current() ? setGoing(() => go) : go()), [])
+  const stay = useCallback(() => setGoing(null), [])
   return {
-    leave: (go) => (latest.current() ? setGoing(() => go) : go()),
+    leave,
+    stay,
     question: (
-      <Dialog open={going !== null} onOpenChange={(next) => (next ? undefined : setGoing(null))}>
-        <DialogContent title="Rời task này?">
-          <DialogBody>Nội dung bạn đang viết chưa được gửi và sẽ mất.</DialogBody>
+      <Dialog open={going !== null} onOpenChange={(next) => (next ? undefined : stay())}>
+        <DialogContent title={words.title}>
+          <DialogBody>{words.body}</DialogBody>
           <DialogFooter>
-            <Button onClick={() => setGoing(null)}>Ở lại</Button>
+            <Button onClick={stay}>Ở lại</Button>
             <Button
               variant="danger"
               onClick={() => {
-                setGoing(null)
+                stay()
                 going?.()
               }}
             >
-              Bỏ và rời đi
+              {words.go}
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -2567,6 +2567,7 @@ describe('DesignBoard bulk actions', () => {
   const pick = (...skus: string[]) => skus.forEach((sku) => fireEvent.click(cardButton(sku), { ctrlKey: true }))
   const bar = () => screen.getByRole('region', { name: /đã chọn/ })
   const noBar = () => expect(screen.queryByRole('region', { name: /đã chọn/ })).toBeNull()
+  const leaving = () => screen.getByRole('dialog', { name: 'Rời bảng thiết kế?' })
   const toastText = (text: string) => screen.findByText(text)
 
   beforeEach(() => {
@@ -2673,10 +2674,10 @@ describe('DesignBoard bulk actions', () => {
     cardButton('MUG-ABC62').focus()
     expect(fireEvent.keyDown(document.activeElement!, { key: 'Escape' })).toBe(true)
     expect(fireEvent.keyDown(document.activeElement!, { key: 'x' })).toBe(true)
-    // A Ctrl+click opens the card, as a plain click does, and the selection the run reads stays as it was.
-    state.sheet = sheet({ task: fields({ name: 'DT-0002', sku: 'MUG-ABC62', status: 'in_progress' }), actions: actions([]) })
+    // A Ctrl+click opens the card, as a plain click does: it asks first, and the selection the run reads stays as it was.
     fireEvent.click(cardButton('MUG-ABC62'), { ctrlKey: true })
-    await waitFor(() => expect(openedTask()).toBe('DT-0002'))
+    await userEvent.click(within(leaving()).getByRole('button', { name: 'Ở lại' }))
+    expect(openedTask()).toBeNull()
     expect(isPicked('MUG-ABC62')).toBe(false)
     expect(within(bar()).getByText('Đang giao 1/1…')).toBeTruthy()
     await act(async () => finish('todo'))
@@ -2685,6 +2686,36 @@ describe('DesignBoard bulk actions', () => {
     await userEvent.click(within(bar()).getByRole('button', { name: 'Bỏ chọn' }))
     noBar()
     expect(isPicked('MUG-ABC62')).toBe(false)
+  })
+
+  it('asks before a task takes the place of a run on its way, whose failures only the board tells', async () => {
+    let fail: (error: UiError) => void = () => undefined
+    assignRun.mockReturnValue(new Promise((_, reject) => (fail = reject)))
+    renderBoard('/design/board', MANAGER)
+    pick('MUG-ABC61')
+    await choose(bar(), 'Giao cho…', 'Designer One')
+    await within(bar()).findByText('Đang giao 1/1…')
+    fireEvent.click(cardButton('MUG-ABC62'))
+    expect(leaving().textContent).toContain('không thấy kết quả, kể cả task bị lỗi')
+    expect(openedTask()).toBeNull()
+    // The run ends under the question: nothing is lost any more, and what it says can be read.
+    await act(async () => fail({ kind: 'server', status: 417, title: 'Máy chủ báo lỗi', detail: 'Task đã đổi trạng thái.' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(await screen.findByText(/Task đã đổi trạng thái\./)).toBeTruthy()
+    fireEvent.click(cardButton('MUG-ABC62'))
+    await waitFor(() => expect(openedTask()).toBe('DT-0002'))
+  })
+
+  it('opens the task all the same for a person who chooses to leave a run', async () => {
+    assignRun.mockReturnValue(new Promise(() => undefined))
+    renderBoard('/design/board', MANAGER)
+    pick('MUG-ABC61')
+    await choose(bar(), 'Giao cho…', 'Designer One')
+    await within(bar()).findByText('Đang giao 1/1…')
+    fireEvent.click(cardButton('MUG-ABC62'))
+    await userEvent.click(within(leaving()).getByRole('button', { name: 'Rời bảng' }))
+    await waitFor(() => expect(openedTask()).toBe('DT-0002'))
+    expect(carried()).toMatchObject({ from: 'board' })
   })
 
   it('leaves the focus where the person moved it during a run', async () => {

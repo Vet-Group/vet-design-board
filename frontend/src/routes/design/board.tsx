@@ -33,6 +33,7 @@ import {
 } from '@vet/ui'
 import { CreateTaskDialog, type TaskPrefill } from '../../components/design-task-dialogs'
 import { PriorityChip, SalesChip } from '../../components/task/banners'
+import { useLeaveGuard } from '../../components/task/leave-guard'
 import { StatusTag } from '../../components/task-tags'
 import { boardKey, claimWithUndo, DESIGN_COLUMNS, DESIGN_FEATURE, DESIGN_OVERVIEW_PATH, DESIGN_GRID_SORT_LIMIT, DESIGN_ROWS_PAGE, DESIGN_SHOWN_MAX, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, designTaskPath, skuLabel, useAssignDesignTask, useBoardPatch, useDesignBoard, useDesignBoardOptions, useDesignColumnPage, useChangeDesignCategory, useClaimDesignTask, useDesignFilterTotals, useDesignGrid, useDesignRows, useDesignSuggest, useOptimisticMove, useSetDesignPriority, useUnclaimDesignTask, useUpdateDesignTask, type ShownCards, type UndoMove } from '../../lib/design-board-api'
 import { useDesignTaskMoves } from '../../lib/design-board-realtime'
@@ -84,6 +85,9 @@ const LIST_SORTS = ['deadline', 'requested_at', 'done_day', 'sku', 'priority', Q
 const EMPTY = 'Chưa có task nào.'
 /** The width a folded column keeps in the grid: its count and its label turned on end. */
 const COLLAPSED_TRACK = '2.75rem'
+/** The question before the board is left while a bulk run is on its way: the run goes on, what it says is lost. */
+const LEAVE_RUN = { title: 'Rời bảng thiết kế?', body: 'Các task đã chọn đang được xử lý và vẫn chạy tiếp, nhưng bạn sẽ không thấy kết quả, kể cả task bị lỗi.', go: 'Rời bảng' }
+
 /** The narrowest an open column goes: under it the board scrolls sideways rather than squeeze the SKU into wrapped lines. */
 const COLUMN_TRACK = 'minmax(224px, 1fr)'
 /** The least height of the board on a computer, however short the window or tall the head above it. */
@@ -990,12 +994,14 @@ function BoardScreen({ scope, mayCreate: mayAsk, mayManage, mayWork, mayDecide }
     () => (readOn === null ? null : { ...(JSON.parse(readOn) as Pick<ListContext, 'params' | 'order' | 'start'>), names: page?.rows.map((row) => row.name) ?? [], total: page?.total ?? 0 }),
     [readOn, page],
   )
+  const running = useRef(false)
+  const { leave, stay, question } = useLeaveGuard(() => running.current, LEAVE_RUN)
   const open = useCallback(
     (name: string, { names, search = '' }: { names?: string[]; search?: string } = {}) => {
       const state: ListContext = { from: 'board', back: `${pathname}${window.location.search}`, ...(listed ?? { names: names ?? columnNames(name) }) }
-      void goTo(`${designTaskPath(name)}${search}`, { state })
+      leave(() => void goTo(`${designTaskPath(name)}${search}`, { state }))
     },
-    [goTo, pathname, listed],
+    [goTo, pathname, listed, leave],
   )
   const openCard = useCallback((name: string) => open(name), [open])
   const openRow = useCallback((name: string, names: string[]) => open(name, { names }), [open])
@@ -1191,6 +1197,11 @@ function BoardScreen({ scope, mayCreate: mayAsk, mayManage, mayWork, mayDecide }
   const shownCards = columns?.filter((column) => phone || !(doneOnly && column.status !== 'done' && column.count === 0) && !collapsed.has(column.status)).flatMap((column) => (lanes ? column.cards.filter((card) => !shutLanes.has(laneKey(card))) : column.cards)) ?? null
   const selection = useBoardSelection(shownCards, `${list}|${filterKey}`)
   const selecting = selection.picked.length > 0 || selection.busy
+  // A bulk run tells its result here only: leaving asks first, until it is told.
+  useEffect(() => {
+    running.current = selection.busy
+    if (!selection.busy) stay()
+  }, [selection.busy, stay])
   const toastUndo = shownToast?.undo
   const keys = useBoardKeys({
     cards: boardCards,
@@ -1519,6 +1530,7 @@ function BoardScreen({ scope, mayCreate: mayAsk, mayManage, mayWork, mayDecide }
         }}
       />
       {keys.quickLook}
+      {question}
       {mayManage ? <BulkBar selection={selection} designers={designers} onSay={say} onDone={reload} /> : null}
       <ActionToast
         toast={shownToast}
