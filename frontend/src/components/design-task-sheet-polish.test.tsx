@@ -406,6 +406,9 @@ describe('DesignTaskSheet on a phone', () => {
     expect(refused.getAttribute('tabindex')).toBe('-1')
     expect(refused.hasAttribute('data-radix-collection-item')).toBe(true)
     expect(within(refused).getByText('Task đang tạm ngưng.')).toBeTruthy()
+    // Muted, not faded: the reason has to stay readable.
+    expect(refused.className).toContain('text-muted')
+    expect(refused.className).not.toContain('aria-disabled:opacity')
     // Chosen: nothing happens.
     await userEvent.click(refused)
     // The menu stays open and no step opened.
