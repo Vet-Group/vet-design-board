@@ -77,6 +77,7 @@ describe('LeadStatsView', () => {
     // A long name is cut, never the counts or the note beside it.
     const note = within(people[0] as HTMLElement).getByText(/ít dữ liệu/)
     expect(note.className).toContain('shrink-0')
+    expect(note.parentElement?.className.split(' ')).toContain('font-sans')
     expect(note.previousElementSibling?.className).toContain('truncate')
     expect(within(people[1] as HTMLElement).getByRole('link', { name: 'Designer One' }).getAttribute('href')).toBe(link({ designer: DESIGNER }))
   })

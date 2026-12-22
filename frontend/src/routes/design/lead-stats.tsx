@@ -114,7 +114,7 @@ function Rates({
               )
             return (
               // Only the name is cut when the row is short of room, never the counts or the "little data" note.
-              <span className={cn('flex gap-1 mobile:font-sans', few && 'text-muted')}>
+              <span className={cn('flex gap-1 font-sans', few && 'text-muted')}>
                 <span className="min-w-0 truncate">{name}</span>
                 <span className="shrink-0 text-muted">· {source.returned}/{source.decided} vòng{few ? ' · ít dữ liệu' : ''}</span>
               </span>
