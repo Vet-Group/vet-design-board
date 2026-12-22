@@ -7,17 +7,22 @@ import type { DesignFilterTotals, DesignSourceTotal } from '../../types/design-b
 const SAY_MS = 600
 
 /** Whether the filters match tasks of the board and rows taken over from Lark at once: their points are then never one sum. */
-export const bothSources = (totals: DesignFilterTotals): boolean => Boolean(totals.erp?.tasks && totals.lark?.tasks)
+const bothSources = (totals: DesignFilterTotals): boolean => Boolean(totals.erp?.tasks && totals.lark?.tasks)
 
 const said = (label: string, total: DesignSourceTotal) => `${label}${formatNumber(total.tasks)} task · Điểm task ${formatNumber(total.points)}`
 
-function Source({ label, total }: { label: string; total: DesignSourceTotal }) {
+function Source({ label, total, tasksBelow = false }: { label: string; total: DesignSourceTotal; tasksBelow?: boolean }) {
   const tasks = useCountTo(total.tasks)
   const points = useCountTo(total.points)
   return (
     <span aria-hidden>
-      {label}
-      <b className="font-semibold text-fg">{formatNumber(tasks ?? 0)}</b> task · Điểm task <b className="font-semibold text-fg">{formatNumber(points ?? 0)}</b>
+      {tasksBelow ? null : (
+        <>
+          {label}
+          <b className="font-semibold text-fg">{formatNumber(tasks ?? 0)}</b> task ·{' '}
+        </>
+      )}
+      Điểm task <b className="font-semibold text-fg">{formatNumber(points ?? 0)}</b>
     </span>
   )
 }
@@ -26,8 +31,8 @@ function Source({ label, total }: { label: string; total: DesignSourceTotal }) {
  * What the filters in force match, said in the result line of every view: the tasks and the points of the done ones. The board's own
  * tasks and the rows taken over from Lark are said apart, never added up: their points are paid from different books. The line
  * keeps its place: two bars on the first read, the old numbers dimmed while new ones come, "—" on an error, and the real zero.
- * `footer`: the grid's bar already adds up a single source, so only what it does not say is drawn; a screen reader still
- * hears the whole line.
+ * `footer`: the grid's bar already counts the tasks of a single source, so only its points are drawn: the bar's own column of
+ * points may be scrolled away or hidden. A screen reader still hears the whole line.
  */
 export function FilterTotals({ totals, loading = false, error = null, quiet = false, footer = false }: { totals: DesignFilterTotals | null; loading?: boolean; error?: UiError | null; quiet?: boolean; footer?: boolean }) {
   const sources = totals
@@ -37,7 +42,8 @@ export function FilterTotals({ totals, loading = false, error = null, quiet = fa
         totals.lark && totals.lark_unmapped && { label: 'Lark chưa gắn designer ', total: totals.lark_unmapped },
       ].filter((entry) => entry !== null && entry !== undefined)
     : []
-  const drawn = footer && totals && !bothSources(totals) ? sources.filter((entry) => entry.total === totals.lark_unmapped) : sources
+  const single = footer && totals !== null && !bothSources(totals)
+  const drawn = single ? sources.filter((entry) => entry.total.tasks > 0) : sources
   const text = sources.map((entry) => said(entry.label, entry.total)).join('; ')
   // One announcement after the numbers settle, never the frames of the count.
   const [spoken, setSpoken] = useState(text)
@@ -53,7 +59,7 @@ export function FilterTotals({ totals, loading = false, error = null, quiet = fa
     <div role={quiet ? undefined : 'status'} aria-hidden={quiet || undefined} aria-atomic={quiet ? undefined : true} aria-busy={loading || undefined} className={`flex min-w-0 flex-wrap items-center gap-x-4 gap-y-0.5 text-[12.5px] tabular-nums text-muted transition-opacity duration-150 ${loading ? 'opacity-50' : ''}`}>
       {quiet ? null : <span className="sr-only">{spoken}</span>}
       {drawn.map((entry) => (
-        <Source key={entry.label} label={entry.label} total={entry.total} />
+        <Source key={entry.label} label={entry.label} total={entry.total} tasksBelow={single && entry.total !== totals.lark_unmapped} />
       ))}
     </div>
   )

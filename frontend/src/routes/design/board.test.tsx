@@ -3594,44 +3594,33 @@ describe('the approval day filter and the total of the filters', () => {
     expect(totalsLine()?.textContent).toContain('ERP 12 task')
   })
 
-  it('leaves a single source to the bar of the grid, and never adds the points of two sources up there', () => {
-    const pointsBar = () => {
+  it('says the points above the grid only, and leaves the count of a single source to its bar', () => {
+    const bar = () => {
       const grid = screen.getByRole('grid', { name: 'Lưới task thiết kế' })
       const at = within(grid).getAllByRole('columnheader').map((cell) => cell.textContent).indexOf('Điểm')
-      return (within(grid).getAllByRole('row').at(-1) as HTMLElement).querySelectorAll('td')[at]?.textContent
+      const row = within(grid).getAllByRole('row').at(-1) as HTMLElement
+      return { points: row.querySelectorAll('td')[at]?.textContent, all: row.textContent }
     }
     // What the line draws, beside what it says to a screen reader.
-    const drawn = () => totalsLine()?.querySelectorAll('span[aria-hidden]').length
+    const drawn = () => [...(totalsLine()?.querySelectorAll('span[aria-hidden]') ?? [])].map((entry) => entry.textContent)
     state.rows = query({ rows: [row({ status: 'done', points: 4 })], total: 1 })
     state.totals = { erp: { tasks: 1, points: 4 }, lark: { tasks: 0, points: 0 } }
     renderBoard('/design/board?view=grid')
-    expect(drawn()).toBe(0)
+    expect(drawn()).toEqual(['Điểm task 4'])
     expect(totalsLine()?.textContent).toContain('ERP 1 task · Điểm task 4')
-    expect(pointsBar()).toMatch(/^Tổng /)
+    expect(bar().points).toBe('')
+    expect(bar().all).toContain('1 task')
     cleanup()
-    // Both sources: the line tells them apart, and the bar shows no sum of the two.
+    // Both sources: the line tells them apart, counts too.
     state.totals = { erp: { tasks: 12, points: 30.5 }, lark: { tasks: 80, points: 160 } }
     renderBoard('/design/board?view=grid')
-    expect(drawn()).toBe(2)
-    expect(pointsBar()).toBe('— (Điểm ERP và điểm Lark tính riêng, xem ở dòng trên lưới)')
+    expect(drawn()).toEqual(['ERP 12 task · Điểm task 30,5', 'Lark 80 task · Điểm task 160'])
+    expect(bar().points).toBe('')
     cleanup()
-    // The answer of the filters before, which named one source, says nothing of these.
-    state.totals = { erp: { tasks: 1, points: 4 }, lark: null }
-    renderBoard('/design/board?view=grid')
-    expect(pointsBar()).toMatch(/^—/)
-    cleanup()
-    // Not known yet: no sum either, unless the filters name one source.
-    state.totals = null
-    renderBoard('/design/board?view=grid')
-    expect(pointsBar()).toMatch(/^—/)
-    cleanup()
-    renderBoard('/design/board?view=grid&legacy=0')
-    expect(pointsBar()).toMatch(/^Tổng /)
-    cleanup()
-    // Lark alone: the bar does not say the rows with no designer, so the line still does.
+    // Lark alone: the bar does not count the rows with no designer, so the line does.
     state.totals = { erp: null, lark: { tasks: 80, points: 160 }, lark_unmapped: { tasks: 5, points: 9 } }
     renderBoard('/design/board?view=grid&legacy=1')
-    expect(drawn()).toBe(1)
+    expect(drawn()).toEqual(['Điểm task 160', 'Lark chưa gắn designer 5 task · Điểm task 9'])
   })
 
   it('says the Lark rows with no ERP designer apart, on the same line, only when the server sends them', () => {

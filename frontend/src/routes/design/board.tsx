@@ -49,7 +49,6 @@ import { SCOPE_SETUP, storesOf } from './board-scope'
 import { SuggestSearch } from './board-suggest'
 import { condFilter, parseCond, type FreeCond } from './board-free-filter'
 import { FILTER_BUTTON, FilterBar, type DisplayItem } from './board-filter-bar'
-import { bothSources } from './board-totals'
 import { DUE, PRIORITY_FILTER } from './board-filter-defs'
 import { Toggle } from './board-toggle'
 import { ColumnScroll, DragCard, DropColumn, laneKey, scrollWhileHeld, useBoardDrag, type BoardDrag } from './board-drag'
@@ -1302,9 +1301,6 @@ function BoardScreen({ scope, mayCreate: mayAsk, mayManage, mayWork, mayDecide }
         { key: 'density', label: 'Gọn', checked: cardDensity === 'compact', onChange: (next) => setCardDensity(next ? 'compact' : 'wide') },
       ]
   const covers = countScope(url, free, reviewPreset || queueOn)
-  // The points of the two sources are never one sum: until the filters are known to match one, the grid's bar shows none
-  // (an answer that leaves a source out is of the filters before these).
-  const splitPoints = !partner && url.legacy == null && (filterTotals.data?.erp && filterTotals.data.lark ? bothSources(filterTotals.data) : true)
   // On a phone it is the 44px "+" beside the SKU search, not a button of the header's row.
   const createButton = mayCreate && offered !== 'create' ? (
     <Button variant="primary" size="touch" aria-keyshortcuts="N" disabled={!options.data} onClick={() => create()} className="mobile:w-11 mobile:px-0">
@@ -1410,7 +1406,7 @@ function BoardScreen({ scope, mayCreate: mayAsk, mayManage, mayWork, mayDecide }
             grid={gridRead}
             options={options.data}
             withSales={withSales}
-            splitPoints={splitPoints}
+            pointsAbove={!partner}
             group={url.group}
             sort={url.sort ?? ''}
             setup={{ cols: url.cols, csize: url.csize, rowh: url.rowh }}
