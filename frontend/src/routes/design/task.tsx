@@ -10,7 +10,7 @@ import { CreateTaskDialog, type TaskPrefill } from '../../components/design-task
 import { LarkFilesBlock } from '../../components/design-task-lark-files'
 import { ActionBar } from '../../components/task/action-bar'
 import { BUTTONS, type OpenStep } from '../../components/task/actions'
-import { FixBanner, PriorityChip, ReturnBanner, SheetSales } from '../../components/task/banners'
+import { DueSoonBadge, FixBanner, PriorityChip, ReturnBanner, SheetSales } from '../../components/task/banners'
 import { peopleNames } from '../../components/task/brief'
 import { BriefPanel } from '../../components/task/brief-panel'
 import { useFreshFiles } from '../../components/task/fresh-files'
@@ -92,7 +92,7 @@ function TaskScreen({ name, rights }: { name: string; rights: Rights }) {
   return (
     <div
       ref={page}
-      className="vet-board-wide flex min-h-[calc(100dvh-var(--vet-header-h)-2*var(--vet-main-pad-y))] min-w-0 flex-col mobile:min-h-[calc(100dvh-var(--vet-header-h-mobile)-var(--vet-tabbar-h)-2*var(--vet-main-pad-y))]"
+      className="vet-board-wide flex min-h-[calc(100dvh-var(--vet-header-h)-var(--vet-main-pad-y))] min-w-0 flex-col mobile:min-h-[calc(100dvh-var(--vet-header-h-mobile)-var(--vet-tabbar-h)-2*var(--vet-main-pad-y))]"
     >
       {board ? (
         <div className="-mt-2 mb-2 flex min-h-9 items-center justify-between gap-3">
@@ -324,9 +324,10 @@ function TaskBody({
           </h1>
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-[13px] text-muted">
             <StatusTag task={task} />
+            <PriorityChip priority={task.priority} />
+            <DueSoonBadge task={task} />
             <KindTag task={task} stores={stores} />
             {legacy ? <LarkTag /> : null}
-            <PriorityChip priority={task.priority} />
             <SheetSales task={task} />
             <span>Từ {isOrderTask(task) ? 'Fulfillment' : nameOf(task.requested_by)}</span>
             <span className="font-mono text-[12.5px]">{task.name}</span>
