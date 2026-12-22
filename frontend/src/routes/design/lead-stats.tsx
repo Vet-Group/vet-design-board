@@ -69,7 +69,7 @@ function Empty({ text, filtered = false, onClear }: { text: string; filtered?: b
       {text}
       {filtered && onClear ? (
         <Button size="sm" className="mobile:h-11" onClick={onClear}>
-          Xoá bộ lọc
+          Xoá lọc
         </Button>
       ) : null}
     </div>
@@ -103,7 +103,7 @@ function Rates({
           const few = source.decided < FEW
           const name =
             link && source.to ? (
-              <Link to={source.to} className="text-fg underline-offset-2 hover:underline mobile:inline-flex mobile:min-h-11 mobile:items-center">
+              <Link to={source.to} className="text-fg underline-offset-2 hover:underline mobile:inline-flex mobile:min-h-9 mobile:items-center">
                 {row.label}
               </Link>
             ) : (

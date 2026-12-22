@@ -287,7 +287,7 @@ function EmptyNotice({ text, filtered, onClear }: { text: string; filtered: bool
       {text}
       {filtered ? (
         <Button size="sm" className="mobile:h-11" onClick={onClear}>
-          Xoá bộ lọc
+          Xoá lọc
         </Button>
       ) : null}
     </div>

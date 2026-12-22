@@ -191,7 +191,7 @@ describe('DesignOverview', () => {
     renderOverview('/design/overview?type=video&legacy=1')
     expect(screen.getByText('Không có task nào khớp bộ lọc.')).toBeTruthy()
     expect(screen.queryByRole('table')).toBeNull()
-    await userEvent.click(screen.getByRole('button', { name: 'Xoá bộ lọc' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Xoá lọc' }))
     await waitFor(() => expect(search().toString()).toBe(''))
   })
 
@@ -284,7 +284,7 @@ describe('DesignOverview', () => {
       renderOverview('/design/overview?tab=performance&type=video', LEAD)
       expect(screen.getByText('Không có task nào xong trong tháng này theo bộ lọc.')).toBeTruthy()
       expect(screen.queryByRole('table')).toBeNull()
-      await userEvent.click(screen.getByRole('button', { name: 'Xoá bộ lọc' }))
+      await userEvent.click(screen.getByRole('button', { name: 'Xoá lọc' }))
       await waitFor(() => expect(search().toString()).toBe('tab=performance'))
     })
 
@@ -369,7 +369,7 @@ describe('DesignOverview', () => {
         '/design/board?view=list&status=submitted&legacy=0&store=E2EDS&type=video',
       )
       expect(screen.getAllByText('Chưa có vòng nào được duyệt hay trả lại trong tháng này theo bộ lọc.')).toHaveLength(1)
-      await userEvent.click(screen.getByRole('button', { name: 'Xoá bộ lọc' }))
+      await userEvent.click(screen.getByRole('button', { name: 'Xoá lọc' }))
       await waitFor(() => expect(Object.fromEntries(search())).toEqual({ tab: 'lead', legacy: '1' }))
     })
   })
@@ -426,7 +426,7 @@ describe('DesignOverview', () => {
     it('clears the screen with the other filters of an empty answer', async () => {
       state.overview = query({ month: '2026-12', cells: [] })
       renderOverview('/design/overview?scope=video')
-      await userEvent.click(screen.getByRole('button', { name: 'Xoá bộ lọc' }))
+      await userEvent.click(screen.getByRole('button', { name: 'Xoá lọc' }))
       await waitFor(() => expect(search().toString()).toBe(''))
     })
 

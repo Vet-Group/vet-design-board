@@ -102,8 +102,8 @@ describe('LeadStatsView', () => {
     expect(screen.getAllByText('Chưa có vòng nào được duyệt hay trả lại trong tháng này theo bộ lọc.')).toHaveLength(1)
     expect(screen.getByText('Chưa có task nào xong trong tháng này theo bộ lọc.')).toBeTruthy()
     expect(screen.queryByRole('img')).toBeNull()
-    expect(screen.getAllByRole('button', { name: 'Xoá bộ lọc' })).toHaveLength(1)
-    await userEvent.click(screen.getByRole('button', { name: 'Xoá bộ lọc' }))
+    expect(screen.getAllByRole('button', { name: 'Xoá lọc' })).toHaveLength(1)
+    await userEvent.click(screen.getByRole('button', { name: 'Xoá lọc' }))
     expect(onClear).toHaveBeenCalled()
   })
 
