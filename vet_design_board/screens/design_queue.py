@@ -49,7 +49,6 @@ def _next() -> dict | None:
 	claimed; in each, the earliest deadline."""
 	for more in ({"assigned": "me", "status": design_board.ACTIVE}, {"status": flow.TODO}):
 		where, either = design_board._where({**QUEUE, **more})
-		found = design_board._bucket_rows(where, either, design_board._buckets("due asc"), 0, 1)["rows"]
-		if found:
-			return found[0]
+		if found := design_board._first_card(where, either, "due asc"):
+			return found
 	return None

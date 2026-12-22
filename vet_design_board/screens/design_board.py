@@ -1048,19 +1048,32 @@ def _bucket_rows(where: list, either: list, buckets: list[Bucket], start: int, l
 		if skip >= holds:
 			skip -= holds
 			continue
-		found += frappe.get_list(
-			TASK,
-			filters=_flat(where + bucket.filters()),
-			or_filters=either,
-			fields=ROW_FIELDS,
-			order_by=bucket.order,
-			limit_start=skip,
-			limit_page_length=length - len(found),
-		)
+		found += _bucket_read(where, either, bucket, skip, length - len(found))
 		skip = 0
 		if len(found) >= length:
 			break
 	return {"rows": _cards(found), "total": sum(every.values())}
+
+
+def _bucket_read(where: list, either: list, bucket: Bucket, start: int, length: int) -> list:
+	"""The tasks of one part of the list, as read (`_cards` makes the cards)."""
+	return frappe.get_list(
+		TASK,
+		filters=_flat(where + bucket.filters()),
+		or_filters=either,
+		fields=ROW_FIELDS,
+		order_by=bucket.order,
+		limit_start=start,
+		limit_page_length=length,
+	)
+
+
+def _first_card(where: list, either: list, sort: str) -> dict | None:
+	"""The first row of the list in the order `sort`, or None: one row read from each part until one has any, nothing counted."""
+	for bucket in _buckets(sort):
+		if found := _bucket_read(where, either, bucket, 0, 1):
+			return _cards(found)[0]
+	return None
 
 
 def _queue_of(sort) -> bool:
