@@ -357,7 +357,7 @@ function gridColumns(options: DesignBoardOptions | null, withSales: boolean, lin
     {
       id: 'requested_at',
       header: 'Lúc yêu cầu',
-      size: 140,
+      size: 190,
       accessorFn: (row) => orNothing(row.requested_at),
       sortUndefined: 'last',
       cell: ({ row }) => (row.original.requested_at ? <span className="whitespace-nowrap tabular-nums">{formatServerDatetime(row.original.requested_at)}</span> : DASH),
@@ -373,7 +373,7 @@ function gridColumns(options: DesignBoardOptions | null, withSales: boolean, lin
     {
       id: 'status_since',
       header: 'Lần cập nhật cuối',
-      size: 150,
+      size: 190,
       accessorFn: (row) => orNothing(row.status_since),
       sortUndefined: 'last',
       cell: ({ row }) => (row.original.status_since ? <span className="whitespace-nowrap tabular-nums">{formatServerDatetime(row.original.status_since)}</span> : DASH),

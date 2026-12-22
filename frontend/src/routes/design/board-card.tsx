@@ -8,6 +8,7 @@ import {
   Popover,
   PopoverContent,
   PopoverTrigger,
+  formatClock,
   formatNumber,
   formatServerDatetime,
   parseServerDatetime,
@@ -169,7 +170,7 @@ function DueChip({ card }: { card: DesignTaskCard }) {
   // A Lark row is finished on Lark: the column header counts it apart, the card does not nag.
   if (card.overdue) return card.is_legacy ? null : <Badge tone="danger">Quá hạn {lateDays(card.deadline)} ngày</Badge>
   const when = formatServerDatetime(card.deadline)
-  if (card.deadline.slice(0, 10) === todayInVietnam() && !RESTING.has(columnOf(card))) return <Badge tone="warn">Hạn hôm nay {when.slice(6, 11)}</Badge>
+  if (card.deadline.slice(0, 10) === todayInVietnam() && !RESTING.has(columnOf(card))) return <Badge tone="warn">Hạn hôm nay {formatClock(parseServerDatetime(card.deadline))}</Badge>
   return <Badge tone="neutral">Hạn {when.slice(0, 5)}</Badge>
 }
 
