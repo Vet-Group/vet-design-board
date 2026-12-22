@@ -238,7 +238,14 @@ describe('DesignQueue: the table', () => {
     expect(head('Trạng thái').getAttribute('aria-sort')).toBe('ascending')
     expect(head('Hạn').getAttribute('aria-sort')).toBeNull()
     expect(frame()).toContain('[&_td:nth-child(2)]:bg-')
-    for (const name of ['Task', 'Loại', 'Từ', 'Điểm']) expect(within(head(name)).queryByRole('button')).toBeNull()
+    for (const name of ['Task', 'Loại', 'Từ']) expect(within(head(name)).queryByRole('button')).toBeNull()
+  })
+
+  it('shows no points of a task: the server has 0 on an open one, which would read as worth nothing', () => {
+    state.tasks = [order({ name: 'DT-9', theme: 'Việc thử', points: 0 })]
+    renderQueue()
+    expect(screen.queryByRole('columnheader', { name: 'Điểm' })).toBeNull()
+    expect(within(screen.getByText('Việc thử').closest('tr') as HTMLElement).queryByText('0')).toBeNull()
   })
 
   it('says where a task comes from', () => {
@@ -351,7 +358,8 @@ describe('DesignQueue: "Nhận việc"', () => {
     state.tasks = [order({ name: 'DT-9', theme: 'Việc thử', category })]
     renderQueue()
     await userEvent.click(claimOf('Việc thử'))
-    const step = within(await screen.findByRole('dialog', { name: 'Việc thử' }))
+    const step = within(await screen.findByRole('dialog', { name: 'Nhận việc', description: 'Việc thử' }))
+    expect(step.getAllByRole('heading')).toHaveLength(1)
     expect(claimRun).not.toHaveBeenCalled()
     expect(step.getByRole('combobox', { name: /Loại thiết kế/ }).textContent).not.toMatch(/Đổi tên|CAT-OLD/)
     expect(step.getByRole('button', { name: 'Nhận việc' }).hasAttribute('disabled')).toBe(true)
@@ -361,6 +369,15 @@ describe('DesignQueue: "Nhận việc"', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     await userEvent.click(within(toast()).getByRole('button', { name: 'Hoàn tác' }))
     expect(unclaimRun).toHaveBeenCalledExactlyOnceWith({ task: 'DT-9', seen_status: 'in_progress' })
+  })
+
+  it('closes the popup on "Huỷ" and claims nothing', async () => {
+    state.tasks = [order({ name: 'DT-9', theme: 'Việc thử', category: null })]
+    renderQueue()
+    await userEvent.click(claimOf('Việc thử'))
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Nhận việc' })).getByRole('button', { name: 'Huỷ' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(claimRun).not.toHaveBeenCalled()
   })
 
   it('waits for the options before it offers the press', () => {

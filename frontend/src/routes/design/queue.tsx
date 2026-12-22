@@ -192,8 +192,8 @@ function QueueScreen({ mayCreate }: { mayCreate: boolean }) {
 
   return (
     <div className="min-w-0">
-      {/* On a phone the search and the button fill the row, so they end where the cards below end. */}
-      <div className="mobile:[&>div>div:last-child]:w-full">
+      {/* The title in the middle of the search and the button; on a phone these two fill a row, to end where the cards do. */}
+      <div className="[&>div]:items-center mobile:[&>div>div:last-child]:w-full">
         <PageHeader
           title={LABEL}
           actions={
@@ -259,9 +259,10 @@ function QueueScreen({ mayCreate }: { mayCreate: boolean }) {
       </div>
       <Dialog open={picking !== null} onOpenChange={(next) => (next ? undefined : stopPicking())}>
         {picking ? (
-          <DialogContent title={taskTitle(picking)} description={picking.name}>
+          <DialogContent title="Nhận việc" description={taskTitle(picking)}>
             <DialogBody>
               <OrderClaimStep
+                popup
                 task={picking}
                 options={options.data}
                 move={move}
@@ -292,7 +293,10 @@ function QueueScreen({ mayCreate }: { mayCreate: boolean }) {
   )
 }
 
-/** The columns; each but the task has a width of its own, so they stay put from tab to tab. */
+/**
+ * The columns; each but the task has a width of its own, so they stay put from tab to tab. No points: an open task has
+ * none yet, and its category does not tell them (`design_task.approve` also counts the quantity and what Lark paid).
+ */
 function queueColumns(stores: readonly DesignStoreOption[], claimButton: (task: DesignTaskRow) => ReactNode): ColumnDef<DesignTaskRow>[] {
   return [
     {
@@ -318,12 +322,6 @@ function queueColumns(stores: readonly DesignStoreOption[], claimButton: (task: 
       },
     },
     { id: 'due', header: 'Hạn', cell: ({ row }) => <span className="block w-[92px]"><Due task={row.original} /></span> },
-    {
-      id: 'points',
-      header: () => <span className="block text-right">Điểm</span>,
-      enableSorting: false,
-      cell: ({ row }) => <span className="block w-9 text-right">{row.original.points === null ? '—' : formatNumber(row.original.points)}</span>,
-    },
     {
       id: 'action',
       header: () => <span className="sr-only">Thao tác</span>,

@@ -55,10 +55,12 @@ export type StepDone = (message: string, undo?: UndoMove) => void
 
 /**
  * One step of the task sheet, inside its dialog (a dialog is one layer): a titled frame with its fields, the error of
- * the server in its words, and its buttons. Its first field takes the focus when it opens.
+ * the server in its words, and its buttons. Its first field takes the focus when it opens. `bare`: without the frame and
+ * the title, for a dialog that holds only this step and has the title itself.
  */
 export function Step({
   title,
+  bare = false,
   error,
   written = false,
   children,
@@ -66,6 +68,7 @@ export function Step({
   onSubmitKey,
 }: {
   title: string
+  bare?: boolean
   error: UiError | null
   written?: boolean
   children: ReactNode
@@ -78,8 +81,8 @@ export function Step({
     frame.current?.querySelector<HTMLElement>('input, select, textarea, button')?.focus()
   }, [])
   return (
-    <section ref={frame} aria-label={title} className="flex flex-col gap-3 rounded-card border border-line p-3" onKeyDown={onSubmitKey ? (event) => submitKey(event, onSubmitKey) : undefined}>
-      <h3 className="m-0 text-[14px] font-semibold">{title}</h3>
+    <section ref={frame} aria-label={bare ? undefined : title} className={cn('flex flex-col gap-3', !bare && 'rounded-card border border-line p-3')} onKeyDown={onSubmitKey ? (event) => submitKey(event, onSubmitKey) : undefined}>
+      {bare ? null : <h3 className="m-0 text-[14px] font-semibold">{title}</h3>}
       {error ? <ErrorNotice error={error} written={written} /> : null}
       {children}
       <div className="flex flex-wrap justify-end gap-2">{buttons}</div>
@@ -1295,8 +1298,11 @@ function EditResultStep({ task, round: opened, dropped, move, onBack, onDone }: 
 }
 
 /** "Giao cho": another designer, who works design tasks and sees the store (the server checks both). */
-/** "Nhận việc" of an order task: the designer picks the category that scores it (`design_order.order_category`). */
-export function OrderClaimStep({ task, options, move, onBack, onDone }: { task: Pick<DesignTaskFields, 'name' | 'sku' | 'status' | 'category'>; options: DesignBoardOptions | null; move: MoveRunner; onBack: () => void; onDone: StepDone }) {
+/**
+ * "Nhận việc" of an order task: the designer picks the category that scores it (`design_order.order_category`). `popup`:
+ * alone in a dialog titled "Nhận việc", where the way back closes it.
+ */
+export function OrderClaimStep({ popup = false, task, options, move, onBack, onDone }: { popup?: boolean; task: Pick<DesignTaskFields, 'name' | 'sku' | 'status' | 'category'>; options: DesignBoardOptions | null; move: MoveRunner; onBack: () => void; onDone: StepDone }) {
   // With no order category to pick, the task is claimed without one (`design_order.category_needed`).
   const some = Boolean(options?.order_categories?.length)
   // A category no longer offered is not proposed again: the server refuses it.
@@ -1307,11 +1313,12 @@ export function OrderClaimStep({ task, options, move, onBack, onDone }: { task: 
   return (
     <Step
       title="Nhận việc"
+      bare={popup}
       error={step.error}
       buttons={
         <>
           <Button onClick={onBack} disabled={step.busy}>
-            Quay lại
+            {popup ? 'Huỷ' : 'Quay lại'}
           </Button>
           <Button
             variant="primary"
