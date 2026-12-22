@@ -6,7 +6,8 @@
   how many Lark rows are (`late_lark`: they finish on Lark), and its first `PAGE` cards, or as many as `shown` names for
   it (a board read again keeps what "Xem thêm" loaded); a done card only for `DONE_DAYS` unless the filter `all_done` is on; a void task is in no column;
 - `column(status, filters, start)`: the next `PAGE` cards of one column;
-- `rows(filters, start, page_length, order_by)`: one page of the list view and its total;
+- `rows(filters, start, page_length, order_by)`: one page of the list view and its total; `due` and `work` order it by parts
+  the database reads one after the other (`_bucket_rows`), so its last page is always in reach;
 - `filter_totals(filters)`: how many tasks and how many points of done tasks the filters match, the board's own and the Lark rows apart;
 - `grid(filters, sort, group, key, start, page_length)`: the grid view, which sorts, groups and adds up in the server: a page of
   its rows (at most `GRID_MAX` an answer) and their total, or with no `page_length` the totals of the bar and the groups' headers;
@@ -21,9 +22,9 @@
 
 Every read is `frappe.get_list`, so the DocPerms and the store register decide what is seen before any limit: a task of
 another store is counted nowhere and answers as one that does not exist. Filters: `design_store`, `designer`,
-`work_type`, `status`, `due` (`overdue`, `today`, `week`), `mine` (given to me or asked by me), `assigned` (`me`: given to me, as the session says who; `me_or_none`: given to me, or to nobody yet on the board's own tasks), `asked` (`me`: asked by me), `open` (not done and not
+`work_type`, `status` (or `active`: "Đang làm" and "Cần sửa" together), `due` (`overdue`, `today`, `week`), `mine` (given to me or asked by me), `assigned` (`me`: given to me, as the session says who; `me_or_none`: given to me, or to nobody yet on the board's own tasks; `me_or_claimable`: given to me, or to nobody yet and of a work type I may claim), `asked` (`me`: asked by me), `open` (not done and not
 void, but an order task done with a fix asked of it is open: with `assigned`, a designer's queue), `unassigned` (no designer yet), `legacy` (absent: every task, the board's own first in a column; 0: the board's own tasks; 1: only the
-rows taken over from Lark), `q` (start of the SKU),
+rows taken over from Lark), `q` (start of the SKU), `find` (start of the SKU, or a whole task id),
 `all_done`, `cover` (1: only tasks with a picture), `priority` (1: high and urgent, 2: urgent only), `sort` (`priority`: the urgent ones first in each
 column), `from` and `to` (the day the task was asked for, both included), `done_from` and `done_to` (the day it was approved, both
 included: with one of them the done column is not cut to `DONE_DAYS`), `scope` (the screen the board is locked to: `templates`,
@@ -37,6 +38,7 @@ import json
 import re
 import unicodedata
 from datetime import date, timedelta
+from typing import NamedTuple
 from urllib.parse import quote
 
 import frappe
@@ -119,6 +121,7 @@ FILTERS = frozenset(
 		"unassigned",
 		"legacy",
 		"q",
+		"find",
 		"all_done",
 		"cover",
 		"priority",
@@ -175,6 +178,20 @@ ROUND_FIELDS = (
 	"return_reason",
 )
 SORTS = ("deadline", "requested_at", "done_day", "sku", "priority")
+# The orders of the list the database cannot give in one read (`_buckets`): by deadline with the tasks that have none last,
+# and by what is to be done first.
+BUCKET_SORTS = ("due", "work")
+WORK_RANK = (
+	flow.RETURNED,
+	flow.TODO,
+	flow.IN_PROGRESS,
+	flow.SUBMITTED,
+	flow.PAUSED,
+	flow.DONE,
+	flow.VOID,
+)
+# The `status` filter of what a designer works on now: "Đang làm" and "Cần sửa" (`flow.column_of`).
+ACTIVE = "active"
 # The key each move of `design_task` checks first, as its method does.
 FEATURE_OF = {
 	"claim": "design.task.work",
@@ -321,7 +338,11 @@ def _where(given: dict) -> tuple[list, list]:
 			# A partner reads no requester, so a link that names one (shared by staff) shows no task rather than an error.
 			value = "-"
 		if field == "status":
-			where += flow.column_filters(value)
+			where += (
+				[flow.or_fix_pending(["status", "in", [flow.RETURNED, flow.IN_PROGRESS]])]
+				if value == ACTIVE
+				else flow.column_filters(value)
+			)
 		else:
 			where.append([field, "=", value])
 	now = now_datetime()
@@ -339,6 +360,17 @@ def _where(given: dict) -> tuple[list, list]:
 		if not isinstance(q, str):
 			frappe.throw(_("Bộ lọc không hợp lệ."))
 		where.append(["sku", "like", _like_start(q.strip())])
+	find = given.get("find")
+	if find not in (None, ""):
+		if not isinstance(find, str):
+			frappe.throw(_("Bộ lọc không hợp lệ."))
+		text = find.strip()
+		if text:
+			# One group among the other filters: a task id finds its task only where the rest and the store scope let it. `q`
+			# stays the start of a SKU alone, as any ten letters read as an id.
+			by_sku = ["sku", "like", _like_start(text)]
+			by_id = ["name", "=", text]
+			where.append(free_filter.joined([by_sku, by_id], "or") if TASK_ID.fullmatch(text) else by_sku)
 	theme = given.get("theme")
 	if theme not in (None, ""):
 		if not isinstance(theme, str):
@@ -382,6 +414,19 @@ def _where(given: dict) -> tuple[list, list]:
 		person = given.get(key)
 		if person not in (None, ""):
 			# "me" is the one who reads: the filter never names a person, so nobody else's tasks can be asked for by it.
+			if person == "me_or_claimable" and field == "designer":
+				# What the reader may work on: what is given to them, and what nobody holds and they may claim
+				# (`flow.claim_problem`): a general design task waits for the Creative Lead.
+				open_queue = free_filter.joined(
+					[
+						[field, "in", [""]],
+						["is_legacy", "=", 0],
+						["work_type", "in", sorted(flow.OPEN_QUEUE)],
+					],
+					"and",
+				)
+				where.append(free_filter.joined([[field, "=", frappe.session.user], open_queue], "or"))
+				continue
 			if person == "me_or_none" and field == "designer":
 				# A designer's open queue: what is given to them and what nobody holds yet (an order or video task to claim).
 				# A Lark row nobody holds is read-only and nobody can claim it, so only the board's own tasks count as unheld.
@@ -443,10 +488,9 @@ def _count(where: list, either: list) -> int:
 	return int(rows[0].total) if rows else 0
 
 
-def _counts(where: list, either: list, given: dict) -> dict[str, int]:
-	"""Per column (`flow.column_of`: a done order task with a fix asked stands in "Cần sửa"), the tasks each column holds
-	under the filters of the board (`_in_column`): one grouped read for every column, not a count each. "Xong" is cut to its
-	last days, so it is counted apart when it is cut (and then without any fix asked)."""
+def _by_column(where: list, either: list) -> dict[str, int]:
+	"""How many of the tasks the filters match stand in each column (`flow.column_of`), every one of them counted: one
+	grouped read. A column with none is not in the answer."""
 	rows = frappe.get_list(
 		TASK,
 		filters=_flat(where),
@@ -459,6 +503,14 @@ def _counts(where: list, either: list, given: dict) -> dict[str, int]:
 	for row in rows:
 		column = flow.column_of(row.status, cint(row.fix_requested))
 		counts[column] = counts.get(column, 0) + int(row.total)
+	return counts
+
+
+def _counts(where: list, either: list, given: dict) -> dict[str, int]:
+	"""Per column (`flow.column_of`: a done order task with a fix asked stands in "Cần sửa"), the tasks each column holds
+	under the filters of the board (`_in_column`): one grouped read for every column, not a count each. "Xong" is cut to its
+	last days, so it is counted apart when it is cut (and then without any fix asked)."""
+	counts = _by_column(where, either)
 	cut = _in_column(flow.DONE, given)
 	if any(one[0] == "done_day" for one in cut) and counts.get(flow.DONE):
 		counts[flow.DONE] = _count(where + cut, either)
@@ -927,7 +979,13 @@ def rows(
 	if _queue_asked(order_by, given):
 		return _queue_rows(where, either, max(cint(start), 0), page_length)
 	# The queue's order is for a designer's own queue only: anywhere else it reads as the default order.
-	sort = "deadline asc" if _queue_of(order_by) else screens.parse_sort(order_by, SORTS, "deadline asc")
+	sort = (
+		"deadline asc"
+		if _queue_of(order_by)
+		else screens.parse_sort(order_by, (*SORTS, *BUCKET_SORTS), "deadline asc")
+	)
+	if sort.split()[0] in BUCKET_SORTS:
+		return _bucket_rows(where, either, _buckets(sort), max(cint(start), 0), page_length)
 	# The bare default ("deadline", what the list sends with no sort chosen) is the board's order; a chosen sort is pure.
 	order = GRID_ORDER if order_by in ("", "deadline") or _queue_of(order_by) else f"{sort}, name asc"
 	found = frappe.get_list(
@@ -940,6 +998,69 @@ def rows(
 		limit_page_length=page_length,
 	)
 	return {"rows": _cards(found), "total": _count(where, either)}
+
+
+class Bucket(NamedTuple):
+	"""A part of an ordered list: the tasks of one column of the board (`flow.column_of`; None for every column) that have a
+	deadline, or have none, in an order the database gives."""
+
+	column: str | None
+	dated: bool
+	order: str
+
+	def filters(self) -> list:
+		return [
+			*(flow.column_filters(self.column) if self.column else []),
+			["deadline", "is", "set" if self.dated else "not set"],
+		]
+
+
+def _buckets(sort: str) -> list[Bucket]:
+	"""The parts of the list in the order `sort` ("due asc", "work desc"). `due`: every task with a deadline by it, then
+	every task without one, in both directions. `work`: by `WORK_RANK` (`desc` turns the ranks around only), and in a rank
+	as `due asc`. Every order ends with the name going up, so tasks of one deadline keep one order from page to page."""
+	field, direction = sort.split()
+	if field == "due":
+		return [Bucket(None, True, f"deadline {direction}, name asc"), Bucket(None, False, "name asc")]
+	ranks = WORK_RANK if direction == "asc" else WORK_RANK[::-1]
+	return [
+		Bucket(column, dated, "deadline asc, name asc" if dated else "name asc")
+		for column in ranks
+		for dated in (True, False)
+	]
+
+
+def _bucket_rows(where: list, either: list, buckets: list[Bucket], start: int, length: int) -> dict:
+	"""A page of the list whose order is that of `buckets`, one after the other. Two grouped reads say how many tasks each part
+	holds, and the page is then read from the parts it falls in. Nothing is sorted in memory, so no row is out of reach
+	however many there are (`_queue_rows` cuts at `GRID_LEAN_MAX`). The counts are not `_counts`, which cuts "Xong"."""
+	every, undated = (_by_column(where + extra, either) for extra in ([], [["deadline", "is", "not set"]]))
+
+	def size(bucket: Bucket) -> int:
+		def held(counts: dict[str, int]) -> int:
+			return counts.get(bucket.column, 0) if bucket.column else sum(counts.values())
+
+		return held(every) - held(undated) if bucket.dated else held(undated)
+
+	found, skip = [], start
+	for bucket in buckets:
+		holds = size(bucket)
+		if skip >= holds:
+			skip -= holds
+			continue
+		found += frappe.get_list(
+			TASK,
+			filters=_flat(where + bucket.filters()),
+			or_filters=either,
+			fields=ROW_FIELDS,
+			order_by=bucket.order,
+			limit_start=skip,
+			limit_page_length=length - len(found),
+		)
+		skip = 0
+		if len(found) >= length:
+			break
+	return {"rows": _cards(found), "total": sum(every.values())}
 
 
 def _queue_of(sort) -> bool:
@@ -1327,7 +1448,8 @@ def suggest(field: str, filters: dict | str | None = None) -> list[dict]:
 			TASK,
 			filters=_flat(where),
 			or_filters=either,
-			fields=["name", "sku", "theme", "status", "is_legacy"],
+			# `fix_requested`: a done order task with a fix asked reads "Cần sửa" (`flow.column_of`).
+			fields=["name", "sku", "theme", "status", "fix_requested", "is_legacy"],
 			order_by="creation desc, name desc",
 			limit_page_length=SUGGEST,
 		)

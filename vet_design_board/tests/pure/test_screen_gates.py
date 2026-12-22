@@ -25,6 +25,8 @@ OWN_GATE_ENDPOINTS = {
 	),
 	# The duplicate brief warning: the people who may create a task (`design.task.create`), then the store scope.
 	("design_board.py", "duplicates"),
+	# A designer's queue: the people who work design tasks (`design.task.work`), then the store scope of every count.
+	("design_queue.py", "summary"),
 	# The design points screen: `design.points.read` reads every designer and exports, a designer
 	# (`design.task.work`) reads their own row (`_require_reader`); the month writes are `vet_design_board.design_points`.
 	*(("design_points.py", name) for name in ("month", "designer_month", "export_month")),
