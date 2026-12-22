@@ -1,0 +1,120 @@
+import { Fragment } from 'react'
+import { Ellipsis, Lock } from 'lucide-react'
+import { Button, cn, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@vet/ui'
+import type { DesignActionState } from '../../types/design-board'
+import { BUTTONS, foldActions, mainActions, MORE, sameReasonNext, type ButtonKey } from './actions'
+
+/**
+ * The buttons of the sheet. `pinned` is the bar of the main moves a phone keeps at the foot of the sheet (the last thing
+ * in the body, so that it sticks to the bottom of the scrolling dialog); every button is at least 44px high there.
+ */
+export function ActionBar({
+  barRef,
+  entries,
+  states,
+  busy,
+  onPress,
+  pinned = false,
+  fold,
+  onCopyLink,
+}: {
+  barRef: React.RefObject<HTMLDivElement | null>
+  entries: typeof BUTTONS
+  states: Record<ButtonKey, DesignActionState | null>
+  busy: boolean
+  onPress: (key: ButtonKey) => void
+  pinned?: boolean
+  /** Past the main moves, the others wait in a "Thêm" menu: by `foldActions` on a phone, by `mainActions` on a computer. */
+  fold?: 'phone' | 'desktop'
+  /** The link of the task, as the last item of the "Thêm" menu when the bar has one. */
+  onCopyLink?: () => void
+}) {
+  if (!entries.length) return null
+  const { shown, more } = fold === 'phone' ? foldActions(entries, states) : fold === 'desktop' ? mainActions(entries, states) : { shown: entries, more: [] }
+  return (
+    <div
+      ref={barRef}
+      role="group"
+      aria-label={pinned ? 'Thao tác chính' : 'Thao tác'}
+      className={cn(
+        'flex flex-wrap items-start gap-2',
+        pinned && 'sticky bottom-0 z-10 -mx-[18px] -mb-4 border-t border-divider bg-surface px-[18px] pt-3 pb-[calc(12px+env(safe-area-inset-bottom))]',
+      )}
+    >
+      {shown.map((entry, index) => {
+        const state = states[entry.key] as DesignActionState
+        return (
+          <span key={entry.key} className={cn('inline-flex max-w-full flex-wrap items-center gap-1.5', pinned && 'flex-1')}>
+            <Button
+              size="sm"
+              className={cn(
+                'mobile:min-h-11',
+                pinned && 'w-full',
+                // A refused move reads as one in both themes: no fill, a dashed edge, muted words and a lock, not only
+                // the kit's half opacity, which on the dark surface looks like an enabled button.
+                !state.allowed && 'disabled:border-dashed disabled:border-line-strong disabled:bg-transparent disabled:text-muted disabled:opacity-100',
+              )}
+              data-action={entry.key}
+              variant={state.allowed ? (entry.variant ?? 'secondary') : 'secondary'}
+              disabled={!state.allowed || busy}
+              onClick={() => onPress(entry.key)}
+            >
+              {state.allowed ? null : <Lock aria-hidden className="size-3" />}
+              {entry.label}
+            </Button>
+            {state.allowed || sameReasonNext(shown, states, index) ? null : <span className="text-[12.5px] text-muted">{state.reason}</span>}
+          </span>
+        )
+      })}
+      {more.length ? (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button size="sm" variant="secondary" className="mobile:min-h-11" data-action={MORE} disabled={busy}>
+              <Ellipsis aria-hidden className="size-4" />
+              Thêm
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            {more.map((entry, index) => {
+              const state = states[entry.key] as DesignActionState
+              return (
+                <Fragment key={entry.key}>
+                  {index > 0 && entry.variant === 'danger' && more[index - 1]?.variant !== 'danger' ? <DropdownMenuSeparator /> : null}
+                  <DropdownMenuItem
+                    className={cn('mobile:min-h-11 aria-disabled:opacity-50', entry.variant === 'danger' && 'text-danger-strong')}
+                    // Not `disabled`: the keyboard and a screen reader reach the item and read the reason.
+                    aria-disabled={!state.allowed}
+                    onSelect={(event) => (state.allowed ? onPress(entry.key) : event.preventDefault())}
+                  >
+                    {/* A move refused with its reason keeps the reason beside it, as a disabled button does; refused moves in
+                        a row for the same reason show it once, under the last. */}
+                    {state.allowed ? (
+                      entry.label
+                    ) : (
+                      <span className="flex min-w-0 flex-col">
+                        <span className="inline-flex items-center gap-1.5">
+                          <Lock aria-hidden className="size-3 shrink-0" />
+                          {entry.label}
+                        </span>
+                        {/* Each item is read alone by a screen reader, so one the shared line sits under still speaks it. */}
+                        <span className={sameReasonNext(more, states, index) ? 'sr-only' : 'text-[12px] font-normal text-muted'}>{state.reason}</span>
+                      </span>
+                    )}
+                  </DropdownMenuItem>
+                </Fragment>
+              )
+            })}
+            {onCopyLink ? (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem className="mobile:min-h-11" onSelect={onCopyLink}>
+                  Chép link task
+                </DropdownMenuItem>
+              </>
+            ) : null}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      ) : null}
+    </div>
+  )
+}
