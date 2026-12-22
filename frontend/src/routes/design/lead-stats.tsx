@@ -7,6 +7,7 @@ import {
   QueryState,
   RankedBars,
   StackedBar,
+  cn,
   formatNumber,
   percentOf,
   type Query,
@@ -91,31 +92,36 @@ function Rates({
   const shown = rows.slice(0, PLACES)
   return (
     <>
-      <RankedBars
-        label={label}
-        places={PLACES}
-        unit="trả lại"
-        format={(value) => shareText(value, 100)}
-        rows={shown.map((row) => ({ key: row.key, label: row.label, value: (row.rate ?? 0) * 100 }))}
-        renderLabel={(row) => {
-          const source = shown.find((entry) => entry.key === row.key)
-          if (!source) return row.label
-          const few = source.decided < FEW
-          const name =
-            link && source.to ? (
-              <Link to={source.to} className="text-fg underline-offset-2 hover:underline mobile:inline-flex mobile:min-h-9 mobile:items-center">
-                {row.label}
-              </Link>
-            ) : (
-              row.label
+      {/* On a phone the link of a row covers the whole row, so the row has to hold it. */}
+      <div className="[&_li]:relative">
+        <RankedBars
+          label={label}
+          places={PLACES}
+          unit="trả lại"
+          format={(value) => shareText(value, 100)}
+          rows={shown.map((row) => ({ key: row.key, label: row.label, value: (row.rate ?? 0) * 100 }))}
+          renderLabel={(row) => {
+            const source = shown.find((entry) => entry.key === row.key)
+            if (!source) return row.label
+            const few = source.decided < FEW
+            const name =
+              link && source.to ? (
+                <Link to={source.to} className="text-fg underline-offset-2 hover:underline mobile:after:absolute mobile:after:inset-0">
+                  {row.label}
+                </Link>
+              ) : (
+                row.label
+              )
+            return (
+              // Only the name is cut when the row is short of room, never the counts or the "little data" note.
+              <span className={cn('flex gap-1 mobile:font-sans', few && 'text-muted')}>
+                <span className="min-w-0 truncate">{name}</span>
+                <span className="shrink-0 text-muted">· {source.returned}/{source.decided} vòng{few ? ' · ít dữ liệu' : ''}</span>
+              </span>
             )
-          return (
-            <span className={few ? 'text-muted' : undefined}>
-              {name} <span className="text-muted">· {source.returned}/{source.decided} vòng{few ? ' · ít dữ liệu' : ''}</span>
-            </span>
-          )
-        }}
-      />
+          }}
+        />
+      </div>
       {rows.length > PLACES ? <span className="text-[12.5px] text-muted">và {formatNumber(rows.length - PLACES)} {noun} khác</span> : null}
     </>
   )

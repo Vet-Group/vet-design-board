@@ -1017,7 +1017,8 @@ function ActionBar({
                 <Fragment key={entry.key}>
                   {index > 0 && entry.variant === 'danger' && more[index - 1]?.variant !== 'danger' ? <DropdownMenuSeparator /> : null}
                   <DropdownMenuItem
-                    className={cn('mobile:min-h-11 aria-disabled:opacity-50', entry.variant === 'danger' && 'text-danger-strong')}
+                    // A refused move is muted and has a lock, never faded: its reason has to stay readable.
+                    className={cn('mobile:min-h-11', !state.allowed ? 'text-muted' : entry.variant === 'danger' && 'text-danger-strong')}
                     // Not `disabled`: the keyboard and a screen reader reach the item and read the reason.
                     aria-disabled={!state.allowed}
                     onSelect={(event) => (state.allowed ? onPress(entry.key) : event.preventDefault())}
