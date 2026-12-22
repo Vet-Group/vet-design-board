@@ -129,11 +129,11 @@ describe("DesignRequests", () => {
     ).toBeNull();
   });
 
-  it('counts the requests in the header and lists "Cần làm" before "Tôi đã giao", mine first', () => {
+  it('says in the header only what the section heads do not count, and lists "Cần làm" before "Tôi đã giao", mine first', () => {
     renderRequests();
     expect(
       screen.getByText(
-        "3 cần làm · 1 tôi đang vẽ · 2 chờ nhận · 1 tôi đã giao",
+        "1 tôi đang vẽ · 2 chờ nhận",
       ),
     ).toBeTruthy();
     const headings = screen

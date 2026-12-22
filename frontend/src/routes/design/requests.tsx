@@ -117,7 +117,7 @@ function RequestsScreen() {
     <div className="flex min-w-0 flex-col gap-4">
       <PageHeader
         title="Yêu cầu thiết kế"
-        subtitle={work.data ? summary(work.data, session.user) : undefined}
+        subtitle={work.data ? summary(work.data, session.user) || undefined : undefined}
       />
       <QueryState query={work} rows={5}>
         {(data) => (
@@ -138,7 +138,7 @@ function RequestsScreen() {
   );
 }
 
-/** "3 cần làm · 1 tôi đang vẽ · 2 chờ nhận · 1 tôi đã giao": what is on the page, without the parts that are none. */
+/** "1 tôi đang vẽ · 2 chờ nhận": what the heads of the lists do not count, without the parts that are none. */
 function summary(data: DesignRequestWork, user: string): string {
   const drawing = data.to_design.filter(
     (card) => card.designer === user && card.status === "Claimed",
@@ -147,10 +147,8 @@ function summary(data: DesignRequestWork, user: string): string {
     (card) => card.status === "Open",
   ).length;
   return [
-    `${formatNumber(data.to_design.length)} cần làm`,
     drawing ? `${formatNumber(drawing)} tôi đang vẽ` : null,
     waiting ? `${formatNumber(waiting)} chờ nhận` : null,
-    data.mine.length ? `${formatNumber(data.mine.length)} tôi đã giao` : null,
   ]
     .filter(Boolean)
     .join(" · ");
