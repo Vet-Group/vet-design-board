@@ -1,5 +1,5 @@
 import { Box, Button } from '@vet/ui'
-import { Step, useStepRun, type StepDone } from './design-task-dialogs'
+import { BackWord, Step, useStepRun, type StepDone } from './design-task-dialogs'
 import { type MoveRunner, skuLabel, useRecallSubmission } from '../lib/design-board-api'
 import type { DesignTaskFields, DesignTaskRound } from '../types/design-board'
 
@@ -18,7 +18,7 @@ export function RecallStep({ task, round, move, onBack, onDone }: { task: Design
       buttons={
         <>
           <Button onClick={onBack} disabled={step.busy}>
-            Quay lại
+            <BackWord />
           </Button>
           <Button
             variant="primary"

@@ -20,39 +20,11 @@ const roundText = (round: number): string => (round > 0 ? ` · Lần ${round}` :
  * and kept as typed when the server refuses it. A task taken over from Lark (`closed`) only shows what is there.
  */
 export function TaskComments({ task, comments, closed, onAdded }: { task: string; comments: DesignTaskComment[]; closed: boolean; onAdded: (message: string) => void }) {
-  const [text, setText] = useState('')
-  const [failure, setFailure] = useState<UiError | null>(null)
-  const sending = useRef(false)
-  const box = useRef<HTMLTextAreaElement>(null)
   const list = useRef<HTMLDivElement>(null)
-  const add = useAddDesignComment()
-  const ready = text.trim() !== ''
-
-  const send = async () => {
-    if (!ready || sending.current) return
-    sending.current = true
-    setFailure(null)
-    try {
-      await add.run({ name: task, body: text.trim() })
-      setText('')
-      onAdded('Đã thêm bình luận')
-      box.current?.focus()
-    } catch (error) {
-      setFailure(error as UiError)
-    } finally {
-      sending.current = false
-    }
-  }
   // The newest comment is the last: a long list opens at it, and a new one scrolls into view.
   useEffect(() => {
     if (list.current) list.current.scrollTop = list.current.scrollHeight
   }, [comments.length])
-  const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey) || event.nativeEvent.isComposing) return
-    event.preventDefault()
-    void send()
-  }
-
   return (
     <>
       {/* The list scrolls inside its panel, so the box under it stays in sight however many comments there are. */}
@@ -75,27 +47,62 @@ export function TaskComments({ task, comments, closed, onAdded }: { task: string
       {closed ? (
         <p className="m-0 text-[12.5px] text-muted">Task nhập từ Lark chỉ để xem, không thêm bình luận được.</p>
       ) : (
-        <form
-          className="flex shrink-0 flex-col gap-2"
-          onSubmit={(event) => {
-            event.preventDefault()
-            void send()
-          }}
-        >
-          {failure ? <ErrorNotice error={failure} /> : null}
-          <label className="flex flex-col gap-1 text-[13px] font-medium">
-            Viết bình luận
-            <Textarea ref={box} rows={2} maxLength={MAX_COMMENT} value={text} onChange={(event) => setText(event.target.value)} onKeyDown={onKeyDown} />
-          </label>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-[12.5px] text-muted">Ctrl + Enter để gửi</span>
-            {/* Half-opacity red still reads as active on the dark theme: the button stays neutral until it can send. */}
-            <Button type="submit" size="sm" className="mobile:h-11" variant={ready ? 'primary' : 'secondary'} disabled={!ready || add.busy}>
-              {add.busy ? 'Đang gửi…' : 'Gửi'}
-            </Button>
-          </div>
-        </form>
+        <CommentForm task={task} onAdded={onAdded} />
       )}
     </>
+  )
+}
+
+/** The box to write a comment. `label`: its words; `quiet`: its button stays neutral, on a screen with a main action of its own. */
+export function CommentForm({ task, onAdded, label = 'Viết bình luận', quiet = false }: { task: string; onAdded: (message: string) => void; label?: string; quiet?: boolean }) {
+  const [text, setText] = useState('')
+  const [failure, setFailure] = useState<UiError | null>(null)
+  const sending = useRef(false)
+  const box = useRef<HTMLTextAreaElement>(null)
+  const add = useAddDesignComment()
+  const ready = text.trim() !== ''
+
+  const send = async () => {
+    if (!ready || sending.current) return
+    sending.current = true
+    setFailure(null)
+    try {
+      await add.run({ name: task, body: text.trim() })
+      setText('')
+      onAdded('Đã thêm bình luận')
+      box.current?.focus()
+    } catch (error) {
+      setFailure(error as UiError)
+    } finally {
+      sending.current = false
+    }
+  }
+  const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey) || event.nativeEvent.isComposing) return
+    event.preventDefault()
+    void send()
+  }
+
+  return (
+    <form
+      className="flex shrink-0 flex-col gap-2"
+      onSubmit={(event) => {
+        event.preventDefault()
+        void send()
+      }}
+    >
+      {failure ? <ErrorNotice error={failure} /> : null}
+      <label className="flex flex-col gap-1 text-[13px] font-medium">
+        {label}
+        <Textarea ref={box} rows={2} maxLength={MAX_COMMENT} value={text} onChange={(event) => setText(event.target.value)} onKeyDown={onKeyDown} />
+      </label>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-[12.5px] text-muted">Ctrl + Enter để gửi</span>
+        {/* Half-opacity red still reads as active on the dark theme: the button stays neutral until it can send. */}
+        <Button type="submit" size="sm" className="mobile:h-11" variant={ready && !quiet ? 'primary' : 'secondary'} disabled={!ready || add.busy}>
+          {add.busy ? 'Đang gửi…' : 'Gửi'}
+        </Button>
+      </div>
+    </form>
   )
 }

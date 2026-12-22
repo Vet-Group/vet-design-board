@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { roundPictures } from './design-round-images'
 import { PICTURE } from './design-task-lark-files'
-import { Badge, ErrorNotice, Button, Textarea, cn, type UiError, formatServerDatetime } from '@vet/ui'
+import { Badge, CHECKER, ErrorNotice, Button, Textarea, cn, type UiError, formatServerDatetime } from '@vet/ui'
 import { useAddDesignPin, useRemoveDesignPin } from '../lib/design-board-api'
 import type { DesignPin, DesignTaskRound } from '../types/design-board'
 
@@ -21,30 +21,49 @@ interface Draft {
 /** A place on the image from 0 to 1, to the 4 places the server keeps (repeated arrow steps add float noise). */
 const clamp = (value: number) => Math.round(Math.min(1, Math.max(0, value)) * 10000) / 10000
 
+/** The id of the line of a pin, which its number on the picture goes to. */
+export const pinItemId = (round: DesignTaskRound, pin: DesignPin): string => `pin-${round.round_no}-${pin.name}`
+
+/**
+ * One picture of the round in a frame of a fixed height, as the task page shows it (`RoundPins` elsewhere lists every
+ * picture that holds a pin). `listed`: the page lists the pins of this round itself, under the same ids.
+ */
+export interface PinStage {
+  url: string
+  frame: string
+  image: string
+  caption: ReactNode
+  listed: boolean
+  onOpen: () => void
+  active: string | null
+  setActive: (name: string | null) => void
+}
+
 /**
  * The pins of one round: numbered points on its images and the list of their notes, which a screen reader reads in
  * place of the points. While the round waits for a decision, a reviewer turns "Ghim ý kiến" on, clicks a point of an
  * image (or presses Enter on it for its middle, then moves the pin with the arrow keys) and writes the note. A pin's
  * number is its place among the round's pins, the same in the large view. Nothing when there is no pin and no right.
  */
-export function RoundPins({ task, round, canPin, onChanged }: { task: string; round: DesignTaskRound; canPin: boolean; onChanged: (message: string) => void }) {
+export function RoundPins({ task, round, canPin, onChanged, stage }: { task: string; round: DesignTaskRound; canPin: boolean; onChanged: (message: string) => void; stage?: PinStage }) {
   const [pinning, setPinning] = useState(false)
   const [draft, setDraft] = useState<Draft | null>(null)
   const [note, setNote] = useState('')
-  const [active, setActive] = useState<string | null>(null)
+  const [ownActive, setOwnActive] = useState<string | null>(null)
+  const { active, setActive } = stage ?? { active: ownActive, setActive: setOwnActive }
   const [failure, setFailure] = useState<UiError | null>(null)
   const add = useAddDesignPin()
   const remove = useRemoveDesignPin()
   const pins = round.pins ?? []
-  if (!pins.length && !canPin) return null
+  if (!pins.length && !canPin && !stage) return null
   // Pinning ends when the right does (another reviewer decided the round and the sheet came back without it).
   const on = pinning && canPin
   const open = on ? draft : null
 
   const pictures = pinnable(round)
   const many = pictures.length > 1
-  const shown = on ? pictures : pictures.filter((picture) => pins.some((pin) => pin.file_url === picture.url))
-  const itemId = (pin: DesignPin) => `pin-${round.round_no}-${pin.name}`
+  const shown = stage ? pictures.filter((picture) => picture.url === stage.url) : on ? pictures : pictures.filter((picture) => pins.some((pin) => pin.file_url === picture.url))
+  const itemId = (pin: DesignPin) => pinItemId(round, pin)
   const placeOf = pinPlace(round)
 
   const run = async (work: () => Promise<unknown>, message: string) => {
@@ -76,10 +95,9 @@ export function RoundPins({ task, round, canPin, onChanged }: { task: string; ro
     setNote('')
   }
 
-  return (
-    <div className="flex flex-col gap-2">
+  const head = (
       <div className="flex flex-wrap items-center gap-2">
-        <h4 className="m-0 text-[13px] font-medium">Ghim trên ảnh ({pins.length})</h4>
+        {stage ? null : <h4 className="m-0 text-[13px] font-medium">Ghim trên ảnh ({pins.length})</h4>}
         {canPin ? (
           <Button
             id={toggleId}
@@ -95,6 +113,10 @@ export function RoundPins({ task, round, canPin, onChanged }: { task: string; ro
           </Button>
         ) : null}
       </div>
+  )
+  return (
+    <div className="flex flex-col gap-2">
+      {stage ? null : head}
       {failure ? <ErrorNotice error={failure} /> : null}
       {on && !pictures.length ? <p className="m-0 text-[12.5px] text-muted">Lần này không có ảnh để ghim.</p> : null}
       {shown.map((picture) => (
@@ -109,6 +131,7 @@ export function RoundPins({ task, round, canPin, onChanged }: { task: string; ro
           active={active}
           setActive={setActive}
           itemId={itemId}
+          stage={stage}
           onDraft={(next) => setDraft({ url: picture.url, ...next })}
           onCancel={cancel}
         >
@@ -142,7 +165,8 @@ export function RoundPins({ task, round, canPin, onChanged }: { task: string; ro
           ) : null}
         </PinnedImage>
       ))}
-      {pins.length ? (
+      {stage && canPin ? head : null}
+      {pins.length && !stage?.listed ? (
         <ol aria-label={`Ghim lần ${round.round_no}`} className="m-0 flex list-none flex-col gap-1.5 p-0">
           {pins.map((pin, index) => (
             <li
@@ -255,6 +279,7 @@ function PinnedImage({
   active,
   setActive,
   itemId,
+  stage,
   onDraft,
   onCancel,
   children,
@@ -268,6 +293,7 @@ function PinnedImage({
   active: string | null
   setActive: (name: string | null) => void
   itemId: (pin: DesignPin) => string
+  stage?: PinStage
   onDraft: (draft: Omit<Draft, 'url'>) => void
   onCancel: () => void
   children: ReactNode
@@ -300,7 +326,7 @@ function PinnedImage({
       onDraft({ ...draft, x: clamp(draft.x + delta[0]), y: clamp(draft.y + delta[1]) })
     }
   }
-  const picture = <img ref={image} src={url} alt={alt} referrerPolicy="no-referrer" className="block max-h-[60vh] max-w-full" />
+  const picture = <img ref={image} src={url} alt={alt} referrerPolicy="no-referrer" className={cn('block max-w-full', stage ? cn('rounded-[8px] border border-line', CHECKER, stage.image) : 'max-h-[60vh]')} />
   return (
     // Escape in the new pin or its note drops the pin only; the sheet's Escape skips `data-pin-composer`.
     <div
@@ -313,9 +339,14 @@ function PinnedImage({
         }
       }}
     >
-      <div className="relative inline-block max-w-full self-start">
+      <Framed stage={stage}>
+      <div className={cn('relative inline-block max-w-full', stage ? null : 'self-start')}>
         {pinning ? (
           <button ref={imageButton} type="button" aria-label="Bấm vào ảnh để ghim, Enter để ghim ở giữa" onClick={place} className="block cursor-crosshair border-0 bg-transparent p-0">
+            {picture}
+          </button>
+        ) : stage ? (
+          <button type="button" aria-label={`Xem lớn: ${alt}`} title="Bấm để xem lớn" onClick={stage.onOpen} className="block cursor-zoom-in border-0 bg-transparent p-0">
             {picture}
           </button>
         ) : (
@@ -351,7 +382,19 @@ function PinnedImage({
           </button>
         ) : null}
       </div>
+      </Framed>
       {children}
     </div>
+  )
+}
+
+function Framed({ stage, children }: { stage?: PinStage; children: ReactNode }) {
+  return stage ? (
+    <div className={stage.frame}>
+      {children}
+      {stage.caption}
+    </div>
+  ) : (
+    <>{children}</>
   )
 }

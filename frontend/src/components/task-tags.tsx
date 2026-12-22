@@ -69,12 +69,12 @@ function noteOf(task: DueTask, now?: Date): string {
 }
 
 /** The deadline of a task over how far it is: red once late, orange when near, as the server says (`overdue`, `due_soon`). */
-export function Due({ task, now, className }: { task: DueTask; now?: Date; className?: string }) {
+export function Due({ task, now, big = false, className }: { task: DueTask; now?: Date; big?: boolean; className?: string }) {
   if (!task.deadline) return <span className={cn('text-muted', className)}>—</span>
   const colour = task.overdue ? 'text-danger-strong' : task.due_soon ? 'text-warn' : null
   return (
     <span className={cn('inline-grid whitespace-nowrap', className)}>
-      <span className={cn(colour, colour && 'font-semibold')}>{dueText(task.deadline)}</span>
+      <span className={cn(colour, colour && 'font-semibold', big && 'text-[18px] leading-6')}>{dueText(task.deadline)}</span>
       <span className={cn('text-[12.5px]', colour ?? 'text-muted')}>{noteOf(task, now)}</span>
     </span>
   )

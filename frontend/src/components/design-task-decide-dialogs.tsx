@@ -15,7 +15,7 @@ import { DeadlineField } from './deadline-picker'
 import { Pictures, RoundFileCheck, roundPictures, type Picture } from './design-round-images'
 import { ReferenceCompare } from './design-reference-compare'
 import { editSummary } from '../lib/design-round-edit'
-import { CategoryPicker, DesignerSelect, isPast, PAST_DEADLINE, Step, useRequiredReason, useStepRun, type StepDone, type TaskPrefill } from './design-task-dialogs'
+import { BackWord, CategoryPicker, DesignerSelect, isPast, PAST_DEADLINE, Step, useRequiredReason, useStepRun, type StepDone, type TaskPrefill } from './design-task-dialogs'
 import { DESIGN_STATUS_LABEL, type MoveRunner, newRequestKey, skuLabel, useApproveDesignTask, useChangeDesignCategory, usePauseDesignTask, useReturnDesignTask, useReviseDesignTask, useVoidDesignSku, useVoidDesignTask, useWithdrawDesignApproval } from '../lib/design-board-api'
 import type { DesignBoardOptions, DesignTaskFields, DesignTaskRound } from '../types/design-board'
 
@@ -60,7 +60,7 @@ export function DecisionStep({
       buttons={
         <>
           <Button onClick={onBack} disabled={step.busy}>
-            Quay lại
+            <BackWord />
           </Button>
           <Button
             disabled={note.trim() === '' || step.busy}
@@ -175,7 +175,7 @@ export function ReasonStep({
       buttons={
         <>
           <Button onClick={onBack} disabled={step.busy}>
-            Quay lại
+            <BackWord closes={action === 'void' || action === 'void_sku' ? 'Đóng' : undefined} />
           </Button>
           <Button variant={action === 'pause' ? 'primary' : 'danger'} disabled={step.busy} onClick={confirm}>
             {step.busy ? 'Đang ghi…' : title}
@@ -249,7 +249,7 @@ export function ReviseStep({
       buttons={
         <>
           <Button onClick={onBack} disabled={step.busy}>
-            Quay lại
+            <BackWord />
           </Button>
           <Button
             variant="primary"
@@ -316,7 +316,7 @@ export function CategoryStep({ task, options, onBack, onDone }: { task: DesignTa
       buttons={
         <>
           <Button onClick={onBack} disabled={step.busy}>
-            Quay lại
+            <BackWord />
           </Button>
           <Button
             variant="primary"

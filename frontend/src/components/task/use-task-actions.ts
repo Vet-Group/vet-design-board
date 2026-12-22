@@ -1,10 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import type { UiError } from '@vet/ui'
-import { claimCategory, claimWithUndo, DESIGN_PRIORITY_LABEL, designTaskPath, isOrderTask, type MoveRunner, skuLabel, type Undoable, unclaimWithUndo, type UndoMove, useApproveDesignTask, useCancelDesignFix, useClaimDesignTask, useLockDesignPoints, useResumeDesignTask, useSetDesignPriority, useUnclaimDesignTask } from '../../lib/design-board-api'
+import { claimCategory, type ClaimEntry, claimWithUndo, DESIGN_PRIORITY_LABEL, designTaskPath, isOrderTask, type MoveRunner, skuLabel, type Undoable, unclaimWithUndo, type UndoMove, useApproveDesignTask, useCancelDesignFix, useClaimDesignTask, useLockDesignPoints, useResumeDesignTask, useSetDesignPriority, useUnclaimDesignTask } from '../../lib/design-board-api'
 import type { DesignBoardOptions, DesignPriority, DesignTaskSheet as SheetData } from '../../types/design-board'
 import type { Review } from '../design-round-images'
 import { addImages, resultTakes, skippedText, type TaskPrefill } from '../design-task-dialogs'
 import { buttonStates, MORE, MOVED, type ButtonKey, type EditKey, type EditOpen, type OpenStep, type Step } from './actions'
+
+/** How the sheet claims: the step whenever there is an order category to pick, whatever the task holds already. */
+const sheetClaim = (task: SheetData['task'], options: DesignBoardOptions | null): ClaimEntry =>
+  isOrderTask(task) && options?.order_categories?.length ? { way: 'step' } : { way: 'direct', category: claimCategory(task) }
 
 /**
  * What a person does on one task, whatever draws it: which step is open, the moves that ask nothing (a claim, a resume, a
@@ -18,6 +22,7 @@ export function useTaskActions({
   options,
   move,
   reviewer,
+  claimVia,
   onCreateFrom,
   onDone,
   onSay,
@@ -28,6 +33,8 @@ export function useTaskActions({
   options: DesignBoardOptions | null
   move: MoveRunner
   reviewer: boolean
+  /** How "Nhận việc" takes the task (`claimEntry` for a designer's own screens); without it, as the sheet does. */
+  claimVia?: (task: SheetData['task'], options: DesignBoardOptions | null) => ClaimEntry
   onCreateFrom: (prefill: TaskPrefill) => void
   onDone: (message: string, decided?: boolean, takeBack?: () => void) => void
   onSay: (message: string) => void
@@ -60,7 +67,9 @@ export function useTaskActions({
   // A link from a submission's notice opens the decision at once, for a person who may decide, and a card dropped on a
   // column opens the step of its move, for a person who may take it; once only.
   const asked = decide ? (data.actions.approve.allowed && lastRound ? 'decide' : null) : opening && data.actions[opening].allowed ? opening : null
-  const step: Step | null = asking ?? (dismissed ? null : asked)
+  // A link never claims by itself: it opens the step only where claiming asks for something.
+  const opens = !(asked === 'claim' && claimVia && claimVia(task, options).way !== 'step')
+  const step: Step | null = asking ?? (dismissed || !opens ? null : asked)
 
   const find = (selector: string) => bar.current?.querySelector<HTMLElement>(selector) ?? pinnedBar.current?.querySelector<HTMLElement>(selector)
   useEffect(() => {
@@ -168,11 +177,13 @@ export function useTaskActions({
       )
   const press = (key: ButtonKey) => {
     opener.current = key
-    if (key === 'claim' && isOrderTask(task) && options?.order_categories?.length) {
+    const entry = key === 'claim' ? (claimVia ?? sheetClaim)(task, options) : null
+    if (entry?.way === 'wait') return
+    if (entry?.way === 'step') {
       setFailure(null)
       setAsking('claim')
-    } else if (key === 'claim') {
-      void direct(() => claimWithUndo({ task: task.name, sku: task.sku, seen: task.status, move, claim: claim.run, unclaim: unclaim.run, category: claimCategory(task) }), false, 'claim')
+    } else if (entry) {
+      void direct(() => claimWithUndo({ task: task.name, sku: task.sku, seen: task.status, move, claim: claim.run, unclaim: unclaim.run, category: entry.category }), false, 'claim')
     } else if (key === 'unclaim') {
       void direct(() => unclaimWithUndo({ task: task.name, sku: task.sku, seen: task.status, move, claim: claim.run, unclaim: unclaim.run, category: claimCategory(task) }), false, 'unclaim')
     } else if (key === 'resume') {

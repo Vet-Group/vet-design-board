@@ -3,6 +3,7 @@ import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { UiError } from '@vet/ui'
 import { actions, DESIGNER, fields, NOT_NOW, options, round, sheet } from '../../test-support/design-board-fixtures'
+import { claimEntry } from '../../lib/design-board-api'
 import type { DesignTaskSheet } from '../../types/design-board'
 import { BUTTONS, MOVED, type ButtonKey, type OpenStep } from './actions'
 import { useTaskActions } from './use-task-actions'
@@ -23,11 +24,11 @@ vi.mock('../../lib/design-board-api', async (importOriginal) => ({
 
 const refused: UiError = { kind: 'server', status: 417, title: 'Máy chủ báo lỗi', detail: 'Task đã có người nhận.' }
 
-function mount(data: DesignTaskSheet, given: { opening?: OpenStep; decide?: boolean; reviewer?: boolean; categories?: boolean } = {}) {
+function mount(data: DesignTaskSheet, given: { opening?: OpenStep; decide?: boolean; reviewer?: boolean; categories?: boolean; claimVia?: typeof claimEntry } = {}) {
   const calls = { onCreateFrom: vi.fn(), onDone: vi.fn(), onSay: vi.fn(), move: vi.fn((_task: string, _to: unknown, run: () => Promise<unknown>) => run()) }
   const board = options(given.categories ? { order_categories: [{ name: 'CAT-ORDER', category_name: 'Đổi tên khách', points: 0.5, difficulty: null }] } : {})
   const { result } = renderHook(() =>
-    useTaskActions({ data, decide: given.decide ?? false, opening: given.opening ?? null, options: board, reviewer: given.reviewer ?? false, ...calls, move: calls.move as never }),
+    useTaskActions({ data, decide: given.decide ?? false, opening: given.opening ?? null, options: board, reviewer: given.reviewer ?? false, claimVia: given.claimVia, ...calls, move: calls.move as never }),
   )
   return { ...calls, result, press: (key: ButtonKey) => act(async () => result.current.press(key)) }
 }
@@ -171,5 +172,32 @@ describe('useTaskActions, what else opens a step', () => {
     expect(runs.priority).toHaveBeenCalledWith({ task: 'DT-0001', priority: 2 })
     runs.priority.mockRejectedValueOnce(refused)
     await act(async () => expect(await result.current.changePriority(1)).toBe(false))
+  })
+})
+
+describe('claiming the way a designer\'s own screens do (`claimVia`)', () => {
+  const orderTask = (extra = {}) => sheet({ task: fields({ work_type: 'order', category: null, ...extra }), actions: actions(['claim']) })
+
+  it('sends at once the category the task holds, where the sheet still asks', async () => {
+    const own = mount(orderTask({ category: 'CAT-ORDER' }), { categories: true, claimVia: claimEntry })
+    await own.press('claim')
+    expect(runs.claim).toHaveBeenCalledWith({ task: 'DT-0001', seen_status: 'todo', category: 'CAT-ORDER' })
+    expect(own.result.current.step).toBeNull()
+    const sheetsWay = mount(orderTask({ category: 'CAT-ORDER' }), { categories: true })
+    await sheetsWay.press('claim')
+    expect(sheetsWay.result.current.step).toBe('claim')
+  })
+
+  it('asks for the category of a task with none', async () => {
+    const { result, press } = mount(orderTask(), { categories: true, claimVia: claimEntry })
+    await press('claim')
+    expect(result.current.step).toBe('claim')
+    expect(runs.claim).not.toHaveBeenCalled()
+  })
+
+  it('a link opens the step only when there is something to ask', () => {
+    expect(mount(orderTask(), { opening: 'claim', categories: true, claimVia: claimEntry }).result.current.step).toBe('claim')
+    expect(mount(orderTask({ category: 'CAT-ORDER' }), { opening: 'claim', categories: true, claimVia: claimEntry }).result.current.step).toBeNull()
+    expect(runs.claim).not.toHaveBeenCalled()
   })
 })

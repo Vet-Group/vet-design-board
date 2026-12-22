@@ -10,6 +10,7 @@ import { SPACE } from './space-data'
 vi.mock('./routes/design/board', () => ({ DesignBoard: ({ scope }: { scope?: string }) => <h1>{`screen ${scope ?? 'board'}`}</h1> }))
 vi.mock('./routes/design/points', () => ({ DesignPoints: () => <h1>screen points</h1> }))
 vi.mock('./routes/design/queue', () => ({ DesignQueue: () => <h1>screen queue</h1> }))
+vi.mock('./routes/design/task', () => ({ DesignTaskPage: () => <h1>screen task</h1> }))
 vi.mock('./routes/design/requests', () => ({ DesignRequests: () => <h1>screen requests</h1> }))
 vi.mock('./routes/design/overview', () => ({ DesignOverview: () => <h1>screen overview</h1> }))
 vi.mock('./routes/design/catalog', () => ({ DesignCatalog: () => <h1>screen catalog</h1> }))
@@ -80,6 +81,14 @@ describe('the routes of the space', () => {
   it.each(SPACE.sub.map((entry) => [entry.path, entry.id.replace('design-', '')] as const))('open %s', (path, name) => {
     open(path)
     expect(screen.getByRole('heading', { name: `screen ${SCOPE_OF[name] ?? name}` })).toBeTruthy()
+  })
+
+  it('open one task under its name, and no page at /design/task itself', () => {
+    open('/design/task/DT-0001')
+    expect(screen.getByRole('heading', { name: 'screen task' })).toBeTruthy()
+    cleanup()
+    open('/design/task')
+    expect(screen.getByRole('heading', { name: 'Không tìm thấy màn này' })).toBeTruthy()
   })
 
   it('have no page at /design itself, nor under an unknown name', () => {

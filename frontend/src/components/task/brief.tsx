@@ -180,7 +180,7 @@ export function peopleNames({ task, rounds, events }: SheetData): Map<string, st
 }
 
 /** The other Lark columns of a legacy task by key; nothing when the server sent none or they do not read as JSON. */
-function larkData(text: string | null | undefined): { level?: string; result_link?: string } {
+export function larkData(text: string | null | undefined): { level?: string; result_link?: string } {
   try {
     const data: unknown = JSON.parse(text || '{}')
     return data && typeof data === 'object' ? data : {}

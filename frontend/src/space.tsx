@@ -7,6 +7,7 @@ import { DesignPoints } from './routes/design/points'
 import { DesignQueue } from './routes/design/queue'
 import { DesignRequests } from './routes/design/requests'
 import { DesignSpace } from './routes/design/space'
+import { DesignTaskPage } from './routes/design/task'
 
 /**
  * The screens of the design board's space (ADR-14): the Workspace shell compiles this module into its build and
@@ -20,6 +21,8 @@ export default function BoardSpace() {
       <Route element={<DesignSpace />}>
         <Route path="board" element={<DesignBoard />} />
         <Route path="queue" element={<DesignQueue />} />
+        {/* One task, opened from a list: no item of the menu, so not in `space-data.ts`. */}
+        <Route path="task/:name" element={<DesignTaskPage />} />
         {/* The same board locked to a part of the tasks; a key apiece, so a person's move between them starts a fresh board. */}
         <Route path="templates" element={<DesignBoard key="templates" scope="templates" />} />
         <Route path="video" element={<DesignBoard key="video" scope="video" />} />

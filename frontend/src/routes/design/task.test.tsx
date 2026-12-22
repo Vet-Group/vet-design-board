@@ -1,0 +1,548 @@
+// @vitest-environment jsdom
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { FrappeContext, type FrappeConfig } from 'frappe-react-sdk'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { SessionProvider, type UiError } from '@vet/ui'
+import { allowForLoadedMachine, bootOf, bootState, mockViewport, query, settleThenCleanup } from '@vet/ui/test-support'
+import { BUTTONS } from '../../components/task/actions'
+import { actions, DESIGNER, fields, NO_RIGHT, NOT_NOW, options, READ_ONLY, round, row, SELLER, sheet } from '../../test-support/design-board-fixtures'
+import type { ListContext } from '../../lib/list-context'
+import type { DesignBoardOptions, DesignOrderSheet, DesignTaskAction, DesignTaskRow, DesignTaskSheet } from '../../types/design-board'
+import { DesignTaskPage } from './task'
+
+const runs = vi.hoisted(() => ({
+  claim: vi.fn(), unclaim: vi.fn(), submit: vi.fn(), resume: vi.fn(), cancelFix: vi.fn(), lock: vi.fn(), approve: vi.fn(), giveBack: vi.fn(),
+  pause: vi.fn(), priority: vi.fn(), comment: vi.fn(), addPin: vi.fn(), removePin: vi.fn(),
+}))
+const live = vi.hoisted(() => ({ changed: undefined as (() => void) | undefined }))
+const reload = vi.fn()
+const get = vi.fn()
+const state: { tasks: Record<string, DesignTaskSheet>; options: DesignBoardOptions | null } = { tasks: {}, options: null }
+const DENIED: UiError = { kind: 'permission', status: 403, title: 'Không có quyền', detail: '' }
+
+vi.mock('@vet/ui-src/lib/frappe-core', async (original) => (await import('@vet/ui/test-support')).withBoot(await original<object>()))
+vi.mock('../../lib/design-board-realtime', () => ({
+  useDesignTaskChanged: (onChange: () => void) => {
+    live.changed = onChange
+  },
+}))
+vi.mock('../../lib/design-board-api', async (importOriginal) => {
+  const idle = (run: () => unknown = () => undefined) => ({ run, busy: false })
+  return {
+    ...(await importOriginal<typeof import('../../lib/design-board-api')>()),
+    useDesignTask: (name: string) => ({ ...query(state.tasks[name] ?? null, state.tasks[name] ? {} : { error: DENIED }), reload }),
+    useDesignBoardOptions: (enabled = true) => query(enabled ? state.options : null),
+    useClaimDesignTask: () => idle(runs.claim),
+    useUnclaimDesignTask: () => idle(runs.unclaim),
+    useSubmitDesignTask: () => idle(runs.submit),
+    useResumeDesignTask: () => idle(runs.resume),
+    useCancelDesignFix: () => idle(runs.cancelFix),
+    useLockDesignPoints: () => idle(runs.lock),
+    useApproveDesignTask: () => idle(runs.approve),
+    useReturnDesignTask: () => idle(runs.giveBack),
+    usePauseDesignTask: () => idle(runs.pause),
+    useSetDesignPriority: () => idle(runs.priority),
+    useAddDesignComment: () => idle(runs.comment),
+    useAddDesignPin: () => idle(runs.addPin),
+    useRemoveDesignPin: () => idle(runs.removePin),
+    useAssignDesignTask: () => idle(),
+    useUpdateDesignTask: () => idle(),
+    useEditSubmission: () => idle(),
+    useRecallSubmission: () => idle(),
+    useWithdrawDesignTask: () => idle(),
+    useVoidDesignTask: () => idle(),
+    useVoidDesignSku: () => idle(),
+    useWithdrawDesignApproval: () => idle(),
+    useReviseDesignTask: () => idle(),
+    useAnnotateDesignTask: () => idle(),
+    useChangeDesignCategory: () => idle(),
+    useCreateDesignTask: () => idle(),
+    useSkuLookup: () => query(null),
+    useDesignDuplicates: () => query([]),
+  }
+})
+
+allowForLoadedMachine()
+
+const WORK = ['design.board.read', 'design.task.work']
+const DECIDE = ['design.board.read', 'design.task.decide']
+const CATEGORY = { name: 'CAT-NAME', category_name: 'Đổi tên', points: 1, difficulty: null }
+
+const task = (name: string, extra: Partial<DesignTaskSheet['task']> = {}, more: Partial<DesignTaskSheet> = {}) => sheet({ task: fields({ name, sku: `SKU-${name}`, theme: `Việc ${name}`, ...extra }), ...more })
+const item = (extra: Partial<DesignOrderSheet> = {}): DesignOrderSheet => ({
+  sku: 'TEE-1', variant: 'Áo thun', blank_variant: 'Unisex Tee', colour: 'Đen', size: 'L', store: 'E2EDS', picture: null, order: 'DEMO-1', order_open: true,
+  print_specs: [{ offering: 'OFF-1', placement: 'Front', min_width_px: 4500, min_height_px: 5400, dpi: 300, aspect_ratio: null, background: 'transparent', formats: 'PNG' }], brief: [], ...extra,
+})
+const orderTask = (name: string, extra: Partial<DesignTaskSheet['task']> = {}, more: Partial<DesignTaskSheet> = {}) =>
+  task(name, { work_type: 'order', category: null, placement: 'Front', request_text: null, reference_links: null, ...extra }, { order: item(), ...more })
+const answer = (rows: Partial<DesignTaskRow>[], total = rows.length) => ({ message: { rows: rows.map(row), total } })
+
+/** Where the person is, and what the way there carried. */
+function Where() {
+  const { pathname, search, state: carried } = useLocation()
+  return <p data-testid="where" data-carried={JSON.stringify(carried)}>{pathname.startsWith('/design/task/') ? 'on a task' : `at ${pathname}${search}`}</p>
+}
+
+/** The names the queue would send, with the way back to it. */
+const from = (names: string[], extra: Partial<ListContext> = {}): ListContext => ({ from: 'queue', back: '/design/queue?tab=active&page=2&q=mug', names, params: { open: 1, legacy: 0 }, order: 'due asc', start: 0, total: names.length, ...extra })
+
+function open(path: string, { context = null, features = WORK }: { context?: ListContext | null; features?: string[] } = {}) {
+  bootState.boot = bootOf(['VET Designer'], { features })
+  bootState.pending = false
+  const [pathname, search = ''] = path.split('?')
+  const tree = () => (
+    <FrappeContext.Provider value={{ call: { get } } as unknown as FrappeConfig}>
+      <MemoryRouter initialEntries={[{ pathname, search: search && `?${search}`, state: context }]}>
+        <SessionProvider value={{ user: DESIGNER, full_name: 'Designer One', roles: ['VET Designer'] }}>
+          <Where />
+          <Routes>
+            <Route path="/design/task/:name" element={<DesignTaskPage />} />
+            <Route path="*" element={null} />
+          </Routes>
+        </SessionProvider>
+      </MemoryRouter>
+    </FrappeContext.Provider>
+  )
+  const view = render(tree())
+  return { ...view, again: () => view.rerender(tree()) }
+}
+
+const textOf = (element: Element | undefined) => (element?.textContent ?? '').replace(/\s+/g, ' ')
+const foot = () => screen.getByRole('region', { name: 'Thao tác với task' })
+const press = (name: string | RegExp) => userEvent.click(within(foot()).getByRole('button', { name }))
+const said = () => screen.getByRole('status', { name: 'Kết quả thao tác' })
+const heading = () => screen.getByRole('heading', { level: 1 }).textContent
+const step = (name: 'Trước' | 'Sau') => screen.getByRole('button', { name })
+
+beforeEach(() => {
+  mockViewport(1440)
+  state.tasks = {}
+  state.options = options({ order_categories: [CATEGORY] })
+  for (const run of Object.values(runs)) run.mockReset().mockResolvedValue('ok')
+  reload.mockReset()
+  get.mockReset().mockResolvedValue(answer([]))
+})
+afterEach(settleThenCleanup)
+
+describe('the page', () => {
+  it('shows the task, what is asked and the facts, with no points while it is open', () => {
+    state.tasks.T1 = orderTask('T1', { status: 'in_progress', designer: DESIGNER, points: 2 }, { order: item({ brief: [{ name: 'Tên', value: 'Lan' }, { name: 'internal', value: 'x', hidden: true }] }) })
+    open('/design/task/T1')
+    expect(heading()).toBe('Việc T1')
+    const brief = screen.getByRole('region', { name: 'Khách yêu cầu' })
+    expect(textOf(brief)).toContain('Tên: Lan')
+    expect(textOf(brief)).not.toContain('internal')
+    expect(textOf(brief)).toContain('tối thiểu 4.500×5.400 px')
+    expect(within(brief).getByRole('link', { name: 'Khuôn in' }).getAttribute('href')).toBe('/catalog-lookup')
+    expect(within(brief).getByRole('link', { name: 'DEMO-1' })).toBeTruthy()
+    expect(within(brief).queryByText('Điểm')).toBeNull()
+  })
+
+  it('gives the points once the task is done, and the order as a link only to who may open it', () => {
+    state.tasks.T1 = orderTask('T1', { status: 'done', points: 0.75 }, { order: item({ order_open: false }) })
+    open('/design/task/T1')
+    const brief = screen.getByRole('region', { name: 'Khách yêu cầu' })
+    expect(within(brief).getByText('Điểm')).toBeTruthy()
+    expect(textOf(brief)).toContain('0,75')
+    expect(textOf(brief)).toContain('DEMO-1')
+    expect(within(brief).queryByRole('link', { name: 'DEMO-1' })).toBeNull()
+  })
+
+  it('holds the points and the review of an order back while its file is being fixed', () => {
+    state.tasks.T1 = orderTask('T1', { status: 'done', points: 0.75, fix_requested: 1, fix_note: 'Sai tên khách' }, { actions: actions(['submit']) })
+    open('/design/task/T1')
+    expect(screen.getByText('Sai tên khách')).toBeTruthy()
+    expect(screen.queryByText('Điểm')).toBeNull()
+    expect(screen.queryByText('Đánh giá')).toBeNull()
+  })
+
+  it('says nothing of the customer before the task is claimed', () => {
+    state.tasks.T1 = orderTask('T1', { brief_shape: { fields: 2, photos: 1 } as never }, { actions: actions(['claim']) })
+    open('/design/task/T1')
+    const brief = screen.getByRole('region', { name: 'Khách yêu cầu' })
+    expect(textOf(brief)).toContain('Nhận việc để xem yêu cầu và ảnh của khách.')
+    expect(within(brief).queryByRole('button', { name: 'Chép yêu cầu' })).toBeNull()
+  })
+
+  it('is one screen for a task that is not there and one of a store the person may not see', () => {
+    open('/design/task/T404')
+    expect(heading()).toBe('Không có task này')
+    expect(screen.getByRole('link', { name: 'Về Việc của tôi' }).getAttribute('href')).toBe('/design/queue')
+  })
+
+  it('only reads a task from Lark', () => {
+    state.tasks.T1 = task('T1', { is_legacy: 1, status: 'done' }, { actions: actions([], { annotate: { allowed: false, reason: NO_RIGHT } }, READ_ONLY) })
+    open('/design/task/T1')
+    expect(screen.getByText('Task nhập từ Lark chỉ để xem.')).toBeTruthy()
+    expect(screen.queryByRole('region', { name: 'Thao tác với task' })).toBeNull()
+    expect(screen.queryByRole('textbox')).toBeNull()
+  })
+
+  it('is the lean one for a Fulfillment person: that task and no way to another', () => {
+    state.tasks.T1 = orderTask('T1', { status: 'done', points: null, points_status: null })
+    open('/design/task/T1', { features: ['fulfillment.design_task'], context: from(['T1', 'T2']) })
+    expect(heading()).toBe('Việc T1')
+    expect(screen.queryByRole('link', { name: /Việc của tôi|Bảng thiết kế/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Sau' })).toBeNull()
+    expect(screen.queryByRole('textbox', { name: 'Viết trả lời' })).toBeNull()
+    expect(get).not.toHaveBeenCalled()
+  })
+
+  it('is not there for a person with neither right', () => {
+    open('/design/task/T1', { features: [] })
+    expect(screen.queryByRole('heading', { name: /Việc T1/ })).toBeNull()
+    expect(screen.queryByText('Không có task này')).toBeNull()
+  })
+
+  it('reads again when the task moved elsewhere, and when a move was refused for it', async () => {
+    state.tasks.T1 = task('T1', { status: 'paused' }, { actions: actions(['resume']) })
+    runs.resume.mockRejectedValue({ kind: 'server', status: 417, title: 'Máy chủ báo lỗi', detail: 'Task đã đổi trạng thái, tải lại để xem.' } satisfies UiError)
+    open('/design/task/T1')
+    act(() => live.changed?.())
+    expect(reload).toHaveBeenCalledTimes(1)
+    await press('Tiếp tục')
+    expect(await within(foot()).findByText(/Task đã đổi trạng thái/)).toBeTruthy()
+    expect(reload).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('the moves', () => {
+  it('has every move the server allows, as a button or in the menu', async () => {
+    const all = Object.keys(actions()) as DesignTaskAction[]
+    state.tasks.T1 = task('T1', { status: 'submitted', designer: DESIGNER, rounds_count: 1 }, { rounds: [round()], actions: actions(all) })
+    open('/design/task/T1')
+    const shown = within(foot()).getAllByRole('button').map((button) => button.textContent)
+    await press('Thêm')
+    const menu = (await screen.findAllByRole('menuitem')).map((entry) => entry.textContent)
+    // "withdraw" is the void of a requester who may not void.
+    for (const entry of BUTTONS) expect([...shown, ...menu], entry.key).toContain(entry.label)
+  })
+
+  it('says beside a refused move why', () => {
+    state.tasks.T1 = task('T1', {}, { actions: actions([], { claim: { allowed: false, reason: 'Task đã giao cho người khác.' } }) })
+    open('/design/task/T1')
+    expect(within(foot()).getByRole('button', { name: 'Nhận việc' })).toHaveProperty('disabled', true)
+    expect(within(foot()).getByText('Task đã giao cho người khác.')).toBeTruthy()
+  })
+
+  it('opens a step in one dialog under its own title, once', async () => {
+    state.tasks.T1 = task('T1', { status: 'in_progress', designer: DESIGNER }, { actions: actions(['submit', 'pause']) })
+    open('/design/task/T1')
+    await press('Tạm ngưng')
+    const dialog = await screen.findByRole('dialog', { name: 'Tạm ngưng' })
+    expect(within(dialog).getAllByRole('heading')).toHaveLength(1)
+    expect(within(dialog).queryByRole('button', { name: 'Quay lại' })).toBeNull()
+    await userEvent.type(within(dialog).getByRole('textbox', { name: /Lý do/ }), 'Chờ ảnh')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Tạm ngưng' }))
+    expect(runs.pause).toHaveBeenCalledWith({ task: 'T1', seen_status: 'in_progress', reason: 'Chờ ảnh' })
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(textOf(said())).toContain('Đã tạm ngưng SKU-T1')
+    await userEvent.click(within(said()).getByRole('button', { name: 'Hoàn tác' }))
+    expect(runs.resume).toHaveBeenCalledWith({ task: 'T1' })
+  })
+
+  it.each([
+    ['Tiếp tục', 'resume', 'paused', runs.resume, { task: 'T1' }],
+    ['Trả lại việc', 'unclaim', 'in_progress', runs.unclaim, { task: 'T1', seen_status: 'in_progress' }],
+    ['Huỷ yêu cầu sửa', 'cancel_fix', 'done', runs.cancelFix, { task: 'T1', seen_status: 'done' }],
+  ] as const)('"%s" asks nothing', async (label, action, status, run, sent) => {
+    state.tasks.T1 = task('T1', { status }, { actions: actions([action]) })
+    open('/design/task/T1')
+    await press(label)
+    expect(run).toHaveBeenCalledWith(sent)
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('"Chốt điểm" locks the task', async () => {
+    runs.lock.mockResolvedValue({ locked: ['T1'], skipped: [] })
+    state.tasks.T1 = task('T1', { status: 'done' }, { actions: actions(['lock_points']) })
+    open('/design/task/T1')
+    await press('Chốt điểm')
+    expect(runs.lock).toHaveBeenCalledWith({ tasks: '["T1"]' })
+    expect(textOf(said())).toContain('Đã chốt điểm SKU-T1')
+  })
+
+  it('"Thêm SKU khác" opens the form of a new task', async () => {
+    state.tasks.T1 = task('T1', { status: 'done' }, { actions: actions(['sibling']) })
+    open('/design/task/T1')
+    await press('Thêm SKU khác')
+    expect(await screen.findByRole('dialog', { name: 'Tạo task' })).toBeTruthy()
+  })
+
+  it('opens the decision a link asks for', async () => {
+    state.tasks.T1 = task('T1', { status: 'submitted' }, { rounds: [round()], actions: actions(['approve', 'return']) })
+    open('/design/task/T1?decide=1', { features: DECIDE })
+    expect(await screen.findByRole('dialog', { name: 'Duyệt kết quả' })).toBeTruthy()
+  })
+})
+
+describe('claiming', () => {
+  const claimable = (extra = {}) => orderTask('T1', extra, { actions: actions(['claim']) })
+
+  it('takes at once a task whose category the lead chose', async () => {
+    state.tasks.T1 = claimable({ category: 'CAT-GONE', category_locked: true })
+    open('/design/task/T1')
+    await press('Nhận việc')
+    expect(runs.claim).toHaveBeenCalledWith({ task: 'T1', seen_status: 'todo', category: 'CAT-GONE' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('asks for the category of a task with none', async () => {
+    state.tasks.T1 = claimable()
+    open('/design/task/T1')
+    await press('Nhận việc')
+    expect(await screen.findByRole('dialog', { name: 'Nhận việc' })).toBeTruthy()
+    expect(runs.claim).not.toHaveBeenCalled()
+  })
+
+  it('a link to the claim opens it only where there is something to ask, and never claims', async () => {
+    state.tasks.T1 = claimable({ category: 'CAT-NAME' })
+    const { unmount } = open('/design/task/T1?step=claim')
+    expect(screen.queryByRole('dialog')).toBeNull()
+    unmount()
+    state.tasks.T1 = claimable()
+    open('/design/task/T1?step=claim')
+    expect(await screen.findByRole('dialog', { name: 'Nhận việc' })).toBeTruthy()
+    expect(runs.claim).not.toHaveBeenCalled()
+  })
+})
+
+describe('the list around the task', () => {
+  it('goes back to the very list it came from', async () => {
+    state.tasks.T1 = task('T1')
+    open('/design/task/T1', { context: from(['T1']) })
+    await userEvent.click(screen.getByRole('link', { name: 'Việc của tôi' }))
+    expect(await screen.findByText('at /design/queue?tab=active&page=2&q=mug')).toBeTruthy()
+  })
+
+  it.each([
+    [WORK, 'Việc của tôi', '/design/queue'],
+    [DECIDE, 'Bảng thiết kế', '/design/board'],
+  ])('opened from a link it has no neighbours, and a way back by right', (features, label, href) => {
+    state.tasks.T1 = task('T1')
+    open('/design/task/T1', { features })
+    expect(screen.getByRole('link', { name: label }).getAttribute('href')).toBe(href)
+    expect(screen.queryByRole('button', { name: 'Trước' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Sau' })).toBeNull()
+  })
+
+  it('walks the names with the list sent on, reading nothing', async () => {
+    for (const name of ['T1', 'T2', 'T3']) state.tasks[name] = task(name)
+    const context = from(['T1', 'T2', 'T3'])
+    open('/design/task/T1', { context })
+    expect(screen.getByText('Task 1/3 trong hàng việc')).toBeTruthy()
+    expect(step('Trước')).toHaveProperty('disabled', true)
+    await userEvent.click(step('Sau'))
+    await waitFor(() => expect(heading()).toBe('Việc T2'))
+    expect(JSON.parse(screen.getByTestId('where').dataset.carried!)).toEqual(context)
+    await userEvent.click(step('Sau'))
+    await waitFor(() => expect(heading()).toBe('Việc T3'))
+    expect(step('Sau')).toHaveProperty('disabled', true)
+    expect(get).not.toHaveBeenCalled()
+  })
+
+  it('reaches row 51 from row 50 after row 50 was handed in and left the list', async () => {
+    const names = Array.from({ length: 50 }, (_, index) => `T${index + 1}`)
+    for (const name of ['T50', 'T51']) state.tasks[name] = task(name)
+    get.mockResolvedValue(answer([...names.slice(0, 49), 'T51'].map((name) => ({ name }))))
+    open('/design/task/T50', { context: from(names, { total: 51 }) })
+    await userEvent.click(step('Sau'))
+    await waitFor(() => expect(heading()).toBe('Việc T51'))
+    expect(get).toHaveBeenCalledWith('vet_design_board.screens.design_board.rows', { filters: '{"open":1,"legacy":0}', start: 0, page_length: 100, order_by: 'due asc' })
+    expect(screen.getByText('Task 50/50 trong hàng việc')).toBeTruthy()
+  })
+
+  it('turns the side off that the list turns out to have nobody on', async () => {
+    state.tasks.T1 = task('T1')
+    get.mockResolvedValue(answer([{ name: 'T1' }]))
+    open('/design/task/T1', { context: from(['T1'], { total: 2 }) })
+    await userEvent.click(step('Sau'))
+    await waitFor(() => expect(step('Sau')).toHaveProperty('disabled', true))
+    expect(heading()).toBe('Việc T1')
+  })
+
+  it('stops at the ends of a list it cannot read', () => {
+    state.tasks.T2 = task('T2')
+    open('/design/task/T2', { context: { from: 'board', back: '/design/board?view=grid', names: ['T1', 'T2'] } })
+    expect(screen.getByText('Task 2/2 trong bộ lọc')).toBeTruthy()
+    expect(step('Trước')).toHaveProperty('disabled', false)
+    expect(step('Sau')).toHaveProperty('disabled', true)
+  })
+
+  it('leaves the open step and what was written behind with the task', async () => {
+    state.tasks.T1 = task('T1', { status: 'in_progress' }, { actions: actions(['pause']) })
+    state.tasks.T2 = task('T2', { status: 'in_progress' }, { actions: actions(['pause']) })
+    open('/design/task/T1', { context: from(['T1', 'T2']) })
+    await userEvent.type(screen.getByRole('textbox', { name: 'Viết trả lời' }), 'Đang dở')
+    await userEvent.click(step('Sau'))
+    const question = await screen.findByRole('dialog', { name: 'Rời task này?' })
+    await userEvent.click(within(question).getByRole('button', { name: 'Ở lại' }))
+    await waitFor(() => expect(heading()).toBe('Việc T1'))
+    expect(screen.getByRole('textbox', { name: 'Viết trả lời' })).toHaveProperty('value', 'Đang dở')
+    await userEvent.click(step('Sau'))
+    await userEvent.click(await screen.findByRole('button', { name: 'Bỏ và rời đi' }))
+    await waitFor(() => expect(heading()).toBe('Việc T2'))
+    expect(screen.getByRole('textbox', { name: 'Viết trả lời' })).toHaveProperty('value', '')
+  })
+
+  it('opens the next task with no step open when one was open on this', async () => {
+    state.tasks.T1 = task('T1', { status: 'in_progress' }, { actions: actions(['pause']), related: { parent: [], revisions: [], siblings: [], replaces: [], replaced_by: [] } })
+    state.tasks.T2 = task('T2', { status: 'in_progress' }, { actions: actions(['pause']) })
+    open('/design/task/T1', { context: from(['T1', 'T2']) })
+    await press('Tạm ngưng')
+    fireEvent.change(await screen.findByRole('textbox', { name: /Lý do/ }), { target: { value: 'Chờ ảnh' } })
+    // The dialog covers the page, so only a click sent straight to the button gets there.
+    fireEvent.click(screen.getByText('Sau'))
+    fireEvent.click(await screen.findByText('Bỏ và rời đi'))
+    await waitFor(() => expect(heading()).toBe('Việc T2'))
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('asks before the way back too', async () => {
+    state.tasks.T1 = task('T1')
+    open('/design/task/T1')
+    await userEvent.type(screen.getByRole('textbox', { name: 'Viết trả lời' }), 'Đang dở')
+    await userEvent.click(screen.getByRole('link', { name: 'Việc của tôi' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Bỏ và rời đi' }))
+    expect(await screen.findByText('at /design/queue')).toBeTruthy()
+  })
+})
+
+describe('the task after this one', () => {
+  const waiting = () => task('T1', { status: 'submitted' }, { rounds: [round()], actions: actions(['approve', 'return']) })
+  const approve = async () => {
+    await press('Duyệt kết quả')
+    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Duyệt' }))
+  }
+
+  it('"Task tiếp" is another one waiting for a decision, not the next row', async () => {
+    state.tasks = { T1: waiting(), T2: task('T2'), T9: task('T9') }
+    get.mockResolvedValue(answer([{ name: 'T1' }, { name: 'T9' }]))
+    open('/design/task/T1', { features: DECIDE, context: from(['T1', 'T2'], { from: 'board', back: '/design/board?view=list', params: { design_store: 'E2EDS', status: 'todo' }, order: 'deadline' }) })
+    await approve()
+    await userEvent.click(await within(said()).findByRole('button', { name: 'Task tiếp' }))
+    expect(JSON.parse(get.mock.calls[0]![1].filters)).toEqual({ design_store: 'E2EDS', status: 'submitted' })
+    await waitFor(() => expect(heading()).toBe('Việc T9'))
+  })
+
+  it('"Task tiếp" is there from a link too, over the whole board', async () => {
+    state.tasks = { T1: waiting() }
+    get.mockResolvedValue(answer([{ name: 'T9' }]))
+    open('/design/task/T1', { features: DECIDE })
+    await approve()
+    expect(await within(said()).findByRole('button', { name: 'Task tiếp' })).toBeTruthy()
+    expect(JSON.parse(get.mock.calls[0]![1].filters)).toEqual({ legacy: 0, status: 'submitted' })
+  })
+
+  it('has no "Task tiếp" when none waits, nor for a person who only works', async () => {
+    state.tasks = { T1: waiting() }
+    const { unmount } = open('/design/task/T1', { features: DECIDE })
+    await approve()
+    await waitFor(() => expect(get).toHaveBeenCalled())
+    expect(within(said()).queryByRole('button', { name: 'Task tiếp' })).toBeNull()
+    unmount()
+    state.tasks = { T1: task('T1', { status: 'in_progress' }, { actions: actions(['pause']) }) }
+    get.mockClear()
+    open('/design/task/T1')
+    await press('Tạm ngưng')
+    fireEvent.change(await screen.findByRole('textbox', { name: /Lý do/ }), { target: { value: 'Chờ' } })
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Tạm ngưng' }))
+    await waitFor(() => expect(textOf(said())).toContain('Đã tạm ngưng'))
+    expect(get).not.toHaveBeenCalled()
+  })
+
+  it('"Mở việc tiếp theo" is what the queue says once the task is handed in', async () => {
+    state.tasks = { T1: task('T1', { status: 'in_progress' }, { actions: actions(['submit']) }), T7: task('T7') }
+    get.mockResolvedValue({ message: { next: row({ name: 'T7' }) } })
+    const view = open('/design/task/T1', { context: from(['T1', 'T2']) })
+    expect(get).not.toHaveBeenCalled()
+    state.tasks.T1 = task('T1', { status: 'submitted' }, { rounds: [round()] })
+    view.again()
+    await userEvent.click(await screen.findByRole('button', { name: 'Mở việc tiếp theo' }))
+    expect(get).toHaveBeenCalledWith('vet_design_board.screens.design_queue.summary', undefined)
+    await waitFor(() => expect(heading()).toBe('Việc T7'))
+  })
+
+  it('has no "Mở việc tiếp theo" when the queue is empty, nor for a person who only decides', async () => {
+    state.tasks = { T1: task('T1', { status: 'done' }) }
+    get.mockResolvedValue({ message: { next: null } })
+    const { unmount } = open('/design/task/T1')
+    await waitFor(() => expect(get).toHaveBeenCalled())
+    expect(screen.queryByRole('button', { name: 'Mở việc tiếp theo' })).toBeNull()
+    unmount()
+    get.mockClear()
+    open('/design/task/T1', { features: DECIDE })
+    expect(get).not.toHaveBeenCalled()
+  })
+})
+
+describe('the work and the talk about it', () => {
+  const pin = (name: string, extra = {}) => ({ name, round_no: 2, file_url: '/files/v2.png', x: 0.25, y: 0.5, note: `Ý ${name}`, author: SELLER, author_name: 'Khoa', creation: '2026-12-03 09:00:00', resolved_at: null, mine: 0, ...extra })
+  const two = (extra: Partial<DesignTaskSheet> = {}) =>
+    task('T1', { status: 'submitted' }, {
+      reference_files: ['/files/ref.png'],
+      rounds: [
+        round({ round_no: 1, result_files: '/files/v1.png', decision: 'returned', decided_by: SELLER, decided_at: '2026-12-02 12:00:00', return_reason: 'Chữ nhỏ' }),
+        round({ round_no: 2, result_files: '/files/v2.png', submitted_at: '2026-12-03 08:00:00', pins: [pin('P1'), pin('P2', { creation: '2026-12-03 09:05:00' })] as never }),
+      ],
+      ...extra,
+    })
+  // The first thing in the panel that has a height of its own.
+  const frame = () => screen.getByRole('region', { name: 'Bài làm' }).querySelector('[class*="h-[348px]"]')
+
+  it('opens on the newest version, in a frame that keeps its height from version to version', async () => {
+    state.tasks.T1 = two()
+    open('/design/task/T1')
+    const versions = screen.getByRole('group', { name: 'Bản đang xem' })
+    expect(within(versions).getAllByRole('button').map((button) => button.textContent)).toEqual(['Tham khảo', 'V1', 'V2'])
+    expect(within(versions).getByRole('button', { name: 'V2' }).getAttribute('aria-pressed')).toBe('true')
+    expect(frame()).toBeTruthy()
+    await userEvent.click(within(versions).getByRole('button', { name: 'V1' }))
+    expect(frame()).toBeTruthy()
+    expect(textOf(screen.getByRole('region', { name: 'Lý do trả lại V1' }))).toContain('Chữ nhỏ')
+    await userEvent.click(within(versions).getByRole('button', { name: 'Tham khảo' }))
+    expect(frame()).toBeTruthy()
+  })
+
+  it('tells feedback and history in one line of time, the pins under their numbers on the picture', async () => {
+    state.tasks.T1 = two({
+      comments: [{ name: 'C1', round_no: 2, author_name: 'Mai', body: 'Xem giúp nhé', creation: '2026-12-03 09:03:00' }],
+      events: [{ idx: 1, event: 'created', by_user: SELLER, at: '2026-12-01 09:00:00', note: null }, { idx: 2, event: 'submitted', by_user: DESIGNER, at: '2026-12-03 08:00:00', note: null }],
+    })
+    open('/design/task/T1')
+    const lines = within(screen.getByRole('list', { name: 'Góp ý và lịch sử' })).getAllByRole('listitem')
+    expect(lines.map((line) => /Ý P2|Xem giúp nhé|Ý P1|Gửi kết quả|Tạo task/.exec(line.textContent ?? '')?.[0])).toEqual(['Ý P2', 'Xem giúp nhé', 'Ý P1', 'Gửi kết quả', 'Tạo task'])
+    await userEvent.click(screen.getByRole('button', { name: 'Ghim 2: Ý P2' }))
+    expect(document.activeElement).toBe(lines[0])
+    expect(textOf(lines[0])).toContain('Ghim 2:')
+  })
+
+  it('takes back a pin of the person while the round waits for them', async () => {
+    const data = two({ actions: actions(['approve', 'return']) })
+    data.rounds[1]!.pins = [pin('P1', { mine: 1 })] as never
+    state.tasks.T1 = data
+    open('/design/task/T1', { features: DECIDE })
+    await userEvent.click(screen.getByRole('button', { name: 'Xoá ghim' }))
+    expect(runs.removePin).toHaveBeenCalledWith({ task: 'T1', pin: 'P1' })
+  })
+
+  it('sends a reply and reads the task again', async () => {
+    state.tasks.T1 = two()
+    open('/design/task/T1')
+    await userEvent.type(screen.getByRole('textbox', { name: 'Viết trả lời' }), 'Đã rõ')
+    await userEvent.click(screen.getByRole('button', { name: 'Gửi' }))
+    expect(runs.comment).toHaveBeenCalledWith({ name: 'T1', body: 'Đã rõ' })
+    expect(reload).toHaveBeenCalled()
+    expect(screen.getByRole('textbox', { name: 'Viết trả lời' })).toHaveProperty('value', '')
+  })
+})
+
+it('keeps the bar above the tab bar of a phone, one move and the menu within reach', () => {
+  mockViewport(390)
+  state.tasks.T1 = task('T1', { status: 'in_progress', designer: DESIGNER }, { actions: actions(['submit', 'unclaim', 'pause', 'void'], {}, NOT_NOW) })
+  open('/design/task/T1')
+  expect(foot().parentElement!.className).toContain('mobile:bottom-(--vet-tabbar-h)')
+  expect(within(foot()).getAllByRole('button').map((button) => button.textContent)).toEqual(['Thêm', 'Trả lại việc', 'Gửi kết quả'])
+})

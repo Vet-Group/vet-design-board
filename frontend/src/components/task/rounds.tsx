@@ -12,7 +12,7 @@ import { NO_RIGHT, type EditKey, type EditOpen } from './actions'
 import { Block, Editable, Links, LockLine } from './brief'
 
 /** The decision on a round in words, with a tone that only helps. */
-const DECISION: Record<NonNullable<SheetData['rounds'][number]['decision']>, { label: string; tone: Tone }> = {
+export const DECISION: Record<NonNullable<SheetData['rounds'][number]['decision']>, { label: string; tone: Tone }> = {
   approved: { label: 'Đã duyệt', tone: 'success' },
   returned: { label: 'Trả sửa', tone: 'blocked' },
   withdrawn: { label: 'Đã rút duyệt', tone: 'warn' },

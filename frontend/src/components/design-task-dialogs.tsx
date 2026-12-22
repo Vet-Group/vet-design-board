@@ -1,5 +1,5 @@
 import { ChevronDown, X } from 'lucide-react'
-import { useCallback, useEffect, useId, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { Combobox, PickerField, type ComboOption } from './combobox'
 import { DeadlineField } from './deadline-picker'
 import { DuplicateNotice } from './design-duplicate-notice'
@@ -54,6 +54,17 @@ export const isPast = (local: string): boolean => local !== '' && !isFutureLocal
 export type StepDone = (message: string, undo?: UndoMove) => void
 
 /**
+ * Set by a dialog that holds one step and nothing else (the task page's): the step gives it its title to show, and draws
+ * neither a title nor a frame of its own. Null where a step stands among other things, as in the task sheet.
+ */
+export const StepFrame = createContext<((title: string) => void) | null>(null)
+
+/** The way back out of a step: "Quay lại" to the sheet around it, or `closes` where it closes the step's own dialog. */
+export function BackWord({ closes = 'Huỷ' }: { closes?: string }) {
+  return useContext(StepFrame) ? closes : 'Quay lại'
+}
+
+/**
  * One step of the task sheet, inside its dialog (a dialog is one layer): a titled frame with its fields, the error of
  * the server in its words, and its buttons. Its first field takes the focus when it opens. `bare`: without the frame and
  * the title, for a dialog that holds only this step and has the title itself.
@@ -77,12 +88,15 @@ export function Step({
   onSubmitKey?: (root: HTMLElement) => void
 }) {
   const frame = useRef<HTMLElement>(null)
+  const nameDialog = useContext(StepFrame)
+  useLayoutEffect(() => nameDialog?.(title), [nameDialog, title])
+  const plain = bare || nameDialog !== null
   useEffect(() => {
     frame.current?.querySelector<HTMLElement>('input, select, textarea, button')?.focus()
   }, [])
   return (
-    <section ref={frame} aria-label={bare ? undefined : title} className={cn('flex flex-col gap-3', !bare && 'rounded-card border border-line p-3')} onKeyDown={onSubmitKey ? (event) => submitKey(event, onSubmitKey) : undefined}>
-      {bare ? null : <h3 className="m-0 text-[14px] font-semibold">{title}</h3>}
+    <section ref={frame} aria-label={plain ? undefined : title} className={cn('flex flex-col gap-3', !plain && 'rounded-card border border-line p-3')} onKeyDown={onSubmitKey ? (event) => submitKey(event, onSubmitKey) : undefined}>
+      {plain ? null : <h3 className="m-0 text-[14px] font-semibold">{title}</h3>}
       {error ? <ErrorNotice error={error} written={written} /> : null}
       {children}
       <div className="flex flex-wrap justify-end gap-2">{buttons}</div>
@@ -911,7 +925,7 @@ export function EditBriefStep({ task, options, onBack, onDone }: { task: DesignT
       buttons={
         <>
           <Button onClick={onBack} disabled={step.busy}>
-            Quay lại
+            <BackWord />
           </Button>
           <Button variant="primary" disabled={!ready} aria-keyshortcuts="Control+Enter Meta+Enter" title="Ctrl+Enter" onClick={save}>
             {step.busy ? 'Đang lưu…' : 'Lưu'}
@@ -1066,7 +1080,7 @@ function SendResultStep({
       buttons={
         <>
           <Button onClick={onBack} disabled={step.busy}>
-            Quay lại
+            <BackWord />
           </Button>
           <Button variant="primary" disabled={!ready || step.busy} onClick={send}>
             {step.busy ? 'Đang gửi…' : 'Gửi kết quả'}
@@ -1229,7 +1243,7 @@ function EditResultStep({ task, round: opened, dropped, move, onBack, onDone }: 
       buttons={
         <>
           <Button onClick={onBack} disabled={step.busy}>
-            Quay lại
+            <BackWord />
           </Button>
           <Button variant="primary" disabled={!ready || step.busy} onClick={send}>
             {step.busy ? 'Đang lưu…' : 'Lưu'}
@@ -1318,7 +1332,7 @@ export function OrderClaimStep({ popup = false, task, options, move, onBack, onD
       buttons={
         <>
           <Button onClick={onBack} disabled={step.busy}>
-            {popup ? 'Huỷ' : 'Quay lại'}
+            {popup ? 'Huỷ' : <BackWord />}
           </Button>
           <Button
             variant="primary"
@@ -1350,7 +1364,7 @@ export function AssignStep({ task, options, onBack, onDone }: { task: DesignTask
       buttons={
         <>
           <Button onClick={onBack} disabled={step.busy}>
-            Quay lại
+            <BackWord />
           </Button>
           <Button
             variant="primary"
@@ -1427,7 +1441,7 @@ export function AnnotateStep({ task, onBack, onDone }: { task: DesignTaskFields;
       buttons={
         <>
           <Button onClick={onBack} disabled={step.busy}>
-            Quay lại
+            <BackWord />
           </Button>
           <Button variant="primary" disabled={fields.length === 0 || step.busy} onClick={save}>
             {step.busy ? 'Đang lưu…' : 'Lưu'}

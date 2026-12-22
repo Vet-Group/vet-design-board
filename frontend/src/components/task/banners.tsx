@@ -47,11 +47,6 @@ export function PriorityChip({ priority }: { priority: DesignPriority }) {
   return <Badge tone={priority === 2 ? 'critical' : 'attention'}>Ưu tiên {DESIGN_PRIORITY_LABEL[priority].toLowerCase()}</Badge>
 }
 
-/**
- * "Mặt hàng": the item an order task draws the print file of, as the order shows it (read live, never copied onto the
- * task): the picture, what it is, the placement and the Print Specs. The customer's brief shows only to the person the
- * server gives it to (the designer who claimed the task, or whoever reads the customer's words on the line).
- */
 /** "Gấp": an order task due within hours (`flow.is_due_soon`), on the card, the grid and the sheet. */
 export function DueSoonBadge({ task }: { task: { due_soon?: boolean } }) {
   return task.due_soon ? <Badge tone="critical">Gấp</Badge> : null
