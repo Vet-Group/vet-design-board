@@ -7,8 +7,8 @@
   it (a board read again keeps what "Xem thêm" loaded); a done card only for `DONE_DAYS` unless the filter `all_done` is on; a void task is in no column;
 - `column(status, filters, start)`: the next `PAGE` cards of one column;
 - `rows(filters, start, page_length, order_by)`: one page of the list view and its total; `due`, `work`,
-  `open_first` and `designer` order it by parts the database reads one after the other (`_part_rows`), so its last page
-  is always in reach;
+  `open_first`, `designer` and a designer's own `queue` order it by parts the database reads one after the other
+  (`_part_rows`), so its last page is always in reach;
 - `filter_totals(filters)`: how many tasks and how many points of done tasks the filters match, the board's own and the Lark rows apart;
 - `grid(filters, sort, group, key, start, page_length)`: the grid view, which sorts, groups and adds up in the server: a page of
   its rows (at most `GRID_MAX` an answer) and their total, or with no `page_length` the totals of the bar and the groups' headers;
@@ -993,7 +993,7 @@ def rows(
 	where, either = _where(given)
 	page_length = min(max(cint(page_length), 1), screens.MAX_PAGE_SIZE)
 	if _queue_asked(order_by, given):
-		return _queue_rows(where, either, max(cint(start), 0), page_length)
+		return _bucket_rows(where, either, _queue_buckets(), max(cint(start), 0), page_length)
 	# The queue's order is for a designer's own queue only: anywhere else it reads as the default order.
 	sort = (
 		"deadline asc"
@@ -1034,11 +1034,15 @@ class Bucket(NamedTuple):
 			return [_open_where(), *dated]
 		if self.columns == CLOSED_COLUMNS:
 			return [free_filter.joined([["status", "=", flow.VOID], _done_where()], "or"), *dated]
+		if self.columns == UNSENT_COLUMNS:
+			return [*flow.column_filters(flow.SUBMITTED, negate=True), *dated]
 		return [*flow.column_filters(*self.columns), *dated]
 
 
 OPEN_COLUMNS = tuple(one for one in WORK_RANK if one not in (flow.DONE, flow.VOID))
 CLOSED_COLUMNS = (flow.DONE, flow.VOID)
+# Every column but the one that waits for a decision (`_queue_buckets`).
+UNSENT_COLUMNS = tuple(one for one in WORK_RANK if one != flow.SUBMITTED)
 
 
 def _open_where() -> list:
@@ -1069,6 +1073,18 @@ def _buckets(sort: str) -> list[Bucket]:
 	return [
 		Bucket((column,), dated, "deadline asc, name asc" if dated else "name asc")
 		for column in ranks
+		for dated in (True, False)
+	]
+
+
+def _queue_buckets() -> list[Bucket]:
+	"""The parts of a designer's queue (`board_grid.QUEUE`), in the order the grid gives it in memory: the tasks waiting for
+	review after the rest, each part by deadline with the tasks that have none last."""
+	return [
+		Bucket(
+			columns, dated, "deadline asc, is_legacy asc, name asc" if dated else "is_legacy asc, name asc"
+		)
+		for columns in (UNSENT_COLUMNS, (flow.SUBMITTED,))
 		for dated in (True, False)
 	]
 
@@ -1131,7 +1147,7 @@ class Part(NamedTuple):
 
 def _part_rows(where: list, either: list, parts: list[Part], start: int, length: int) -> dict:
 	"""A page of the list made of `parts`, one after the other, read from the parts it falls in. Nothing is sorted in memory,
-	so no row is out of reach however many there are (`_queue_rows` cuts at `GRID_LEAN_MAX`)."""
+	so no row is out of reach however many there are (the grid's own sorts cut at `GRID_LEAN_MAX`)."""
 	found, skip = [], start
 	for part in parts:
 		if skip >= part.holds:
@@ -1174,20 +1190,6 @@ def _queue_of(sort) -> bool:
 def _queue_asked(sort, given: dict) -> bool:
 	"""Whether the queue's order is asked for and allowed: only with `assigned` (a designer's own queue)."""
 	return _queue_of(sort) and given.get("assigned") == "me"
-
-
-def _queue_rows(where: list, either: list, start: int, length: int) -> dict:
-	"""A page of the list in the order of a designer's queue (`board_grid.QUEUE`): by deadline, the tasks waiting for review
-	after the rest. The database cannot order by that, so it is the grid's read in memory: past `GRID_LEAN_MAX` rows the
-	order is of the first rows by deadline, `total` stays the true count and `truncated` says so."""
-	lean, truncated = _grid_lean(where, either, None, None)
-	names = [row.name for row in board_grid.ordered(lean, (board_grid.QUEUE, False))]
-	total = _count(where, either) if truncated else len(names)
-	return {
-		"rows": _cards(_grid_rows(names[start : start + length])),
-		"total": total,
-		"truncated": truncated,
-	}
 
 
 # The rows the grid view reads in one answer when it asks for no more, and the most it may ask for.

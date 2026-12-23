@@ -684,10 +684,55 @@ class TestQueue(BoardCase):
 		self.assertEqual(self.names_of(self.listed(DRAWER, queue, "queue desc")), whole)
 		first = self.as_user(DRAWER, design_board.rows, queue, 1, 2, "queue")
 		self.assertEqual(self.names_of(first["rows"]), whole[1:3])
-		self.assertEqual((first["total"], first["truncated"]), (len(whole), False))
-		with patch.object(design_board, "GRID_LEAN_MAX", 2):
-			cut = self.as_user(DRAWER, design_board.rows, queue, 0, 100, "queue")
-		self.assertEqual((len(cut["rows"]), cut["total"], cut["truncated"]), (2, len(whole), True))
+		self.assertEqual(first["total"], len(whole))
+
+	def test_the_queue_sort_reaches_every_row_past_what_the_grid_reads_into_memory(self):
+		now = now_datetime().replace(microsecond=0)
+		soon, later = now + timedelta(days=1), now + timedelta(days=2)
+		held = [self.todo, self.working, self.returned, self.handed_in, self.paused]
+		held += [self.new(designer=DRAWER)["task"] for _ in range(5)]
+		# In both parts tasks of one deadline and tasks with none, and a Lark row, which stands after its equals.
+		for name, status, deadline, lark in zip(
+			held,
+			(
+				"todo",
+				"in_progress",
+				"returned",
+				"submitted",
+				"paused",
+				"submitted",
+				"submitted",
+				"submitted",
+				"todo",
+				"todo",
+			),
+			(soon, soon, None, soon, None, later, None, None, later, soon),
+			(0, 0, 0, 0, 0, 0, 0, 0, 0, 1),
+			strict=True,
+		):
+			frappe.db.set_value(
+				TASK, name, {"designer": DRAWER, "status": status, "deadline": deadline, "is_legacy": lark}
+			)
+		queue = {"assigned": "me", "open": 1}
+		# The grid sorts the same tasks in memory: below its cap the two agree, whatever ties there are.
+		grid = self.names_of(self.as_user(DRAWER, design_board.grid, queue, sort="queue")["rows"])
+		self.assertTrue(set(held) <= set(grid))
+		with (
+			patch.object(design_board, "GRID_LEAN_MAX", 2),
+			patch.object(design_board, "_grid_lean", side_effect=AssertionError("read into memory")),
+		):
+			for length in (1, 3, 4, 100):
+				with self.subTest(length=length):
+					walked, totals = [], set()
+					while page := self.as_user(
+						DRAWER, design_board.rows, queue, len(walked), length, "queue"
+					):
+						totals.add(page["total"])
+						if not page["rows"]:
+							break
+						walked += self.names_of(page["rows"])
+					self.assertEqual(walked, grid)
+					self.assertEqual(totals, {len(grid)})
 
 	def test_the_queue_sort_is_for_a_designers_own_queue_and_reads_as_the_default_order_elsewhere(self):
 		frappe.db.set_value(TASK, self.todo, "deadline", now_datetime() + timedelta(days=2))
