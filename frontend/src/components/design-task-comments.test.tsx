@@ -47,7 +47,7 @@ describe('TaskComments', () => {
     expect(items[0]!.textContent).toContain('Trần An')
     expect(items[0]!.textContent).toContain('trước')
     expect(items[0]!.textContent).not.toContain('Lần')
-    expect(items[0]!.textContent).not.toContain('Chưa nộp bài')
+    expect(items[0]!.textContent).not.toContain('Chưa gửi thiết kế')
     expect(items[0]!.textContent).toContain('Chữ nhỏ quá')
     expect(items[1]!.textContent).toContain('Lê Bình')
     expect(items[1]!.textContent).toContain('Lần 2')

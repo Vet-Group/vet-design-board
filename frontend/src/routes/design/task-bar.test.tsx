@@ -108,7 +108,7 @@ describe('the page of a task: decision', () => {
     const step = screen.getByRole('dialog', { name: 'Duyệt kết quả' })
     const image = within(step).getByRole('button', { name: 'Xem lớn: Lần 2 · ảnh 1' })
     expect(within(step).queryByRole('button', { name: 'Xem lớn: Lần 1 · ảnh 1' })).toBeNull()
-    expect(within(step).getByText('Còn 1 ảnh khác trong mục Kết quả thiết kế.')).toBeTruthy()
+    expect(within(step).getByText('Còn 1 ảnh khác trong mục Thiết kế.')).toBeTruthy()
     expect(before(image, within(step).getByRole('button', { name: 'Duyệt' }))).toBe(true)
     expect(before(image, within(step).getByRole('button', { name: 'Trả sửa' }))).toBe(true)
     await userEvent.click(image)

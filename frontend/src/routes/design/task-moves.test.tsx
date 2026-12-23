@@ -70,7 +70,7 @@ function renderPage(data: SheetData, decide = false, reviewer = false) {
 
 /** The one of the versions of the work the panel shows. */
 const show = (version: string) => userEvent.click(within(screen.getByRole('group', { name: 'Bản đang xem' })).getByRole('button', { name: version }))
-const work = () => screen.getByRole('region', { name: 'Bài làm' })
+const work = () => screen.getByRole('region', { name: 'Thiết kế' })
 
 const bar = () => screen.queryByRole('group', { name: 'Thao tác' })
 const barButtons = () => within(screen.getByRole('group', { name: 'Thao tác' })).getAllByRole('button').map((button) => button.textContent)
@@ -574,7 +574,7 @@ describe('the page of a task: states', () => {
 
   it('names the file of the image shown, with a download that saves it in place', () => {
     renderPage(submitted({ rounds: [round({ result_files: '/private/files/front%20v2.png' })] }))
-    const rounds = screen.getByRole('region', { name: 'Bài làm' })
+    const rounds = screen.getByRole('region', { name: 'Thiết kế' })
     const link = within(rounds).getByRole('link', { name: 'Tải front v2.png' })
     // Through `open_file` with download=1, so the store sends it as an attachment; no new tab.
     expect(link.getAttribute('href')).toBe('/api/method/vet_erp.api.files.open_file?file_url=%2Fprivate%2Ffiles%2Ffront%2520v2.png&download=1')
@@ -638,7 +638,7 @@ describe('the page of a task: states', () => {
         actions: actions(['submit'], {}, NOT_NOW),
       }),
     )
-    const rounds = screen.getByRole('region', { name: 'Bài làm' })
+    const rounds = screen.getByRole('region', { name: 'Thiết kế' })
     expect(within(rounds).getByText('Đã rút về')).toBeTruthy()
     expect(within(rounds).queryByText('Chờ duyệt')).toBeNull()
   })
@@ -646,7 +646,7 @@ describe('the page of a task: states', () => {
   it('marks the images the last edit added and shows the round as it was before that edit', async () => {
     const [a, b, c] = ['/private/files/a.png', '/private/files/b.png', '/private/files/c.png']
     renderPage(submitted({ rounds: [round({ edits: 1, edited_at: '2026-12-02 10:30:00', result_files: `${a}\n${c}`, previous_files: `${a}\n${b}`, previous_links: 'https://example.test/result-1' })] }))
-    const rounds = screen.getByRole('region', { name: 'Bài làm' })
+    const rounds = screen.getByRole('region', { name: 'Thiết kế' })
     const tile = (name: string, within_: HTMLElement) => within(within_).getByText(name).closest('figure')!
     expect(within(rounds).queryByText('Mới')).toBeNull()
     await userEvent.click(within(screen.getByRole('group', { name: 'Ảnh của bản này' })).getAllByRole('button')[1]!)

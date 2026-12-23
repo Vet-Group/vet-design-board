@@ -100,7 +100,7 @@ describe('the page of an order task', () => {
     expect(within(block).getByText('front')).toBeTruthy()
     expect(within(block).getByText(/tối thiểu 4\.500×5\.400 px|tối thiểu 4,500×5,400 px/)).toBeTruthy()
     expect(within(block).getByText('Zebulon')).toBeTruthy()
-    expect(within(screen.getByRole('region', { name: 'Bài làm' })).getByRole('img', { name: 'Ảnh sản phẩm' })).toBeTruthy()
+    expect(within(screen.getByRole('region', { name: 'Thiết kế' })).getByRole('img', { name: 'Ảnh sản phẩm' })).toBeTruthy()
     expect(screen.getByText('Trả đơn')).toBeTruthy()
   })
 

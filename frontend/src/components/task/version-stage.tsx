@@ -29,7 +29,7 @@ const versionKey = (round: Round) => `v${round.round_no}`
 const referencesOf = (data: SheetData): Picture[] => [...referencePictures(data), ...(data.order?.picture ? [{ url: data.order.picture, label: 'Ảnh sản phẩm' }] : [])]
 
 /**
- * "Bài làm": the references, one version of the work, the files picked but not sent, or the last two of these side by side,
+ * "Thiết kế": the references, one version of the work, the files picked but not sent, or the last two of these side by side,
  * in a frame of a fixed height; then the form that sends the next version, and what was sent with the one shown. The newest
  * version shows first, and again as soon as a newer one comes; a file just picked shows beside the version before it.
  */
@@ -78,7 +78,7 @@ export function WorkPanel({
   const isLatest = round !== undefined && round === latest
   return (
     <Panel
-      title="Bài làm"
+      title="Thiết kế"
       aside={
         shown && versions.length > 1 ? (
           <div className="max-w-full overflow-x-auto mobile:w-full">
@@ -93,7 +93,7 @@ export function WorkPanel({
         ) : shown ? (
           <Stage key={shown.key === FRESH ? files : shown.key} data={data} pictures={round ? (isLatest && !round.decision ? editedPictures(round) : roundPictures(round)) : (sources.find((source) => source.key === shown.key)?.pictures ?? [])} round={round} latest={isLatest} review={isLatest ? review : undefined} onPinned={onPinned} active={active} setActive={setActive} />
         ) : (
-          <div className={cn(FRAME, 'text-[13.5px] text-muted')}>{data.task.is_legacy ? 'Task từ Lark, không có bài gửi ở đây.' : 'Chưa có bài nào được gửi.'}</div>
+          <div className={cn(FRAME, 'text-[13.5px] text-muted')}>{data.task.is_legacy ? 'Task từ Lark, không có thiết kế gửi ở đây.' : 'Chưa có thiết kế nào được gửi.'}</div>
         )}
         {submit}
         {round ? <VersionFacts data={data} round={round} latest={isLatest} nameOf={nameOf} /> : null}

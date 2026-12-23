@@ -38,8 +38,8 @@ TITLES = {
 	(CREATED, "design"): "Task thiết kế mới",
 	(CREATED, "video"): "Task video mới",
 	(CREATED, "order"): "Task trả đơn mới",
-	(SUBMITTED, "design"): "Đã trả bài, chờ Seller duyệt",
-	(SUBMITTED, "video"): "Đã trả bài, chờ Seller duyệt",
+	(SUBMITTED, "design"): "Đã gửi thiết kế, chờ Seller duyệt",
+	(SUBMITTED, "video"): "Đã gửi thiết kế, chờ Seller duyệt",
 }
 WORK_TYPES = {"design": "Thiết kế", "video": "Video", "order": "Trả đơn"}
 BUTTONS = {CREATED: "Mở trên ERP", SUBMITTED: "Duyệt trên ERP"}

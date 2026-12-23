@@ -556,7 +556,7 @@ describe('the work and the talk about it', () => {
       ...extra,
     })
   // The first thing in the panel that has a height of its own.
-  const frame = () => screen.getByRole('region', { name: 'Bài làm' }).querySelector('[class*="h-[348px]"]')
+  const frame = () => screen.getByRole('region', { name: 'Thiết kế' }).querySelector('[class*="h-[348px]"]')
 
   it('opens on the newest version, in a frame that keeps its height from version to version', async () => {
     state.tasks.T1 = two()
@@ -780,7 +780,7 @@ describe('handing in on the page', () => {
   it('shows the file beside the version before it, in the frame of one version', async () => {
     state.tasks.T1 = orderOf('T1', { ...withCategory, status: 'returned' }, { rounds: [round({ round_no: 1, result_files: '/files/v1.png', submitted_at: '2026-12-03 08:00:00', file_check: [{ file: 'v1.png', width: 4500, height: 5100, warnings: [] }] })] })
     open('/design/task/T1')
-    const before = screen.getByRole('region', { name: 'Bài làm' }).querySelector('[class*="h-[348px]"]')!
+    const before = screen.getByRole('region', { name: 'Thiết kế' }).querySelector('[class*="h-[348px]"]')!
     await pick(right())
     const compare = picture('So sánh V1 và File mới')
     await waitFor(() => expect(textOf(compare)).toContain('4.500×5.400 px'))

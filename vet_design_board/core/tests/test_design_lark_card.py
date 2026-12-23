@@ -50,7 +50,7 @@ def test_a_new_task_card_holds_its_fields_and_a_link_and_nothing_else():
 
 def test_a_submission_card_names_its_round_and_opens_the_decision():
 	card = lc.card("submitted", **INPUTS, link=LINK + "&decide=1")
-	assert card["header"]["title"]["content"] == "Đã trả bài, chờ Seller duyệt"
+	assert card["header"]["title"]["content"] == "Đã gửi thiết kế, chờ Seller duyệt"
 	assert fields(card)[-1] == "Lần: 2"
 	assert card["body"]["elements"][-1]["text"]["content"] == "Duyệt trên ERP"
 

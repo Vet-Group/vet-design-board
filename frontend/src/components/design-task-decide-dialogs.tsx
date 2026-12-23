@@ -95,7 +95,7 @@ export function DecisionStep({
       {pictures.length ? (
         <div className="mx-auto flex w-full max-w-[560px] flex-col gap-1">
           <Pictures size="large" pictures={pictures.slice(0, 1)} />
-          {pictures.length > 1 ? <p className="m-0 text-[12.5px] text-muted">Còn {formatNumber(pictures.length - 1)} ảnh khác trong mục Kết quả thiết kế.</p> : null}
+          {pictures.length > 1 ? <p className="m-0 text-[12.5px] text-muted">Còn {formatNumber(pictures.length - 1)} ảnh khác trong mục Thiết kế.</p> : null}
         </div>
       ) : null}
       <ReferenceCompare references={references} round={round} />
