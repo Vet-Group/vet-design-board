@@ -22,12 +22,12 @@ export const DECISION: Record<NonNullable<SheetData['rounds'][number]['decision'
 export type Round = SheetData['rounds'][number]
 
 /**
- * "Lần 2", the decision chip, who sent it and when, and when it was last changed. "Chờ duyệt" only on the round a task
- * waiting for a decision shows; an order task's rounds are never decided, so they carry no chip.
+ * "Lần 2", the decision chip, who sent it and when, and when it was last changed. The chip is for an older round, folded
+ * under its head: the latest one has its decision line in sight, or the task's own state while it waits. An order task's
+ * rounds are never decided, so they carry no chip.
  */
 export function RoundHead({ round, task, latest, nameOf }: { round: Round; task: DesignTaskFields; latest: boolean; nameOf: NameOf }) {
-  const waiting = latest && task.status === 'submitted' ? { label: 'Chờ duyệt', tone: 'attention' as Tone } : null
-  const decision = isOrderTask(task) ? null : round.decision ? DECISION[round.decision] : waiting
+  const decision = latest || isOrderTask(task) || !round.decision ? null : DECISION[round.decision]
   return (
     <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[13px]">
       <span className="rounded-full border border-line-strong px-2 py-px text-[12px] font-semibold tabular-nums">Lần {round.round_no}</span>
@@ -115,13 +115,13 @@ export function RoundsBlock({
             {onEdit || onRecall ? (
               <span className="flex flex-wrap gap-2">
                 {onEdit ? (
-                  <Button size="sm" className="mobile:h-11" aria-label={`Sửa kết quả lần ${latest.round_no}`} disabled={busy} onClick={onEdit}>
+                  <Button size="sm" className="mobile:h-11" data-action="edit" aria-label={`Sửa kết quả lần ${latest.round_no}`} disabled={busy} onClick={onEdit}>
                     <Pencil className="size-3.5" aria-hidden />
                     Sửa kết quả
                   </Button>
                 ) : null}
                 {onRecall ? (
-                  <Button size="sm" className="mobile:h-11" aria-label={`Rút kết quả lần ${latest.round_no} về làm`} disabled={busy} onClick={onRecall}>
+                  <Button size="sm" className="mobile:h-11" data-action="recall" aria-label={`Rút kết quả lần ${latest.round_no} về làm`} disabled={busy} onClick={onRecall}>
                     <Undo2 className="size-3.5" aria-hidden />
                     Rút kết quả về làm
                   </Button>

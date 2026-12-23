@@ -105,6 +105,8 @@ export function briefLock(data: SheetData): string | null {
 }
 
 export const MORE = 'more'
+/** The moves a field opens with its pencil: in a bar they wait in the "Thêm" menu, with the reason when refused. */
+const FIELD_MOVES = new Set<ButtonKey>(['assign', 'update', 'annotate', 'category'])
 /** How many moves a phone keeps as buttons above the sheet before the rest go in its "Thêm" menu. */
 const FOLD_AFTER = 2
 
@@ -121,21 +123,21 @@ export function sameReasonNext(entries: typeof BUTTONS, states: Record<ButtonKey
  * On a phone: the first moves the person may make stay buttons; the others the person may make, then the moves refused
  * with their reason (it shows under each in the menu, said once for a row of the same), then the ones that end the
  * task go in the "Thêm" menu, so a refused move never pushes an open one out of sight. A single move left over stays
- * a button, a menu of one being a tap more for nothing.
+ * a button, a menu of one being a tap more for nothing, unless a field's pencil makes it too (`FIELD_MOVES`).
  */
 export function foldActions(
   entries: typeof BUTTONS,
   states: Record<ButtonKey, DesignActionState | null>,
 ): { shown: typeof BUTTONS; more: typeof BUTTONS } {
   const open = entries.filter((entry) => states[entry.key]?.allowed)
-  const kept = open.filter((entry) => entry.variant !== 'danger').slice(0, FOLD_AFTER)
+  const kept = open.filter((entry) => entry.variant !== 'danger' && !FIELD_MOVES.has(entry.key)).slice(0, FOLD_AFTER)
   const refused = entries.filter((entry) => !states[entry.key]?.allowed)
   const spare = [
     ...open.filter((entry) => entry.variant !== 'danger' && !kept.includes(entry)),
     ...refused.filter((entry) => entry.variant !== 'danger'),
     ...entries.filter((entry) => entry.variant === 'danger'),
   ]
-  if (spare.length < 2) return { shown: entries, more: [] }
+  if (spare.length < 2 && !spare.some((entry) => FIELD_MOVES.has(entry.key))) return { shown: entries, more: [] }
   return { shown: kept, more: spare }
 }
 
@@ -160,13 +162,14 @@ export function pageActions(entries: typeof BUTTONS, states: Record<ButtonKey, D
 }
 
 /** The moves of the main flow: on a computer only those the person may make stand as buttons, the others wait in the menu. */
-const MAIN_MOVES = new Set<ButtonKey>(['claim', 'submit', 'edit', 'unclaim', 'decide', 'assign', 'update', 'cancel_fix'])
+const MAIN_MOVES = new Set<ButtonKey>(['claim', 'submit', 'unclaim', 'decide', 'cancel_fix'])
 const MAIN_MAX = 3
 
 /**
  * On a computer: the main moves stay buttons, at most three, the ones the server allows now first, then the ones it
  * refuses with a reason (the reason stays beside the disabled button). The rest, a refused one with its reason too, go
- * in the "Thêm" menu; a menu of one allowed move would be a tap more for nothing, so that move stays a button.
+ * in the "Thêm" menu; a menu of one allowed move would be a tap more for nothing, so that move stays a button, unless a field's pencil
+ * makes it too (`FIELD_MOVES`).
  */
 export function mainActions(
   entries: typeof BUTTONS,
@@ -175,6 +178,6 @@ export function mainActions(
   const main = entries.filter((entry) => MAIN_MOVES.has(entry.key))
   const picked = [...main.filter((entry) => states[entry.key]?.allowed), ...main.filter((entry) => !states[entry.key]?.allowed)].slice(0, MAIN_MAX)
   const more = entries.filter((entry) => !picked.includes(entry))
-  if (more.length === 1 && states[more[0]!.key]?.allowed) return { shown: entries, more: [] }
+  if (more.length === 1 && states[more[0]!.key]?.allowed && !FIELD_MOVES.has(more[0]!.key)) return { shown: entries, more: [] }
   return { shown: entries.filter((entry) => !more.includes(entry)), more }
 }

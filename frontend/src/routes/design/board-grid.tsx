@@ -359,7 +359,7 @@ function gridColumns(options: DesignBoardOptions | null, withSales: boolean, lin
     {
       id: 'requested_at',
       header: 'Lúc yêu cầu',
-      size: 140,
+      size: 190,
       accessorFn: (row) => orNothing(row.requested_at),
       sortUndefined: 'last',
       cell: ({ row }) => (row.original.requested_at ? <span className="whitespace-nowrap tabular-nums">{formatServerDatetime(row.original.requested_at)}</span> : DASH),
@@ -375,7 +375,7 @@ function gridColumns(options: DesignBoardOptions | null, withSales: boolean, lin
     {
       id: 'status_since',
       header: 'Lần cập nhật cuối',
-      size: 150,
+      size: 190,
       accessorFn: (row) => orNothing(row.status_since),
       sortUndefined: 'last',
       cell: ({ row }) => (row.original.status_since ? <span className="whitespace-nowrap tabular-nums">{formatServerDatetime(row.original.status_since)}</span> : DASH),
@@ -572,11 +572,14 @@ const GridRow = memo(function GridRow({ row, itemKey, number, index, at, measure
 /** What the orders total of a grid past `DESIGN_GRID_SORT_LIMIT` tasks adds up: the rows the server reads, in its order. */
 const PARTIAL_SUM = `Cộng đơn của ${formatNumber(DESIGN_GRID_SORT_LIMIT)} task đầu: task trên bảng trước, rồi theo hạn`
 
+/** Why the bar adds up no points over tasks of the board and rows from Lark: they are paid from different books. */
+
 export function BoardGrid({
   user,
   grid,
   options,
   withSales,
+  pointsAbove = false,
   group,
   sort,
   setup,
@@ -592,6 +595,8 @@ export function BoardGrid({
   grid: DesignGrid
   options: DesignBoardOptions | null
   withSales: boolean
+  /** The line above the grid says the points, each source apart: the bar does not add them up again. */
+  pointsAbove?: boolean
   group: GridGroup | null
   /** The `sort` of the address. */
   sort: string
@@ -1172,7 +1177,7 @@ export function BoardGrid({
                     style={pinned(column.id)}
                   >
                     {/* The server adds the rounds and the points up over every task; the orders, over the rows it read. */}
-                    {sum !== undefined && totals.truncated && column.id === 'sales' ? (
+                    {pointsAbove && column.id === 'points' ? null : sum !== undefined && totals.truncated && column.id === 'sales' ? (
                       <span title={PARTIAL_SUM}>
                         {content}
                         <span className="sr-only"> ({PARTIAL_SUM})</span>
@@ -1189,7 +1194,7 @@ export function BoardGrid({
       </div>
       {totals.truncated && totals.groups ? (
         <p className="m-0 text-[12.5px] text-muted">
-          Mỗi nhóm chỉ đếm và cộng điểm trên {formatNumber(DESIGN_GRID_SORT_LIMIT)} task đầu (task trên bảng trước, rồi theo hạn); hàng Tổng cộng lượt gửi và điểm trên mọi task.
+          Mỗi nhóm chỉ đếm và cộng điểm trên {formatNumber(DESIGN_GRID_SORT_LIMIT)} task đầu (task trên bảng trước, rồi theo hạn); hàng Tổng cộng lượt gửi{pointsAbove ? '' : ' và điểm'} trên mọi task.
         </p>
       ) : null}
       {tip

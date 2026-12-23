@@ -24,7 +24,7 @@ import { TaskToast, type TaskMessage } from '../../components/task/task-toast'
 import { Timeline } from '../../components/task/timeline'
 import { useTaskActions } from '../../components/task/use-task-actions'
 import { WorkPanel } from '../../components/task/version-stage'
-import { Due, KindTag, LarkTag, StatusTag } from '../../components/task-tags'
+import { Due, KindTag, StatusTag } from '../../components/task-tags'
 import { claimEntry, DESIGN_BOARD_PATH, DESIGN_FEATURE, isOrderTask, type MoveRunner, useDesignBoardOptions, useDesignTask, useRemoveDesignPin, designTaskPath } from '../../lib/design-board-api'
 import { useDesignTaskChanged } from '../../lib/design-board-realtime'
 import { useNextWork } from '../../lib/design-queue-api'
@@ -296,6 +296,7 @@ function TaskBody({
   }
   const mainMove = entries.some((entry) => entry.variant === 'primary' && states[entry.key]?.allowed)
   const handedIn = workStatusOf(task) === 'submitted' || workStatusOf(task) === 'done'
+  const reviewed = task.status === 'done' && rights.board && (data.actions.annotate.allowed || workStatusOf(task) === 'done')
   const round = data.rounds.at(-1)
   const form = sending ? (
     <SubmitPanel
@@ -339,11 +340,11 @@ function TaskBody({
           </h1>
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-[13px] text-muted">
             <StatusTag task={task} />
-            <PriorityChip priority={task.priority} />
+            {/* Said once: a high priority by its field, Lark by its notice. */}
+            {task.priority === 2 ? <PriorityChip priority={task.priority} /> : null}
             <DueSoonBadge task={task} />
             <KindTag task={task} stores={stores} />
-            {legacy ? <LarkTag /> : null}
-            <SheetSales task={task} />
+            <SheetSales task={task} reviewed={reviewed} />
             <span>Từ {isOrderTask(task) ? 'Fulfillment' : nameOf(task.requested_by)}</span>
             <span className="font-mono text-[12.5px]">{task.name}</span>
           </div>
@@ -381,7 +382,7 @@ function TaskBody({
         <BriefPanel data={data} options={options} nameOf={nameOf} onPriority={changePriority} onSay={onSay} />
         <WorkPanel data={data} nameOf={nameOf} review={review} comparable={!step} onPinned={taken} active={active} setActive={setActive} fresh={fresh} submit={form}>
           <LarkFilesBlock groups={data.lark_files} />
-          {task.status === 'done' && rights.board && (data.actions.annotate.allowed || workStatusOf(task) === 'done') ? <ResultBlock data={data} onEdit={editable} /> : null}
+          {reviewed ? <ResultBlock data={data} onEdit={editable} /> : null}
           <RelatedBlock data={data} onOpenTask={(name) => onOpen(name)} />
         </WorkPanel>
         <Panel title="Góp ý và lịch sử" className="mid:col-span-full">

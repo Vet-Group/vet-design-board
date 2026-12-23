@@ -26,9 +26,10 @@ export function SalesChip({ task }: { task: { sales?: number; has_sales: 0 | 1 }
 /**
  * The sales of a task in its sheet, as two facts with their own words: how many orders hold its SKU (read live, the order
  * an order task was made from among them), and the "Có Sales" a person marked on the task (`Đánh giá`). The card's chip
- * joins them as "Có sales · 12", which beside a mark of "Không" reads as a contradiction.
+ * joins them as "Có sales · 12", which beside a mark of "Không" reads as a contradiction. `reviewed`: "Đánh giá" is on the
+ * page and shows the mark, so it is not said here too.
  */
-export function SheetSales({ task }: { task: { sales?: number; has_sales: 0 | 1 } }) {
+export function SheetSales({ task, reviewed = false }: { task: { sales?: number; has_sales: 0 | 1 }; reviewed?: boolean }) {
   return (
     <>
       {task.sales ? (
@@ -36,7 +37,7 @@ export function SheetSales({ task }: { task: { sales?: number; has_sales: 0 | 1 
           {formatNumber(task.sales)} đơn có SKU này
         </Badge>
       ) : null}
-      {task.has_sales ? <Badge tone="success">Có Sales</Badge> : null}
+      {task.has_sales && !reviewed ? <Badge tone="success">Có Sales</Badge> : null}
     </>
   )
 }

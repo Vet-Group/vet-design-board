@@ -462,7 +462,8 @@ describe('the page of a task: states', () => {
     expect(screen.getByText('Task nhập từ Lark chỉ để xem.')).toBeTruthy()
     expect(screen.getByRole('link', { name: 'Mở trên Lark' }).getAttribute('href')).toBe('https://lark.example.test/record/1')
     expect(screen.getByRole('link', { name: 'Mở trên Lark' }).className).toContain('mobile:h-11')
-    expect(screen.getByText('Lark')).toBeTruthy()
+    // The notice says where it comes from: no second chip.
+    expect(screen.queryByText('Lark')).toBeNull()
     expect(bar()).toBeNull()
     expect(screen.queryByRole('region', { name: 'Tệp từ Lark' })).toBeNull()
   })
@@ -476,6 +477,12 @@ describe('the page of a task: states', () => {
     renderPage(sheet({ task: fields({ sales: 4, has_sales: 1 }) }))
     expect(screen.getByText('4 đơn có SKU này')).toBeTruthy()
     expect(screen.getByText('Có Sales')).toBeTruthy()
+    cleanup()
+    // Done: "Đánh giá" holds the mark, and the header does not say it again.
+    renderPage(sheet({ task: fields({ status: 'done', sales: 4, has_sales: 1 }) }))
+    expect(screen.getByText('4 đơn có SKU này')).toBeTruthy()
+    expect(screen.getAllByText('Có Sales')).toHaveLength(1)
+    expect(within(screen.getByRole('region', { name: 'Đánh giá' })).getByText('Có Sales')).toBeTruthy()
     cleanup()
     renderPage(sheet({ task: fields() }))
     expect(screen.queryByText(/đơn có SKU này|^Có sales/i)).toBeNull()

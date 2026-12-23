@@ -76,7 +76,7 @@ describe('the page of a task: return banner', () => {
     expect(within(banner).getByText('Cần sửa')).toBeTruthy()
     expect(banner.textContent).toContain('Chị Lan')
     expect(banner.textContent).toContain('lần 1')
-    expect(banner.textContent).toContain('03/12 11:30')
+    expect(banner.textContent).toContain('03/12/2026 11:30')
     expect(banner.textContent).toContain('Sai màu nền')
     expect(banner.textContent).toContain('Thêm chữ')
     expect(before(banner, screen.getByRole('region', { name: 'Yêu cầu' }))).toBe(true)

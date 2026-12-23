@@ -404,7 +404,7 @@ describe('BoardGrid', () => {
     renderGrid({ rows, setup: { cols: ['sku', 'status_since'], csize: null, rowh: null }, sort: 'status_since asc' })
     expect(headers().slice(1)).toEqual(['SKU', 'Lần cập nhật cuối'])
     const cells = within(grid()).getAllByRole('row').filter((entry) => entry.dataset.row).map((entry) => entry.textContent)
-    expect(cells[0]).toContain('03/12 09:30')
+    expect(cells[0]).toContain('03/12/2026 09:30')
     expect(cells[1]).toContain('—')
     expect(within(grid()).getByRole('columnheader', { name: /Lần cập nhật cuối/ }).getAttribute('aria-sort')).toBe('ascending')
   })

@@ -191,7 +191,7 @@ describe('DesignOverview', () => {
     renderOverview('/design/overview?type=video&legacy=1')
     expect(screen.getByText('Không có task nào khớp bộ lọc.')).toBeTruthy()
     expect(screen.queryByRole('table')).toBeNull()
-    await userEvent.click(screen.getByRole('button', { name: 'Xoá bộ lọc' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Xoá lọc' }))
     await waitFor(() => expect(search().toString()).toBe(''))
   })
 
@@ -235,15 +235,24 @@ describe('DesignOverview', () => {
       expect(screen.getByRole('table', { name: 'Chờ làm theo designer và store' })).toBeTruthy()
     })
 
-    it('shows each designer with the metrics, and a dash where the tasks cannot give one', () => {
+    it('shows each designer with the metrics, and a dash where the tasks cannot give one', async () => {
       renderOverview('/design/overview?month=2026-11&tab=performance', LEAD)
       const table = screen.getByRole('table', { name: 'Hiệu suất designer 11/2026' })
-      expect(within(table).getAllByRole('columnheader').map((head) => head.textContent)).toEqual(['Designer', 'Task xong', 'Đúng hạn', 'Vòng sửa TB', 'Ngày làm TB'])
+      const heads = () => within(table).getAllByRole('columnheader').map((head) => head.textContent)
+      // The returns are a detail: a column on request, and the sort by it goes with it.
+      expect(heads()).toEqual(['Designer', 'Task xong', 'Đúng hạn', 'Ngày làm TB'])
+      await userEvent.click(screen.getByRole('button', { name: 'Chi tiết vòng sửa' }))
+      expect(heads()).toEqual(['Designer', 'Task xong', 'Đúng hạn', 'Vòng sửa TB', 'Ngày làm TB'])
       const cells = (name: string) => within(screen.getByRole('rowheader', { name }).closest('tr') as HTMLElement).getAllByRole('cell').map((td) => td.textContent)
       expect(cells('Designer One')).toEqual(['3', '50% (1/2)', '1', '1,9'])
       expect(cells('Designer Two')).toEqual(['5', '—Chưa có dữ liệu', '0,33', '—Chưa có dữ liệu'])
       // A person with no name is told by the key the server gave.
       expect(cells('third@example.test')).toEqual(['1', '100% (1/1)', '—Chưa có dữ liệu', '3,0'])
+      await userEvent.click(screen.getByRole('button', { name: 'Vòng sửa TB' }))
+      expect(names()).toEqual(['Designer One', 'Designer Two', 'third@example.test'])
+      await userEvent.click(screen.getByRole('button', { name: 'Chi tiết vòng sửa' }))
+      expect(heads()).toEqual(['Designer', 'Task xong', 'Đúng hạn', 'Ngày làm TB'])
+      expect(screen.getByRole('columnheader', { name: 'Task xong' }).getAttribute('aria-sort')).toBe('descending')
     })
 
     it('sorts by a column, again to reverse it, and keeps a designer with no value last', async () => {
@@ -275,7 +284,7 @@ describe('DesignOverview', () => {
       renderOverview('/design/overview?tab=performance&type=video', LEAD)
       expect(screen.getByText('Không có task nào xong trong tháng này theo bộ lọc.')).toBeTruthy()
       expect(screen.queryByRole('table')).toBeNull()
-      await userEvent.click(screen.getByRole('button', { name: 'Xoá bộ lọc' }))
+      await userEvent.click(screen.getByRole('button', { name: 'Xoá lọc' }))
       await waitFor(() => expect(search().toString()).toBe('tab=performance'))
     })
 
@@ -302,8 +311,8 @@ describe('DesignOverview', () => {
       await waitFor(() => expect(search().get('tab')).toBe('lead'))
       expect(state.askedLead.at(-1)).toEqual({ params: { month: '2026-11' }, enabled: true })
       expect(state.askedOverview.every((enabled) => !enabled)).toBe(true)
-      expect(screen.queryByRole('table', { name: 'Tải theo designer' })).toBeNull()
-      expect(screen.getByText('Chờ duyệt · bây giờ')).toBeTruthy()
+      expect(screen.queryByRole('button', { name: /^Xem tải/ })).toBeNull()
+      expect(screen.getByText('4 task chờ duyệt')).toBeTruthy()
       // The board is not for this person: nothing here links to it.
       expect(screen.queryAllByRole('link')).toEqual([])
     })
@@ -332,31 +341,35 @@ describe('DesignOverview', () => {
       expect(state.askedLead.every((call) => !call.enabled)).toBe(true)
     })
 
-    it('opens from its button with the month and filters in the address and no source, for the figures and for the load', async () => {
+    it('opens from its button with the month and filters in the address and no source, and leads to the counts of the late tasks', async () => {
       renderOverview('/design/overview?month=2026-11&type=design&legacy=1', LEAD)
       expect(screen.getByRole('combobox', { name: 'Nguồn' })).toBeTruthy()
       await userEvent.click(screen.getByRole('button', { name: 'Chỉ số' }))
       await waitFor(() => expect(search().get('tab')).toBe('lead'))
       expect(screen.getByRole('button', { name: 'Chỉ số' }).getAttribute('aria-pressed')).toBe('true')
       expect(state.askedLead.at(-1)).toEqual({ params: { month: '2026-11', work_type: 'design' }, enabled: true })
-      // The figures read the board's own tasks: the source is not a choice, and the load is counted without it.
+      // The figures read the board's own tasks: the source is not a choice, and the counts are not read.
       expect(screen.queryByRole('combobox', { name: 'Nguồn' })).toBeNull()
       // The month input is named for the figures, which are not "the month done tasks count in".
       expect(screen.getByLabelText('Tháng')).toBeTruthy()
-      expect(state.asked.at(-1)).toEqual({ month: '2026-11', work_type: 'design' })
-      expect(screen.getByRole('table', { name: 'Tải theo designer' })).toBeTruthy()
+      expect(state.askedOverview.at(-1)).toBe(false)
       expect(state.askedStats.every((call) => !call.enabled)).toBe(true)
       expect(screen.queryByRole('group', { name: 'Đếm theo' })).toBeNull()
+      await userEvent.click(screen.getByRole('button', { name: 'Xem tải và task quá hạn theo designer' }))
+      // The board's own tasks, as the figures count.
+      await waitFor(() => expect(Object.fromEntries(search())).toEqual({ month: '2026-11', type: 'design', count: 'overdue' }))
+      expect(screen.getByRole('table', { name: 'Quá hạn theo designer và store' })).toBeTruthy()
+      expect(state.askedOverview.at(-1)).toBe(true)
     })
 
     it('opens the board lists on its own tasks under the filters, and clears them from an empty block', async () => {
       state.lead = query(leadStats({ review: { decided: 0, avg_hours: null, buckets: { le4h: 0, h4_24: 0, over24h: 0 } } }))
       renderOverview('/design/overview?tab=lead&type=video&store=E2EDS&legacy=1', LEAD)
-      expect(within(screen.getByText(/^Chờ duyệt · bây giờ$/).parentElement as HTMLElement).getByRole('link', { name: 'Chờ duyệt: 4' }).getAttribute('href')).toBe(
+      expect(within(screen.getByText(/^Chờ duyệt lâu nhất · bây giờ$/).parentElement as HTMLElement).getByRole('link', { name: /^Chờ duyệt lâu nhất: / }).getAttribute('href')).toBe(
         '/design/board?view=list&status=submitted&legacy=0&store=E2EDS&type=video',
       )
       expect(screen.getAllByText('Chưa có vòng nào được duyệt hay trả lại trong tháng này theo bộ lọc.')).toHaveLength(1)
-      await userEvent.click(screen.getByRole('button', { name: 'Xoá bộ lọc' }))
+      await userEvent.click(screen.getByRole('button', { name: 'Xoá lọc' }))
       await waitFor(() => expect(Object.fromEntries(search())).toEqual({ tab: 'lead', legacy: '1' }))
     })
   })
@@ -397,8 +410,8 @@ describe('DesignOverview', () => {
       expect(within(rowNamed('Designer One')).getAllByRole('link')[0]?.getAttribute('href')).toBe(`/design/orders?view=list&status=todo&store=E2EDS&designer=${encodeURIComponent(DESIGNER)}&legacy=0`)
       expect(within(rowNamed('Tổng')).getAllByRole('link').at(-1)?.getAttribute('href')).toBe('/design/orders?view=list&status=todo&store=E2EDS&legacy=0')
       await userEvent.click(screen.getByRole('button', { name: 'Chỉ số' }))
-      const waiting = await screen.findByText(/^Chờ duyệt · bây giờ$/)
-      expect(within(waiting.parentElement as HTMLElement).getByRole('link', { name: 'Chờ duyệt: 4' }).getAttribute('href')).toBe('/design/orders?view=list&status=submitted&legacy=0&store=E2EDS')
+      const waiting = await screen.findByText(/^Chờ duyệt lâu nhất · bây giờ$/)
+      expect(within(waiting.parentElement as HTMLElement).getByRole('link', { name: /^Chờ duyệt lâu nhất: / }).getAttribute('href')).toBe('/design/orders?view=list&status=submitted&legacy=0&store=E2EDS')
     })
 
     it.each([
@@ -413,7 +426,7 @@ describe('DesignOverview', () => {
     it('clears the screen with the other filters of an empty answer', async () => {
       state.overview = query({ month: '2026-12', cells: [] })
       renderOverview('/design/overview?scope=video')
-      await userEvent.click(screen.getByRole('button', { name: 'Xoá bộ lọc' }))
+      await userEvent.click(screen.getByRole('button', { name: 'Xoá lọc' }))
       await waitFor(() => expect(search().toString()).toBe(''))
     })
 

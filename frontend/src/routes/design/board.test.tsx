@@ -416,15 +416,17 @@ describe('DesignBoard access and states', () => {
   it('says there is no task yet on an empty board', () => {
     renderBoard('/design/board')
     expect(screen.getByText('Chưa có task nào.')).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Xoá bộ lọc' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Xoá lọc' })).toBeNull()
   })
 
   it('invites a person who may create to make the first task when there is no task at all', async () => {
     state.hasTasks = false
     renderBoard('/design/board?store=E2EDS')
-    expect(screen.getByText('Chưa có task nào.')).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Xoá bộ lọc' })).toBeNull()
-    await userEvent.click(screen.getAllByRole('button', { name: 'Tạo task' }).at(-1)!)
+    const empty = screen.getByText('Chưa có task nào.')
+    expect(within(empty).queryByRole('button', { name: 'Xoá lọc' })).toBeNull()
+    // One button makes a task: the header's stays away while the empty board offers it.
+    expect(screen.getAllByRole('button', { name: 'Tạo task' })).toHaveLength(1)
+    await userEvent.click(within(empty).getByRole('button', { name: 'Tạo task' }))
     expect(await screen.findByRole('dialog', { name: 'Tạo task' })).toBeTruthy()
   })
 
@@ -459,7 +461,8 @@ describe('DesignBoard access and states', () => {
   it('gives the first-task button a phone-sized height', () => {
     state.hasTasks = false
     renderBoard('/design/board?store=E2EDS')
-    expect(screen.getAllByRole('button', { name: 'Tạo task' }).at(-1)!.className).toContain('mobile:h-11')
+    // The one of the empty view alone: the header's comes back with the first task.
+    expect(screen.getByRole('button', { name: 'Tạo task' }).className).toContain('mobile:h-11')
   })
 
   it('keeps the page title for screen readers and names the header "Tạo task" when a phone shows only its icon', () => {
@@ -480,13 +483,19 @@ describe('DesignBoard access and states', () => {
     expect(screen.queryByRole('button', { name: 'Tạo task' })).toBeNull()
   })
 
-  it('says nothing matches the filters and clears them', async () => {
+  it('says nothing matches the filters, clears them with one button, then offers every task of the role view', async () => {
     renderBoard('/design/board?store=E2EDS&mine=1')
     expect(lastBoardFilters()).toEqual({ design_store: 'E2EDS', mine: 1 })
     expect(screen.getByText('Không có task khớp bộ lọc.')).toBeTruthy()
-    await userEvent.click(screen.getByRole('button', { name: 'Xoá bộ lọc' }))
+    // The filters of the person go, the view of their role stays: as with "Xoá lọc" over a view that has tasks.
+    await userEvent.click(screen.getByRole('button', { name: 'Xoá lọc' }))
+    await waitFor(() => expect(lastBoardFilters()).toEqual({ mine: 1 }))
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Lọc' })))
+    expect(screen.queryByRole('button', { name: 'Xoá lọc' })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Xem tất cả task' }))
     await waitFor(() => expect(lastBoardFilters()).toEqual({}))
     await waitFor(() => expect(window.location.search).toBe(''))
+    expect(screen.getByRole('button', { name: 'Tất cả' }).getAttribute('aria-pressed')).toBe('true')
   })
 
   it('shows the error of the read and reads again on "Thử lại"', async () => {
@@ -501,7 +510,7 @@ describe('DesignBoard access and states', () => {
   it('offers to clear the filters of a read that failed, so a refused filter of a link is no dead end', async () => {
     state.board = query<DesignBoardColumns>(null, { error: { kind: 'server', status: 417, title: 'Máy chủ báo lỗi', detail: 'Bộ lọc không hợp lệ.' } satisfies UiError })
     renderBoard('/design/board?from=bad')
-    await userEvent.click(screen.getByRole('button', { name: 'Xoá bộ lọc' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Xoá lọc' }))
     await waitFor(() => expect(new URLSearchParams(window.location.search).get('from')).toBeNull())
   })
 
@@ -2273,6 +2282,7 @@ describe('DesignBoard first view by role', () => {
   beforeEach(() => window.localStorage.removeItem(PRESET_KEY))
 
   it('opens a Seller on the tasks they asked for, replacing the address so Back does not return to an empty board', async () => {
+    state.board = query(board([card({})]))
     window.history.pushState({}, '', '/design/board')
     const before = window.history.length
     renderBoard('/design/board')
@@ -2326,7 +2336,9 @@ describe('DesignBoard first view by role', () => {
       await waitFor(() => expect(state.rowsAsked.at(-1)).toEqual({ filters: QUEUE, page: 0, sort: 'grid' }))
       await userEvent.click(screen.getByRole('button', { name: 'Ảnh' }))
       await waitFor(() => expect(state.rowsAsked.at(-1)).toEqual({ filters: { ...QUEUE, cover: 1 }, page: 1, sort: 'queue' }))
-      await userEvent.click(screen.getByRole('button', { name: 'Tất cả' }))
+      // Nothing in the queue: the empty view offers every task, and the row above it does not a second time.
+      expect(screen.queryByRole('button', { name: 'Tất cả' })).toBeNull()
+      await userEvent.click(screen.getByRole('button', { name: 'Xem tất cả task' }))
       // The gallery's own filter, the pictures, is not the queue's: it stays.
       await waitFor(() => expect(state.rowsAsked.at(-1)?.filters).toEqual({ cover: 1 }))
       // The address is written after the state, on the router's own schedule.
@@ -2434,6 +2446,7 @@ describe('DesignBoard first view by role', () => {
     })
 
     it('hides "Xong 30 ngày" on the board while the queue is on, as the done column is empty', async () => {
+      state.board = query(board([card({})]))
       renderBoard('/design/board', DESIGNER_ROLES, ['VET Designer'])
       await waitFor(() => expect(lastBoardFilters()).toEqual(QUEUE))
       const panel = await openFilter()
@@ -2533,6 +2546,7 @@ describe('DesignBoard first view by role', () => {
   })
 
   it('clears the view on "Tất cả" and opens on all the next time', async () => {
+    state.board = query(board([card({})]))
     const view = renderBoard('/design/board')
     await userEvent.click(screen.getByRole('button', { name: 'Tất cả' }))
     await waitFor(() => expect(window.location.search).toBe(''))
@@ -2545,6 +2559,7 @@ describe('DesignBoard first view by role', () => {
   })
 
   it('brings the view back when it is chosen again', async () => {
+    state.board = query(board([card({})]))
     renderBoard('/design/board')
     await userEvent.click(screen.getByRole('button', { name: 'Tất cả' }))
     await waitFor(() => expect(window.location.search).toBe(''))
@@ -3149,7 +3164,7 @@ describe('the screens of the board, each locked to a scope by its route', () => 
   it('still says no task matches, with the button to clear, on a scoped screen with a real filter', () => {
     renderBoard('/design/video?q=MUG', SELLER, ['VET Seller'], 'video')
     expect(screen.getByText('Không có task khớp bộ lọc.')).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Xoá bộ lọc' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Xoá lọc' })).toBeTruthy()
   })
 
   it('keeps the scope in the reads of the list, the grid, the pictures and the search boxes too', () => {
@@ -3327,6 +3342,7 @@ describe('the first view of each screen, by role', () => {
   })
 
   it('remembers the choice of "Tất cả" for the screen alone', async () => {
+    state.board = query(board([card({})]))
     renderBoard('/design/orders', DESIGNER_FEATURES, DESIGNER_ROLES, 'order')
     await waitFor(() => expect(lastBoardFilters()).toEqual({ scope: 'order', ...OPEN }))
     await userEvent.click(screen.getByRole('button', { name: 'Tất cả' }))
@@ -3481,6 +3497,35 @@ describe('the approval day filter and the total of the filters', () => {
     expect(totalsLine()?.textContent).toContain('ERP 12 task')
   })
 
+  it('says the points above the grid only, and leaves the count of a single source to its bar', () => {
+    const bar = () => {
+      const grid = screen.getByRole('grid', { name: 'Lưới task thiết kế' })
+      const at = within(grid).getAllByRole('columnheader').map((cell) => cell.textContent).indexOf('Điểm')
+      const row = within(grid).getAllByRole('row').at(-1) as HTMLElement
+      return { points: row.querySelectorAll('td')[at]?.textContent, all: row.textContent }
+    }
+    // What the line draws, beside what it says to a screen reader.
+    const drawn = () => [...(totalsLine()?.querySelectorAll('span[aria-hidden]') ?? [])].map((entry) => entry.textContent)
+    state.rows = query({ rows: [row({ status: 'done', points: 4 })], total: 1 })
+    state.totals = { erp: { tasks: 1, points: 4 }, lark: { tasks: 0, points: 0 } }
+    renderBoard('/design/board?view=grid')
+    expect(drawn()).toEqual(['Điểm task 4'])
+    expect(totalsLine()?.textContent).toContain('ERP 1 task · Điểm task 4')
+    expect(bar().points).toBe('')
+    expect(bar().all).toContain('1 task')
+    cleanup()
+    // Both sources: the line tells them apart, counts too.
+    state.totals = { erp: { tasks: 12, points: 30.5 }, lark: { tasks: 80, points: 160 } }
+    renderBoard('/design/board?view=grid')
+    expect(drawn()).toEqual(['ERP 12 task · Điểm task 30,5', 'Lark 80 task · Điểm task 160'])
+    expect(bar().points).toBe('')
+    cleanup()
+    // Lark alone: the bar does not count the rows with no designer, so the line does.
+    state.totals = { erp: null, lark: { tasks: 80, points: 160 }, lark_unmapped: { tasks: 5, points: 9 } }
+    renderBoard('/design/board?view=grid&legacy=1')
+    expect(drawn()).toEqual(['Điểm task 160', 'Lark chưa gắn designer 5 task · Điểm task 9'])
+  })
+
   it('says the Lark rows with no ERP designer apart, on the same line, only when the server sends them', () => {
     state.totals = { erp: { tasks: 12, points: 30.5 }, lark: { tasks: 80, points: 160 }, lark_unmapped: { tasks: 5, points: 9 } }
     renderBoard('/design/board')
@@ -3535,18 +3580,24 @@ describe('overviewLink', () => {
 })
 
 describe('countScope', () => {
-  it('says what the count of a list view covers, so it is not read against the columns of the board', () => {
+  it('says what the count of a list view covers and no chip says', () => {
     expect(countScope({}, null)).toBe('mọi trạng thái, gồm Xong cũ · gồm lịch sử Lark')
-    expect(countScope({ legacy: 0 }, null)).toBe('mọi trạng thái, gồm Xong cũ · chỉ task ERP')
-    expect(countScope({ status: 'submitted', legacy: 1 }, null)).toBe('chỉ Chờ duyệt · chỉ lịch sử Lark')
-    expect(countScope({ open: 1, legacy: null }, null)).toBe('chưa xong · gồm lịch sử Lark')
+    expect(countScope({ legacy: 0 }, null)).toBe('mọi trạng thái, gồm Xong cũ')
+    expect(countScope({ status: 'submitted' }, null)).toBe('gồm lịch sử Lark')
+    expect(countScope({ status: 'submitted', legacy: 1 }, null)).toBeNull()
+    expect(countScope({ open: 1, legacy: null }, null)).toBe('gồm lịch sử Lark')
   })
 
-  it('says "Quá hạn" keeps only the open tasks past due, and leaves a status of the free filter to that filter', () => {
-    expect(countScope({ due: 'overdue' }, null)).toBe('chỉ task quá hạn chưa xong · gồm lịch sử Lark')
-    expect(countScope({ due: 'overdue', status: 'in_progress' }, null)).toBe('chỉ Đang thiết kế, quá hạn · gồm lịch sử Lark')
+  it('says the status of the role view, which has no chip', () => {
+    expect(countScope({ status: 'submitted' }, null, true)).toBe('chỉ Chờ duyệt · gồm lịch sử Lark')
+    expect(countScope({ open: 1, legacy: 0 }, null, true)).toBe('chưa xong')
+  })
+
+  it('says "Quá hạn" keeps only the open tasks, and leaves a status of the free filter to its chip', () => {
+    expect(countScope({ due: 'overdue' }, null)).toBe('chỉ task chưa xong · gồm lịch sử Lark')
+    expect(countScope({ due: 'overdue', status: 'in_progress', legacy: 0 }, null)).toBeNull()
     const byStatus = { match: 'all' as const, rows: [{ field: 'status', op: 'is', value: 'done' }] }
-    expect(countScope({ open: 1, legacy: 0 }, byStatus)).toBe('theo bộ lọc trạng thái · chỉ task ERP')
+    expect(countScope({ legacy: 0 }, byStatus)).toBeNull()
     expect(countScope({}, { match: 'all', rows: [{ field: 'theme', op: 'has', value: 'Cats' }] })).toBe('mọi trạng thái, gồm Xong cũ · gồm lịch sử Lark')
   })
 })
