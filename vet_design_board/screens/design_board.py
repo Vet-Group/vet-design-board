@@ -6,8 +6,9 @@
   how many Lark rows are (`late_lark`: they finish on Lark), and its first `PAGE` cards, or as many as `shown` names for
   it (a board read again keeps what "Xem thêm" loaded); a done card only for `DONE_DAYS` unless the filter `all_done` is on; a void task is in no column;
 - `column(status, filters, start)`: the next `PAGE` cards of one column;
-- `rows(filters, start, page_length, order_by)`: one page of the list view and its total; `due` and `work` order it by parts
-  the database reads one after the other (`_bucket_rows`), so its last page is always in reach;
+- `rows(filters, start, page_length, order_by)`: one page of the list view and its total; `due`, `work`,
+  `open_first` and `designer` order it by parts the database reads one after the other (`_part_rows`), so its last page
+  is always in reach;
 - `filter_totals(filters)`: how many tasks and how many points of done tasks the filters match, the board's own and the Lark rows apart;
 - `grid(filters, sort, group, key, start, page_length)`: the grid view, which sorts, groups and adds up in the server: a page of
   its rows (at most `GRID_MAX` an answer) and their total, or with no `page_length` the totals of the bar and the groups' headers;
@@ -177,10 +178,11 @@ ROUND_FIELDS = (
 	"decided_at",
 	"return_reason",
 )
-SORTS = ("deadline", "requested_at", "done_day", "sku", "priority")
+SORTS = ("deadline", "requested_at", "done_day", "sku", "priority", "theme")
 # The orders of the list the database cannot give in one read (`_buckets`): by deadline with the tasks that have none last,
-# and by what is to be done first.
-BUCKET_SORTS = ("due", "work")
+# by what is to be done first, and the open tasks before the closed ones. `designer` is one of them too, by the names of the
+# designers, which stand in another table (`_designer_rows`).
+BUCKET_SORTS = ("due", "work", "open_first")
 WORK_RANK = (
 	flow.RETURNED,
 	flow.TODO,
@@ -409,7 +411,7 @@ def _where(given: dict) -> tuple[list, list]:
 		if opened not in (0, 1, "0", "1"):
 			frappe.throw(_("Bộ lọc không hợp lệ."))
 		if cint(opened):
-			where.append(flow.or_fix_pending(["status", "not in", [flow.DONE, flow.VOID]]))
+			where.append(_open_where())
 	for key, field in (("assigned", "designer"), ("asked", "requested_by")):
 		person = given.get(key)
 		if person not in (None, ""):
@@ -982,8 +984,10 @@ def rows(
 	sort = (
 		"deadline asc"
 		if _queue_of(order_by)
-		else screens.parse_sort(order_by, (*SORTS, *BUCKET_SORTS), "deadline asc")
+		else screens.parse_sort(order_by, (*SORTS, *BUCKET_SORTS, "designer"), "deadline asc")
 	)
+	if sort.split()[0] == "designer":
+		return _designer_rows(where, either, sort.endswith("desc"), max(cint(start), 0), page_length)
 	if sort.split()[0] in BUCKET_SORTS:
 		return _bucket_rows(where, either, _buckets(sort), max(cint(start), 0), page_length)
 	# The bare default ("deadline", what the list sends with no sort chosen) is the board's order; a chosen sort is pure.
@@ -1001,68 +1005,139 @@ def rows(
 
 
 class Bucket(NamedTuple):
-	"""A part of an ordered list: the tasks of one column of the board (`flow.column_of`; None for every column) that have a
-	deadline, or have none, in an order the database gives."""
+	"""A part of an ordered list: the tasks of some columns of the board (`flow.column_of`; None for every column), all of them
+	or only those with a deadline or without one (`dated`), in an order the database gives."""
 
-	column: str | None
-	dated: bool
+	columns: tuple[str, ...] | None
+	dated: bool | None
 	order: str
 
 	def filters(self) -> list:
-		return [
-			*(flow.column_filters(self.column) if self.column else []),
-			["deadline", "is", "set" if self.dated else "not set"],
-		]
+		dated = [] if self.dated is None else [["deadline", "is", "set" if self.dated else "not set"]]
+		if self.columns is None:
+			return dated
+		if self.columns == OPEN_COLUMNS:
+			return [_open_where(), *dated]
+		if self.columns == CLOSED_COLUMNS:
+			return [free_filter.joined([["status", "=", flow.VOID], _done_where()], "or"), *dated]
+		return [*flow.column_filters(*self.columns), *dated]
+
+
+OPEN_COLUMNS = tuple(one for one in WORK_RANK if one not in (flow.DONE, flow.VOID))
+CLOSED_COLUMNS = (flow.DONE, flow.VOID)
+
+
+def _open_where() -> list:
+	"""The tasks still to be finished: not done and not void, or done with a fix asked."""
+	return flow.or_fix_pending(["status", "not in", list(CLOSED_COLUMNS)])
+
+
+def _done_where() -> list:
+	return free_filter.joined(flow.column_filters(flow.DONE), "and")
 
 
 def _buckets(sort: str) -> list[Bucket]:
 	"""The parts of the list in the order `sort` ("due asc", "work desc"). `due`: every task with a deadline by it, then
 	every task without one, in both directions. `work`: by `WORK_RANK` (`desc` turns the ranks around only), and in a rank
-	as `due asc`. Every order ends with the name going up, so tasks of one deadline keep one order from page to page."""
+	as `due asc`. `open_first` (one direction): the open tasks, the board's own before the Lark rows, by deadline and then
+	those without one; then the closed ones, the last done first. Every order ends with the name, so tasks of one deadline
+	keep one order from page to page."""
 	field, direction = sort.split()
 	if field == "due":
 		return [Bucket(None, True, f"deadline {direction}, name asc"), Bucket(None, False, "name asc")]
+	if field == "open_first":
+		return [
+			Bucket(OPEN_COLUMNS, True, "is_legacy asc, deadline asc, name asc"),
+			Bucket(OPEN_COLUMNS, False, "is_legacy asc, name asc"),
+			Bucket(CLOSED_COLUMNS, None, "done_day desc, name desc"),
+		]
 	ranks = WORK_RANK if direction == "asc" else WORK_RANK[::-1]
 	return [
-		Bucket(column, dated, "deadline asc, name asc" if dated else "name asc")
+		Bucket((column,), dated, "deadline asc, name asc" if dated else "name asc")
 		for column in ranks
 		for dated in (True, False)
 	]
 
 
 def _bucket_rows(where: list, either: list, buckets: list[Bucket], start: int, length: int) -> dict:
-	"""A page of the list whose order is that of `buckets`, one after the other. Two grouped reads say how many tasks each part
-	holds, and the page is then read from the parts it falls in. Nothing is sorted in memory, so no row is out of reach
-	however many there are (`_queue_rows` cuts at `GRID_LEAN_MAX`). The counts are not `_counts`, which cuts "Xong"."""
+	"""A page of the list whose order is that of `buckets`. Two grouped reads say how many tasks each part holds. The counts
+	are not `_counts`, which cuts "Xong"."""
 	every, undated = (_by_column(where + extra, either) for extra in ([], [["deadline", "is", "not set"]]))
 
 	def size(bucket: Bucket) -> int:
 		def held(counts: dict[str, int]) -> int:
-			return counts.get(bucket.column, 0) if bucket.column else sum(counts.values())
+			if bucket.columns is None:
+				return sum(counts.values())
+			return sum(counts.get(column, 0) for column in bucket.columns)
 
+		if bucket.dated is None:
+			return held(every)
 		return held(every) - held(undated) if bucket.dated else held(undated)
 
+	parts = [Part(bucket.filters(), bucket.order, size(bucket)) for bucket in buckets]
+	return _part_rows(where, either, parts, start, length)
+
+
+def _designer_rows(where: list, either: list, descending: bool, start: int, length: int) -> dict:
+	"""A page of the list by the names of the designers as the reader reads them, each one's tasks by deadline, and the
+	tasks nobody holds last in both directions. One grouped read says how many tasks each designer has."""
+	held: dict[str, int] = {}
+	for row in frappe.get_list(
+		TASK,
+		filters=_flat(where),
+		or_filters=either,
+		fields=["designer", {"COUNT": "*", "as": "total"}],
+		group_by="designer",
+		limit_page_length=0,
+	):
+		held[row.designer or ""] = held.get(row.designer or "", 0) + int(row.total)
+	nobody = held.pop("", 0)
+	users = sorted(held)
+	shown = _people([{"designer": user} for user in users])
+	names = {
+		user: _fold(row["designer_name"] or row["designer"]) for user, row in zip(users, shown, strict=True)
+	}
+	order = "deadline asc, name asc"
+	parts = [
+		Part([["designer", "=", user]], order, held[user])
+		for user in sorted(users, key=lambda user: (names[user], user), reverse=descending)
+	]
+	if nobody:
+		parts.append(Part([["designer", "is", "not set"]], order, nobody))
+	return _part_rows(where, either, parts, start, length)
+
+
+class Part(NamedTuple):
+	"""A part of an ordered list: what narrows the list to it, its own order and how many tasks it holds."""
+
+	filters: list
+	order: str
+	holds: int
+
+
+def _part_rows(where: list, either: list, parts: list[Part], start: int, length: int) -> dict:
+	"""A page of the list made of `parts`, one after the other, read from the parts it falls in. Nothing is sorted in memory,
+	so no row is out of reach however many there are (`_queue_rows` cuts at `GRID_LEAN_MAX`)."""
 	found, skip = [], start
-	for bucket in buckets:
-		holds = size(bucket)
-		if skip >= holds:
-			skip -= holds
+	for part in parts:
+		if skip >= part.holds:
+			skip -= part.holds
 			continue
-		found += _bucket_read(where, either, bucket, skip, length - len(found))
+		found += _part_read(where, either, part.filters, part.order, skip, length - len(found))
 		skip = 0
 		if len(found) >= length:
 			break
-	return {"rows": _cards(found), "total": sum(every.values())}
+	return {"rows": _cards(found), "total": sum(part.holds for part in parts)}
 
 
-def _bucket_read(where: list, either: list, bucket: Bucket, start: int, length: int) -> list:
+def _part_read(where: list, either: list, extra: list, order: str, start: int, length: int) -> list:
 	"""The tasks of one part of the list, as read (`_cards` makes the cards)."""
 	return frappe.get_list(
 		TASK,
-		filters=_flat(where + bucket.filters()),
+		filters=_flat(where + extra),
 		or_filters=either,
 		fields=ROW_FIELDS,
-		order_by=bucket.order,
+		order_by=order,
 		limit_start=start,
 		limit_page_length=length,
 	)
@@ -1071,7 +1146,7 @@ def _bucket_read(where: list, either: list, bucket: Bucket, start: int, length: 
 def _first_card(where: list, either: list, sort: str) -> dict | None:
 	"""The first row of the list in the order `sort`, or None: one row read from each part until one has any, nothing counted."""
 	for bucket in _buckets(sort):
-		if found := _bucket_read(where, either, bucket, 0, 1):
+		if found := _part_read(where, either, bucket.filters(), bucket.order, 0, 1):
 			return _cards(found)[0]
 	return None
 

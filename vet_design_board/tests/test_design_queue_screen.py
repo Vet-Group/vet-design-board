@@ -349,7 +349,7 @@ class TestSummary(Reads, BoardCase):
 
 
 class TestOrders(Reads, BoardCase):
-	"""`due` and `work`, read part by part."""
+	"""`due`, `work`, `open_first` and `designer`, read part by part."""
 
 	def setUp(self):
 		super().setUp()
@@ -388,6 +388,12 @@ class TestOrders(Reads, BoardCase):
 
 		if field == "due":
 			return dated(list(self.rows), down)
+		if field == "open_first":
+			closed = [name for name, (status, _) in self.rows.items() if status in ("done", "void")]
+			# The day a task was done, the newest first; a void one has none.
+			days = {name: str(frappe.db.get_value(TASK, name, "done_day") or "") for name in closed}
+			opened = [name for name in self.rows if name not in closed]
+			return dated(opened, False) + sorted(closed, key=lambda name: (days[name], name), reverse=True)
 		ranks = design_board.WORK_RANK[::-1] if down else design_board.WORK_RANK
 		return [
 			name
@@ -396,7 +402,7 @@ class TestOrders(Reads, BoardCase):
 		]
 
 	def test_every_page_of_every_order_adds_up_to_each_task_once_in_that_order(self):
-		for order_by in ("due", "due asc", "due desc", "work", "work asc", "work desc"):
+		for order_by in ("due", "due asc", "due desc", "work", "work asc", "work desc", "open_first"):
 			for length in (1, 2, 4, 5, 100):
 				with self.subTest(order_by=order_by, length=length):
 					self.assertEqual(self.paged(LEAD, None, order_by, length), self.expected(order_by))
@@ -419,7 +425,7 @@ class TestOrders(Reads, BoardCase):
 			"rows": [{"field": "status", "op": "is", "value": value} for value in ("todo", "done")],
 		}
 		for filters in ({"mine": 1}, {"designer": DRAWER, "open": 1}, {"cond": either}, {"status": "active"}):
-			for order_by in ("due", "work desc"):
+			for order_by in ("due", "work desc", "open_first"):
 				with self.subTest(filters=filters, order_by=order_by):
 					kept = set(self.names(DRAWER, filters))
 					self.assertTrue(0 < len(kept) < len(self.rows))
@@ -433,8 +439,73 @@ class TestOrders(Reads, BoardCase):
 			patch.object(design_board, "_grid_lean", side_effect=AssertionError("read into memory")),
 			patch.object(design_board, "GRID_LEAN_MAX", 2),
 		):
-			for order_by in ("due", "work"):
+			for order_by in ("due", "work", "open_first"):
 				self.assertEqual(self.paged(LEAD, None, order_by, 4), self.expected(order_by))
+			self.assertEqual(set(self.paged(LEAD, None, "designer", 4)), set(self.rows))
+			self.assertEqual(set(self.paged(LEAD, None, "theme desc", 4)), set(self.rows))
+
+	def test_open_first_puts_the_lark_rows_after_the_open_tasks_of_the_board(self):
+		lark = [name for name, (status, _) in self.rows.items() if status == "todo"][:2]
+		for name in lark:
+			frappe.db.set_value(TASK, name, "is_legacy", 1)
+		names = self.names(LEAD, None, "open_first")
+		dated = [name for name in names if self.rows[name][0] not in ("done", "void") and self.rows[name][1]]
+		self.assertEqual(set(dated[-2:]), set(lark))
+
+	def test_the_open_and_the_closed_part_hold_under_every_filter_of_the_list(self):
+		day = str(getdate())
+		one = {"match": "all", "rows": [{"field": "status", "op": "is_not", "value": "paused"}]}
+		for filters in (
+			{"open": 1},
+			{"all_done": 1},
+			{"legacy": 0},
+			{"legacy": 1},
+			{"status": "done"},
+			{"status": "active"},
+			{"due": "overdue"},
+			{"due": "week"},
+			{"unassigned": 1},
+			{"assigned": "me_or_claimable"},
+			{"asked": "me"},
+			{"from": day, "to": day},
+			{"done_from": "2020-01-01", "done_to": day},
+			{"scope": "templates"},
+			{"scope": "internal"},
+			{"scope": "video"},
+			{"scope": "order"},
+			{"find": "MUG"},
+			{"theme": "a"},
+			{"priority": 1},
+			{"cover": 1},
+			{"cond": one},
+			{"mine": 1, "cond": one, "due": "week"},
+		):
+			with self.subTest(filters=filters):
+				kept = set(self.names(LEAD, filters))
+				self.assertEqual(
+					self.paged(LEAD, filters, "open_first", 3),
+					[name for name in self.expected("open_first") if name in kept],
+				)
+
+	def test_by_designer_the_names_stand_in_order_and_the_tasks_nobody_holds_are_last(self):
+		for at, name in enumerate(self.rows):
+			frappe.db.set_value(TASK, name, "designer", (DRAWER, DRAWER_2, None)[at % 3])
+		self.assertEqual(len(self.paged(LEAD, None, "designer", 2)), len(self.rows))
+		for order_by in ("designer asc", "designer desc"):
+			rows = self.listed(LEAD, None, order_by)["rows"]
+			held = [design_board._fold(row["designer_name"]) for row in rows if row["designer"]]
+			self.assertEqual(held, sorted(held, reverse=order_by.endswith("desc")))
+			flags = [row["designer"] is None or row["designer"] == "" for row in rows]
+			self.assertEqual(flags, sorted(flags))
+
+	def test_a_design_partner_reads_every_order_and_no_user_id(self):
+		frappe.db.set_value(TASK, {"status": "todo"}, "designer", DRAWER)
+		with patch.object(design_board.access, "is_partner", return_value=True):
+			for order_by in ("open_first", "designer", "theme"):
+				self.assertEqual(set(self.paged(LEAD, None, order_by, 4)), set(self.rows))
+			held = {row["designer"] for row in self.listed(LEAD, None, "designer")["rows"] if row["designer"]}
+		self.assertEqual(len(held), 1)
+		self.assertNotIn(DRAWER, held)
 
 	def test_a_sort_that_is_none_is_refused(self):
 		for order_by in ("due sideways", "work asc, name", "active"):
@@ -469,8 +540,13 @@ class TestOrderTasks(Reads, OrderTaskCase):
 		self.assertEqual((found["counts"]["returned"], found["counts"]["active"]), (1, 1))
 		self.assertEqual(found["next"].name, task)
 		self.assert_the_tabs_count_their_rows(ORDER_DRAWER)
-		for order_by in ("due", "work"):
+		for order_by in ("due", "work", "open_first", "designer"):
 			self.assertEqual(self.paged(ORDER_DRAWER, QUEUE, order_by, 1), [task])
+		# Among every task of the list it stands with the open ones, before what is really done.
+		closed = self.open(placement="back")["task"]
+		frappe.db.set_value(TASK, closed, {"status": "done", "done_day": getdate()})
+		names = self.paged(ORDER_DRAWER, None, "open_first", 1)
+		self.assertLess(names.index(task), names.index(closed))
 		# Once the fix is taken back it is done, and the queue holds it no more.
 		self.as_user(ORDER_APPROVER, design_task.cancel_fix, task, "done")
 		self.assertEqual(self.summary(ORDER_DRAWER)["counts"]["all"], 0)
