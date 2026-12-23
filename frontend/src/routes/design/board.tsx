@@ -768,16 +768,17 @@ function columnsOf(board: DesignBoardColumns): ColumnView[] {
  * in the address. A card opens the page of its task. A card dragged onto another column takes the move that leads there, and the Ctrl+K
  * palette of the Workspace finds a task (`DesignTaskResults`). "Tạo task" for people who ask for design. With a `scope`
  * (`/design/templates`, `/video`, `/orders`, `/internal`) it is the same board locked to a part of the tasks by its route.
+ * `gridOnly`: the grid of the lookup list (`lookup.tsx`), whose one other view is that list.
  */
-export function DesignBoard({ scope }: { scope?: DesignBoardScope } = {}) {
+export function DesignBoard({ scope, gridOnly = false }: { scope?: DesignBoardScope; gridOnly?: boolean } = {}) {
   const boot = useBoot()
   const allowed = hasFeature(boot.data, DESIGN_FEATURE.read)
   if (!boot.data) return boot.error ? <ErrorNotice error={boot.error} /> : boot.offline ? <OfflineNotice onRetry={boot.reload} /> : <BoardSkeleton />
   if (!allowed) return <NotFound />
-  return <BoardScreen scope={scope} mayCreate={hasFeature(boot.data, DESIGN_FEATURE.create)} mayManage={hasFeature(boot.data, DESIGN_FEATURE.manage)} mayWork={hasFeature(boot.data, DESIGN_FEATURE.work)} mayDecide={hasFeature(boot.data, DESIGN_FEATURE.decide)} />
+  return <BoardScreen scope={scope} gridOnly={gridOnly} mayCreate={hasFeature(boot.data, DESIGN_FEATURE.create)} mayManage={hasFeature(boot.data, DESIGN_FEATURE.manage)} mayWork={hasFeature(boot.data, DESIGN_FEATURE.work)} mayDecide={hasFeature(boot.data, DESIGN_FEATURE.decide)} />
 }
 
-function BoardScreen({ scope, mayCreate: mayAsk, mayManage, mayWork, mayDecide }: { scope?: DesignBoardScope; mayCreate: boolean; mayManage: boolean; mayWork: boolean; mayDecide: boolean }) {
+function BoardScreen({ scope, gridOnly, mayCreate: mayAsk, mayManage, mayWork, mayDecide }: { scope?: DesignBoardScope; gridOnly: boolean; mayCreate: boolean; mayManage: boolean; mayWork: boolean; mayDecide: boolean }) {
   const session = useSession()
   // An order task comes from its order: nobody makes one here.
   const mayCreate = mayAsk && scope !== 'order'
@@ -1165,7 +1166,7 @@ function BoardScreen({ scope, mayCreate: mayAsk, mayManage, mayWork, mayDecide }
   const offered = viewEmpty ? offer : null
   // Keeps the role preset: the filters of the person go, the view of their role stays.
   // The preset's sort is only a default: the sort the person chose stays.
-  const clearOwn = () => go({ ...CLEARED, ...(presetOn && preset ? { ...preset.on, ...(url.sort ? { sort: url.sort } : {}) } : {}), page: 1 })
+  const clearOwn = () => go({ ...CLEARED, ...(presetOn && preset ? { ...preset.on, ...(url.sort ? { sort: url.sort } : {}) } : {}), ...(gridOnly ? { view: 'grid' as const } : {}), page: 1 })
   // The button leaves with the filters: the focus goes to "Lọc", as from the line above.
   const clearBelow = () => {
     clearOwn()
@@ -1339,6 +1340,12 @@ function BoardScreen({ scope, mayCreate: mayAsk, mayManage, mayWork, mayDecide }
         title={scope ? SCOPE_SETUP[scope].title : 'Bảng thiết kế'}
         actions={
           <>
+            {gridOnly ? (
+              <Button size="touch" variant="secondary" onClick={() => go({ view: null, group: null, sort: null, cols: null, csize: null, rowh: null, page: null })}>
+                <List className="size-4" aria-hidden />
+                Danh sách
+              </Button>
+            ) : (
             <div role="group" aria-label="Cách xem" className="flex gap-1">
               {(
                 [
@@ -1366,6 +1373,7 @@ function BoardScreen({ scope, mayCreate: mayAsk, mayManage, mayWork, mayDecide }
                 </Button>
               ))}
             </div>
+            )}
             {/* Whoever reads the board reads the overview (`design_overview.overview` and the route share `design.board.read`). */}
             {scope ? (
               <Button asChild size="sm" variant="secondary" className="mobile:size-11 mobile:px-0">

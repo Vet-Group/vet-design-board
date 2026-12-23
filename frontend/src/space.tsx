@@ -3,6 +3,7 @@ import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { NotFound } from '@vet/ui'
 import { DesignBoard } from './routes/design/board'
 import { DesignCatalog } from './routes/design/catalog'
+import { DesignLookup } from './routes/design/lookup'
 import { DesignOverview } from './routes/design/overview'
 import { DesignPoints } from './routes/design/points'
 import { DesignQueue } from './routes/design/queue'
@@ -35,7 +36,7 @@ export default function BoardSpace() {
     <Routes>
       {/* No path of its own: /design alone is not found. */}
       <Route element={<DesignSpace />}>
-        <Route path="board" element={<TaskLinkRedirect><DesignBoard /></TaskLinkRedirect>} />
+        <Route path="board" element={<TaskLinkRedirect><DesignLookup /></TaskLinkRedirect>} />
         <Route path="queue" element={<DesignQueue />} />
         {/* One task, opened from a list: no item of the menu, so not in `space-data.ts`. */}
         <Route path="task/:name" element={<DesignTaskPage />} />

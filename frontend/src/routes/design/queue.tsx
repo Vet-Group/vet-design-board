@@ -30,6 +30,7 @@ import {
   type UiError,
 } from '@vet/ui'
 import { CreateTaskDialog, OrderClaimStep } from '../../components/design-task-dialogs'
+import { ListSkeleton } from '../../components/list-skeleton'
 import { SortedTable } from '../../components/sorted-table'
 import { SteadyTabs } from '../../components/steady-tabs'
 import { TaskCards, TaskCell, TaskPicture } from '../../components/task-cell'
@@ -426,22 +427,6 @@ function MonthPoints() {
   const { data } = useDesignerMonth(month, useSession().user)
   const points = useMemo(() => data?.days.reduce((sum, day) => sum + day.points, 0), [data])
   return <Stat label={`Điểm tháng ${Number(month.slice(5))}`} value={points === undefined ? '—' : formatNumber(points)} />
-}
-
-/** The table before its first rows: a heading and lines as high as the rows, so nothing moves when they come. */
-function ListSkeleton() {
-  return (
-    <div role="status" aria-label="Đang tải" className="overflow-hidden rounded-card border border-line bg-surface">
-      <div className="h-[35px] border-b border-line bg-selected mobile:hidden" />
-      {Array.from({ length: 8 }, (_, index) => (
-        <div key={index} className="flex h-[53px] items-center gap-3 border-b border-divider px-3.5 last:border-b-0 mobile:h-[127px]">
-          <Skeleton className="size-10 shrink-0 mobile:size-13" />
-          <Skeleton className="h-4 w-2/5" />
-          <Skeleton className="ml-auto h-4 w-1/4" />
-        </div>
-      ))}
-    </div>
-  )
 }
 
 interface QueueToast {

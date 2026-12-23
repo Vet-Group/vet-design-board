@@ -9,6 +9,7 @@ import BoardSpace from './space'
 import { SPACE } from './space-data'
 
 vi.mock('./routes/design/board', () => ({ DesignBoard: ({ scope }: { scope?: string }) => <h1>{`screen ${scope ?? 'board'}`}</h1> }))
+vi.mock('./routes/design/lookup', () => ({ DesignLookup: () => <h1>screen board</h1> }))
 vi.mock('./routes/design/points', () => ({ DesignPoints: () => <h1>screen points</h1> }))
 vi.mock('./routes/design/queue', () => ({ DesignQueue: () => <h1>screen queue</h1> }))
 vi.mock('./routes/design/task', () => ({ DesignTaskPage: () => <h1>screen task</h1> }))

@@ -29,29 +29,46 @@ function TaskSub({ task, stores }: { task: DesignTaskCard; stores: Stores }) {
   )
 }
 
-/** Picture, title, one quiet line. The title is a real link, so it opens in a new tab; the row opens the same page. `state` goes with it in the router. */
-export function TaskCell({ task, stores, href, state }: { task: DesignTaskCard; stores: Stores; href: string; state?: unknown }) {
+/** The quiet line where the store has a place of its own: the code of the task and its SKU. */
+export function TaskCodes({ task }: { task: Pick<DesignTaskCard, 'name' | 'sku'> }) {
+  return (
+    <span className="font-mono text-[12.5px]">
+      {task.name}
+      {task.sku ? `, ${task.sku}` : ''}
+    </span>
+  )
+}
+
+/**
+ * Picture, title, one quiet line. The title is a real link, so it opens in a new tab; the row opens the same page. `state` goes
+ * with it in the router. No `href`: the row alone opens it. `picture` and `sub` take the place of the plain ones.
+ */
+export function TaskCell({ task, stores, href, state, picture, sub }: { task: DesignTaskCard; stores: Stores; href: string | null; state?: unknown; picture?: ReactNode; sub?: ReactNode }) {
   const title = taskTitle(task)
   return (
     <div className="flex min-w-0 items-center gap-3">
-      <TaskPicture task={task} />
+      {picture ?? <TaskPicture task={task} />}
       <div className="min-w-0">
         <div className="flex min-w-0 items-center gap-1.5">
-          <Link to={href} state={state} title={title} className="truncate font-semibold text-fg hover:text-fg">
-            {title}
-          </Link>
+          {href === null ? (
+            <span title={title} className="truncate font-semibold">
+              {title}
+            </span>
+          ) : (
+            <Link to={href} state={state} title={title} className="truncate font-semibold text-fg hover:text-fg">
+              {title}
+            </Link>
+          )}
           {task.is_legacy ? <LarkTag /> : null}
         </div>
-        <div className="truncate text-[12.5px] text-muted">
-          <TaskSub task={task} stores={stores} />
-        </div>
+        <div className="truncate text-[12.5px] text-muted">{sub ?? <TaskSub task={task} stores={stores} />}</div>
       </div>
     </div>
   )
 }
 
-/** What a card of a phone shows of a task. `title` takes the place of the plain name, e.g. a link. */
-export function CardBody({ task, stores, title }: { task: DesignTaskCard; stores: Stores; title?: ReactNode }) {
+/** What a card of a phone shows of a task. `title` takes the place of the plain name, e.g. a link; `sub` that of the quiet line. */
+export function CardBody({ task, stores, title, sub }: { task: DesignTaskCard; stores: Stores; title?: ReactNode; sub?: ReactNode }) {
   return (
     <div className="grid gap-2.5">
       <div className="flex min-w-0 items-center gap-3">
@@ -60,9 +77,7 @@ export function CardBody({ task, stores, title }: { task: DesignTaskCard; stores
           <div className="font-semibold leading-snug [overflow-wrap:anywhere]">
             {title ?? taskTitle(task)} {task.is_legacy ? <LarkTag /> : null}
           </div>
-          <div className="text-[12.5px] text-muted">
-            <TaskSub task={task} stores={stores} />
-          </div>
+          <div className="text-[12.5px] text-muted [overflow-wrap:anywhere]">{sub ?? <TaskSub task={task} stores={stores} />}</div>
         </div>
       </div>
       <div className="flex items-center justify-between gap-2">
