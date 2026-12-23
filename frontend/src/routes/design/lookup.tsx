@@ -47,17 +47,12 @@ import { taskTitle } from '../../lib/task-look'
 import type { DesignStoreOption, DesignTaskRow } from '../../types/design-board'
 import { DesignBoard } from './board'
 import { storesOf } from './board-scope'
-import { FILTER_STATE, filterTags, filtersOf, kindFrom, NO_FILTER, pickFilters, type LookupPatch, type PickFilter } from './lookup-filters'
+import { FILTER_STATE, filterTags, filtersOf, kindFrom, NO_FILTER, orderFrom, pickFilters, type LookupPatch, type PickFilter } from './lookup-filters'
 
 const LABEL = 'Bảng thiết kế'
 const TOAST_MS = 6000
 /** A design partner keeps no saved view: the Workspace's views may name staff (`partner_access`). */
 const PARTNER_ROLE = 'VET Design Partner'
-
-/** The order without a choice: open tasks by deadline, then the closed ones. Its column, "Hạn", is marked as sorted. */
-const DEFAULT_ORDER = 'open_first'
-const DUE_UP = 'due asc'
-const SORTS = ['theme asc', 'theme desc', 'work asc', 'work desc', 'designer asc', 'designer desc', 'due desc']
 
 const URL_STATE = {
   ...FILTER_STATE,
@@ -138,8 +133,7 @@ function LookupScreen({ mayCreate: mayAsk, mayGrid }: { mayCreate: boolean; mayG
   // An order task comes from its order: nobody makes one here.
   const mayCreate = mayAsk && kind !== 'order'
   const page = Math.max(1, url.page)
-  const sort = SORTS.find((known) => known === url.sort) ?? ''
-  const order = sort || DEFAULT_ORDER
+  const { order, column: sort, text: orderText } = orderFrom(url.sort, url.assigned)
   const filters = filtersOf(url)
   const rows = useDesignRows(filters, page, order)
   const options = useDesignBoardOptions()
@@ -258,8 +252,9 @@ function LookupScreen({ mayCreate: mayAsk, mayGrid }: { mayCreate: boolean; mayG
             <FilterTags tags={tags} onClearAll={clearAll} className="flex-nowrap [&>*]:shrink-0" />
           </>
         ) : (
-          'Chưa lọc gì'
+          <span>Chưa lọc gì</span>
         )}
+        {orderText ? <span className="ml-auto shrink-0 pl-3">{orderText}</span> : null}
       </div>
       {options.error ? <ErrorNotice error={options.error} /> : null}
       <div aria-busy={rows.loading || undefined} className={cn('min-h-[640px] transition-opacity duration-150', rows.loading && rows.data && 'opacity-60')}>
@@ -332,7 +327,7 @@ function LookupScreen({ mayCreate: mayAsk, mayGrid }: { mayCreate: boolean; mayG
             </section>
           )
         ) : (
-          <SortedTable columns={columns.map((column) => column.id ?? '')} sort={sort || DUE_UP}>
+          <SortedTable columns={columns.map((column) => column.id ?? '')} sort={sort}>
             <DataTable<DesignTaskRow>
               label={LABEL}
               columns={columns}
@@ -342,8 +337,8 @@ function LookupScreen({ mayCreate: mayAsk, mayGrid }: { mayCreate: boolean; mayG
               loading={false}
               briefPager
               totalNoun="task"
-              sort={sort || DUE_UP}
-              onSortChange={(next) => void setUrl({ sort: next && next !== DUE_UP ? next : null, page: null })}
+              sort={sort}
+              onSortChange={(next) => void setUrl({ sort: next || null, page: null })}
               getRowId={(row) => row.name}
               density="compact"
               openOnRowClick

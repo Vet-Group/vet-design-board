@@ -86,6 +86,46 @@ export function filtersOf(url: LookupUrl): DesignBoardFilters {
   }
 }
 
+/** What the list may be ordered by (`design_board.rows`), also by links and saved views from before; named when no column shows it. */
+const ORDER_LABEL: Record<string, string> = {
+  theme: 'Task',
+  work: 'Trạng thái',
+  designer: 'Designer',
+  due: 'Hạn',
+  deadline: 'Hạn',
+  sku: 'SKU',
+  priority: 'Ưu tiên',
+  requested_at: 'Ngày yêu cầu',
+  done_day: 'Ngày xong',
+}
+const COLUMNS = ['theme', 'work', 'designer', 'due']
+
+export interface LookupOrder {
+  /** What the server is asked. */
+  order: string
+  /** The column that shows it, as `DataTable` names a sort; empty when none does. */
+  column: string
+  /** The order in words when no column shows it. */
+  text: string | null
+}
+
+/**
+ * The order of the list for `sort` of the address. Without one, or with one the server does not know: the open tasks by deadline,
+ * then the closed ones, which is no plain order of "Hạn", so that column is not marked.
+ */
+export function orderFrom(sort: string | null, assigned: LookupUrl['assigned']): LookupOrder {
+  const [field = '', way = 'asc', ...rest] = (sort ?? '').trim().split(/\s+/)
+  const direction = way.toLowerCase()
+  const known = !rest.length && (direction === 'asc' || direction === 'desc')
+  // A designer's queue has one order, and only their own tasks have it; elsewhere the server reads it as none.
+  if (known && field === 'queue' && assigned === 'me') return { order: 'queue', column: '', text: 'Xếp theo hạn, việc chờ duyệt sau cùng' }
+  // The bare "deadline" was the order of a list nobody had sorted.
+  if (!known || !Object.hasOwn(ORDER_LABEL, field) || sort?.trim() === 'deadline') return { order: 'open_first', column: '', text: 'Việc đang mở trước, xếp theo hạn' }
+  const shown = field === 'deadline' ? 'due' : field
+  if (COLUMNS.includes(shown)) return { order: `${field} ${direction}`, column: `${shown} ${direction}`, text: null }
+  return { order: `${field} ${direction}`, column: '', text: `Xếp theo ${ORDER_LABEL[field]}, ${direction === 'asc' ? 'tăng dần' : 'giảm dần'}` }
+}
+
 export interface PickFilter {
   key: 'store' | 'kind' | 'status' | 'designer' | 'due' | 'legacy'
   label: string

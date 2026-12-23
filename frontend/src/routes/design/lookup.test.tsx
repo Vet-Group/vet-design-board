@@ -101,14 +101,23 @@ beforeEach(() => {
 afterEach(settleThenCleanup)
 
 describe('the lookup list', () => {
-  it('reads every task, the open ones first, and marks the column it is ordered by', async () => {
+  it('reads every task, the open ones first, and marks the column a person orders it by', async () => {
     open()
     expect(last()).toEqual({ filters: {}, page: 1, sort: 'open_first' })
     expect(within(table()).getAllByRole('columnheader').map((head) => head.textContent)).toEqual(['Task', 'Trạng thái', 'Loại', 'Store', 'Designer', 'Hạn'])
     const due = () => within(table()).getByRole('columnheader', { name: 'Hạn' })
-    expect(due().getAttribute('aria-sort')).toBe('ascending')
+    // Closed tasks follow the open ones: no column alone says that, so none is marked and the words do.
+    const marked = () => within(table()).getAllByRole('columnheader').filter((head) => ['ascending', 'descending'].includes(head.getAttribute('aria-sort') ?? ''))
+    expect(marked()).toEqual([])
+    expect(screen.getByText('Việc đang mở trước, xếp theo hạn')).toBeTruthy()
     expect(screen.getByText('Chưa lọc gì')).toBeTruthy()
 
+    await userEvent.click(within(due()).getByRole('button'))
+    expect(last().sort).toBe('due asc')
+    expect(due().getAttribute('aria-sort')).toBe('ascending')
+    expect(marked()).toHaveLength(1)
+    expect(screen.queryByText('Việc đang mở trước, xếp theo hạn')).toBeNull()
+    await waitFor(() => expect(param('sort')).toBe('due asc'))
     await userEvent.click(within(due()).getByRole('button'))
     expect(last().sort).toBe('due desc')
     expect(due().getAttribute('aria-sort')).toBe('descending')
@@ -119,10 +128,36 @@ describe('the lookup list', () => {
     }
     // Neither the kind nor the store can be ordered by at the database.
     for (const name of ['Loại', 'Store']) expect(within(within(table()).getByRole('columnheader', { name })).queryByRole('button')).toBeNull()
-    await userEvent.click(within(due()).getByRole('button'))
-    expect(last().sort).toBe('open_first')
+    for (const sort of ['due asc', 'due desc', 'open_first']) {
+      await userEvent.click(within(due()).getByRole('button'))
+      expect(last().sort).toBe(sort)
+    }
+    expect(marked()).toEqual([])
     // The address is written a moment after the list is read.
     await waitFor(() => expect(param('sort')).toBeNull())
+  })
+
+  it.each([
+    ['sku desc', 'sku desc', null, 'Xếp theo SKU, giảm dần'],
+    ['done_day desc', 'done_day desc', null, 'Xếp theo Ngày xong, giảm dần'],
+    ['requested_at', 'requested_at asc', null, 'Xếp theo Ngày yêu cầu, tăng dần'],
+    ['priority desc', 'priority desc', null, 'Xếp theo Ưu tiên, giảm dần'],
+    ['deadline desc', 'deadline desc', 'Hạn', null],
+    ['due asc', 'due asc', 'Hạn', null],
+    ['theme desc', 'theme desc', 'Task', null],
+    ['queue&assigned=me', 'queue', null, 'Xếp theo hạn, việc chờ duyệt sau cùng'],
+    // Not an order here: the server refuses the first two, and reads the queue of anyone else as none.
+    ['points desc', 'open_first', null, 'Việc đang mở trước, xếp theo hạn'],
+    ['sku down', 'open_first', null, 'Việc đang mở trước, xếp theo hạn'],
+    ['queue', 'open_first', null, 'Việc đang mở trước, xếp theo hạn'],
+    ['deadline', 'open_first', null, 'Việc đang mở trước, xếp theo hạn'],
+  ])('orders by "%s" of a link or a saved view as %s, and says so', (sort, asked, column, text) => {
+    open(`/design/board?sort=${sort}`)
+    expect(last().sort).toBe(asked)
+    const marked = within(table()).getAllByRole('columnheader').filter((head) => ['ascending', 'descending'].includes(head.getAttribute('aria-sort') ?? ''))
+    expect(marked.map((head) => head.textContent)).toEqual(column ? [column] : [])
+    if (text) expect(screen.getByText(text)).toBeTruthy()
+    else expect(screen.queryByText(/^Xếp theo|^Việc đang mở/)).toBeNull()
   })
 
   it('takes a filter from each control, says it, and takes it off', async () => {
