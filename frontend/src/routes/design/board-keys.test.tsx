@@ -480,9 +480,9 @@ describe('the keys of the board', () => {
     expect(new URLSearchParams(window.location.search).get('mine')).toBeNull()
   })
 
-  it('turns the view of the role\'s own "Việc của tôi" with Q, as its button does, and says so in the hint', async () => {
+  it('turns the view of the role\'s own "Việc thiết kế" with Q, as its button does, and says so in the hint', async () => {
     renderBoard(['VET Designer'])
-    expect(screen.getByRole('button', { name: 'Việc của tôi' }).getAttribute('aria-keyshortcuts')).toBe('Q')
+    expect(screen.getByRole('button', { name: 'Việc thiết kế' }).getAttribute('aria-keyshortcuts')).toBe('Q')
     press('q')
     await waitFor(() => expect(new URLSearchParams(window.location.search).get('assigned')).toBe('me'))
     // The choice kept: the role's view is on (the key of "all" is gone).
@@ -491,7 +491,7 @@ describe('the keys of the board', () => {
     await waitFor(() => expect(new URLSearchParams(window.location.search).get('assigned')).toBeNull())
     expect(window.localStorage.getItem(`vet.design.board.preset:${USER}`)).toBe('all')
     press('?')
-    expect(await within(await screen.findByRole('dialog', { name: 'Phím tắt của bảng' })).findByText('Bật hoặc tắt "Việc của tôi"')).toBeTruthy()
+    expect(await within(await screen.findByRole('dialog', { name: 'Phím tắt của bảng' })).findByText('Bật hoặc tắt "Việc thiết kế"')).toBeTruthy()
   })
 
   it('names the keys of the SKU search, the "Của tôi" toggle and "Tạo task" for assistive technology', () => {

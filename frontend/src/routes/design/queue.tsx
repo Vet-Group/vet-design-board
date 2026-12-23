@@ -56,7 +56,7 @@ import { taskTitle } from '../../lib/task-look'
 import type { DesignBoardFilters, DesignQueueSummary, DesignStoreOption, DesignTaskRow } from '../../types/design-board'
 
 const TOAST_MS = 6000
-const LABEL = 'Việc của tôi'
+const LABEL = 'Việc thiết kế'
 
 /** The groups of the queue, each with the status it asks the rows for; its count is the one of the same key (`summary`). */
 const TABS = [

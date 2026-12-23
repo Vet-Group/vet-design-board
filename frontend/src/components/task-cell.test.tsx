@@ -55,7 +55,7 @@ describe('TaskCards', () => {
             path="/queue"
             element={
               <TaskCards
-                label="Việc của tôi"
+                label="Việc thiết kế"
                 rows={rows}
                 stores={stores}
                 hrefOf={(task) => `/task/${task.name}`}

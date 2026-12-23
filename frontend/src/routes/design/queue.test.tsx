@@ -111,7 +111,7 @@ function renderQueue(url = '/design/queue', features = WORK) {
 }
 
 const param = (key: string) => new URLSearchParams(window.location.search).get(key)
-const lines = () => within(screen.getByRole('table', { name: 'Việc của tôi' })).getAllByRole('row').slice(1)
+const lines = () => within(screen.getByRole('table', { name: 'Việc thiết kế' })).getAllByRole('row').slice(1)
 const tab = (name: RegExp) => within(screen.getByRole('group', { name: 'Nhóm việc' })).getByRole('button', { name })
 const next = () => screen.getByRole('region', { name: 'Việc tiếp theo' })
 const toast = () => screen.getByRole('status', { name: 'Kết quả thao tác' })
@@ -178,7 +178,7 @@ describe('DesignQueue: tabs and search', () => {
       expect(state.asked.at(-1)?.filters).toEqual({ assigned: 'me_or_claimable', open: 1, legacy: 0, ...(status && { status }) })
       expect(next().textContent).toBe(above)
       // The list starts at the same place: it follows the bar of tabs, in a box of a least height.
-      expect(screen.getByRole('region', { name: 'Bảng Việc của tôi' }).closest('.min-h-\\[520px\\]')).toBeTruthy()
+      expect(screen.getByRole('region', { name: 'Bảng Việc thiết kế' }).closest('.min-h-\\[520px\\]')).toBeTruthy()
     }
     await waitFor(() => expect(param('tab')).toBe('paused'))
   })
@@ -231,7 +231,7 @@ describe('DesignQueue: the table', () => {
     renderQueue()
     const head = (name: string) => screen.getByRole('columnheader', { name })
     expect(head('Hạn').getAttribute('aria-sort')).toBe('ascending')
-    const frame = () => (screen.getByRole('region', { name: 'Bảng Việc của tôi' }).parentElement as HTMLElement).className
+    const frame = () => (screen.getByRole('region', { name: 'Bảng Việc thiết kế' }).parentElement as HTMLElement).className
     expect(frame()).toContain('[&_td:nth-child(5)]:bg-')
     await userEvent.click(within(head('Trạng thái')).getByRole('button'))
     expect(state.asked.at(-1)?.sort).toBe('work asc')
@@ -426,7 +426,7 @@ describe('DesignQueue on a phone', () => {
     state.tasks = [row({ name: 'DT-9', theme: 'Việc thử', claimable: true }), ...TASKS]
     renderQueue()
     expect(screen.queryByRole('table')).toBeNull()
-    const cards = within(screen.getByRole('region', { name: 'Việc của tôi' })).getAllByRole('listitem')
+    const cards = within(screen.getByRole('region', { name: 'Việc thiết kế' })).getAllByRole('listitem')
     expect(cards).toHaveLength(6)
     await userEvent.click(within(cards[0] as HTMLElement).getByRole('button', { name: 'Nhận việc' }))
     expect(claimRun).toHaveBeenCalledOnce()

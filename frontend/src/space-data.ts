@@ -19,7 +19,7 @@ export const SPACE = {
   order: 10,
   sub: [
     // First, so that "Thiết kế" opens on it for who works on tasks: the shell opens the first screen a person may see.
-    { id: 'design-queue', label: 'Việc của tôi', path: '/design/queue', features: ['design.task.work'], count: { method: 'vet_design_board.screens.design_queue.menu_count' } },
+    { id: 'design-queue', label: 'Việc thiết kế', path: '/design/queue', features: ['design.task.work'], count: { method: 'vet_design_board.screens.design_queue.menu_count' } },
     { id: 'design-board', label: 'Bảng thiết kế', path: '/design/board', features: ['design.board.read'] },
     { id: 'design-library', label: 'Thư viện thiết kế', path: '/design/library', features: ['design.board.read'] },
     { id: 'design-team', label: 'Tải việc của nhóm', path: '/design/team', features: ['design.points.manage'] },

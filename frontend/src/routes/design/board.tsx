@@ -188,7 +188,7 @@ interface Preset {
  */
 const PRESETS: Record<BoardPresetId, Preset> = {
   review: { label: 'Chờ duyệt', on: { status: 'submitted', view: 'list' }, off: { status: null }, active: (url) => url.status === 'submitted' && (url.view === 'list' || url.view === 'gallery' || url.view === 'grid'), counted: 1, keyed: false },
-  mine: { label: 'Việc của tôi', on: { assigned: 'me', open: 1, asked: null, mine: null, designer: null, unassigned: null, sort: QUEUE_SORT }, off: { assigned: null, open: null }, active: (url) => url.assigned === 'me' && Boolean(url.open), counted: 2, keyed: true },
+  mine: { label: 'Việc thiết kế', on: { assigned: 'me', open: 1, asked: null, mine: null, designer: null, unassigned: null, sort: QUEUE_SORT }, off: { assigned: null, open: null }, active: (url) => url.assigned === 'me' && Boolean(url.open), counted: 2, keyed: true },
   queue: { label: 'Việc cần làm', on: { assigned: 'me_or_none', open: 1, asked: null, mine: null, designer: null, unassigned: null }, off: { assigned: null, open: null }, active: (url) => url.assigned === 'me_or_none' && Boolean(url.open), counted: 2, keyed: true },
   requested: { label: 'Tôi yêu cầu', on: { mine: 1 }, off: { mine: null }, active: (url) => Boolean(url.mine), counted: 1, keyed: true },
 }

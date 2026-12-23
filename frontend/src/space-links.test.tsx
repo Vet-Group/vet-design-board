@@ -96,7 +96,7 @@ describe('a link to a task sent before it had a page', () => {
     follow(link, ['fulfillment.design_task'])
     expect((await screen.findByRole('heading', { level: 1 })).textContent).toBe('Mèo')
     // The task alone: no way to the board they may not read.
-    expect(screen.queryByRole('link', { name: /Bảng thiết kế|Việc của tôi/ })).toBeNull()
+    expect(screen.queryByRole('link', { name: /Bảng thiết kế|Việc thiết kế/ })).toBeNull()
   })
 
   it('shows nothing of the task to a person with no right to it, and does not ask for it', () => {

@@ -35,7 +35,7 @@ import type { DesignBoardOptions, DesignTaskFields, DesignTaskSheet as SheetData
 
 const QUEUE_PATH = '/design/queue'
 const FROM: Record<ListContext['from'], { back: string; within: string }> = {
-  queue: { back: 'Việc của tôi', within: 'trong hàng việc' },
+  queue: { back: 'Việc thiết kế', within: 'trong hàng việc' },
   board: { back: 'Bảng thiết kế', within: 'trong bộ lọc' },
   team: { back: 'Tải việc của nhóm', within: 'trong danh sách' },
   library: { back: 'Thư viện thiết kế', within: 'trong thư viện' },

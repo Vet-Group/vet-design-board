@@ -174,7 +174,7 @@ describe('the page', () => {
   it('is one screen for a task that is not there and one of a store the person may not see', () => {
     open('/design/task/T404')
     expect(heading()).toBe('Không có task này')
-    expect(screen.getByRole('link', { name: 'Về Việc của tôi' }).getAttribute('href')).toBe('/design/queue')
+    expect(screen.getByRole('link', { name: 'Về Việc thiết kế' }).getAttribute('href')).toBe('/design/queue')
   })
 
   it('only reads a task from Lark', () => {
@@ -189,7 +189,7 @@ describe('the page', () => {
     state.tasks.T1 = orderTask('T1', { status: 'done', points: null, points_status: null })
     open('/design/task/T1', { features: ['fulfillment.design_task'], context: from(['T1', 'T2']) })
     expect(heading()).toBe('Việc T1')
-    expect(screen.queryByRole('link', { name: /Việc của tôi|Bảng thiết kế/ })).toBeNull()
+    expect(screen.queryByRole('link', { name: /Việc thiết kế|Bảng thiết kế/ })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Sau' })).toBeNull()
     expect(screen.queryByRole('textbox', { name: 'Viết trả lời' })).toBeNull()
     expect(get).not.toHaveBeenCalled()
@@ -339,12 +339,12 @@ describe('the list around the task', () => {
   it('goes back to the very list it came from', async () => {
     state.tasks.T1 = task('T1')
     open('/design/task/T1', { context: from(['T1']) })
-    await userEvent.click(screen.getByRole('link', { name: 'Việc của tôi' }))
+    await userEvent.click(screen.getByRole('link', { name: 'Việc thiết kế' }))
     expect(await screen.findByText('at /design/queue?tab=active&page=2&q=mug')).toBeTruthy()
   })
 
   it.each([
-    [WORK, 'Việc của tôi', '/design/queue'],
+    [WORK, 'Việc thiết kế', '/design/queue'],
     [DECIDE, 'Bảng thiết kế', '/design/board'],
   ])('opened from a link it has no neighbours, and a way back by right', (features, label, href) => {
     state.tasks.T1 = task('T1')
@@ -450,7 +450,7 @@ describe('the list around the task', () => {
     state.tasks.T1 = task('T1')
     open('/design/task/T1')
     await userEvent.type(screen.getByRole('textbox', { name: 'Viết trả lời' }), 'Đang dở')
-    await userEvent.click(screen.getByRole('link', { name: 'Việc của tôi' }))
+    await userEvent.click(screen.getByRole('link', { name: 'Việc thiết kế' }))
     await userEvent.click(await screen.findByRole('button', { name: 'Bỏ và rời đi' }))
     expect(await screen.findByText('at /design/queue')).toBeTruthy()
   })

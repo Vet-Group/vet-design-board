@@ -86,12 +86,12 @@ describe('the data of the space', () => {
     expect(SPACE.sub.find((screen) => screen.id === 'design-team')?.features).toEqual(['design.points.manage'])
   })
 
-  it('counts "Việc của tôi" alone, with a method of this app', () => {
+  it('counts "Việc thiết kế" alone, with a method of this app', () => {
     const counted = SPACE.sub.flatMap((screen) => (screen.count ? [[screen.id, screen.count.method]] : []))
     expect(counted).toEqual([['design-queue', 'vet_design_board.screens.design_queue.menu_count']])
   })
 
-  it('opens on "Việc của tôi" for a person who takes design work, and on the board for the others', () => {
+  it('opens on "Việc thiết kế" for a person who takes design work, and on the board for the others', () => {
     // The shell opens the first screen the person may see.
     expect(SPACE.sub.slice(0, 2).map((screen) => screen.id)).toEqual(['design-queue', 'design-board'])
     expect(SPACE.sub[0]?.features).toEqual(['design.task.work'])

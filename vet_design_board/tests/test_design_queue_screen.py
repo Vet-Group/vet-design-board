@@ -350,7 +350,7 @@ class TestSummary(Reads, BoardCase):
 
 
 class TestMenuCount(Reads, BoardCase):
-	"""The number beside "Việc của tôi" in the menu."""
+	"""The number beside "Việc thiết kế" in the menu."""
 
 	def test_it_is_the_tab_that_shows_every_task_and_only_for_who_works_on_them(self):
 		held = self.new(work_type="video", product="VMUG")["task"]

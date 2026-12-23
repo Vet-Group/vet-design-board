@@ -1,4 +1,4 @@
-"""A designer's queue ("Việc của tôi", `/design/queue`), for a person with `design.task.work`: what is given to them and what
+"""A designer's queue ("Việc thiết kế", `/design/queue`), for a person with `design.task.work`: what is given to them and what
 nobody holds yet and they may claim, on the board's own tasks that are still open (`QUEUE`).
 
 `summary(find)` is what stands around the list: how many tasks each tab holds, how many are late and due today, and the
@@ -42,7 +42,7 @@ def summary(find: str | None = None) -> dict:
 
 @frappe.whitelist(methods=["GET"])
 def menu_count() -> int:
-	"""The number beside "Việc của tôi" in the menu: the tasks of the tab that shows them all."""
+	"""The number beside "Việc thiết kế" in the menu: the tasks of the tab that shows them all."""
 	access.require(WORK)
 	return _count()
 
