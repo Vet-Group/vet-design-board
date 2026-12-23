@@ -407,20 +407,16 @@ describe('DesignOverview', () => {
 
     it('opens the list of that screen from a count, and from the figures of the Lead', async () => {
       renderOverview('/design/overview?scope=order&store=E2EDS&type=video', LEAD)
-      expect(within(rowNamed('Designer One')).getAllByRole('link')[0]?.getAttribute('href')).toBe(`/design/orders?view=list&status=todo&store=E2EDS&designer=${encodeURIComponent(DESIGNER)}&legacy=0`)
-      expect(within(rowNamed('Tổng')).getAllByRole('link').at(-1)?.getAttribute('href')).toBe('/design/orders?view=list&status=todo&store=E2EDS&legacy=0')
+      expect(within(rowNamed('Designer One')).getAllByRole('link')[0]?.getAttribute('href')).toBe(`/design/board?view=list&kind=order&status=todo&store=E2EDS&designer=${encodeURIComponent(DESIGNER)}&legacy=0`)
+      expect(within(rowNamed('Tổng')).getAllByRole('link').at(-1)?.getAttribute('href')).toBe('/design/board?view=list&kind=order&status=todo&store=E2EDS&legacy=0')
       await userEvent.click(screen.getByRole('button', { name: 'Chỉ số' }))
       const waiting = await screen.findByText(/^Chờ duyệt lâu nhất · bây giờ$/)
-      expect(within(waiting.parentElement as HTMLElement).getByRole('link', { name: /^Chờ duyệt lâu nhất: / }).getAttribute('href')).toBe('/design/orders?view=list&status=submitted&legacy=0&store=E2EDS')
+      expect(within(waiting.parentElement as HTMLElement).getByRole('link', { name: /^Chờ duyệt lâu nhất: / }).getAttribute('href')).toBe('/design/board?view=list&kind=order&status=submitted&legacy=0&store=E2EDS')
     })
 
-    it.each([
-      ['templates', '/design/templates'],
-      ['video', '/design/video'],
-      ['internal', '/design/internal'],
-    ])('opens the %s screen on %s', (scope, path) => {
+    it.each(['templates', 'video', 'internal'])('opens the list of the kind %s on its counts', (scope) => {
       renderOverview(`/design/overview?scope=${scope}`)
-      expect(within(rowNamed('Tổng')).getAllByRole('link').at(-1)?.getAttribute('href')).toBe(`${path}?view=list&status=todo&legacy=0`)
+      expect(within(rowNamed('Tổng')).getAllByRole('link').at(-1)?.getAttribute('href')).toBe(`/design/board?view=list&kind=${scope}&status=todo&legacy=0`)
     })
 
     it('clears the screen with the other filters of an empty answer', async () => {

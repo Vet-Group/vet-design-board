@@ -17,10 +17,6 @@ export const SPACE = {
     // First, so that "Thiết kế" opens on it for who works on tasks: the shell opens the first screen a person may see.
     { id: 'design-queue', label: 'Việc của tôi', path: '/design/queue', features: ['design.task.work'] },
     { id: 'design-board', label: 'Bảng thiết kế', path: '/design/board', features: ['design.board.read'] },
-    { id: 'design-templates', label: 'Mẫu thiết kế store', path: '/design/templates', features: ['design.board.read'] },
-    { id: 'design-video', label: 'Video', path: '/design/video', features: ['design.board.read'] },
-    { id: 'design-orders', label: 'Trả đơn khách', path: '/design/orders', features: ['design.task.work', 'design.points.manage'] },
-    { id: 'design-internal', label: 'Thiết kế công ty', path: '/design/internal', features: ['design.board.read'] },
     { id: 'design-requests', label: 'Yêu cầu thiết kế', path: '/design/requests', features: ['design.task.work'] },
     { id: 'design-overview', label: 'Tổng quan thiết kế', path: '/design/overview', features: ['design.board.read', 'design.points.read'] },
     { id: 'design-points', label: 'Điểm thiết kế', path: '/design/points', features: ['design.points.read', 'design.task.work'] },

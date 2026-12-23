@@ -767,7 +767,7 @@ function columnsOf(board: DesignBoardColumns): ColumnView[] {
  * Bảng thiết kế (`/design/board`): every design task of the person's stores by status, or as a list, under filters kept
  * in the address. A card opens the page of its task. A card dragged onto another column takes the move that leads there, and the Ctrl+K
  * palette of the Workspace finds a task (`DesignTaskResults`). "Tạo task" for people who ask for design. With a `scope`
- * (`/design/templates`, `/video`, `/orders`, `/internal`) it is the same board locked to a part of the tasks by its route.
+ * it is the same board locked to a part of the tasks.
  * `gridOnly`: the grid of the lookup list (`lookup.tsx`), whose one other view is that list.
  */
 export function DesignBoard({ scope, gridOnly = false }: { scope?: DesignBoardScope; gridOnly?: boolean } = {}) {

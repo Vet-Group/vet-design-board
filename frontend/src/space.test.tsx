@@ -8,7 +8,6 @@ import { DESIGN_FEATURE } from './lib/design-board-api'
 import BoardSpace from './space'
 import { SPACE } from './space-data'
 
-vi.mock('./routes/design/board', () => ({ DesignBoard: ({ scope }: { scope?: string }) => <h1>{`screen ${scope ?? 'board'}`}</h1> }))
 vi.mock('./routes/design/lookup', () => ({ DesignLookup: () => <h1>screen board</h1> }))
 vi.mock('./routes/design/points', () => ({ DesignPoints: () => <h1>screen points</h1> }))
 vi.mock('./routes/design/queue', () => ({ DesignQueue: () => <h1>screen queue</h1> }))
@@ -73,8 +72,10 @@ describe('the data of the space', () => {
     for (const path of paths) expect(paths.filter((other) => other.startsWith(`${path}/`))).toEqual([])
   })
 
-  it('shows "Trả đơn khách" only to designers and the Creative Lead', () => {
-    expect(SPACE.sub.find((screen) => screen.id === 'design-orders')?.features).toEqual(['design.task.work', 'design.points.manage'])
+  it('lists one board, not a screen for each kind of its tasks', () => {
+    const ids = SPACE.sub.map((screen) => screen.id as string)
+    expect(ids).toContain('design-board')
+    for (const kind of ['templates', 'video', 'orders', 'internal']) expect(ids).not.toContain(`design-${kind}`)
   })
 
   it('opens on "Việc của tôi" for a person who takes design work, and on the board for the others', () => {
@@ -90,11 +91,9 @@ describe('the data of the space', () => {
 })
 
 describe('the routes of the space', () => {
-  // The screens of the board are the same page with a scope: the name of the scope, not of the route.
-  const SCOPE_OF: Record<string, string> = { orders: 'order' }
   it.each(SPACE.sub.map((entry) => [entry.path, entry.id.replace('design-', '')] as const))('open %s', (path, name) => {
     open(path)
-    expect(screen.getByRole('heading', { name: `screen ${SCOPE_OF[name] ?? name}` })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: `screen ${name}` })).toBeTruthy()
   })
 
   // Links sent long since: they have to open the task for good.
@@ -117,6 +116,22 @@ describe('the routes of the space', () => {
   it('keep the board for an address with no task', () => {
     open('/design/board?store=A&task=')
     expect(screen.getByRole('heading', { name: 'screen board' })).toBeTruthy()
+  })
+
+  // The former screens of one kind of tasks.
+  it.each([
+    ['/design/templates', '/design/board?kind=templates'],
+    ['/design/video', '/design/board?kind=video'],
+    ['/design/orders', '/design/board?kind=order'],
+    ['/design/internal', '/design/board?kind=internal'],
+    ['/design/orders?store=A&due=today', '/design/board?kind=order&store=A&due=today'],
+    ['/design/video?view=list&q=a%26b%20c&kind=x', '/design/board?kind=video&view=list&q=a%26b+c'],
+  ])('lead %s to the board of that kind, with its filters, in the place of the link', (link, board) => {
+    open(link, '/design/points')
+    expect(screen.getByRole('heading', { name: 'screen board' })).toBeTruthy()
+    expect(screen.getByTestId('at').textContent).toBe(board)
+    act(() => goBack())
+    expect(screen.getByRole('heading', { name: 'screen points' })).toBeTruthy()
   })
 
   it('open one task under its name, and no page at /design/task itself', () => {
