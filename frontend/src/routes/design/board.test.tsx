@@ -52,9 +52,6 @@ const unclaimRun = vi.fn()
 const resumeRun = vi.fn()
 const pauseRun = vi.fn()
 /** The moves the board showed at once: the card and the column it was sent to. */
-// The date buttons leave the year out only for a day of this year.
-const YEAR = todayInVietnam().slice(0, 4)
-
 const moved: [string, unknown][] = []
 const assignRun = vi.fn()
 const priorityRun = vi.fn()
@@ -264,6 +261,7 @@ beforeEach(() => {
   changeCategoryRun.mockReset()
 })
 afterEach(settleThenCleanup)
+afterEach(() => void vi.useRealTimers())
 
 describe('DesignBoard access and states', () => {
   it('is the not-found page for a person without the board', () => {
@@ -580,6 +578,9 @@ describe('DesignBoard realtime', () => {
     expect(patchRun).not.toHaveBeenCalled()
   })
 })
+
+/** A day on which 01/12 to 05/12 is no preset and needs no year in the label of a date button. */
+const freezeMidDecember = () => vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-15T10:00:00+07:00') })
 
 describe('DesignBoard columns and cards', () => {
   const cards = [
@@ -1436,8 +1437,9 @@ describe('DesignBoard address', () => {
   })
 
   it('asks the server for the days, category, product, requester and theme the address names', () => {
-    renderBoard(`/design/board?from=${YEAR}-12-01&to=${YEAR}-12-05&category=CAT-WRAP&product=MUG&by=seller@example.test&theme=Cats`)
-    expect(lastBoardFilters()).toEqual({ from: `${YEAR}-12-01`, to: `${YEAR}-12-05`, category: 'CAT-WRAP', product: 'MUG', requested_by: 'seller@example.test', theme: 'Cats' })
+    freezeMidDecember()
+    renderBoard('/design/board?from=2026-12-01&to=2026-12-05&category=CAT-WRAP&product=MUG&by=seller@example.test&theme=Cats')
+    expect(lastBoardFilters()).toEqual({ from: '2026-12-01', to: '2026-12-05', category: 'CAT-WRAP', product: 'MUG', requested_by: 'seller@example.test', theme: 'Cats' })
     // The date shows in its own button; each filter of the panel is a chip, and "Lọc" counts the chips.
     expect(screen.getByRole('button', { name: 'Ngày tạo: 01/12 – 05/12' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Lọc (4)' })).toBeTruthy()
@@ -3505,19 +3507,21 @@ describe('"Tạo task" on the screens of the board', () => {
 
 describe('the date filter of the order screen', () => {
   it('calls the day an order task is done "Ngày xong", since it is never approved, and keeps "Ngày duyệt" elsewhere', () => {
-    renderBoard(`/design/orders?done_from=${YEAR}-12-01&done_to=${YEAR}-12-05`, SELLER, ['VET Seller'], 'order')
+    freezeMidDecember()
+    renderBoard('/design/orders?done_from=2026-12-01&done_to=2026-12-05', SELLER, ['VET Seller'], 'order')
     expect(screen.getByRole('button', { name: 'Ngày xong: 01/12 – 05/12' })).toBeTruthy()
     expect(screen.queryByRole('button', { name: /Ngày duyệt/ })).toBeNull()
     cleanup()
-    renderBoard(`/design/video?done_from=${YEAR}-12-01&done_to=${YEAR}-12-05`, SELLER, ['VET Seller'], 'video')
+    renderBoard('/design/video?done_from=2026-12-01&done_to=2026-12-05', SELLER, ['VET Seller'], 'video')
     expect(screen.getByRole('button', { name: 'Ngày duyệt: 01/12 – 05/12' })).toBeTruthy()
   })
 })
 
 describe('the approval day filter and the total of the filters', () => {
   it('asks the server for the days the task was approved', () => {
-    renderBoard(`/design/board?done_from=${YEAR}-12-01&done_to=${YEAR}-12-05`)
-    expect(lastBoardFilters()).toEqual({ done_from: `${YEAR}-12-01`, done_to: `${YEAR}-12-05` })
+    freezeMidDecember()
+    renderBoard('/design/board?done_from=2026-12-01&done_to=2026-12-05')
+    expect(lastBoardFilters()).toEqual({ done_from: '2026-12-01', done_to: '2026-12-05' })
     // The date shows in its own button and is no chip: the panel has nothing set.
     expect(screen.getByRole('button', { name: 'Ngày duyệt: 01/12 – 05/12' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Lọc' })).toBeTruthy()
