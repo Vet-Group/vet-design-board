@@ -86,7 +86,7 @@ describe('the library', () => {
     expect(last().page).toBe(2)
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Store' }), 'E2EDS')
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Loại sản phẩm' }), 'MUG')
-    await userEvent.type(screen.getByRole('searchbox', { name: 'Tìm mã task, SKU' }), 'mug-1')
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Tìm mã task, SKU, số đơn' }), 'mug-1')
     await waitFor(() => expect(last()).toMatchObject({ filters: { ...LIBRARY, design_store: 'E2EDS', product: 'MUG', find: 'mug-1' }, page: 1 }))
   })
 

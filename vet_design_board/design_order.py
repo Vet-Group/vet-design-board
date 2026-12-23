@@ -322,6 +322,65 @@ def of_designs(pairs) -> list[dict]:
 	return found
 
 
+def of_lines(lines) -> list[dict]:
+	"""Every order task made from one of the order items `lines`, the void ones left out: what vet_erp tells by who may know
+	the order of a task on a list (`order_numbers`, `of_order_number`). One plain read, unlike `of_designs`: a list does
+	not wait for a task someone is working on, and nothing is decided here that a stale row could make wrong."""
+	wanted = sorted(set(lines))
+	if not wanted:
+		return []
+	return [
+		{
+			"line": row.order_line,
+			"design": row.order_design,
+			"placement": row.placement,
+			"status": row.status,
+			"fix_requested": bool(cint(row.fix_requested)),
+			"designer": row.designer,
+		}
+		for row in frappe.db.sql(
+			"select order_line, order_design, placement, status, fix_requested, designer "
+			"from `tabVET Design Task` where order_line in %s and work_type = %s and is_legacy = 0 and status != %s",
+			(wanted, ORDER, flow.VOID),
+			as_dict=True,
+		)
+	]
+
+
+def order_numbers(rows: list) -> dict[str, str]:
+	"""The number of the order of each order task among `rows` (with `name`, `work_type`, `order_line`, `placement`) that the
+	session user may know, by the name of the task: vet_erp answers for the whole page in one call, by the rule it shows
+	the item itself by (`line_facts`)."""
+	pairs = {
+		row["name"]: (row["order_line"], row["placement"])
+		for row in rows
+		if row.get("work_type") == ORDER and row.get("order_line") and row.get("placement")
+	}
+	if not pairs:
+		return {}
+	numbers = erp_design.order_numbers_of_tasks(sorted(set(pairs.values())))
+	return {name: numbers[pair] for name, pair in pairs.items() if pair in numbers}
+
+
+def of_order_number(number: str) -> list[str]:
+	"""The order tasks of the order `number` (its whole code, or its number on the sales channel) that the session user may
+	know the order of. A task is of the order by its item and its placement together: another placement of the same item
+	may be somebody else's to know."""
+	pairs = set(erp_design.tasks_of_order_number(number))
+	if not pairs:
+		return []
+	return [
+		row.name
+		for row in frappe.get_all(
+			TASK,
+			filters={"work_type": ORDER, "order_line": ["in", sorted({line for line, _placement in pairs})]},
+			fields=["name", "order_line", "placement"],
+			limit_page_length=0,
+		)
+		if (row.order_line, row.placement) in pairs
+	]
+
+
 def request_fix(design, placement, note) -> dict:
 	"""Send the latest done order task of `design` at `placement` back to its designer with `note`; its points stay. The
 	task stays done but is open work (`flow.column_of`): it gets a fresh deadline of `flow.FIX_WITHIN` from now."""

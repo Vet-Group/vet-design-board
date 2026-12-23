@@ -240,7 +240,7 @@ function LookupScreen({ mayCreate: mayAsk, mayGrid }: { mayCreate: boolean; mayG
         {partner ? null : <SavedViewsMenu key={kind} list={kind ? `design_board_${kind}` : 'design_board'} skipDefault={openedOn.filtered || openedOn.kind !== url.kind} />}
       </SteadyTabs>
       <div role="group" aria-label="Bộ lọc" className="mt-3 flex flex-wrap items-center gap-2 mobile:flex-nowrap">
-        <SearchBox value={url.q ?? ''} onSearch={(text) => setFilter({ q: text.trim() || null })} label="Tìm mã task, SKU" placeholder="Tìm mã task, SKU" />
+        <SearchBox value={url.q ?? ''} onSearch={(text) => setFilter({ q: text.trim() || null })} label="Tìm mã task, SKU, số đơn" placeholder="Tìm mã task, SKU, số đơn" />
         {phone ? (
           <Button size="touch" onClick={() => setFiltering(true)}>
             <ListFilter className="size-4" aria-hidden />

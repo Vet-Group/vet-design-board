@@ -33,7 +33,7 @@ import { CreateTaskDialog, OrderClaimStep } from '../../components/design-task-d
 import { ListSkeleton } from '../../components/list-skeleton'
 import { SortedTable } from '../../components/sorted-table'
 import { SteadyTabs } from '../../components/steady-tabs'
-import { TaskCards, TaskCell, TaskPicture } from '../../components/task-cell'
+import { TaskCards, TaskCell, TaskPicture, TaskSub } from '../../components/task-cell'
 import { Due, KindTag, StatusTag } from '../../components/task-tags'
 import {
   claimEntry,
@@ -211,7 +211,7 @@ function QueueScreen({ mayCreate }: { mayCreate: boolean }) {
           title={LABEL}
           actions={
             <>
-              <SearchBox value={url.q} onSearch={(q) => void setUrl({ q: q.trim() || null, page: null })} label="Tìm mã task, SKU" placeholder="Tìm mã task, SKU" />
+              <SearchBox value={url.q} onSearch={(q) => void setUrl({ q: q.trim() || null, page: null })} label="Tìm mã task, SKU, số đơn" placeholder="Tìm mã task, SKU, số đơn" />
               {mayCreate ? (
                 <Button size="touch" disabled={!options.data} onClick={() => setCreating(true)}>
                   <Plus className="size-4" aria-hidden />
@@ -399,7 +399,7 @@ function NextTaskCard({ task, stores, context }: { task: NonNullable<DesignQueue
         </span>
         <h2 className="m-0 text-[16.5px] font-semibold leading-snug [overflow-wrap:anywhere]">Làm tiếp: {taskTitle(task)}</h2>
         <p className="m-0 text-[13.5px] text-fg-2">
-          <span className="font-mono text-[12.5px]">{task.name}</span>, {stores.find((store) => store.name === task.design_store)?.label || task.design_store}
+          <TaskSub task={task} stores={stores} />
         </p>
       </div>
       <div className="flex items-center gap-5 mobile:col-span-2 mobile:justify-between">

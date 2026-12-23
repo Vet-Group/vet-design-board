@@ -20,22 +20,35 @@ export function TaskPicture({ task, className }: { task: Pick<DesignTaskCard, 'c
   )
 }
 
+/** ", đơn VO-…" after a quiet line, for an order task whose order the person may know. */
+function OrderNumber({ order }: { order?: string | null }) {
+  return order ? (
+    <>
+      , đơn <span className="font-mono text-[12.5px]">{order}</span>
+    </>
+  ) : null
+}
+
 /** The quiet line under a title: the code of the task and its store. */
-function TaskSub({ task, stores }: { task: DesignTaskCard; stores: Stores }) {
+export function TaskSub({ task, stores }: { task: DesignTaskCard; stores: Stores }) {
   return (
     <>
       <span className="font-mono text-[12.5px]">{task.name}</span>, {stores.find((store) => store.name === task.design_store)?.label || task.design_store}
+      <OrderNumber order={task.order} />
     </>
   )
 }
 
 /** The quiet line where the store has a place of its own: the code of the task and its SKU. */
-export function TaskCodes({ task }: { task: Pick<DesignTaskCard, 'name' | 'sku'> }) {
+export function TaskCodes({ task }: { task: Pick<DesignTaskCard, 'name' | 'sku' | 'order'> }) {
   return (
-    <span className="font-mono text-[12.5px]">
-      {task.name}
-      {task.sku ? `, ${task.sku}` : ''}
-    </span>
+    <>
+      <span className="font-mono text-[12.5px]">
+        {task.name}
+        {task.sku ? `, ${task.sku}` : ''}
+      </span>
+      <OrderNumber order={task.order} />
+    </>
   )
 }
 

@@ -120,7 +120,7 @@ function LibraryScreen({ mayLookup }: { mayLookup: boolean }) {
         }
       />
       <div role="group" aria-label="Bộ lọc" className="mb-4 flex flex-wrap items-center gap-2">
-        <SearchBox value={url.q ?? ''} onSearch={(text) => void setUrl({ q: text.trim() || null, page: null })} label="Tìm mã task, SKU" placeholder="Tìm mã task, SKU" />
+        <SearchBox value={url.q ?? ''} onSearch={(text) => void setUrl({ q: text.trim() || null, page: null })} label="Tìm mã task, SKU, số đơn" placeholder="Tìm mã task, SKU, số đơn" />
         <Select aria-label="Store" className={PICK} value={url.store ?? ''} onChange={(event) => void setUrl({ store: event.target.value || null, page: null })}>
           <option value="">Mọi store</option>
           {stores.map((store) => (

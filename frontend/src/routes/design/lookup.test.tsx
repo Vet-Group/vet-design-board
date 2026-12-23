@@ -152,7 +152,7 @@ describe('the lookup list', () => {
     vi.useFakeTimers()
     try {
       open()
-      fireEvent.change(screen.getByRole('searchbox', { name: 'Tìm mã task, SKU' }), { target: { value: 'MUG' } })
+      fireEvent.change(screen.getByRole('searchbox', { name: 'Tìm mã task, SKU, số đơn' }), { target: { value: 'MUG' } })
       act(() => void vi.advanceTimersByTime(100))
       fireEvent.change(screen.getByRole('combobox', { name: 'Hạn' }), { target: { value: 'overdue' } })
       act(() => void vi.advanceTimersByTime(1000))

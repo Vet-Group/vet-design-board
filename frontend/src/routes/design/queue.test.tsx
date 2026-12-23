@@ -186,7 +186,7 @@ describe('DesignQueue: tabs and search', () => {
   it('writes the search to the address, sends it as `find`, and counts the tabs under it', async () => {
     renderQueue()
     const above = next().textContent
-    await userEvent.type(screen.getByRole('searchbox', { name: 'Tìm mã task, SKU' }), 'mug{Enter}')
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Tìm mã task, SKU, số đơn' }), 'mug{Enter}')
     await waitFor(() => expect(param('q')).toBe('mug'))
     expect(state.asked.at(-1)?.filters.find).toBe('mug')
     expect(lines()).toHaveLength(1)

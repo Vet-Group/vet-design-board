@@ -25,7 +25,7 @@ Every read is `frappe.get_list`, so the DocPerms and the store register decide w
 another store is counted nowhere and answers as one that does not exist. Filters: `design_store`, `designer`,
 `work_type`, `status` (or `active`: "Đang làm" and "Cần sửa" together), `due` (`overdue`, `today`, `week`), `mine` (given to me or asked by me), `assigned` (`me`: given to me, as the session says who; `me_or_none`: given to me, or to nobody yet on the board's own tasks; `me_or_claimable`: given to me, or to nobody yet and of a work type I may claim), `asked` (`me`: asked by me), `open` (not done and not
 void, but an order task done with a fix asked of it is open: with `assigned`, a designer's queue), `unassigned` (no designer yet), `legacy` (absent: every task, the board's own first in a column; 0: the board's own tasks; 1: only the
-rows taken over from Lark), `q` (start of the SKU), `find` (start of the SKU, or a whole task id),
+rows taken over from Lark), `q` (start of the SKU), `find` (start of the SKU, a whole task id, or the whole number of an order),
 `all_done`, `cover` (1: only tasks with a picture), `priority` (1: high and urgent, 2: urgent only), `sort` (`priority`: the urgent ones first in each
 column), `from` and `to` (the day the task was asked for, both included), `done_from` and `done_to` (the day it was approved, both
 included: with one of them the done column is not cut to `DONE_DAYS`), `scope` (the screen the board is locked to: `templates`,
@@ -159,6 +159,9 @@ CARD_FIELDS = [
 	"cover_thumb",
 	"cover_source",
 	"brief_shape",
+	# What the number of its order is asked by; neither leaves the server (`_cards`).
+	"order_line",
+	"placement",
 ]
 # The decisions of a round that sent its task back to the designer.
 RETURNS = ("returned", "withdrawn")
@@ -371,8 +374,13 @@ def _where(given: dict) -> tuple[list, list]:
 			# One group among the other filters: a task id finds its task only where the rest and the store scope let it. `q`
 			# stays the start of a SKU alone, as any ten letters read as an id.
 			by_sku = ["sku", "like", _like_start(text)]
-			by_id = ["name", "=", text]
-			where.append(free_filter.joined([by_sku, by_id], "or") if TASK_ID.fullmatch(text) else by_sku)
+			ways = [by_sku]
+			if TASK_ID.fullmatch(text):
+				ways.append(["name", "=", text])
+			# The number of an order finds its tasks, for who may know it. A number has a digit: a word is not looked up.
+			if any(letter.isdigit() for letter in text) and (tasks := design_order.of_order_number(text)):
+				ways.append(["name", "in", tasks])
+			where.append(free_filter.joined(ways, "or") if len(ways) > 1 else by_sku)
 	theme = given.get("theme")
 	if theme not in (None, ""):
 		if not isinstance(theme, str):
@@ -615,13 +623,19 @@ def _category_names(rows: list) -> dict[str, str]:
 def _cards(rows: list) -> list[dict]:
 	"""Rows with the category's name, the names of the people, whether the task is late, whether an order task is due
 	within hours (`due_soon`, `flow.is_due_soon`), the shape of its customer's brief (`brief_shape`), whether the reader
-	may claim it (`claimable`, `flow.claim_problem`), how many orders hold its SKU (`sales`) and the cover: the public
+	may claim it (`claimable`, `flow.claim_problem`), the number of the order of an order task (`order`, None for who may not
+	know it), how many orders hold its SKU (`sales`) and the cover: the public
 	URL of its preview (`cover`) and the private URL of the image it was made from (`cover_full`), never the object key.
 	Fills `rows` in place and returns the same list (`board` relies on it)."""
 	categories = _category_names(rows)
 	now = now_datetime()
 	base = thumbs.public_base() if any(row.get("cover_thumb") for row in rows) else None
+	numbers = design_order.order_numbers(rows)
 	for row in rows:
+		# The item itself stays here: the browser gets the number of its order, for who may know it.
+		row.pop("order_line", None)
+		row.pop("placement", None)
+		row["order"] = numbers.get(row.name)
 		key, source = row.pop("cover_thumb", None), row.pop("cover_source", None)
 		row["cover"] = thumbs.url_for(base, key) if base and key else None
 		row["cover_full"] = source if row["cover"] else None

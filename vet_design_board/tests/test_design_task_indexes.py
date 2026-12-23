@@ -20,6 +20,8 @@ class TestDesignTaskIndexes(IntegrationTestCase):
 		indexes = indexed_columns(f"tab{TASK}")
 		self.assertIn(("status", "is_legacy", "deadline"), indexes)
 		self.assertIn(("work_type", "status"), indexes)
+		# The tasks of a page of order items (`design_order.of_lines`).
+		self.assertIn(("order_line",), indexes)
 
 	def test_adding_them_again_changes_nothing(self):
 		before = indexed_columns(f"tab{TASK}")

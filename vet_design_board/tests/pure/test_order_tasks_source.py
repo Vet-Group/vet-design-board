@@ -1,4 +1,4 @@
-"""What keeps the order tasks narrow, read from the source alone (no site, no Frappe), by pytest: the three functions
+"""What keeps the order tasks narrow, read from the source alone (no site, no Frappe), by pytest: the functions
 vet_erp calls are registered, not whitelisted, and `of_designs` only reads; the file of a designer is put in use by one
 call, made before the task is done; no other module of the app makes that call."""
 
@@ -10,6 +10,7 @@ REGISTERED = {
 	"ORDER_DESIGN_OPEN": "open_for_line",
 	"ORDER_DESIGN_TASKS": "of_designs",
 	"ORDER_DESIGN_FIX": "request_fix",
+	"ORDER_DESIGN_LINE_TASKS": "of_lines",
 }
 WRITES = ("write(", "set_value", ".insert(", ".save(", "db_set", "delete", "_attach(")
 
@@ -22,7 +23,7 @@ def function(name: str) -> ast.FunctionDef:
 	return next(n for n in source().body if isinstance(n, ast.FunctionDef) and n.name == name)
 
 
-def test_the_contract_registers_the_three_functions_of_the_module():
+def test_the_contract_registers_the_functions_of_the_module():
 	tree = ast.parse((APP / "vet_contract.py").read_text(encoding="utf-8"))
 	found = {
 		t.id: ast.literal_eval(node.value)
@@ -52,6 +53,13 @@ def test_the_task_reader_only_reads():
 def test_the_task_reader_locks_the_rows_it_reads():
 	"""vet_erp calls it under the lock of the design row: a plain read would miss a task committed after its snapshot."""
 	assert " for update" in ast.unparse(function("of_designs"))
+
+
+def test_the_reader_by_order_item_is_one_plain_read():
+	"""A list and a search call it: they write nothing and wait for nobody (`test_design_order_numbers` holds a row)."""
+	text = ast.unparse(function("of_lines"))
+	assert not [word for word in WRITES if word in text]
+	assert " for update" not in text and text.count("frappe.db.sql(") == 1
 
 
 def test_the_file_is_taken_in_before_the_task_is_done_and_by_this_module_alone():

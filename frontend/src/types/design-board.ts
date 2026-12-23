@@ -76,6 +76,8 @@ export interface DesignTaskCard {
   is_legacy: 0 | 1
   /** An order task whose file Fulfillment asked to fix: the designer submits again. */
   fix_requested?: 0 | 1
+  /** The number of the order of an order task, for who may know it (`design_order.order_numbers`); null for the others and for any other task. */
+  order?: string | null
   category_name: string | null
   designer_name: string | null
   overdue: boolean
@@ -225,7 +227,7 @@ export interface DesignBoardFilters {
   /** Absent: every task, the board's own first; 0: the board's own tasks only; 1: only the rows taken over from Lark. */
   legacy?: 0 | 1
   q?: string
-  /** A part of the task's name or of its SKU: the search box of a designer's queue. */
+  /** The start of a SKU, a whole task id or the whole number of an order: the search box of the lists. */
   find?: string
   all_done?: 1
   /** Only the tasks with a picture on their card. */

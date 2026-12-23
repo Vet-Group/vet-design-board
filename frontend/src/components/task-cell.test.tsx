@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { card, options } from '../test-support/design-board-fixtures'
-import { CardBody, TaskCards, TaskCell, TaskPicture } from './task-cell'
+import { CardBody, TaskCards, TaskCell, TaskCodes, TaskPicture } from './task-cell'
 
 afterEach(cleanup)
 
@@ -15,6 +15,16 @@ describe('TaskCell', () => {
     render(<TaskCell task={card({ theme: 'Mèo Noel' })} stores={stores} href="/design/task/DT-0001" />, { wrapper: MemoryRouter })
     expect(screen.getByRole('link', { name: 'Mèo Noel' }).getAttribute('href')).toBe('/design/task/DT-0001')
     expect(screen.getByText('DT-0001').parentElement?.textContent).toBe('DT-0001, Demo design store')
+  })
+
+  it('names the order of an order task, only when the server gave it', () => {
+    const task = card({ work_type: 'order', sku: null })
+    const { rerender } = render(<TaskCell task={{ ...task, order: 'VO-0001' }} stores={stores} href="/x" />, { wrapper: MemoryRouter })
+    expect(screen.getByText('DT-0001').parentElement?.textContent).toBe('DT-0001, Demo design store, đơn VO-0001')
+    rerender(<TaskCell task={{ ...task, order: 'VO-0001' }} stores={stores} href="/x" sub={<TaskCodes task={{ ...task, order: 'VO-0001' }} />} />)
+    expect(screen.getByText('DT-0001').parentElement?.textContent).toBe('DT-0001, đơn VO-0001')
+    rerender(<TaskCell task={{ ...task, order: null }} stores={stores} href="/x" />)
+    expect(document.body.textContent).not.toContain('đơn')
   })
 })
 
