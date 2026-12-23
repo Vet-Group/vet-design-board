@@ -419,6 +419,27 @@ describe('the keys of the board', () => {
     expect(unclaimRun).toHaveBeenCalledWith({ task: 'DT-0001', seen_status: 'in_progress' })
   })
 
+  it('takes Ctrl+Z from the moment the toast is on the screen', async () => {
+    readRun.mockResolvedValue(sheet({ task: fields({ name: 'DT-0001', status: 'todo' }), actions: actions(['claim']) }))
+    claimRun.mockResolvedValue('in_progress')
+    unclaimRun.mockResolvedValue('todo')
+    renderBoard(['VET Designer'])
+    const card = cardButton('MUG-ABC61')
+    card.focus()
+    // An observer runs right after the button is drawn, before React runs the effects that wait for the paint.
+    let left: boolean | undefined
+    const observer = new MutationObserver(() => {
+      if (left !== undefined || !screen.queryByRole('button', { name: 'Hoàn tác' })) return
+      left = card.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true }))
+    })
+    observer.observe(document.body, { childList: true, subtree: true })
+    press('t')
+    await waitFor(() => expect(left).toBeDefined())
+    observer.disconnect()
+    expect(left).toBe(false)
+    await waitFor(() => expect(unclaimRun).toHaveBeenCalledTimes(1))
+  })
+
   it('leaves Ctrl+Z alone while a dialog is open over the board', async () => {
     readRun.mockResolvedValue(sheet({ task: fields({ name: 'DT-0001', status: 'todo' }), actions: actions(['claim']) }))
     claimRun.mockResolvedValue('in_progress')
