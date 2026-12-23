@@ -135,6 +135,23 @@ describe('DesignOverview', () => {
     expect(screen.getByRole('button', { name: 'Quá hạn 1' })).toBeTruthy()
   })
 
+  it('counts under "Cần sửa" the done tasks with a fix asked too, as the list its link opens does', async () => {
+    state.overview = query({
+      month: '2026-12',
+      cells: [cell({ returned: 2, fixing: 1, done: 5 }), cell({ designer: OTHER_DESIGNER, designer_name: 'Designer Two', design_store: 'E2EOLD', fixing: 1, done: 1 })],
+    })
+    renderOverview('/design/overview?count=returned')
+    const cells = (name: string) => within(rowNamed(name)).getAllByRole('cell').map((td) => td.textContent)
+    expect(cells('Designer One')).toEqual(['3', '0', '3'])
+    // A fix is all this person has: the count still opens.
+    expect(cells('Designer Two')).toEqual(['0', '1', '1'])
+    expect(within(rowNamed('Designer Two')).getAllByRole('link')[0]?.getAttribute('href')).toBe(`/design/board?view=list&status=returned&store=E2EOLD&designer=${encodeURIComponent(OTHER_DESIGNER)}&legacy=0`)
+    expect(cells('Tổng')).toEqual(['3', '1', '4'])
+    expect(screen.getByRole('button', { name: 'Cần sửa 4' })).toBeTruthy()
+    // The done ones of the month stay as they are.
+    expect(screen.getByRole('button', { name: /^Xong .* 6$/ })).toBeTruthy()
+  })
+
   it('heads the tasks of no store, and opens a store cell of the unassigned row on the unassigned filter', () => {
     state.overview = query({ month: '2026-12', cells: [...CELLS, cell({ designer: null, designer_name: null, design_store: '', todo: 2 })] })
     renderOverview('/design/overview')

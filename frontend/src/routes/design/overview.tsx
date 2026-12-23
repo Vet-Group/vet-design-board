@@ -85,9 +85,13 @@ function matrix(cells: DesignOverviewCell[]): { people: PersonRow[]; stores: str
   return { people: sorted, stores: [...new Set(cells.map((cell) => cell.design_store ?? ''))] }
 }
 
+/** What a cell counts for a status, as the list its link opens holds it: "Cần sửa" also has the done tasks with a fix asked. */
+const countOf = (cell: DesignOverviewCell | undefined, count: DesignOverviewCount): number =>
+  cell ? cell[count] + (count === 'returned' ? (cell.fixing ?? 0) : 0) : 0
+
 const sum = (cells: Iterable<DesignOverviewCell | undefined>, count: DesignOverviewCount): number => {
   let total = 0
-  for (const cell of cells) total += cell?.[count] ?? 0
+  for (const cell of cells) total += countOf(cell, count)
   return total
 }
 
@@ -341,9 +345,9 @@ function Matrix({
               {ordered.map((store) => (
                 <td key={store} className={cellClass}>
                   <Count
-                    value={person.cells.get(store)?.[count] ?? 0}
+                    value={countOf(person.cells.get(store), count)}
                     to={boardLink(store, person.designer, person.designer === null)}
-                    label={name(person.cells.get(store)?.[count] ?? 0, person.name, storeLabel(store))}
+                    label={name(countOf(person.cells.get(store), count), person.name, storeLabel(store))}
                   />
                 </td>
               ))}
