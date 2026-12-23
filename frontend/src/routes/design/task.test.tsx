@@ -99,10 +99,12 @@ function open(path: string, { context = null, features = WORK }: { context?: Lis
       <MemoryRouter initialEntries={[{ pathname, search: search && `?${search}`, state: context }]}>
         <SessionProvider value={{ user: DESIGNER, full_name: 'Designer One', roles: ['VET Designer'] }}>
           <Where />
-          <Routes>
-            <Route path="/design/task/:name" element={<DesignTaskPage />} />
-            <Route path="*" element={null} />
-          </Routes>
+          <main>
+            <Routes>
+              <Route path="/design/task/:name" element={<DesignTaskPage />} />
+              <Route path="*" element={null} />
+            </Routes>
+          </main>
         </SessionProvider>
       </MemoryRouter>
     </FrappeContext.Provider>
@@ -899,6 +901,22 @@ it('pulls the bar down only where the frame leaves room under the page, so the m
   const classes = foot().parentElement!.className.split(' ')
   expect(classes).toContain('mobile:-mb-(--vet-main-pad-y)')
   expect(classes).not.toContain('-mb-(--vet-main-pad-y)')
+})
+
+it('is as wide as the queue, with a bar as wide as the frame around it', () => {
+  // The frame is 1664px wide, and the page in it 1440px.
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
+  const width = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(function (this: Element) { return this.tagName === 'MAIN' ? 1664 : 1440 })
+  try {
+    state.tasks.T1 = task('T1', { status: 'in_progress', designer: DESIGNER })
+    open('/design/task/T1')
+    expect(document.querySelector('.vet-board-wide')).toBeNull()
+    expect(foot().closest('main')).toBeTruthy()
+    expect(foot().parentElement!.style.getPropertyValue('--task-bar-side')).toBe('112px')
+  } finally {
+    width.mockRestore()
+    vi.unstubAllGlobals()
+  }
 })
 
 it.each([

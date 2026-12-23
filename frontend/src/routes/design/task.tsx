@@ -94,7 +94,7 @@ function TaskScreen({ name, rights }: { name: string; rights: Rights }) {
   return (
     <div
       ref={page}
-      className="vet-board-wide flex min-h-[calc(100dvh-var(--vet-header-h)-var(--vet-main-pad-y))] min-w-0 flex-col mobile:min-h-[calc(100dvh-var(--vet-header-h-mobile)-var(--vet-tabbar-h)-2*var(--vet-main-pad-y))]"
+      className="flex min-h-[calc(100dvh-var(--vet-header-h)-var(--vet-main-pad-y))] min-w-0 flex-col mobile:min-h-[calc(100dvh-var(--vet-header-h-mobile)-var(--vet-tabbar-h)-2*var(--vet-main-pad-y))]"
     >
       {board ? (
         <div className="-mt-2 mb-2 flex min-h-9 items-center justify-between gap-3">
@@ -379,7 +379,7 @@ function TaskBody({
       </div>
       <SheetDrop drop={drop} />
 
-      <div className="mb-4 grid grid-cols-1 items-start gap-4 min-[821px]:max-[1180px]:grid-cols-[270px_minmax(0,1fr)] wide:grid-cols-[288px_minmax(0,1fr)_288px]">
+      <div className="mb-4 grid grid-cols-1 items-start gap-4 min-[821px]:max-[1180px]:grid-cols-[270px_minmax(0,1fr)] wide:max-[1760px]:grid-cols-[288px_minmax(0,1fr)_288px] min-[1760px]:grid-cols-[320px_minmax(0,1fr)_320px]">
         <BriefPanel data={data} options={options} nameOf={nameOf} onPriority={changePriority} onSay={onSay} />
         <WorkPanel data={data} nameOf={nameOf} review={review} comparable={!step} onPinned={taken} active={active} setActive={setActive} fresh={fresh} submit={form}>
           <LarkFilesBlock groups={data.lark_files} />
@@ -490,7 +490,7 @@ function TaskSkeleton(): ReactNode {
     <div role="status" aria-label="Đang tải task">
       <Skeleton className="mb-2 h-7 w-2/5" />
       <Skeleton className="mb-4 h-6 w-1/3" />
-      <div className="grid grid-cols-1 items-start gap-4 min-[821px]:max-[1180px]:grid-cols-[270px_minmax(0,1fr)] wide:grid-cols-[288px_minmax(0,1fr)_288px]">
+      <div className="grid grid-cols-1 items-start gap-4 min-[821px]:max-[1180px]:grid-cols-[270px_minmax(0,1fr)] wide:max-[1760px]:grid-cols-[288px_minmax(0,1fr)_288px] min-[1760px]:grid-cols-[320px_minmax(0,1fr)_320px]">
         {['h-[420px]', 'h-[433px]', 'h-[420px] mid:col-span-full'].map((height) => (
           <Skeleton key={height} className={cn('rounded-card', height)} />
         ))}
