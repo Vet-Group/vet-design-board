@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { roundPictures, type Picture, type Review } from '../../components/design-round-images'
 import { Button, Kbd, Popover, PopoverContent, PopoverTrigger, type UiError } from '@vet/ui'
 import { claimCategory, claimNeedsStep, claimWithUndo, type MoveRunner, type UndoMove, skuLabel, useApproveDesignTask, useClaimDesignTask, useDesignTaskRead, useUnclaimDesignTask } from '../../lib/design-board-api'
@@ -241,7 +241,8 @@ export function useBoardKeys({
 
   // What the listeners, bound once, read when a key is pressed.
   const latest = useRef({ cards, enabled, mayDecide, mayCreate, selecting, approveCard, claimCard, lookAt, onDecide, onSelect, onAction, onUndo })
-  useEffect(() => {
+  // A layout effect: a key pressed as soon as the toast is on the screen must already find its undo.
+  useLayoutEffect(() => {
     latest.current = { cards, enabled, mayDecide, mayCreate, selecting, approveCard, claimCard, lookAt, onDecide, onSelect, onAction, onUndo }
   })
 
