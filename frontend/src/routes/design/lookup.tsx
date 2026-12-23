@@ -313,7 +313,8 @@ function LookupScreen({ mayCreate: mayAsk, mayGrid }: { mayCreate: boolean; mayG
                     foot={
                       <>
                         <StatusTag task={task} />
-                        <Due task={task} className="text-right" />
+                        {/* On a line of its own: with the year it stands beside a short status only, and the tiles would differ. */}
+                        <Due task={task} className="w-full" />
                       </>
                     }
                     // A phone has no room for a second target in a tile: a tap opens the task.
@@ -442,7 +443,7 @@ function lookupColumns(stores: readonly DesignStoreOption[], context: ListContex
         )
       },
     },
-    { id: 'due', header: 'Hạn', cell: ({ row }) => <span className="block w-[118px]"><Due task={row.original} /></span> },
+    { id: 'due', header: 'Hạn', cell: ({ row }) => <span className="block w-[128px]"><Due task={row.original} /></span> },
   ]
 }
 

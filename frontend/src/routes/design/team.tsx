@@ -363,7 +363,7 @@ function freeColumns(stores: readonly DesignStoreOption[], context: ListContext,
         )
       },
     },
-    { id: 'due', header: 'Hạn', cell: ({ row }) => <span className="block w-[118px]"><Due task={row.original} /></span> },
+    { id: 'due', header: 'Hạn', cell: ({ row }) => <span className="block w-[128px]"><Due task={row.original} /></span> },
     { id: 'action', header: () => <span className="sr-only">Thao tác</span>, enableSorting: false, cell: ({ row }) => <span className="block w-[98px] text-right">{give(row.original)}</span> },
   ]
 }
@@ -394,7 +394,7 @@ function PersonTasks({ person, back, onClose }: { person: DesignerLoad; back: st
             rows.length ? (
               <ul aria-label={`Việc của ${person.name}`} className="m-0 list-none divide-y divide-divider p-0">
                 {rows.map((task) => (
-                  <li key={task.name} className="grid grid-cols-[118px_minmax(0,1fr)_auto] items-center gap-3 py-2 mobile:grid-cols-[minmax(0,1fr)_auto]">
+                  <li key={task.name} className="grid grid-cols-[132px_minmax(0,1fr)_auto] items-center gap-3 py-2 mobile:grid-cols-[minmax(0,1fr)_auto]">
                     <Due task={task} className="mobile:order-3 mobile:col-span-2" />
                     <Link to={designTaskPath(task.name)} state={context} className="min-w-0 font-medium [overflow-wrap:anywhere]">
                       {taskTitle(task)}

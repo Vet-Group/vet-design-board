@@ -107,7 +107,7 @@ export function pickFilters(url: LookupUrl, options: DesignBoardOptions | null):
     {
       key: 'store',
       label: 'Store',
-      width: 'w-[132px]',
+      width: 'w-[126px]',
       options: stores.map((store) => ({ value: store.name, label: store.label || store.name })),
       value: url.store ?? '',
       patch: (value) => ({ store: value || null }),
@@ -115,7 +115,7 @@ export function pickFilters(url: LookupUrl, options: DesignBoardOptions | null):
     {
       key: 'kind',
       label: 'Loại',
-      width: 'w-[122px]',
+      width: 'w-[111px]',
       options: KINDS.map((kind) => ({ value: kind, label: WORK_KIND_LABEL[kind] })),
       value: url.kind ?? '',
       patch: (value) => ({ kind: value || null }),
@@ -123,7 +123,7 @@ export function pickFilters(url: LookupUrl, options: DesignBoardOptions | null):
     {
       key: 'status',
       label: 'Trạng thái',
-      width: 'w-[146px]',
+      width: 'w-[140px]',
       options: [{ value: OPEN, label: 'Đang mở' }, ...STATUSES.map((status) => ({ value: status, label: WORK_STATUS_LABEL[status] }))],
       value: url.status ?? (url.open ? OPEN : ''),
       patch: (value) => (value === OPEN ? { open: 1, status: null } : { open: null, status: (value || null) as DesignTaskStatus | null }),
@@ -131,7 +131,7 @@ export function pickFilters(url: LookupUrl, options: DesignBoardOptions | null):
     {
       key: 'designer',
       label: 'Designer',
-      width: 'w-[132px]',
+      width: 'w-[126px]',
       options: [{ value: NOBODY, label: 'Chưa giao' }, ...(options?.designers ?? []).map((person) => ({ value: person.name, label: person.full_name || person.name }))],
       value: url.unassigned ? NOBODY : (url.designer ?? ''),
       patch: (value) => (value === NOBODY ? { unassigned: 1, designer: null } : { unassigned: null, designer: value || null }),
@@ -139,7 +139,7 @@ export function pickFilters(url: LookupUrl, options: DesignBoardOptions | null):
     {
       key: 'due',
       label: 'Hạn',
-      width: 'w-[122px]',
+      width: 'w-[111px]',
       options: DUE.map((entry) => ({ value: entry.key, label: entry.label })),
       value: url.due ?? '',
       patch: (value) => ({ due: (value || null) as LookupUrl['due'] }),
@@ -147,7 +147,7 @@ export function pickFilters(url: LookupUrl, options: DesignBoardOptions | null):
     {
       key: 'legacy',
       label: 'Nguồn',
-      width: 'w-[134px]',
+      width: 'w-[126px]',
       options: SOURCES.map((entry) => ({ value: entry.key, label: entry.label })),
       value: url.legacy === null ? '' : url.legacy ? '1' : '0',
       patch: (value) => ({ legacy: value === '' ? null : Number(value) }),
