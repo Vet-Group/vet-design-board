@@ -167,7 +167,7 @@ describe('a design of the library', () => {
     await waitFor(() => expect(window.location.search).toContain('item=DT-1'))
     await userEvent.click(within(dialog).getByRole('link', { name: 'DT-1' }))
     expect(window.location.pathname).toBe('/design/task/DT-1')
-    const sent = readListContext(JSON.parse(screen.getByRole('heading', { name: 'task open' }).dataset.sent!))
+    const sent = readListContext(JSON.parse((await screen.findByRole('heading', { name: 'task open' })).dataset.sent!))
     expect(sent).toMatchObject({ from: 'library', back: '/design/library?store=E2EDS&item=DT-1', names: ['DT-1', 'DT-2'], order: 'done_day desc' })
   })
 

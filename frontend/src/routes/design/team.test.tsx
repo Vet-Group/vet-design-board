@@ -71,7 +71,7 @@ function TaskPage() {
   const { state: sent } = useLocation()
   return <h1 data-sent={JSON.stringify(sent)}>task open</h1>
 }
-const sent = () => JSON.parse(screen.getByRole('heading', { name: 'task open' }).dataset.sent!) as ListContext
+const sent = async () => JSON.parse((await screen.findByRole('heading', { name: 'task open' })).dataset.sent!) as ListContext
 
 function open(url = '/design/team', features = LEAD, roles = ['VET Creative Lead']) {
   bootState.boot = bootOf(roles, { features })
@@ -175,7 +175,7 @@ describe('the tasks of one designer', () => {
     expect(within(dialog).getByRole('link', { name: 'Xem cả 30 task' }).getAttribute('href')).toBe(`/design/board?open=1&designer=${encodeURIComponent(DESIGNER)}&legacy=0`)
     await userEvent.click(within(dialog).getByRole('link', { name: 'Áo len' }))
     expect(window.location.pathname).toBe('/design/task/DT-7')
-    expect(sent()).toMatchObject({ from: 'team', back: `/design/team?person=${DESIGNER}`, names: ['DT-7'], params: { designer: DESIGNER, open: 1, legacy: 0 }, order: 'due asc', total: 30 })
+    expect(await sent()).toMatchObject({ from: 'team', back: `/design/team?person=${DESIGNER}`, names: ['DT-7'], params: { designer: DESIGNER, open: 1, legacy: 0 }, order: 'due asc', total: 30 })
   })
 })
 
@@ -193,7 +193,7 @@ describe('the tasks nobody holds', () => {
   it('open on their page with the list around them', async () => {
     open('/design/team?sort=due+desc')
     await userEvent.click(within(screen.getByRole('table', { name: 'Chưa có người nhận' })).getByText('Fulfillment'))
-    expect(sent()).toMatchObject({ from: 'team', back: '/design/team?sort=due+desc', names: ['DT-1', 'DT-2'], params: { unassigned: 1, open: 1, legacy: 0 }, order: 'due desc' })
+    expect(await sent()).toMatchObject({ from: 'team', back: '/design/team?sort=due+desc', names: ['DT-1', 'DT-2'], params: { unassigned: 1, open: 1, legacy: 0 }, order: 'due desc' })
   })
 
   it('go to a designer, with the priority and the note after it, then all is read again', async () => {

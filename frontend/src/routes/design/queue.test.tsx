@@ -259,7 +259,7 @@ describe('DesignQueue: the table', () => {
     expect(within(lines()[0] as HTMLElement).getByRole('link', { name: 'Mở Hoodie tên khách' }).getAttribute('href')).toBe('/design/task/DT-1')
     expect(screen.getByRole('link', { name: 'Hoodie tên khách' }).getAttribute('href')).toBe('/design/task/DT-1')
     await userEvent.click(within(lines()[0] as HTMLElement).getByText('Mẫu store'))
-    expect(screen.getByRole('heading', { name: 'task open' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'task open' })).toBeTruthy()
     expect(window.location.pathname).toBe('/design/task/DT-1')
   })
 

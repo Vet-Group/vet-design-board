@@ -67,7 +67,7 @@ function TaskPage() {
   const { state: sent } = useLocation()
   return <h1 data-sent={JSON.stringify(sent)}>task open</h1>
 }
-const sent = () => JSON.parse(screen.getByRole('heading', { name: 'task open' }).dataset.sent!) as ListContext
+const sent = async () => JSON.parse((await screen.findByRole('heading', { name: 'task open' })).dataset.sent!) as ListContext
 
 function open(url = '/design/board', { features = READ, roles = ['VET Seller'] }: { features?: string[]; roles?: string[] } = {}) {
   bootState.boot = bootOf(roles, { features })
@@ -184,7 +184,7 @@ describe('the lookup list', () => {
     open('/design/board?due=overdue&page=2')
     await userEvent.click(within(table()).getByText('Trả đơn'))
     expect(window.location.pathname).toBe('/design/task/DT-2')
-    expect(sent()).toMatchObject({ from: 'board', back: '/design/board?due=overdue&page=2', names: ['DT-1', 'DT-2', 'LK-3'], params: { due: 'overdue' }, order: 'open_first', start: 25, total: 60 })
+    expect(await sent()).toMatchObject({ from: 'board', back: '/design/board?due=overdue&page=2', names: ['DT-1', 'DT-2', 'LK-3'], params: { due: 'overdue' }, order: 'open_first', start: 25, total: 60 })
   })
 
   it('shows a task of Lark in a popup that only reads, with the way to Lark when there is one', async () => {
@@ -206,7 +206,7 @@ describe('the lookup list', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Xem nhanh Hoodie tên khách' }))
     expect(window.location.pathname).toBe('/design/board')
     await userEvent.click(within(screen.getByRole('dialog', { name: 'Hoodie tên khách' })).getByRole('link', { name: 'Mở trang task' }))
-    expect(sent().from).toBe('board')
+    expect((await sent()).from).toBe('board')
   })
 
   it('shows the same tasks and the same total as pictures', async () => {
