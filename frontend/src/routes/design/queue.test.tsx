@@ -287,7 +287,7 @@ describe('DesignQueue: the next task', () => {
     renderQueue('/design/queue?q=mug&sort=due+desc&page=2')
     await press()
     const { usr } = window.history.state as { usr: { back: string; names: string[] } }
-    expect(usr).toMatchObject({ from: 'queue', params: { assigned: 'me_or_claimable', open: 1, legacy: 0, find: 'mug' }, order: 'due desc', start: 50, total: 120 })
+    expect(usr).toMatchObject({ from: 'queue', params: { assigned: 'me_or_claimable', open: 1, legacy: 0, find: 'mug' }, order: 'due desc', start: 25, total: 120 })
     expect(usr.names.length).toBeGreaterThan(0)
     expect(Object.fromEntries(new URLSearchParams(usr.back.split('?')[1]))).toEqual({ q: 'mug', sort: 'due desc', page: '2' })
   })

@@ -94,7 +94,7 @@ const rowsOf = (filters: DesignBoardFilters, order: string | undefined, start: n
   order_by: order || 'deadline',
 })
 
-/** Two pages of the lists at once: the most `rows` gives. */
+/** Two pages of the lists at once: the page at hand and the one beside it. */
 const STEP_ROWS = DESIGN_ROWS_PAGE * 2
 
 /**

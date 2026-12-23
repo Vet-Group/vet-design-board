@@ -1,9 +1,8 @@
 import type { ReactNode } from 'react'
 import { Copy, ExternalLink } from 'lucide-react'
 import { Link } from 'react-router-dom'
-import { Button, formatNumber, formatServerDatetime, orderPath } from '@vet/ui'
+import { Button, formatNumber, formatServerDatetime, formatServerDayTime, orderPath } from '@vet/ui'
 import { DESIGN_PRIORITY_LABEL, isOrderTask } from '../../lib/design-board-api'
-import { dueText } from '../../lib/due'
 import { workStatusOf } from '../../lib/task-look'
 import type { DesignBoardOptions, DesignOrderSheet, DesignPriority, DesignTaskSheet as SheetData } from '../../types/design-board'
 import { Pictures } from '../design-round-images'
@@ -163,7 +162,7 @@ function facts({ task, order, rounds, actions }: SheetData, options: DesignBoard
     task.quantity && task.quantity !== 1 ? ['Số lượng', formatNumber(task.quantity)] : null,
     ['Mức ưu tiên', actions.priority.allowed ? <PriorityControl value={task.priority} onSave={onPriority} /> : DESIGN_PRIORITY_LABEL[task.priority]],
     ['Store', store],
-    ['Người yêu cầu', task.requested_by ? <span title={task.requested_at ? formatServerDatetime(task.requested_at) : undefined}>{[nameOf(task.requested_by), task.requested_at ? dueText(task.requested_at) : null].filter(Boolean).join(', ')}</span> : '—'],
+    ['Người yêu cầu', task.requested_by ? <span title={task.requested_at ? formatServerDatetime(task.requested_at) : undefined}>{[nameOf(task.requested_by), task.requested_at ? formatServerDayTime(task.requested_at) : null].filter(Boolean).join(', ')}</span> : '—'],
     ['Designer', task.designer ? nameOf(task.designer) : 'Chưa ai nhận'],
     task.first_designer && task.first_designer !== task.designer ? ['Designer đầu tiên', nameOf(task.first_designer)] : null,
     lastDesigner && lastDesigner !== task.designer ? ['Designer gần nhất', nameOf(lastDesigner)] : null,

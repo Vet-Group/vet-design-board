@@ -1,11 +1,8 @@
-import { formatNumber, formatServerDayTime, parseServerDatetime } from '@vet/ui'
+import { formatNumber, parseServerDatetime } from '@vet/ui'
 
 const MINUTE_MS = 60_000
 /** Up to two days a span is said in hours. */
 const HOURS_UNTIL = 48
-
-/** "21/12 17:00", in Vietnam time. */
-export const dueText = (deadline: string): string => formatServerDayTime(deadline).replace(/\/\d{4} /, ' ')
 
 /** How far a deadline is: "trễ 34 giờ", "còn 2 ngày", in whole units rounded down. Empty without a deadline. */
 export function dueNote(deadline: string | null, now: Date = new Date()): string {

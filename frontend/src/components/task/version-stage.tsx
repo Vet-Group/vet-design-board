@@ -1,8 +1,7 @@
 import { lazy, Suspense, useState, type ReactNode } from 'react'
 import { Download, FileText } from 'lucide-react'
-import { Badge, Button, cn, FieldRow, fileLabel } from '@vet/ui'
+import { Badge, Button, cn, FieldRow, fileLabel, formatServerDayTime } from '@vet/ui'
 import { isOrderTask } from '../../lib/design-board-api'
-import { dueText } from '../../lib/due'
 import type { DesignTaskSheet as SheetData } from '../../types/design-board'
 import { ReferenceCompare, referencePictures } from '../design-reference-compare'
 import { editedPictures, RoundBefore } from '../design-round-edit'
@@ -66,7 +65,7 @@ export function WorkPanel({
   const latest = data.rounds.at(-1)
   const sources: Source[] = [
     ...(references.length ? [{ key: REFERENCE, label: 'Tham khảo', pictures: references }] : []),
-    ...data.rounds.map((round) => ({ key: versionKey(round), label: `V${round.round_no}`, said: round.submitted_at ? dueText(round.submitted_at) : undefined, pictures: roundPictures(round) })),
+    ...data.rounds.map((round) => ({ key: versionKey(round), label: `V${round.round_no}`, said: round.submitted_at ? formatServerDayTime(round.submitted_at) : undefined, pictures: roundPictures(round) })),
     ...(fresh.length ? [{ key: FRESH, label: 'File mới', said: 'chưa gửi', pictures: freshPictures(fresh) }] : []),
   ]
   const [before, after] = sources.slice(-2)
@@ -142,7 +141,7 @@ function Stage({
   const caption = (
     <span className="max-w-full truncate text-center text-[12.5px] leading-[18px]">
       <b className="font-semibold">{round ? `V${round.round_no}` : (picture?.label ?? 'Tham khảo')}</b>
-      {round?.submitted_at ? <span className="text-muted">, {dueText(round.submitted_at)}</span> : null}
+      {round?.submitted_at ? <span className="text-muted">, {formatServerDayTime(round.submitted_at)}</span> : null}
       {!round && picture?.size ? <span className="text-muted">, {picture.size}</span> : null}
     </span>
   )
@@ -206,15 +205,15 @@ function VersionFacts({ data, round, latest, nameOf }: { data: SheetData; round:
     <div className="flex min-w-0 flex-col gap-2 text-[13px]">
       <p className="m-0 flex flex-wrap items-center gap-x-2 gap-y-1 text-muted">
         <span>
-          {nameOf(round.designer)} gửi {round.submitted_at ? dueText(round.submitted_at) : ''}
-          {round.edits > 0 && round.edited_at ? `, sửa ${dueText(round.edited_at)}` : ''}
+          {nameOf(round.designer)} gửi {round.submitted_at ? formatServerDayTime(round.submitted_at) : ''}
+          {round.edits > 0 && round.edited_at ? `, sửa ${formatServerDayTime(round.edited_at)}` : ''}
         </span>
         {decision ? (
           <>
             <Badge tone={decision.tone}>{decision.label}</Badge>
             <span>
               {nameOf(round.decided_by)}
-              {round.decided_at ? `, ${dueText(round.decided_at)}` : ''}
+              {round.decided_at ? `, ${formatServerDayTime(round.decided_at)}` : ''}
             </span>
           </>
         ) : null}

@@ -1,6 +1,6 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { FrappeContext, useFrappeGetCall, useSWRConfig, type FrappeConfig } from 'frappe-react-sdk'
-import { toUiError, useMutation, useQuery, type Mutation, type Query, type UiError } from '@vet/ui'
+import { DEFAULT_PAGE_SIZE, toUiError, useMutation, useQuery, type Mutation, type Query, type UiError } from '@vet/ui'
 import type {
   AmazonListing,
   CreativeRatio,
@@ -256,8 +256,8 @@ export const VIDEO_REVIEW_LABEL: Record<VideoReview, string> = {
   not_run: 'Chưa chạy',
 }
 
-/** Rows a page of the list view holds (the server's default page). */
-export const DESIGN_ROWS_PAGE = 50
+/** Rows a page of a list of tasks holds, as every list of the Workspace. */
+export const DESIGN_ROWS_PAGE = DEFAULT_PAGE_SIZE
 /** The most cards a board read keeps in one column (the server's `SHOWN_MAX`): "Xem thêm" stops there. */
 export const DESIGN_SHOWN_MAX = 300
 

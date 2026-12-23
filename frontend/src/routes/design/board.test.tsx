@@ -1636,7 +1636,7 @@ describe('DesignBoard list sales', () => {
   it('goes to the last page there is when the page asked for is past it', async () => {
     // The list is the phone's view.
     mockViewport(375)
-    state.rows = query({ rows: [], total: 51 })
+    state.rows = query({ rows: [], total: 26 })
     renderBoard('/design/board?view=list&page=3')
     await waitFor(() => expect(new URLSearchParams(window.location.search).get('page')).toBe('2'))
   })
@@ -1867,7 +1867,7 @@ describe('DesignBoard gallery', () => {
     expect(within(gallery).getByText('Chờ duyệt')).toBeTruthy()
     expect(within(gallery).getByText('Xong')).toBeTruthy()
     expect(screen.queryByRole('grid')).toBeNull()
-    expect(within(gallery).getAllByText('Trang 1/3 · 120 task có ảnh')).toHaveLength(2)
+    expect(within(gallery).getAllByText('Trang 1/5 · 120 task có ảnh')).toHaveLength(2)
     await userEvent.click(within(screen.getByRole('navigation', { name: 'Lật trang ảnh' })).getByRole('button', { name: 'Trang sau' }))
     await waitFor(() => expect(state.rowsAsked.at(-1)?.page).toBe(2))
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Sắp xếp ảnh' }), 'deadline asc')

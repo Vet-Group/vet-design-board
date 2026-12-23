@@ -333,7 +333,7 @@ function queueColumns(stores: readonly DesignStoreOption[], context: ListContext
         )
       },
     },
-    { id: 'due', header: 'Hạn', cell: ({ row }) => <span className="block w-[92px]"><Due task={row.original} /></span> },
+    { id: 'due', header: 'Hạn', cell: ({ row }) => <span className="block w-[118px]"><Due task={row.original} /></span> },
     {
       id: 'action',
       header: () => <span className="sr-only">Thao tác</span>,

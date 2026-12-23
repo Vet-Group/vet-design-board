@@ -284,7 +284,7 @@ describe('the page of a task: per person', () => {
     await show('V1')
     expect(within(work()).getByText('Đã rút duyệt')).toBeTruthy()
     expect(within(work()).queryByText('Đã duyệt')).toBeNull()
-    expect(work().textContent).toContain('04/12 08:00')
+    expect(work().textContent).toContain('04/12/2026 08:00')
     expect(screen.getByRole('region', { name: 'Lý do trả lại V1' }).textContent).toContain('Sai file')
   })
 
@@ -556,10 +556,10 @@ describe('the page of a task: states', () => {
         ],
       }),
     )
-    expect(work().textContent).toContain('Designer One gửi 03/12 09:00, sửa 03/12 09:41')
-    expect(work().textContent).toContain('Đã duyệtseller@example.test, 03/12 10:00')
+    expect(work().textContent).toContain('Designer One gửi 03/12/2026 09:00, sửa 03/12/2026 09:41')
+    expect(work().textContent).toContain('Đã duyệtseller@example.test, 03/12/2026 10:00')
     await show('V1')
-    expect(work().textContent).toContain('Trả sửaseller@example.test, 02/12 11:00')
+    expect(work().textContent).toContain('Trả sửaseller@example.test, 02/12/2026 11:00')
     expect(work().textContent).not.toContain('sửa 03/12')
     expect(within(screen.getByRole('region', { name: 'Lý do trả lại V1' })).getByText('Màu chưa đúng')).toBeTruthy()
   })

@@ -1,6 +1,6 @@
 import { RotateCcw } from 'lucide-react'
-import { Badge, cn, formatNumber } from '@vet/ui'
-import { dueNote, dueText } from '../lib/due'
+import { Badge, cn, formatNumber, formatServerDayTime } from '@vet/ui'
+import { dueNote } from '../lib/due'
 import { kindOf, WORK_KIND_LABEL, WORK_STATUS, WORK_STATUS_LABEL, workStatusOf, type WorkKind } from '../lib/task-look'
 import type { DesignStoreOption, DesignTaskCard, DesignTaskStatus } from '../types/design-board'
 
@@ -74,7 +74,7 @@ export function Due({ task, now, big = false, className }: { task: DueTask; now?
   const colour = task.overdue ? 'text-danger-strong' : task.due_soon ? 'text-warn' : null
   return (
     <span className={cn('inline-grid whitespace-nowrap', className)}>
-      <span className={cn(colour, colour && 'font-semibold', big && 'text-[18px] leading-6')}>{dueText(task.deadline)}</span>
+      <span className={cn(colour, colour && 'font-semibold', big && 'text-[18px] leading-6')}>{formatServerDayTime(task.deadline)}</span>
       <span className={cn('text-[12.5px]', colour ?? 'text-muted')}>{noteOf(task, now)}</span>
     </span>
   )

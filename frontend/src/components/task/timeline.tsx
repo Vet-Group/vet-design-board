@@ -1,7 +1,6 @@
 import type { ReactNode } from 'react'
-import { Badge, Button, cn, formatServerDatetime } from '@vet/ui'
+import { Badge, Button, cn, formatServerDatetime, formatServerDayTime } from '@vet/ui'
 import { DESIGN_EVENT_LABEL, historyNote } from '../../lib/design-board-api'
-import { dueText } from '../../lib/due'
 import type { DesignPin, DesignTaskComment, DesignTaskEvent, DesignTaskEventKind, DesignTaskRound } from '../../types/design-board'
 import { pinItemId } from '../design-round-pins'
 import type { NameOf } from '../design-task-decide-dialogs'
@@ -120,7 +119,7 @@ function Meta({ at, who, children }: { at: string; who: string; children: ReactN
   return (
     <div className="flex flex-wrap items-center gap-x-2 text-[12.5px] text-muted">
       <span>
-        {at ? <time title={formatServerDatetime(at)}>{dueText(at)}</time> : null}
+        {at ? <time title={formatServerDatetime(at)}>{formatServerDayTime(at)}</time> : null}
         {at && who ? ', ' : ''}
         {who}
       </span>

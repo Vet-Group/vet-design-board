@@ -369,15 +369,15 @@ describe('the list around the task', () => {
     expect(get).not.toHaveBeenCalled()
   })
 
-  it('reaches row 51 from row 50 after row 50 was handed in and left the list', async () => {
-    const names = Array.from({ length: 50 }, (_, index) => `T${index + 1}`)
-    for (const name of ['T50', 'T51']) state.tasks[name] = task(name)
-    get.mockResolvedValue(answer([...names.slice(0, 49), 'T51'].map((name) => ({ name }))))
-    open('/design/task/T50', { context: from(names, { total: 51 }) })
+  it('reaches row 26 from row 25 after row 25 was handed in and left the list', async () => {
+    const names = Array.from({ length: 25 }, (_, index) => `T${index + 1}`)
+    for (const name of ['T25', 'T26']) state.tasks[name] = task(name)
+    get.mockResolvedValue(answer([...names.slice(0, 24), 'T26'].map((name) => ({ name }))))
+    open('/design/task/T25', { context: from(names, { total: 26 }) })
     await userEvent.click(step('Sau'))
-    await waitFor(() => expect(heading()).toBe('Việc T51'))
-    expect(get).toHaveBeenCalledWith('vet_design_board.screens.design_board.rows', { filters: '{"open":1,"legacy":0}', start: 0, page_length: 100, order_by: 'due asc' })
-    expect(screen.getByText('Task 50/50 trong hàng việc')).toBeTruthy()
+    await waitFor(() => expect(heading()).toBe('Việc T26'))
+    expect(get).toHaveBeenCalledWith('vet_design_board.screens.design_board.rows', { filters: '{"open":1,"legacy":0}', start: 0, page_length: 50, order_by: 'due asc' })
+    expect(screen.getByText('Task 25/25 trong hàng việc')).toBeTruthy()
   })
 
   it('turns the side off that the list turns out to have nobody on', async () => {
@@ -784,7 +784,7 @@ describe('handing in on the page', () => {
     await pick(right())
     const compare = picture('So sánh V1 và File mới')
     await waitFor(() => expect(textOf(compare)).toContain('4.500×5.400 px'))
-    expect(textOf(compare)).toContain('V1, 03/12 08:00')
+    expect(textOf(compare)).toContain('V1, 03/12/2026 08:00')
     expect(textOf(compare)).toContain('4.500×5.100 px')
     expect(textOf(compare)).toContain('File mới, chưa gửi')
     for (const height of ['h-[348px]', 'mobile:h-[264px]']) expect([before.className, compare.className].every((name) => name.split(' ').includes(height))).toBe(true)

@@ -1,16 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { dueNote, dueText } from './due'
+import { dueNote } from './due'
 
 const DEADLINE = '2026-12-21 17:00:00'
 /** The moment `minutes` before the deadline, after it when negative. */
 const before = (minutes: number) => new Date(new Date('2026-12-21T17:00:00+07:00').getTime() - minutes * 60_000)
-
-describe('dueText', () => {
-  it('is the day and the hour in Vietnam, without the year', () => {
-    expect(dueText(DEADLINE)).toBe('21/12 17:00')
-    expect(dueText('2027-01-05 09:05:00')).toBe('05/01 09:05')
-  })
-})
 
 describe('dueNote', () => {
   it.each([
