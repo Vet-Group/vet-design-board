@@ -121,9 +121,10 @@ export function orderFrom(sort: string | null, assigned: LookupUrl['assigned']):
   if (known && field === 'queue' && assigned === 'me') return { order: 'queue', column: '', text: 'Xếp theo hạn, việc chờ duyệt sau cùng' }
   // The bare "deadline" was the order of a list nobody had sorted.
   if (!known || !Object.hasOwn(ORDER_LABEL, field) || sort?.trim() === 'deadline') return { order: 'open_first', column: '', text: 'Việc đang mở trước, xếp theo hạn' }
-  const shown = field === 'deadline' ? 'due' : field
-  if (COLUMNS.includes(shown)) return { order: `${field} ${direction}`, column: `${shown} ${direction}`, text: null }
-  return { order: `${field} ${direction}`, column: '', text: `Xếp theo ${ORDER_LABEL[field]}, ${direction === 'asc' ? 'tăng dần' : 'giảm dần'}` }
+  // The server's own "deadline asc" puts the tasks with no deadline first; "due" has them last both ways, as the column says.
+  const order = `${field === 'deadline' ? 'due' : field} ${direction}`
+  if (COLUMNS.includes(order.split(' ')[0] ?? '')) return { order, column: order, text: null }
+  return { order, column: '', text: `Xếp theo ${ORDER_LABEL[field]}, ${direction === 'asc' ? 'tăng dần' : 'giảm dần'}` }
 }
 
 export interface PickFilter {
