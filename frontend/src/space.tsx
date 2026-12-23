@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { NotFound } from '@vet/ui'
 import { DesignCatalog } from './routes/design/catalog'
+import { DesignLibrary } from './routes/design/library'
 import { DesignLookup } from './routes/design/lookup'
 import { DesignOverview } from './routes/design/overview'
 import { DesignPoints } from './routes/design/points'
@@ -55,6 +56,7 @@ export default function BoardSpace() {
         {Object.entries(KIND_OF_PATH).map(([path, kind]) => (
           <Route key={path} path={path} element={<TaskLinkRedirect><KindRedirect kind={kind} /></TaskLinkRedirect>} />
         ))}
+        <Route path="library" element={<DesignLibrary />} />
         <Route path="team" element={<DesignTeam />} />
         <Route path="requests" element={<DesignRequests />} />
         <Route path="points" element={<DesignPoints />} />

@@ -12,6 +12,7 @@ vi.mock('./routes/design/lookup', () => ({ DesignLookup: () => <h1>screen board<
 vi.mock('./routes/design/points', () => ({ DesignPoints: () => <h1>screen points</h1> }))
 vi.mock('./routes/design/queue', () => ({ DesignQueue: () => <h1>screen queue</h1> }))
 vi.mock('./routes/design/task', () => ({ DesignTaskPage: () => <h1>screen task</h1> }))
+vi.mock('./routes/design/library', () => ({ DesignLibrary: () => <h1>screen library</h1> }))
 vi.mock('./routes/design/team', () => ({ DesignTeam: () => <h1>screen team</h1> }))
 vi.mock('./routes/design/requests', () => ({ DesignRequests: () => <h1>screen requests</h1> }))
 vi.mock('./routes/design/overview', () => ({ DesignOverview: () => <h1>screen overview</h1> }))

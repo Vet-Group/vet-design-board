@@ -2,6 +2,7 @@ import { useRef, useState, type ReactNode } from 'react'
 import { Lock, Pencil } from 'lucide-react'
 import { Button, cn, FieldRow, formatNumber, formatServerDatetime, parseServerDatetime, Select } from '@vet/ui'
 import { DESIGN_PRIORITIES, DESIGN_PRIORITY_LABEL, isOrderTask } from '../../lib/design-board-api'
+import { NAS_PATH } from '../../lib/nas-path'
 import type { DesignBoardOptions, DesignPriority, DesignTaskSheet as SheetData } from '../../types/design-board'
 import { downloadLink, Pictures } from '../design-round-images'
 import type { NameOf } from '../design-task-decide-dialogs'
@@ -98,9 +99,6 @@ export function Links({ text }: { text: string | null }) {
     </span>
   )
 }
-
-/** A path on the NAS a browser does not open (`core.design_order.is_nas_link`): a Windows path or an smb link. */
-const NAS_PATH = /^(?:\\\\|smb:\/\/)/i
 
 /** A NAS path as text with a button to copy it, never a link. */
 export function NasPath({ path }: { path: string }) {

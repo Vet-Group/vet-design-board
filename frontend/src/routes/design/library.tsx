@@ -1,0 +1,279 @@
+import { Copy, Download, ExternalLink, FileText } from 'lucide-react'
+import { createSerializer, parseAsInteger, parseAsString, useQueryStates } from 'nuqs'
+import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
+import {
+  Button,
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogFooter,
+  ErrorNotice,
+  fileLabel,
+  formatDate,
+  formatServerDatetime,
+  hasFeature,
+  LoadingRows,
+  MOBILE_QUERY,
+  NotFound,
+  OfflineNotice,
+  PageHeader,
+  QueryState,
+  SCREEN_GAP_MS,
+  SearchBox,
+  Select,
+  TablePager,
+  useBoot,
+  useMediaQuery,
+} from '@vet/ui'
+import { downloadLink, fileName, Pictures, roundPictures, videoType } from '../../components/design-round-images'
+import { FactList } from '../../components/fact-list'
+import { TaskTile, TileGrid, TileSkeleton } from '../../components/task-tile'
+import { KindTag } from '../../components/task-tags'
+import { Links } from '../../components/task/brief'
+import { isDrawn } from '../../components/task/compare-stage'
+import { DESIGN_FEATURE, DESIGN_ROWS_PAGE, designTaskPath, useDesignBoardOptions, useDesignRows, useDesignTask } from '../../lib/design-board-api'
+import { useDesignTaskChanged } from '../../lib/design-board-realtime'
+import type { ListContext } from '../../lib/list-context'
+import { nasPathOf } from '../../lib/nas-path'
+import { taskTitle } from '../../lib/task-look'
+import type { DesignBoardFilters, DesignBoardOptions, DesignStoreOption, DesignTaskRound, DesignTaskRow, DesignTaskSheet } from '../../types/design-board'
+
+const LABEL = 'Thư viện thiết kế'
+const LIBRARY_PATH = '/design/library'
+const NEWEST = 'done_day desc'
+
+const URL_STATE = {
+  q: parseAsString,
+  store: parseAsString,
+  product: parseAsString,
+  page: parseAsInteger.withDefault(1),
+  /** The design open in the popup, so the way back from its task leads to it. */
+  item: parseAsString,
+}
+const addressOf = createSerializer(URL_STATE)
+const NO_STORES: DesignStoreOption[] = []
+const PICK = 'w-[170px] mobile:w-[calc(50%-4px)]'
+
+/** Thư viện thiết kế (`/design/library`): the finished designs of the stores a person may read, to get their files again. */
+export function DesignLibrary() {
+  const boot = useBoot()
+  if (!boot.data) return boot.error ? <ErrorNotice error={boot.error} /> : boot.offline ? <OfflineNotice onRetry={boot.reload} /> : <LoadingRows rows={6} />
+  if (!hasFeature(boot.data, DESIGN_FEATURE.read)) return <NotFound />
+  // The flag the shell shows "Dữ liệu cơ sở" by: not every reader of the board is let in there.
+  return <LibraryScreen mayLookup={boot.data.user.flags.may_open_catalog_lookup === true} />
+}
+
+function LibraryScreen({ mayLookup }: { mayLookup: boolean }) {
+  const phone = useMediaQuery(MOBILE_QUERY)
+  const [url, setUrl] = useQueryStates(URL_STATE)
+  const page = Math.max(1, url.page)
+  const find = url.q?.trim()
+  // A done task with a fix asked is not "done" to the server, so it is not here until the fix is in.
+  const filters: DesignBoardFilters = {
+    status: 'done',
+    cover: 1,
+    legacy: 0,
+    ...(url.store && { design_store: url.store }),
+    ...(url.product && { product: url.product }),
+    ...(find && { find }),
+  }
+  const rows = useDesignRows(filters, page, NEWEST)
+  const options = useDesignBoardOptions()
+  const stores = options.data?.stores ?? NO_STORES
+  useDesignTaskChanged(() => rows.reload(), SCREEN_GAP_MS)
+
+  // A page past the last one, of an old link: the last page there is.
+  const total = rows.data?.total ?? 0
+  const lastPage = Math.max(1, Math.ceil(total / DESIGN_ROWS_PAGE))
+  const past = rows.data !== null && !rows.loading && page > lastPage
+  useEffect(() => {
+    if (past) void setUrl({ page: lastPage })
+  }, [past, lastPage, setUrl])
+
+  const context: ListContext = {
+    from: 'library',
+    back: addressOf(LIBRARY_PATH, url),
+    names: rows.data?.rows.map((row) => row.name) ?? [],
+    params: filters,
+    order: NEWEST,
+    start: (page - 1) * DESIGN_ROWS_PAGE,
+    total,
+  }
+  const open = (name: string) => void setUrl({ item: name })
+  const filtered = Boolean(find || url.store || url.product)
+  const storeName = (name: string) => stores.find((store) => store.name === name)?.label || name || '—'
+
+  return (
+    <div className="min-w-0">
+      <PageHeader
+        title={LABEL}
+        actions={
+          mayLookup ? (
+            <Button size="touch" asChild>
+              <Link to="/catalog-lookup">
+                Dữ liệu cơ sở
+                <ExternalLink className="size-4" aria-hidden />
+              </Link>
+            </Button>
+          ) : null
+        }
+      />
+      <div role="group" aria-label="Bộ lọc" className="mb-4 flex flex-wrap items-center gap-2">
+        <SearchBox value={url.q ?? ''} onSearch={(text) => void setUrl({ q: text.trim() || null, page: null })} label="Tìm mã task, SKU" placeholder="Tìm mã task, SKU" />
+        <Select aria-label="Store" className={PICK} value={url.store ?? ''} onChange={(event) => void setUrl({ store: event.target.value || null, page: null })}>
+          <option value="">Mọi store</option>
+          {stores.map((store) => (
+            <option key={store.name} value={store.name}>
+              {store.label || store.name}
+            </option>
+          ))}
+        </Select>
+        <Select aria-label="Loại sản phẩm" className={PICK} value={url.product ?? ''} onChange={(event) => void setUrl({ product: event.target.value || null, page: null })}>
+          <option value="">Mọi sản phẩm</option>
+          {options.data?.products?.map((product) => (
+            <option key={product.name} value={product.name}>
+              {product.label || product.name}
+            </option>
+          ))}
+        </Select>
+      </div>
+      {options.error ? <ErrorNotice error={options.error} /> : null}
+      <div className="min-h-[520px]">
+        {!rows.data ? (
+          rows.error || rows.offline ? (
+            <QueryState query={rows}>{() => null}</QueryState>
+          ) : (
+            <TileSkeleton />
+          )
+        ) : rows.data.rows.length ? (
+          <>
+            <TileGrid label={LABEL} busy={rows.loading}>
+              {rows.data.rows.map((task) => (
+                <TaskTile
+                  key={task.name}
+                  task={task}
+                  title={
+                    <button type="button" onClick={() => open(task.name)} className="border-0 bg-transparent p-0 text-left font-semibold text-fg after:absolute after:inset-0">
+                      {taskTitle(task)}
+                    </button>
+                  }
+                  sub={<span className="font-mono">{task.sku}</span>}
+                  foot={
+                    <>
+                      <span title={storeName(task.design_store)} className="min-w-0 truncate text-fg-2">
+                        {storeName(task.design_store)}
+                      </span>
+                      {task.done_day ? <span className="whitespace-nowrap text-muted">Xong {formatDate(task.done_day)}</span> : null}
+                    </>
+                  }
+                />
+              ))}
+            </TileGrid>
+            <div className="flex justify-end py-3">
+              <TablePager label={LABEL} compact={phone} page={page} total={total} pageSize={DESIGN_ROWS_PAGE} loading={rows.loading} onPageChange={(next) => void setUrl({ page: next })} />
+            </div>
+          </>
+        ) : (
+          <section aria-label={LABEL} className="grid justify-items-center gap-3 rounded-card border border-line bg-surface px-4 py-10 text-center">
+            <p className="m-0 text-[14px] font-medium text-fg">{filtered ? 'Không có thiết kế nào khớp bộ lọc' : 'Chưa có thiết kế nào xong'}</p>
+            {filtered ? <Button onClick={() => void setUrl({ q: null, store: null, product: null, page: null })}>Xoá lọc</Button> : null}
+          </section>
+        )}
+      </div>
+      <Dialog open={url.item !== null} onOpenChange={(next) => (next ? undefined : void setUrl({ item: null }))}>
+        {url.item ? <DesignPopup name={url.item} row={rows.data?.rows.find((row) => row.name === url.item)} options={options.data} stores={stores} context={context} onClose={() => void setUrl({ item: null })} /> : null}
+      </Dialog>
+    </div>
+  )
+}
+
+/** The round whose files are the design: the last one its designer or a reviewer did not take back. */
+const lastRound = (sheet: DesignTaskSheet): DesignTaskRound | undefined => sheet.rounds.findLast((round) => round.decision !== 'recalled' && round.decision !== 'withdrawn')
+
+function DesignPopup({ name, row, options, stores, context, onClose }: { name: string; row?: DesignTaskRow; options: DesignBoardOptions | null; stores: readonly DesignStoreOption[]; context: ListContext; onClose: () => void }) {
+  const sheet = useDesignTask(name)
+  const task = sheet.data?.task
+  const round = sheet.data ? lastRound(sheet.data) : undefined
+  const files = round ? roundPictures(round) : []
+  const only = files.length === 1 ? files[0] : undefined
+  const path = nasPathOf(round?.result_links)
+  const [copied, setCopied] = useState<boolean | null>(null)
+  const copy = (text: string) =>
+    void Promise.resolve()
+      .then(() => navigator.clipboard.writeText(text))
+      .then(
+        () => setCopied(true),
+        () => setCopied(false),
+      )
+  // The row is at hand before the task is read, and is not there for an address of another page.
+  const shown = row ?? (task && { theme: task.theme, sku: task.sku, category_name: options?.categories.find((category) => category.name === task.category)?.category_name ?? '' })
+  return (
+    <DialogContent title={shown ? taskTitle(shown) : name} description={shown?.sku || name}>
+      <DialogBody>
+        <QueryState query={sheet} rows={5}>
+          {({ task: read }) => (
+            <div className="grid gap-4">
+              <Pictures pictures={files.filter(isDrawn)} size="medium" />
+              <FactList
+                rows={[
+                  ['Store', stores.find((store) => store.name === read.design_store)?.label || read.design_store || '—'],
+                  ['Loại việc', <KindTag key="kind" task={read} stores={stores} />],
+                  ['Xong lúc', read.done_at ? formatServerDatetime(read.done_at) : read.done_day ? formatDate(read.done_day) : '—'],
+                  ['File', files.length ? <Files key="files" files={files} /> : 'Gửi bằng link'],
+                  round?.result_links ? ['Link kết quả', <Links key="links" text={round.result_links} />] : null,
+                  [
+                    'Task gốc',
+                    <Link key="task" to={designTaskPath(read.name)} state={context} className="font-mono text-[12.5px] font-medium text-fg underline decoration-line-strong underline-offset-2">
+                      {read.name}
+                    </Link>,
+                  ],
+                ]}
+              />
+            </div>
+          )}
+        </QueryState>
+      </DialogBody>
+      <DialogFooter>
+        {copied === false ? <span role="status" className="mr-auto text-[13px] text-danger-strong">Trình duyệt không cho chép. Chọn đường dẫn ở trên rồi chép tay.</span> : null}
+        <Button size="touch" onClick={onClose}>
+          Đóng
+        </Button>
+        {/* Several files each have a button of their own above: a browser drops all but one of the downloads a page starts at once. */}
+        {only ? (
+          <Button size="touch" variant={path ? undefined : 'primary'} asChild>
+            <a {...downloadLink(only.url)}>
+              <Download className="size-4" aria-hidden />
+              Tải file
+            </a>
+          </Button>
+        ) : null}
+        {path ? (
+          <Button size="touch" variant="primary" onClick={() => copy(path)}>
+            <Copy className="size-4" aria-hidden />
+            {copied ? 'Đã chép' : 'Chép đường dẫn NAS'}
+          </Button>
+        ) : null}
+      </DialogFooter>
+    </DialogContent>
+  )
+}
+
+function Files({ files }: { files: ReturnType<typeof roundPictures> }) {
+  return (
+    <ul className="m-0 grid list-none gap-1 p-0">
+      {files.map((file) => {
+        const name = fileLabel(file.name ?? fileName(file.url))
+        return (
+          <li key={file.url} className="flex min-w-0 flex-wrap items-center gap-x-2">
+            <a {...downloadLink(file.url)} title={`Tải ${name.full}`} className="inline-flex min-w-0 items-center gap-1.5 font-medium text-fg underline decoration-line-strong underline-offset-2 mobile:min-h-11">
+              {isDrawn(file) || videoType(file.url) ? <Download className="size-3.5 shrink-0" aria-hidden /> : <FileText className="size-3.5 shrink-0" aria-hidden />}
+              <span className="truncate">{name.short}</span>
+            </a>
+            {file.size ? <span className="text-[12.5px] text-muted">{file.size}</span> : null}
+          </li>
+        )
+      })}
+    </ul>
+  )
+}

@@ -21,6 +21,7 @@ from vet_design_board.tests.design_board_testing import (
 	LEAD_SELLER,
 	OUTSIDER,
 	SELLER_A,
+	SELLER_B,
 )
 from vet_design_board.tests.test_design_board_screen import BoardCase
 from vet_design_board.tests.test_design_order import APPROVER as ORDER_APPROVER
@@ -346,6 +347,23 @@ class TestSummary(Reads, BoardCase):
 			with self.subTest(user=user):
 				self.assertFalse(access.allows(design_queue.WORK, user))
 				self.assertRaises(frappe.PermissionError, self.summary, user)
+
+
+class TestLibrary(Reads, BoardCase):
+	"""What the design library asks `rows` for."""
+
+	def test_it_holds_the_finished_designs_with_a_picture_of_the_stores_of_the_person(self):
+		library = {"status": "done", "cover": 1, "legacy": 0}
+		# Finished, but with no picture to show.
+		self.assertEqual(self.names(SELLER_A, library, "done_day desc"), [])
+		for name in (self.done, self.todo):
+			frappe.db.set_value(TASK, name, "cover_thumb", f"thumb/{name}")
+		self.assertEqual(self.names(SELLER_A, library, "done_day desc"), [self.done])
+		self.assertEqual(self.names(SELLER_B, library, "done_day desc"), [])
+		self.assertEqual(self.names(SELLER_A, {**library, "design_store": "XYZ"}, "done_day desc"), [])
+		# A fix is asked of it: its file is not the final one.
+		frappe.db.set_value(TASK, self.done, {"work_type": "order", "fix_requested": 1})
+		self.assertEqual(self.names(SELLER_A, library, "done_day desc"), [])
 
 
 class TestOrders(Reads, BoardCase):

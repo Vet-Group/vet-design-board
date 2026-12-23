@@ -465,6 +465,8 @@ export interface DesignTaskFields {
   first_designer: string | null
   requested_by: string | null
   requested_at: string | null
+  /** Server datetime of the approval, or of the hand-in that ended an order task. */
+  done_at?: string | null
   done_day: string | null
   points: number | null
   points_status: 'open' | 'locked' | null
