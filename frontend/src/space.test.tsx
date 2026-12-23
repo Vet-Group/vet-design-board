@@ -48,7 +48,9 @@ function open(path: string, before?: string) {
 
 describe('the data of the space', () => {
   it('is a space the shell reads', () => {
-    expect(parseAppSpace({ app: 'vet_design_board', ...SPACE })).toEqual({ app: 'vet_design_board', ...SPACE })
+    // The reader of @vet/ui drops the menu count, which it does not know yet; the shell takes it from the file of the space.
+    const known = { ...SPACE, sub: SPACE.sub.map((screen) => Object.fromEntries(Object.entries(screen).filter(([key]) => key !== 'count'))) }
+    expect(parseAppSpace({ app: 'vet_design_board', ...SPACE })).toEqual({ app: 'vet_design_board', ...known })
   })
 
   // The rules of vet_erp.vet_workspace.app_spaces, which leaves out a space that breaks one of them.
@@ -82,6 +84,11 @@ describe('the data of the space', () => {
 
   it('shows "Tải việc của nhóm" to the Creative Lead, not to everyone who may manage a task', () => {
     expect(SPACE.sub.find((screen) => screen.id === 'design-team')?.features).toEqual(['design.points.manage'])
+  })
+
+  it('counts "Việc của tôi" alone, with a method of this app', () => {
+    const counted = SPACE.sub.flatMap((screen) => (screen.count ? [[screen.id, screen.count.method]] : []))
+    expect(counted).toEqual([['design-queue', 'vet_design_board.screens.design_queue.menu_count']])
   })
 
   it('opens on "Việc của tôi" for a person who takes design work, and on the board for the others', () => {

@@ -349,6 +349,22 @@ class TestSummary(Reads, BoardCase):
 				self.assertRaises(frappe.PermissionError, self.summary, user)
 
 
+class TestMenuCount(Reads, BoardCase):
+	"""The number beside "Việc của tôi" in the menu."""
+
+	def test_it_is_the_tab_that_shows_every_task_and_only_for_who_works_on_them(self):
+		held = self.new(work_type="video", product="VMUG")["task"]
+		for user in (DRAWER, DRAWER_2):
+			with self.subTest(user=user):
+				count = self.as_user(user, design_queue.menu_count)
+				self.assertEqual(count, self.summary(user)["counts"]["all"])
+				self.assertEqual(count, self.listed(user, QUEUE, "due asc")["total"])
+		self.assertIn(held, self.names(DRAWER_2, QUEUE))
+		for user in (OUTSIDER, SELLER_A):
+			with self.subTest(user=user):
+				self.assertRaises(frappe.PermissionError, self.as_user, user, design_queue.menu_count)
+
+
 class TestLibrary(Reads, BoardCase):
 	"""What the design library asks `rows` for."""
 

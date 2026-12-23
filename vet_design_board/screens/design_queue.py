@@ -4,7 +4,7 @@ nobody holds yet and they may claim, on the board's own tasks that are still ope
 `summary(find)` is what stands around the list: how many tasks each tab holds, how many are late and due today, and the
 task to do next. The list itself is `design_board.rows` under the same filters, so each count is the total of its tab. Every
 read is `frappe.get_list` through `design_board._where`, so the DocPerms and the store register decide what is counted.
-Nothing here writes.
+`menu_count()` is the total alone, for the menu. Nothing here writes.
 """
 
 import frappe
@@ -38,6 +38,13 @@ def summary(find: str | None = None) -> dict:
 		"due_today": _count(due="today"),
 		"next": _next(),
 	}
+
+
+@frappe.whitelist(methods=["GET"])
+def menu_count() -> int:
+	"""The number beside "Việc của tôi" in the menu: the tasks of the tab that shows them all."""
+	access.require(WORK)
+	return _count()
 
 
 def _count(**more) -> int:

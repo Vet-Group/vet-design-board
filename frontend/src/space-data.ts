@@ -1,4 +1,8 @@
-import type { AppSpaceData } from '@vet/ui'
+import type { AppSpaceData, SpaceScreenData } from '@vet/ui'
+
+/** A screen with a number beside it in the menu, which the whitelisted method `count` names answers. The type of @vet/ui has no `count` yet. */
+type CountedScreen = SpaceScreenData & { count?: { method: string } }
+type CountedSpace = Omit<AppSpaceData, 'app' | 'sub'> & { sub: CountedScreen[] }
 
 /**
  * The data of the design board's space (ADR-14), written by `npm run build` to `vet_design_board/public/workspace/space.json`
@@ -15,7 +19,7 @@ export const SPACE = {
   order: 10,
   sub: [
     // First, so that "Thiết kế" opens on it for who works on tasks: the shell opens the first screen a person may see.
-    { id: 'design-queue', label: 'Việc của tôi', path: '/design/queue', features: ['design.task.work'] },
+    { id: 'design-queue', label: 'Việc của tôi', path: '/design/queue', features: ['design.task.work'], count: { method: 'vet_design_board.screens.design_queue.menu_count' } },
     { id: 'design-board', label: 'Bảng thiết kế', path: '/design/board', features: ['design.board.read'] },
     { id: 'design-library', label: 'Thư viện thiết kế', path: '/design/library', features: ['design.board.read'] },
     { id: 'design-team', label: 'Tải việc của nhóm', path: '/design/team', features: ['design.points.manage'] },
@@ -25,4 +29,4 @@ export const SPACE = {
     { id: 'design-catalog', label: 'Danh mục thiết kế', path: '/design/catalog', features: ['design.catalog.manage', 'design.product.manage'] },
   ],
   palette: { method: 'vet_design_board.screens.design_board.palette', group: 'Thiết kế' },
-} satisfies Omit<AppSpaceData, 'app'>
+} satisfies CountedSpace
