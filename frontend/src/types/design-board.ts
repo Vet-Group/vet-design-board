@@ -598,6 +598,8 @@ export type DesignOverviewCell = Record<DesignOverviewCount, number> & {
   designer: string | null
   designer_name: string | null
   design_store: string
+  /** The done tasks with a fix asked of who holds them now; with `returned` they are "Cần sửa". Absent from an older server. */
+  fixing?: number
 }
 
 export interface DesignOverview {

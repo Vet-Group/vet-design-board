@@ -41,8 +41,8 @@ export const monthLabel = (yearMonth: string): string => `${yearMonth.slice(5, 7
 export const exportMonthUrl = (yearMonth: string): string =>
   `/api/method/${SCREEN}.export_month?year_month=${encodeURIComponent(yearMonth)}`
 
-export const useDesignPointsMonth = (yearMonth: string): Query<DesignPointsMonth> =>
-  useQuery(DESIGN_POINTS_METHOD.month, { year_month: yearMonth })
+export const useDesignPointsMonth = (yearMonth: string, enabled = true): Query<DesignPointsMonth> =>
+  useQuery(DESIGN_POINTS_METHOD.month, { year_month: yearMonth }, enabled)
 
 export const useDesignerMonth = (yearMonth: string, designer: string | null): Query<DesignerMonth> =>
   useQuery(DESIGN_POINTS_METHOD.designerMonth, designer ? { year_month: yearMonth, designer } : undefined, designer !== null)

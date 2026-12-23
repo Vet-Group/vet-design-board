@@ -9,6 +9,7 @@ import { DesignQueue } from './routes/design/queue'
 import { DesignRequests } from './routes/design/requests'
 import { DesignSpace } from './routes/design/space'
 import { DesignTaskPage } from './routes/design/task'
+import { DesignTeam } from './routes/design/team'
 import { DESIGN_BOARD_PATH, designTaskPath } from './lib/design-board-api'
 import type { DesignBoardScope } from './types/design-board'
 
@@ -54,6 +55,7 @@ export default function BoardSpace() {
         {Object.entries(KIND_OF_PATH).map(([path, kind]) => (
           <Route key={path} path={path} element={<TaskLinkRedirect><KindRedirect kind={kind} /></TaskLinkRedirect>} />
         ))}
+        <Route path="team" element={<DesignTeam />} />
         <Route path="requests" element={<DesignRequests />} />
         <Route path="points" element={<DesignPoints />} />
         <Route path="overview" element={<DesignOverview />} />
