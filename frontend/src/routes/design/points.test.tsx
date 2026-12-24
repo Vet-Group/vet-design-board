@@ -7,15 +7,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SessionProvider, formatNumber, todayInVietnam, type Query } from '@vet/ui'
 import { shiftMonth } from '../../lib/design-points-api'
 import { bootOf, bootState, settleThenCleanup, mockViewport, query } from '@vet/ui/test-support'
-import { DESIGNER, OTHER_DESIGNER, options } from '../../test-support/design-board-fixtures'
+import { card, DESIGNER, OTHER_DESIGNER, options } from '../../test-support/design-board-fixtures'
 import { pickMonth } from '../../test-support/pickers'
+import type { DesignBoardFilters, DesignTaskRow } from '../../types/design-board'
 import type { DesignerMonth, DesignPointsMonth, DesignPointsRow } from '../../types/design-points'
 import { DesignPoints } from './points'
+import { paceWords } from './points-designer'
+import { daysOf, paceOf } from './points-month'
 
-const state: { month: Query<DesignPointsMonth>; asked: string[]; detail: DesignerMonth | null } = {
+const state: { month: Query<DesignPointsMonth>; asked: string[]; detail: DesignerMonth | null; rows: DesignTaskRow[]; filters: DesignBoardFilters[] } = {
   month: query<DesignPointsMonth>(null),
   asked: [],
   detail: null,
+  rows: [],
+  filters: [],
 }
 const setInputs = vi.fn()
 const closeMonth = vi.fn()
@@ -25,6 +30,10 @@ vi.mock('@vet/ui-src/lib/frappe-core', async (original) => (await import('@vet/u
 vi.mock('../../lib/design-board-api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../lib/design-board-api')>()),
   useDesignBoardOptions: (enabled: boolean) => query(enabled ? options() : null),
+  useDesignRows: (filters: DesignBoardFilters) => {
+    state.filters.push(filters)
+    return query({ rows: state.rows, total: state.rows.length })
+  },
 }))
 vi.mock('../../lib/design-points-api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../lib/design-points-api')>()),
@@ -104,6 +113,8 @@ beforeEach(() => {
   state.month = query(monthOf())
   state.asked = []
   state.detail = null
+  state.rows = []
+  state.filters = []
   for (const fn of [setInputs, closeMonth, reopenMonth]) fn.mockReset()
 })
 afterEach(settleThenCleanup)
@@ -153,14 +164,14 @@ describe('DesignPoints', () => {
 
   it('lets a Creative Lead edit and close an open month, with the table, its hand-typed values and money in đồng', () => {
     renderPoints(`/design/points?month=${MONTH}`, LEAD)
-    expect(screen.getByText('Chưa chốt')).toBeTruthy()
+    expect(screen.getByText('2 trong 2 người đủ điểm. Tháng 11 chưa chốt.')).toBeTruthy()
     const table = screen.getByRole('table')
     expect(within(table).getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual([
       'Designer',
+      'Điểm đạt',
+      'So với điểm yêu cầu',
       'Ngày công',
       'Ngày nghỉ',
-      'Điểm yêu cầu',
-      'Điểm đạt',
       'Điểm dư',
       '% vượt',
       'Bậc thưởng',
@@ -187,7 +198,7 @@ describe('DesignPoints', () => {
     setInputs.mockResolvedValue(null)
     renderPoints(`/design/points?month=${MONTH}`, LEAD)
     await userEvent.click(screen.getAllByRole('button', { name: 'Sửa' })[0]!)
-    const dialog = screen.getByRole('dialog', { name: 'Nhập tay 11/2026 · Designer One' })
+    const dialog = screen.getByRole('dialog', { name: 'Nhập tay 11/2026, Designer One' })
     await userEvent.clear(within(dialog).getByRole('spinbutton', { name: 'Ngày nghỉ' }))
     await userEvent.type(within(dialog).getByRole('spinbutton', { name: 'Ngày nghỉ' }), '2')
     await userEvent.click(within(dialog).getByRole('checkbox', { name: 'Dùng điểm yêu cầu nhập tay' }))
@@ -235,7 +246,7 @@ describe('DesignPoints', () => {
       }),
     )
     renderPoints(`/design/points?month=${MONTH}`, LEAD)
-    expect(screen.getByText(/^Đã chốt 01\/12.*09:30.* · Designer One$/)).toBeTruthy()
+    expect(screen.getByText(/^Đã chốt 01\/12.*09:30.*, Designer One\.$/)).toBeTruthy()
     expect(button('Sửa')).toBeNull()
     expect(button('Chốt tháng')).toBeNull()
   })
@@ -254,16 +265,14 @@ describe('DesignPoints', () => {
     expect(screen.queryByText(DESIGNER)).toBeNull()
   })
 
-  it('shows a designer their own row with no leader block and no export', () => {
-    const own = monthOf({ rows: [pointsRow()], can: { set_inputs: false, close: false, reopen: false, export: false } })
-    delete own.leader
-    delete own.unscored_requests
-    delete own.unscored_rows
-    state.month = query(own)
-    renderPoints(`/design/points?month=${MONTH}`, DESIGNER_KEYS, ['VET Designer'])
-    expect(screen.getAllByRole('row')).toHaveLength(2)
-    expect(screen.queryByRole('region', { name: 'Trưởng nhóm' })).toBeNull()
-    expect(screen.queryByRole('link', { name: 'Xuất CSV' })).toBeNull()
+  it('sets every row against what its month asks for, the most points first', () => {
+    state.month = query(monthOf({ rows: [pointsRow({ points: 90, required_points: 100 }), pointsRow({ designer: OTHER_DESIGNER, points: 120, required_points: 100 })] }))
+    renderPoints(`/design/points?month=${MONTH}`, LEAD)
+    const meters = screen.getAllByRole('meter')
+    expect(meters.map((meter) => meter.getAttribute('aria-valuetext'))).toEqual(['120 trên 100 điểm', '90 trên 100 điểm'])
+    expect(screen.getByText('1 trong 2 người đủ điểm. Tháng 11 chưa chốt.')).toBeTruthy()
+    // A month that is over has no pace left to keep.
+    expect(screen.getByText('Vạch đậm: đủ điểm tháng.')).toBeTruthy()
   })
 
   it('lets a System Manager reopen a closed month only with a reason', async () => {
@@ -375,5 +384,125 @@ describe('DesignPoints', () => {
     const panel = screen.getByRole('complementary', { name: 'Designer One' })
     expect(within(panel).getByRole('region', { name: 'Yêu cầu theo đơn' }).textContent).toBe('Yêu cầu theo đơn—')
     expect(within(within(panel).getByRole('region', { name: 'Task thiết kế' })).getByText('Tổng điểm').parentElement?.textContent).toBe('Tổng điểm2')
+  })
+})
+
+const count = (name: string, day: string, extra = {}) => ({ name, sku: `SKU-${name}`, work_type: 'design', category: 'C', category_name: 'Vẽ mới', points: 2, day, rounds: 1, is_legacy: 0, ...extra })
+const NOTHING: DesignerMonth = { days: [], tasks: [], requests: [], quality: { first: 0, few: 0, many: 0 } }
+
+describe('the page of a designer', () => {
+  const own = (row: Partial<DesignPointsRow> = {}, extra: Partial<DesignPointsMonth> = {}) => {
+    const page = monthOf({ rows: [pointsRow(row)], can: { set_inputs: false, close: false, reopen: false, export: false }, ...extra })
+    delete page.leader
+    delete page.unscored_requests
+    delete page.unscored_rows
+    state.month = query(page)
+  }
+  const show = (month = MONTH) => renderPoints(`/design/points?month=${month}`, DESIGNER_KEYS, ['VET Designer'])
+
+  it('shows their points against the month, their tier and bonus in words, and nobody else', () => {
+    own({ points: 117.5, required_points: 161, tier: 'none', bonus_amount: 0 })
+    state.detail = NOTHING
+    show()
+    const month = screen.getByRole('region', { name: 'Điểm của tháng' })
+    expect(month.textContent).toContain('117,5 / 161 điểm tháng 11')
+    expect(month.textContent).toContain('Thiếu 43,5 điểm so với điểm cần.')
+    expect(month.textContent).toContain('Chưa tới bậc thưởng.')
+    expect(within(month).getByRole('meter', { name: 'Điểm tháng 11' }).getAttribute('aria-valuetext')).toBe('117,5 trên 161 điểm')
+    expect(screen.queryByRole('region', { name: 'Trưởng nhóm' })).toBeNull()
+    expect(screen.queryByRole('link', { name: 'Xuất CSV' })).toBeNull()
+    expect(screen.queryByRole('table', { name: /^Điểm thiết kế/ })).toBeNull()
+  })
+
+  it('says what a full month earned, and that it is closed', () => {
+    own({ points: 193.2, required_points: 168, tier: 'tier1', bonus_amount: 1500000 }, { status: 'closed', closed_by: DESIGNER, closed_at: '2026-12-01 09:30:00' })
+    state.detail = NOTHING
+    show()
+    const month = screen.getByRole('region', { name: 'Điểm của tháng' })
+    expect(month.textContent).toContain('Đã đủ điểm tháng, dư 25,2 điểm.')
+    expect(month.textContent).toContain('Bậc 1, thưởng 1.500.000 đ.')
+    expect(screen.getByText(/^Đã chốt 01\/12/)).toBeTruthy()
+  })
+
+  it('draws no bar for a month that asks for nothing', () => {
+    own({ required_points: 0, workdays: 0, points: 2 })
+    state.detail = { ...NOTHING, days: [{ day: '2026-11-03', points: 2 }], tasks: [count('A', '2026-11-03')] }
+    show()
+    expect(screen.queryByRole('meter')).toBeNull()
+    expect(screen.getByText('Tháng này không có mức điểm phải đạt.')).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(/NaN|Infinity/)
+    expect(screen.queryByText(/điểm cần mỗi ngày công/)).toBeNull()
+  })
+
+  it('says what an empty month needs', () => {
+    own({ points: 0, required_points: 161, workdays: 23 })
+    state.detail = NOTHING
+    show()
+    expect(screen.getByText('Chưa có điểm nào trong tháng này')).toBeTruthy()
+    expect(screen.getByText('Điểm vào ngày thiết kế xong. Tháng 11 cần 161 điểm cho 23 ngày công.')).toBeTruthy()
+  })
+
+  it('stacks a day from tasks and requests, whose parts make up the total of the server', () => {
+    own()
+    state.detail = {
+      ...NOTHING,
+      days: [{ day: '2026-11-03', points: 7.5 }, { day: '2026-11-04', points: 1 }],
+      tasks: [count('A', '2026-11-03', { work_type: 'order', points: 0.5 }), count('B', '2026-11-03', { work_type: 'video', points: 4 }), count('C', '2026-11-03')],
+      requests: [
+        { name: 'Q1', design: 'TEE-CAT', category: 'C', category_name: 'Vẽ mới', points: 1, day: '2026-11-03' },
+        { name: 'Q2', design: 'TEE-DOG', category: 'C', category_name: 'Vẽ mới', points: 1, day: '2026-11-04' },
+      ],
+    }
+    show()
+    const table = screen.getByRole('table', { name: 'Điểm từng ngày' })
+    expect(within(table).getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual(['Ngày', 'Trả đơn', 'Mẫu store, công ty', 'Video', 'Yêu cầu theo đơn', 'Điểm đạt', 'Điểm cần'])
+    for (const [, ...cells] of within(table).getAllByRole('row').slice(1).map((row) => [...row.children].map((cell) => Number(cell.textContent?.replace(',', '.'))))) {
+      expect(cells.slice(0, 4).reduce((sum, value) => sum + value, 0)).toBe(cells[4])
+    }
+    expect(screen.getByRole('region', { name: 'Điểm đến từ đâu' }).textContent).toContain('Vẽ mới8,5')
+  })
+
+  it('opens a day, with the pictures of its tasks, and goes back to the month', async () => {
+    own()
+    state.detail = { ...NOTHING, days: [{ day: '2026-11-03', points: 2 }, { day: '2026-11-04', points: 3 }], tasks: [count('A', '2026-11-03'), count('B', '2026-11-04', { points: 3 })], requests: [], quality: { first: 1, few: 1, many: 0 } }
+    state.rows = [{ ...card({ name: 'A', theme: 'Mèo đeo nơ' }), product: 'MUG', quantity: 1 } as DesignTaskRow]
+    show()
+    expect(within(screen.getByRole('region', { name: 'Mới xong gần đây' })).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      expect.stringContaining('SKU-B'),
+      expect.stringContaining('Mèo đeo nơ'),
+    ])
+    expect(screen.getByText('1 trong 2 task xong ngay lần gửi đầu')).toBeTruthy()
+    const day = screen.getByRole('button', { name: 'Ngày 03/11, 1 thiết kế, 2 điểm' })
+    await userEvent.click(day)
+    expect(day.getAttribute('aria-pressed')).toBe('true')
+    expect(state.filters.at(-1)).toEqual({ designer: DESIGNER, status: 'done', done_from: '2026-11-03', done_to: '2026-11-03' })
+    const picked = screen.getByRole('region', { name: 'Ngày 03/11' })
+    expect(within(picked).getAllByRole('listitem')).toHaveLength(1)
+    expect(within(picked).getByRole('link', { name: 'Mèo đeo nơ' }).getAttribute('href')).toBe('/design/task/A')
+    await userEvent.click(within(picked).getByRole('button', { name: 'Xem cả tháng' }))
+    expect(screen.getByRole('region', { name: 'Mới xong gần đây' })).toBeTruthy()
+  })
+
+  it('keeps the two lists the month is counted from', () => {
+    own()
+    state.detail = { ...NOTHING, days: [{ day: '2026-11-03', points: 2 }], tasks: [count('A', '2026-11-03')] }
+    show()
+    expect(screen.getByRole('region', { name: 'Task thiết kế', hidden: true }).textContent).toContain('SKU-A')
+    expect(screen.getByRole('region', { name: 'Yêu cầu theo đơn', hidden: true })).toBeTruthy()
+  })
+})
+
+describe('paceWords', () => {
+  const now = new Date('2026-12-24T03:00:00Z')
+  const words = (points: number) => {
+    const row = pointsRow({ points, required_points: 175, workdays: 25 })
+    return paceWords(row, paceOf('2026-12', row, now))
+  }
+  it('says how far ahead, or what each day left still needs', () => {
+    expect(daysOf('2026-12')).toHaveLength(31)
+    expect(words(141.5)).toBe('Đang nhanh hơn nhịp cần 12 điểm. Còn 33,5 điểm cho 6,5 ngày công, tính cả hôm nay.')
+    expect(words(129.5)).toBe('Đang đúng nhịp cần. Còn 45,5 điểm cho 6,5 ngày công, tính cả hôm nay.')
+    expect(words(117.5)).toBe('Cần thêm 8,85 điểm mỗi ngày công còn lại. Còn 57,5 điểm cho 6,5 ngày công, tính cả hôm nay.')
+    expect(words(175)).toBe('Đã đủ điểm tháng.')
   })
 })
