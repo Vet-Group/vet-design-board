@@ -95,6 +95,22 @@ class TestStaffScope(TaskCase):
 		mine = self.new(user=STAFF_DESIGNER, design_store="INT")["task"]
 		self.as_user(STAFF_DESIGNER, design_task.pause, mine, "todo", "x")
 
+	def test_a_designer_who_is_also_staff_pauses_what_they_hold_as_its_designer_alone(self):
+		held = self.new(user=LEAD_SELLER, designer=STAFF_DESIGNER)["task"]
+		said = lambda: {  # noqa: E731
+			action: state["allowed"]
+			for action, state in self.as_user(STAFF_DESIGNER, design_board.task, held)["actions"].items()
+			if action in ("pause", "resume", "assign", "void")
+		}
+		self.assertEqual(said(), {"pause": True, "resume": False, "assign": False, "void": False})
+		self.as_user(STAFF_DESIGNER, design_task.pause, held, "todo", "x")
+		self.assertEqual(said(), {"pause": False, "resume": True, "assign": False, "void": False})
+		self.as_user(STAFF_DESIGNER, design_task.resume, held)
+		self.as_user(LEAD, design_task.pause, held, "todo", "x")
+		self.assertFalse(said()["resume"])
+		with self.assertRaisesRegex(frappe.ValidationError, "Nhờ người quản lý mở lại"):
+			self.as_user(STAFF_DESIGNER, design_task.resume, held)
+
 	def test_an_internal_store_has_its_own_channel_store(self):
 		for values in ({"channel_store": None}, {"partner": 1}, {"channel_store": CHANNEL_B}):
 			with self.subTest(values=values), self.assertRaises(frappe.ValidationError):

@@ -1148,6 +1148,35 @@ class TestOrderTaskUx(OrderTaskCase):
 		self.assertEqual(self.by_link(task, smb, "preview-2.png")["state"], "link")
 		self.assertEqual(design_order.of_designs([(DESIGN, "front")])[0]["result_link"], smb)
 
+	def test_a_pause_reaches_fulfillment_at_the_item_without_its_reason(self):
+		task = self.claimed()
+		self.as_user(DRAWER, design_task.pause, task, "in_progress", "Khách đổi tên")
+		told = frappe.get_all(
+			"Notification Log",
+			filters={"for_user": APPROVER, "document_type": "VET Order Line", "document_name": self.line},
+			fields=["subject", "email_content"],
+		)
+		paused = [row for row in told if "tạm ngưng" in row.subject]
+		self.assertEqual(len(paused), 1)
+		self.assertNotIn("Khách đổi tên", str(told))
+
+	def test_an_order_asked_to_be_fixed_is_not_paused_and_a_second_fix_is_not_given_on_unseen(self):
+		testing.make_user(CREATIVE, (CREATIVE_LEAD,))
+		task = self.claimed()
+		self.hand_in(task)
+		self.as_user(APPROVER, design_order.request_fix, DESIGN, "front", "Cạnh bị cắt")
+		with self.assertRaises(frappe.ValidationError):
+			self.as_user(DRAWER, design_task.pause, task, "done", "x")
+		seen = self.row(task).rounds_count
+		self.hand_in(task, self.master(pixel=(1, 2, 3, 255)))
+		self.as_user(APPROVER, design_order.request_fix, DESIGN, "front", "Vẫn bị cắt")
+		assign = (CREATIVE, design_task.assign, task, DESIGNER_B, "done")
+		with self.assertRaisesRegex(frappe.ValidationError, "đổi trạng thái"):
+			self.as_user(*assign, seen_round=seen)
+		self.assertEqual(self.row(task).designer, DRAWER)
+		self.as_user(*assign, seen_round=seen + 1)
+		self.assertEqual(self.row(task).designer, DESIGNER_B)
+
 	def test_the_requester_hears_that_the_link_is_ready(self):
 		self.by_link(self.claimed())
 		told = frappe.get_all(

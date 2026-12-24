@@ -20,7 +20,7 @@ from vet_design_board.tests.design_board_testing import (
 )
 from vet_design_board.tests.test_design_task_flow import TaskCase
 
-OPS_SELLER, OPS_SELLER_STAFF, OPS_SELLER_NONE, OPS_STAFF, OPS_ONLY, STAFF_PEER, CS_ABC = (
+OPS_SELLER, OPS_SELLER_STAFF, OPS_SELLER_NONE, OPS_STAFF, OPS_ONLY, STAFF_PEER, CS_ABC, SELLER_DESIGNER = (
 	testing.email(f"desboard-{n}")
 	for n in (
 		"ops-seller",
@@ -30,6 +30,7 @@ OPS_SELLER, OPS_SELLER_STAFF, OPS_SELLER_NONE, OPS_STAFF, OPS_ONLY, STAFF_PEER, 
 		"ops-only",
 		"seller-peer-staff",
 		"seller-cs-abc",
+		"seller-and-designer",
 	)
 )
 CHANNEL_IN = "DESBOARD-SELLER-IN"
@@ -49,6 +50,7 @@ class TestSellerStores(TaskCase):
 			(OPS_STAFF, ("VET Operations Lead", "VET Staff"), ()),
 			(OPS_ONLY, ("VET Operations Lead",), ()),
 			(STAFF_PEER, ("VET Staff",), ()),
+			(SELLER_DESIGNER, ("VET Operations Lead", "VET Seller", "VET Designer"), (CHANNEL_A,)),
 		):
 			testing.make_user(user, roles)
 			sync_store_permissions(user, set(stores), testing.SELLER_STORE_MARKER)
@@ -95,6 +97,22 @@ class TestSellerStores(TaskCase):
 				self.assertRaises(
 					frappe.PermissionError, self.as_user, OPS_SELLER, design_task.create, **self.brief(store)
 				)
+
+	def test_one_who_is_also_a_designer_pauses_outside_their_seller_stores_only_what_they_hold(self):
+		held = self.new(user=LEAD_SELLER, design_store="XYZ", designer=SELLER_DESIGNER)["task"]
+		self.assertTrue(
+			design_requester.not_theirs("design.task.manage", frappe.get_doc(TASK, held), SELLER_DESIGNER)
+		)
+		self.assertRaises(
+			frappe.PermissionError, self.as_user, SELLER_DESIGNER, design_task.pause, self.at_b, "todo", "x"
+		)
+		self.assertFalse(self.can(SELLER_DESIGNER, self.at_b, "pause"))
+		self.as_user(SELLER_DESIGNER, design_task.pause, held, "todo", "x")
+		self.as_user(SELLER_DESIGNER, design_task.resume, held)
+		self.as_user(LEAD, design_task.pause, held, "todo", "x")
+		self.assertFalse(self.can(SELLER_DESIGNER, held, "resume"))
+		with self.assertRaisesRegex(frappe.ValidationError, "Nhờ người quản lý mở lại"):
+			self.as_user(SELLER_DESIGNER, design_task.resume, held)
 
 	def test_manages_and_decides_only_in_their_seller_stores(self):
 		submitted_a = self.submitted(user=LEAD_SELLER)

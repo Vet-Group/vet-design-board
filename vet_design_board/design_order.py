@@ -278,6 +278,12 @@ def _linked(design: str, placement: str):
 	return rows[0] if rows and _last_links([rows[0].name]).get(rows[0].name) else None
 
 
+def _designer_told(row) -> str | None:
+	"""The designer of an order task as vet_erp is told. It takes whoever holds an open task that is past `todo` for one
+	who claimed it, and opens the customer's request to them: a task paused before it was claimed names nobody."""
+	return None if row.status == flow.PAUSED and row.paused_from == flow.TODO else row.designer
+
+
 def of_designs(pairs) -> list[dict]:
 	"""The open order task and the latest done one of each `(design, placement)`, with no free text but `result_link`:
 	the link (on the NAS) of the last round, when the designer handed the file in as a link. Only reads, with a
@@ -288,7 +294,7 @@ def of_designs(pairs) -> list[dict]:
 	if not wanted:
 		return []
 	rows = frappe.db.sql(
-		"select name, status, fix_requested, designer, rounds_count, order_line, order_design, placement, order_key, "
+		"select name, status, paused_from, fix_requested, designer, rounds_count, order_line, order_design, placement, order_key, "
 		"done_at from `tabVET Design Task` where work_type = %s and is_legacy = 0 and status != %s "
 		"and order_design in %s order by done_at desc, creation desc for update",
 		(ORDER, flow.VOID, sorted({design for design, _placement in wanted})),
@@ -313,7 +319,7 @@ def of_designs(pairs) -> list[dict]:
 					"line": row.order_line,
 					"status": row.status,
 					"fix_requested": bool(cint(row.fix_requested)),
-					"designer": row.designer,
+					"designer": _designer_told(row),
 					"rounds": cint(row.rounds_count),
 					"route": _route(row.name),
 					"result_link": links.get(row.name),
@@ -336,10 +342,10 @@ def of_lines(lines) -> list[dict]:
 			"placement": row.placement,
 			"status": row.status,
 			"fix_requested": bool(cint(row.fix_requested)),
-			"designer": row.designer,
+			"designer": _designer_told(row),
 		}
 		for row in frappe.db.sql(
-			"select order_line, order_design, placement, status, fix_requested, designer "
+			"select order_line, order_design, placement, status, paused_from, fix_requested, designer "
 			"from `tabVET Design Task` where order_line in %s and work_type = %s and is_legacy = 0 and status != %s",
 			(wanted, ORDER, flow.VOID),
 			as_dict=True,

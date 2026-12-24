@@ -1455,6 +1455,40 @@ class TestSheet(BoardCase):
 		self.assertEqual(self.allowed(DRAWER, task)["unclaim"], "Đã gửi kết quả, không trả lại việc được.")
 		self.assertEqual(self.allowed(DRAWER, self.handed_in)["unclaim"], design_board.NOT_NOW)
 
+	def test_pause_and_resume_are_offered_to_whom_the_move_takes(self):
+		task = self.new(designer=DRAWER)["task"]
+		users = (DRAWER, DRAWER_2, SELLER_DRAWER, LEAD, SELLER_A)
+
+		def agrees(user, action, *args) -> bool:
+			offered = self.allowed(user, task)[action] is None
+			frappe.db.savepoint("offered")
+			try:
+				self.as_user(user, getattr(design_task, action), task, *args)
+				taken = True
+			except (frappe.PermissionError, frappe.ValidationError):
+				taken = False
+			frappe.db.rollback(save_point="offered")
+			self.assertEqual(offered, taken)
+			return taken
+
+		def all_of(action, *args) -> dict:
+			found = {}
+			for user in users:
+				with self.subTest(user=user, action=action, args=args):
+					found[user] = agrees(user, action, *args)
+			return found
+
+		managers = {SELLER_DRAWER: True, LEAD: True, SELLER_A: True}
+		self.assertEqual(all_of("pause", "todo", "x"), {DRAWER: True, DRAWER_2: False, **managers})
+		self.assertFalse(any(all_of("resume").values()))
+		self.as_user(DRAWER, design_task.pause, task, "todo", "x")
+		self.assertFalse(any(all_of("pause", "paused", "x").values()))
+		self.assertEqual(all_of("resume"), {DRAWER: True, DRAWER_2: False, **managers})
+		self.as_user(LEAD, design_task.resume, task)
+		self.as_user(LEAD, design_task.pause, task, "todo", "x")
+		self.assertEqual(all_of("resume"), {DRAWER: False, DRAWER_2: False, **managers})
+		self.assertEqual(self.allowed(DRAWER, task)["resume"], design_task.PAUSED_BY_ANOTHER)
+
 	def test_a_person_who_handed_in_the_round_may_not_decide_it(self):
 		task = self.new(designer=SELLER_DRAWER)["task"]
 		self.as_user(SELLER_DRAWER, design_task.claim, task, "todo")

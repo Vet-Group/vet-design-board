@@ -6,13 +6,14 @@ from vet_erp.contract import access, testing
 from vet_erp.contract.access import store_scope
 from vet_erp.contract.testing import design_scope, sync_store_permissions
 
-from vet_design_board import design_task
+from vet_design_board import design_requester, design_task
 from vet_design_board.design_board_setup import SKU, STORE, TASK
 from vet_design_board.screens import design_board
 from vet_design_board.tests.design_board_testing import (
 	CHANNEL_A,
 	CHANNEL_B,
 	DRAWER,
+	LEAD,
 	LEAD_SELLER,
 	channel_store,
 )
@@ -115,6 +116,18 @@ class TestCustomerSupportScope(TaskCase):
 		skus = {frappe.db.get_value(TASK, task, "sku_ref") for task in self.all}
 		listed_skus = set(self.as_user(CS_A, frappe.get_list, SKU, pluck="name", limit=500))
 		self.assertEqual(listed_skus & skus, {frappe.db.get_value(TASK, self.at_a, "sku_ref")})
+
+	def test_a_designer_who_is_also_customer_support_runs_the_tasks_and_pauses_as_who_manages_them(self):
+		"""vet_erp limits nobody who is also a Designer (`design_scope`), so such a person manages what they read: they
+		take up a task whoever paused it, and pause one they do not hold."""
+		task = self.new(designer=CS_DESIGNER)["task"]
+		self.assertFalse(
+			design_requester.not_theirs("design.task.manage", frappe.get_doc(TASK, task), CS_DESIGNER)
+		)
+		self.as_user(LEAD, design_task.pause, task, "todo", "x")
+		self.assertEqual(self.as_user(CS_DESIGNER, design_task.resume, task), "todo")
+		self.as_user(LEAD, design_task.assign, task, DRAWER, "todo")
+		self.assertEqual(self.as_user(CS_DESIGNER, design_task.pause, task, "todo", "x"), "paused")
 
 	def test_a_person_with_no_assigned_store_sees_nothing(self):
 		self.assertEqual(design_scope(CS_NONE), set())

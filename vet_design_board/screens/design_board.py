@@ -1743,6 +1743,7 @@ def _actions(doc, facts: dict | None = None) -> dict:
 		else None
 	)
 	sku_active = bool(sku) and sku.status == "active"
+	pause_right = design_task._pause_right(doc, user)
 	found = {}
 	for action, feature in FEATURE_OF.items():
 		reason = None
@@ -1753,6 +1754,12 @@ def _actions(doc, facts: dict | None = None) -> dict:
 		)
 		if order and action in design_order.REFUSED:
 			reason = design_order.NOT_FOR_ORDER
+		elif action in ("pause", "resume") and pause_right == "holder":
+			# The designer who holds the task, without the right to manage it.
+			if not_now(action):
+				reason = NOT_NOW
+			elif action == "resume" and design_task.paused_by(doc) != user:
+				reason = design_task.PAUSED_BY_ANOTHER
 		elif not via_fulfillment and not access.allows(feature, user):
 			reason = NO_RIGHT
 		elif not via_fulfillment and design_requester.not_theirs(feature, doc, user):

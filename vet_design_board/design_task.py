@@ -93,6 +93,7 @@ MONTH_CLOSED = "Tháng {0} đã chốt điểm, cần mở lại tháng đó."
 POINTS_LOCKED = "Điểm đã chốt, chỉ người quản lý điểm rút duyệt được."
 OTHER_PRODUCT = "Loại thiết kế này dùng mã sản phẩm khác SKU; huỷ task rồi tạo task mới."
 READ_ONLY = "Task nhập từ Lark chỉ để xem."
+PAUSED_BY_ANOTHER = "Việc đang tạm ngưng. Nhờ người quản lý mở lại."
 FIX_ONLY = "Task đã xong chỉ giao lại được khi đang chờ sửa file."
 # A decision on a round its designer changed after the person read it (`edit_submission`).
 EDITED = "Designer vừa sửa kết quả. Xem lại rồi duyệt."
@@ -626,35 +627,60 @@ def set_priority(task: str, priority: int) -> str:
 
 
 @frappe.whitelist(methods=["POST"])
-def assign(task: str, designer: str, seen_status: str) -> str:
+def assign(
+	task: str,
+	designer: str,
+	seen_status: str,
+	seen_round: int | None = None,
+	priority: int | None = None,
+	note: str | None = None,
+) -> str:
 	"""Give the task to a designer. A done task is given on only while a fix is asked of an order task, and only by a
 	Creative Lead (`design_requester.is_creative_lead`): the new designer answers the fix, the deadline and the
-	points stay (they belong to the designer who first handed it in, `core.design_points.points_owner`)."""
+	points stay (they belong to the designer who first handed it in, `core.design_points.points_owner`).
+
+	`seen_round` is the count of rounds the person saw: a task handed in since is not given on, even when its status and
+	its designer are the same again. `priority` and `note` (a comment for the designer) go with the move or not at all;
+	a task its designer already holds takes neither."""
+	from vet_design_board import design_comment
+
 	doc = _task(task, "design.task.manage")
 	pending_fix = doc.status == flow.DONE
 	if pending_fix and not (doc.work_type == "order" and cint(doc.fix_requested)):
 		frappe.throw(_(FIX_ONLY))
 	if pending_fix and not design_requester.is_creative_lead():
 		raise frappe.PermissionError
+	if seen_round is not None and (type(seen_round) is not int or seen_round != cint(doc.rounds_count)):
+		_refuse_moved(doc.name)
 	designer = _designer(designer, doc.design_store)
 	if designer == doc.designer:
 		return doc.status
-	# The database checks the fix again at the write, as `design_order.cancel_fix` does.
-	extra = (
-		{"where": {"fix_requested": (1,)}, "first_designer": doc.first_designer or doc.designer}
-		if pending_fix
-		else {}
-	)
+	notes, values, where = [f"designer: {doc.designer or ''} → {designer}"], {}, {}
+	if priority is not None and _priority(priority) != cint(doc.priority):
+		if not may_set_priority(doc):
+			raise frappe.PermissionError
+		notes.append(f"priority: {cint(doc.priority)} → {priority}")
+		values["priority"] = priority
+	comment = design_comment.checked(note)
+	# The database checks the round and the fix again at the write, as `design_order.cancel_fix` does.
+	if seen_round is not None:
+		where["rounds_count"] = (seen_round,)
+	if pending_fix:
+		where["fix_requested"] = (1,)
+		values["first_designer"] = doc.first_designer or doc.designer
 	to = _move(
 		doc,
 		"assign",
 		seen_status,
-		note=f"designer: {doc.designer or ''} → {designer}",
+		note=", ".join(notes),
+		where=where,
 		designer=designer,
-		**extra,
+		**values,
 	)
 	if pending_fix and doc.designer:
 		design_task_notice.fix_given_away(doc.name, doc.designer)
+	if comment:
+		design_comment.post(doc.name, comment)
 	return to
 
 
@@ -1102,17 +1128,50 @@ def withdraw_approval(task: str, seen_round: int, reason: str) -> str:
 	return flow.RETURNED
 
 
+def _pause_right(doc: Document, user: str | None = None) -> str | None:
+	"""As whom the person may pause this very task and take it up again: "manager" (they run it, `not_theirs`), "holder"
+	(its designer, for no other move than these two), or None. One who runs other tasks and not this one is asked
+	about as its designer only."""
+	user = user or frappe.session.user
+	manage = "design.task.manage"
+	if access.allows(manage, user) and not design_requester.not_theirs(manage, doc, user):
+		return "manager"
+	if not doc.is_legacy and doc.designer == user and access.allows("design.task.work", user):
+		return "holder"
+	return None
+
+
+def paused_by(doc: Document) -> str | None:
+	"""Who paused the task last."""
+	events = [event for event in doc.events if event.event == EVENT_OF["pause"]]
+	return max(events, key=lambda event: event.idx).by_user if events else None
+
+
+def _to_pause(name) -> tuple[Document, str]:
+	"""The task and the right on it (`_pause_right`); without one it answers like a task that does not exist."""
+	if not isinstance(name, str) or not frappe.db.exists(TASK, name):
+		raise frappe.PermissionError
+	doc = frappe.get_doc(TASK, name)
+	right = _pause_right(doc) if frappe.has_permission(TASK, "read", doc=doc) else None
+	if not right:
+		raise frappe.PermissionError
+	return doc, right
+
+
 @frappe.whitelist(methods=["POST"])
 def pause(task: str, seen_status: str, reason: str) -> str:
-	doc = _task(task, "design.task.manage")
+	"""Put the task aside, with a reason that stays in its history: whoever manages it, or the designer who holds it."""
+	doc, _right = _to_pause(task)
 	reason = _reason("pause", reason)
 	return _move(doc, "pause", seen_status, note=reason, paused_from=seen_status)
 
 
 @frappe.whitelist(methods=["POST"])
 def resume(task: str) -> str:
-	"""Back to the status the task was paused from."""
-	doc = _task(task, "design.task.manage")
+	"""Back to the status the task was paused from. Its designer takes up only what they paused themselves."""
+	doc, right = _to_pause(task)
+	if right == "holder" and doc.status == flow.PAUSED and paused_by(doc) != frappe.session.user:
+		frappe.throw(_(PAUSED_BY_ANOTHER))
 	return _move(doc, "resume", flow.PAUSED, where={"paused_from": (doc.paused_from,)}, paused_from=None)
 
 

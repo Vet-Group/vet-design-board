@@ -118,6 +118,21 @@ class TestBellAndPush(NoticeCase):
 		self.assertEqual(self.bells(SELLER_A, task), [f"Đã nhận việc: {SKU_1}"])
 		push.assert_not_called()
 
+	def test_a_pause_tells_the_other_party_and_never_why(self):
+		with patch(PUSH) as push:
+			task = self.new(designer=DRAWER)["task"]
+			push.reset_mock()
+			self.as_user(DRAWER, design_task.pause, task, "todo", "Chờ ảnh của khách")
+			self.assertEqual(self.bells(SELLER_A, task), [f"Task tạm ngưng: {SKU_1}"])
+			self.assertEqual(self.bells(DRAWER, task), [f"Được giao việc: {SKU_1}"])
+			self.as_user(DRAWER, design_task.resume, task)
+			self.as_user(LEAD, design_task.pause, task, "todo", "Đơn gấp trước")
+			self.assertEqual(
+				self.bells(DRAWER, task), [f"Được giao việc: {SKU_1}", f"Task tạm ngưng: {SKU_1}"]
+			)
+			self.assertEqual(self.bells(SELLER_A, task), [f"Task tạm ngưng: {SKU_1}"])
+		push.assert_not_called()
+
 	def test_a_push_that_cannot_be_queued_never_fails_the_move(self):
 		# The log's title masks the address.
 		logged = {"method": ["like", "Web Push not queued for%"]}

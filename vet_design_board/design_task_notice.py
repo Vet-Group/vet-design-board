@@ -5,8 +5,8 @@
   to give it out) also reaches the bell of every Creative Lead who may read the task. A submission rings only the person
   who asked (a Creative Lead who asked decides it); other leads find it on the approval screen. A push that
   cannot be queued goes to the Error Log and never fails the move.
-- A comment tells the other party in the bell only (`TOLD`): the designer when anyone but the designer writes, the person
-  who asked when the designer does.
+- A comment and a pause tell the other party in the bell only (`TOLD`): the designer when anyone but the designer makes
+  them, the person who asked when the designer does.
 - `vet_design_task` with the task's name only, after the commit (`tell_board`; also from `task_cover` when a hand-in
   changed the card's cover), to each person who holds the board's feature and
   may read the task (`_readers`), never to the whole site, whose room every System User joins (design partners and
@@ -36,7 +36,7 @@ REALTIME = "vet_design_task"
 NEW, FIX, CHECK = "Task thiết kế mới", "Sửa thiết kế", "Duyệt thiết kế"
 # The bell of the Creative Leads for a general design task made with no designer.
 WAITS_FOR_LEAD = "Chờ giao việc"
-# What a comment tells: the party the commenter is not (`_tell`).
+# What a comment and a pause tell: the party who did not make it (`_tell`).
 OTHER_PARTY = "other_party"
 # action -> (the task's field naming who is told, words of the bell or None, title of the push or None)
 TOLD = {
@@ -55,7 +55,8 @@ TOLD = {
 	"withdraw_approval": ("designer", "Rút duyệt", None),
 	# The Creative Lead scored the task by another category, so its points change.
 	"change_category": ("designer", "Đổi loại thiết kế", None),
-	"pause": ("designer", "Task tạm ngưng", None),
+	# The reason stays in the history of the task: the bell never says it.
+	"pause": (OTHER_PARTY, "Task tạm ngưng", None),
 	"void": ("designer", "Task đã huỷ", None),
 	"withdraw": ("designer", "Yêu cầu đã được rút", None),
 	# An order task (`design_order`): the file the designer submitted is in the order; Fulfillment asks for a fix.
@@ -153,7 +154,7 @@ def push_link(name: str, decide: bool = False) -> str:
 
 def _tell(task, action: str, field: str, bell: str | None, push: str | None) -> None:
 	if field == OTHER_PARTY:
-		# The designer's comment is for the person who asked, anyone else's for the designer; never for its author.
+		# What the designer does is for the person who asked, what anyone else does for the designer; never for its author.
 		field = "requested_by" if frappe.session.user == task.designer else "designer"
 	# The points of a rescored order task are its first designer's, whoever holds a fix of it now.
 	user = (

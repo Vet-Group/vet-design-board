@@ -10,12 +10,12 @@ from vet_erp.contract import testing
 from vet_erp.contract.testing import PARTNER_ROLE
 
 from vet_design_board import design_order, design_task, vet_contract
-from vet_design_board.design_board_setup import STORE, TASK
+from vet_design_board.design_board_setup import CREATIVE_LEAD, STORE, TASK
 from vet_design_board.screens import design_board, design_queue
 from vet_design_board.tests.test_design_order import APPROVER, DESIGN, DESIGNER_B, DRAWER, OrderTaskCase
 
 ELSEWHERE = "DESBOARD-ELSEWHERE"
-PARTNER = testing.email("desboard-numbers-partner")
+PARTNER, LEAD = (testing.email(f"desboard-numbers-{n}") for n in ("partner", "lead"))
 WAIT = 30
 
 
@@ -141,6 +141,61 @@ class TestOrderNumbers(NumbersCase):
 			asked.assert_not_called()
 			self.rows(DRAWER, find="#1001")
 			asked.assert_called_once_with("#1001")
+
+
+class TestPausedBeforeTheClaim(NumbersCase):
+	"""A designer reads the customer's item once they claim the task: pausing one they were only given opens nothing."""
+
+	def setUp(self):
+		super().setUp()
+		testing.make_user(LEAD, (CREATIVE_LEAD,))
+		self.outside(DRAWER, DESIGNER_B)
+		self.as_user(LEAD, design_task.assign, self.task, DRAWER, "todo")
+
+	def told(self) -> list:
+		"""The designer both readers of vet_erp are told."""
+		return [
+			design_order.of_designs([(DESIGN, "front")])[0]["designer"],
+			design_order.of_lines([self.line])[0]["designer"],
+		]
+
+	def assert_closed(self, *users) -> None:
+		for user in users:
+			self.assertFalse(self.item_shown(user))
+			self.assertIsNone(self.as_user(user, design_board.task, self.task).get("order"))
+			self.assertIsNone(self.rows(user)[self.task]["order"])
+			self.assertEqual(self.rows(user, find=self.number), {})
+
+	def test_the_request_stays_closed_before_during_and_after_whoever_pauses(self):
+		for user in (LEAD, DRAWER):
+			with self.subTest(user=user):
+				self.assert_closed(DRAWER)
+				self.as_user(user, design_task.pause, self.task, "todo", "x")
+				self.assertEqual(self.told(), [None, None])
+				self.assertEqual(design_order.of_lines([self.line])[0]["status"], "paused")
+				self.assert_closed(DRAWER)
+				self.as_user(user, design_task.resume, self.task)
+				self.assertEqual(self.told(), [DRAWER, DRAWER])
+				self.assert_closed(DRAWER)
+
+	def test_a_paused_task_given_to_another_opens_to_neither(self):
+		self.as_user(DRAWER, design_task.pause, self.task, "todo", "x")
+		self.as_user(LEAD, design_task.assign, self.task, DESIGNER_B, "paused")
+		self.assertEqual(self.told(), [None, None])
+		self.assert_closed(DRAWER, DESIGNER_B)
+
+	def test_a_task_claimed_and_then_paused_stays_open_to_its_designer(self):
+		self.claim()
+		self.as_user(DRAWER, design_task.pause, self.task, "in_progress", "x")
+		self.assertEqual(self.told(), [DRAWER, DRAWER])
+		self.assertTrue(self.item_shown(DRAWER))
+		self.assertEqual(self.rows(DRAWER)[self.task]["order"], self.number)
+		self.as_user(
+			DRAWER, design_task.unclaim, self.task, self.as_user(DRAWER, design_task.resume, self.task)
+		)
+		self.as_user(DRAWER, design_task.pause, self.task, "todo", "x")
+		self.assertEqual(self.told(), [None, None])
+		self.assert_closed(DRAWER)
 
 
 class TestTasksOfItems(NumbersCase):
