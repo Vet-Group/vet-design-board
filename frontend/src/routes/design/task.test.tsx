@@ -139,10 +139,11 @@ describe('the page', () => {
     state.tasks.T1 = orderTask('T1', { status: 'in_progress', designer: DESIGNER, points: 2 }, { order: item({ brief: [{ name: 'Tên', value: 'Lan' }, { name: 'internal', value: 'x', hidden: true }] }) })
     open('/design/task/T1')
     expect(heading()).toBe('Việc T1')
-    const brief = screen.getByRole('region', { name: 'Khách yêu cầu' })
-    expect(textOf(brief)).toContain('Tên: Lan')
-    expect(textOf(brief)).not.toContain('internal')
-    expect(textOf(brief)).toContain('tối thiểu 4.500×5.400 px · 300 DPI · nền trong suốt · PNG')
+    const asked = screen.getByRole('region', { name: 'Khách ghi' })
+    expect(textOf(asked)).toContain('TênLan')
+    expect(textOf(asked)).not.toContain('internal')
+    const brief = screen.getByRole('region', { name: 'Thông tin để làm' })
+    expect(textOf(brief)).toContain('4.500×5.400 px, 300 DPInền trong suốt, PNG')
     expect(within(brief).getByRole('link', { name: 'Khuôn in' }).getAttribute('href')).toBe('/catalog-lookup')
     expect(within(brief).getByRole('link', { name: 'DEMO-1' })).toBeTruthy()
     expect(within(brief).queryByText('Điểm')).toBeNull()
@@ -151,9 +152,8 @@ describe('the page', () => {
   it('gives the points once the task is done, and the order as a link only to who may open it', () => {
     state.tasks.T1 = orderTask('T1', { status: 'done', points: 0.75 }, { order: item({ order_open: false }) })
     open('/design/task/T1')
-    const brief = screen.getByRole('region', { name: 'Khách yêu cầu' })
-    expect(within(brief).getByText('Điểm')).toBeTruthy()
-    expect(textOf(brief)).toContain('0,75')
+    expect(textOf(foot())).toContain('0,75 điểm')
+    const brief = screen.getByRole('region', { name: 'Thông tin để làm' })
     expect(textOf(brief)).toContain('DEMO-1')
     expect(within(brief).queryByRole('link', { name: 'DEMO-1' })).toBeNull()
   })
@@ -162,16 +162,16 @@ describe('the page', () => {
     state.tasks.T1 = orderTask('T1', { status: 'done', points: 0.75, fix_requested: 1, fix_note: 'Sai tên khách' }, { actions: actions(['submit']) })
     open('/design/task/T1')
     expect(screen.getByText('Sai tên khách')).toBeTruthy()
-    expect(screen.queryByText('Điểm')).toBeNull()
+    expect(textOf(foot())).not.toContain('điểm')
     expect(screen.queryByText('Đánh giá')).toBeNull()
   })
 
   it('says nothing of the customer before the task is claimed', () => {
     state.tasks.T1 = orderTask('T1', { brief_shape: { fields: 2, photos: 1 } as never }, { actions: actions(['claim']) })
     open('/design/task/T1')
-    const brief = screen.getByRole('region', { name: 'Khách yêu cầu' })
-    expect(textOf(brief)).toContain('Nhận việc để xem yêu cầu và ảnh của khách.')
-    expect(within(brief).queryByRole('button', { name: 'Chép yêu cầu' })).toBeNull()
+    const brief = screen.getByRole('region', { name: 'Khách ghi' })
+    expect(textOf(brief)).toContain('Nhận việc để xem yêu cầu của khách.')
+    expect(within(brief).queryByRole('button', { name: /^Chép/ })).toBeNull()
   })
 
   it('is one screen for a task that is not there and one of a store the person may not see', () => {
@@ -194,7 +194,7 @@ describe('the page', () => {
     expect(heading()).toBe('Việc T1')
     expect(screen.queryByRole('link', { name: /Việc thiết kế|Bảng thiết kế/ })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Việc sau' })).toBeNull()
-    expect(screen.queryByRole('textbox', { name: 'Viết trả lời' })).toBeNull()
+    expect(screen.queryByRole('textbox', { name: /^Viết (cho|lời nhắn)/ })).toBeNull()
     expect(get).not.toHaveBeenCalled()
   })
 
@@ -489,7 +489,7 @@ describe('the list around the task', () => {
     fireEvent.keyDown(dialog, { key: 'k' })
     await userEvent.click(within(dialog).getByRole('button', { name: 'Huỷ' }))
     expect(heading()).toBe('Việc T2')
-    const reply = screen.getByRole('textbox', { name: 'Viết trả lời' })
+    const reply = screen.getByRole('textbox', { name: /^Viết (cho|lời nhắn)/ })
     await userEvent.type(reply, 'k')
     expect([heading(), (reply as HTMLTextAreaElement).value]).toEqual(['Việc T2', 'k'])
     // What was typed is asked about, as for the button.
@@ -501,16 +501,16 @@ describe('the list around the task', () => {
     state.tasks.T1 = task('T1', { status: 'in_progress' }, { actions: actions(['pause']) })
     state.tasks.T2 = task('T2', { status: 'in_progress' }, { actions: actions(['pause']) })
     open('/design/task/T1', { context: from(['T1', 'T2']) })
-    await userEvent.type(screen.getByRole('textbox', { name: 'Viết trả lời' }), 'Đang dở')
+    await userEvent.type(screen.getByRole('textbox', { name: /^Viết (cho|lời nhắn)/ }), 'Đang dở')
     await userEvent.click(step('Việc sau'))
     const question = await screen.findByRole('dialog', { name: 'Rời task này?' })
     await userEvent.click(within(question).getByRole('button', { name: 'Ở lại' }))
     await waitFor(() => expect(heading()).toBe('Việc T1'))
-    expect(screen.getByRole('textbox', { name: 'Viết trả lời' })).toHaveProperty('value', 'Đang dở')
+    expect(screen.getByRole('textbox', { name: /^Viết (cho|lời nhắn)/ })).toHaveProperty('value', 'Đang dở')
     await userEvent.click(step('Việc sau'))
     await userEvent.click(await screen.findByRole('button', { name: 'Bỏ và rời đi' }))
     await waitFor(() => expect(heading()).toBe('Việc T2'))
-    expect(screen.getByRole('textbox', { name: 'Viết trả lời' })).toHaveProperty('value', '')
+    expect(screen.getByRole('textbox', { name: /^Viết (cho|lời nhắn)/ })).toHaveProperty('value', '')
   })
 
   it('opens the next task with no step open when one was open on this', async () => {
@@ -529,7 +529,7 @@ describe('the list around the task', () => {
   it('asks before the way back too', async () => {
     state.tasks.T1 = task('T1')
     open('/design/task/T1')
-    await userEvent.type(screen.getByRole('textbox', { name: 'Viết trả lời' }), 'Đang dở')
+    await userEvent.type(screen.getByRole('textbox', { name: /^Viết (cho|lời nhắn)/ }), 'Đang dở')
     await userEvent.click(screen.getByRole('link', { name: 'Việc thiết kế' }))
     await userEvent.click(await screen.findByRole('button', { name: 'Bỏ và rời đi' }))
     expect(await screen.findByText('at /design/queue')).toBeTruthy()
@@ -695,32 +695,92 @@ describe('the work and the talk about it', () => {
     expect(screen.queryByRole('button', { name: 'Bắt đầu làm' })).toBeNull()
   })
 
-  it('tells feedback and history in one line of time, the pins under their numbers on the picture', async () => {
+  it('tells messages and history in one line of time, the newest four until all are asked for', async () => {
     state.tasks.T1 = two({
       comments: [{ name: 'C1', round_no: 2, author_name: 'Mai', body: 'Xem giúp nhé', creation: '2026-12-03 09:03:00' }],
-      events: [{ idx: 1, event: 'created', by_user: SELLER, at: '2026-12-01 09:00:00', note: null }, { idx: 2, event: 'submitted', by_user: DESIGNER, at: '2026-12-03 08:00:00', note: null }],
+      events: [
+        { idx: 1, event: 'created', by_user: SELLER, at: '2026-12-01 09:00:00', note: null },
+        { idx: 2, event: 'claimed', by_user: DESIGNER, at: '2026-12-01 10:00:00', note: `designer:  → ${DESIGNER}` },
+        { idx: 3, event: 'submitted', by_user: DESIGNER, at: '2026-12-02 10:00:00', note: null },
+        { idx: 4, event: 'paused', by_user: DESIGNER, at: '2026-12-02 11:00:00', note: 'Chờ ảnh' },
+        { idx: 5, event: 'prioritized', by_user: SELLER, at: '2026-12-02 11:30:00', note: 'priority: 0 → 1' },
+      ],
     })
     open('/design/task/T1')
-    const lines = within(screen.getByRole('list', { name: 'Góp ý và lịch sử' })).getAllByRole('listitem')
-    expect(lines.map((line) => /Ý P2|Xem giúp nhé|Ý P1|Gửi kết quả|Tạo task/.exec(line.textContent ?? '')?.[0])).toEqual(['Ý P2', 'Xem giúp nhé', 'Ý P1', 'Gửi kết quả', 'Tạo task'])
-    await userEvent.click(screen.getByRole('button', { name: 'Ghim 2: Ý P2' }))
-    expect(document.activeElement).toBe(lines[0])
-    expect(textOf(lines[0])).toContain('Ghim 2:')
+    const lines = () => within(screen.getByRole('list', { name: 'Trao đổi và lịch sử' })).getAllByRole('listitem').map((line) => textOf(line).replace(/\d\d\/.*$/, ''))
+    expect(lines()).toEqual(['Mai: Xem giúp nhé', `${SELLER} đổi mức ưu tiên: Cao`, 'Designer One tạm ngưng: Chờ ảnh', expect.stringMatching(/^Designer One gửi/)])
+    await userEvent.click(screen.getByRole('button', { name: 'Xem cả 6 mục' }))
+    expect(lines().slice(-2)).toEqual(['Designer One nhận việc', `${SELLER} tạo yêu cầu`])
+    expect(screen.queryByRole('button', { name: /^Xem cả/ })).toBeNull()
   })
 
   it('names the version a move was made on, and gives the reason it was sent back with', () => {
-    state.tasks.T1 = two({
+    const data = two({
       events: [
         { idx: 1, event: 'submitted', by_user: DESIGNER, at: '2026-12-02 10:00:00', note: null },
         { idx: 2, event: 'returned', by_user: SELLER, at: '2026-12-02 12:00:00', note: 'Lần 1' },
         { idx: 3, event: 'submission_edited', by_user: DESIGNER, at: '2026-12-03 08:30:00', note: 'Lần 2: ảnh +1' },
       ],
     })
+    data.rounds[0] = { ...data.rounds[0]!, submitted_at: '2026-12-02 10:00:00' }
+    state.tasks.T1 = data
     open('/design/task/T1')
-    const lines = within(screen.getByRole('list', { name: 'Góp ý và lịch sử' })).getAllByRole('listitem').map(textOf)
-    expect(lines.find((line) => line.startsWith('Trả sửa'))).toMatch(/^Trả sửa V1Chữ nhỏ/)
-    expect(lines.find((line) => line.includes('ảnh +1'))).toContain(' V2ảnh +1')
-    expect(lines.join()).not.toContain('Lần')
+    const lines = within(screen.getByRole('list', { name: 'Trao đổi và lịch sử' })).getAllByRole('listitem').map(textOf)
+    expect(lines[0]).toMatch(/^Designer One sửa file V2: ảnh \+1/)
+    expect(lines[1]).toMatch(/^seller@example\.test trả lại V1: Chữ nhỏ/)
+    expect(lines[2]).toMatch(/^Designer One gửi V1/)
+  })
+
+  describe('what the version sent back needs', () => {
+    const back = () => {
+      const data = two({ actions: actions(['submit']) })
+      data.task = { ...data.task, status: 'returned', designer: DESIGNER }
+      data.rounds[1] = { ...data.rounds[1]!, decision: 'returned', decided_by: SELLER, decided_at: '2026-12-03 12:00:00', return_reason: 'Gần xong rồi' }
+      return data
+    }
+    const list = () => within(screen.getByRole('region', { name: `${SELLER} dặn sửa 2 chỗ` }))
+    const near = () => (screen.getByRole('button', { name: 'Ghim 2: Ý P2' }).parentElement as HTMLElement).style.transform
+
+    it('shows the spot of a line up close, and goes back', async () => {
+      state.tasks.T1 = back()
+      open('/design/task/T1')
+      expect(list().getByText('Gần xong rồi')).toBeTruthy()
+      const line = list().getByRole('button', { name: /Ý P2$/ })
+      expect(near()).toBe('')
+      await userEvent.click(line)
+      expect(near()).toContain('scale(2.3)')
+      expect(line.getAttribute('aria-pressed')).toBe('true')
+      await userEvent.click(list().getByRole('button', { name: 'Thu nhỏ lại' }))
+      expect(near()).toBe('')
+      // Its number on the picture does the same.
+      await userEvent.click(screen.getByRole('button', { name: 'Ghim 2: Ý P2' }))
+      expect(near()).toContain('scale(2.3)')
+      await userEvent.click(line)
+      expect(near()).toBe('')
+    })
+
+    it('marks a line as fixed on the page only, and sends the marks with the next version', async () => {
+      state.tasks.T1 = back()
+      open('/design/task/T1')
+      await userEvent.click(list().getByRole('button', { name: 'Đã sửa chỗ 1' }))
+      expect(list().getByRole('button', { name: 'Bỏ đánh dấu chỗ 1' })).toBeTruthy()
+      for (const [name, run] of Object.entries(runs)) expect([name, run.mock.calls.length]).toEqual([name, 0])
+      await userEvent.upload(screen.getByLabelText('Chọn file thiết kế'), pngFile(2000, 2000, { name: 'v3.png', perMetre: 11811 }))
+      await waitFor(() => expect(textOf(foot())).toContain('Còn 1 chỗ chưa đánh dấu đã sửa.'))
+      await press('Gửi duyệt V3')
+      await waitFor(() => expect(runs.submit).toHaveBeenCalledWith(expect.objectContaining({ fixed_pins: '["P1"]' })))
+    })
+
+    it('shows what was said of an older version when that one is looked at', async () => {
+      const data = back()
+      data.rounds[0] = { ...data.rounds[0]!, decided_by: SELLER, pins: [pin('P0', { file_url: '/files/v1.png', resolved_at: '2026-12-03 08:00:00' })] as never }
+      state.tasks.T1 = data
+      open('/design/task/T1')
+      await userEvent.click(befores().getByRole('button', { name: 'V1' }))
+      const old = within(screen.getByRole('region', { name: `${SELLER} đã dặn ở V1` }))
+      expect(textOf(old.getByRole('listitem'))).toMatch(/Ý P0đã sửa$/)
+      expect(old.queryByRole('button', { name: /^(Đã sửa|Bỏ đánh dấu)/ })).toBeNull()
+    })
   })
 
   it('takes back a pin of the person while the round waits for them', async () => {
@@ -728,18 +788,18 @@ describe('the work and the talk about it', () => {
     data.rounds[1]!.pins = [pin('P1', { mine: 1 })] as never
     state.tasks.T1 = data
     open('/design/task/T1', { features: DECIDE })
-    await userEvent.click(screen.getByRole('button', { name: 'Xoá ghim' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Xoá chỗ 1' }))
     expect(runs.removePin).toHaveBeenCalledWith({ task: 'T1', pin: 'P1' })
   })
 
   it('sends a reply and reads the task again', async () => {
     state.tasks.T1 = two()
     open('/design/task/T1')
-    await userEvent.type(screen.getByRole('textbox', { name: 'Viết trả lời' }), 'Đã rõ')
-    await userEvent.click(screen.getByRole('button', { name: 'Gửi' }))
+    await userEvent.type(screen.getByRole('textbox', { name: /^Viết (cho|lời nhắn)/ }), 'Đã rõ')
+    await userEvent.click(screen.getByRole('button', { name: 'Gửi lời nhắn' }))
     expect(runs.comment).toHaveBeenCalledWith({ name: 'T1', body: 'Đã rõ' })
     expect(reload).toHaveBeenCalled()
-    expect(screen.getByRole('textbox', { name: 'Viết trả lời' })).toHaveProperty('value', '')
+    expect(screen.getByRole('textbox', { name: /^Viết (cho|lời nhắn)/ })).toHaveProperty('value', '')
   })
 })
 
@@ -890,9 +950,6 @@ describe('handing in on the page', () => {
     open('/design/task/T1')
     expect(textOf(panel())).toContain('Print file')
     expect(within(panel()).queryByRole('button', { name: 'File quá lớn? Gửi ảnh xem trước và link NAS' }) !== null).toBe(offered)
-    const brief = textOf(screen.getByRole('region', { name: 'Khách yêu cầu' }))
-    expect(brief).toContain('1 file PNG/JPG/PDF')
-    expect(brief.includes('link NAS')).toBe(offered)
   })
 
   it('takes up to ten pictures for another task, each held to what the server warns of', async () => {

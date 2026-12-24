@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react'
-import { Lock, Pencil } from 'lucide-react'
+import { Check, Copy, Lock, Pencil } from 'lucide-react'
 import { Button, cn, FieldRow, formatNumber, formatServerDatetime, parseServerDatetime, Select } from '@vet/ui'
 import { DESIGN_PRIORITIES, DESIGN_PRIORITY_LABEL, isOrderTask } from '../../lib/design-board-api'
 import { NAS_PATH } from '../../lib/nas-path'
@@ -137,21 +137,23 @@ export function BriefLine({ name, value }: { name: string; value: string }) {
   const url = value.trim()
   const photo = PHOTO.test(url)
   return (
-    <li className="flex flex-wrap items-center gap-2">
-      <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-        {name}: {photo ? null : <span className="font-medium">{value}</span>}
-      </span>
-      {photo ? (
-        <>
-          {SHOWN_PHOTO.test(url) ? <img src={url} alt={`Ảnh khách: ${name}`} loading="lazy" referrerPolicy="no-referrer" className="max-h-24 w-fit max-w-full rounded-control border border-line object-contain" /> : null}
-          <a {...downloadLink(url)} referrerPolicy="no-referrer" className="text-[13px] font-medium underline">
-            Tải ảnh
-          </a>
-        </>
-      ) : null}
+    <li className="flex items-start justify-between gap-2.5 py-2 first:pt-0 last:pb-0">
+      <div className="min-w-0">
+        <div className="text-[13px] leading-5 text-muted">{name}</div>
+        {photo ? (
+          <span className="mt-0.5 flex flex-wrap items-center gap-2.5">
+            {SHOWN_PHOTO.test(url) ? <img src={url} alt={`Ảnh khách: ${name}`} loading="lazy" referrerPolicy="no-referrer" className="max-h-24 w-fit max-w-full rounded-control border border-line object-contain" /> : null}
+            <a {...downloadLink(url)} referrerPolicy="no-referrer" className="inline-flex items-center text-[13px] font-medium underline mobile:min-h-11">
+              Tải ảnh
+            </a>
+          </span>
+        ) : (
+          <b className="block whitespace-pre-wrap text-[15px] font-semibold leading-[22px] [overflow-wrap:anywhere]">{value}</b>
+        )}
+      </div>
       <Button
         size="sm"
-        variant="ghost"
+        className="shrink-0 mobile:h-11"
         aria-label={`Chép ${name}`}
         onClick={() =>
           void navigator.clipboard.writeText(value).then(
@@ -160,6 +162,7 @@ export function BriefLine({ name, value }: { name: string; value: string }) {
           )
         }
       >
+        {copied ? <Check className="size-4" aria-hidden /> : <Copy className="size-4" aria-hidden />}
         {copied ? 'Đã chép' : 'Chép'}
       </Button>
     </li>

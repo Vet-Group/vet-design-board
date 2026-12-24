@@ -153,7 +153,7 @@ export function DropFrame({ picker, name, title, lines, wanted }: { picker: File
         <CloudUpload className="size-[34px] text-icon" strokeWidth={1.5} aria-hidden />
         <b className="text-[17px] font-semibold">{title}</b>
         {lines.map((line) => (
-          <span key={line} className="text-[14px] text-muted">
+          <span key={line} className="text-balance text-[14px] text-muted">
             {line}
           </span>
         ))}

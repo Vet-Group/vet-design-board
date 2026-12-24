@@ -2,15 +2,16 @@ import { lazy, Suspense, useState, type ReactNode } from 'react'
 import { Columns2, Download, Play, SquareSplitHorizontal } from 'lucide-react'
 import { Badge, Button, cn, FieldRow, fileLabel, formatServerDayTime, useMediaQuery } from '@vet/ui'
 import { isOrderTask } from '../../lib/design-board-api'
-import type { DesignTaskSheet as SheetData } from '../../types/design-board'
+import type { DesignPin, DesignTaskSheet as SheetData } from '../../types/design-board'
 import { referencePictures } from '../design-reference-compare'
 import { editedPictures, RoundBefore } from '../design-round-edit'
 import { downloadLink, fileName, RoundFileCheck, roundPictures, type Picture, type Review } from '../design-round-images'
-import { FixedChecklist, pinItemId, pinnedRound, RoundPins } from '../design-round-pins'
+import { pinnedRound, RoundPins } from '../design-round-pins'
 import type { NameOf } from '../design-task-decide-dialogs'
 import { Segmented } from '../segmented'
 import { customerPhotos, Links } from './brief'
-import { FRAME, isDrawn, OverlayStage, pinMarks, PictureStrip, SIDE_HEIGHT, SideFrame, type Source } from './compare-stage'
+import { FRAME, isDrawn, OverlayStage, pinMarks, PictureStrip, SIDE_HEIGHT, SideFrame, type PinMark, type Source } from './compare-stage'
+import { FixList, SentBack, type Ticks } from './fix-list'
 import { freshPictures, type FreshFile } from './fresh-files'
 import type { Round } from './rounds'
 
@@ -53,8 +54,9 @@ export function WorkStage({
   mine,
   review,
   onPinned,
-  active,
-  setActive,
+  onUnpin,
+  unpinning,
+  ticks,
   fresh,
   zoneRef,
   start,
@@ -66,8 +68,11 @@ export function WorkStage({
   mine: boolean
   review?: Review
   onPinned: (message: string) => void
-  active: string | null
-  setActive: (name: string | null) => void
+  /** Takes back a pin the reader placed, while the version waits for them. */
+  onUnpin?: (pin: DesignPin) => void
+  unpinning: boolean
+  /** What the reader marked as fixed, while they have work to hand in. */
+  ticks?: Ticks
   /** The files picked for the next version. */
   fresh: readonly FreshFile[]
   /** Takes the empty half for the place where a file is dropped (`SubmitPanel`), while the person has work to hand in. */
@@ -86,6 +91,10 @@ export function WorkStage({
   const [chosenMode, setMode] = useState<'side' | 'over' | null>(null)
   /** Which of its pictures each source shows. */
   const [shownAt, setShownAt] = useState<Record<string, number>>({})
+  /** The pin a picture is drawn up close at. */
+  const [zoomed, setZoomed] = useState<string | null>(null)
+  /** The pin the pointer is on, where pins are placed. */
+  const [active, setActive] = useState<string | null>(null)
   const [large, setLarge] = useState<{ pictures: Picture[]; index: number; review?: Review } | null>(null)
 
   const version = (round: Round): Source => ({
@@ -119,15 +128,33 @@ export function WorkStage({
   const overlaps = Boolean(left && right && isDrawn(left) && isDrawn(right))
   const mode = overlaps ? (chosenMode ?? (narrow ? 'over' : 'side')) : 'side'
 
-  const goToPin = (round: Round | undefined) => (mark: { pin: Parameters<typeof pinItemId>[1] }) => (round ? document.getElementById(pinItemId(round, mark.pin))?.focus() : undefined)
+  // The notes the next version answers, and beside them those of the version shown on the left: that one is what the person looks at.
+  const answered = isOrder ? undefined : pinnedRound(data.rounds, (latest?.round_no ?? 0) + (working || task.status === 'returned' ? 1 : 0))
+  const open = working || task.status === 'returned' || task.status === 'submitted'
+  const told = before?.round?.pins?.length ? before.round : open ? answered : undefined
+  const ticking = told && told === answered && working ? ticks : undefined
+  const judging = Boolean(after?.round && right && isDrawn(right) && data.actions.return.allowed)
+  /** Draws the picture of the pin up close, on the side it stands; the same pin again puts it back. */
+  const zoomTo = (round: Round, { pin }: PinMark) => {
+    const source = round === after?.round ? after : befores.find((entry) => entry.round === round)
+    const index = source?.pictures.findIndex((picture) => picture.url === pin.file_url) ?? -1
+    if (!source || index < 0) return
+    if (source !== after) setLeftKey(source.key)
+    setShownAt((now) => ({ ...now, [source.key]: index }))
+    setMode('side')
+    setZoomed(zoomed === pin.name ? null : pin.name)
+  }
+  const whoTold = (round: Round) => (round.decided_by ? nameOf(round.decided_by) : round.pins?.[0]?.author_name) || 'Người duyệt'
+  const toldTitle = (round: Round) => (round === latest && task.status === 'returned' ? `${whoTold(round)} dặn sửa ${round.pins!.length} chỗ` : `${whoTold(round)} đã dặn ở V${round.round_no}`)
+  const back = !isOrder && latest && task.status === 'returned' && (latest.decision === 'returned' || latest.decision === 'withdrawn') ? latest : undefined
   const enlarge = (source: Source) => setLarge({ pictures: source.pictures, index: indexOf(source), review: source.round === latest ? review : undefined })
   const strip = (source: Source | null, side: string) =>
     source ? <PictureStrip pictures={source.pictures} at={indexOf(source)} onAt={(index) => setShownAt((now) => ({ ...now, [source.key]: index }))} label={`Ảnh của ${side}`} /> : null
   const frame = (source: Source, picture: Picture | undefined) => (
-    <SideFrame source={source} picture={picture} marks={pinMarks(source.round, picture)} active={active} onActive={setActive} onPin={goToPin(source.round)} onLarge={() => enlarge(source)} />
+    <SideFrame source={source} picture={picture} marks={pinMarks(source.round, picture, source.round === told ? ticking?.fixed : undefined)} active={zoomed} onPin={(mark) => (source.round ? zoomTo(source.round, mark) : undefined)} onLarge={() => enlarge(source)} />
   )
   const facts = (source: Source | null, picture: Picture | undefined) =>
-    source?.round ? <VersionFacts data={data} round={source.round} latest={source.round === latest} picture={picture} /> : null
+    source?.round ? <VersionFacts round={source.round} latest={source.round === latest} told={source.round === told || source.round === back} picture={picture} /> : null
 
   const beforeNote = before?.note ?? 'chưa có ảnh'
   const afterNote = after ? (after.round ? `${after.label}, ${after.note.replace(/^(Gửi|Đã)/, (word) => word.toLowerCase())}` : after.note) : working ? 'chưa có file' : ''
@@ -228,7 +255,7 @@ export function WorkStage({
                         : 'Chưa có người làm.'}
                 </span>
               </Quiet>
-            ) : after.round && right && isDrawn(right) && data.actions.return.allowed ? (
+            ) : after.round && right && judging ? (
               <RoundPins
                 key={right.url}
                 task={task.name}
@@ -245,7 +272,36 @@ export function WorkStage({
           </Side>
         </div>
       )}
-      <div className="mt-3.5 grid grid-cols-1 gap-4 empty:hidden">{children}</div>
+      <div className="mt-3.5 grid grid-cols-1 gap-4 empty:hidden">
+        {task.fix_requested ? <SentBack title="Fulfillment dặn sửa">{task.fix_note || 'Không ghi lý do.'}</SentBack> : null}
+        {back && told !== back ? (
+          <SentBack title={`${nameOf(back.decided_by)} ${back.decision === 'withdrawn' ? 'rút duyệt' : 'dặn sửa'}`}>{back.return_reason || 'Không ghi lý do.'}</SentBack>
+        ) : null}
+        {told ? (
+          <FixList
+            title={toldTitle(told)}
+            reason={told.return_reason}
+            round={told}
+            zoomed={zoomed}
+            onZoom={(mark) => zoomTo(told, mark)}
+            onUnzoom={() => setZoomed(null)}
+            ticks={ticking}
+            answered={told === answered && task.status === 'submitted'}
+          />
+        ) : null}
+        {after?.round?.pins?.length ? (
+          <FixList
+            title={after.round.pins.every((pin) => pin.mine) ? `Bạn đánh dấu ${after.round.pins.length} chỗ` : `${whoTold(after.round)} đã dặn ở V${after.round.round_no}`}
+            round={after.round}
+            zoomed={zoomed}
+            onZoom={judging ? undefined : (mark) => zoomTo(after.round!, mark)}
+            onUnzoom={() => setZoomed(null)}
+            onRemove={onUnpin}
+            removing={unpinning}
+          />
+        ) : null}
+        {children}
+      </div>
       {large ? (
         <Suspense fallback={null}>
           <DesignLightbox pictures={large.pictures} index={large.index} onClose={() => setLarge(null)} review={large.review} />
@@ -258,12 +314,11 @@ export function WorkStage({
 const Side = ({ children }: { children: ReactNode }) => <div className="flex min-w-0 flex-col gap-2">{children}</div>
 
 /** What came with a version besides its picture: the file to download, its links, what was read from it, and why it was sent back. */
-function VersionFacts({ data, round, latest, picture }: { data: SheetData; round: Round; latest: boolean; picture: Picture | undefined }) {
-  // The notes of the earlier version this one answers, while it waits for a decision.
-  const answered = latest && !round.decision && !isOrderTask(data.task) ? pinnedRound(data.rounds, round.round_no) : undefined
+function VersionFacts({ round, latest, told, picture }: { round: Round; latest: boolean; /** What was said of it stands under the stage. */ told: boolean; picture: Picture | undefined }) {
   const sentBack = round.decision === 'returned' || round.decision === 'withdrawn'
   return (
     <div className="flex min-w-0 flex-col gap-2 text-[13px] empty:hidden">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 empty:hidden">
       {picture ? (
         <a {...downloadLink(picture.url)} className="inline-flex min-w-0 max-w-full items-center gap-1.5 self-start font-medium text-fg underline decoration-line-strong underline-offset-2 mobile:min-h-11">
           <Download className="size-4 shrink-0" aria-hidden />
@@ -271,12 +326,12 @@ function VersionFacts({ data, round, latest, picture }: { data: SheetData; round
           {picture.mark === 'added' ? <Badge tone="info">Mới</Badge> : null}
         </a>
       ) : null}
+      {picture && round.file_check?.length === 1 ? <RoundFileCheck unnamed round={round} /> : null}
+      </div>
       {round.result_links ? <Links text={round.result_links} /> : null}
-      <RoundFileCheck round={round} />
+      {picture && round.file_check?.length === 1 ? null : <RoundFileCheck round={round} />}
       {latest && !round.decision ? <RoundBefore round={round} /> : null}
-      {answered ? <FixedChecklist round={answered} /> : null}
-      {/* The reason of the version just sent back stands on its own on the page. */}
-      {sentBack && !(latest && data.task.status === 'returned') ? (
+      {sentBack && !told ? (
         <FieldRow as="section" aria-label={`Lý do trả lại V${round.round_no}`} tone="info" label="Lý do">
           <span className="whitespace-pre-wrap">{round.return_reason ?? 'Không ghi lý do.'}</span>
         </FieldRow>

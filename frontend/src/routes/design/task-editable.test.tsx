@@ -57,7 +57,7 @@ beforeEach(() => {
 })
 afterEach(cleanup)
 
-const brief = () => screen.getByRole('region', { name: 'Yêu cầu' })
+const brief = () => screen.getByRole('region', { name: /yêu cầu$/i })
 
 describe('the page of a task: Lark task', () => {
   const lark = () =>
@@ -73,8 +73,8 @@ describe('the page of a task: Lark task', () => {
     // The notice says the brief only reads: no second line in the block.
     expect(within(brief()).queryByText('Task nhập từ Lark chỉ để xem.')).toBeNull()
     expect(within(brief()).queryByRole('button', { name: /Sửa / })).toBeNull()
-    const history = screen.getByRole('list', { name: 'Góp ý và lịch sử' })
-    expect(within(history).getByText('Yêu cầu thiết kế')).toBeTruthy()
+    const history = screen.getByRole('list', { name: 'Trao đổi và lịch sử' })
+    expect(within(history).getByText(/Yêu cầu thiết kế$/)).toBeTruthy()
     expect(within(history).queryByText(/request_text|legacy_data/)).toBeNull()
     await userEvent.click(within(screen.getByRole('region', { name: 'Đánh giá' })).getByRole('button', { name: 'Sửa Có Sales' }))
     expect(screen.getByRole('dialog', { name: 'Cập nhật đánh giá' })).toBeTruthy()

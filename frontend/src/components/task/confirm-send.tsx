@@ -43,7 +43,7 @@ export function ConfirmSend({ order, entry, soft, link, category, note, action, 
                 {lines.length ? (
                   <div>
                     <h3 className="m-0 mb-1.5 text-[14px] font-semibold">Khách ghi</h3>
-                    <ul className="m-0 flex list-none flex-col gap-1.5 p-0 text-[15px] leading-6">
+                    <ul className="m-0 list-none divide-y divide-divider p-0">
                       {lines.map((line) => (
                         <BriefLine key={line.name} name={line.name} value={line.value} />
                       ))}

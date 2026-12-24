@@ -1,129 +1,150 @@
-import type { ReactNode } from 'react'
-import { Badge, Button, cn, formatServerDatetime, formatServerDayTime } from '@vet/ui'
+import { useState, type ReactNode } from 'react'
+import { cn, formatServerDatetime, formatServerDayTime } from '@vet/ui'
 import { DESIGN_EVENT_LABEL, historyNote } from '../../lib/design-board-api'
-import type { DesignPin, DesignTaskComment, DesignTaskEvent, DesignTaskEventKind, DesignTaskRound } from '../../types/design-board'
-import { pinItemId } from '../design-round-pins'
+import type { DesignTaskComment, DesignTaskEvent, DesignTaskEventKind, DesignTaskRound } from '../../types/design-board'
 import type { NameOf } from '../design-task-decide-dialogs'
 
-/** The number of a pin, on the picture and on its line. */
-export const PIN_NUMBER = 'grid size-5 place-items-center rounded-full bg-ink text-[11px] font-semibold leading-none text-on-ink'
+/** What a move is, said after the name of who made it. */
+const DID: Partial<Record<DesignTaskEventKind, string>> = {
+  created: 'tạo yêu cầu',
+  updated: 'sửa yêu cầu',
+  assigned: 'giao việc',
+  claimed: 'nhận việc',
+  unclaimed: 'trả việc về danh sách',
+  submitted: 'gửi',
+  approved: 'duyệt',
+  approval_withdrawn: 'rút duyệt',
+  submission_edited: 'sửa file',
+  submission_recalled: 'rút về làm tiếp',
+  returned: 'trả lại',
+  paused: 'tạm ngưng',
+  resumed: 'mở lại',
+  voided: 'huỷ task',
+  sku_voided: 'huỷ SKU',
+  revised: 'tạo task sửa',
+  category_changed: 'đổi loại thiết kế',
+  points_locked: 'chốt điểm',
+  annotated: 'cập nhật đánh giá',
+  prioritized: 'đổi mức ưu tiên',
+  withdrawn: 'rút yêu cầu',
+  imported: 'nhập từ Lark',
+  fix_requested: 'dặn sửa',
+  fix_cancelled: 'bỏ yêu cầu sửa file',
+}
 
-/** The moves that put work in someone's hands to look at: a green dot, as the rest are grey. */
-const HANDED_IN = new Set<DesignTaskEventKind>(['submitted', 'approved', 'file_taken_in', 'file_kept', 'file_linked'])
+/** The dot of a move that puts work in someone's hands to look at, and of one that sends it back; the rest are grey. */
+const TONE: Partial<Record<DesignTaskEventKind, string>> = {
+  submitted: 'bg-success-dot',
+  approved: 'bg-success-dot',
+  file_taken_in: 'bg-success-dot',
+  file_kept: 'bg-success-dot',
+  file_linked: 'bg-success-dot',
+  returned: 'bg-critical',
+  approval_withdrawn: 'bg-critical',
+  fix_requested: 'bg-critical',
+}
 
 interface Item {
   key: string
   at: string
-  who: string
-  /** What happened; a comment or a pin says only its own words. */
-  title?: string
-  words?: string | null
-  sent?: boolean
-  pin?: { pin: DesignPin; n: number }
+  says: ReactNode
+  tone?: string
 }
 
 /** The moves that end a version with a reason, which the server keeps on the round. */
 const REASONED = new Set<DesignTaskEventKind>(['returned', 'approval_withdrawn'])
 
-/** A move of one version: the server notes it as "Lần 2", the page calls it V2, and the reason comes from the round. */
-function eventWords(event: DesignTaskEvent, rounds: readonly DesignTaskRound[], nameOf: NameOf): Pick<Item, 'title' | 'words'> {
-  const title = DESIGN_EVENT_LABEL[event.event] ?? event.event
-  const [, no, rest] = /^Lần (\d+)(?:: (.*))?$/s.exec(event.note ?? '') ?? []
-  if (!no) return { title, words: historyNote(event.event, event.note, nameOf) }
-  const reason = REASONED.has(event.event) ? rounds.find((round) => round.round_no === Number(no))?.return_reason : null
-  return { title: `${title} V${no}`, words: rest ?? reason }
+/** What follows the move: the person's reason, or what changed, without the words the move itself says. */
+function moreOf({ event, note }: DesignTaskEvent, nameOf: NameOf): { to?: string; words?: string | null } {
+  const words = historyNote(event, note, nameOf)
+  if (event === 'claimed') return {}
+  if (event === 'assigned') {
+    const [, to] = /^Designer: .* → ([^→,]+)$/.exec(words ?? '') ?? []
+    return to && nameOf(null) !== to && to !== 'Chưa giao' ? { to: ` cho ${to}` } : { words }
+  }
+  if (event === 'prioritized') {
+    const [, to] = /→ (.+)$/.exec(words ?? '') ?? []
+    return to ? { to: `: ${to}` } : { words }
+  }
+  return { words }
 }
 
-/** Comments, moves and the pins of the newest round in one line of time, newest first. */
-export function timelineItems({ comments, events, rounds, nameOf }: { comments: readonly DesignTaskComment[]; events: readonly DesignTaskEvent[]; rounds: readonly DesignTaskRound[]; nameOf: NameOf }): Item[] {
-  const round = rounds.at(-1)
+/** A move as a sentence. The server notes one made on a version as "Lần 2", the page calls it V2, and its reason stands on the round. */
+function eventItem(event: DesignTaskEvent, rounds: readonly DesignTaskRound[], nameOf: NameOf): Item {
+  const [, no, rest] = /^Lần (\d+)(?:: (.*))?$/s.exec(event.note ?? '') ?? []
+  const sent = event.event === 'submitted' ? rounds.find((round) => round.submitted_at === event.at) : undefined
+  const version = no ?? sent?.round_no
+  const reason = REASONED.has(event.event) ? rounds.find((round) => round.round_no === Number(no))?.return_reason : null
+  const { to = '', words } = no ? { words: rest ?? reason } : moreOf(event, nameOf)
+  const did = DID[event.event]
+  const who = event.by_user ? nameOf(event.by_user) : ''
+  const said = did && who ? `${who} ${did}` : (DESIGN_EVENT_LABEL[event.event] ?? event.event)
+  return {
+    key: `event-${event.idx}`,
+    at: event.at ?? '',
+    says: `${said}${version ? ` V${version}` : event.event === 'submitted' ? ' file' : ''}${to}${words ? `: ${words}` : ''}`,
+    tone: TONE[event.event],
+  }
+}
+
+/** What people wrote and what was done, in one line of time, newest first. */
+function timelineItems({ comments, events, rounds, nameOf }: Said): Item[] {
   const items: Item[] = [
-    ...events.map((event) => ({
-      key: `event-${event.idx}`,
-      at: event.at ?? '',
-      who: event.by_user ? nameOf(event.by_user) : '',
-      ...eventWords(event, rounds, nameOf),
-      sent: HANDED_IN.has(event.event),
+    ...events.map((event) => eventItem(event, rounds, nameOf)),
+    ...comments.map((comment) => ({
+      key: `comment-${comment.name}`,
+      at: comment.creation,
+      says: (
+        <>
+          <b className="font-semibold">{comment.author_name}</b>: {comment.body}
+        </>
+      ),
     })),
-    ...comments.map((comment) => ({ key: `comment-${comment.name}`, at: comment.creation, who: comment.author_name, words: comment.body })),
-    ...(round?.pins ?? []).map((pin, index) => ({ key: `pin-${pin.name}`, at: pin.creation, who: pin.author_name || pin.author, words: pin.note, pin: { pin, n: index + 1 } })),
   ]
   // The sort is stable: of two at one moment, the one written later comes first once turned around.
   return items.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0)).reverse()
 }
 
-/** Feedback and history in one line of time. A numbered dot is the pin of the same number on the picture. */
-export function Timeline({
-  comments,
-  events,
-  rounds,
-  nameOf,
-  active,
-  setActive,
-  onRemovePin,
-  removing,
-}: {
+interface Said {
   comments: readonly DesignTaskComment[]
   events: readonly DesignTaskEvent[]
-  /** The pins of the newest one stand here. */
   rounds: readonly DesignTaskRound[]
   nameOf: NameOf
-  active: string | null
-  setActive: (name: string | null) => void
-  /** Set while the person may take back a pin of their own. */
-  onRemovePin?: (pin: DesignPin) => void
-  removing: boolean
-}) {
-  const round = rounds.at(-1)
-  const items = timelineItems({ comments, events, rounds, nameOf })
-  if (!items.length) return <p className="m-0 text-[13px] text-muted">Chưa có góp ý nào.</p>
-  return (
-    <ol aria-label="Góp ý và lịch sử" className="m-0 list-none p-0">
-      {items.map((item, index) => (
-        <li
-          key={item.key}
-          className="relative grid grid-cols-[20px_minmax(0,1fr)] gap-x-2.5 pb-4 last:pb-0"
-          {...(item.pin && round
-            ? {
-                id: pinItemId(round, item.pin.pin),
-                tabIndex: -1,
-                onFocus: () => setActive(item.pin!.pin.name),
-                onBlur: () => setActive(null),
-                onMouseEnter: () => setActive(item.pin!.pin.name),
-                onMouseLeave: () => setActive(null),
-              }
-            : {})}
-        >
-          {index < items.length - 1 ? <span aria-hidden className="absolute bottom-0 left-[9.5px] top-5 w-px bg-line" /> : null}
-          {item.pin ? <span aria-hidden className={PIN_NUMBER}>{item.pin.n}</span> : <span aria-hidden className={cn('mx-auto mt-1.5 size-2 rounded-full', item.sent ? 'bg-success-dot' : 'bg-line-strong')} />}
-          <div className={cn('-mx-1.5 -my-0.5 rounded-[6px] px-1.5 py-0.5 text-[13.5px]', item.pin && active === item.pin.pin.name && 'bg-selected')}>
-            {item.pin ? <span className="sr-only">{`Ghim ${item.pin.n}: `}</span> : null}
-            {item.title ? <div>{item.title}</div> : null}
-            {item.words ? <div className={cn('whitespace-pre-wrap [overflow-wrap:anywhere]', item.title ? 'text-[13px] text-fg-2' : 'font-medium')}>{item.words}</div> : null}
-            <Meta at={item.at} who={item.who}>
-              {item.pin?.pin.resolved_at ? <Badge tone="success">Đã sửa</Badge> : null}
-            </Meta>
-            {item.pin?.pin.mine && onRemovePin ? (
-              <Button size="sm" variant="ghost" className="-ml-2.5 mobile:h-11" disabled={removing} onClick={() => onRemovePin(item.pin!.pin)}>
-                Xoá ghim
-              </Button>
-            ) : null}
-          </div>
-        </li>
-      ))}
-    </ol>
-  )
 }
 
-function Meta({ at, who, children }: { at: string; who: string; children: ReactNode }) {
+const FIRST = 4
+
+/** Messages and history in one line of time, the newest few until the person asks for all. */
+export function Timeline(said: Said) {
+  const [all, setAll] = useState(false)
+  const items = timelineItems(said)
+  if (!items.length) return <p className="m-0 text-[13.5px] text-muted">Chưa có trao đổi nào.</p>
+  const shown = all ? items : items.slice(0, FIRST)
   return (
-    <div className="flex flex-wrap items-center gap-x-2 text-[12.5px] text-muted">
-      <span>
-        {at ? <time title={formatServerDatetime(at)}>{formatServerDayTime(at)}</time> : null}
-        {at && who ? ', ' : ''}
-        {who}
-      </span>
-      {children}
-    </div>
+    <>
+      <ol aria-label="Trao đổi và lịch sử" className="m-0 list-none p-0">
+        {shown.map((item, index) => (
+          <li key={item.key} className="relative pb-3 pl-[18px] text-[13.5px] leading-5 last:pb-0">
+            <span aria-hidden className={cn('absolute left-[3px] top-[7px] size-[7px] rounded-full', item.tone ?? 'bg-line-strong')} />
+            {index < shown.length - 1 ? <span aria-hidden className="absolute -bottom-1 left-1.5 top-[17px] w-px bg-line" /> : null}
+            <span className="whitespace-pre-wrap [overflow-wrap:anywhere]">{item.says}</span>
+            {item.at ? (
+              <time title={formatServerDatetime(item.at)} className="block text-[12.5px] tabular-nums text-muted">
+                {formatServerDayTime(item.at)}
+              </time>
+            ) : null}
+          </li>
+        ))}
+      </ol>
+      {items.length > shown.length ? (
+        <button
+          type="button"
+          onClick={() => setAll(true)}
+          className="mt-2.5 cursor-pointer border-0 bg-transparent p-0 text-[13px] font-medium text-fg underline decoration-line-strong underline-offset-2 hover:decoration-ink mobile:min-h-11"
+        >
+          Xem cả {items.length} mục
+        </button>
+      ) : null}
+    </>
   )
 }

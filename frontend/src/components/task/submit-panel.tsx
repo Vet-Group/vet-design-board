@@ -6,7 +6,7 @@ import type { MoveRunner } from '../../lib/design-board-api'
 import { FOOT_BUTTON } from './action-bar'
 import { ConfirmSend } from './confirm-send'
 import type { DesignBoardOptions, DesignTaskRound, DesignTaskSheet as SheetData } from '../../types/design-board'
-import { PREVIEW_TYPES, resultTakes, SendCategory, SendLinks, SendNote, type SendLack, SendWord, useSendResult, type StepDone } from '../design-task-dialogs'
+import { PREVIEW_TYPES, resultTakes, SendCategory, SendLinks, SendNote, type SendLack, useSendResult, type StepDone } from '../design-task-dialogs'
 import type { FreshFile, useFreshFiles } from './fresh-files'
 import { takesNasLink } from './order-block'
 import { DropFrame, FileRows, useFilePicker } from './upload-zone'
@@ -30,6 +30,7 @@ export function SubmitPanel({
   data,
   options,
   pinned,
+  ticks,
   images,
   refusal,
   slots,
@@ -50,6 +51,8 @@ export function SubmitPanel({
   options: DesignBoardOptions
   /** The earlier round whose notes the new one answers. */
   pinned?: DesignTaskRound
+  /** The notes of it marked as fixed, in the list under the stage. */
+  ticks: readonly string[]
   images: ReturnType<typeof useFreshFiles>
   refusal: string | null
   slots: FormSlots
@@ -86,6 +89,7 @@ export function SubmitPanel({
     task,
     options,
     pinned,
+    ticks,
     images,
     move,
     gone: () => !open.current,
@@ -142,7 +146,7 @@ export function SubmitPanel({
         `hoặc bấm để chọn. ${byLink ? 'PNG, JPG hoặc WebP' : order ? 'PNG, JPG hoặc PDF' : 'PNG hoặc JPG'}, tối đa 50 MB.`,
         ...(byLink ? [] : order ? (size ? [`Cỡ in ${size}`] : []) : [`Tối thiểu ${LEAST_SIZE}`]),
       ]
-  const title = byLink || video ? 'Thả ảnh xem trước vào đây' : data.rounds.length && !order ? `Thả bản sửa V${round} vào đây` : `Thả ${name} vào đây`
+  const title = byLink || video ? 'Thả ảnh xem trước vào đây' : data.rounds.length ? `Thả bản sửa V${round} vào đây` : `Thả ${name} vào đây`
   const noteId = `send-${task.name}`
   // A video is sent by its link: that is the field to fill, though a picture alone goes too.
   const lackIn = (lack: SendLack) => early && form.lacks.includes(lack)
@@ -163,7 +167,6 @@ export function SubmitPanel({
   return (
     <section aria-label="Gửi kết quả" className="grid min-w-0 scroll-mb-24 grid-cols-1 gap-3">
       {slots.zone ? createPortal(<DropFrame picker={picker} name={name} title={title} lines={lines} wanted={lackIn('file') && !video ? `Thả ${name} vào nửa “Sau” trước khi gửi.` : null} />, slots.zone) : null}
-      <SendWord pinned={pinned} form={form} />
       <div className="min-w-0">
         <h3 className="m-0 mb-2 text-[14px] font-semibold">{byLink || video ? 'Ảnh xem trước' : order ? 'Print file' : 'File thiết kế'}</h3>
         <FileRows

@@ -73,7 +73,7 @@ function renderPage(data: SheetData, decide = false, reviewer = false) {
   return renderTaskPage(data.task.name, { search: decide ? '?decide=1' : '', features: ['design.board.read', 'design.task.work', ...(reviewer ? ['design.task.decide'] : [])] })
 }
 
-const facts = () => screen.getByRole('region', { name: 'Khách yêu cầu' })
+const facts = () => screen.getByRole('region', { name: 'Khách ghi' })
 const panel = () => screen.getByRole('region', { name: 'Gửi kết quả' })
 const zone = (name = 'Print file') => within(screen.getByRole('region', { name: 'Thiết kế' })).getByLabelText(`Chọn ${name}`) as HTMLInputElement
 const sendButton = () => within(screen.getByRole('region', { name: 'Thao tác với task' })).getByRole('button', { name: /^Gửi (vào đơn|link)/ }) as HTMLButtonElement
@@ -98,20 +98,20 @@ afterEach(cleanup)
 describe('the page of an order task', () => {
   it('shows the item, its placement and print size, and the brief the server sent', () => {
     renderPage(orderSheet({ actions: actions(['submit'], REFUSED, NOT_NOW) }))
-    const block = screen.getByRole('region', { name: 'Khách yêu cầu' })
+    const block = screen.getByRole('region', { name: 'Thông tin để làm' })
     expect(within(block).getByText('TEE-ABC61')).toBeTruthy()
     expect(within(block).getByText('Classic Tee, Red, Medium')).toBeTruthy()
     expect(within(block).getByText('front')).toBeTruthy()
-    expect(within(block).getByText(/tối thiểu 4\.500×5\.400 px|tối thiểu 4,500×5,400 px/)).toBeTruthy()
-    expect(within(block).getByText('Zebulon')).toBeTruthy()
+    expect(within(block).getByText(/^4\.500×5\.400 px/)).toBeTruthy()
+    expect(within(facts()).getByText('Zebulon')).toBeTruthy()
     expect(within(screen.getByRole('region', { name: 'Thiết kế' })).getByRole('img', { name: 'Ảnh sản phẩm' })).toBeTruthy()
     expect(screen.getByText('Trả đơn')).toBeTruthy()
   })
 
   it('links the order number back to the order page, and shows none without the order', () => {
     renderPage(orderSheet({ actions: actions(['submit'], REFUSED, NOT_NOW) }))
-    const block = screen.getByRole('region', { name: 'Khách yêu cầu' })
-    expect(within(block).getByText('Số đơn')).toBeTruthy()
+    const block = screen.getByRole('region', { name: 'Thông tin để làm' })
+    expect(within(block).getByText('Đơn')).toBeTruthy()
     expect(within(block).getByRole('link', { name: 'SO-0042' }).getAttribute('href')).toBe('/fulfillment/orders/SO-0042')
     cleanup()
     renderPage(orderSheet({ order: { ...ORDER, order: 'SO 0043' } }))
@@ -119,10 +119,10 @@ describe('the page of an order task', () => {
     cleanup()
     // A person without the Fulfillment feature reads the number, not a link to a page they cannot open.
     renderPage(orderSheet({ order: { ...ORDER, order_open: false } }))
-    expect(within(screen.getByRole('region', { name: 'Khách yêu cầu' })).getByText('SO-0042').closest('a')).toBeNull()
+    expect(within(screen.getByRole('region', { name: 'Thông tin để làm' })).getByText('SO-0042').closest('a')).toBeNull()
     cleanup()
     renderPage(orderSheet({ order: { ...ORDER, order: null } }))
-    expect(screen.queryByText('Số đơn')).toBeNull()
+    expect(screen.queryByText('Đơn')).toBeNull()
   })
 
   it('tells who may not read the line only how much the customer sent', () => {
@@ -150,8 +150,7 @@ describe('the page of an order task', () => {
 
   it('shows the fix Fulfillment asked for, and the designer hands in one file again', () => {
     renderPage(orderSheet({ task: orderTask({ status: 'done', fix_requested: 1, fix_note: 'Cạnh bị cắt', rounds_count: 1 }), rounds: [round()], actions: actions(['submit'], REFUSED, NOT_NOW) }))
-    expect(screen.getAllByText('Cần sửa file').length).toBeGreaterThan(0)
-    expect(screen.getByText('Cạnh bị cắt')).toBeTruthy()
+    expect(within(screen.getByRole('region', { name: 'Fulfillment dặn sửa' })).getByRole('alert').textContent).toBe('Cạnh bị cắt')
     expect(sendButton().textContent).toBe('Gửi vào đơn SO-0042')
     expect(screen.queryByText(/điểm không đổi/)).toBeNull()
   })
@@ -268,7 +267,6 @@ describe('the brief of an order task', () => {
     // A HEIC picture is not shown by the browser: only its download.
     expect(screen.queryByRole('img', { name: 'Ảnh khách: Raw' })).toBeNull()
     expect(screen.getAllByRole('link', { name: 'Tải ảnh' }).map((link) => link.getAttribute('href'))).toEqual([photo, 'https://cdn.example.test/a.heic'])
-    expect(screen.getByText(/hoặc ảnh xem trước \+ link NAS/)).toBeTruthy()
   })
 
 })

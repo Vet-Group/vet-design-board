@@ -1,4 +1,4 @@
-import { useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 import { FileText, ZoomIn } from 'lucide-react'
 import { CHECKER, cn, fileLabel } from '@vet/ui'
 import type { DesignPin } from '../../types/design-board'
@@ -31,49 +31,63 @@ export const isDrawn = (picture: Picture): boolean => !videoType(picture.url) &&
 export interface PinMark {
   pin: DesignPin
   n: number
+  /** Marked as fixed on this page and not sent yet; without it the pin says so itself. */
+  fixed?: boolean
 }
-export const pinMarks = (round: Round | undefined, picture: Picture | undefined): PinMark[] =>
-  (round?.pins ?? []).map((pin, index) => ({ pin, n: index + 1 })).filter(({ pin }) => pin.file_url === picture?.url)
+const isFixed = ({ pin, fixed }: PinMark) => fixed ?? Boolean(pin.resolved_at)
+export const pinMarks = (round: Round | undefined, picture: Picture | undefined, fixed?: readonly string[]): PinMark[] =>
+  (round?.pins ?? []).map((pin, index) => ({ pin, n: index + 1, ...(fixed ? { fixed: fixed.includes(pin.name) } : {}) })).filter(({ pin }) => pin.file_url === picture?.url)
 
 /** The look of a pin's number: a drop whose corner points at the spot. */
 export const PIN_NUMBER = 'grid size-[26px] shrink-0 place-items-center rounded-[50%_50%_50%_3px] border-2 text-[13px] font-semibold shadow-raised'
 export const pinTone = (fixed: boolean) => (fixed ? 'border-surface bg-success text-surface' : 'border-on-accent bg-accent text-on-accent')
 
-/** The numbers on a picture. Pressing one goes to what was said of that spot. */
-function Pins({ marks, active, onActive, onPin }: { marks: readonly PinMark[]; active: string | null; onActive: (name: string | null) => void; onPin: (mark: PinMark) => void }) {
-  return marks.map(({ pin, n }) => (
+/** The numbers on a picture. Pressing one draws the picture up close at it, as pressing its line does. */
+function Pins({ marks, active, onPin }: { marks: readonly PinMark[]; active: string | null; onPin: (mark: PinMark) => void }) {
+  return marks.map((mark) => {
+    const { pin, n } = mark
+    return (
     <button
       key={pin.name}
       type="button"
       aria-label={`Ghim ${n}: ${pin.note}`}
       style={{ left: `${pin.x * 100}%`, top: `${pin.y * 100}%` }}
-      onClick={() => onPin({ pin, n })}
-      onMouseEnter={() => onActive(pin.name)}
-      onMouseLeave={() => onActive(null)}
-      onFocus={() => onActive(pin.name)}
-      onBlur={() => onActive(null)}
-      // The spot is a dot, and the number stands above and to the right of it, so it never covers what it is about.
-      className="absolute size-0 border-0 bg-transparent p-0 before:absolute before:-left-1.5 before:-top-9 before:size-11 focus-visible:outline-none [&:focus-visible>span]:outline-2 [&:focus-visible>span]:outline-offset-2 [&:focus-visible>span]:outline-ring"
+      aria-pressed={active === pin.name}
+      onClick={() => onPin(mark)}
+      // The spot is a dot, and the number stands above and to the right of it, so it never covers what it is about. Up close
+      // (`--near` on the picture) it grows less than the picture does.
+      className="absolute size-0 [transform:scale(var(--near,1))] border-0 bg-transparent p-0 before:absolute before:-left-1.5 before:-top-9 before:size-11 focus-visible:outline-none [&:focus-visible>span]:outline-2 [&:focus-visible>span]:outline-offset-2 [&:focus-visible>span]:outline-ring"
     >
-      <span aria-hidden className={cn('absolute -left-1 -top-1 size-2 rounded-full border', pinTone(Boolean(pin.resolved_at)))} />
+      <span aria-hidden className={cn('absolute -left-1 -top-1 size-2 rounded-full border', pinTone(isFixed(mark)))} />
       <span
         aria-hidden
-        className={cn(PIN_NUMBER, 'absolute -top-7 left-0.5 origin-bottom-left transition-transform motion-reduce:transition-none', pinTone(Boolean(pin.resolved_at)), active === pin.name && 'scale-115')}
+        className={cn(PIN_NUMBER, 'absolute -top-7 left-0.5 origin-bottom-left transition-transform hover:scale-115 motion-reduce:transition-none', pinTone(isFixed(mark)))}
       >
         {n}
       </span>
     </button>
-  ))
+    )
+  })
 }
+
+/** How many times larger a picture is drawn up close. */
+const NEAR = 2.3
 
 /**
  * One picture as large as the frame lets it be, in a box of its own shape: what stands on it (`children`) is placed in
  * parts of the picture, not of the frame.
  */
-export function Drawn({ picture, children }: { picture: Picture; children?: ReactNode }) {
+export function Drawn({ picture, at, children }: { picture: Picture; /** The spot to draw up close at. */ at?: Pick<DesignPin, 'x' | 'y'>; children?: ReactNode }) {
   const [shape, setShape] = useState<number | null>(null)
   return (
-    <span className="relative block" style={shape ? { width: `min(100%, calc((var(--frame-h) - 2px) * ${shape}))`, aspectRatio: shape } : undefined}>
+    <span
+      className="relative block origin-top-left transition-transform duration-300 ease-[cubic-bezier(.2,.7,.2,1)] motion-reduce:transition-none"
+      style={{
+        ...(shape ? { width: `min(100%, calc((var(--frame-h) - 2px) * ${shape}))`, aspectRatio: shape } : {}),
+        // Drawn larger around the spot, which stays where it is.
+        ...(at ? ({ transform: `translate(${(1 - NEAR) * at.x * 100}%, ${(1 - NEAR) * at.y * 100}%) scale(${NEAR})`, '--near': 0.5 } as CSSProperties) : {}),
+      }}
+    >
       <img
         src={picture.url}
         alt={picture.label}
@@ -114,26 +128,32 @@ export function SideFrame({
   picture,
   marks,
   active,
-  onActive,
   onPin,
   onLarge,
 }: {
   source: Source
   picture: Picture | undefined
   marks: readonly PinMark[]
+  /** The pin the picture is drawn up close at. */
   active: string | null
-  onActive: (name: string | null) => void
   onPin: (mark: PinMark) => void
   onLarge: () => void
 }) {
   const video = picture && videoType(picture.url)
+  const at = marks.find(({ pin }) => pin.name === active)?.pin
+  const near = at !== undefined
+  const frame = useRef<HTMLDivElement>(null)
+  // On a phone the line that was pressed stands far under the picture it is about.
+  useEffect(() => {
+    if (near) frame.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [near])
   return (
-    <div className={FRAME}>
+    <div ref={frame} className={cn(FRAME, 'scroll-mb-24 scroll-mt-20')}>
       {!picture ? (
         <p className="m-0 px-4 text-center text-[13.5px] text-muted">{source.round?.result_links ? 'Bản này gửi bằng link, xem bên dưới.' : 'Bản này không có ảnh.'}</p>
       ) : isDrawn(picture) ? (
-        <Drawn key={picture.url} picture={picture}>
-          <Pins marks={marks} active={active} onActive={onActive} onPin={onPin} />
+        <Drawn key={picture.url} picture={picture} at={at}>
+          <Pins marks={marks} active={active} onPin={onPin} />
         </Drawn>
       ) : video ? (
         <video src={picture.url} controls playsInline preload="metadata" aria-label={picture.label} className={ROOM} />

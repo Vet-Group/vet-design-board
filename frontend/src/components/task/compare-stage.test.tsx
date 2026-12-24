@@ -45,7 +45,7 @@ describe('one side', () => {
     const onPin = vi.fn()
     const marks = pinMarks(pinned, pictures[0])
     expect(marks.map(({ pin: { name }, n }) => [name, n])).toEqual([['P1', 1], ['P3', 3]])
-    render(<SideFrame source={source} picture={pictures[0]} marks={marks} active={null} onActive={() => undefined} onPin={onPin} onLarge={() => undefined} />)
+    render(<SideFrame source={source} picture={pictures[0]} marks={marks} active={null} onPin={onPin} onLarge={() => undefined} />)
     const first = screen.getByRole('button', { name: 'Ghim 1: Ý P1' })
     expect([first.style.left, first.style.top]).toEqual(['25%', '75%'])
     await userEvent.click(first)
@@ -53,7 +53,7 @@ describe('one side', () => {
   })
 
   it('names a file the browser does not draw, plays a video, and says where a version sent as a link is', () => {
-    const frame = (shown: Source, at?: Source['pictures'][number]) => <SideFrame source={shown} picture={at} marks={[]} active={null} onActive={() => undefined} onPin={() => undefined} onLarge={() => undefined} />
+    const frame = (shown: Source, at?: Source['pictures'][number]) => <SideFrame source={shown} picture={at} marks={[]} active={null} onPin={() => undefined} onLarge={() => undefined} />
     const pdf = { url: '/files/in.pdf', label: 'File in', name: 'in.pdf' }
     expect([isDrawn(pdf), isDrawn(pictures[0]!)]).toEqual([false, true])
     const view = render(frame(source, pdf))

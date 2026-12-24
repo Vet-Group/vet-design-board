@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { UiError } from '@vet/ui'
 import { mockViewport, query, allowForLoadedMachine } from '@vet/ui/test-support'
-import { DESIGNER, NOT_NOW, OTHER_DESIGNER, READ_ONLY, SELLER, actions, fields, options, round, sheet } from '../../test-support/design-board-fixtures'
+import { DESIGNER, NOT_NOW, READ_ONLY, SELLER, actions, fields, options, round, sheet } from '../../test-support/design-board-fixtures'
 import type { DesignTaskSheet as SheetData } from '../../types/design-board'
 import { menuMoves, pressMove, renderTaskPage } from '../../test-support/task-page'
 
@@ -282,7 +282,7 @@ describe('the page of a task: per person', () => {
   it('tells a designer whose approval was withdrawn why, on top of the returned task', () => {
     renderPage(sheet({ task: fields({ status: 'returned', designer: DESIGNER }), rounds: [round({ decision: 'withdrawn', decided_by: SELLER, decided_at: '2026-12-04 08:00:00', return_reason: 'Sai file' })], actions: actions(['submit']) }))
     const notice = screen.getByRole('alert')
-    expect(notice.textContent).toContain('Rút duyệt lần 1')
+    expect(screen.getByRole('region', { name: /rút duyệt$/ }).contains(notice)).toBe(true)
     expect(notice.textContent).toContain('Sai file')
   })
 
@@ -306,7 +306,7 @@ describe('the page of a task: per person', () => {
     renderPage(submitted())
     expect(barButtons()).toEqual(['Việc khác'])
     expect(await menuMoves()).toEqual(['Chép link task'])
-    const brief = screen.getByRole('region', { name: 'Yêu cầu' })
+    const brief = screen.getByRole('region', { name: /yêu cầu$/ })
     expect(within(brief).getByText('Cat on a mug')).toBeTruthy()
     expect(within(brief).getByRole('link', { name: 'https://example.test/ref-1' })).toBeTruthy()
   })
@@ -323,91 +323,36 @@ describe('the page of a task: per person', () => {
 })
 
 describe('the page of a task: priority', () => {
-  const priorityControl = () => screen.queryByRole('combobox', { name: 'Mức ưu tiên' }) as HTMLSelectElement | null
+  const change = async (level: string) => {
+    await pressMove(/^Ưu tiên:/)
+    const step = within(await screen.findByRole('dialog', { name: 'Đổi mức ưu tiên' }))
+    await userEvent.click(step.getByRole('radio', { name: level }))
+    await userEvent.click(step.getByRole('button', { name: 'Lưu' }))
+  }
 
-  it('gives the person who may change it a control with the three levels, set to the task level', () => {
-    renderPage(sheet({ task: fields({ priority: 1 }), actions: actions(['priority']) }))
-    const control = priorityControl() as HTMLSelectElement
-    expect(control.value).toBe('1')
-    expect(within(control).getAllByRole('option').map((option) => option.textContent)).toEqual(['Bình thường', 'Cao', 'Khẩn'])
-  })
-
-  it('saves the picked level when the person leaves the control, once, and says so', async () => {
+  it('says the level in the menu of the person who may change it, saves another once and says so', async () => {
     runs.priority.mockResolvedValue('todo')
     renderPage(sheet({ task: fields({ priority: 1 }), actions: actions(['priority']) }))
-    await userEvent.selectOptions(priorityControl() as HTMLSelectElement, 'Khẩn')
-    expect(runs.priority).not.toHaveBeenCalled()
-    await userEvent.tab()
-    expect(runs.priority).toHaveBeenCalledTimes(1)
-    expect(runs.priority).toHaveBeenCalledWith({ task: 'DT-0001', priority: 2 })
+    expect(await menuMoves()).toContain('Ưu tiên: Cao')
+    await change('Khẩn')
     await waitFor(() => expect(said()).toBe('Đã đổi mức ưu tiên MUG-ABC61: Khẩn'))
+    expect(runs.priority.mock.calls).toEqual([[{ task: 'DT-0001', priority: 2 }]])
   })
 
-  it('saves on Enter, and not at each step of the arrow keys', async () => {
-    runs.priority.mockResolvedValue('todo')
-    renderPage(sheet({ task: fields({ priority: 0 }), actions: actions(['priority']) }))
-    const control = priorityControl() as HTMLSelectElement
-    control.focus()
-    fireEvent.change(control, { target: { value: '1' } })
-    fireEvent.change(control, { target: { value: '2' } })
-    expect(runs.priority).not.toHaveBeenCalled()
-    fireEvent.keyDown(control, { key: 'Enter' })
-    await waitFor(() => expect(runs.priority).toHaveBeenCalledTimes(1))
-    expect(runs.priority).toHaveBeenCalledWith({ task: 'DT-0001', priority: 2 })
-  })
-
-  it('saves nothing when the level is the one the server has', async () => {
-    renderPage(sheet({ task: fields({ priority: 1 }), actions: actions(['priority']) }))
-    const control = priorityControl() as HTMLSelectElement
-    control.focus()
-    fireEvent.change(control, { target: { value: '2' } })
-    fireEvent.change(control, { target: { value: '1' } })
-    fireEvent.blur(control)
-    fireEvent.keyDown(control, { key: 'Enter' })
-    expect(runs.priority).not.toHaveBeenCalled()
-  })
-
-  it('keeps the control enabled while saving and ignores a second save in flight', async () => {
-    let finish: (status: string) => void = () => undefined
-    runs.priority.mockReturnValue(new Promise<string>((resolve) => (finish = resolve)))
-    renderPage(sheet({ task: fields({ priority: 0 }), actions: actions(['priority']) }))
-    const control = priorityControl() as HTMLSelectElement
-    control.focus()
-    fireEvent.change(control, { target: { value: '2' } })
-    fireEvent.keyDown(control, { key: 'Enter' })
-    await waitFor(() => expect(runs.priority).toHaveBeenCalledTimes(1))
-    expect(control.disabled).toBe(false)
-    fireEvent.blur(control)
-    fireEvent.keyDown(control, { key: 'Enter' })
-    expect(runs.priority).toHaveBeenCalledTimes(1)
-    finish('todo')
-    await waitFor(() => expect(control.value).toBe('2'))
-  })
-
-  it('shows everyone else the level as words with no control, however high it is', () => {
-    renderPage(sheet({ task: fields({ priority: 2 }), actions: actions([], { priority: { allowed: false, reason: 'Chỉ người yêu cầu hoặc Creative Lead đổi được mức ưu tiên.' } }) }))
-    expect(priorityControl()).toBeNull()
-    const brief = screen.getByRole('region', { name: 'Yêu cầu' })
-    expect(within(brief).getByText('Khẩn')).toBeTruthy()
-    // The head of the sheet carries the same mark as the card.
-    expect(screen.getByText('Ưu tiên khẩn')).toBeTruthy()
-  })
-
-  it('reads Bình thường for a normal task and marks nothing in the head', () => {
-    renderPage(sheet({ task: fields({ priority: 0 }), actions: actions() }))
-    expect(within(screen.getByRole('region', { name: 'Yêu cầu' })).getByText('Bình thường')).toBeTruthy()
-    expect(screen.queryByText(/^Ưu tiên /)).toBeNull()
-  })
-
-  it('shows the refusal of the server when the change fails', async () => {
+  it('shows the refusal of the server in the step', async () => {
     runs.priority.mockRejectedValue({ kind: 'server', status: 403, title: 'Không có quyền', detail: 'Bạn không có quyền này.' } satisfies UiError)
     renderPage(sheet({ actions: actions(['priority']) }))
-    await userEvent.selectOptions(priorityControl() as HTMLSelectElement, 'Cao')
-    await userEvent.tab()
+    await change('Cao')
     expect(within(await screen.findByRole('alert')).getByText('Bạn không có quyền này.')).toBeTruthy()
-    expect(said()).toBe('')
-    // The control shows the server's level again, not the one that was refused.
-    expect((priorityControl() as HTMLSelectElement).value).toBe('0')
+    expect(screen.getByRole('dialog', { name: 'Đổi mức ưu tiên' })).toBeTruthy()
+  })
+
+  it('marks a level above the normal one in the head, for everyone', () => {
+    renderPage(sheet({ task: fields({ priority: 2 }), actions: actions([]) }))
+    expect(screen.getByText('Ưu tiên khẩn')).toBeTruthy()
+    cleanup()
+    renderPage(sheet({ task: fields({ priority: 0 }), actions: actions() }))
+    expect(screen.queryByText(/^Ưu tiên /)).toBeNull()
   })
 })
 
@@ -440,8 +385,8 @@ describe('the page of a task: decide link', () => {
 describe('the page of a task: comments', () => {
   it('says there is none and takes none on a task from Lark', () => {
     renderPage(sheet({ task: fields({ is_legacy: 1, status: 'done' }), events: [], actions: actions([], {}, READ_ONLY) }))
-    const comments = screen.getByRole('region', { name: 'Góp ý và lịch sử' })
-    expect(within(comments).getByText('Chưa có góp ý nào.')).toBeTruthy()
+    const comments = screen.getByRole('region', { name: 'Trao đổi' })
+    expect(within(comments).getByText('Chưa có trao đổi nào.')).toBeTruthy()
     expect(within(comments).queryByRole('textbox')).toBeNull()
   })
 })
@@ -492,16 +437,14 @@ describe('the page of a task: states', () => {
   it('shows the note and the Lark result link and level of a task in its brief, and nothing for an empty one', () => {
     const legacy_data = JSON.stringify({ level: 'Dễ', result_link: 'https://example.test/result-1', approval_rate: '90%' })
     renderPage(sheet({ task: fields({ is_legacy: 1, status: 'done', note: 'Giữ màu cũ', legacy_data }), actions: actions([], {}, READ_ONLY) }))
-    const brief = within(screen.getByRole('region', { name: 'Yêu cầu' }))
-    expect(brief.getByText('Ghi chú')).toBeTruthy()
-    expect(brief.getByText('Giữ màu cũ')).toBeTruthy()
+    expect(within(screen.getByRole('region', { name: /yêu cầu$/ })).getByText('Giữ màu cũ')).toBeTruthy()
+    const brief = within(screen.getByRole('region', { name: 'Thông tin để làm' }))
     expect(brief.getByRole('link', { name: 'https://example.test/result-1' }).getAttribute('href')).toBe('https://example.test/result-1')
     expect(brief.getByText('Cấp độ')).toBeTruthy()
     expect(brief.getByText('Dễ')).toBeTruthy()
     cleanup()
     renderPage(sheet({ task: fields({ is_legacy: 1, status: 'done' }), actions: actions([], {}, READ_ONLY) }))
-    const empty = within(screen.getByRole('region', { name: 'Yêu cầu' }))
-    for (const label of ['Ghi chú', 'Link kết quả', 'Cấp độ']) expect(empty.queryByText(label)).toBeNull()
+    for (const label of ['Ghi chú', 'Link kết quả', 'Cấp độ']) expect(screen.queryByText(label)).toBeNull()
   })
 
   it('names people by the names the server gives, a partner key never shown, and shows the brief images', () => {
@@ -512,25 +455,20 @@ describe('the page of a task: states', () => {
         reference_files: ['/private/files/brief.png'],
       }),
     )
-    const brief = within(screen.getByRole('region', { name: 'Yêu cầu' }))
-    expect(brief.getByText('Lan')).toBeTruthy()
-    expect(brief.getByText(/^Partner Seller/)).toBeTruthy()
+    const brief = within(screen.getByRole('region', { name: 'Partner Seller yêu cầu' }))
+    expect(screen.getByText('Lan đang giữ')).toBeTruthy()
     expect(brief.getByText('Ảnh tham khảo')).toBeTruthy()
     expect(screen.queryByText(/p-[12]/)).toBeNull()
   })
 
-  it('leaves out of the brief the rows that say nothing new: same first designer, a quantity of 1, no deadline, points before done', () => {
-    renderPage(sheet({ task: fields({ status: 'in_progress', designer: DESIGNER, first_designer: OTHER_DESIGNER, quantity: 3, deadline: null }) }))
-    const brief = within(screen.getByRole('region', { name: 'Yêu cầu' }))
-    expect(brief.getByText('Designer đầu tiên')).toBeTruthy()
-    expect(brief.getByText('Số lượng')).toBeTruthy()
-    for (const label of ['Hạn', 'Điểm', 'Cá nhân hoá']) expect(brief.queryByText(label)).toBeNull()
+  it('leaves out of the facts the rows that say nothing: no quantity of 1, no customer text, no product', () => {
+    const labels = () => [...screen.getByRole('region', { name: 'Thông tin để làm' }).querySelectorAll('[data-tone] > :first-child')].map((label) => label.textContent)
+    renderPage(sheet({ task: fields({ status: 'in_progress', designer: DESIGNER, quantity: 3 }) }))
+    expect(labels()).toContain('Số lượng')
     cleanup()
-    renderPage(sheet({ task: fields({ status: 'done', designer: DESIGNER, first_designer: DESIGNER, quantity: 1, points: 3, requested_by: null }) }))
-    const done = within(screen.getByRole('region', { name: 'Yêu cầu' }))
-    for (const label of ['Designer đầu tiên', 'Số lượng']) expect(done.queryByText(label)).toBeNull()
-    expect(done.getByText('Điểm')).toBeTruthy()
-    expect(done.getByText('Người yêu cầu').parentElement?.textContent).toBe('Người yêu cầu—')
+    renderPage(sheet({ task: fields({ status: 'done', designer: DESIGNER, quantity: 1, product: null, category: null, requested_by: null }) }))
+    expect(labels()).toEqual(['Tối thiểu', 'SKU', 'Store', 'Mã task'])
+    expect(screen.getByRole('region', { name: 'Yêu cầu' })).toBeTruthy()
   })
 
   it('says why a task was voided', () => {
@@ -706,7 +644,7 @@ describe('the page of a task: states', () => {
 
   it('says nobody took it, and how late it is, on a task in hand', () => {
     renderPage(sheet({ task: fields({ deadline: '2026-11-01 10:00:00', status: 'in_progress' }) }))
-    expect(within(screen.getByRole('region', { name: 'Yêu cầu' })).getByText('Chưa ai nhận')).toBeTruthy()
+    expect(screen.getByText('Chưa có người làm')).toBeTruthy()
     expect(screen.getByText(/^trễ /)).toBeTruthy()
   })
 })
@@ -792,7 +730,7 @@ describe('the page of a task: pictures', () => {
 
   it('opens a brief image large, without arrows when it is the only one', async () => {
     renderPage(sheet({ reference_files: ['/private/files/brief.png'] }))
-    await userEvent.click(within(screen.getByRole('region', { name: 'Yêu cầu' })).getByRole('button', { name: 'Xem lớn: Ảnh tham khảo 1' }))
+    await userEvent.click(within(screen.getByRole('region', { name: /yêu cầu$/ })).getByRole('button', { name: 'Xem lớn: Ảnh tham khảo 1' }))
     const lightbox = await screen.findByRole('dialog', { name: 'Xem ảnh lớn' })
     expect(current()).toBe('Ảnh tham khảo 1')
     expect(within(lightbox).queryByRole('button', { name: 'Ảnh sau' })).toBeNull()

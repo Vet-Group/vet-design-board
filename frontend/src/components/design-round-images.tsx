@@ -155,16 +155,17 @@ const WARNING_LABEL: Record<DesignFileWarning, (check: DesignFileCheck) => strin
 
 /**
  * What the server read from each result image of a round, a line each: "art.png · 4500×5400 px · 300 DPI · nền trong
- * suốt", then a chip per warning. Nothing before the check ran, nor for a round without images.
+ * suốt", then a chip per warning. Nothing before the check ran, nor for a round without images. `unnamed`: the name of its
+ * one file already stands beside it.
  */
-export function RoundFileCheck({ round }: { round: DesignTaskRound }) {
+export function RoundFileCheck({ round, unnamed = false }: { round: DesignTaskRound; unnamed?: boolean }) {
   if (!round.file_check?.length) return null
   return (
     <ul aria-label={`Kiểm tra ảnh lần ${round.round_no}`} className="m-0 flex list-none flex-col gap-1 p-0 text-[12.5px] text-muted">
       {round.file_check.map((check, index) => (
         <li key={index} className="flex flex-wrap items-center gap-1.5">
           <span>
-            {[check.file, check.width ? `${check.width}×${check.height} px` : '', check.dpi ? `${check.dpi} DPI` : '', check.transparent ? 'nền trong suốt' : '']
+            {[unnamed ? '' : check.file, check.width ? `${check.width}×${check.height} px` : '', check.dpi ? `${check.dpi} DPI` : '', check.transparent ? 'nền trong suốt' : '']
               .filter(Boolean)
               .join(' · ')}
           </span>

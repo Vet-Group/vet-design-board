@@ -1,7 +1,6 @@
-import { Badge, formatNumber, formatServerDatetime, Notice, parseServerDatetime } from '@vet/ui'
+import { Badge, formatNumber, parseServerDatetime } from '@vet/ui'
 import { DESIGN_PRIORITY_LABEL } from '../../lib/design-board-api'
-import type { DesignPriority, DesignTaskFields, DesignTaskSheet as SheetData } from '../../types/design-board'
-import type { NameOf } from '../design-task-decide-dialogs'
+import type { DesignPriority } from '../../types/design-board'
 
 /** Whole days a task is late, at least one: a deadline passed this morning reads "Quá hạn 1 ngày". */
 export function lateDays(deadline: string, now: Date = new Date()): number {
@@ -51,32 +50,4 @@ export function PriorityChip({ priority }: { priority: DesignPriority }) {
 /** "Gấp": an order task due within hours (`flow.is_due_soon`), on the card, the grid and the sheet. */
 export function DueSoonBadge({ task }: { task: { due_soon?: boolean } }) {
   return task.due_soon ? <Badge tone="critical">Gấp</Badge> : null
-}
-
-/**
- * "Cần sửa", at the top of a returned task: who sent the last round back, when, and the reason the designer has to act on.
- * A warning notice, which a screen reader announces when the sheet opens.
- */
-export function ReturnBanner({ data, nameOf }: { data: SheetData; nameOf: NameOf }) {
-  const round = data.rounds.at(-1)
-  if (data.task.status !== 'returned' || (round?.decision !== 'returned' && round?.decision !== 'withdrawn')) return null
-  return (
-    <Notice tone="warn" title="Cần sửa">
-      <p className="m-0">
-        {round.decision === 'withdrawn' ? 'Rút duyệt' : 'Trả sửa'} lần {round.round_no} · {nameOf(round.decided_by)}
-        {round.decided_at ? ` · ${formatServerDatetime(round.decided_at)}` : ''}
-      </p>
-      <p className="m-0 mt-1 whitespace-pre-wrap font-medium">{round.return_reason ?? '—'}</p>
-    </Notice>
-  )
-}
-
-/** "Cần sửa file", at the top of an order task Fulfillment sent back: what to fix, which the designer's next submit replaces. */
-export function FixBanner({ task }: { task: DesignTaskFields }) {
-  if (!task.fix_requested) return null
-  return (
-    <Notice tone="warn" title="Cần sửa file">
-      <p className="m-0 whitespace-pre-wrap font-medium">{task.fix_note ?? '—'}</p>
-    </Notice>
-  )
 }

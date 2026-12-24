@@ -69,27 +69,21 @@ const returned = () =>
     actions: actions(['submit'], {}, NOT_NOW),
   })
 
-describe('the page of a task: return banner', () => {
-  it('tells the designer a returned task needs fixing, by whom, when and why, at the top', () => {
+describe('the page of a task: the reason it came back', () => {
+  it('tells the person who works on it, under the work', () => {
     renderPage(returned())
-    const banner = screen.getByRole('alert')
-    expect(within(banner).getByText('Cần sửa')).toBeTruthy()
-    expect(banner.textContent).toContain('Chị Lan')
-    expect(banner.textContent).toContain('lần 1')
-    expect(banner.textContent).toContain('03/12/2026 11:30')
-    expect(banner.textContent).toContain('Sai màu nền')
-    expect(banner.textContent).toContain('Thêm chữ')
-    expect(before(banner, screen.getByRole('region', { name: 'Yêu cầu' }))).toBe(true)
+    const note = within(screen.getByRole('region', { name: 'Chị Lan dặn sửa' })).getByRole('alert')
+    expect(note.textContent).toBe('Sai màu nền\nThêm chữ')
   })
 
-  it('shows no banner for a task that was never returned or is not waiting on a fix now', () => {
+  it('says nothing of the kind for a task that was never returned or is not waiting on a fix now', () => {
     for (const data of [
       sheet({ actions: actions(['claim']) }),
       sheet({ task: fields({ status: 'submitted', designer: DESIGNER, rounds_count: 1 }), rounds: [round()] }),
       sheet({ task: fields({ status: 'in_progress', designer: DESIGNER, rounds_count: 1 }), rounds: [round({ decision: 'returned', return_reason: 'Sai màu nền' })] }),
     ]) {
       renderPage(data)
-      expect(screen.queryByText('Cần sửa')).toBeNull()
+      expect(screen.queryByRole('region', { name: /dặn sửa/ })).toBeNull()
       cleanup()
     }
   })
@@ -120,9 +114,8 @@ describe('the page of a task: decision', () => {
     const note = { file_url: '/private/files/old.png', x: 0.5, y: 0.5, author: SELLER, creation: '2026-12-02 10:00:00', mine: 0 as const }
     data.rounds[0]!.pins = [{ ...note, name: 'p1', note: 'Chữ lệch', resolved_at: '2026-12-03 09:00:00' }, { ...note, name: 'p2', note: 'Màu nhạt' }]
     renderPage(data)
-    const checklist = screen.getByRole('region', { name: 'Ý góp ý lần 1' })
-    expect(within(checklist).getByRole('heading').textContent).toBe('Ý góp ý lần 1: đã sửa 1/2')
-    expect(within(checklist).getByText('Chưa sửa')).toBeTruthy()
+    const list = screen.getByRole('region', { name: /đã dặn ở V1$/ })
+    expect(within(list).getAllByRole('listitem').map((item) => /(đã|chưa) sửa$/.exec(item.textContent ?? '')?.[0])).toEqual(['đã sửa', 'chưa sửa'])
   })
 
   it('lists them in the decision too, to read only: the step covers the page', () => {
@@ -252,7 +245,7 @@ describe('the page of a task: cancel', () => {
       }),
     )
     expect(screen.getByText('Đã rút yêu cầu: Khách đổi ý')).toBeTruthy()
-    expect(within(screen.getByRole('list', { name: 'Góp ý và lịch sử' })).getByText(/^Rút yêu cầu/)).toBeTruthy()
+    expect(within(screen.getByRole('list', { name: 'Trao đổi và lịch sử' })).getByText(/rút yêu cầu$/)).toBeTruthy()
   })
 })
 

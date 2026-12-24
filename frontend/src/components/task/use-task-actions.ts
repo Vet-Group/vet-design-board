@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { UiError } from '@vet/ui'
-import { claimCategory, type ClaimEntry, claimWithUndo, DESIGN_PRIORITY_LABEL, isOrderTask, type MoveRunner, skuLabel, taskShareLink, type Undoable, unclaimWithUndo, type UndoMove, useApproveDesignTask, useCancelDesignFix, useClaimDesignTask, useLockDesignPoints, useResumeDesignTask, useSetDesignPriority, useUnclaimDesignTask } from '../../lib/design-board-api'
-import type { DesignBoardOptions, DesignPriority, DesignTaskSheet as SheetData } from '../../types/design-board'
+import { claimCategory, type ClaimEntry, claimWithUndo, isOrderTask, type MoveRunner, skuLabel, taskShareLink, type Undoable, unclaimWithUndo, type UndoMove, useApproveDesignTask, useCancelDesignFix, useClaimDesignTask, useLockDesignPoints, useResumeDesignTask, useUnclaimDesignTask } from '../../lib/design-board-api'
+import type { DesignBoardOptions, DesignTaskSheet as SheetData } from '../../types/design-board'
 import type { Review } from '../design-round-images'
 import { addImages, BEGUN, resultTakes, skippedText, type TaskPrefill } from '../design-task-dialogs'
 import { buttonStates, MORE, MOVED, type ButtonKey, type EditKey, type EditOpen, type OpenStep, type Step } from './actions'
@@ -56,7 +56,6 @@ export function useTaskActions({
   const resume = useResumeDesignTask()
   const cancelFix = useCancelDesignFix()
   const lock = useLockDesignPoints()
-  const setPriority = useSetDesignPriority()
   const approve = useApproveDesignTask()
   const bar = useRef<HTMLDivElement>(null)
   const pinnedBar = useRef<HTMLDivElement>(null)
@@ -159,16 +158,6 @@ export function useTaskActions({
       setBusy(false)
     }
   }
-  // True once the server has taken the level; a refusal is shown by `direct` and the control goes back to the server's.
-  const changePriority = async (priority: DesignPriority) => {
-    let saved = false
-    await direct(async () => {
-      await setPriority.run({ task: task.name, priority })
-      saved = true
-      return `Đã đổi mức ưu tiên ${skuLabel(task.sku)}: ${DESIGN_PRIORITY_LABEL[priority]}`
-    })
-    return saved
-  }
   // Through a promise, so that a browser with no clipboard (a page that is not secure) is told as a refusal is. The shell
   // serves its screens under /workspace (the router's basename), as the link of the Lark card does.
   const copyLink = () =>
@@ -251,5 +240,5 @@ export function useTaskActions({
           pencilOpener.current = verb
         }
       : undefined
-  return { bar, pinnedBar, states, step, busy, failure, dropped, review, drop, back, done, press, editable, changePriority, copyLink }
+  return { bar, pinnedBar, states, step, busy, failure, dropped, review, drop, back, done, press, editable, copyLink }
 }

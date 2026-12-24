@@ -11,7 +11,7 @@ import { CreateTaskDialog, type TaskPrefill } from '../../components/design-task
 import { LarkFilesBlock } from '../../components/design-task-lark-files'
 import { ActionBar, FOOT_BUTTON } from '../../components/task/action-bar'
 import { BUTTONS, wordsOf, type OpenStep } from '../../components/task/actions'
-import { FixBanner, ReturnBanner, SheetSales } from '../../components/task/banners'
+import { SheetSales } from '../../components/task/banners'
 import { peopleNames } from '../../components/task/brief'
 import { BriefPanel } from '../../components/task/brief-panel'
 import { useFreshFiles } from '../../components/task/fresh-files'
@@ -234,7 +234,6 @@ function TaskBody({
   const [query] = useSearchParams()
   const asked = query.get('step')
   const [creating, setCreating] = useState<TaskPrefill | null>(null)
-  const [active, setActive] = useState<string | null>(null)
   const nextReview = useNextReview()
   const removePin = useRemoveDesignPin()
   const images = useFreshFiles()
@@ -250,6 +249,8 @@ function TaskBody({
   // What the picked files are for: this round, of this person. Another one takes none of them, not even once the task is
   // back with the same person. While a hand-in is on its way the new round may be the one it makes, so its answer comes first.
   const [turn, setTurn] = useState({ round: data.rounds.length, designer: task.designer })
+  /** The notes marked as fixed for this turn. */
+  const [marked, setMarked] = useState<{ turn: typeof turn; names: string[] } | null>(null)
   const latestTurn = useRef<() => void>(() => undefined)
   useEffect(() => {
     latestTurn.current = () => {
@@ -273,7 +274,7 @@ function TaskBody({
       () => undefined,
     )
   }
-  const { bar, states, step, busy, failure, dropped, review, drop, back, done: stepDone, press, editable, changePriority, copyLink } = useTaskActions({
+  const { bar, states, step, busy, failure, dropped, review, drop, back, done: stepDone, press, editable, copyLink } = useTaskActions({
     data,
     decide: query.get('decide') === '1',
     opening: asked !== null && STEPS.includes(asked) ? (asked as OpenStep) : null,
@@ -312,6 +313,9 @@ function TaskBody({
   const stores = options?.stores ?? NO_OPTIONS.stores
   const category = [...(options?.categories ?? []), ...(options?.order_categories ?? [])].find((entry) => entry.name === task.category)
   const title = taskTitle({ theme: task.theme, sku: task.sku, category_name: category?.category_name ?? '' })
+  const asker = isOrderTask(task) ? 'Fulfillment' : task.requested_by && task.requested_by !== user ? nameOf(task.requested_by) : null
+  // The two people of a task write to each other; anybody else writes to who works on it.
+  const writesTo = task.designer && !mine ? nameOf(task.designer) : asker
   const canPin = data.actions.return.allowed
   const taken = (text: string) => {
     onSay(text)
@@ -321,12 +325,15 @@ function TaskBody({
   const handedIn = workStatusOf(task) === 'submitted' || workStatusOf(task) === 'done'
   const reviewed = task.status === 'done' && rights.board && (data.actions.annotate.allowed || workStatusOf(task) === 'done')
   const round = data.rounds.at(-1)
+  const pinned = isOrderTask(task) ? undefined : pinnedRound(data.rounds, (round?.round_no ?? 0) + 1)
+  const ticks = marked?.turn === turn ? marked.names : (pinned?.pins ?? []).filter((pin) => pin.resolved_at).map((pin) => pin.name)
   const form = sending ? (
     <SubmitPanel
       key={`${turn.round} ${turn.designer}`}
       data={data}
       options={options}
-      pinned={pinnedRound(data.rounds, (round?.round_no ?? 0) + 1)}
+      pinned={pinned}
+      ticks={ticks}
       images={{
         ...images,
         setFiles: (files) => {
@@ -395,8 +402,6 @@ function TaskBody({
             }
           />
         ) : null}
-        <ReturnBanner data={data} nameOf={nameOf} />
-        <FixBanner task={task} />
         {task.status === 'void' ? <Notice tone="warn" title={`${data.events.some((event) => event.event === 'withdrawn') ? 'Đã rút yêu cầu' : 'Đã huỷ task'}: ${task.void_reason ?? ''}`} /> : null}
       </div>
       <SheetDrop drop={drop} />
@@ -408,8 +413,17 @@ function TaskBody({
           mine={mine}
           review={review}
           onPinned={taken}
-          active={active}
-          setActive={setActive}
+          onUnpin={
+            canPin
+              ? (pin) =>
+                  void removePin.run({ task: task.name, pin: pin.name }).then(
+                    () => taken('Đã xoá ghim'),
+                    (error: UiError) => onSay(errorText(error)),
+                  )
+              : undefined
+          }
+          unpinning={removePin.busy}
+          ticks={sending && pinned ? { fixed: ticks, setFixed: (names) => setMarked({ turn, names }) } : undefined}
           fresh={fresh}
           zoneRef={sending ? setZoneSlot : undefined}
           start={mine && task.status === 'todo' && data.actions.claim.allowed ? { busy: busy || !options, onStart: () => press('claim') } : undefined}
@@ -419,30 +433,15 @@ function TaskBody({
           {reviewed ? <ResultBlock data={data} onEdit={editable} /> : null}
           <RelatedBlock data={data} onOpenTask={(name) => onOpen(name)} />
         </WorkStage>
-        <div className="grid min-w-0 grid-cols-1 gap-4">
-          <BriefPanel data={data} options={options} nameOf={nameOf} onPriority={changePriority} onSay={onSay} />
-          <Panel title="Góp ý và lịch sử">
-            <div className="grid gap-4 p-4">
-              <Timeline
-                comments={data.comments}
-                events={data.events}
-                rounds={data.rounds}
-                nameOf={nameOf}
-                active={active}
-                setActive={setActive}
-                removing={removePin.busy}
-                onRemovePin={
-                  canPin
-                    ? (pin) =>
-                        void removePin.run({ task: task.name, pin: pin.name }).then(
-                          () => taken('Đã xoá ghim'),
-                          (error: UiError) => onSay(errorText(error)),
-                        )
-                    : undefined
-                }
-              />
-              {legacy || !rights.board ? null : <CommentForm quiet label="Viết trả lời" task={task.name} onAdded={taken} />}
-            </div>
+        <div className="min-w-0 rounded-card border border-line bg-surface">
+          <BriefPanel data={data} options={options} requester={task.requested_by ? nameOf(task.requested_by) : null} />
+          <Panel title="Trao đổi">
+            {legacy || !rights.board ? null : (
+              <div className="mb-3">
+                <CommentForm to={writesTo ? `Viết cho ${writesTo}` : 'Viết lời nhắn'} task={task.name} onAdded={taken} />
+              </div>
+            )}
+            <Timeline comments={data.comments} events={data.events} rounds={data.rounds} nameOf={nameOf} />
           </Panel>
         </div>
       </div>

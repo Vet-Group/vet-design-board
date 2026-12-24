@@ -165,14 +165,6 @@ describe('useTaskActions, what else opens a step', () => {
     expect(result.current.step).toBe('decide')
     expect(mount(waiting).result.current.review).toBeUndefined()
   })
-
-  it('says whether the server took a new priority', async () => {
-    const { result } = mount(sheet())
-    await act(async () => expect(await result.current.changePriority(2)).toBe(true))
-    expect(runs.priority).toHaveBeenCalledWith({ task: 'DT-0001', priority: 2 })
-    runs.priority.mockRejectedValueOnce(refused)
-    await act(async () => expect(await result.current.changePriority(1)).toBe(false))
-  })
 })
 
 describe('claiming the way a designer\'s own screens do (`claimVia`)', () => {

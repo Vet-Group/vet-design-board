@@ -1037,7 +1037,8 @@ export function SubmitStep({
 /**
  * What handing in a result asks for and does, whatever draws it: the links, the files, the note, and for an order task the
  * way it goes and its category. `gone`: asked once the files are up; a form that is not there any more hands nothing in.
- * `sayOf`: what to say once it is in, where the plain words do not do.
+ * `sayOf`: what to say once it is in, where the plain words do not do. `ticks`: the notes marked as fixed, where the
+ * screen around the form holds them.
  */
 export function useSendResult({
   task,
@@ -1048,6 +1049,7 @@ export function useSendResult({
   gone,
   sendingRef,
   sayOf,
+  ticks,
   onDone,
   onFail,
 }: {
@@ -1061,6 +1063,7 @@ export function useSendResult({
   sendingRef?: RefObject<boolean>
   /** `state`: what the order did with the file; null for a task of no order. */
   sayOf?: (state: DesignOrderTakeIn | null) => string | null
+  ticks?: readonly string[]
   onDone: StepDone
   onFail?: (error: UiError) => void
 }) {
@@ -1072,7 +1075,8 @@ export function useSendResult({
   const [category, setCategory] = useState(first)
   const pins = order ? [] : (pinned?.pins ?? [])
   const [ticked] = useState(() => pins.filter((pin) => pin.resolved_at).map((pin) => pin.name))
-  const [fixed, setFixed] = useState(ticked)
+  const [own, setFixed] = useState(ticked)
+  const fixed = ticks ?? own
   const submit = useSubmitDesignTask()
   const step = useStepRun(onDone, onFail)
   // The points are set at the first hand-in only: a fix of a done task keeps its category. With no order category to

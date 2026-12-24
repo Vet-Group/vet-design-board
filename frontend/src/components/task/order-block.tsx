@@ -17,6 +17,13 @@ export function specText(spec: DesignPrintSpec): string {
   return [size, dpi, ratio, background, formats].filter(Boolean).join(' · ') || '—'
 }
 
+/** What a Print Spec asks besides its size and density, or null. */
+export function specMore(spec: DesignPrintSpec): string | null {
+  const background = spec.background ? (BACKGROUND_LABEL[spec.background] ?? spec.background) : null
+  const formats = spec.formats?.split(',').map((format) => format.trim().toUpperCase()).filter(Boolean).join(', ')
+  return [spec.aspect_ratio ? `tỷ lệ ${spec.aspect_ratio}` : null, background, formats].filter(Boolean).join(', ') || null
+}
+
 /** The shape of a customer's brief, in counts only: "3 thông tin của khách · 1 ảnh khách". */
 export function briefShapeText(shape: DesignBriefShape | null | undefined, between = ' · '): string | null {
   if (!shape) return null

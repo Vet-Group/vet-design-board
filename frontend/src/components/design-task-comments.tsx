@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { ErrorNotice, Button, Textarea, type UiError, formatAge, formatServerDatetime } from '@vet/ui'
+import { cn, ErrorNotice, Button, Textarea, type UiError, formatAge, formatServerDatetime } from '@vet/ui'
 import { useAddDesignComment } from '../lib/design-board-api'
 import type { DesignTaskComment } from '../types/design-board'
 
@@ -53,8 +53,8 @@ export function TaskComments({ task, comments, closed, onAdded }: { task: string
   )
 }
 
-/** The box to write a comment. `label`: its words; `quiet`: its button stays neutral, on a screen with a main action of its own. */
-export function CommentForm({ task, onAdded, label = 'Viết bình luận', quiet = false }: { task: string; onAdded: (message: string) => void; label?: string; quiet?: boolean }) {
+/** The box to write a comment. `to`: the box under a heading of its own, on a screen with a main action of its own; it says who it writes to. */
+export function CommentForm({ task, onAdded, to }: { task: string; onAdded: (message: string) => void; to?: string }) {
   const [text, setText] = useState('')
   const [failure, setFailure] = useState<UiError | null>(null)
   const sending = useRef(false)
@@ -69,7 +69,7 @@ export function CommentForm({ task, onAdded, label = 'Viết bình luận', quie
     try {
       await add.run({ name: task, body: text.trim() })
       setText('')
-      onAdded('Đã thêm bình luận')
+      onAdded(to ? 'Đã gửi lời nhắn' : 'Đã thêm bình luận')
       box.current?.focus()
     } catch (error) {
       setFailure(error as UiError)
@@ -92,15 +92,19 @@ export function CommentForm({ task, onAdded, label = 'Viết bình luận', quie
       }}
     >
       {failure ? <ErrorNotice error={failure} /> : null}
-      <label className="flex flex-col gap-1 text-[13px] font-medium">
-        {label}
-        <Textarea ref={box} rows={2} maxLength={MAX_COMMENT} value={text} onChange={(event) => setText(event.target.value)} onKeyDown={onKeyDown} />
-      </label>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-[12.5px] text-muted">Ctrl + Enter để gửi</span>
+      {to ? (
+        <Textarea ref={box} rows={2} aria-label={to} placeholder={to} className="min-h-[60px]" maxLength={MAX_COMMENT} value={text} onChange={(event) => setText(event.target.value)} onKeyDown={onKeyDown} />
+      ) : (
+        <label className="flex flex-col gap-1 text-[13px] font-medium">
+          Viết bình luận
+          <Textarea ref={box} rows={2} maxLength={MAX_COMMENT} value={text} onChange={(event) => setText(event.target.value)} onKeyDown={onKeyDown} />
+        </label>
+      )}
+      <div className={cn('flex flex-wrap items-center gap-2', to ? 'justify-end' : 'justify-between')}>
+        {to ? null : <span className="text-[12.5px] text-muted">Ctrl + Enter để gửi</span>}
         {/* Half-opacity red still reads as active on the dark theme: the button stays neutral until it can send. */}
-        <Button type="submit" size="sm" className="mobile:h-11" variant={ready && !quiet ? 'primary' : 'secondary'} disabled={!ready || add.busy}>
-          {add.busy ? 'Đang gửi…' : 'Gửi'}
+        <Button type="submit" size="sm" className="mobile:h-11" title={to ? 'Ctrl + Enter' : undefined} variant={ready && !to ? 'primary' : 'secondary'} disabled={!ready || add.busy}>
+          {add.busy ? 'Đang gửi…' : to ? 'Gửi lời nhắn' : 'Gửi'}
         </Button>
       </div>
     </form>
