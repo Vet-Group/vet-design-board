@@ -114,7 +114,7 @@ function LibraryScreen({ mayLookup }: { mayLookup: boolean }) {
   const names = context.names
   const at = url.item === null ? -1 : names.indexOf(url.item)
   const productName = (name: string | null) => options.data?.products?.find((product) => product.name === name)?.label || name
-  const storeName = (name: string) => stores.find((store) => store.name === name)?.label || name || '—'
+  const storeName = (name: string | null) => stores.find((store) => store.name === name)?.label || name || '—'
 
   return (
     <div className="min-w-0">

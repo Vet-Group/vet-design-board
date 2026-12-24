@@ -368,8 +368,7 @@ function ClaimCard({
         </h3>
         <KindTag task={task} stores={stores} />
         <span className="max-w-full text-muted [overflow-wrap:anywhere]">
-          {task.order ? `Đơn ${task.order}, ` : ''}
-          {storeLabel(task, stores)}
+          {[task.order ? `Đơn ${task.order}` : '', storeLabel(task, stores)].filter(Boolean).join(', ')}
         </span>
         {shape ? <span className="text-muted">{shape}</span> : null}
         {task.deadline ? (

@@ -9,6 +9,8 @@ import { BUTTONS, MOVED, type ButtonKey, type OpenStep } from './actions'
 import { useTaskActions } from './use-task-actions'
 
 const runs = { claim: vi.fn(), unclaim: vi.fn(), resume: vi.fn(), cancelFix: vi.fn(), lock: vi.fn(), priority: vi.fn() }
+/** What the server answers each of them: the status the task has now, and for the points which tasks were locked. */
+const ANSWERS = { claim: 'in_progress', unclaim: 'todo', resume: 'in_progress', cancelFix: 'done', lock: { locked: ['DT-0001'], skipped: [] }, priority: 'in_progress' }
 const idle = (run: () => unknown) => ({ run, busy: false })
 
 vi.mock('../../lib/design-board-api', async (importOriginal) => ({
@@ -33,7 +35,7 @@ function mount(data: DesignTaskSheet, given: { opening?: OpenStep; categories?: 
 }
 
 beforeEach(() => {
-  for (const run of Object.values(runs)) run.mockReset().mockResolvedValue('ok')
+  for (const key of Object.keys(ANSWERS) as (keyof typeof ANSWERS)[]) runs[key].mockReset().mockResolvedValue(ANSWERS[key])
 })
 afterEach(cleanup)
 

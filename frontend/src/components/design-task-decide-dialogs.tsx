@@ -121,7 +121,7 @@ export function ReasonStep({
 export function replacementOf(task: DesignTaskFields): TaskPrefill {
   return {
     work_type: task.work_type === 'video' ? 'video' : 'design',
-    design_store: task.design_store,
+    design_store: task.design_store ?? undefined,
     category: task.category ?? undefined,
     product: task.work_type === 'video' ? (task.product ?? undefined) : undefined,
     personalized: task.personalized,

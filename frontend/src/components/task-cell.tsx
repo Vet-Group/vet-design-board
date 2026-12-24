@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { ImageOff } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { cn } from '@vet/ui'
-import { taskTitle } from '../lib/task-look'
+import { storeLabel, taskTitle } from '../lib/task-look'
 import type { DesignStoreOption, DesignTaskCard } from '../types/design-board'
 import { Due, KindTag, LarkTag, StatusTag } from './task-tags'
 
@@ -31,9 +31,11 @@ function OrderNumber({ order }: { order?: string | null }) {
 
 /** The quiet line under a title: the code of the task and its store. */
 export function TaskSub({ task, stores }: { task: DesignTaskCard; stores: Stores }) {
+  const store = storeLabel(task, stores)
   return (
     <>
-      <span className="font-mono text-[12.5px]">{task.name}</span>, {stores.find((store) => store.name === task.design_store)?.label || task.design_store}
+      <span className="font-mono text-[12.5px]">{task.name}</span>
+      {store ? `, ${store}` : null}
       <OrderNumber order={task.order} />
     </>
   )

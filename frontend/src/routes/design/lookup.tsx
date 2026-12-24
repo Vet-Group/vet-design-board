@@ -43,7 +43,7 @@ import { FilterChips, WideSearch } from '../../components/work-list'
 import { DESIGN_BOARD_PATH, DESIGN_FEATURE, DESIGN_ROWS_PAGE, designTaskPath, useDesignBoardOptions, useDesignRows } from '../../lib/design-board-api'
 import { useDesignTaskChanged } from '../../lib/design-board-realtime'
 import type { ListContext } from '../../lib/list-context'
-import { taskTitle } from '../../lib/task-look'
+import { storeLabel, taskTitle } from '../../lib/task-look'
 import type { DesignStoreOption, DesignTaskRow } from '../../types/design-board'
 import { DesignBoard } from './board'
 import { storesOf } from './board-scope'
@@ -349,7 +349,7 @@ function LookupScreen({ mayCreate: mayAsk, mayGrid }: { mayCreate: boolean; mayG
                     <>
                       <TaskCodes task={task} />
                       <span className="block">
-                        {stores.find((store) => store.name === task.design_store)?.label || task.design_store}, {task.designer_name || task.designer || 'Chưa giao'}
+                        {[storeLabel(task, stores), task.designer_name || task.designer || 'Chưa giao'].filter(Boolean).join(', ')}
                       </span>
                     </>
                   }

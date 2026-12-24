@@ -19,6 +19,11 @@ const runs = vi.hoisted(() => ({
   claim: vi.fn(), unclaim: vi.fn(), submit: vi.fn(), upload: vi.fn(), edit: vi.fn(), resume: vi.fn(), cancelFix: vi.fn(), lock: vi.fn(),
   pause: vi.fn(), priority: vi.fn(), comment: vi.fn(), addPin: vi.fn(), removePin: vi.fn(),
 }))
+/** What the server answers each of them: mostly the status the task has now. A test of its own case says its own. */
+const ANSWERS = {
+  claim: 'in_progress', unclaim: 'todo', submit: 'submitted', upload: undefined, edit: { status: 'submitted', edits: 1 }, resume: 'in_progress', cancelFix: 'done', lock: { locked: ['T1'], skipped: [] },
+  pause: 'paused', priority: 'in_progress', comment: 'COMMENT-1', addPin: 'PIN-1', removePin: null,
+}
 const live = vi.hoisted(() => ({ changed: undefined as (() => void) | undefined }))
 const reload = vi.fn()
 const get = vi.fn()
@@ -124,7 +129,7 @@ beforeEach(() => {
   mockViewport(1440)
   state.tasks = {}
   state.options = options({ order_categories: [CATEGORY] })
-  for (const run of Object.values(runs)) run.mockReset().mockResolvedValue('ok')
+  for (const key of Object.keys(ANSWERS) as (keyof typeof ANSWERS)[]) runs[key].mockReset().mockResolvedValue(ANSWERS[key])
   runs.upload.mockImplementation((files: File[]) => Promise.resolve(files.length ? JSON.stringify(files.map((file) => `FILE-${file.name}`)) : undefined))
   let made = 0
   vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: vi.fn(() => `blob:${++made}`), revokeObjectURL: vi.fn() }))
@@ -166,7 +171,7 @@ describe('the page', () => {
   })
 
   it('says nothing of the customer before the task is claimed', () => {
-    state.tasks.T1 = orderTask('T1', { brief_shape: { fields: 2, photos: 1 } as never }, { actions: actions(['claim']) })
+    state.tasks.T1 = orderTask('T1', { brief_shape: { fields: 2, photos: 1, personalized: false } }, { actions: actions(['claim']) })
     open('/design/task/T1')
     const brief = screen.getByRole('region', { name: 'Khách ghi' })
     expect(textOf(brief)).toContain('Nhận việc để xem yêu cầu của khách.')
@@ -349,7 +354,6 @@ describe('the state of a task at its foot', () => {
 
   it('changes the priority from the menu', async () => {
     state.tasks.T1 = task('T1', { status: 'in_progress' }, { actions: actions(['priority']) })
-    runs.priority.mockResolvedValue({})
     open('/design/task/T1')
     await press('Ưu tiên: Bình thường')
     const dialog = await screen.findByRole('dialog', { name: 'Đổi mức ưu tiên' })

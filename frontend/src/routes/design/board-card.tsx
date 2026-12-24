@@ -160,8 +160,8 @@ function ClaimButton({
   )
 }
 
-export const storeLabel = (options: DesignBoardOptions | null, store: string): string =>
-  options?.stores.find((entry) => entry.name === store)?.label || store
+export const storeLabel = (options: DesignBoardOptions | null, store: string | null): string =>
+  options?.stores.find((entry) => entry.name === store)?.label || store || ''
 
 /** A done task with no fix asked of it: one with a fix asked is open work again, in "Cần sửa". */
 const finished = (card: DesignTaskCard) => columnOf(card) === 'done'

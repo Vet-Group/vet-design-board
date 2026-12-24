@@ -53,7 +53,7 @@ const post = vi.fn(async (url: string, init: RequestInit) => {
   sent.push({ method: url.split('.').at(-1)!, args })
   return args.task === refuses
     ? new Response(JSON.stringify({ exc_type: 'ValidationError', _server_messages: JSON.stringify([JSON.stringify({ message: 'Task đã đổi trạng thái.' })]) }), { status: 417 })
-    : new Response(JSON.stringify({ message: 'ok' }), { status: 200 })
+    : new Response(JSON.stringify({ message: 'todo' }), { status: 200 })
 })
 
 const LEAD = ['design.board.read', 'design.task.manage', 'design.points.manage', 'design.points.read']

@@ -16,6 +16,11 @@ describe('TaskCell', () => {
     expect(screen.getByText('DT-0001').parentElement?.textContent).toBe('DT-0001, Demo design store')
   })
 
+  it('leaves out the store of a task taken over without one', () => {
+    render(<TaskCell task={card({ design_store: null })} stores={stores} href="/x" />, { wrapper: MemoryRouter })
+    expect(screen.getByText('DT-0001').parentElement?.textContent).toBe('DT-0001')
+  })
+
   it('names the order of an order task, only when the server gave it', () => {
     const task = card({ work_type: 'order', sku: null })
     const { rerender } = render(<TaskCell task={{ ...task, order: 'VO-0001' }} stores={stores} href="/x" />, { wrapper: MemoryRouter })

@@ -192,7 +192,7 @@ export function useTaskActions({
     } else if (key === 'sibling') {
       onCreateFrom({
         work_type: task.work_type === 'video' ? 'video' : 'design',
-        design_store: task.design_store,
+        design_store: task.design_store ?? undefined,
         personalized: task.personalized,
         reuse: { name: task.sku_ref ?? '', sku: task.sku ?? '' },
       })

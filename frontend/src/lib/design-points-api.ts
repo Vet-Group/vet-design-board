@@ -49,6 +49,7 @@ export const useDesignerMonth = (yearMonth: string, designer: string | null): Qu
 
 export const useSetMonthInputs = (): Mutation<MonthInputs, null> => useMutation(DESIGN_POINTS_METHOD.setInputs)
 
-export const useCloseMonth = (): Mutation<{ year_month: string }, DesignPointsMonth> => useMutation(DESIGN_POINTS_METHOD.close)
+/** Its answer is the month as the formulas give it, not the one the screen reads: read that again. */
+export const useCloseMonth = (): Mutation<{ year_month: string }, unknown> => useMutation(DESIGN_POINTS_METHOD.close)
 
 export const useReopenMonth = (): Mutation<{ year_month: string; reason: string }, null> => useMutation(DESIGN_POINTS_METHOD.reopen)

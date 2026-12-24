@@ -184,9 +184,10 @@ function MonthPoints() {
 /** The quiet line of a tile: the order a file is for, else the kind of work; for one sent back more than once, how often. */
 function tileNote(task: DesignTaskCard, stores: readonly DesignStoreOption[]): string {
   const store = storeLabel(task, stores)
-  if (workStatusOf(task) === 'returned' && (task.returns ?? 0) > 1) return `Trả sửa lần ${formatNumber(task.returns ?? 0)}, ${store}`
+  const at = store ? `, ${store}` : ''
+  if (workStatusOf(task) === 'returned' && (task.returns ?? 0) > 1) return `Trả sửa lần ${formatNumber(task.returns ?? 0)}${at}`
   const kind = kindOf(task, stores)
-  return `${kind === 'order' && task.order ? `Đơn ${task.order}` : WORK_KIND_LABEL[kind]}, ${store}`
+  return `${kind === 'order' && task.order ? `Đơn ${task.order}` : WORK_KIND_LABEL[kind]}${at}`
 }
 
 /** The deadline in short; for what waits for someone else, what it waits for. Late says so in words, not in red alone. */

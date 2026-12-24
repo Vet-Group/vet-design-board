@@ -81,7 +81,7 @@ beforeEach(() => {
           calls.push({
             url,
             init,
-            answer: (status, body = { message: 'ok' }) => act(async () => { resolve(new Response(JSON.stringify(body), { status })); await vi.advanceTimersByTimeAsync(0) }),
+            answer: (status, body = { message: 'done' }) => act(async () => { resolve(new Response(JSON.stringify(body), { status })); await vi.advanceTimersByTimeAsync(0) }),
             fail: () => act(async () => { reject(new TypeError('Failed to fetch')); await vi.advanceTimersByTimeAsync(0) }),
           })
         }),

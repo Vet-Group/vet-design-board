@@ -245,7 +245,7 @@ describe('the task changes under the files picked', () => {
     const read = open(working())
     await pick(art())
     act(() => live.changed?.())
-    read(working({ priority: 2, comments_count: 3 } as never))
+    read(working({ priority: 2 }))
     expect(panel().getByText('art.png')).toBeTruthy()
   })
 

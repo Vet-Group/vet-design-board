@@ -112,7 +112,13 @@ beforeEach(() => {
     mine: [ASKED_SUBMITTED],
   });
   claim.mockReset();
-  claim.mockResolvedValue({});
+  claim.mockResolvedValue({
+    name: OPEN.name,
+    status: "Claimed",
+    design: OPEN.design,
+    placement: OPEN.placement,
+    designer: DESIGNER,
+  });
 });
 afterEach(settleThenCleanup);
 

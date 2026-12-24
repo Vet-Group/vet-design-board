@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { formatDate, formatNumber } from '@vet/ui'
-import { designTaskPath } from '../../lib/design-board-api'
+import { designTaskPath, skuLabel } from '../../lib/design-board-api'
 import type { DesignerMonth } from '../../types/design-points'
 import { points2 } from './points-month'
 
@@ -35,7 +35,7 @@ function Block({ title, children }: { title: string; children: ReactNode }) {
 
 const cellClass = 'border-b border-divider px-2 py-1.5 text-left font-normal'
 
-type WorkRow = { key: string; code: string; task: string | null; category: string | null; points: number; day: string; rounds: number | null }
+type WorkRow = { key: string; code: string | null; task: string | null; category: string | null; points: number; day: string; rounds: number | null }
 
 /** The work one list counts, with its own points subtotal. An order-bound request has a design code, no board task and no submissions. */
 function WorkTable({ title, rows, linksBoard, bound }: { title: string; rows: WorkRow[]; linksBoard: boolean; bound: boolean }) {
@@ -61,10 +61,10 @@ function WorkTable({ title, rows, linksBoard, bound }: { title: string; rows: Wo
                   <td className="border-b border-divider px-2 py-1.5 font-mono [word-break:break-all]">
                     {!bound && item.task && linksBoard ? (
                       <Link to={designTaskPath(item.task)} className="underline">
-                        {item.code}
+                        {skuLabel(item.code)}
                       </Link>
                     ) : (
-                      item.code
+                      skuLabel(item.code)
                     )}
                   </td>
                   <td className="border-b border-divider px-2 py-1.5 [overflow-wrap:anywhere]">{item.category ?? '—'}</td>

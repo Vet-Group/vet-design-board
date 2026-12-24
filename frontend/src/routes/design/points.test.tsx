@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SessionProvider, formatNumber, todayInVietnam, type Query } from '@vet/ui'
 import { shiftMonth } from '../../lib/design-points-api'
 import { bootOf, bootState, settleThenCleanup, mockViewport, query } from '@vet/ui/test-support'
-import { card, DESIGNER, OTHER_DESIGNER, options } from '../../test-support/design-board-fixtures'
+import { DESIGNER, OTHER_DESIGNER, options, row } from '../../test-support/design-board-fixtures'
 import { pickMonth } from '../../test-support/pickers'
 import type { DesignBoardFilters, DesignTaskRow } from '../../types/design-board'
 import type { DesignerMonth, DesignPointsMonth, DesignPointsRow } from '../../types/design-points'
@@ -86,6 +86,9 @@ const monthOf = (extra: Partial<DesignPointsMonth> = {}): DesignPointsMonth => (
   ],
   ...extra,
 })
+
+/** What closing a month answers: its numbers alone, not the month as the page reads it. */
+const CLOSED = { year_month: MONTH, status: 'closed', source: 'erp', closed_by: null, closed_at: null, rows: monthOf().rows, team_excess: 25.2, leader: DESIGNER, leader_rate: 50000, leader_bonus: 1260000 }
 
 function renderPoints(url: string, features: string[], roles: string[] = ['VET Creative Lead']) {
   bootState.boot = bootOf(roles, { features })
@@ -226,7 +229,7 @@ describe('DesignPoints', () => {
   })
 
   it('asks before closing the month', async () => {
-    closeMonth.mockResolvedValue(monthOf({ status: 'closed' }))
+    closeMonth.mockResolvedValue(CLOSED)
     renderPoints(`/design/points?month=${MONTH}`, LEAD)
     await userEvent.click(button('Chốt tháng')!)
     const dialog = screen.getByRole('dialog', { name: 'Chốt tháng 11/2026?' })
@@ -465,7 +468,7 @@ describe('the page of a designer', () => {
   it('opens a day, with the pictures of its tasks, and goes back to the month', async () => {
     own()
     state.detail = { ...NOTHING, days: [{ day: '2026-11-03', points: 2 }, { day: '2026-11-04', points: 3 }], tasks: [count('A', '2026-11-03'), count('B', '2026-11-04', { points: 3 })], requests: [], quality: { first: 1, few: 1, many: 0 } }
-    state.rows = [{ ...card({ name: 'A', theme: 'Mèo đeo nơ' }), product: 'MUG', quantity: 1 } as DesignTaskRow]
+    state.rows = [row({ name: 'A', theme: 'Mèo đeo nơ', status: 'done', done_day: '2026-11-03', points: 2 })]
     show()
     expect(within(screen.getByRole('region', { name: 'Mới xong gần đây' })).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
       expect.stringContaining('SKU-B'),

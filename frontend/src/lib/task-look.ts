@@ -42,7 +42,7 @@ export function kindOf(task: Pick<DesignTaskCard, 'work_type' | 'design_store'>,
 /** What a task is called: its theme, else its category, else its SKU. */
 export const taskTitle = (task: Pick<DesignTaskCard, 'theme' | 'category_name' | 'sku'>): string => task.theme?.trim() || task.category_name || skuLabel(task.sku)
 
-export const storeLabel = (task: Pick<DesignTaskCard, 'design_store'>, stores: readonly Pick<DesignStoreOption, 'name' | 'label'>[]): string => stores.find((store) => store.name === task.design_store)?.label || task.design_store
+export const storeLabel = (task: Pick<DesignTaskCard, 'design_store'>, stores: readonly Pick<DesignStoreOption, 'name' | 'label'>[]): string => stores.find((store) => store.name === task.design_store)?.label || task.design_store || ''
 
 /** Letters without their marks, so "vong hoa" finds "Vòng hoa". */
 const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/gi, 'd').toLowerCase()

@@ -86,7 +86,7 @@ beforeEach(() => {
   reload.mockReset()
   refetch.mockReset().mockResolvedValue(null)
   get.mockReset().mockResolvedValue({ message: { rows: [], total: 0 } })
-  post.mockReset().mockImplementation(async () => new Response('{"message":"ok"}', { status: 200 }))
+  post.mockReset().mockImplementation(async (url: string) => new Response(JSON.stringify({ message: url.endsWith('approve') ? 'done' : 'returned' }), { status: 200 }))
   vi.stubGlobal('fetch', post)
 })
 afterEach(async () => {

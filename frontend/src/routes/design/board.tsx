@@ -702,7 +702,7 @@ function listColumns(options: DesignBoardOptions | null, onOpen: (name: string) 
         </ListCoverPreview>
       ),
     },
-    { id: 'design_store', header: 'Store', enableSorting: false, cell: ({ row }) => storeLabel(options, row.original.design_store) },
+    { id: 'design_store', header: 'Store', enableSorting: false, cell: ({ row }) => storeLabel(options, row.original.design_store) || '—' },
     { id: 'work_type', header: 'Loại việc', enableSorting: false, cell: ({ row }) => DESIGN_WORK_TYPE_LABEL[row.original.work_type] },
     { id: 'category', header: 'Loại thiết kế', enableSorting: false, cell: ({ row }) => row.original.category_name ?? '—' },
     {

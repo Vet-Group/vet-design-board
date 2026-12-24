@@ -9,6 +9,7 @@ import { SessionProvider } from '@vet/ui'
 import { bootOf, bootState, mockViewport, settleThenCleanup } from '@vet/ui/test-support'
 import { DESIGNER, fields, options, round, row, sheet } from '../../test-support/design-board-fixtures'
 import type { DesignTaskRow, DesignTaskSheet } from '../../types/design-board'
+import type { DesignPointsMonth } from '../../types/design-points'
 import { DesignQueue } from './queue'
 
 const live = vi.hoisted(() => ({ changed: undefined as (() => void) | undefined }))
@@ -37,12 +38,23 @@ const BACK = sheet({
       decided_by_name: 'Bưởi',
       return_reason: 'Còn tai phải và chỗ đặt tên.',
       pins: [
-        { name: 'P1', file_url: '/private/files/v2.png', x: 0.2, y: 0.3, note: '' },
-        { name: 'P2', file_url: '/private/files/other.png', x: 0.5, y: 0.5, note: '' },
+        { name: 'P1', file_url: '/private/files/v2.png', x: 0.2, y: 0.3, note: '', author: 'lead@example.test', creation: '2026-12-23 16:00:00', mine: 0 },
+        { name: 'P2', file_url: '/private/files/other.png', x: 0.5, y: 0.5, note: '', author: 'lead@example.test', creation: '2026-12-23 16:00:00', mine: 0 },
       ],
-    } as never),
+    }),
   ],
 })
+
+const MONTH: DesignPointsMonth = {
+  year_month: '2026-12',
+  status: 'open',
+  source: 'erp',
+  closed_by: null,
+  closed_at: null,
+  rows: [{ designer: DESIGNER, workdays: 25, leave_days: 0, required_points: 175, points: 117.5, excess: 0, ratio: 0, tier: 'none', bonus_points: 0, bonus_amount: 0, outsourced: 0, override_workdays: 0, override_required: 0 }],
+  can: { set_inputs: false, close: false, reopen: false, export: false },
+  names: { [DESIGNER]: 'Designer One' },
+}
 
 /** The server: what it holds, and the methods that fail. */
 const server: { tasks: DesignTaskRow[]; sheet: DesignTaskSheet; claimable: number; fails: Set<string>; pageFails: number | null; calls: { method: string; params: Record<string, unknown> }[] } = {
@@ -83,7 +95,7 @@ function answer(method: string, params: Record<string, unknown>): unknown {
     case 'designer_month':
       return { days: [{ day: '2026-12-01', points: 100 }, { day: '2026-12-02', points: 17.5 }], tasks: [], requests: [], quality: { first: 0, few: 0, many: 0 } }
     case 'month':
-      return { rows: [{ designer: DESIGNER, required_points: 175 }] }
+      return MONTH
     default:
       throw new Error(`No answer for ${method}`)
   }

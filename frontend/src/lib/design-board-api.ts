@@ -4,11 +4,11 @@ import { DEFAULT_PAGE_SIZE, queryKey as readKey, toUiError, useMutation, useQuer
 import type {
   AmazonListing,
   CreativeRatio,
-  DesignBoardColumn,
   DesignBoardChanges,
   DesignBoardColumns,
   DesignBoardFilters,
   DesignBoardOptions,
+  DesignColumnPage,
   DesignColumnStatus,
   DesignerStats,
   DesignOrderTakeIn,
@@ -492,7 +492,7 @@ export function useDesignGrid(filters: DesignBoardFilters, sort: string, group: 
 }
 
 /** The next cards of one column ("Xem thêm"). */
-export const useDesignColumnPage = (): Mutation<{ status: DesignColumnStatus; filters: string; start: number }, DesignBoardColumn> =>
+export const useDesignColumnPage = (): Mutation<{ status: DesignColumnStatus; filters: string; start: number }, DesignColumnPage> =>
   useMutation(DESIGN_BOARD_METHOD.column)
 
 export const useDesignTask = (name: string | null): Query<DesignTaskSheet> => {

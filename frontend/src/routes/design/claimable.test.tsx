@@ -9,6 +9,7 @@ import { SessionProvider } from '@vet/ui'
 import { bootOf, bootState, mockViewport, settleThenCleanup } from '@vet/ui/test-support'
 import { DESIGNER, fields, options, OTHER_DESIGNER, row, sheet } from '../../test-support/design-board-fixtures'
 import type { DesignOrderCategory, DesignTaskRow, DesignTaskSheet } from '../../types/design-board'
+import type { DesignRequestCard } from '../../types/design-request'
 import { DesignClaimable } from './claimable'
 
 const live = vi.hoisted(() => ({ changed: undefined as (() => void) | undefined }))
@@ -28,6 +29,10 @@ const ORDER = free({ name: 'DT-1', sku: 'HOODIE-1', theme: 'Vòng hoa tên riên
 const VIDEO = free({ name: 'DT-2', sku: 'MUG-2', theme: 'Mèo trong cốc', work_type: 'video', deadline: '2026-12-25 09:00:00' })
 const UNNUMBERED = free({ name: 'DT-3', sku: 'TOTE-3', theme: 'Tote thú cưng', work_type: 'order', order: null, category: 'CAT-NAME', deadline: null })
 const TASKS = [ORDER, VIDEO, UNNUMBERED]
+
+const oldRequest = (name: string): DesignRequestCard => ({
+  name, design: 'TEE-CAT', placement: 'front', reason: 'Missing file', status: 'Open', sku: 'TEE-CAT-BLK-M', variant: 'Black / M', store: 'E2EDS', picture: null, designer: null, requested_at: '2026-12-20 09:00:00',
+})
 
 interface Server {
   tasks: DesignTaskRow[]
@@ -60,7 +65,7 @@ function answer(method: string, params: Record<string, unknown>): unknown {
     case 'task':
       return server.sheet
     case 'work':
-      return { to_design: Array.from({ length: server.old }, (_, index) => ({ name: `DRQ-${index}` })), mine: [] }
+      return { to_design: Array.from({ length: server.old }, (_, index) => oldRequest(`DRQ-${index}`)), mine: [] }
     default:
       throw new Error(`No answer for ${method}`)
   }

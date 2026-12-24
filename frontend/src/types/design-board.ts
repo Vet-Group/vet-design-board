@@ -45,7 +45,8 @@ export interface DesignActionState {
 export interface DesignTaskCard {
   name: string
   sku: string | null
-  design_store: string
+  /** Null for a row taken over from Lark that names no store. */
+  design_store: string | null
   work_type: DesignWorkType
   category: string | null
   /** An unclaimed order task whose category the Creative Lead chose: the claim keeps it, so the card offers no list. */
@@ -140,6 +141,9 @@ export interface DesignSkuSuggestion {
   /** As on a card: an order task done with a fix asked of it reads "Cần sửa". */
   fix_requested?: 0 | 1
 }
+
+/** What `column` answers for the next cards of one column: its count, without those that are late. */
+export type DesignColumnPage = Pick<DesignBoardColumn, 'count' | 'cards'>
 
 export interface DesignBoardColumns {
   columns: Record<DesignColumnStatus, DesignBoardColumn>
@@ -448,7 +452,7 @@ export interface DesignTaskFields {
   due_soon?: boolean
   sku: string | null
   sku_ref: string | null
-  design_store: string
+  design_store: string | null
   work_type: DesignWorkType
   category: string | null
   /** An order task's category the Creative Lead chose, which the claim and the submit keep (`design_order.category_locked`). */
@@ -481,9 +485,10 @@ export interface DesignTaskFields {
   has_sales: 0 | 1
   /** As on a card. */
   sales?: number
-  amazon_listing: AmazonListing | null
-  creative_ratio: CreativeRatio | null
-  video_review: VideoReview | null
+  /** The server's empty choice of these three is an empty text. */
+  amazon_listing: AmazonListing | '' | null
+  creative_ratio: CreativeRatio | '' | null
+  video_review: VideoReview | '' | null
   revision_of: string | null
   replaces: string | null
   void_reason: string | null
@@ -606,7 +611,7 @@ export type DesignOverviewCell = Record<DesignOverviewCount, number> & {
   /** A user id, or for a design partner the key `designers` lists; none for tasks nobody holds. */
   designer: string | null
   designer_name: string | null
-  design_store: string
+  design_store: string | null
   /** The done tasks with a fix asked of who holds them now; with `returned` they are "Cần sửa". Absent from an older server. */
   fixing?: number
 }
