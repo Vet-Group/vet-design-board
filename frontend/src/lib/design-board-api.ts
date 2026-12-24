@@ -1,6 +1,6 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { FrappeContext, useFrappeGetCall, useSWRConfig, type FrappeConfig } from 'frappe-react-sdk'
-import { DEFAULT_PAGE_SIZE, toUiError, useMutation, useQuery, type Mutation, type Query, type UiError } from '@vet/ui'
+import { DEFAULT_PAGE_SIZE, queryKey as readKey, toUiError, useMutation, useQuery, type Mutation, type Query, type UiError } from '@vet/ui'
 import type {
   AmazonListing,
   CreativeRatio,
@@ -608,12 +608,30 @@ export interface BriefChanges {
 export const useCreateDesignTask = (): Mutation<CreateArgs, DesignTaskCreated> => useMutation(DESIGN_BOARD_METHOD.create)
 export const useUpdateDesignTask = (): Mutation<{ task: string; seen_status: string; changes: string }, DesignTaskStatus> =>
   useMutation(DESIGN_BOARD_METHOD.update)
+/** The numbers beside "Việc thiết kế" and "Yêu cầu thiết kế" in the menu (`space-data.ts`): what the shell reads them under. */
+const MENU_COUNTS = ['menu_count', 'claimable_count'].map((name) => readKey(`vet_design_board.screens.design_queue.${name}`))
+
+/** A move that changes who holds a task: once the server made it, the numbers in the menu are read again. */
+function useHolderMove<A extends Record<string, unknown>, R>(method: string): Mutation<A, R> {
+  const { run: move, busy } = useMutation<A, R>(method)
+  const { mutate } = useSWRConfig()
+  const run = useCallback(
+    async (args: A) => {
+      const answer = await move(args)
+      MENU_COUNTS.forEach((key) => void mutate(key))
+      return answer
+    },
+    [move, mutate],
+  )
+  return { run, busy }
+}
+
 export const useAssignDesignTask = (): Mutation<{ task: string; designer: string; seen_status: string }, DesignTaskStatus> =>
-  useMutation(DESIGN_BOARD_METHOD.assign)
+  useHolderMove(DESIGN_BOARD_METHOD.assign)
 export const useClaimDesignTask = (): Mutation<{ task: string; seen_status: string; category?: string }, DesignTaskStatus> =>
-  useMutation(DESIGN_BOARD_METHOD.claim)
+  useHolderMove(DESIGN_BOARD_METHOD.claim)
 export const useUnclaimDesignTask = (): Mutation<{ task: string; seen_status: string }, DesignTaskStatus> =>
-  useMutation(DESIGN_BOARD_METHOD.unclaim)
+  useHolderMove(DESIGN_BOARD_METHOD.unclaim)
 export const useSubmitDesignTask = (): Mutation<
   /** `fixed_pins`: a JSON list of the pins of the earlier round the designer ticked as fixed. */
   { task: string; seen_status: string; result_links?: string; result_files?: string; note?: string; fixed_pins?: string; category?: string },

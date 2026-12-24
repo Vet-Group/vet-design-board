@@ -3,10 +3,10 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { FrappeContext, useFrappeGetCall, useSWRConfig } from 'frappe-react-sdk'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { UiError } from '@vet/ui'
+import { useQuery, type UiError } from '@vet/ui'
 import { board, card, options, row, sheet } from '../test-support/design-board-fixtures'
 import type { DesignBoardChanges, DesignBoardColumns, DesignColumnStatus, DesignOrderCategory, DesignTaskRow } from '../types/design-board'
-import { boardKey, claimEntry, DESIGN_COLUMNS, designTaskPath, taskShareLink, moveCard, patchBoard, useBoardPatch, MAX_UPLOAD_BYTES, UPLOADS_AT_ONCE, uploadImages, useDesignGrid, useDesignTask, useOptimisticMove, usePrefetchDesignTask } from './design-board-api'
+import { boardKey, claimEntry, DESIGN_COLUMNS, designTaskPath, taskShareLink, moveCard, patchBoard, useAssignDesignTask, useBoardPatch, useClaimDesignTask, useUnclaimDesignTask, MAX_UPLOAD_BYTES, UPLOADS_AT_ONCE, uploadImages, useDesignGrid, useDesignTask, useOptimisticMove, usePrefetchDesignTask } from './design-board-api'
 
 describe('moveCard', () => {
   const before = board([card({ name: 'DT-1' }), card({ name: 'DT-2', sku: 'MUG-ABC62' }), card({ name: 'DT-3', status: 'in_progress' })], { todo: 40 })
@@ -684,5 +684,47 @@ describe('claimEntry', () => {
     ['no category, with none to pick', order(), options(), { way: 'direct' }],
   ] as const)('%s', (_case, task, given, entry) => {
     expect(claimEntry(task, given)).toEqual(entry)
+  })
+})
+
+describe('the numbers in the menu', () => {
+  const COUNTS = ['vet_design_board.screens.design_queue.menu_count', 'vet_design_board.screens.design_queue.claimable_count']
+  const get = vi.fn()
+  const post = vi.fn()
+  const wrapper = ({ children }: { children: ReactNode }) => <FrappeContext.Provider value={{ call: { get, post } } as never}>{children}</FrappeContext.Provider>
+  /** The menu as the shell reads it, beside the three moves that change who holds a task. */
+  const open = () =>
+    renderHook(
+      () => ({
+        mine: useQuery<number>(COUNTS[0]!, undefined).data,
+        waiting: useQuery<number>(COUNTS[1]!, undefined).data,
+        claim: useClaimDesignTask().run,
+        unclaim: useUnclaimDesignTask().run,
+        assign: useAssignDesignTask().run,
+      }),
+      { wrapper },
+    )
+
+  it('are read again once a task was claimed, given back or given to someone, and not after a refusal', async () => {
+    let held = 3
+    get.mockImplementation((method: string) => Promise.resolve({ message: method === COUNTS[0] ? held : 10 - held }))
+    post.mockResolvedValue({ message: 'in_progress' })
+    const { result } = open()
+    await waitFor(() => expect([result.current.mine, result.current.waiting]).toEqual([3, 7]))
+
+    held = 4
+    await act(() => result.current.claim({ task: 'DT-1', seen_status: 'todo' }))
+    await waitFor(() => expect([result.current.mine, result.current.waiting]).toEqual([4, 6]))
+    held = 3
+    await act(() => result.current.unclaim({ task: 'DT-1', seen_status: 'in_progress' }))
+    await waitFor(() => expect([result.current.mine, result.current.waiting]).toEqual([3, 7]))
+    held = 5
+    await act(() => result.current.assign({ task: 'DT-1', designer: 'an@example.com', seen_status: 'todo' }))
+    await waitFor(() => expect([result.current.mine, result.current.waiting]).toEqual([5, 5]))
+
+    const reads = get.mock.calls.length
+    post.mockRejectedValue({ httpStatus: 417 })
+    await act(() => result.current.claim({ task: 'DT-1', seen_status: 'todo' }).catch(() => undefined))
+    expect(get.mock.calls.length).toBe(reads)
   })
 })
