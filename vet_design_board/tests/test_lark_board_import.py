@@ -531,6 +531,37 @@ class TestReimport(ImportCase):
 		kept = task_of("recFakeA005")
 		self.assertEqual((kept.design_store, kept.points), (other, 1))
 
+	def test_a_row_imported_without_a_store_gets_its_first_one(self):
+		task = task_of("recFakeA005")
+		# As if the first dump was read before anyone chose the store on Lark: no store and no SKU yet.
+		frappe.db.set_value(TASK, task.name, {"design_store": None, "sku": None, "sku_ref": None})
+		summary = self.apply(SECOND)
+		self.assertNotIn("store_changed", summary["conflict_counts"])
+		filled = task_of("recFakeA005")
+		self.assertEqual((filled.design_store, filled.sku, filled.points), (task.design_store, task.sku, 1.5))
+		self.assertEqual(filled.sku_ref, task.sku_ref)
+
+	def test_the_registry_row_of_an_unchanged_sku_gets_the_first_store_too(self):
+		task = task_of("recFakeA005")
+		fields = ["design_store", "seq", "design_code"]
+		before = frappe.db.get_value(SKU, task.sku_ref, fields)
+		self.assertTrue(all(before))
+		# As if the SKU was typed before anyone chose the store: neither the task nor its registry row has one.
+		frappe.db.set_value(TASK, task.name, "design_store", None)
+		frappe.db.set_value(SKU, task.sku_ref, {"design_store": None, "seq": 0, "design_code": None})
+		self.apply(SECOND)
+		filled = task_of("recFakeA005")
+		self.assertEqual((filled.design_store, filled.sku_ref), (task.design_store, task.sku_ref))
+		self.assertEqual(frappe.db.get_value(SKU, task.sku_ref, fields), before)
+
+	def test_a_row_without_a_store_whose_points_are_locked_is_left_alone(self):
+		design_task.set_month_points_status(date(2026, 2, 1), date(2026, 2, 28), "locked")
+		task = task_of("recFakeA001")
+		frappe.db.set_value(TASK, task.name, "design_store", None)
+		summary = self.apply(SECOND)
+		self.assertNotIn("store_changed", summary["conflict_counts"])
+		self.assertIsNone(task_of("recFakeA001").design_store)
+
 	def test_a_sku_voided_on_erp_is_never_given_back(self):
 		self.apply(SECOND)  # recFakeA003 moved to MUG-ABC62-DB and MUG-ABC62-DA was voided
 		self.apply(self.dump_copy(dumped_at="2026-07-21T10:00:00+07:00"))  # and Lark moved it back
