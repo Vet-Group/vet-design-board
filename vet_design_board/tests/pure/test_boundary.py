@@ -107,6 +107,7 @@ ADDED_AFTER_MOVE = {
 	"vet_design_board.design_task.edit_submission",
 	"vet_design_board.design_task.recall_submission",
 	"vet_design_board.screens.design_board.changed",
+	"vet_design_board.screens.design_board.brief_picture",
 	"vet_design_board.screens.design_board.mockup",
 	"vet_design_board.screens.design_board.grid",
 	"vet_design_board.screens.design_board.filter_totals",

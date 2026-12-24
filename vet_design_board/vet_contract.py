@@ -5,6 +5,7 @@ the migrate fingerprint, so a release that changes only this file deploys withou
 from vet_erp.contract.registration import STORE as CHANNEL_STORE
 
 from vet_design_board.design_board_hooks import (
+	BRIEF,
 	CATEGORY,
 	COMMENT,
 	COUNTER,
@@ -89,6 +90,8 @@ STORE_BOUND = {
 	EVENT: ("parent", TASK, False),
 	PIN: ("task", TASK, False),
 	COMMENT: ("task", TASK, False),
+	# No role reads it at all; the store rule is on it as on every record of a task.
+	BRIEF: ("task", TASK, False),
 }
 
 # A design partner opens a File attached to a record of these that they read (`api.files`).

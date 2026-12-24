@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { ImageOff } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { cn } from '@vet/ui'
@@ -8,11 +8,14 @@ import { Due, KindTag, LarkTag, StatusTag } from './task-tags'
 
 type Stores = readonly Pick<DesignStoreOption, 'name' | 'label' | 'internal'>[]
 
-/** The picture of a task, or a grey frame of the same size, so a row keeps its height. */
+/** The picture of a task, or a grey frame of the same size when there is none or it fails to load, so a row keeps its height. */
 export function TaskPicture({ task, className }: { task: Pick<DesignTaskCard, 'cover' | 'theme' | 'category_name' | 'sku'>; className?: string }) {
+  // A picture that failed to load; another one of the same task may still show.
+  const [failed, setFailed] = useState<string | null>(null)
   const frame = cn('size-10 shrink-0 rounded-[6px] bg-app', className)
-  return task.cover ? (
-    <img src={task.cover} alt={`Ảnh ${taskTitle(task)}`} loading="lazy" referrerPolicy="no-referrer" className={cn('block object-cover', frame)} />
+  const shown = task.cover && failed !== task.cover ? task.cover : null
+  return shown ? (
+    <img src={shown} alt={`Ảnh ${taskTitle(task)}`} loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(shown)} className={cn('block object-cover', frame)} />
   ) : (
     <span aria-hidden className={cn('grid place-items-center text-faint', frame)}>
       <ImageOff className="size-4" />

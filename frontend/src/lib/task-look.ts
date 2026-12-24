@@ -21,6 +21,11 @@ export const WORK_STATUS_LABEL = Object.fromEntries(Object.entries(WORK_STATUS).
 /** The same on a person's own tasks, which wait for nobody to take them. */
 export const OWN_STATUS_LABEL: Record<DesignTaskStatus, string> = { ...WORK_STATUS_LABEL, todo: 'Mới' }
 
+/** The reference picture the card of a task with no design yet shows, small; null when it shows its design or nothing. Only a design has a full picture on its card. */
+export const briefPicture = (card: Pick<DesignTaskCard, 'cover' | 'cover_full'>): string | null => (card.cover_full ? null : card.cover)
+
+export const BRIEF_PICTURE_LABEL = 'Ảnh tham khảo'
+
 /** The status a person reads: an order task done with a fix asked of it is "Cần sửa", as its column is. */
 export const workStatusOf = columnOf
 

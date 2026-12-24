@@ -21,6 +21,7 @@ import frappe
 DOCTYPES = (
 	"VET Design Board Designer",
 	"VET Design Board Settings",
+	"VET Design Brief Picture",
 	"VET Design Category",
 	"VET Design Category Ref",
 	"VET Design Counter",

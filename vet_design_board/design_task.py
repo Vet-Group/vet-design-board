@@ -180,6 +180,12 @@ def set_cover(name: str, source: str | None, key: str | None) -> None:
 	frappe.db.set_value(TASK, name, {"cover_source": source, "cover_thumb": key}, update_modified=False)
 
 
+def set_brief_picture(name: str, version: str | None) -> None:
+	"""Keep the version of the reference picture the card of task `name` shows while it has no cover (`brief_image`), None
+	when there is none. Not a move, as `set_cover`."""
+	frappe.db.set_value(TASK, name, "brief_picture_version", version, update_modified=False)
+
+
 def _add_row(name: str, child: str, values: dict) -> None:
 	"""Insert a round or an event of the task at the index its counter just reached."""
 	field, counter = CHILD[child]
@@ -621,6 +627,10 @@ def create(
 		)
 		frappe.db.set_value(SKU, row.name, "first_task", doc.name, update_modified=False)
 	_attach(doc.name, files)
+	if files:
+		from vet_design_board import brief_image
+
+		brief_image.queue(doc.name)
 	design_task_notice.after_move(doc.name, "create")
 	return {"task": doc.name, "sku": row.sku}
 
@@ -684,6 +694,10 @@ def update(task: str, seen_status: str, changes: dict | str) -> str:
 		notes.append(f"reference_files +{len(files)}")
 	to = _move(doc, "update", seen_status, note=", ".join(notes), **changed)
 	_attach(doc.name, files)
+	if files:
+		from vet_design_board import brief_image
+
+		brief_image.queue(doc.name)
 	return to
 
 

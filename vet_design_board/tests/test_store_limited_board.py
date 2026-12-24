@@ -5,6 +5,9 @@ the same three kinds (`vet_erp.vet_governance.tests.store_limited_matrix`) and t
 Paths leave out the leading `vet_design_board.`.
 """
 
+import base64
+from unittest.mock import patch
+
 import frappe
 from vet_erp.contract import testing
 from vet_erp.contract.testing import MATRIX_LIST as LIST
@@ -13,6 +16,8 @@ from vet_erp.contract.testing import MATRIX_TOKENS as TOKENS
 from vet_erp.contract.testing import STORE_A, STORE_B
 from vet_erp.contract.testing import STORE_TAG as TAG
 from vet_erp.contract.testing import store_bound_row as row
+
+from vet_design_board.screens import design_board
 
 _DTASK = {"task": "@dtask"}
 
@@ -51,6 +56,7 @@ MATRIX = {
 	"screens.design_board.palette": (LIST, {"q": "MUG"}),
 	"screens.design_board.suggest": (LIST, {"field": "q", "filters": {"q": "MUG"}}),
 	"screens.design_board.task": (RECORD, {"name": "@dtask"}),
+	"screens.design_board.brief_picture": (RECORD, {"task": "@dtask"}),
 	"screens.design_board.mockup": (RECORD, {"task": "@dtask"}),
 	"screens.design_board.duplicates": (LIST, {"design_store": "@dstore", "category": "TEST"}),
 	"screens.design_overview.overview": (LIST, {}),
@@ -114,6 +120,7 @@ SHALLOW = dict.fromkeys(
 			)
 		),
 		"screens.design_board.task",
+		"screens.design_board.brief_picture",
 		"screens.design_board.mockup",
 		"design_withdraw.withdraw",
 		"design_comment.add_comment",
@@ -183,6 +190,31 @@ class BoardMatrixCase(testing.MatrixCase):
 					requested_by="Administrator",
 				),
 			)
+			# The picture of its brief, with the small copy made: only the right to the task is left to refuse it.
+			task = cls.records["VET Design Task"][store]
+			file = row(
+				"File",
+				f"{TAG}-{key}-brief",
+				file_name="brief.png",
+				file_url=f"/private/files/{TAG}-{key}-brief.png",
+				is_private=1,
+				content_hash=key,
+				attached_to_doctype="VET Design Task",
+				attached_to_name=task,
+			)
+			cls._put(
+				"VET Design Brief Picture",
+				store,
+				row(
+					"VET Design Brief Picture",
+					task,
+					task=task,
+					source_file=file,
+					source_hash=key,
+					content=base64.b64encode(store.encode()).decode(),
+				),
+			)
+			frappe.db.set_value("VET Design Task", task, "brief_picture_version", "1")
 			cls.facts[store]["design_sku"] = design_sku
 		cls.facts[testing.MISSING_STORE]["design_sku"] = f"MUG-{TAG}-missing"
 		frappe.db.commit()
@@ -198,3 +230,16 @@ class TestARecordOfAnotherStore(BoardMatrixCase, testing.TestARecordOfAnotherSto
 
 class TestAListOfEveryStore(BoardMatrixCase, testing.TestAListOfEveryStore):
 	pass
+
+
+class TestThePictureOfABrief(BoardMatrixCase):
+	def test_it_is_there_for_who_reads_the_task_and_only_the_right_to_it_refuses_the_others(self):
+		for store, task in self.records["VET Design Task"].items():
+			with self.subTest(store=store):
+				answer = self.as_user("Administrator", design_board.brief_picture, task)
+				self.assertEqual(answer.get_data(), store.encode())
+				with self.assertRaises(frappe.PermissionError):
+					self.as_user("staff_a", design_board.brief_picture, task)
+				# The control: with the reader's check gone, nothing else keeps it from this person.
+				with patch.object(design_board, "_reads", return_value=True):
+					self.as_user("staff_a", design_board.brief_picture, task)

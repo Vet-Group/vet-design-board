@@ -207,6 +207,27 @@ describe('BoardCard', () => {
     expect(screen.queryByText(/Quá hạn|Lần 2/)).toBeNull()
   })
 
+  it.each([
+    ['loaded', fireEvent.load],
+    ['failed', fireEvent.error],
+  ])('asks for the new picture of a brief that was replaced, on the mounted card, after the first one %s', (_name, first) => {
+    const at = (version: string) => card({ cover: `/api/method/brief_picture?task=DT-0001&v=${version}`, cover_full: null })
+    const board = (version: string) => <BoardCard card={at(version)} options={options()} density="wide" onOpen={vi.fn()} />
+    const { container, rerender } = render(board('a1'))
+    const before = container.querySelector('img') as HTMLImageElement
+    first(before)
+    // The same address again changes nothing: it is the version that makes the card load.
+    rerender(board('a1'))
+    expect(container.querySelector('img')).toBe(_name === 'loaded' ? before : null)
+    rerender(board('b2'))
+    const after = container.querySelector('img') as HTMLImageElement
+    expect(after.getAttribute('src')).toBe(at('b2').cover)
+    expect(after).not.toBe(before)
+    expect(after.className).toContain('opacity-0')
+    fireEvent.load(after)
+    expect(after.className).toContain('opacity-100')
+  })
+
   it('draws a task taken over from Lark without a SKU, with or without a cover', () => {
     const { unmount } = render(<BoardCard card={card({ sku: null, is_legacy: 1 })} options={options()} density="wide" onOpen={vi.fn()} />)
     expect(screen.getByRole('button', { name: /^Chưa có SKU/ })).toBeTruthy()

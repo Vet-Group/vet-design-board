@@ -81,7 +81,7 @@ function LibraryScreen({ mayLookup }: { mayLookup: boolean }) {
   const filters: DesignBoardFilters = {
     status: 'done',
     // The mockup is then the picture of a row, and a design with no picture of its own may have one.
-    ...(url.show ? { mockup: 1 } : { cover: 1 }),
+    ...(url.show ? { mockup: 1 } : { cover: 2 }),
     legacy: 0,
     ...(url.store && { design_store: url.store }),
     ...(url.product && { product: url.product }),

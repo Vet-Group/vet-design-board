@@ -15,6 +15,7 @@
 - `task(name)`: the sheet of one task: its fields (with `sales`), rounds with the pins on their images (`design_pins`),
   the comments on it (`design_comment`), history, related tasks, the files copied from Lark by column (`lark_board_attachments`), and each move with whether
   the person may take it now and why not;
+- `brief_picture(task)`: the reference picture a card shows while its task has no cover (`brief_image`), small;
 - `mockup(task)`: the first mockup of the newest round of a task as a picture, for the page of the order it is made for;
 - `palette(q)`: the Ctrl+K rows of the Workspace for a SKU start or a task id, in the board's tasks and the Lark history;
 - `suggest(field, filters)`: under the search box of the theme or of the SKU, what the typed text finds with the other
@@ -27,7 +28,7 @@ another store is counted nowhere and answers as one that does not exist. Filters
 `work_type`, `status` (or `active`: "Đang làm" and "Cần sửa" together), `due` (`overdue`, `today`, `week`), `mine` (given to me or asked by me), `assigned` (`me`: given to me, as the session says who; `me_or_none`: given to me, or to nobody yet on the board's own tasks; `me_or_claimable`: given to me, or to nobody yet and of a work type I may claim; `claimable`: only the latter, not started), `asked` (`me`: asked by me), `open` (not done and not
 void, but an order task done with a fix asked of it is open: with `assigned`, a designer's queue), `unassigned` (no designer yet), `legacy` (absent: every task, the board's own first in a column; 0: the board's own tasks; 1: only the
 rows taken over from Lark), `q` (start of the SKU), `find` (start of the SKU, a whole task id, or the whole number of an order),
-`all_done`, `cover` (1: only tasks with a picture), `mockup` (1: only done tasks whose newest round has a mockup, which is then
+`all_done`, `cover` (1: only tasks whose card has a picture, 2: only those with one of the design), `mockup` (1: only done tasks whose newest round has a mockup, which is then
 their picture), `priority` (1: high and urgent, 2: urgent only), `sort` (`priority`: the urgent ones first in each
 column), `from` and `to` (the day the task was asked for, both included), `done_from` and `done_to` (the day it was approved, both
 included: with one of them the done column is not cut to `DONE_DAYS`), `scope` (the screen the board is locked to: `templates`,
@@ -55,7 +56,14 @@ from vet_erp.contract import design as erp_design
 from vet_erp.contract.storage import StorageUnavailable
 from werkzeug.wrappers import Response
 
-from vet_design_board import design_order, design_points, design_requester, design_task, task_cover
+from vet_design_board import (
+	brief_image,
+	design_order,
+	design_points,
+	design_requester,
+	design_task,
+	task_cover,
+)
 from vet_design_board.core import board_free_filter as free_filter
 from vet_design_board.core import board_grid
 from vet_design_board.core import design_task_flow as flow
@@ -147,6 +155,8 @@ FILTERS = frozenset(
 		"cond",
 	}
 )
+# Where a card reads the reference picture it shows (`brief_picture`), before the name of its task.
+BRIEF_PICTURE = "/api/method/vet_design_board.screens.design_board.brief_picture?task="
 CARD_FIELDS = [
 	"name",
 	"sku",
@@ -167,6 +177,7 @@ CARD_FIELDS = [
 	"fix_requested",
 	"cover_thumb",
 	"cover_source",
+	"brief_picture_version",
 	"brief_shape",
 	# What the number of its order is asked by; neither leaves the server (`_cards`).
 	"order_line",
@@ -421,7 +432,12 @@ def _where(given: dict) -> tuple[list, list]:
 		where.append(["priority", ">=", cint(priority)])
 	if cint(given.get("unassigned")):
 		where.append(["designer", "is", "not set"])
-	if cint(given.get("cover")):
+	# A partner is given no picture of a brief (`_cards`).
+	if cint(given.get("cover")) == 1 and not partner:
+		where.append(
+			free_filter.joined([["cover_thumb", "!=", ""], ["brief_picture_version", "!=", ""]], "or")
+		)
+	elif cint(given.get("cover")):
 		where.append(["cover_thumb", "is", "set"])
 	if cint(given.get("mockup")):
 		# Done, whatever the other filters say: a round taken back is nobody's picture.
@@ -647,11 +663,14 @@ def _cards(rows: list) -> list[dict]:
 	may claim it (`claimable`, `flow.claim_problem`), the number of the order of an order task (`order`, None for who may not
 	know it), how many orders hold its SKU (`sales`) and the cover: the public
 	URL of its preview (`cover`) and the private URL of the image it was made from (`cover_full`), never the object key.
+	A task with no cover shows a reference picture of its brief, small, by an address of this site (`brief_picture`; `cover_full`
+	stays None), but not to a partner, who may not call it (`vet_contract.PARTNER_METHODS`).
 	Fills `rows` in place and returns the same list (`board` relies on it)."""
 	categories = _category_names(rows)
 	now = now_datetime()
 	base = thumbs.public_base() if any(row.get("cover_thumb") for row in rows) else None
 	numbers = design_order.order_numbers(rows)
+	partner = access.is_partner(frappe.session.user)
 	for row in rows:
 		# The item itself stays here: the browser gets the number of its order, for who may know it.
 		row.pop("order_line", None)
@@ -660,6 +679,9 @@ def _cards(rows: list) -> list[dict]:
 		key, source = row.pop("cover_thumb", None), row.pop("cover_source", None)
 		row["cover"] = thumbs.url_for(base, key) if base and key else None
 		row["cover_full"] = source if row["cover"] else None
+		version = row.pop("brief_picture_version", None)
+		if version and not key and not partner:
+			row["cover"] = f"{BRIEF_PICTURE}{quote(row.name)}&v={version}"
 		row["category_name"] = categories.get(row.category)
 		deadline = get_datetime(row.deadline) if row.deadline else None
 		row["overdue"] = flow.is_overdue(
@@ -1956,10 +1978,31 @@ def mockup(task: str) -> Response:
 	return _picture(tags.get("file"), content, kind)
 
 
+@frappe.whitelist(methods=["GET"])
+def brief_picture(task: str, v: str | None = None) -> Response:
+	"""The small copy of the reference picture the card of `task` shows (`brief_image`), for who may read the task: asked at
+	every opening, an unchanged picture (304) included, for which the content is not read. Whatever is missing is the same
+	refusal. The task alone decides what is answered: `v`, the version, only makes the card load again when it changes."""
+	if not isinstance(task, str) or not frappe.db.exists(TASK, task):
+		raise frappe.PermissionError
+	doc = frappe.get_doc(TASK, task)
+	copy = brief_image.copy_of(doc) if _reads(doc) else None
+	if not copy:
+		raise frappe.PermissionError
+	tag = f"{copy.source_hash}-brief" if copy.source_hash else None
+	request = getattr(frappe.local, "request", None)
+	if tag and request and request.if_none_match.contains_weak(tag):
+		return _picture(tag, status=304)
+	content = brief_image.content_of(task)
+	if not content:
+		raise frappe.PermissionError
+	return _picture(tag, content, task_cover.CONTENT_TYPE)
+
+
 def _picture(
 	tag: str | None, content: bytes | None = None, kind: str | None = None, status: int = 200
 ) -> Response:
-	"""The answer of `mockup`: kept by the browser of the person only, which asks again before it shows it."""
+	"""The answer of `mockup` and `brief_picture`: kept by the browser of the person only, which asks again before it shows it."""
 	answer = Response(content, status=status, content_type=kind)
 	if not kind:
 		answer.headers.pop("Content-Type", None)
@@ -1985,6 +2028,7 @@ def task(name: str) -> dict:
 		"events",
 		"cover_thumb",
 		"cover_source",
+		"brief_picture_version",
 		"order_key",
 		"original_deadline",
 		"has_mockup",
