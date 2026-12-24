@@ -264,6 +264,7 @@ beforeEach(() => {
   changeCategoryRun.mockReset()
 })
 afterEach(settleThenCleanup)
+afterEach(() => void vi.useRealTimers())
 
 describe('DesignBoard access and states', () => {
   it('is the not-found page for a person without the board', () => {
@@ -573,10 +574,13 @@ describe('DesignBoard realtime', () => {
   })
 })
 
+/** A day on which 01/12 to 05/12 is no preset and needs no year in the label of a date button. */
+const freezeMidDecember = () => vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-15T10:00:00+07:00') })
+
 describe('DesignBoard columns and cards', () => {
   const cards = [
     card({ name: 'DT-1', sku: 'MUG-ABC61', deadline: '2026-11-01 10:00:00', overdue: true, rounds_count: 3, designer: DESIGNER, designer_name: 'Designer One' }),
-    card({ name: 'DT-2', sku: 'MUG-ABC62-PERSONALIZED-EXTRA-LONG-SKU-0000000001', deadline: '2026-12-24 17:00:00', has_sales: 1 }),
+    card({ name: 'DT-2', sku: 'MUG-ABC62-PERSONALIZED-EXTRA-LONG-SKU-0000000001', deadline: '2099-12-24 17:00:00', has_sales: 1 }),
     card({ name: 'DT-3', sku: 'MUG-ABC63', status: 'done', category_name: null }),
   ]
 
@@ -1444,6 +1448,7 @@ describe('DesignBoard address', () => {
   })
 
   it('asks the server for the days, category, product, requester and theme the address names', () => {
+    freezeMidDecember()
     renderBoard('/design/board?from=2026-12-01&to=2026-12-05&category=CAT-WRAP&product=MUG&by=seller@example.test&theme=Cats')
     expect(lastBoardFilters()).toEqual({ from: '2026-12-01', to: '2026-12-05', category: 'CAT-WRAP', product: 'MUG', requested_by: 'seller@example.test', theme: 'Cats' })
     // The date shows in its own button; each filter of the panel is a chip, and "Lọc" counts the chips.
@@ -3405,6 +3410,7 @@ describe('"Tạo task" on the screens of the board', () => {
 
 describe('the date filter of the order screen', () => {
   it('calls the day an order task is done "Ngày xong", since it is never approved, and keeps "Ngày duyệt" elsewhere', () => {
+    freezeMidDecember()
     renderBoard('/design/orders?done_from=2026-12-01&done_to=2026-12-05', SELLER, ['VET Seller'], 'order')
     expect(screen.getByRole('button', { name: 'Ngày xong: 01/12 – 05/12' })).toBeTruthy()
     expect(screen.queryByRole('button', { name: /Ngày duyệt/ })).toBeNull()
@@ -3416,6 +3422,7 @@ describe('the date filter of the order screen', () => {
 
 describe('the approval day filter and the total of the filters', () => {
   it('asks the server for the days the task was approved', () => {
+    freezeMidDecember()
     renderBoard('/design/board?done_from=2026-12-01&done_to=2026-12-05')
     expect(lastBoardFilters()).toEqual({ done_from: '2026-12-01', done_to: '2026-12-05' })
     // The date shows in its own button and is no chip: the panel has nothing set.

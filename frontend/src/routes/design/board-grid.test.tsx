@@ -20,6 +20,7 @@ let restoreSizes = () => {}
 
 afterEach(() => {
   cleanup()
+  vi.useRealTimers()
   restoreSizes()
 })
 beforeEach(() => {
@@ -709,6 +710,8 @@ describe('BoardGrid', () => {
     })
 
     it('sets, refuses a past time for, and clears the deadline only on "Bỏ hạn"', async () => {
+      // Mid-month, so that yesterday is on the calendar page of today.
+      vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-15T10:00:00+07:00') })
       const today = todayInVietnam()
       const later = addDays(today, 5)
       const { save } = renderGrid({ rows: [todo({ deadline: `${addDays(today, 1)} 09:00:00` })] })
