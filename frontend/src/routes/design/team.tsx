@@ -96,10 +96,9 @@ function TeamScreen({ mayCreate }: { mayCreate: boolean }) {
 
   return (
     <div className="min-w-0">
-      <div className="[&>div]:mb-4">
+      <div className="[&>div]:mb-1 [&>div]:items-center">
         <PageHeader
           title={LABEL}
-          subtitle={hot && rest ? `${hot.name} đang quá tải so với nhóm: ${formatNumber(hot.late)} việc trễ, ${formatNumber(hot.today)} việc phải xong hôm nay. ${rest}` : rest || '\u00a0'}
           actions={
             mayCreate ? (
               <Button size="touch" onClick={() => setCreating(true)}>
@@ -110,6 +109,15 @@ function TeamScreen({ mayCreate }: { mayCreate: boolean }) {
           }
         />
       </div>
+      <p className="m-0 mb-4 min-h-[21px] text-[14px] text-muted [text-wrap:pretty]">
+        {hot && rest ? (
+          <>
+            <b className="font-semibold text-danger-strong">{hot.name} đang quá tải so với nhóm</b>
+            {`: ${formatNumber(hot.late)} việc trễ, ${formatNumber(hot.today)} việc phải xong hôm nay. `}
+          </>
+        ) : null}
+        {rest}
+      </p>
       {failed.length ? (
         <div role="alert" className="mb-4 flex flex-wrap items-center gap-3 rounded-card border border-warn-line bg-warn-bg px-4 py-2.5 text-[14px]">
           Chưa đọc hết việc của nhóm, nên chưa so được ai nặng ai nhẹ.

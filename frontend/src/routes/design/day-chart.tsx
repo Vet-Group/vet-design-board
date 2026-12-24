@@ -98,35 +98,38 @@ export function DayChart({
           </span>
         ))}
       </div>
-      <table className="sr-only">
-        <caption>Điểm từng ngày</caption>
-        <thead>
-          <tr>
-            <th scope="col">Ngày</th>
-            {parts.map((part) => (
-              <th key={part} scope="col">
-                {PART_LABEL[part]}
-              </th>
-            ))}
-            <th scope="col">Điểm đạt</th>
-            <th scope="col">Điểm cần</th>
-          </tr>
-        </thead>
-        <tbody>
-          {days
-            .filter((day) => day.counted.length || day.points)
-            .map((day) => (
-              <tr key={day.day}>
-                <th scope="row">{dayLabel(day.day)}</th>
-                {parts.map((part) => (
-                  <td key={part}>{formatNumber(points2(day.counted.filter((one) => one.part === part).reduce((sum, one) => sum + one.points, 0)))}</td>
-                ))}
-                <td>{formatNumber(day.points)}</td>
-                <td>{formatNumber(points2(day.need))}</td>
-              </tr>
-            ))}
-        </tbody>
-      </table>
+      {/* Hidden by a box of its own: a table does not get narrower than its words, so hiding the table itself widens the page. */}
+      <div className="sr-only">
+        <table>
+          <caption>Điểm từng ngày</caption>
+          <thead>
+            <tr>
+              <th scope="col">Ngày</th>
+              {parts.map((part) => (
+                <th key={part} scope="col">
+                  {PART_LABEL[part]}
+                </th>
+              ))}
+              <th scope="col">Điểm đạt</th>
+              <th scope="col">Điểm cần</th>
+            </tr>
+          </thead>
+          <tbody>
+            {days
+              .filter((day) => day.counted.length || day.points)
+              .map((day) => (
+                <tr key={day.day}>
+                  <th scope="row">{dayLabel(day.day)}</th>
+                  {parts.map((part) => (
+                    <td key={part}>{formatNumber(points2(day.counted.filter((one) => one.part === part).reduce((sum, one) => sum + one.points, 0)))}</td>
+                  ))}
+                  <td>{formatNumber(day.points)}</td>
+                  <td>{formatNumber(points2(day.need))}</td>
+                </tr>
+              ))}
+          </tbody>
+        </table>
+      </div>
     </>
   )
 }

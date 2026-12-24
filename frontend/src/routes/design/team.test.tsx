@@ -144,7 +144,9 @@ describe('who holds what', () => {
     expect(later!.textContent).toBe('')
     // A task handed in is not given on from here; a press opens it.
     expect(within(waiting!).getByRole('link', { name: /^Mở Việc A-4/ }).getAttribute('href')).toBe('/design/task/A-4')
-    expect(screen.getByText('Designer One đang quá tải so với nhóm: 1 việc trễ, 1 việc phải xong hôm nay. 1 task chờ duyệt, 1 việc chưa có người làm.')).toBeTruthy()
+    const hot = screen.getByText('Designer One đang quá tải so với nhóm')
+    expect(hot.className).toContain('text-danger-strong')
+    expect(hot.closest('p')!.textContent).toBe('Designer One đang quá tải so với nhóm: 1 việc trễ, 1 việc phải xong hôm nay. 1 task chờ duyệt, 1 việc chưa có người làm.')
   })
 
   it('leads from a name to that person\'s open tasks on the Board', async () => {

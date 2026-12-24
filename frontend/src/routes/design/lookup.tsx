@@ -248,8 +248,8 @@ function LookupScreen({ mayCreate: mayAsk, mayGrid }: { mayCreate: boolean; mayG
             <span>Chưa lọc gì</span>
           )}
         </div>
-        <div className="flex shrink-0 items-center gap-3">
-          {orderText ? <span>{orderText}</span> : null}
+        <div className="flex shrink-0 items-center gap-3 mobile:w-full mobile:justify-between [&>button]:shrink-0">
+          {orderText ? <span className="min-w-0">{orderText}</span> : null}
           {partner ? null : <SavedViewsMenu key={kind} list={kind ? `design_board_${kind}` : 'design_board'} skipDefault={openedOn.filtered || openedOn.kind !== url.kind} />}
         </div>
       </div>
