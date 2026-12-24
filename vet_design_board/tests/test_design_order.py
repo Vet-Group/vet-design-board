@@ -1342,3 +1342,24 @@ class TestMockup(OrderTaskCase):
 		self.as_user(DRAWER, design_task._attach, task, first, design_task.MOCKUP)
 		with self.assertRaisesRegex(frappe.ValidationError, "Tải ảnh lên trước"):
 			self.as_user(DRAWER, design_task._attach, task, second, design_task.MOCKUP)
+
+	def test_vet_erp_is_told_where_the_mockup_of_the_newest_round_is_read(self):
+		task = self.claimed()
+
+		def told() -> tuple[dict, int]:
+			with patch.object(frappe.db, "sql", wraps=frappe.db.sql) as asked:
+				(row,) = design_order.of_designs([(DESIGN, "front")])
+			return row, asked.call_count
+
+		before, reads = told()
+		self.assertNotIn("mockup", before)
+		self.hand_in(task, mockups=[self.mockup().name])
+		row, asked = told()
+		self.assertEqual(
+			row["mockup"], f"/api/method/vet_design_board.screens.design_board.mockup?task={task}"
+		)
+		self.assertEqual(asked, reads)
+		self.assertNotIn("mockup", design_order.of_lines([self.line])[0])
+		self.as_user(APPROVER, design_order.request_fix, DESIGN, "front", "Fix")
+		self.hand_in(task, data=self.master(pixel=(10, 20, 30, 255)))
+		self.assertNotIn("mockup", told()[0])

@@ -24,6 +24,8 @@ from vet_design_board.tests.design_board_testing import (
 	SELLER_A,
 	SELLER_B,
 	order_item,
+	picture,
+	private_upload,
 )
 from vet_design_board.tests.test_design_task_flow import DRAWER_2, LINK, SELLER_DRAWER, TaskCase
 
@@ -1672,3 +1674,116 @@ class TestCover(BoardCase):
 			(found,) = self.as_user(SELLER_A, design_board.task, task)["rounds"]
 		self.assertEqual((found["result_files"], found["previous_files"]), (None, url))
 		self.assertEqual(found["thumbs"], {url: f"https://thumb.example.test/{task_cover.thumb_key(digest)}"})
+
+
+class TestMockups(BoardCase):
+	"""The filter of the done tasks whose newest round shows the work on the product, and where the address of a mockup
+	is given: the round it was sent with, and the card of that filter."""
+
+	BASE = "https://thumb.example.test"
+
+	def shown(self, *mockups: str, task: str | None = None, seen: str = "in_progress") -> str:
+		"""A task handed in with a result and a mockup of each name of `mockups`."""
+		if not task:
+			task = self.new(designer=DRAWER)["task"]
+			self.as_user(DRAWER, design_task.claim, task, "todo")
+		files = [self.as_user(DRAWER, private_upload, picture(), f"{name}.png") for name in mockups]
+		self.as_user(
+			DRAWER,
+			design_task.submit,
+			task,
+			seen,
+			result_links=LINK,
+			mockups=[file.name for file in files],
+		)
+		return task
+
+	def approve(self, task: str, round_no: int = 1) -> str:
+		self.as_user(SELLER_A, design_task.approve, task, round_no)
+		return task
+
+	def rows(self, user=SELLER_A, **filters) -> dict:
+		return self.as_user(user, design_board.rows, {"mockup": 1, **filters}, 0, 100)
+
+	def test_only_a_done_task_whose_newest_round_has_a_mockup_is_listed(self):
+		done = self.approve(self.shown("first", "second"))
+		waiting = self.shown("waiting")
+		recalled = self.shown("recalled")
+		self.as_user(DRAWER, design_task.recall_submission, recalled, 1, 0)
+		withdrawn = self.approve(self.shown("withdrawn"))
+		self.as_user(SELLER_A, design_task.withdraw_approval, withdrawn, 1, "Nhầm bản")
+		older = self.shown("older")
+		self.as_user(SELLER_A, design_task.return_, older, 1, "Chữ mờ")
+		self.as_user(DRAWER, design_task.submit, older, "returned", result_links=LINK)
+		self.approve(older, 2)
+		twice = self.shown("one")
+		self.as_user(SELLER_A, design_task.return_, twice, 1, "Chữ mờ")
+		self.approve(self.shown("two", task=twice, seen="returned"), 2)
+		found = self.rows()
+		self.assertCountEqual([row.name for row in found["rows"]], [done, twice])
+		self.assertEqual(found["total"], 2)
+		self.assertEqual(self.as_user(SELLER_A, design_board.grid, {"mockup": 1})["total"], 2)
+		self.assertEqual(self.rows(SELLER_B), {"rows": [], "total": 0})
+		# Another filter narrows the list and never widens it.
+		for status in ("submitted", "in_progress", "returned", "active"):
+			with self.subTest(status=status):
+				self.assertEqual(self.rows(status=status), {"rows": [], "total": 0})
+		self.assertEqual(self.field(waiting, "has_mockup"), 1)
+
+	def test_the_card_shows_the_first_mockup_of_the_newest_round(self):
+		task = self.shown("old")
+		self.as_user(SELLER_A, design_task.return_, task, 1, "Chữ mờ")
+		self.approve(self.shown("first", "second", task=task, seen="returned"), 2)
+		url = frappe.get_doc(TASK, task).rounds[1].mockup_files.splitlines()[0]
+		digest = frappe.db.get_value("File", {"file_url": url, "attached_to_name": task}, "content_hash")
+		thumb = f"{self.BASE}/{task_cover.thumb_key(digest)}"
+		filters = {"mockup": 1}
+		with patch.object(thumbs, "public_base", return_value=self.BASE):
+			answers = {
+				"rows": self.rows()["rows"],
+				"by due": self.as_user(SELLER_A, design_board.rows, filters, 0, 100, "due asc")["rows"],
+				"grid": self.as_user(SELLER_A, design_board.grid, filters)["rows"],
+				"board": self.as_user(SELLER_A, design_board.board, filters)["columns"]["done"]["cards"],
+				"column": self.as_user(SELLER_A, design_board.column, "done", filters)["cards"],
+				"changed": list(
+					self.as_user(SELLER_A, design_board.changed, [task], filters)["cards"].values()
+				),
+			}
+			(plain,) = [
+				row
+				for row in self.as_user(SELLER_A, design_board.rows, None, 0, 100)["rows"]
+				if row.name == task
+			]
+		for at, cards in answers.items():
+			with self.subTest(at):
+				self.assertEqual(
+					[(c["name"], c["cover"], c["cover_full"]) for c in cards], [(task, thumb, url)]
+				)
+		self.assertEqual((plain["cover"], plain["cover_full"]), (None, None))
+		# No preview bucket: the file itself is still there to show.
+		with patch.object(thumbs, "public_base", return_value=None):
+			(row,) = self.rows()["rows"]
+		self.assertEqual((row["cover"], row["cover_full"]), (None, url))
+
+	def test_the_address_of_a_mockup_is_on_its_round_only(self):
+		task = self.shown("first", "second")
+		urls = frappe.get_doc(TASK, task).rounds[0].mockup_files.splitlines()
+
+		def assert_kept() -> None:
+			sheet = self.as_user(SELLER_A, design_board.task, task)
+			self.assertEqual(sheet["rounds"][0].pop("mockups"), urls)
+			lists = [
+				self.as_user(SELLER_A, design_board.rows, None, 0, 100),
+				self.as_user(SELLER_A, design_board.grid),
+				self.as_user(SELLER_A, design_board.board),
+			]
+			for at, answer in enumerate((sheet, *lists)):
+				text = json.dumps(answer, default=str)
+				with self.subTest(at=at):
+					self.assertNotIn("has_mockup", text)
+					self.assertFalse([url for url in urls if url in text])
+
+		with patch.object(thumbs, "public_base", return_value=self.BASE):
+			assert_kept()
+			self.as_user(DRAWER, design_task.recall_submission, task, 1, 0)
+			assert_kept()

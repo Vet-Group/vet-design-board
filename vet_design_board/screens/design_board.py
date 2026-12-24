@@ -15,6 +15,7 @@
 - `task(name)`: the sheet of one task: its fields (with `sales`), rounds with the pins on their images (`design_pins`),
   the comments on it (`design_comment`), history, related tasks, the files copied from Lark by column (`lark_board_attachments`), and each move with whether
   the person may take it now and why not;
+- `mockup(task)`: the first mockup of the newest round of a task as a picture, for the page of the order it is made for;
 - `palette(q)`: the Ctrl+K rows of the Workspace for a SKU start or a task id, in the board's tasks and the Lark history;
 - `suggest(field, filters)`: under the search box of the theme or of the SKU, what the typed text finds with the other
   filters of the board;
@@ -26,7 +27,8 @@ another store is counted nowhere and answers as one that does not exist. Filters
 `work_type`, `status` (or `active`: "Đang làm" and "Cần sửa" together), `due` (`overdue`, `today`, `week`), `mine` (given to me or asked by me), `assigned` (`me`: given to me, as the session says who; `me_or_none`: given to me, or to nobody yet on the board's own tasks; `me_or_claimable`: given to me, or to nobody yet and of a work type I may claim; `claimable`: only the latter, not started), `asked` (`me`: asked by me), `open` (not done and not
 void, but an order task done with a fix asked of it is open: with `assigned`, a designer's queue), `unassigned` (no designer yet), `legacy` (absent: every task, the board's own first in a column; 0: the board's own tasks; 1: only the
 rows taken over from Lark), `q` (start of the SKU), `find` (start of the SKU, a whole task id, or the whole number of an order),
-`all_done`, `cover` (1: only tasks with a picture), `priority` (1: high and urgent, 2: urgent only), `sort` (`priority`: the urgent ones first in each
+`all_done`, `cover` (1: only tasks with a picture), `mockup` (1: only done tasks whose newest round has a mockup, which is then
+their picture), `priority` (1: high and urgent, 2: urgent only), `sort` (`priority`: the urgent ones first in each
 column), `from` and `to` (the day the task was asked for, both included), `done_from` and `done_to` (the day it was approved, both
 included: with one of them the done column is not cut to `DONE_DAYS`), `scope` (the screen the board is locked to: `templates`,
 `internal`, `video` or `order`, see `SCOPES`), `category`, `product`, `requested_by` (not for
@@ -35,6 +37,7 @@ a partner, who reads no requester), `theme` (a part of the theme) and `cond`, th
 `core.board_free_filter` only. Nothing here writes.
 """
 
+import io
 import json
 import re
 import unicodedata
@@ -46,7 +49,11 @@ import frappe
 from frappe import _
 from frappe.query_builder.functions import Count
 from frappe.utils import cint, flt, get_datetime, now_datetime
+from PIL import Image
 from vet_erp.contract import access, orders, screens, thumbs
+from vet_erp.contract import design as erp_design
+from vet_erp.contract.storage import StorageUnavailable
+from werkzeug.wrappers import Response
 
 from vet_design_board import design_order, design_points, design_requester, design_task, task_cover
 from vet_design_board.core import board_free_filter as free_filter
@@ -56,6 +63,7 @@ from vet_design_board.design_board_setup import (
 	CATEGORY,
 	COMMENT,
 	EVENT,
+	FULFILLMENT,
 	MONTH,
 	PIN,
 	PRODUCT,
@@ -125,6 +133,7 @@ FILTERS = frozenset(
 		"find",
 		"all_done",
 		"cover",
+		"mockup",
 		"priority",
 		"sort",
 		"from",
@@ -414,6 +423,9 @@ def _where(given: dict) -> tuple[list, list]:
 		where.append(["designer", "is", "not set"])
 	if cint(given.get("cover")):
 		where.append(["cover_thumb", "is", "set"])
+	if cint(given.get("mockup")):
+		# Done, whatever the other filters say: a round taken back is nobody's picture.
+		where += [["has_mockup", "=", 1], ["status", "=", flow.DONE]]
 	opened = given.get("open")
 	if opened not in (None, ""):
 		if opened not in (0, 1, "0", "1"):
@@ -679,6 +691,44 @@ def _cards(rows: list) -> list[dict]:
 	return _people(_with_sales(rows))
 
 
+def _show_mockups(given: dict, rows: list) -> None:
+	"""With the filter `mockup`, the cover of each of the cards `rows` is the first mockup of its newest round: the public
+	URL of its thumbnail (`cover`) and the private URL of the file (`cover_full`), which a card shows until the thumbnail
+	is made. Read for the whole page at once."""
+	if not cint(given.get("mockup")) or not rows:
+		return
+	names = [row["name"] for row in rows]
+	first = {
+		(r.parent, r.round_no): (r.mockup_files or "").split("\n")[0]
+		for r in frappe.get_all(
+			ROUND,
+			filters={"parent": ["in", names], "parenttype": TASK, "mockup_files": ["is", "set"]},
+			fields=["parent", "round_no", "mockup_files"],
+			limit_page_length=0,
+		)
+	}
+	files = {
+		(f.attached_to_name, f.file_url): f.content_hash
+		for f in frappe.get_all(
+			"File",
+			filters={
+				"attached_to_doctype": TASK,
+				"attached_to_name": ["in", names],
+				"attached_to_field": design_task.MOCKUP,
+			},
+			fields=["attached_to_name", "file_url", "content_hash"],
+			limit_page_length=0,
+		)
+	}
+	base = thumbs.public_base()
+	for row in rows:
+		url = first.get((row["name"], cint(row["rounds_count"])))
+		there = (row["name"], url) in files
+		digest = files.get((row["name"], url))
+		row["cover"] = thumbs.url_for(base, task_cover.thumb_key(digest)) if base and digest else None
+		row["cover_full"] = url if there else None
+
+
 def _returns(names: list[str]) -> dict[str, int]:
 	"""How many times each task of `names` was sent back for changes: its rounds returned, or approved and then
 	withdrawn ("Lần sửa N" on the card)."""
@@ -882,7 +932,8 @@ def board(filters: dict | str | None = None, shown: dict | str | None = None) ->
 		}
 	# The cards of the six columns are made in one go (categories, people, sales, status times: one read each, not six);
 	# `_cards` fills the rows in place, so each column's list holds its cards.
-	_cards([row for entry in columns.values() for row in entry["cards"]])
+	cards = _cards([row for entry in columns.values() for row in entry["cards"]])
+	_show_mockups(given, cards)
 	return {"columns": columns}
 
 
@@ -941,7 +992,8 @@ def changed(
 		if fetch
 		else []
 	)
-	return {"columns": columns, "cards": {row.name: row for row in _cards(rows)}}
+	_show_mockups(given, _cards(rows))
+	return {"columns": columns, "cards": {row.name: row for row in rows}}
 
 
 def _names(raw) -> list[str]:
@@ -984,10 +1036,9 @@ def column(status: str, filters: dict | str | None = None, start: int = 0) -> di
 	where, either = _where(given)
 	here = where + _in_column(status, given)
 	start = max(cint(start), 0)
-	return {
-		"count": _count(here, either),
-		"cards": _page(here, either, status, start, _ranked(given), _mixed(given)),
-	}
+	cards = _page(here, either, status, start, _ranked(given), _mixed(given))
+	_show_mockups(given, cards)
+	return {"count": _count(here, either), "cards": cards}
 
 
 @frappe.whitelist(methods=["GET"])
@@ -999,6 +1050,13 @@ def rows(
 ) -> dict:
 	access.require(READ)
 	given = _parse(filters)
+	answer = _list(given, start, page_length, order_by)
+	_show_mockups(given, answer["rows"])
+	return answer
+
+
+def _list(given: dict, start: int, page_length: int, order_by: str) -> dict:
+	"""The page of `rows`, in the order asked for."""
 	where, either = _where(given)
 	page_length = min(max(cint(page_length), 1), screens.MAX_PAGE_SIZE)
 	if _queue_asked(order_by, given):
@@ -1304,7 +1362,9 @@ def grid(
 		if truncated and not group:
 			total = _count(where, either)
 	# The flags are worked out before `_cards` hides a requester from a design partner, on the names the moves compare.
-	return {"rows": _cards(_editable(found)), "total": total}
+	cards = _cards(_editable(found))
+	_show_mockups(given, cards)
+	return {"rows": cards, "total": total}
 
 
 # A read, light: the toolbar's total of the filters in force, in whichever view.
@@ -1810,24 +1870,125 @@ LEAN_FIELDS = {
 }
 
 
+def _reads(doc) -> bool:
+	"""Whether the board lets the person read the task."""
+	return access.allows(READ) and frappe.has_permission(TASK, "read", doc=doc)
+
+
+def _reader(doc) -> tuple[bool, dict | None]:
+	"""How the person reads the sheet of `doc`: whether only as Fulfillment (`lean`), and the order item of an order task,
+	read live from vet_erp for who may see it (the brief is the customer's and is never stored on the task). A person the
+	board does not let read the task, with the Fulfillment feature and the line of an order task, is shown that task and
+	no other, with no more of it than they asked the board for; anyone else is refused."""
+	lean = not _reads(doc)
+	facts = design_order.line_facts(doc)
+	if lean and not design_order.holds(facts):
+		raise frappe.PermissionError
+	return lean, facts
+
+
+def _may_see_mockup(doc) -> bool:
+	"""Whether `_reader` would let the person in, asked without its lock: vet_erp locks the tasks of a design to show the
+	item of a line (`order_line_sheet`), and a page of an order opens one picture per line. `order_numbers_of_tasks`
+	answers for a line exactly when that sheet would, and locks nothing."""
+	if _reads(doc):
+		return True
+	if doc.work_type != design_order.ORDER or not doc.order_line or not access.allows(FULFILLMENT):
+		return False
+	pair = (doc.order_line, doc.placement)
+	return pair in erp_design.order_numbers_of_tasks([pair])
+
+
+@frappe.whitelist(methods=["GET"])
+def mockup(task: str) -> Response:
+	"""The first mockup of the newest round of `task` as a picture: its thumbnail, or the file itself while there is none.
+	The page of an order shows it by this address, so who may see it is asked at every opening, an unchanged picture
+	(304) included. Whatever is missing, the task, the right, the mockup or its bytes, is the same refusal; an older
+	round is never looked at."""
+	if not isinstance(task, str) or not frappe.db.exists(TASK, task):
+		raise frappe.PermissionError
+	doc = frappe.get_doc(TASK, task)
+	if not _may_see_mockup(doc):
+		raise frappe.PermissionError
+	files = frappe.db.get_value(
+		ROUND,
+		{"parent": doc.name, "parenttype": TASK, "round_no": cint(doc.rounds_count)},
+		design_task.MOCKUP,
+	)
+	url = (files or "").split("\n")[0]
+	# The File of the mockup itself: another File may share its URL, being an upload of the same bytes.
+	name = url.startswith(design_task.PRIVATE_FILES) and frappe.db.get_value(
+		"File",
+		{
+			"attached_to_doctype": TASK,
+			"attached_to_name": doc.name,
+			"attached_to_field": design_task.MOCKUP,
+			"file_url": url,
+			"is_private": 1,
+			"is_folder": 0,
+		},
+	)
+	if not name:
+		raise frappe.PermissionError
+	file = frappe.get_doc("File", name)
+	base = thumbs.public_base()
+	# The last read of the database is above: what follows may wait for the bucket.
+	digest = file.content_hash
+	tags = {kind: f"{digest}-{kind}" for kind in (task_cover.THUMB, "file")} if digest else {}
+	request = getattr(frappe.local, "request", None)
+	for tag in tags.values():
+		if request and request.if_none_match.contains_weak(tag):
+			return _picture(tag, status=304)
+	if (
+		base
+		and digest
+		and (small := task_cover.read_thumb(thumbs.url_for(base, task_cover.thumb_key(digest))))
+	):
+		return _picture(tags[task_cover.THUMB], small, task_cover.CONTENT_TYPE)
+	try:
+		content = file.get_content(encodings=[])
+		with Image.open(io.BytesIO(content), formats=list(design_task.MOCKUP_TYPES)) as image:
+			kind = design_task.MOCKUP_TYPES.get(image.format)
+	except (*task_cover.UNREADABLE, StorageUnavailable):
+		kind = None
+	if not kind:
+		raise frappe.PermissionError
+	return _picture(tags.get("file"), content, kind)
+
+
+def _picture(
+	tag: str | None, content: bytes | None = None, kind: str | None = None, status: int = 200
+) -> Response:
+	"""The answer of `mockup`: kept by the browser of the person only, which asks again before it shows it."""
+	answer = Response(content, status=status, content_type=kind)
+	if not kind:
+		answer.headers.pop("Content-Type", None)
+	answer.headers["Cache-Control"] = "private, no-cache"
+	answer.headers["X-Content-Type-Options"] = "nosniff"
+	answer.headers["Content-Disposition"] = "inline"
+	if tag:
+		answer.set_etag(tag)
+	return answer
+
+
 # A read, but the drag of a card reads it as a POST (`useMutation`), like `changed`.
 @frappe.whitelist(methods=["GET", "POST"])
 def task(name: str) -> dict:
 	if not isinstance(name, str) or not frappe.db.exists(TASK, name):
 		raise frappe.PermissionError
 	doc = frappe.get_doc(TASK, name)
-	reads = access.allows(READ) and frappe.has_permission(TASK, "read", doc=doc)
-	# The order item of an order task, read live from vet_erp for the person who may see it (the brief is the customer's
-	# and is never stored on the task).
-	facts = design_order.line_facts(doc)
-	# A person the board does not let read the task, with the Fulfillment feature and the line of an order task, is
-	# shown that task and no other, with no more of it than they asked the board for (`lean`).
-	lean = not reads
-	if lean and not design_order.holds(facts):
-		raise frappe.PermissionError
+	lean, facts = _reader(doc)
 	doc.apply_fieldlevel_read_permissions()
 	# The cover is the board card's (`_cards`): never its object key here.
-	hidden = ("rounds", "events", "cover_thumb", "cover_source", "order_key", "original_deadline")
+	hidden = (
+		"rounds",
+		"events",
+		"cover_thumb",
+		"cover_source",
+		"order_key",
+		"original_deadline",
+		"has_mockup",
+	)
 	fields = {k: v for k, v in doc.as_dict(no_default_fields=True).items() if k not in hidden}
 	fields["name"] = doc.name
 	fields["brief_shape"] = brief_shape(fields.get("brief_shape"))
@@ -1838,8 +1999,8 @@ def task(name: str) -> dict:
 		fields.update(LEAN_FIELDS)
 	else:
 		_with_sales([fields])
-	# Files on the task are the brief's images, the rounds' results and the files copied from Lark (by column); the
-	# brief's are the rest.
+	# Files on the task are the brief's images, the rounds' results and mockups, and the files copied from Lark (by
+	# column); the brief's are the rest.
 	results = {url for r in doc.rounds for url in (r.result_files or "").split("\n")}
 	attached = frappe.get_all(
 		"File",
@@ -1858,7 +2019,7 @@ def task(name: str) -> dict:
 			for f in attached
 			if f.file_url
 			and f.file_url not in results
-			and f.attached_to_field not in (*LARK_LABELS, design_task.REMOVED_RESULT)
+			and f.attached_to_field not in (*LARK_LABELS, design_task.REMOVED_RESULT, design_task.MOCKUP)
 		],
 		"lark_files": [
 			{"field": field, "label": label, "files": lark[field]}
@@ -1887,8 +2048,13 @@ def task(name: str) -> dict:
 	}
 
 
+def _mockups(row) -> list[str]:
+	"""The private URLs of the mockups of a round, in the order they were sent."""
+	return (row.mockup_files or "").splitlines()
+
+
 def _lean_rounds(doc) -> list[dict]:
-	"""The rounds of the task as its file: who handed it in, when, and the files; no decision, check or pin."""
+	"""The rounds of the task as its file: who handed it in, when, the files and the mockups; no decision, check or pin."""
 	return _people(
 		[
 			{
@@ -1897,6 +2063,7 @@ def _lean_rounds(doc) -> list[dict]:
 					k: r.get(k)
 					for k in ("round_no", "designer", "submitted_at", "result_files", "edits", "edited_at")
 				},
+				"mockups": _mockups(r),
 				"pins": [],
 				"thumbs": {},
 			}
@@ -1909,7 +2076,12 @@ def _rounds(doc) -> list[dict]:
 	"""The rounds of the task, each with its pins (`design_pins`) in the order they were added; `mine` is a pin of the
 	person. The task's read was checked, which is what the store register asks of a pin."""
 	rounds = [
-		{**{k: r.get(k) for k in ROUND_FIELDS}, "file_check": _file_check(r.file_check)} for r in doc.rounds
+		{
+			**{k: r.get(k) for k in ROUND_FIELDS},
+			"file_check": _file_check(r.file_check),
+			"mockups": _mockups(r),
+		}
+		for r in doc.rounds
 	]
 	pins = frappe.get_all(
 		PIN,

@@ -51,6 +51,7 @@ MATRIX = {
 	"screens.design_board.palette": (LIST, {"q": "MUG"}),
 	"screens.design_board.suggest": (LIST, {"field": "q", "filters": {"q": "MUG"}}),
 	"screens.design_board.task": (RECORD, {"name": "@dtask"}),
+	"screens.design_board.mockup": (RECORD, {"task": "@dtask"}),
 	"screens.design_board.duplicates": (LIST, {"design_store": "@dstore", "category": "TEST"}),
 	"screens.design_overview.overview": (LIST, {}),
 	"screens.design_catalog.stores": (LIST, {}),
@@ -113,6 +114,7 @@ SHALLOW = dict.fromkeys(
 			)
 		),
 		"screens.design_board.task",
+		"screens.design_board.mockup",
 		"design_withdraw.withdraw",
 		"design_comment.add_comment",
 		"design_pins.add_pin",

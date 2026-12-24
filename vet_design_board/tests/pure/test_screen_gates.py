@@ -21,6 +21,7 @@ OWN_GATE_ENDPOINTS = {
 			"palette",
 			"suggest",
 			"task",
+			"mockup",
 		)
 	),
 	# The duplicate brief warning: the people who may create a task (`design.task.create`), then the store scope.
@@ -55,9 +56,12 @@ OWN_GATE_ENDPOINTS = {
 	("design_overview.py", "lead_stats"),
 }
 OWN_GATE_MARKERS = ("require_reader(", "access.require(", "_require_reader(")
-# `design_order.holds(` is the gate of the sheet of an order task for a Fulfillment person who reads its line, beside the
-# board's own read: for that sheet only (`design_board.task`).
-FULFILLMENT_GATE = ("design_board.py", "task")
+# The gate of an order task for a Fulfillment person who reads its line, beside the board's own read: for the sheet of that
+# task and its mockup only.
+FULFILLMENT_GATE = {
+	("design_board.py", "task"): "_reader(doc)",
+	("design_board.py", "mockup"): "_may_see_mockup(doc)",
+}
 
 
 def whitelisted_endpoints():
@@ -82,5 +86,16 @@ def test_an_endpoint_listed_as_exempt_exists_and_has_a_gate_of_its_own():
 	for key in OWN_GATE_ENDPOINTS:
 		source = ast.unparse(by_key[key])
 		assert "require_fulfillment" not in source, key
-		markers = (*OWN_GATE_MARKERS, "design_order.holds(") if key == FULFILLMENT_GATE else OWN_GATE_MARKERS
+		markers = (FULFILLMENT_GATE[key],) if key in FULFILLMENT_GATE else OWN_GATE_MARKERS
 		assert any(marker in source for marker in markers), key
+
+
+def test_the_two_gates_of_an_order_task_ask_the_board_and_fulfillment():
+	tree = ast.parse((SCREENS / "design_board.py").read_text(encoding="utf-8"))
+	source = {node.name: ast.unparse(node) for node in tree.body if isinstance(node, ast.FunctionDef)}
+	assert "access.allows(READ)" in source["_reads"] and "has_permission(TASK, 'read'" in source["_reads"]
+	assert "_reads(doc)" in source["_reader"] and "design_order.holds(" in source["_reader"]
+	seen = source["_may_see_mockup"]
+	assert all(
+		part in seen for part in ("_reads(doc)", "access.allows(FULFILLMENT)", "order_numbers_of_tasks(")
+	)

@@ -61,6 +61,7 @@ NOT_FOR_ORDER = "Task trả đơn không dùng thao tác này."
 NO_FILE = "Task trả đơn nhận đúng một file in (PNG, JPG hoặc PDF), hoặc một ảnh xem trước (PNG, JPG, WEBP) kèm một link NAS."
 NOT_PREVIEW = "Ảnh xem trước phải là PNG, JPG hoặc WEBP."
 ORDER_KIND = rules.ORDER_KIND
+MOCKUP_PATH = "/api/method/vet_design_board.screens.design_board.mockup"
 LINK_ON_FILE = "Task này đã có file trong đơn, hãy gửi file in đã sửa."
 NO_CATEGORY = "Chọn loại thiết kế trước khi nhận."
 NO_CATEGORY_SUBMIT = "Chọn loại thiết kế trước khi gửi kết quả."
@@ -286,7 +287,8 @@ def _designer_told(row) -> str | None:
 
 def of_designs(pairs) -> list[dict]:
 	"""The open order task and the latest done one of each `(design, placement)`, with no free text but `result_link`:
-	the link (on the NAS) of the last round, when the designer handed the file in as a link. Only reads, with a
+	the link (on the NAS) of the last round, when the designer handed the file in as a link, and `mockup`, only on a task
+	whose newest round has one: the address of this site that shows it. Only reads, with a
 	lock: vet_erp calls it under the lock of the design row, and a plain read would miss a task another connection
 	committed after the snapshot of this one began (as `_held` does for its key), so a design request and a task never
 	both open for one design and placement."""
@@ -294,7 +296,7 @@ def of_designs(pairs) -> list[dict]:
 	if not wanted:
 		return []
 	rows = frappe.db.sql(
-		"select name, status, paused_from, fix_requested, designer, rounds_count, order_line, order_design, placement, order_key, "
+		"select name, status, paused_from, fix_requested, has_mockup, designer, rounds_count, order_line, order_design, placement, order_key, "
 		"done_at from `tabVET Design Task` where work_type = %s and is_legacy = 0 and status != %s "
 		"and order_design in %s order by done_at desc, creation desc for update",
 		(ORDER, flow.VOID, sorted({design for design, _placement in wanted})),
@@ -323,6 +325,12 @@ def of_designs(pairs) -> list[dict]:
 					"rounds": cint(row.rounds_count),
 					"route": _route(row.name),
 					"result_link": links.get(row.name),
+					# Where the picture is read, never the picture: `design_board.mockup` asks who opens it, each time.
+					**(
+						{"mockup": f"{MOCKUP_PATH}?task={quote(row.name, safe='')}"}
+						if cint(row.has_mockup)
+						else {}
+					),
 				}
 			)
 	return found
