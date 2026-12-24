@@ -1,10 +1,10 @@
 import type { ReactNode, RefObject } from 'react'
-import { Ellipsis, Lock, Play, Undo2, UserPlus, type LucideIcon } from 'lucide-react'
+import { Check, Ellipsis, Lock, Play, Undo2, UserPlus, type LucideIcon } from 'lucide-react'
 import { Button, cn, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@vet/ui'
 import type { DesignActionState, DesignTaskStatus } from '../../types/design-board'
 import { BUTTONS, MORE, pageActions, type ButtonKey } from './actions'
 
-const ICONS: Partial<Record<ButtonKey, LucideIcon>> = { recall: Undo2, resume: Play, assign: UserPlus }
+const ICONS: Partial<Record<ButtonKey, LucideIcon>> = { approve: Check, recall: Undo2, resume: Play, assign: UserPlus }
 
 /** Every button at the foot of the page: large, and on a phone they share the width. */
 export const FOOT_BUTTON = 'mobile:min-h-11 mobile:flex-auto mobile:px-3'
@@ -20,6 +20,7 @@ export function ActionBar({
   status,
   words,
   unheld,
+  main,
   busy,
   onPress,
   onCopyLink,
@@ -33,6 +34,8 @@ export function ActionBar({
   words: Partial<Record<ButtonKey, string>>
   /** Nobody holds the task: giving it to somebody is what it waits for. */
   unheld: boolean
+  /** The move to lead with, where it is not the one the state waits for. */
+  main?: ButtonKey
   busy: boolean
   onPress: (key: ButtonKey) => void
   /** The link of the task, in the menu of whoever may open it. */
@@ -76,7 +79,7 @@ export function ActionBar({
       {drawn.map((entry) => {
         const state = states[entry.key] as DesignActionState
         const Icon = state.allowed ? ICONS[entry.key] : Lock
-        const main = entry.variant === 'primary' || (entry.key === 'assign' && unheld && drawn.length === 1)
+        const leads = main ? entry.key === main : entry.variant === 'primary' || (entry.key === 'assign' && unheld && drawn.length === 1)
         return (
           <span key={entry.key} className="inline-flex max-w-full flex-wrap items-center justify-end gap-1.5 mobile:flex-auto">
             <Button
@@ -88,7 +91,7 @@ export function ActionBar({
                 !state.allowed && 'disabled:border-dashed disabled:border-line-strong disabled:bg-transparent disabled:text-muted disabled:opacity-100',
               )}
               data-action={entry.key}
-              variant={state.allowed && main ? 'primary' : 'secondary'}
+              variant={state.allowed && leads ? 'primary' : 'secondary'}
               disabled={!state.allowed || busy}
               onClick={() => onPress(entry.key)}
             >

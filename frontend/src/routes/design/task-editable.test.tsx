@@ -26,7 +26,6 @@ vi.mock('../../lib/design-board-api', async (importOriginal) => ({
   useCancelDesignFix: () => idle(),
   useLockDesignPoints: () => idle(),
   useApproveDesignTask: () => idle(),
-  useReturnDesignTask: () => idle(),
   useAssignDesignTask: () => idle(),
   useSetDesignPriority: () => idle(),
   useUpdateDesignTask: () => idle(),
@@ -91,7 +90,7 @@ describe('the page of a task: refused moves', () => {
   it('looks refused in both themes: no fill, a dashed edge, muted words and a lock', () => {
     const refused = { allowed: false, reason: 'Tháng này đang chốt điểm.' }
     renderPage(sheet({ task: fields({ status: 'submitted', designer: DESIGNER, rounds_count: 1 }), rounds: [round()], actions: actions([], { approve: refused, return: refused }, NOT_NOW) }))
-    const decide = within(screen.getByRole('group', { name: 'Thao tác' })).getByRole('button', { name: 'Duyệt kết quả' }) as HTMLButtonElement
+    const decide = within(screen.getByRole('group', { name: 'Thao tác' })).getByRole('button', { name: 'Duyệt' }) as HTMLButtonElement
     expect(decide.disabled).toBe(true)
     for (const name of ['disabled:border-dashed', 'disabled:bg-transparent', 'disabled:text-muted']) expect(decide.className).toContain(name)
     expect(decide.querySelector('svg')).not.toBeNull()

@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { vi } from 'vitest'
 import { SessionProvider } from '@vet/ui'
 import { bootOf, bootState } from '@vet/ui/test-support'
+import { LateSendNotice } from '../lib/late-send'
 import { DesignTaskPage } from '../routes/design/task'
 import { DESIGNER } from './design-board-fixtures'
 
@@ -50,6 +51,7 @@ export function renderTaskPage(name: string, { search = '', features = BOARD, ge
             <Route path="/design/task/:name" element={<DesignTaskPage />} />
             <Route path="*" element={null} />
           </Routes>
+          <LateSendNotice />
         </SessionProvider>
       </MemoryRouter>
     </FrappeContext.Provider>

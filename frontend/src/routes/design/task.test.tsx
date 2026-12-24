@@ -15,7 +15,7 @@ import type { DesignBoardOptions, DesignOrderSheet, DesignTaskAction, DesignTask
 import { DesignTaskPage } from './task'
 
 const runs = vi.hoisted(() => ({
-  claim: vi.fn(), unclaim: vi.fn(), submit: vi.fn(), upload: vi.fn(), edit: vi.fn(), resume: vi.fn(), cancelFix: vi.fn(), lock: vi.fn(), approve: vi.fn(), giveBack: vi.fn(),
+  claim: vi.fn(), unclaim: vi.fn(), submit: vi.fn(), upload: vi.fn(), edit: vi.fn(), resume: vi.fn(), cancelFix: vi.fn(), lock: vi.fn(),
   pause: vi.fn(), priority: vi.fn(), comment: vi.fn(), addPin: vi.fn(), removePin: vi.fn(),
 }))
 const live = vi.hoisted(() => ({ changed: undefined as (() => void) | undefined }))
@@ -42,8 +42,6 @@ vi.mock('../../lib/design-board-api', async (importOriginal) => {
     useResumeDesignTask: () => idle(runs.resume),
     useCancelDesignFix: () => idle(runs.cancelFix),
     useLockDesignPoints: () => idle(runs.lock),
-    useApproveDesignTask: () => idle(runs.approve),
-    useReturnDesignTask: () => idle(runs.giveBack),
     usePauseDesignTask: () => idle(runs.pause),
     useSetDesignPriority: () => idle(runs.priority),
     useAddDesignComment: () => idle(runs.comment),
@@ -255,7 +253,7 @@ describe('the moves', () => {
   it('keeps the main move and the menu, whatever else the person may do', () => {
     state.tasks.T1 = task('T1', { status: 'submitted' }, { rounds: [round()], actions: actions(['approve', 'return', 'assign', 'update', 'pause', 'void', 'change_category']) })
     open('/design/task/T1', { features: DECIDE })
-    expect(within(foot()).getAllByRole('button').map((button) => button.textContent)).toEqual(['Việc khác', 'Duyệt kết quả'])
+    expect(within(foot()).getAllByRole('button').map((button) => button.textContent)).toEqual(['Việc khác', 'Trả sửa', 'Duyệt'])
   })
 
   it('opens a step in one dialog under its own title, once', async () => {
@@ -302,11 +300,6 @@ describe('the moves', () => {
     expect(await screen.findByRole('dialog', { name: 'Tạo task' })).toBeTruthy()
   })
 
-  it('opens the decision a link asks for', async () => {
-    state.tasks.T1 = task('T1', { status: 'submitted' }, { rounds: [round()], actions: actions(['approve', 'return']) })
-    open('/design/task/T1?decide=1', { features: DECIDE })
-    expect(await screen.findByRole('dialog', { name: 'Duyệt kết quả' })).toBeTruthy()
-  })
 })
 
 describe('the state of a task at its foot', () => {
@@ -537,60 +530,8 @@ describe('the list around the task', () => {
 })
 
 describe('the task after this one', () => {
-  const waiting = () => task('T1', { status: 'submitted' }, { rounds: [round()], actions: actions(['approve', 'return']) })
-  const approve = async () => {
-    await press('Duyệt kết quả')
-    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Duyệt' }))
-  }
-
-  it('"Task tiếp" is another one waiting for a decision, not the next row', async () => {
-    state.tasks = { T1: waiting(), T2: task('T2'), T9: task('T9') }
-    get.mockResolvedValue(answer([{ name: 'T1' }, { name: 'T9' }]))
-    open('/design/task/T1', { features: DECIDE, context: from(['T1', 'T2'], { from: 'board', back: '/design/board?view=list', params: { design_store: 'E2EDS', status: 'todo' }, order: 'deadline' }) })
-    await approve()
-    await userEvent.click(await within(said()).findByRole('button', { name: 'Task tiếp' }))
-    expect(JSON.parse(get.mock.calls[0]![1].filters)).toEqual({ design_store: 'E2EDS', status: 'submitted' })
-    await waitFor(() => expect(heading()).toBe('Việc T9'))
-  })
-
-  it('"Task tiếp" is there from a link too, over the whole board', async () => {
-    state.tasks = { T1: waiting() }
-    get.mockResolvedValue(answer([{ name: 'T9' }]))
-    open('/design/task/T1', { features: DECIDE })
-    await approve()
-    expect(await within(said()).findByRole('button', { name: 'Task tiếp' })).toBeTruthy()
-    expect(JSON.parse(get.mock.calls[0]![1].filters)).toEqual({ legacy: 0, status: 'submitted' })
-  })
-
-  it('"Task tiếp" follows a return too, and no move that decides nothing', async () => {
-    runs.giveBack.mockResolvedValue('returned')
-    state.tasks = { T1: waiting() }
-    get.mockResolvedValue(answer([{ name: 'T9' }]))
-    const { unmount } = open('/design/task/T1', { features: DECIDE })
-    await press('Duyệt kết quả')
-    const dialog = await screen.findByRole('dialog', { name: 'Duyệt kết quả' })
-    await userEvent.type(within(dialog).getByRole('textbox', { name: /Lý do/ }), 'Chữ nhỏ')
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Trả sửa' }))
-    expect(await screen.findByRole('button', { name: 'Task tiếp' })).toBeTruthy()
-    expect(runs.giveBack).toHaveBeenCalledWith(expect.objectContaining({ task: 'T1', reason: 'Chữ nhỏ' }))
-    unmount()
-    get.mockClear()
-    state.tasks = { T1: task('T1', { status: 'paused' }, { actions: actions(['resume']) }) }
-    open('/design/task/T1', { features: DECIDE })
-    await press('Mở lại')
-    await waitFor(() => expect(textOf(said())).toContain('Đã tiếp tục'))
-    expect(get).not.toHaveBeenCalled()
-  })
-
-  it('has no "Task tiếp" when none waits, nor for a person who only works', async () => {
-    state.tasks = { T1: waiting() }
-    const { unmount } = open('/design/task/T1', { features: DECIDE })
-    await approve()
-    await waitFor(() => expect(get).toHaveBeenCalled())
-    expect(within(said()).queryByRole('button', { name: 'Task tiếp' })).toBeNull()
-    unmount()
+  it('is not looked for after a move that ends nothing', async () => {
     state.tasks = { T1: task('T1', { status: 'in_progress' }, { actions: actions(['pause']) }) }
-    get.mockClear()
     open('/design/task/T1')
     await press('Tạm ngưng')
     fireEvent.change(await screen.findByRole('textbox', { name: /Lý do/ }), { target: { value: 'Chờ' } })

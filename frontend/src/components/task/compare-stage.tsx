@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { FileText, ZoomIn } from 'lucide-react'
 import { CHECKER, cn, fileLabel } from '@vet/ui'
 import type { DesignPin } from '../../types/design-board'
 import { fileName, videoType, type Picture } from '../design-round-images'
+import type { Pinning } from '../design-round-pins'
 import { PICTURE } from '../design-task-lark-files'
 import type { Round } from './rounds'
 
@@ -42,8 +43,12 @@ export const pinMarks = (round: Round | undefined, picture: Picture | undefined,
 export const PIN_NUMBER = 'grid size-[26px] shrink-0 place-items-center rounded-[50%_50%_50%_3px] border-2 text-[13px] font-semibold shadow-raised'
 export const pinTone = (fixed: boolean) => (fixed ? 'border-surface bg-success text-surface' : 'border-on-accent bg-accent text-on-accent')
 
+/** The spot of a pin: a button of the size of a finger around its number. */
+const SPOT =
+  'absolute size-0 [transform:scale(var(--near,1))] border-0 bg-transparent p-0 before:absolute before:-left-1.5 before:-top-9 before:size-11 focus-visible:outline-none [&:focus-visible>span]:outline-2 [&:focus-visible>span]:outline-offset-2 [&:focus-visible>span]:outline-ring'
+
 /** The numbers on a picture. Pressing one draws the picture up close at it, as pressing its line does. */
-function Pins({ marks, active, onPin }: { marks: readonly PinMark[]; active: string | null; onPin: (mark: PinMark) => void }) {
+function Pins({ marks, active, onPin, onRemove }: { marks: readonly PinMark[]; active: string | null; onPin: (mark: PinMark) => void; onRemove?: (pin: DesignPin) => void }) {
   return marks.map((mark) => {
     const { pin, n } = mark
     return (
@@ -54,9 +59,10 @@ function Pins({ marks, active, onPin }: { marks: readonly PinMark[]; active: str
       style={{ left: `${pin.x * 100}%`, top: `${pin.y * 100}%` }}
       aria-pressed={active === pin.name}
       onClick={() => onPin(mark)}
+      onKeyDown={(event) => (event.key === 'Delete' && onRemove && pin.mine ? onRemove(pin) : undefined)}
       // The spot is a dot, and the number stands above and to the right of it, so it never covers what it is about. Up close
       // (`--near` on the picture) it grows less than the picture does.
-      className="absolute size-0 [transform:scale(var(--near,1))] border-0 bg-transparent p-0 before:absolute before:-left-1.5 before:-top-9 before:size-11 focus-visible:outline-none [&:focus-visible>span]:outline-2 [&:focus-visible>span]:outline-offset-2 [&:focus-visible>span]:outline-ring"
+      className={SPOT}
     >
       <span aria-hidden className={cn('absolute -left-1 -top-1 size-2 rounded-full border', pinTone(isFixed(mark)))} />
       <span
@@ -68,6 +74,64 @@ function Pins({ marks, active, onPin }: { marks: readonly PinMark[]; active: str
     </button>
     )
   })
+}
+
+/** How far an arrow moves the new pin, as a part of the picture. */
+const NUDGE = 0.02
+
+/** The picture as the place to click for a new pin, and that pin until it is saved: Enter puts it in the middle, the arrows move it. */
+function PlacePin({ url, pinning }: { url: string; pinning: Pinning }) {
+  const picture = useRef<HTMLButtonElement>(null)
+  const marker = useRef<HTMLButtonElement>(null)
+  const draft = pinning.draft?.url === url ? pinning.draft : null
+  const n = pinning.pins.length + 1
+  const moving = draft !== null && !draft.writing
+  useEffect(() => {
+    if (moving) marker.current?.focus()
+  }, [moving])
+  const place = (event: MouseEvent<HTMLButtonElement>) => {
+    // A key press clicks with `detail` 0.
+    if (event.detail === 0) return pinning.place({ url, x: 0.5, y: 0.5, writing: false })
+    const box = event.currentTarget.getBoundingClientRect()
+    pinning.place({ url, x: (event.clientX - box.left) / box.width, y: (event.clientY - box.top) / box.height, writing: true })
+  }
+  const move = (event: KeyboardEvent) => {
+    const by: Record<string, [number, number]> = { ArrowLeft: [-NUDGE, 0], ArrowRight: [NUDGE, 0], ArrowUp: [0, -NUDGE], ArrowDown: [0, NUDGE] }
+    const delta = by[event.key]
+    if (delta) pinning.shift(...delta)
+    else if (event.key === 'Delete' || event.key === 'Escape') {
+      pinning.drop()
+      picture.current?.focus()
+    } else return
+    event.preventDefault()
+  }
+  return (
+    <>
+      <button
+        ref={picture}
+        type="button"
+        aria-label="Bấm vào hình để đánh dấu chỗ cần sửa, Enter để đánh dấu ở giữa"
+        onClick={place}
+        className="absolute inset-0 cursor-crosshair border-0 bg-transparent p-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+      />
+      {draft ? (
+        <button
+          ref={marker}
+          type="button"
+          aria-label={`Chỗ ${n} mới: phím mũi tên để dời, Enter để ghi cần sửa gì, Delete để bỏ`}
+          style={{ left: `${draft.x * 100}%`, top: `${draft.y * 100}%` }}
+          onKeyDown={move}
+          onClick={pinning.open}
+          className={cn(SPOT, 'z-1')}
+        >
+          <span aria-hidden className={cn('absolute -left-1 -top-1 size-2 rounded-full border', pinTone(false))} />
+          <span aria-hidden className={cn(PIN_NUMBER, 'absolute -top-7 left-0.5', pinTone(false))}>
+            {n}
+          </span>
+        </button>
+      ) : null}
+    </>
+  )
 }
 
 /** How many times larger a picture is drawn up close. */
@@ -130,6 +194,7 @@ export function SideFrame({
   active,
   onPin,
   onLarge,
+  placing,
 }: {
   source: Source
   picture: Picture | undefined
@@ -138,6 +203,8 @@ export function SideFrame({
   active: string | null
   onPin: (mark: PinMark) => void
   onLarge: () => void
+  /** Set while the reader marks what to fix on this picture. */
+  placing?: Pinning
 }) {
   const video = picture && videoType(picture.url)
   const at = marks.find(({ pin }) => pin.name === active)?.pin
@@ -153,7 +220,8 @@ export function SideFrame({
         <p className="m-0 px-4 text-center text-[13.5px] text-muted">{source.round?.result_links ? 'Bản này gửi bằng link, xem bên dưới.' : 'Bản này không có ảnh.'}</p>
       ) : isDrawn(picture) ? (
         <Drawn key={picture.url} picture={picture} at={at}>
-          <Pins marks={marks} active={active} onPin={onPin} />
+          {placing ? <PlacePin url={picture.url} pinning={placing} /> : null}
+          <Pins marks={marks} active={active} onPin={onPin} onRemove={placing?.remove} />
         </Drawn>
       ) : video ? (
         <video src={picture.url} controls playsInline preload="metadata" aria-label={picture.label} className={ROOM} />

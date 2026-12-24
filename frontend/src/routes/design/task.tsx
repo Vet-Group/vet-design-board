@@ -5,7 +5,7 @@ import { Button, cn, DropdownMenu, DropdownMenuContent, DropdownMenuItem, Dropdo
 import { SheetDrop } from '../../components/design-sheet-drop'
 import { CommentForm } from '../../components/design-task-comments'
 import { downloadLink, fileName, roundPictures } from '../../components/design-round-images'
-import { pinnedRound } from '../../components/design-round-pins'
+import { pinnedRound, usePinning } from '../../components/design-round-pins'
 import type { NameOf } from '../../components/design-task-decide-dialogs'
 import { CreateTaskDialog, type TaskPrefill } from '../../components/design-task-dialogs'
 import { LarkFilesBlock } from '../../components/design-task-lark-files'
@@ -14,6 +14,7 @@ import { BUTTONS, wordsOf, type OpenStep } from '../../components/task/actions'
 import { SheetSales } from '../../components/task/banners'
 import { peopleNames } from '../../components/task/brief'
 import { BriefPanel } from '../../components/task/brief-panel'
+import { DecidePanel, pinnedReason } from '../../components/task/decide-panel'
 import { useFreshFiles } from '../../components/task/fresh-files'
 import { useLeaveGuard } from '../../components/task/leave-guard'
 import { Panel } from '../../components/task/panel'
@@ -26,11 +27,12 @@ import { Timeline } from '../../components/task/timeline'
 import { useTaskActions } from '../../components/task/use-task-actions'
 import { WorkStage } from '../../components/task/version-stage'
 import { Due, KindTag, StatusTag } from '../../components/task-tags'
-import { claimEntry, DESIGN_BOARD_PATH, DESIGN_FEATURE, DESIGN_PRIORITY_LABEL, isOrderTask, type MoveRunner, useDesignBoardOptions, useDesignTask, useRemoveDesignPin, designTaskPath } from '../../lib/design-board-api'
+import { claimEntry, DESIGN_BOARD_METHOD, DESIGN_BOARD_PATH, DESIGN_FEATURE, DESIGN_PRIORITY_LABEL, isOrderTask, type MoveRunner, useDesignBoardOptions, skuLabel, useDesignTask, designTaskPath } from '../../lib/design-board-api'
 import { useDesignTaskChanged } from '../../lib/design-board-realtime'
 import { useNextWork } from '../../lib/design-queue-api'
-import { mayStep, readListContext, useNextReview, useStepTask, type ListContext } from '../../lib/list-context'
-import { taskTitle, workStatusOf } from '../../lib/task-look'
+import { holdStep, LateSendSlot, useLateAnswered, useLateStep } from '../../lib/late-send'
+import { mayStep, readListContext, useStepTask, type ListContext } from '../../lib/list-context'
+import { taskTitle, WORK_STATUS_LABEL, workStatusOf } from '../../lib/task-look'
 import { boardKey } from './board-keys'
 import type { DesignBoardOptions, DesignTaskFields, DesignTaskRound, DesignTaskSheet as SheetData } from '../../types/design-board'
 
@@ -42,6 +44,8 @@ const FROM: Record<ListContext['from'], { back: string }> = {
   team: { back: 'Tải việc của nhóm' },
   library: { back: 'Thư viện thiết kế' },
 }
+/** The state of a task whose decision has no answer yet. */
+const DOING = { approve: 'Đang duyệt', return: 'Đang trả sửa' } as const
 const STEPS: readonly string[] = ['submit', 'pause', 'claim'] satisfies OpenStep[]
 
 /** What the page takes as the board's options for a person who reads no board: nothing to choose from. */
@@ -78,6 +82,13 @@ function TaskScreen({ name, rights }: { name: string; rights: Rights }) {
   const context = board ? readListContext(location.state) : null
   const sheet = useDesignTask(name)
   useDesignTaskChanged(sheet.reload)
+  /** A step on this task was answered, and what is on the page is from before it. */
+  const [settling, setSettling] = useState(false)
+  useLateAnswered((tasks) => {
+    if (!tasks.includes(name)) return
+    setSettling(true)
+    void Promise.resolve(sheet.refetch?.()).finally(() => setSettling(false))
+  })
   const read = useDesignBoardOptions(board)
   const options = board ? read.data : NO_OPTIONS
   const page = useRef<HTMLDivElement>(null)
@@ -85,7 +96,7 @@ function TaskScreen({ name, rights }: { name: string; rights: Rights }) {
   const writtenRef = useRef(false)
   /** The next version was begun and not sent. */
   const unsentRef = useRef(false)
-  const guard = useLeaveGuard(() => writtenRef.current || unsentRef.current || [...(page.current?.querySelectorAll('textarea') ?? [])].some((field) => field.value.trim() !== ''))
+  const guard = useLeaveGuard(() => writtenRef.current || unsentRef.current || [...(page.current?.querySelectorAll('textarea:not([data-held])') ?? [])].some((field) => (field as HTMLTextAreaElement).value.trim() !== ''))
   const [message, setMessage] = useState<TaskMessage | null>(null)
   const say = (text: string, buttons: TaskMessage['buttons'] = []) => setMessage((last) => ({ id: (last?.id ?? 0) + 1, text, buttons }))
   const quiet = useCallback(() => setMessage(null), [])
@@ -132,6 +143,7 @@ function TaskScreen({ name, rights }: { name: string; rights: Rights }) {
               rights={rights}
               options={options}
               context={context}
+              settling={settling}
               writtenRef={writtenRef}
               unsentRef={unsentRef}
               message={message}
@@ -208,6 +220,7 @@ function TaskBody({
   rights,
   options,
   context,
+  settling,
   writtenRef,
   unsentRef,
   message,
@@ -220,6 +233,8 @@ function TaskBody({
   rights: Rights
   options: DesignBoardOptions | null
   context: ListContext | null
+  /** The answer to a decision is in, and the task is being read again. */
+  settling: boolean
   writtenRef: RefObject<boolean>
   unsentRef: RefObject<boolean>
   message: TaskMessage | null
@@ -234,8 +249,6 @@ function TaskBody({
   const [query] = useSearchParams()
   const asked = query.get('step')
   const [creating, setCreating] = useState<TaskPrefill | null>(null)
-  const nextReview = useNextReview()
-  const removePin = useRemoveDesignPin()
   const images = useFreshFiles()
   const [refusal, setRefusal] = useState<string | null>(null)
   /** The task as it was when its result went: the form comes back only with what the server says after that. */
@@ -263,24 +276,59 @@ function TaskBody({
   })
   useEffect(() => latestTurn.current())
 
-  const done = (text: string, decided = false, takeBack?: () => void) => {
-    const undo = takeBack ? [{ label: 'Hoàn tác', onClick: takeBack }] : []
-    onSay(text, undo)
+  const done = (text: string, takeBack?: () => void) => {
+    onSay(text, takeBack ? [{ label: 'Hoàn tác', onClick: takeBack }] : [])
     reload()
-    if (!decided || !rights.decide) return
-    // The next one to decide is offered once it is known; without it the message stands as it is.
-    void nextReview(context, task.name).then(
-      (next) => (next ? onSay(text, [...undo, { label: 'Task tiếp', onClick: () => onOpen(next, context) }]) : undefined),
-      () => undefined,
-    )
+  }
+
+  // The decision: what the page holds to say of the work, and the step it makes, which goes out a while after the press.
+  const last = data.rounds.at(-1)
+  const deciding = task.status === 'submitted' && last !== undefined && (data.actions.approve.allowed || data.actions.return.allowed)
+  const late = useLateStep(task.name)
+  const lateKind = late?.kind === 'approve' || late?.kind === 'return' ? late.kind : null
+  const pinning = usePinning({ task: task.name, round: last, onChanged: reload, onRefused: onSay })
+  const [note, setNote] = useState('')
+  const [missing, setMissing] = useState(false)
+  const noteRef = useRef<HTMLTextAreaElement>(null)
+  const pressing = useRef(false)
+  const decide = async (kind: 'approve' | 'return') => {
+    if (!last || late || settling || pressing.current) return
+    pressing.current = true
+    try {
+      // A spot begun with no words says nothing to the one who approves; whoever sends the work back has to finish it.
+      if (kind === 'approve' && !pinning.words.trim()) pinning.drop()
+      const pins = await pinning.finish()
+      if (!pins) return
+      const held = pins.filter((pin) => (last.result_files ?? '').split('\n').includes(pin.file_url)).length
+      if (kind === 'return' && !held && !note.trim()) {
+        setMissing(true)
+        noteRef.current?.focus()
+        return
+      }
+      const seen = { task: task.name, seen_round: last.round_no, seen_edits: last.edits }
+      onQuiet()
+      holdStep({
+        kind,
+        members: [
+          {
+            task: task.name,
+            name: skuLabel(task.sku),
+            method: kind === 'approve' ? DESIGN_BOARD_METHOD.approve : DESIGN_BOARD_METHOD.return,
+            args: kind === 'approve' ? seen : { ...seen, reason: note.trim() || pinnedReason(held) },
+          },
+        ],
+        review: rights.board ? { context } : undefined,
+      })
+    } finally {
+      pressing.current = false
+    }
   }
   const { bar, states, step, busy, failure, dropped, review, drop, back, done: stepDone, press, editable, copyLink } = useTaskActions({
     data,
-    decide: query.get('decide') === '1',
     opening: asked !== null && STEPS.includes(asked) ? (asked as OpenStep) : null,
     options,
     move,
-    reviewer: rights.decide,
+    onDecide: deciding && !late && !settling ? (kind) => void decide(kind) : undefined,
     claimVia: claimEntry,
     submitHere: (files) => takeRef.current?.(files),
     onCreateFrom: setCreating,
@@ -316,11 +364,12 @@ function TaskBody({
   const asker = isOrderTask(task) ? 'Fulfillment' : task.requested_by && task.requested_by !== user ? nameOf(task.requested_by) : null
   // The two people of a task write to each other; anybody else writes to who works on it.
   const writesTo = task.designer && !mine ? nameOf(task.designer) : asker
-  const canPin = data.actions.return.allowed
   const taken = (text: string) => {
     onSay(text)
     reload()
   }
+  // What was just marked or removed shows before the task is read again.
+  const shown = deciding ? { ...data, rounds: data.rounds.map((round) => (round === last ? { ...round, pins: [...pinning.pins] } : round)) } : data
   const mainMove = entries.some((entry) => entry.variant === 'primary' && states[entry.key]?.allowed)
   const handedIn = workStatusOf(task) === 'submitted' || workStatusOf(task) === 'done'
   const reviewed = task.status === 'done' && rights.board && (data.actions.annotate.allowed || workStatusOf(task) === 'done')
@@ -372,7 +421,7 @@ function TaskBody({
         <div className="min-w-0">
           <h1 className="m-0 text-[26px] font-bold leading-tight tracking-[-0.015em] [overflow-wrap:anywhere] mobile:text-[22px]">{title}</h1>
           <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-[13px] text-muted">
-            <StatusTag task={task} />
+            <StatusTag task={task} labels={lateKind ? { ...WORK_STATUS_LABEL, submitted: DOING[lateKind] } : undefined} />
             {task.priority > 0 ? <b className={cn('font-semibold', task.priority > 1 ? 'text-danger-strong' : 'text-fg')}>Ưu tiên {DESIGN_PRIORITY_LABEL[task.priority].toLowerCase()}</b> : null}
             <KindTag task={task} stores={stores} />
             <SheetSales task={task} reviewed={reviewed} />
@@ -408,21 +457,31 @@ function TaskBody({
 
       <div className={BODY}>
         <WorkStage
-          data={data}
+          data={shown}
           nameOf={nameOf}
           mine={mine}
           review={review}
-          onPinned={taken}
-          onUnpin={
-            canPin
-              ? (pin) =>
-                  void removePin.run({ task: task.name, pin: pin.name }).then(
-                    () => taken('Đã xoá ghim'),
-                    (error: UiError) => onSay(errorText(error)),
-                  )
+          pinning={deciding && data.actions.return.allowed && !late && !settling ? pinning : undefined}
+          decision={
+            deciding && last && data.actions.return.allowed
+              ? (marks) => (
+                  <DecidePanel
+                    round={shown.rounds.at(-1)!}
+                    pinning={pinning}
+                    marks={marks}
+                    note={note}
+                    onNote={(text) => {
+                      setNote(text)
+                      setMissing(false)
+                    }}
+                    noteRef={noteRef}
+                    missing={missing && !pinning.pins.length && !pinning.draft}
+                    held={late !== null || settling}
+                  />
+                )
               : undefined
           }
-          unpinning={removePin.busy}
+          toAfter={query.get('decide') === '1'}
           ticks={sending && pinned ? { fixed: ticks, setFixed: (names) => setMarked({ turn, names }) } : undefined}
           fresh={fresh}
           zoneRef={sending ? setZoneSlot : undefined}
@@ -446,7 +505,12 @@ function TaskBody({
         </div>
       </div>
 
-      <SubmitBar note={legacy ? null : sending ? <span ref={setNoteSlot} /> : footText(data, { mine, requester, holder: nameOf(task.designer) })} over={<TaskToast message={message} onClose={onQuiet} />}>
+      <SubmitBar note={legacy ? null : sending ? <span ref={setNoteSlot} /> : footText(data, { mine, requester, holder: nameOf(task.designer), marked: deciding ? pinning.pins.length : 0, late: lateKind })} over={
+          <>
+            <LateSendSlot />
+            <TaskToast message={message} onClose={onQuiet} />
+          </>
+        }>
         {failure ? (
           <div className="w-full">
             <ErrorNotice error={failure} />
@@ -458,11 +522,11 @@ function TaskBody({
             <Notice tone="danger" title={refusal} />
           </div>
         ) : null}
-        <ActionBar tail={sending ? <span ref={setButtonSlot} className="contents" /> : null} status={workStatusOf(task)} barRef={bar} entries={entries} states={states} words={words} unheld={!task.designer} busy={busy || !options} onPress={press} onCopyLink={rights.board ? copyLink : undefined} />
+        <ActionBar tail={sending ? <span ref={setButtonSlot} className="contents" /> : null} status={workStatusOf(task)} barRef={bar} entries={entries} states={states} words={words} unheld={!task.designer} main={deciding && pinning.pins.length && states.return ? 'return' : undefined} busy={busy || !options || late !== null || settling} onPress={press} onCopyLink={rights.board ? copyLink : undefined} />
         {workStatusOf(task) === 'done' && round ? <DownloadButton round={round} /> : null}
         {rights.work && handedIn ? <NextWork key={workStatusOf(task)} task={task.name} main={!mainMove} more={mine} onOpen={onOpen} /> : null}
       </SubmitBar>
-      {step && options ? <StepDialog key={step} about={title} writtenRef={writtenRef} step={step} data={data} options={options} nameOf={nameOf} move={move} dropped={dropped} onBack={back} onDone={stepDone} onCreateFrom={setCreating} /> : null}
+      {step && options ? <StepDialog key={step} about={title} writtenRef={writtenRef} step={step} data={data} options={options} move={move} dropped={dropped} onBack={back} onDone={stepDone} onCreateFrom={setCreating} /> : null}
       <CreateTaskDialog
         open={creating !== null}
         options={options}
@@ -483,14 +547,15 @@ function TaskBody({
 }
 
 /** Where the task stands, for the person who reads it: whose move it is, or why it waits. */
-function footText({ task, actions, order, events }: SheetData, { mine, requester, holder }: { mine: boolean; requester: string; holder: string }): string {
+function footText({ task, actions, order, events, rounds }: SheetData, { mine, requester, holder, marked, late }: { mine: boolean; requester: string; holder: string; /** The spots the reader marked. */ marked: number; /** The decision made and not answered yet. */ late: 'approve' | 'return' | null }): string {
   if (task.status === 'void') return 'Task đã huỷ.'
   if (task.status === 'paused') {
     const why = events.findLast((event) => event.event === 'paused')?.note
     return why ? `Đang tạm ngưng: ${why}` : 'Đang tạm ngưng.'
   }
   const status = workStatusOf(task)
-  if (status === 'submitted') return mine ? `Đã gửi, đang chờ ${requester} duyệt.` : actions.approve.allowed || actions.return.allowed ? `${holder} đang chờ bạn quyết.` : `Đang chờ ${requester} duyệt.`
+  if (late) return `${DOING[late]} V${rounds.length}.`
+  if (status === 'submitted') return mine ? `Đã gửi, đang chờ ${requester} duyệt.` : actions.approve.allowed || actions.return.allowed ? marked ? `Trả lại ${holder} với ${formatNumber(marked)} chỗ cần sửa.` : `${holder} đang chờ bạn quyết.` : `Đang chờ ${requester} duyệt.`
   if (status === 'done') {
     // The file may also have been sent as a link, or left beside one the order had already.
     const delivered = events.findLast((event) => ['file_taken_in', 'file_kept', 'file_linked'].includes(event.event))

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { UiError } from '@vet/ui'
-import { claimCategory, type ClaimEntry, claimWithUndo, isOrderTask, type MoveRunner, skuLabel, taskShareLink, type Undoable, unclaimWithUndo, type UndoMove, useApproveDesignTask, useCancelDesignFix, useClaimDesignTask, useLockDesignPoints, useResumeDesignTask, useUnclaimDesignTask } from '../../lib/design-board-api'
+import { claimCategory, type ClaimEntry, claimWithUndo, isOrderTask, type MoveRunner, skuLabel, taskShareLink, type Undoable, unclaimWithUndo, type UndoMove, useCancelDesignFix, useClaimDesignTask, useLockDesignPoints, useResumeDesignTask, useUnclaimDesignTask } from '../../lib/design-board-api'
 import type { DesignBoardOptions, DesignTaskSheet as SheetData } from '../../types/design-board'
 import type { Review } from '../design-round-images'
 import { addImages, BEGUN, resultTakes, skippedText, type TaskPrefill } from '../design-task-dialogs'
@@ -17,11 +17,10 @@ const sheetClaim = (task: SheetData['task'], options: DesignBoardOptions | null)
  */
 export function useTaskActions({
   data,
-  decide,
   opening,
   options,
   move,
-  reviewer,
+  onDecide,
   claimVia,
   submitHere,
   onCreateFrom,
@@ -29,17 +28,17 @@ export function useTaskActions({
   onSay,
 }: {
   data: SheetData
-  decide: boolean
   opening: OpenStep | null
   options: DesignBoardOptions | null
   move: MoveRunner
-  reviewer: boolean
+  /** Approves the work or sends it back, with what the page holds to say of it. */
+  onDecide?: (kind: 'approve' | 'return') => void
   /** How "Nhận việc" takes the task (`claimEntry` for a designer's own screens); without it, as the sheet does. */
   claimVia?: (task: SheetData['task'], options: DesignBoardOptions | null) => ClaimEntry
   /** The hand-in stands open beside the task, not as a step: it takes the files dropped. */
   submitHere?: (files: File[]) => void
   onCreateFrom: (prefill: TaskPrefill) => void
-  onDone: (message: string, decided?: boolean, takeBack?: () => void) => void
+  onDone: (message: string, takeBack?: () => void) => void
   onSay: (message: string) => void
 }) {
   const { task } = data
@@ -56,7 +55,6 @@ export function useTaskActions({
   const resume = useResumeDesignTask()
   const cancelFix = useCancelDesignFix()
   const lock = useLockDesignPoints()
-  const approve = useApproveDesignTask()
   const bar = useRef<HTMLDivElement>(null)
   const pinnedBar = useRef<HTMLDivElement>(null)
   const opener = useRef<ButtonKey | null>(null)
@@ -66,9 +64,8 @@ export function useTaskActions({
   const refocus = useRef<ButtonKey | typeof MORE | null>(null)
   const states = buttonStates(data)
   const lastRound = data.rounds.at(-1) ?? null
-  // A link from a submission's notice opens the decision at once, for a person who may decide, and a card dropped on a
-  // column opens the step of its move, for a person who may take it; once only.
-  const asked = decide ? (data.actions.approve.allowed && lastRound ? 'decide' : null) : opening && data.actions[opening].allowed && !(submitHere && opening === 'submit') ? opening : null
+  // A card dropped on a column opens the step of its move, for a person who may take it; once only.
+  const asked = opening && data.actions[opening].allowed && !(submitHere && opening === 'submit') ? opening : null
   // A link never claims by itself: it opens the step only where claiming asks for something.
   const opens = !(asked === 'claim' && claimVia && claimVia(task, options).way !== 'step')
   const step: Step | null = asking ?? (dismissed || !opens ? null : asked)
@@ -97,23 +94,12 @@ export function useTaskActions({
     setDismissed(true)
     setDropped(null)
   }
-  // From the lightbox of the last round: "Duyệt" through the call of the decision step, "Trả sửa" opens that step for its reason.
+  // From the lightbox of the last round.
   const review: Review | undefined =
-    reviewer && task.status === 'submitted' && lastRound && !step
+    onDecide && task.status === 'submitted' && lastRound && !step
       ? {
-          onApprove: data.actions.approve.allowed
-            ? () =>
-                void direct(async () => {
-                  await move(task.name, 'done', () => approve.run({ task: task.name, seen_round: lastRound.round_no, seen_edits: lastRound.edits }))
-                  return `Đã duyệt ${skuLabel(task.sku)}`
-                }, true)
-            : undefined,
-          onReturn: data.actions.return.allowed
-            ? () => {
-                setFailure(null)
-                setAsking('decide')
-              }
-            : undefined,
+          onApprove: data.actions.approve.allowed ? () => onDecide('approve') : undefined,
+          onReturn: data.actions.return.allowed ? () => onDecide('return') : undefined,
         }
       : undefined
   const done = (message: string, undo?: UndoMove) => {
@@ -121,7 +107,7 @@ export function useTaskActions({
     // A pause is taken back by resuming: the board shows the card back where it was at once, as it showed it paused.
     const pauseUndo: UndoMove | undefined = step === 'pause' ? (again) => again(task.name, task.status, () => resume.run({ task: task.name })) : undefined
     const way = undo ?? pauseUndo
-    onDone(message, step === 'decide', way ? () => takeBack(way, step === 'pause' ? 'pause' : 'edit') : undefined)
+    onDone(message, way ? () => takeBack(way, step === 'pause' ? 'pause' : 'edit') : undefined)
   }
   // `reverse`: the button of the move taken back. A refusal replaces the message (and its button) with the server's words.
   const takeBack = async (undo: UndoMove, reverse?: ButtonKey) => {
@@ -145,13 +131,13 @@ export function useTaskActions({
   }
   // A move that can be taken back says so with the way back, which the message offers as "Hoàn tác"; `reverse` is the
   // button of that move once it is back in the bar.
-  const direct = async (work: () => Promise<string | Undoable>, decided = false, reverse?: ButtonKey) => {
+  const direct = async (work: () => Promise<string | Undoable>, reverse?: ButtonKey) => {
     setBusy(true)
     setFailure(null)
     try {
       const said = await work()
-      if (typeof said === 'string') onDone(said, decided)
-      else onDone(said.message, decided, () => takeBack(said.undo, reverse))
+      if (typeof said === 'string') onDone(said)
+      else onDone(said.message, () => takeBack(said.undo, reverse))
     } catch (error) {
       setFailure(error as UiError)
     } finally {
@@ -168,6 +154,7 @@ export function useTaskActions({
         () => onSay('Không chép được link. Hãy chép từ thanh địa chỉ.'),
       )
   const press = (key: ButtonKey) => {
+    if (key === 'approve' || key === 'return') return onDecide?.(key)
     opener.current = key
     const entry = key === 'claim' ? (claimVia ?? sheetClaim)(task, options) : null
     if (entry?.way === 'wait') return
@@ -180,11 +167,10 @@ export function useTaskActions({
           const taken = await claimWithUndo({ task: task.name, sku: task.sku, seen: task.status, move, claim: claim.run, unclaim: unclaim.run, category: entry.category })
           return task.designer ? BEGUN : taken
         },
-        false,
         'claim',
       )
     } else if (key === 'unclaim') {
-      void direct(() => unclaimWithUndo({ task: task.name, sku: task.sku, seen: task.status, move, claim: claim.run, unclaim: unclaim.run, category: claimCategory(task) }), false, 'unclaim')
+      void direct(() => unclaimWithUndo({ task: task.name, sku: task.sku, seen: task.status, move, claim: claim.run, unclaim: unclaim.run, category: claimCategory(task) }), 'unclaim')
     } else if (key === 'resume') {
       void direct(async () => {
         await resume.run({ task: task.name })

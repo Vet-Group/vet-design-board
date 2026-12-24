@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { Check, RotateCcw } from 'lucide-react'
 import { Button, cn } from '@vet/ui'
-import type { DesignPin, DesignTaskRound } from '../../types/design-board'
+import type { DesignTaskRound } from '../../types/design-board'
 import { pinItemId, pinPlace } from '../design-round-pins'
 import { PIN_NUMBER, pinTone, type PinMark } from './compare-stage'
 
@@ -34,8 +34,6 @@ export function FixList({
   onUnzoom,
   ticks,
   answered = false,
-  onRemove,
-  removing = false,
 }: {
   title: string
   /** What was said of the version as a whole. */
@@ -48,9 +46,6 @@ export function FixList({
   ticks?: Ticks
   /** A newer version was sent for these: a line not marked as fixed says so. */
   answered?: boolean
-  /** Set while the person may take back a pin of their own. */
-  onRemove?: (pin: DesignPin) => void
-  removing?: boolean
 }) {
   const pins = round.pins ?? []
   const placeOf = pinPlace(round)
@@ -109,11 +104,6 @@ export function FixList({
                 >
                   {fixed ? null : <Check className="size-4" aria-hidden />}
                   {fixed ? 'Bỏ đánh dấu' : 'Đã sửa'}{' '}
-                  <span className="sr-only">chỗ {index + 1}</span>
-                </Button>
-              ) : pin.mine && onRemove ? (
-                <Button size="sm" className="mobile:h-11" disabled={removing} onClick={() => onRemove(pin)}>
-                  Xoá{' '}
                   <span className="sr-only">chỗ {index + 1}</span>
                 </Button>
               ) : fixed ? (

@@ -8,7 +8,7 @@ import { ORDER_REFUSED } from '../../lib/design-board-api'
 import type { DesignBoardOptions, DesignOrderSheet, DesignTaskAction, DesignTaskSheet as SheetData } from '../../types/design-board'
 import { menuMoves, pressMove, renderTaskPage } from '../../test-support/task-page'
 
-const runs = { submit: vi.fn(), approve: vi.fn(), cancelFix: vi.fn(), claim: vi.fn() }
+const runs = { submit: vi.fn(), cancelFix: vi.fn(), claim: vi.fn() }
 const state: { sheet: SheetData | null; categories: NonNullable<DesignBoardOptions['order_categories']> } = { sheet: null, categories: [] }
 const idle = (run: () => unknown = vi.fn()) => ({ run, busy: false })
 
@@ -26,8 +26,6 @@ vi.mock('../../lib/design-board-api', async (importOriginal) => ({
   useResumeDesignTask: () => idle(),
   useCancelDesignFix: () => idle(runs.cancelFix),
   useLockDesignPoints: () => idle(),
-  useApproveDesignTask: () => idle(runs.approve),
-  useReturnDesignTask: () => idle(),
   useAssignDesignTask: () => idle(),
   useSetDesignPriority: () => idle(),
   useUpdateDesignTask: () => idle(),
@@ -89,7 +87,6 @@ const buttons = () => screen.queryAllByRole('button').map((button) => button.tex
 beforeEach(() => {
   mockViewport(1440)
   runs.submit.mockReset()
-  runs.approve.mockReset()
   runs.cancelFix.mockReset()
   state.categories = ORDER_CATEGORIES
 })

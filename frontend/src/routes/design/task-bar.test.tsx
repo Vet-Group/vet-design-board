@@ -27,7 +27,6 @@ vi.mock('../../lib/design-board-api', async (importOriginal) => ({
   useCancelDesignFix: () => idle(),
   useLockDesignPoints: () => idle(),
   useApproveDesignTask: () => idle(),
-  useReturnDesignTask: () => idle(),
   useAssignDesignTask: () => idle(),
   useSetDesignPriority: () => idle(),
   useUpdateDesignTask: () => idle(),
@@ -60,7 +59,6 @@ beforeEach(() => {
 })
 afterEach(cleanup)
 
-const before = (first: HTMLElement, second: HTMLElement) => Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING)
 
 const returned = () =>
   sheet({
@@ -97,18 +95,6 @@ describe('the page of a task: decision', () => {
       actions: actions(['approve', 'return'], {}, NOT_NOW),
     })
 
-  it('shows the latest submitted image large above the buttons, and opens it in the lightbox', async () => {
-    renderPage(inReview(), true)
-    const step = screen.getByRole('dialog', { name: 'Duyệt kết quả' })
-    const image = within(step).getByRole('button', { name: 'Xem lớn: Lần 2 · ảnh 1' })
-    expect(within(step).queryByRole('button', { name: 'Xem lớn: Lần 1 · ảnh 1' })).toBeNull()
-    expect(within(step).getByText('Còn 1 ảnh khác trong mục Thiết kế.')).toBeTruthy()
-    expect(before(image, within(step).getByRole('button', { name: 'Duyệt' }))).toBe(true)
-    expect(before(image, within(step).getByRole('button', { name: 'Trả sửa' }))).toBe(true)
-    await userEvent.click(image)
-    expect(await screen.findByRole('dialog', { name: 'Xem ảnh lớn' })).toBeTruthy()
-  })
-
   it('lists the notes of the round sent back as fixed or not', () => {
     const data = inReview()
     const note = { file_url: '/private/files/old.png', x: 0.5, y: 0.5, author: SELLER, creation: '2026-12-02 10:00:00', mine: 0 as const }
@@ -118,21 +104,6 @@ describe('the page of a task: decision', () => {
     expect(within(list).getAllByRole('listitem').map((item) => /(đã|chưa) sửa$/.exec(item.textContent ?? '')?.[0])).toEqual(['đã sửa', 'chưa sửa'])
   })
 
-  it('lists them in the decision too, to read only: the step covers the page', () => {
-    const data = inReview()
-    const note = { file_url: '/private/files/old.png', x: 0.5, y: 0.5, author: SELLER, creation: '2026-12-02 10:00:00', mine: 0 as const }
-    data.rounds[0]!.pins = [{ ...note, name: 'p1', note: 'Chữ lệch', resolved_at: '2026-12-03 09:00:00' }, { ...note, name: 'p2', note: 'Màu nhạt' }]
-    renderPage(data, true)
-    const checklist = within(screen.getByRole('dialog', { name: 'Duyệt kết quả' })).getByRole('region', { name: 'Ý góp ý lần 1' })
-    expect(within(checklist).getAllByRole('listitem').map((item) => /(Đã|Chưa) sửa$/.exec(item.textContent ?? '')?.[0])).toEqual(['Đã sửa', 'Chưa sửa'])
-    expect(within(checklist).queryAllByRole('button')).toEqual([])
-    expect(within(checklist).queryAllByRole('checkbox')).toEqual([])
-  })
-
-  it('shows no image box for a round of links only', () => {
-    renderPage(sheet({ task: fields({ status: 'submitted', designer: DESIGNER, rounds_count: 1 }), rounds: [round()], actions: actions(['approve', 'return'], {}, NOT_NOW) }), true)
-    expect(within(screen.getByRole('dialog', { name: 'Duyệt kết quả' })).queryByRole('button', { name: /^Xem lớn/ })).toBeNull()
-  })
 })
 
 describe('the page of a task: cancel', () => {

@@ -681,8 +681,6 @@ export const useCancelDesignFix = (): Mutation<{ task: string; seen_status: stri
 /** A decision names the round the person saw and the edit of it (`seen_edits`): a round changed since is never decided unseen. */
 export const useApproveDesignTask = (): Mutation<{ task: string; seen_round: number; seen_edits: number }, DesignTaskStatus> =>
   useMutation(DESIGN_BOARD_METHOD.approve)
-export const useReturnDesignTask = (): Mutation<{ task: string; seen_round: number; seen_edits: number; reason: string }, DesignTaskStatus> =>
-  useMutation(DESIGN_BOARD_METHOD.return)
 export const usePauseDesignTask = (): Mutation<{ task: string; seen_status: string; reason: string }, DesignTaskStatus> =>
   useMutation(DESIGN_BOARD_METHOD.pause)
 export const useResumeDesignTask = (): Mutation<{ task: string }, DesignTaskStatus> => useMutation(DESIGN_BOARD_METHOD.resume)

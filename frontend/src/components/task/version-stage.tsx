@@ -1,12 +1,12 @@
-import { lazy, Suspense, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Columns2, Download, Play, SquareSplitHorizontal } from 'lucide-react'
 import { Badge, Button, cn, FieldRow, fileLabel, formatServerDayTime, useMediaQuery } from '@vet/ui'
 import { isOrderTask } from '../../lib/design-board-api'
-import type { DesignPin, DesignTaskSheet as SheetData } from '../../types/design-board'
+import type { DesignTaskSheet as SheetData } from '../../types/design-board'
 import { referencePictures } from '../design-reference-compare'
 import { editedPictures, RoundBefore } from '../design-round-edit'
 import { downloadLink, fileName, RoundFileCheck, roundPictures, type Picture, type Review } from '../design-round-images'
-import { pinnedRound, RoundPins } from '../design-round-pins'
+import { pinItemId, pinnedRound, type Pinning } from '../design-round-pins'
 import type { NameOf } from '../design-task-decide-dialogs'
 import { Segmented } from '../segmented'
 import { customerPhotos, Links } from './brief'
@@ -53,9 +53,9 @@ export function WorkStage({
   nameOf,
   mine,
   review,
-  onPinned,
-  onUnpin,
-  unpinning,
+  pinning,
+  decision,
+  toAfter = false,
   ticks,
   fresh,
   zoneRef,
@@ -67,10 +67,12 @@ export function WorkStage({
   /** The reader holds the task. */
   mine: boolean
   review?: Review
-  onPinned: (message: string) => void
-  /** Takes back a pin the reader placed, while the version waits for them. */
-  onUnpin?: (pin: DesignPin) => void
-  unpinning: boolean
+  /** The spots to fix, while the reader may still mark them. */
+  pinning?: Pinning
+  /** What the reader decides with, under the pictures; `marks` says how a spot is marked now. */
+  decision?: (marks: 'here' | 'side' | 'none') => ReactNode
+  /** Came for the newest version, which on a phone stands under the one before. */
+  toAfter?: boolean
   /** What the reader marked as fixed, while they have work to hand in. */
   ticks?: Ticks
   /** The files picked for the next version. */
@@ -93,8 +95,6 @@ export function WorkStage({
   const [shownAt, setShownAt] = useState<Record<string, number>>({})
   /** The pin a picture is drawn up close at. */
   const [zoomed, setZoomed] = useState<string | null>(null)
-  /** The pin the pointer is on, where pins are placed. */
-  const [active, setActive] = useState<string | null>(null)
   const [large, setLarge] = useState<{ pictures: Picture[]; index: number; review?: Review } | null>(null)
 
   const version = (round: Round): Source => ({
@@ -125,15 +125,15 @@ export function WorkStage({
   const indexOf = (source: Source | null) => Math.max(0, Math.min(shownAt[source?.key ?? ''] ?? 0, (source?.pictures.length ?? 0) - 1))
   const pictureOf = (source: Source | null) => source?.pictures[indexOf(source)]
   const [left, right] = [pictureOf(before), pictureOf(after)]
+  const markable = Boolean(decision && after?.round && right && isDrawn(right))
   const overlaps = Boolean(left && right && isDrawn(left) && isDrawn(right))
-  const mode = overlaps ? (chosenMode ?? (narrow ? 'over' : 'side')) : 'side'
+  const mode = overlaps ? (chosenMode ?? (narrow && !decision ? 'over' : 'side')) : 'side'
 
   // The notes the next version answers, and beside them those of the version shown on the left: that one is what the person looks at.
   const answered = isOrder ? undefined : pinnedRound(data.rounds, (latest?.round_no ?? 0) + (working || task.status === 'returned' ? 1 : 0))
   const open = working || task.status === 'returned' || task.status === 'submitted'
   const told = before?.round?.pins?.length ? before.round : open ? answered : undefined
   const ticking = told && told === answered && working ? ticks : undefined
-  const judging = Boolean(after?.round && right && isDrawn(right) && data.actions.return.allowed)
   /** Draws the picture of the pin up close, on the side it stands; the same pin again puts it back. */
   const zoomTo = (round: Round, { pin }: PinMark) => {
     const source = round === after?.round ? after : befores.find((entry) => entry.round === round)
@@ -150,8 +150,16 @@ export function WorkStage({
   const enlarge = (source: Source) => setLarge({ pictures: source.pictures, index: indexOf(source), review: source.round === latest ? review : undefined })
   const strip = (source: Source | null, side: string) =>
     source ? <PictureStrip pictures={source.pictures} at={indexOf(source)} onAt={(index) => setShownAt((now) => ({ ...now, [source.key]: index }))} label={`Ảnh của ${side}`} /> : null
+  const toLine = (round: Round, { pin }: PinMark) => {
+    const line = document.getElementById(pinItemId(round, pin))
+    ;(line?.querySelector('input') ?? line)?.focus()
+  }
+  const afterSide = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (toAfter) afterSide.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [toAfter])
   const frame = (source: Source, picture: Picture | undefined) => (
-    <SideFrame source={source} picture={picture} marks={pinMarks(source.round, picture, source.round === told ? ticking?.fixed : undefined)} active={zoomed} onPin={(mark) => (source.round ? zoomTo(source.round, mark) : undefined)} onLarge={() => enlarge(source)} />
+    <SideFrame source={source} picture={picture} marks={pinMarks(source.round, picture, source.round === told ? ticking?.fixed : undefined)} active={zoomed} onPin={(mark) => (!source.round ? undefined : markable && source === after ? toLine(source.round, mark) : zoomTo(source.round, mark))} onLarge={() => enlarge(source)} placing={markable && source === after ? pinning : undefined} />
   )
   const facts = (source: Source | null, picture: Picture | undefined) =>
     source?.round ? <VersionFacts round={source.round} latest={source.round === latest} told={source.round === told || source.round === back} picture={picture} /> : null
@@ -231,7 +239,7 @@ export function WorkStage({
             {strip(before, 'Trước')}
             {facts(before, left)}
           </Side>
-          <Side>
+          <Side innerRef={afterSide}>
             {heading('Sau', afterNote)}
             {start ? (
               <Quiet title="Chưa bắt đầu">
@@ -255,15 +263,6 @@ export function WorkStage({
                         : 'Chưa có người làm.'}
                 </span>
               </Quiet>
-            ) : after.round && right && judging ? (
-              <RoundPins
-                key={right.url}
-                task={task.name}
-                round={after.round}
-                canPin
-                onChanged={onPinned}
-                stage={{ url: right.url, frame: FRAME, image: 'max-h-[calc(var(--frame-h)-2px)]', caption: null, listed: true, onOpen: () => enlarge(after), active, setActive }}
-              />
             ) : (
               frame(after, right)
             )}
@@ -289,15 +288,15 @@ export function WorkStage({
             answered={told === answered && task.status === 'submitted'}
           />
         ) : null}
-        {after?.round?.pins?.length ? (
+        {decision ? (
+          decision(!markable ? 'none' : mode === 'over' ? 'side' : 'here')
+        ) : after?.round?.pins?.length ? (
           <FixList
-            title={after.round.pins.every((pin) => pin.mine) ? `Bạn đánh dấu ${after.round.pins.length} chỗ` : `${whoTold(after.round)} đã dặn ở V${after.round.round_no}`}
+            title={`${whoTold(after.round)} đã dặn ở V${after.round.round_no}`}
             round={after.round}
             zoomed={zoomed}
-            onZoom={judging ? undefined : (mark) => zoomTo(after.round!, mark)}
+            onZoom={(mark) => zoomTo(after.round!, mark)}
             onUnzoom={() => setZoomed(null)}
-            onRemove={onUnpin}
-            removing={unpinning}
           />
         ) : null}
         {children}
@@ -311,7 +310,11 @@ export function WorkStage({
   )
 }
 
-const Side = ({ children }: { children: ReactNode }) => <div className="flex min-w-0 flex-col gap-2">{children}</div>
+const Side = ({ innerRef, children }: { innerRef?: RefObject<HTMLDivElement | null>; children: ReactNode }) => (
+  <div ref={innerRef} className="flex min-w-0 scroll-mb-20 scroll-mt-20 flex-col gap-2 mobile:scroll-mb-48">
+    {children}
+  </div>
+)
 
 /** What came with a version besides its picture: the file to download, its links, what was read from it, and why it was sent back. */
 function VersionFacts({ round, latest, told, picture }: { round: Round; latest: boolean; /** What was said of it stands under the stage. */ told: boolean; picture: Picture | undefined }) {

@@ -24,7 +24,7 @@ export function SubmitBar({ note, over, children }: { note: ReactNode; over?: Re
   }, [])
   return (
     <div ref={bar} className="sticky bottom-0 z-10 [--task-bar-side:var(--vet-main-pad-x)] -mx-(--task-bar-side) mt-auto mobile:bottom-(--vet-tabbar-h) mobile:-mb-(--vet-main-pad-y)">
-      <div className="pointer-events-none absolute inset-x-0 bottom-full flex justify-end px-(--task-bar-side) pb-3">{over}</div>
+      <div className="pointer-events-none absolute inset-x-0 bottom-full flex flex-col items-end gap-2 px-(--task-bar-side) pb-3">{over}</div>
       {note === null ? null : (
         <div role="region" aria-label="Thao tác với task" className="border-t border-line bg-surface">
           <div className="flex min-h-16 items-center justify-between gap-4 px-(--task-bar-side) py-2.5 mobile:grid mobile:grid-cols-1 mobile:gap-2">

@@ -14,8 +14,6 @@ const runs = {
   resume: vi.fn(),
   pause: vi.fn(),
   lock: vi.fn(),
-  approve: vi.fn(),
-  giveBack: vi.fn(),
   assign: vi.fn(),
   priority: vi.fn(),
   withdraw: vi.fn(),
@@ -38,8 +36,6 @@ vi.mock('../../lib/design-board-api', async (importOriginal) => ({
   useResumeDesignTask: () => idle(runs.resume),
   useCancelDesignFix: () => idle(),
   useLockDesignPoints: () => idle(runs.lock),
-  useApproveDesignTask: () => idle(runs.approve),
-  useReturnDesignTask: () => idle(runs.giveBack),
   useAssignDesignTask: () => idle(runs.assign),
   useSetDesignPriority: () => idle(runs.priority),
   useUpdateDesignTask: () => idle(),
@@ -89,7 +85,7 @@ const submitted = (extra: Partial<SheetData> = {}) =>
 describe('the page of a task: per person', () => {
   it('gives a Seller the decision on a submitted task and another product of the SKU, nothing of the designer', () => {
     renderPage(submitted({ actions: actions(['approve', 'return', 'sibling']) }))
-    expect(barButtons()).toEqual(['Việc khác', 'Duyệt kết quả'])
+    expect(barButtons()).toEqual(['Việc khác', 'Trả sửa', 'Duyệt'])
   })
 
   it('writes the titles of its blocks in sentence case, not capitals that stack the diacritics', () => {
@@ -353,32 +349,6 @@ describe('the page of a task: priority', () => {
     cleanup()
     renderPage(sheet({ task: fields({ priority: 0 }), actions: actions() }))
     expect(screen.queryByText(/^Ưu tiên /)).toBeNull()
-  })
-})
-
-describe('the page of a task: decide link', () => {
-  it('opens the decision at once when the person may approve', () => {
-    renderPage(submitted({ actions: actions(['approve', 'return']) }), true)
-    const step = screen.getByRole('dialog', { name: 'Duyệt kết quả' })
-    expect(within(step).getByText('Trạng thái')).toBeTruthy()
-    expect(within(step).getByText('Kết quả')).toBeTruthy()
-    expect(bar()).toBeNull()
-  })
-
-  it('opens only the page for someone who may not approve', () => {
-    renderPage(submitted({ actions: actions([], { approve: { allowed: false, reason: 'Không tự duyệt kết quả mình gửi.' } }) }), true)
-    expect(screen.queryByRole('dialog', { name: 'Duyệt kết quả' })).toBeNull()
-    expect(screen.queryByRole('dialog')).toBeNull()
-    expect(barButtons()).toEqual(['Việc khác'])
-  })
-
-  it('approves the round the person saw and closes the decision', async () => {
-    runs.approve.mockResolvedValue('done')
-    renderPage(submitted({ actions: actions(['approve', 'return']) }), true)
-    await userEvent.click(screen.getByRole('button', { name: 'Duyệt' }))
-    expect(runs.approve).toHaveBeenCalledWith({ task: 'DT-0001', seen_round: 1, seen_edits: 0 })
-    await waitFor(() => expect(said()).toBe('Đã duyệt MUG-ABC61'))
-    expect(screen.queryByRole('dialog', { name: 'Duyệt kết quả' })).toBeNull()
   })
 })
 
@@ -696,33 +666,8 @@ describe('the page of a task: pictures', () => {
     expect(work()).toBeTruthy()
   })
 
-  it('lets a Creative Lead approve or send back the last round from its lightbox, through the decision of the page', async () => {
-    runs.approve.mockResolvedValue('done')
-    const waiting = submitted({
-      task: fields({ status: 'submitted', designer: DESIGNER, rounds_count: 2 }),
-      rounds: [round({ round_no: 1, result_files: '/private/files/r1.png', decision: 'returned' }), round({ round_no: 2, result_files: '/private/files/r2.png' })],
-      actions: actions(['approve', 'return']),
-    })
-    renderPage(waiting, false, true)
-    // An older round decides nothing.
-    await userEvent.click(screen.getByRole('button', { name: 'Xem lớn: Lần 1 · ảnh 1' }))
-    const older = await screen.findByRole('dialog', { name: 'Xem ảnh lớn' })
-    expect(within(older).queryByRole('button', { name: 'Duyệt' })).toBeNull()
-    fireEvent.keyDown(document.querySelector('.yarl__container') as HTMLElement, { key: 'Escape' })
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Xem ảnh lớn' })).toBeNull())
-    await userEvent.click(screen.getByRole('button', { name: 'Xem lớn: Lần 2 · ảnh 1' }))
-    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Xem ảnh lớn' })).getByRole('button', { name: 'Trả sửa' }))
-    // "Trả sửa" opens the decision step, where the reason is asked for.
-    expect(await screen.findByRole('dialog', { name: 'Duyệt kết quả' })).toBeTruthy()
-    await userEvent.click(screen.getByRole('button', { name: 'Huỷ' }))
-    await userEvent.click(screen.getByRole('button', { name: 'Xem lớn: Lần 2 · ảnh 1' }))
-    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Xem ảnh lớn' })).getByRole('button', { name: 'Duyệt' }))
-    await waitFor(() => expect(runs.approve).toHaveBeenCalledWith({ task: 'DT-0001', seen_round: 2, seen_edits: 0 }))
-    await waitFor(() => expect(said()).toBe('Đã duyệt MUG-ABC61'))
-  })
-
-  it('offers no decision in the lightbox to a person who is not a Creative Lead', async () => {
-    renderPage(submitted({ rounds: [round({ result_files: '/private/files/r1.png' })], actions: actions(['approve', 'return']) }))
+  it('offers no decision in the lightbox to a person who may not decide', async () => {
+    renderPage(submitted({ rounds: [round({ result_files: '/private/files/r1.png' })], actions: actions([]) }))
     await userEvent.click(screen.getByRole('button', { name: 'Xem lớn: Lần 1 · ảnh 1' }))
     const lightbox = await screen.findByRole('dialog', { name: 'Xem ảnh lớn' })
     expect(within(lightbox).queryByRole('button', { name: 'Duyệt' })).toBeNull()

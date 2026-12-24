@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
+import { act, cleanup, renderHook,  } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { UiError } from '@vet/ui'
 import { actions, DESIGNER, fields, NOT_NOW, options, round, sheet } from '../../test-support/design-board-fixtures'
@@ -8,7 +8,7 @@ import type { DesignTaskSheet } from '../../types/design-board'
 import { BUTTONS, MOVED, type ButtonKey, type OpenStep } from './actions'
 import { useTaskActions } from './use-task-actions'
 
-const runs = { claim: vi.fn(), unclaim: vi.fn(), resume: vi.fn(), cancelFix: vi.fn(), lock: vi.fn(), priority: vi.fn(), approve: vi.fn() }
+const runs = { claim: vi.fn(), unclaim: vi.fn(), resume: vi.fn(), cancelFix: vi.fn(), lock: vi.fn(), priority: vi.fn() }
 const idle = (run: () => unknown) => ({ run, busy: false })
 
 vi.mock('../../lib/design-board-api', async (importOriginal) => ({
@@ -19,16 +19,15 @@ vi.mock('../../lib/design-board-api', async (importOriginal) => ({
   useCancelDesignFix: () => idle(runs.cancelFix),
   useLockDesignPoints: () => idle(runs.lock),
   useSetDesignPriority: () => idle(runs.priority),
-  useApproveDesignTask: () => idle(runs.approve),
 }))
 
 const refused: UiError = { kind: 'server', status: 417, title: 'Máy chủ báo lỗi', detail: 'Task đã có người nhận.' }
 
-function mount(data: DesignTaskSheet, given: { opening?: OpenStep; decide?: boolean; reviewer?: boolean; categories?: boolean; claimVia?: typeof claimEntry } = {}) {
-  const calls = { onCreateFrom: vi.fn(), onDone: vi.fn(), onSay: vi.fn(), move: vi.fn((_task: string, _to: unknown, run: () => Promise<unknown>) => run()) }
+function mount(data: DesignTaskSheet, given: { opening?: OpenStep; categories?: boolean; claimVia?: typeof claimEntry } = {}) {
+  const calls = { onCreateFrom: vi.fn(), onDecide: vi.fn(), onDone: vi.fn(), onSay: vi.fn(), move: vi.fn((_task: string, _to: unknown, run: () => Promise<unknown>) => run()) }
   const board = options(given.categories ? { order_categories: [{ name: 'CAT-ORDER', category_name: 'Đổi tên khách', points: 0.5, difficulty: null }] } : {})
   const { result } = renderHook(() =>
-    useTaskActions({ data, decide: given.decide ?? false, opening: given.opening ?? null, options: board, reviewer: given.reviewer ?? false, claimVia: given.claimVia, ...calls, move: calls.move as never }),
+    useTaskActions({ data, opening: given.opening ?? null, options: board, claimVia: given.claimVia, ...calls, move: calls.move as never }),
   )
   return { ...calls, result, press: (key: ButtonKey) => act(async () => result.current.press(key)) }
 }
@@ -39,7 +38,7 @@ beforeEach(() => {
 afterEach(cleanup)
 
 /** The buttons that act at once; every other opens the step of its own name. */
-const AT_ONCE: ButtonKey[] = ['claim', 'unclaim', 'resume', 'sibling', 'lock', 'cancel_fix']
+const AT_ONCE: ButtonKey[] = ['claim', 'unclaim', 'resume', 'sibling', 'lock', 'cancel_fix', 'approve', 'return']
 
 describe('useTaskActions, a button at a time', () => {
   it.each(BUTTONS.map((entry) => entry.key).filter((key) => !AT_ONCE.includes(key)))('"%s" opens its step and calls nothing', async (key) => {
@@ -63,8 +62,8 @@ describe('useTaskActions, a button at a time', () => {
     await press('claim')
     expect(move.mock.calls[0]?.slice(0, 2)).toEqual(['DT-0001', 'in_progress'])
     expect(runs.claim).toHaveBeenCalledWith({ task: 'DT-0001', seen_status: 'todo' })
-    expect(onDone).toHaveBeenCalledWith('Đã nhận việc MUG-ABC61', false, expect.any(Function))
-    await act(async () => onDone.mock.calls[0]![2]())
+    expect(onDone).toHaveBeenCalledWith('Đã nhận việc MUG-ABC61', expect.any(Function))
+    await act(async () => onDone.mock.calls[0]![1]())
     expect(runs.unclaim).toHaveBeenCalledWith({ task: 'DT-0001', seen_status: 'in_progress' })
     expect(onDone).toHaveBeenLastCalledWith('Đã hoàn tác')
   })
@@ -84,21 +83,21 @@ describe('useTaskActions, a button at a time', () => {
     const { onDone, press } = mount(sheet({ task: fields({ status: 'in_progress', designer: DESIGNER }) }))
     await press('unclaim')
     expect(runs.unclaim).toHaveBeenCalledWith({ task: 'DT-0001', seen_status: 'in_progress' })
-    expect(onDone).toHaveBeenCalledWith('Đã trả lại việc MUG-ABC61', false, expect.any(Function))
+    expect(onDone).toHaveBeenCalledWith('Đã trả lại việc MUG-ABC61', expect.any(Function))
   })
 
   it('"resume" goes on with a paused task', async () => {
     const { onDone, press } = mount(sheet({ task: fields({ status: 'paused' }) }))
     await press('resume')
     expect(runs.resume).toHaveBeenCalledWith({ task: 'DT-0001' })
-    expect(onDone).toHaveBeenCalledWith('Đã tiếp tục MUG-ABC61', false)
+    expect(onDone).toHaveBeenCalledWith('Đã tiếp tục MUG-ABC61')
   })
 
   it('"cancel_fix" takes back a fix asked of a done order task', async () => {
     const { onDone, press } = mount(sheet({ task: fields({ work_type: 'order', status: 'done', fix_requested: 1 }) }))
     await press('cancel_fix')
     expect(runs.cancelFix).toHaveBeenCalledWith({ task: 'DT-0001', seen_status: 'done' })
-    expect(onDone).toHaveBeenCalledWith('Đã huỷ yêu cầu sửa file MUG-ABC61', false)
+    expect(onDone).toHaveBeenCalledWith('Đã huỷ yêu cầu sửa file MUG-ABC61')
   })
 
   it('"lock" locks the points, and says when the task moved before', async () => {
@@ -106,7 +105,7 @@ describe('useTaskActions, a button at a time', () => {
     const { result, onDone, press } = mount(sheet({ task: fields({ status: 'done' }) }))
     await press('lock')
     expect(runs.lock).toHaveBeenCalledWith({ tasks: '["DT-0001"]' })
-    expect(onDone).toHaveBeenCalledWith('Đã chốt điểm MUG-ABC61', false)
+    expect(onDone).toHaveBeenCalledWith('Đã chốt điểm MUG-ABC61')
     await press('lock')
     expect(onDone).toHaveBeenCalledTimes(1)
     expect(result.current.failure?.detail).toBe(MOVED)
@@ -135,8 +134,6 @@ describe('useTaskActions, what else opens a step', () => {
     act(() => may.result.current.back())
     expect(may.result.current.step).toBeNull()
     expect(mount(sheet({ actions: actions([], {}, NOT_NOW) }), { opening: 'pause' }).result.current.step).toBeNull()
-    const waiting = sheet({ task: fields({ status: 'submitted' }), rounds: [round()], actions: actions(['approve', 'return']) })
-    expect(mount(waiting, { decide: true }).result.current.step).toBe('decide')
   })
 
   it('opens the hand-in with the files dropped, for the designer who may hand in', async () => {
@@ -155,15 +152,16 @@ describe('useTaskActions, what else opens a step', () => {
     expect(result.current.step).toBeNull()
   })
 
-  it('lets a reviewer decide from the large picture', async () => {
+  it('leaves the decision to the page, from the foot and from the large picture', async () => {
     const waiting = sheet({ task: fields({ status: 'submitted' }), rounds: [round({ edits: 2 })], actions: actions(['approve', 'return']) })
-    const { result, onDone } = mount(waiting, { reviewer: true })
-    await act(async () => result.current.review!.onApprove!())
-    await waitFor(() => expect(runs.approve).toHaveBeenCalledWith({ task: 'DT-0001', seen_round: 1, seen_edits: 2 }))
-    expect(onDone).toHaveBeenCalledWith('Đã duyệt MUG-ABC61', true)
+    const { result, onDecide, press } = mount(waiting)
+    await press('return')
+    act(() => result.current.review!.onApprove!())
     act(() => result.current.review!.onReturn!())
-    expect(result.current.step).toBe('decide')
-    expect(mount(waiting).result.current.review).toBeUndefined()
+    expect(onDecide.mock.calls).toEqual([['return'], ['approve'], ['return']])
+    expect(result.current.step).toBeNull()
+    const reads = mount(sheet({ task: fields({ status: 'submitted' }), rounds: [round()], actions: actions(['approve']) }))
+    expect(reads.result.current.review).toEqual({ onApprove: expect.any(Function), onReturn: undefined })
   })
 })
 

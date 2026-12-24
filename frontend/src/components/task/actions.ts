@@ -16,9 +16,9 @@ export const NOT_NOW = 'Không làm được ở trạng thái này.'
 export const NO_RIGHT = 'Bạn không có quyền này.'
 const QUIET_REASONS = new Set([NO_RIGHT, NOT_NOW, 'Task nhập từ Lark chỉ để xem.', 'Điểm đã chốt.', ORDER_REFUSED])
 
-export type Step = 'decide' | 'claim' | 'submit' | 'edit' | 'recall' | 'assign' | 'update' | 'priority' | 'annotate' | 'revise' | 'category' | 'withdraw' | ReasonAction
-export type ButtonKey = Step | 'claim' | 'unclaim' | 'resume' | 'sibling' | 'lock' | 'cancel_fix'
-/** The steps a link may open the sheet at besides the decision (`?step=`): a card dropped on "Chờ duyệt" or "Tạm ngưng". */
+export type Step = 'claim' | 'submit' | 'edit' | 'recall' | 'assign' | 'update' | 'priority' | 'annotate' | 'revise' | 'category' | 'withdraw' | ReasonAction
+export type ButtonKey = Step | 'approve' | 'return' | 'claim' | 'unclaim' | 'resume' | 'sibling' | 'lock' | 'cancel_fix'
+/** The steps a link may open the page at (`?step=`): a card dropped on "Chờ duyệt" or "Tạm ngưng". */
 export type OpenStep = 'submit' | 'pause' | 'claim'
 
 export type EditKey = 'update' | 'assign' | 'annotate' | 'category'
@@ -29,7 +29,8 @@ export type EditOpen = (verb: string) => void
 export const BUTTONS: readonly { key: ButtonKey; label: string; variant?: 'primary' | 'danger' }[] = [
   { key: 'claim', label: 'Nhận việc', variant: 'primary' },
   { key: 'submit', label: 'Gửi duyệt', variant: 'primary' },
-  { key: 'decide', label: 'Duyệt kết quả', variant: 'primary' },
+  { key: 'return', label: 'Trả sửa' },
+  { key: 'approve', label: 'Duyệt', variant: 'primary' },
   { key: 'resume', label: 'Làm tiếp', variant: 'primary' },
   { key: 'recall', label: 'Rút về làm tiếp' },
   { key: 'update', label: 'Sửa yêu cầu' },
@@ -70,7 +71,6 @@ const shown = (state: DesignActionState): DesignActionState | null => (state.all
  */
 export function buttonStates(data: SheetData): Record<ButtonKey, DesignActionState | null> {
   const { actions } = data
-  const decide = actions.approve.allowed || actions.return.allowed ? ALLOWED : shown(actions.approve)
   // The same people as the priority (`design_withdraw`); the server refuses once a round exists, so the button is not offered then.
   const withdraw = actions.priority.allowed && WITHDRAWABLE.has(data.task.status) && !data.rounds.length ? ALLOWED : null
   return {
@@ -81,7 +81,8 @@ export function buttonStates(data: SheetData): Record<ButtonKey, DesignActionSta
     // Only the designer of the round waiting for a decision is offered it, as for "Trả lại việc".
     edit: actions.edit_submission?.allowed ? ALLOWED : null,
     recall: actions.recall_submission?.allowed ? ALLOWED : null,
-    decide: data.rounds.length ? decide : null,
+    return: data.rounds.length && actions.return.allowed ? ALLOWED : null,
+    approve: data.rounds.length ? shown(actions.approve) : null,
     assign: shown(actions.assign),
     update: shown(actions.update),
     // As the control it replaces: offered to whoever may change it, never as a refused move.
@@ -121,7 +122,7 @@ export function briefLock(data: SheetData): string | null {
 export const MORE = 'more'
 
 /** What a task waits for next, by the status a person reads (`columnOf`). */
-const NEXT_MOVE: Partial<Record<DesignTaskStatus, ButtonKey>> = { todo: 'claim', in_progress: 'submit', returned: 'submit', submitted: 'decide', paused: 'resume' }
+const NEXT_MOVE: Partial<Record<DesignTaskStatus, ButtonKey>> = { todo: 'claim', in_progress: 'submit', returned: 'submit', submitted: 'approve', paused: 'resume' }
 /** A refusal that names whose move it is: another person's, so it is no step of the reader's. */
 const OTHERS_MOVE = /^(Chỉ (người yêu cầu|designer)|Task đã giao cho|Không tự duyệt|.*chờ Creative Lead giao)/
 
@@ -130,14 +131,14 @@ const GIVEN_OUT = new Set<DesignTaskStatus>(['todo', 'in_progress', 'returned'])
 
 /**
  * The moves at the foot of the task page. The main one stands as a button, and beside it the one that goes with this state:
- * taking the work back while it waits, or giving the task to somebody. All else the person may do is in the menu. Of the
+ * sending the work back, taking it back while it waits, or giving the task to somebody. All else the person may do is in the menu. Of the
  * moves refused only the reader's own next step stands, with its reason: a move that is another person's is left out.
  */
 export function pageActions(entries: typeof BUTTONS, states: Record<ButtonKey, DesignActionState | null>, status: DesignTaskStatus): { shown: typeof BUTTONS; more: typeof BUTTONS } {
   const open = entries.filter((entry) => states[entry.key]?.allowed)
   const waiting = entries.filter((entry) => entry.key === NEXT_MOVE[status] && !open.includes(entry) && !OTHERS_MOVE.test(states[entry.key]?.reason ?? ''))
   const main = [...open.filter((entry) => entry.variant === 'primary'), ...waiting].slice(0, 1)
-  const beside = open.filter((entry) => entry.key === 'recall' || (entry.key === 'assign' && GIVEN_OUT.has(status) && main[0]?.key !== 'submit'))
+  const beside = open.filter((entry) => entry.key === 'recall' || entry.key === 'return' || (entry.key === 'assign' && GIVEN_OUT.has(status) && main[0]?.key !== 'submit'))
   const shown = [...beside, ...main]
   const calm = open.filter((entry) => entry.variant !== 'danger' && !shown.includes(entry))
   return { shown, more: [...calm, ...open.filter((entry) => entry.variant === 'danger')] }
