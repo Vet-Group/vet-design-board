@@ -84,6 +84,7 @@
    "description": "What the server read from each result image: size, DPI, transparency and warnings (JSON).",
    "fieldname": "file_check",
    "fieldtype": "Long Text",
+   "ignore_xss_filter": 1,
    "label": "Kiểm tra ảnh",
    "read_only": 1
   },
@@ -115,7 +116,7 @@
  "index_web_pages_for_search": 0,
  "istable": 1,
  "links": [],
- "modified": "2026-12-16 13:00:00.000000",
+ "modified": "2026-12-25 00:45:00.000000",
  "modified_by": "Administrator",
  "module": "VET Design Board",
  "name": "VET Design Task Round",
