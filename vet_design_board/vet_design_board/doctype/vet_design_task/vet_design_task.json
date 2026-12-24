@@ -362,6 +362,7 @@
    "description": "Work type `order`: the shape of the customer's brief, as JSON, for a designer who has not claimed the task: the names of the fields shown, how many are pictures and whether anything was typed, never a value (`core.design_order.brief_shape`).",
    "fieldname": "brief_shape",
    "fieldtype": "Small Text",
+   "ignore_xss_filter": 1,
    "label": "Hình dạng brief",
    "no_copy": 1,
    "read_only": 1
@@ -442,6 +443,7 @@
    "description": "The Lark fields of the row the board does not model, as JSON.",
    "fieldname": "legacy_data",
    "fieldtype": "Long Text",
+   "ignore_xss_filter": 1,
    "label": "Dữ liệu Lark khác",
    "permlevel": 1
   },
@@ -487,7 +489,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-24 19:00:00.000000",
+ "modified": "2026-12-25 02:00:00.000000",
  "modified_by": "Administrator",
  "module": "VET Design Board",
  "name": "VET Design Task",

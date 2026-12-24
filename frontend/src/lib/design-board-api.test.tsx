@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, renderHook, waitFor } from '@testing-library/react'
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { FrappeContext, useFrappeGetCall, useSWRConfig } from 'frappe-react-sdk'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -616,6 +616,8 @@ describe('usePrefetchDesignTask', () => {
   const wrapper = ({ children }: { children: ReactNode }) => <FrappeContext.Provider value={{ call: { get, post: vi.fn() } } as never}>{children}</FrappeContext.Provider>
   const TASK = 'vet_design_board.screens.design_board.task'
   afterEach(() => {
+    // A sheet left mounted over a cached answer reads again a frame later, into the count of the next test.
+    cleanup()
     get.mockReset()
     vi.useRealTimers()
   })

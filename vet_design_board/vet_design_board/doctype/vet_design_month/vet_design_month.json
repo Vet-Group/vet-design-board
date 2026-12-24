@@ -106,6 +106,7 @@
    "description": "The parameters the close used, as JSON.",
    "fieldname": "params_json",
    "fieldtype": "Long Text",
+   "ignore_xss_filter": 1,
    "label": "Tham số khi chốt",
    "read_only": 1
   },
@@ -124,7 +125,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-05 18:00:00.000000",
+ "modified": "2026-12-25 00:45:00.000000",
  "modified_by": "Administrator",
  "module": "VET Design Board",
  "name": "VET Design Month",
