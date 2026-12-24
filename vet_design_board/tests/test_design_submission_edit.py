@@ -277,3 +277,49 @@ class TestDecisionOnAnEdit(EditCase):
 		self.assertEqual(self.edit(task, [self.url(first)], seen_edits=1, links=None)["edits"], 2)
 		assert_round(first)
 		self.assertEqual(self.field(task, "has_mockup"), 1)
+
+	def test_a_picture_of_the_mockups_never_becomes_a_result_by_an_edit(self):
+		data = picture()
+		mockup, again = (self.as_user(DRAWER, private_upload, data) for _ in range(2))
+		result, other = self.upload(b"image a"), self.upload(b"image b")
+		task = self.new(designer=DRAWER)["task"]
+		self.as_user(DRAWER, design_task.claim, task, "todo")
+		self.as_user(
+			DRAWER,
+			design_task.submit,
+			task,
+			"in_progress",
+			result_files=[result.name],
+			mockups=[mockup.name],
+		)
+		with self.assertRaisesRegex(frappe.ValidationError, "không vừa là"):
+			self.edit(task, [self.url(result), again.name], links=None)
+		self.assertFalse(frappe.db.get_value("File", again.name, "attached_to_name"))
+		self.assertEqual(
+			frappe.db.get_value(ROUND, {"parent": task, "round_no": 1}, ["result_files", "edits"]),
+			(self.url(result), 0),
+		)
+		# Taken out of an earlier round as a result, sent as the mockup of the next: it cannot be put back there.
+		third = self.new(designer=DRAWER)["task"]
+		data = picture()
+		first, second = (self.as_user(DRAWER, private_upload, data) for _ in range(2))
+		self.as_user(DRAWER, design_task.claim, third, "todo")
+		self.as_user(DRAWER, design_task.submit, third, "in_progress", result_files=[first.name, other.name])
+		self.edit(third, [self.url(other)], links=None)
+		self.as_user(DRAWER, design_task.recall_submission, third, 1, 1)
+		self.as_user(
+			DRAWER, design_task.submit, third, "in_progress", result_links=LINK, mockups=[second.name]
+		)
+		with self.assertRaisesRegex(frappe.ValidationError, "không vừa là"):
+			self.as_user(
+				DRAWER,
+				design_task.edit_submission,
+				third,
+				2,
+				0,
+				result_links=LINK,
+				result_files=[self.url(first)],
+			)
+		self.assertEqual(
+			frappe.db.get_value("File", first.name, "attached_to_field"), design_task.REMOVED_RESULT
+		)

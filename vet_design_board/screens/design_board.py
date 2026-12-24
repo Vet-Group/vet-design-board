@@ -1947,7 +1947,7 @@ def mockup(task: str) -> Response:
 		return _picture(tags[task_cover.THUMB], small, task_cover.CONTENT_TYPE)
 	try:
 		content = file.get_content(encodings=[])
-		with Image.open(io.BytesIO(content), formats=list(design_task.MOCKUP_TYPES)) as image:
+		with Image.open(io.BytesIO(content), formats=design_task.MOCKUP_FORMATS) as image:
 			kind = design_task.MOCKUP_TYPES.get(image.format)
 	except (*task_cover.UNREADABLE, StorageUnavailable):
 		kind = None
@@ -2155,12 +2155,12 @@ def _thumbs(doc) -> dict[str, str]:
 	files = frappe.get_all(
 		"File",
 		filters={"attached_to_doctype": TASK, "attached_to_name": doc.name, "file_url": ["in", urls]},
-		fields=["file_url", "content_hash"],
+		fields=["file_url", "content_hash", "attached_to_field"],
 	)
 	return {
 		f.file_url: thumbs.url_for(base, task_cover.thumb_key(f.content_hash))
 		for f in files
-		if f.content_hash
+		if f.content_hash and f.attached_to_field != design_task.MOCKUP
 	}
 
 

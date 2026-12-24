@@ -13,10 +13,10 @@ from frappe.tests import IntegrationTestCase
 from frappe.utils import getdate, now_datetime
 from PIL import Image
 from pypdf import PdfWriter
-from vet_erp.contract import access, testing
+from vet_erp.contract import access, testing, thumbs
 from vet_erp.contract.testing import on_another_connection
 
-from vet_design_board import design_comment, design_sku, design_task, task_cover
+from vet_design_board import design_comment, design_sku, design_task, file_check, task_cover
 from vet_design_board.design_board_setup import (
 	CATEGORY,
 	COMMENT,
@@ -43,6 +43,7 @@ from vet_design_board.tests.design_board_testing import (
 	SELLER_B,
 	DesignBoardCase,
 	not_mockups,
+	phone_jpeg,
 	picture,
 	private_upload,
 )
@@ -958,6 +959,115 @@ class TestMockups(TaskCase):
 			self.assertEqual(
 				self.as_user(DRAWER, design_task._mockups, [file.name], 1), [(file.name, file.file_url)]
 			)
+
+	def test_a_mockup_too_heavy_for_a_preview_is_refused(self):
+		file = self.as_user(DRAWER, private_upload, picture())
+		size = len(file.get_content(encodings=[]))
+		with patch.object(task_cover, "MAX_BYTES", size - 1):
+			with (
+				patch.object(type(file), "get_content", side_effect=AssertionError("read")),
+				self.assertRaisesRegex(frappe.ValidationError, "quá lớn"),
+			):
+				self.submit(0, result_links=LINK, mockups=[file.name])
+			self.assert_not_sent()
+			# The size of the File says less than its bytes.
+			frappe.db.set_value("File", file.name, "file_size", 1)
+			with self.assertRaisesRegex(frappe.ValidationError, "quá lớn"):
+				self.submit(0, result_links=LINK, mockups=[file.name])
+			self.assert_not_sent()
+		with patch.object(task_cover, "MAX_BYTES", size):
+			self.assertEqual(self.submit(0, result_links=LINK, mockups=[file.name]), "submitted")
+
+	def test_an_upload_changed_since_it_was_checked_is_refused_and_nothing_stays(self):
+		"""Another request makes the File public, or gives it another URL, between the check and the attaching."""
+		real = design_task._attach
+		for role in ("result", "mockup"):
+			for change in ({"is_private": 0}, {"file_url": "/private/files/other.png"}):
+				files = [self.as_user(DRAWER, private_upload, picture()) for _ in range(2)]
+				moved = files[0] if role == "result" else files[1]
+
+				def attach(*args, moved=moved, change=change):
+					frappe.db.set_value("File", moved.name, change)
+					real(*args)
+
+				# The request that is refused is rolled back whole, so nothing of it may be committed before.
+				frappe.db.savepoint("request")
+				with (
+					self.subTest(role=role, change=change),
+					patch.object(frappe.db, "commit", side_effect=AssertionError("committed")),
+					patch.object(design_task, "_attach", side_effect=attach),
+					self.assertRaisesRegex(frappe.ValidationError, "Tải ảnh lên trước"),
+				):
+					self.as_user(
+						DRAWER,
+						design_task.submit,
+						self.task,
+						"in_progress",
+						result_files=[files[0].name],
+						mockups=[files[1].name],
+					)
+				frappe.db.rollback(save_point="request")
+				self.assert_not_sent()
+				self.assertEqual(frappe.db.count("VET Design Task Round", {"parent": self.task}), 0)
+
+	def test_two_uploads_of_one_picture_are_not_result_and_mockup(self):
+		data = picture()
+		one, other = (self.as_user(DRAWER, private_upload, data) for _ in range(2))
+		self.assertNotEqual(one.name, other.name)
+		self.assertEqual(one.file_url, other.file_url)
+		with self.assertRaisesRegex(frappe.ValidationError, "không vừa là"):
+			self.as_user(
+				DRAWER,
+				design_task.submit,
+				self.task,
+				"in_progress",
+				result_files=[one.name],
+				mockups=[other.name],
+			)
+		self.assert_not_sent()
+
+	def test_a_mockup_of_an_earlier_round_never_answers_for_a_result(self):
+		data = picture()
+		mockup, result = (
+			self.as_user(DRAWER, private_upload, data, name) for name in ("mockup.png", "result.png")
+		)
+		self.submit(mockups=[mockup.name])
+		self.as_user(DRAWER, design_task.recall_submission, self.task, 1, 0)
+		self.as_user(DRAWER, design_task.submit, self.task, "in_progress", result_files=[result.name])
+		self.assertEqual(result.file_url, mockup.file_url)
+		# Whichever File the database gives first.
+		for first, last in ((mockup, result), (result, mockup)):
+			frappe.db.set_value("File", first.name, "creation", "2026-01-01")
+			frappe.db.set_value("File", last.name, "creation", "2026-01-02")
+			with self.subTest(first=first.file_name):
+				self.assertEqual(task_cover._source(self.task).name, result.name)
+				(facts,) = file_check._facts(self.task, result.file_url)
+				self.assertEqual(facts["file"], "result.png")
+		frappe.db.delete("File", {"name": result.name})
+		self.assertIsNone(task_cover.pick(self.task))
+		(facts,) = file_check._facts(self.task, result.file_url)
+		self.assertEqual(facts["warnings"], [file_check.UNREADABLE_IMAGE])
+
+	def test_a_phone_picture_with_a_second_one_inside_is_a_mockup(self):
+		data = phone_jpeg()
+		self.assertEqual(Image.open(io.BytesIO(data)).format, "MPO")
+		file = self.as_user(DRAWER, private_upload, data, "phone.jpg")
+		self.assertEqual(self.submit(mockups=[file.name]), "submitted")
+		made = {}
+		with (
+			patch.object(thumbs, "enabled", return_value=True),
+			patch.object(thumbs, "put", side_effect=lambda key, body, kind: made.update({key: (body, kind)})),
+		):
+			task_cover.make_thumbs(self.task, [file.file_url])
+		((key, (body, kind)),) = made.items()
+		self.assertEqual((key, kind), (task_cover.thumb_key(file.content_hash), "image/webp"))
+		small = Image.open(io.BytesIO(body))
+		self.assertEqual((small.format, small.size), ("WEBP", (256, 171)))
+		# The first of its two pictures.
+		first = Image.open(io.BytesIO(data)).convert("RGB").getpixel((300, 200))
+		self.assertTrue(
+			all(abs(a - b) < 12 for a, b in zip(small.convert("RGB").getpixel((128, 85)), first, strict=True))
+		)
 
 	def test_the_thumbnails_of_the_results_and_of_the_mockups_are_made(self):
 		with patch.object(task_cover, "queue_thumbs") as queued:

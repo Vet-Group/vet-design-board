@@ -104,9 +104,13 @@ EDITED = "Designer vừa sửa kết quả. Xem lại rồi duyệt."
 REMOVED_RESULT = "removed_result"
 # `attached_to_field` of the File of a mockup, the field of the round that lists its URL.
 MOCKUP = "mockup_files"
-# What a mockup may be, by its bytes, and the media type its name must then give.
-MOCKUP_TYPES = {"PNG": "image/png", "JPEG": "image/jpeg", "WEBP": "image/webp"}
+# What a mockup may be, by its bytes, and the media type its name must then give. A phone writes a JPEG that holds a
+# second picture (a gain map): Pillow opens it as a JPEG and calls it MPO, a browser shows the first picture.
+MOCKUP_FORMATS = ("PNG", "JPEG", "WEBP")
+MOCKUP_TYPES = {"PNG": "image/png", "JPEG": "image/jpeg", "MPO": "image/jpeg", "WEBP": "image/webp"}
 NOT_MOCKUP = "Mockup phải là ảnh PNG, JPG hoặc WEBP."
+MOCKUP_TOO_LARGE = "Mockup quá lớn, hãy gửi ảnh nhỏ hơn."
+RESULT_IS_MOCKUP = "Một file không vừa là kết quả vừa là mockup."
 TOO_MANY_FILES = "Mỗi lần gửi tối đa {0} file, tính cả mockup."
 # Besides the person who asked for a task, who may change how soon it is wanted.
 PRIORITY_ROLES = frozenset({CREATIVE_LEAD, "VET Operations Lead", "System Manager"})
@@ -404,8 +408,8 @@ def _own_files(
 
 def _mockups(value, limit: int) -> list[tuple[str, str]]:
 	"""The mockups a person sends with a round, at most `limit`, as `_own_files` gives them: each a PNG, JPEG or WebP by
-	its bytes, which the name must agree with, of no more pixels than a preview is made from. Only the header of the image
-	is read. The File checked is the one `_attach` then takes, by its name."""
+	its bytes, which the name must agree with, of no more bytes and pixels than a preview is made from. Only the header of
+	the image is decoded. The File checked is the one `_attach` then takes, by its name."""
 	from vet_design_board import task_cover
 
 	files = _own_files(value, types=IMAGE_TYPES)
@@ -413,8 +417,14 @@ def _mockups(value, limit: int) -> list[tuple[str, str]]:
 		frappe.throw(_("Mỗi lần gửi tối đa {0} mockup.").format(limit))
 	for name, url in files:
 		file = frappe.get_doc("File", name)
+		# Before its content is read; what the storage then gives is measured too, as the size is only a field.
+		if cint(file.file_size) > task_cover.MAX_BYTES:
+			frappe.throw(_(MOCKUP_TOO_LARGE))
 		try:
-			with Image.open(io.BytesIO(file.get_content(encodings=[])), formats=list(MOCKUP_TYPES)) as image:
+			content = file.get_content(encodings=[])
+			if len(content) > task_cover.MAX_BYTES:
+				frappe.throw(_(MOCKUP_TOO_LARGE))
+			with Image.open(io.BytesIO(content), formats=MOCKUP_FORMATS) as image:
 				kind, pixels = MOCKUP_TYPES.get(image.format), image.width * image.height
 		except task_cover.UNREADABLE:
 			kind, pixels = None, 0
@@ -422,15 +432,17 @@ def _mockups(value, limit: int) -> list[tuple[str, str]]:
 		if named != {kind}:
 			frappe.throw(_(NOT_MOCKUP))
 		if pixels > task_cover.MAX_PIXELS:
-			frappe.throw(_("Mockup quá lớn, hãy gửi ảnh nhỏ hơn."))
+			frappe.throw(_(MOCKUP_TOO_LARGE))
 	return files
 
 
 def with_mockups(files: list[tuple[str, str]], value, limit: int) -> list[tuple[str, str]]:
-	"""`_mockups` for a round that hands in `files`: no File is both, and the two together are one round's files."""
+	"""`_mockups` for a round that hands in `files`: no File is both, nor two uploads of the same bytes, which share the
+	URL the round keeps, and the two together are one round's files."""
 	mockups = _mockups(value, limit)
-	if {name for name, _url in files} & {name for name, _url in mockups}:
-		frappe.throw(_("Một file không vừa là kết quả vừa là mockup."))
+	# File names and URLs together: a URL starts with a slash, so neither is ever taken for the other.
+	if {part for file in files for part in file} & {part for file in mockups for part in file}:
+		frappe.throw(_(RESULT_IS_MOCKUP))
 	if len(files) + len(mockups) > MAX_FILES:
 		frappe.throw(_(TOO_MANY_FILES).format(MAX_FILES))
 	return mockups
@@ -442,13 +454,15 @@ def _lines(files: list[tuple[str, str]]) -> str | None:
 
 
 def _attach(task: str, files: list[tuple[str, str]], field: str | None = None) -> None:
-	"""Attach each file while it is still the person's and attached to nothing: of two requests sending the same
-	upload, the second is refused. `field` says what the File is to the task (`MOCKUP`)."""
-	for name, _url in files:
+	"""Attach each file while it is still as it was checked: the person's, attached to nothing, private and at the URL the
+	round keeps. Of two requests sending the same upload, the second is refused. `field` says what the File is to the
+	task (`MOCKUP`)."""
+	for name, url in files:
 		frappe.db.sql(
 			"update `tabFile` set attached_to_doctype = %s, attached_to_name = %s, attached_to_field = %s "
-			"where name = %s and owner = %s and ifnull(attached_to_name, '') = ''",
-			(TASK, task, field, name, frappe.session.user),
+			"where name = %s and owner = %s and ifnull(attached_to_name, '') = '' and is_private = 1 "
+			"and binary file_url = %s",
+			(TASK, task, field, name, frappe.session.user, url),
 		)
 		if frappe.db._cursor.rowcount != 1:
 			frappe.throw(_("Tải ảnh lên trước rồi mới gửi kèm."))
@@ -924,8 +938,12 @@ def edit_submission(
 	urls = list(dict.fromkeys(url for _name, url in files))
 	if not links and not urls:
 		frappe.throw(_("Cần ít nhất một link hoặc ảnh kết quả."))
-	# An edit never touches the mockups of the round, but they count among its files.
-	if len(urls) + len((row.mockup_files or "").splitlines()) > MAX_FILES:
+	# An edit never touches the mockups of the round, but they count among its files and none becomes a result, also not
+	# through another upload of the same bytes or an image put back.
+	mockups = (row.mockup_files or "").splitlines()
+	if set(urls) & set(mockups):
+		frappe.throw(_(RESULT_IS_MOCKUP))
+	if len(urls) + len(mockups) > MAX_FILES:
 		frappe.throw(_(TOO_MANY_FILES).format(MAX_FILES))
 	changes = _edit_note(row.result_links, links, old, urls)
 	if not changes:

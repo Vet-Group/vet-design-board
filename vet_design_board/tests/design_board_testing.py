@@ -53,6 +53,14 @@ def picture(kind: str = "PNG", size: tuple[int, int] = (8, 8)) -> bytes:
 	return out.getvalue()
 
 
+def phone_jpeg() -> bytes:
+	"""A JPEG that holds a second picture, as a phone writes one with a gain map: Pillow names it MPO."""
+	out = io.BytesIO()
+	first, second = (Image.new("RGB", (600, 400), tuple(os.urandom(3))) for _ in range(2))
+	first.save(out, "MPO", save_all=True, append_images=[second])
+	return out.getvalue()
+
+
 def private_upload(data: bytes, name: str = "mockup.png", **values):
 	"""A File of the session user with `data`, private and attached to nothing unless `values` say otherwise."""
 	return frappe.get_doc(

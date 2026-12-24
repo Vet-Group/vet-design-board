@@ -1343,6 +1343,51 @@ class TestMockup(OrderTaskCase):
 		with self.assertRaisesRegex(frappe.ValidationError, "Tải ảnh lên trước"):
 			self.as_user(DRAWER, design_task._attach, task, second, design_task.MOCKUP)
 
+	def test_an_upload_changed_since_it_was_checked_is_refused_and_nothing_is_written(self):
+		"""Another request makes the File public, or gives it another URL, between the check and the attaching."""
+		task = self.claimed()
+		real = design_task._attach
+		for role in ("print file", "mockup"):
+			for change in ({"is_private": 0}, {"file_url": "/private/files/other.png"}):
+				file, mockup = self.board_file(self.master(), "front.png", DRAWER), self.mockup()
+				moved = file if role == "print file" else mockup
+
+				def attach(*args, moved=moved, change=change):
+					frappe.db.set_value("File", moved.name, change)
+					real(*args)
+
+				with (
+					self.subTest(role=role, change=change),
+					patch.object(design_task, "_attach", side_effect=attach),
+					self.assertRaisesRegex(frappe.ValidationError, "Tải ảnh lên trước"),
+				):
+					self.as_user(
+						DRAWER,
+						design_task.submit,
+						task,
+						"in_progress",
+						result_files=[file.name],
+						mockups=[mockup.name],
+					)
+				self.assert_nothing_written(task, file, mockup)
+				self.assertFalse(frappe.db.exists("VET Artwork", {"parent": DESIGN}))
+
+	def test_two_uploads_of_one_picture_are_not_print_file_and_mockup(self):
+		task, data = self.claimed(), self.master()
+		file, mockup = self.board_file(data, "front.png", DRAWER), self.mockup(data=data, name="front.png")
+		self.assertNotEqual(file.name, mockup.name)
+		self.assertEqual(file.file_url, mockup.file_url)
+		with self.assertRaisesRegex(frappe.ValidationError, "không vừa là"):
+			self.as_user(
+				DRAWER,
+				design_task.submit,
+				task,
+				"in_progress",
+				result_files=[file.name],
+				mockups=[mockup.name],
+			)
+		self.assert_nothing_written(task, file, mockup)
+
 	def test_vet_erp_is_told_where_the_mockup_of_the_newest_round_is_read(self):
 		task = self.claimed()
 

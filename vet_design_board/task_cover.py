@@ -90,7 +90,11 @@ def _source(task: str) -> frappe._dict | None:
 	files = [
 		f
 		for f in attached
-		if _is_image(f.file_url) and (f.file_size or 0) <= MAX_BYTES and _stem(f.file_url) not in customer
+		if _is_image(f.file_url)
+		and (f.file_size or 0) <= MAX_BYTES
+		and _stem(f.file_url) not in customer
+		# A mockup of another round may hold the bytes of a result, and so its URL: it never answers for it.
+		and f.attached_to_field != design_task.MOCKUP
 	]
 	by_url = {f.file_url: f for f in files}
 	rounds = frappe.get_all(

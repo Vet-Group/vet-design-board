@@ -2,6 +2,7 @@
 shows: who may see it is asked at every opening, whatever is missing is one refusal, and nothing is locked."""
 
 import io
+import os
 import threading
 from unittest.mock import MagicMock, patch
 
@@ -16,7 +17,7 @@ from werkzeug.wrappers import Request
 from vet_design_board import design_order, design_task, task_cover
 from vet_design_board.design_board_setup import ROUND, STORE, TASK
 from vet_design_board.screens import design_board
-from vet_design_board.tests.design_board_testing import picture, private_upload
+from vet_design_board.tests.design_board_testing import phone_jpeg, picture, private_upload
 from vet_design_board.tests.test_design_order import (
 	APPROVER,
 	DESIGN,
@@ -89,6 +90,43 @@ class TestWhoSeesIt(MockupCase):
 			with self.subTest(user=user):
 				self.assert_refused(user)
 
+	def test_an_order_that_shares_the_design_does_not_open_the_mockup_of_the_other(self):
+		mine, store = self.line, self.store()
+		(self.line,) = self.lines_of(self.ingest(sku=DESIGN, serial=7, resolve=False))
+		order = frappe.db.get_value("VET Order Line", self.line, "order")
+		self.assertNotEqual(order, frappe.db.get_value("VET Order Line", mine, "order"))
+		frappe.db.set_value("VET Order", order, "store", ELSEWHERE)
+		pairs = [(mine, "front"), (self.line, "front")]
+		self.assertEqual(
+			self.as_user(FAR, design_board.erp_design.order_numbers_of_tasks, pairs), {pairs[1]: order}
+		)
+		# Whoever opens the second order is told the address of the task of the design, and cannot open it.
+		(told,) = design_order.of_designs([(DESIGN, "front")])
+		self.assertEqual((told["task"], told["line"]), (self.task, mine))
+		self.assertTrue(told["mockup"].endswith(self.task))
+		self.assert_refused(FAR)
+		# The mockup of a task of their own order opens, and is closed to the readers of the first order alone.
+		with patch.object(self, "store", return_value=store):
+			task = self.claimed()
+		data = picture()
+		self.hand_in(
+			task,
+			data=self.master(pixel=(1, 2, 3, 255)),
+			mockups=[self.as_user(DRAWER, private_upload, data).name],
+		)
+		self.assertEqual(self.get(FAR, task).get_data(), data)
+		self.assert_refused(NEAR, task=task)
+		self.assertEqual(self.get(NEAR).get_data(), self.data)
+		self.assert_refused(FAR)
+
+	def test_a_reader_from_fulfillment_is_told_the_address_as_a_mockup_only(self):
+		sheet = self.as_user(NEAR, design_board.task, self.task)
+		# The short answer: no comment, though the hand-in and its events are there.
+		self.assertFalse(self.as_user(NEAR, design_board._reads, frappe.get_doc(TASK, self.task)))
+		self.assertEqual(sheet["rounds"][-1].pop("mockups"), [self.file.file_url])
+		self.assertNotIn(self.file.file_url, frappe.as_json(sheet))
+		self.assertNotIn("has_mockup", frappe.as_json(sheet))
+
 	def test_a_right_taken_away_closes_a_picture_seen_before(self):
 		tag = self.get(NEAR).headers["ETag"]
 		self.assertEqual(self.get(NEAR, seen=tag).status_code, 304)
@@ -138,11 +176,15 @@ class TestWhoSeesIt(MockupCase):
 
 class TestWhatIsShown(MockupCase):
 	def test_the_file_is_served_by_the_type_of_its_bytes(self):
-		for kind, name, media in (("JPEG", "a.jpg", "image/jpeg"), ("WEBP", "b.webp", "image/webp")):
+		for kind, name, media in (
+			("JPEG", "a.jpg", "image/jpeg"),
+			("MPO", "c.jpg", "image/jpeg"),
+			("WEBP", "b.webp", "image/webp"),
+		):
 			self.as_user(APPROVER, design_order.request_fix, DESIGN, "front", "Fix")
-			data = picture(kind)
+			data = phone_jpeg() if kind == "MPO" else picture(kind)
 			file = self.as_user(DRAWER, private_upload, data, name)
-			self.hand_in(self.task, data=self.master(pixel=(*data[-3:], 255)), mockups=[file.name])
+			self.hand_in(self.task, data=self.master(pixel=(*os.urandom(3), 255)), mockups=[file.name])
 			answer = self.get()
 			with self.subTest(kind):
 				self.assertEqual((answer.content_type, answer.get_data()), (media, data))
@@ -197,6 +239,8 @@ class TestWhatIsShown(MockupCase):
 			other.name,
 			{"file_url": self.file.file_url, "attached_to_doctype": TASK, "attached_to_name": self.task},
 		)
+		tag = self.get().headers["ETag"]
+		self.assertEqual(self.get(seen=tag).status_code, 304)
 		for change in (
 			{"attached_to_name": "elsewhere"},
 			{"attached_to_field": None},
@@ -207,10 +251,12 @@ class TestWhatIsShown(MockupCase):
 			frappe.db.set_value("File", self.file.name, change)
 			with self.subTest(change):
 				self.assert_refused()
+				self.assert_refused(seen=tag)
 			frappe.db.set_value("File", self.file.name, before)
 		self.assertEqual(self.get().status_code, 200)
 		frappe.db.delete("File", {"name": self.file.name})
 		self.assert_refused()
+		self.assert_refused(seen=tag)
 
 	def test_bytes_that_are_gone_or_no_picture_are_the_same_refusal(self):
 		file = type(self.file)
