@@ -3,9 +3,11 @@ import { createPortal } from 'react-dom'
 import { Button, Notice, type UiError } from '@vet/ui'
 import { checkAgainst, LEAST_SIZE, printSize } from '../../lib/file-facts'
 import type { MoveRunner } from '../../lib/design-board-api'
+import { FOOT_BUTTON } from './action-bar'
+import { ConfirmSend } from './confirm-send'
 import type { DesignBoardOptions, DesignTaskRound, DesignTaskSheet as SheetData } from '../../types/design-board'
-import { PREVIEW_TYPES, resultTakes, SendCategory, SendLinks, SendNote, SendWord, useSendResult, type StepDone } from '../design-task-dialogs'
-import type { useFreshFiles } from './fresh-files'
+import { PREVIEW_TYPES, resultTakes, SendCategory, SendLinks, SendNote, type SendLack, SendWord, useSendResult, type StepDone } from '../design-task-dialogs'
+import type { FreshFile, useFreshFiles } from './fresh-files'
 import { takesNasLink } from './order-block'
 import { DropFrame, FileRows, useFilePicker } from './upload-zone'
 
@@ -17,6 +19,7 @@ export interface FormSlots {
 }
 
 const SENT_LINE = 'Chưa gửi được. File vẫn giữ trên màn.'
+const joined = (parts: readonly string[]): string => (parts.length > 1 ? `${parts.slice(0, -1).join(', ')} và ${parts.at(-1)}` : (parts[0] ?? ''))
 
 /**
  * The hand-in on the task page itself: the place to drop a file is the empty half of the stage, and under the stage stand
@@ -36,6 +39,7 @@ export function SubmitPanel({
   unsentRef,
   takeRef,
   sendingRef,
+  action,
   noteTo,
   move,
   onDone,
@@ -58,7 +62,9 @@ export function SubmitPanel({
   takeRef: RefObject<((files: File[]) => void) | null>
   /** The files are up and the result is being handed in: what the page reads now may be this very hand-in. */
   sendingRef: RefObject<boolean>
-  /** Who reads the note. */
+  /** The words of the button that sends (`wordsOf`). */
+  action: string
+  /** Who reads the note, and decides where somebody does. */
   noteTo: string
   move: MoveRunner
   onDone: StepDone
@@ -74,12 +80,32 @@ export function SubmitPanel({
       open.current = false
     }
   }, [])
-  const form = useSendResult({ task, options, pinned, images, move, gone: () => !open.current, sendingRef, onDone, onFail })
+  const round = data.rounds.length + 1
+  const number = data.order?.order
+  const form = useSendResult({
+    task,
+    options,
+    pinned,
+    images,
+    move,
+    gone: () => !open.current,
+    sendingRef,
+    sayOf: (state) => (state === null ? `Đã gửi V${round} cho ${noteTo} duyệt.` : state === 'taken_in' && number ? `Đã gửi vào đơn ${number}.` : null),
+    onDone,
+    onFail,
+  })
   const { order, byLink, changed } = form
   const video = task.work_type === 'video'
   const [linking, setLinking] = useState(video)
   const nas = takesNasLink(data)
-  const picker = useFilePicker({ files: images.files, onChange: images.setFiles, ...(byLink ? { max: 1, types: PREVIEW_TYPES } : resultTakes(task)), busy: form.busy, quiet, takeRef })
+  /** Pressed too early: what is missing says so where it stands. */
+  const [early, setEarly] = useState(false)
+  /** The files the question before an order's hand-in was asked about: other files are another question. */
+  const [asking, setAsking] = useState<readonly File[] | null>(null)
+  const asked = asking !== null && asking === images.files && !form.busy && !form.lacks.length
+  const linksField = useRef<HTMLDivElement>(null)
+  const categoryField = useRef<HTMLDivElement>(null)
+  const picker = useFilePicker({ files: images.files, onChange: images.setFiles, ...(byLink ? { max: 1, types: PREVIEW_TYPES } : resultTakes(task)), busy: form.busy, quiet: quiet || asked, takeRef })
   useEffect(() => {
     unsentRef.current = changed
     return () => {
@@ -109,7 +135,6 @@ export function SubmitPanel({
   // A preview of a file on the NAS is no print file, and only an order asks for a print size.
   const specs = order && !byLink ? (data.order?.print_specs ?? []) : []
   const name = byLink ? 'ảnh xem trước' : order ? 'Print file' : 'file thiết kế'
-  const round = data.rounds.length + 1
   const size = order ? printSize(specs) : null
   const lines = video
     ? ['Video gửi bằng link kết quả. Ảnh xem trước thả vào đây.', 'PNG hoặc JPG, tối đa 50 MB.']
@@ -119,9 +144,25 @@ export function SubmitPanel({
       ]
   const title = byLink || video ? 'Thả ảnh xem trước vào đây' : data.rounds.length && !order ? `Thả bản sửa V${round} vào đây` : `Thả ${name} vào đây`
   const noteId = `send-${task.name}`
+  // A video is sent by its link: that is the field to fill, though a picture alone goes too.
+  const lackIn = (lack: SendLack) => early && form.lacks.includes(lack)
+  const lackName: Record<SendLack, string> = { link: 'link NAS', file: video ? 'link kết quả' : name, category: 'loại thiết kế' }
+  const left = form.pins.length - form.fixed.length
+  const note = form.busy ? 'Đang tải file lên.' : form.lacks.length ? `Còn thiếu ${joined(form.lacks.map((lack) => lackName[lack]))}.` : left > 0 ? `Còn ${left} chỗ chưa đánh dấu đã sửa.` : next
+  const press = () => {
+    const [first] = form.lacks
+    if (!first) return order ? setAsking(images.files) : form.send()
+    setEarly(true)
+    const place = first === 'category' ? categoryField.current : first === 'link' || video ? linksField.current : slots.zone
+    place?.querySelector<HTMLElement>('input, textarea, button')?.focus()
+  }
+  const checksOf = ({ facts }: FreshFile) => facts && checkAgainst(facts, specs, !order && !video)
+  const words = byLink ? 'Gửi link Print file' : action
+  const [entry] = images.fresh
+  const category = form.kept || !form.scored ? task.category : form.category
   return (
     <section aria-label="Gửi kết quả" className="grid min-w-0 scroll-mb-24 grid-cols-1 gap-3">
-      {slots.zone ? createPortal(<DropFrame picker={picker} name={name} title={title} lines={lines} />, slots.zone) : null}
+      {slots.zone ? createPortal(<DropFrame picker={picker} name={name} title={title} lines={lines} wanted={lackIn('file') && !video ? `Thả ${name} vào nửa “Sau” trước khi gửi.` : null} />, slots.zone) : null}
       <SendWord pinned={pinned} form={form} />
       <div className="min-w-0">
         <h3 className="m-0 mb-2 text-[14px] font-semibold">{byLink || video ? 'Ảnh xem trước' : order ? 'Print file' : 'File thiết kế'}</h3>
@@ -130,7 +171,7 @@ export function SubmitPanel({
           name={name}
           files={images.fresh}
           progress={images.progress}
-          checksOf={({ facts }) => facts && checkAgainst(facts, specs, !order && !video)}
+          checksOf={checksOf}
           failed={refusal !== null}
         >
           {refusal ? (
@@ -139,7 +180,7 @@ export function SubmitPanel({
                 tone="danger"
                 title={refusal}
                 action={
-                  form.missing ? undefined : (
+                  form.lacks.length ? undefined : (
                     <Button size="sm" className="mobile:h-11" onClick={form.send}>
                       Gửi lại
                     </Button>
@@ -161,20 +202,44 @@ export function SubmitPanel({
           </Button>
         ) : null}
       </div>
-      {byLink || linking ? <SendLinks form={form} /> : null}
+      {byLink || linking ? (
+        <div ref={linksField}>
+          <SendLinks form={form} error={lackIn('link') ? 'Dán link NAS trước khi gửi.' : video && lackIn('file') ? 'Dán link kết quả trước khi gửi.' : undefined} />
+        </div>
+      ) : null}
       <div className="grid grid-cols-2 items-start gap-3.5 mobile:grid-cols-1">
-        {form.scored ? <SendCategory task={task} options={options} form={form} /> : null}
+        {form.scored ? (
+          <div ref={categoryField} className="min-w-0">
+            <SendCategory task={task} options={options} form={form} error={lackIn('category') ? 'Chọn loại thiết kế trước khi gửi.' : undefined} />
+          </div>
+        ) : null}
         <SendNote form={form} to={noteTo} className={form.scored ? undefined : 'col-span-2 mobile:col-span-1'} />
       </div>
-      {slots.note ? createPortal(<span id={noteId}>{form.missing ?? next}</span>, slots.note) : null}
+      {slots.note ? createPortal(<span id={noteId}>{note}</span>, slots.note) : null}
       {slots.button
         ? createPortal(
-            <Button size="lg" variant="primary" data-action="submit" className="mobile:min-h-11 mobile:flex-auto mobile:px-3" aria-describedby={noteId} disabled={form.missing !== null || form.busy} onClick={form.send}>
-              {form.busy ? 'Đang gửi…' : 'Gửi kết quả'}
+            <Button size="lg" variant="primary" data-action="submit" className={FOOT_BUTTON} aria-describedby={noteId} disabled={form.busy} onClick={press}>
+              {form.busy ? 'Đang gửi…' : words}
             </Button>,
             slots.button,
           )
         : null}
+      {asked && entry ? (
+        <ConfirmSend
+          order={data.order}
+          entry={entry}
+          soft={checksOf(entry)?.some((check) => check.soft) ?? false}
+          link={byLink ? form.links.trim() : undefined}
+          category={options.order_categories?.find((choice) => choice.name === category)?.category_name ?? null}
+          note={form.note.trim()}
+          action={words}
+          onBack={() => setAsking(null)}
+          onSend={() => {
+            setAsking(null)
+            form.send()
+          }}
+        />
+      ) : null}
     </section>
   )
 }

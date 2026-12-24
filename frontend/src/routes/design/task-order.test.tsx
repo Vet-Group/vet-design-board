@@ -6,7 +6,7 @@ import { mockViewport, query, allowForLoadedMachine } from '@vet/ui/test-support
 import { DESIGNER, NOT_NOW, actions, fields, options, round, sheet } from '../../test-support/design-board-fixtures'
 import { ORDER_REFUSED } from '../../lib/design-board-api'
 import type { DesignBoardOptions, DesignOrderSheet, DesignTaskAction, DesignTaskSheet as SheetData } from '../../types/design-board'
-import { renderTaskPage } from '../../test-support/task-page'
+import { menuMoves, pressMove, renderTaskPage } from '../../test-support/task-page'
 
 const runs = { submit: vi.fn(), approve: vi.fn(), cancelFix: vi.fn(), claim: vi.fn() }
 const state: { sheet: SheetData | null; categories: NonNullable<DesignBoardOptions['order_categories']> } = { sheet: null, categories: [] }
@@ -64,7 +64,6 @@ const REFUSED = { approve: { allowed: false, reason: ORDER_REFUSED }, return: { 
 const orderTask = (extra = {}) => fields({ work_type: 'order', sku: 'TEE-ABC61', sku_ref: null, placement: 'front', order_line: 'LINE-1', order_design: 'TEE-ABC61', designer: DESIGNER, first_designer: DESIGNER, ...extra })
 const orderSheet = (extra: Partial<SheetData> = {}) => sheet({ task: orderTask(), order: ORDER, ...extra })
 
-const MATCHED = 'Đã khớp tên/số/màu với yêu cầu'
 const ORDER_CATEGORIES = [{ name: 'CAT-WRAP', category_name: 'Đổi tên', points: 1, difficulty: null }]
 
 const said = () => screen.getByRole('status', { name: 'Kết quả thao tác' }).querySelector('p')?.textContent ?? ''
@@ -77,7 +76,12 @@ function renderPage(data: SheetData, decide = false, reviewer = false) {
 const facts = () => screen.getByRole('region', { name: 'Khách yêu cầu' })
 const panel = () => screen.getByRole('region', { name: 'Gửi kết quả' })
 const zone = (name = 'Print file') => within(screen.getByRole('region', { name: 'Thiết kế' })).getByLabelText(`Chọn ${name}`) as HTMLInputElement
-const sendButton = () => within(screen.getByRole('region', { name: 'Thao tác với task' })).getByRole('button', { name: 'Gửi kết quả' }) as HTMLButtonElement
+const sendButton = () => within(screen.getByRole('region', { name: 'Thao tác với task' })).getByRole('button', { name: /^Gửi (vào đơn|link)/ }) as HTMLButtonElement
+/** Presses the button and says yes to the question it asks. */
+const send = async () => {
+  await userEvent.click(sendButton())
+  await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: /^Gửi / }))
+}
 const png = () => new File(['x'], 'front.png', { type: 'image/png' })
 
 const buttons = () => screen.queryAllByRole('button').map((button) => button.textContent)
@@ -148,44 +152,49 @@ describe('the page of an order task', () => {
     renderPage(orderSheet({ task: orderTask({ status: 'done', fix_requested: 1, fix_note: 'Cạnh bị cắt', rounds_count: 1 }), rounds: [round()], actions: actions(['submit'], REFUSED, NOT_NOW) }))
     expect(screen.getAllByText('Cần sửa file').length).toBeGreaterThan(0)
     expect(screen.getByText('Cạnh bị cắt')).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Gửi kết quả' })).toBeTruthy()
+    expect(sendButton().textContent).toBe('Gửi vào đơn SO-0042')
     expect(screen.queryByText(/điểm không đổi/)).toBeNull()
   })
 
   it('lets the Creative Lead give a pending fix to another designer, and shows no such control for a done task without a fix', async () => {
     const pending = orderTask({ status: 'done', fix_requested: 1, fix_note: 'Cạnh bị cắt', rounds_count: 1 })
     renderPage(orderSheet({ task: pending, rounds: [round()], actions: actions(['assign'], REFUSED, NOT_NOW) }))
-    expect(screen.getByRole('button', { name: 'Giao cho' })).toBeTruthy()
-    await userEvent.click(screen.getByRole('button', { name: 'Giao cho' }))
+    expect(screen.getByRole('button', { name: 'Đổi người làm' })).toBeTruthy()
+    await userEvent.click(screen.getByRole('button', { name: 'Đổi người làm' }))
     expect(screen.getByRole('button', { name: 'Giao' })).toBeTruthy()
     cleanup()
     renderPage(orderSheet({ task: orderTask({ status: 'done', rounds_count: 1 }), rounds: [round()], actions: actions([], { ...REFUSED, assign: { allowed: false, reason: NOT_NOW } }, NOT_NOW) }))
-    expect(buttons()).not.toContain('Giao cho')
+    expect(buttons()).not.toContain('Đổi người làm')
   })
 
   it('lets Fulfillment take a fix back, which says so and leaves the task done', async () => {
     renderPage(orderSheet({ task: orderTask({ status: 'done', fix_requested: 1, fix_note: 'Cạnh bị cắt', rounds_count: 1 }), rounds: [round()], actions: actions(['cancel_fix', 'void'], REFUSED, NOT_NOW) }))
     runs.cancelFix.mockResolvedValue('done')
-    await userEvent.click(screen.getByRole('button', { name: 'Huỷ yêu cầu sửa' }))
+    await pressMove('Huỷ yêu cầu sửa')
     expect(runs.cancelFix).toHaveBeenCalledWith({ task: 'DT-0001', seen_status: 'done' })
     await waitFor(() => expect(said()).toBe('Đã huỷ yêu cầu sửa file TEE-ABC61'))
   })
 
-  it('offers no way to take a fix back when none is asked', () => {
+  it('offers no way to take a fix back when none is asked', async () => {
     renderPage(orderSheet({ task: orderTask({ status: 'done', rounds_count: 1 }), rounds: [round()], actions: actions(['void'], { ...REFUSED, cancel_fix: { allowed: false, reason: NOT_NOW } }, NOT_NOW) }))
-    expect(buttons()).not.toContain('Huỷ yêu cầu sửa')
+    expect(await menuMoves()).not.toContain('Huỷ yêu cầu sửa')
   })
 
-  it('sends one file, once the designer says it matches the request, as a move to done', async () => {
+  it('sends one file, once the person said yes to the question, as a move to done', async () => {
     renderPage(orderSheet({ task: orderTask({ status: 'in_progress', category: 'CAT-WRAP' }), actions: actions(['submit'], REFUSED, NOT_NOW) }))
     runs.submit.mockResolvedValue({ status: 'done', state: 'taken_in' })
     expect([zone().multiple, zone().accept]).toEqual([false, 'image/png,image/jpeg,application/pdf'])
-    expect(sendButton().disabled).toBe(true)
     await userEvent.upload(zone(), png())
-    // The server does not check the file against the request: the designer says they did.
-    expect(sendButton().disabled).toBe(true)
-    await userEvent.click(screen.getByLabelText(MATCHED))
+    // The server does not check the file against the request: the person is asked to, beside what the customer wrote.
     await userEvent.click(sendButton())
+    const question = await screen.findByRole('dialog', { name: 'Gửi vào đơn SO-0042?' })
+    for (const text of ['File vào thẳng đơn và đi in, không ai duyệt lại.', 'Soát lại đúng từng chữ khách ghi.', 'Zebulon', 'Đổi tên', 'front.png']) expect(within(question).getByText(text)).toBeTruthy()
+    expect(within(question).getByRole('img', { name: 'Print file sắp gửi' })).toBeTruthy()
+    expect(within(question).queryByText(/có thể bị mờ/)).toBeNull()
+    await userEvent.click(within(question).getByRole('button', { name: 'Xem lại' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(runs.submit).not.toHaveBeenCalled()
+    await send()
     await waitFor(() => expect(runs.submit).toHaveBeenCalledWith({ task: 'DT-0001', seen_status: 'in_progress', result_links: undefined, result_files: JSON.stringify(['FILE-front.png']), note: undefined, category: 'CAT-WRAP', fixed_pins: undefined }))
   })
 
@@ -193,8 +202,7 @@ describe('the page of an order task', () => {
     renderPage(orderSheet({ task: orderTask({ status: 'in_progress', category: 'CAT-WRAP', category_locked: true }), actions: actions(['submit'], REFUSED, NOT_NOW) }))
     runs.submit.mockResolvedValue({ status: 'done', state: 'taken_in' })
     await userEvent.upload(zone(), png())
-    await userEvent.click(screen.getByLabelText(MATCHED))
-    await userEvent.click(sendButton())
+    await send()
     await waitFor(() => expect(runs.submit).toHaveBeenCalledWith(expect.objectContaining({ category: undefined })))
   })
 })
@@ -204,22 +212,20 @@ describe('the submit of an order task', () => {
     renderPage(orderSheet({ task: orderTask({ status: 'in_progress', category: 'CAT-WRAP' }), actions: actions(['submit'], REFUSED, NOT_NOW) }))
     runs.submit.mockResolvedValue(answer)
     await userEvent.upload(zone(), file)
-    await userEvent.click(screen.getByLabelText(MATCHED))
-    await userEvent.click(sendButton())
+    await send()
   }
 
   it('takes a PDF and leaves out any other kind of file', async () => {
     renderPage(orderSheet({ task: orderTask({ status: 'in_progress', category: 'CAT-WRAP' }), actions: actions(['submit'], REFUSED, NOT_NOW) }))
     await userEvent.upload(zone(), new File(['x'], 'front.gif', { type: 'image/gif' }), { applyAccept: false })
     expect(await screen.findByText(/chỉ nhận PNG, JPG hoặc PDF/)).toBeTruthy()
-    expect(sendButton().disabled).toBe(true)
     await userEvent.upload(zone(), new File(['x'], 'front.pdf', { type: 'application/pdf' }))
-    await userEvent.click(screen.getByLabelText(MATCHED))
-    expect(sendButton().disabled).toBe(false)
+    await userEvent.click(sendButton())
+    expect(within(await screen.findByRole('dialog')).getByText('front.pdf')).toBeTruthy()
   })
 
   it.each([
-    ['taken_in', 'Đã gửi Print file TEE-ABC61, file đã vào đơn'],
+    ['taken_in', 'Đã gửi vào đơn SO-0042.'],
     ['duplicate', 'Đã gửi Print file TEE-ABC61: file này giống file đang dùng trong đơn, đơn không đổi'],
     ['kept_existing', 'Đã gửi Print file TEE-ABC61: đơn đang dùng một file khác nên file này chưa được thay vào'],
   ])('says what the order did with the file: %s', async (state, text) => {
@@ -235,10 +241,14 @@ describe('the hand-in of an order task as a link on the NAS', () => {
     await userEvent.click(within(panel()).getByRole('button', { name: 'File quá lớn? Gửi ảnh xem trước và link NAS' }))
     expect(zone('ảnh xem trước').accept).toBe('image/png,image/jpeg,image/webp')
     await userEvent.upload(zone('ảnh xem trước'), new File(['x'], 'preview.webp', { type: 'image/webp' }))
-    await userEvent.click(screen.getByLabelText(MATCHED))
-    expect(sendButton().disabled).toBe(true)
-    await userEvent.type(within(panel()).getByLabelText(/Link NAS Print file/), 'https://nas.example.test/front.png')
+    // Pressed too early it says what is missing, sends nothing and goes to the field.
     await userEvent.click(sendButton())
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(within(panel()).getByText('Dán link NAS trước khi gửi.')).toBeTruthy()
+    expect(document.activeElement).toBe(within(panel()).getByLabelText(/Link NAS Print file/))
+    await userEvent.type(within(panel()).getByLabelText(/Link NAS Print file/), 'https://nas.example.test/front.png')
+    expect(within(panel()).queryByText('Dán link NAS trước khi gửi.')).toBeNull()
+    await send()
     await waitFor(() => expect(runs.submit).toHaveBeenCalledWith(expect.objectContaining({ seen_status: 'in_progress', result_links: 'https://nas.example.test/front.png', result_files: JSON.stringify(['FILE-preview.webp']) })))
     await waitFor(() => expect(said()).toBe('Đã gửi link Print file TEE-ABC61'))
   })
@@ -291,8 +301,7 @@ describe('an order task while no order category exists', () => {
     renderPage(taskIn('in_progress', ['submit']))
     expect(screen.queryByRole('combobox', { name: /Loại thiết kế/ })).toBeNull()
     await userEvent.upload(zone(), png())
-    await userEvent.click(screen.getByLabelText(MATCHED))
-    await userEvent.click(sendButton())
+    await send()
     await waitFor(() => expect(runs.submit).toHaveBeenCalledWith(expect.objectContaining({ category: undefined })))
   })
 })

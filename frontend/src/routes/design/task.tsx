@@ -1,15 +1,16 @@
-import { ArrowLeft, ChevronLeft, ChevronRight } from 'lucide-react'
+import { ArrowLeft, ChevronLeft, ChevronRight, Download } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { Button, cn, ErrorNotice, formatNumber, hasFeature, LoadingRows, NotFound, Notice, OfflineNotice, parseServerDatetime, QueryState, Skeleton, useBoot, useSession, type UiError } from '@vet/ui'
+import { Button, cn, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, ErrorNotice, formatNumber, formatServerDayTime, hasFeature, LoadingRows, NotFound, Notice, OfflineNotice, parseServerDatetime, QueryState, Skeleton, useBoot, useSession, type UiError } from '@vet/ui'
 import { SheetDrop } from '../../components/design-sheet-drop'
 import { CommentForm } from '../../components/design-task-comments'
+import { downloadLink, fileName, roundPictures } from '../../components/design-round-images'
 import { pinnedRound } from '../../components/design-round-pins'
 import type { NameOf } from '../../components/design-task-decide-dialogs'
 import { CreateTaskDialog, type TaskPrefill } from '../../components/design-task-dialogs'
 import { LarkFilesBlock } from '../../components/design-task-lark-files'
-import { ActionBar } from '../../components/task/action-bar'
-import { BUTTONS, type OpenStep } from '../../components/task/actions'
+import { ActionBar, FOOT_BUTTON } from '../../components/task/action-bar'
+import { BUTTONS, wordsOf, type OpenStep } from '../../components/task/actions'
 import { FixBanner, ReturnBanner, SheetSales } from '../../components/task/banners'
 import { peopleNames } from '../../components/task/brief'
 import { BriefPanel } from '../../components/task/brief-panel'
@@ -31,7 +32,7 @@ import { useNextWork } from '../../lib/design-queue-api'
 import { mayStep, readListContext, useNextReview, useStepTask, type ListContext } from '../../lib/list-context'
 import { taskTitle, workStatusOf } from '../../lib/task-look'
 import { boardKey } from './board-keys'
-import type { DesignBoardOptions, DesignTaskFields, DesignTaskSheet as SheetData } from '../../types/design-board'
+import type { DesignBoardOptions, DesignTaskFields, DesignTaskRound, DesignTaskSheet as SheetData } from '../../types/design-board'
 
 const QUEUE_PATH = '/design/queue'
 const FROM: Record<ListContext['from'], { back: string }> = {
@@ -302,6 +303,8 @@ function TaskBody({
   const nameOf: NameOf = (user) => (user ? names.get(user) || options?.designers.find((entry) => entry.name === user)?.full_name || user : '—')
   const holding = `${mine ? 'Bạn' : nameOf(task.designer)} ${workStatusOf(task) === 'done' ? 'đã làm' : 'đang giữ'}`
   const holder = task.status === 'void' ? null : task.designer ? holding : 'Chưa có người làm'
+  const words = wordsOf(data, mine)
+  const requester = task.requested_by ? nameOf(task.requested_by) : 'người yêu cầu'
   const sending = data.actions.submit.allowed && options !== null && sent !== data
   // Just after the result went, that move is over.
   const entries = BUTTONS.filter((entry) => states[entry.key] && !(entry.key === 'submit' && sent === data))
@@ -333,13 +336,14 @@ function TaskBody({
       }}
       refusal={refusal}
       slots={{ zone: zoneSlot, note: noteSlot, button: buttonSlot }}
-      next={nextText(data, nameOf)}
+      next={isOrderTask(task) ? 'Gửi xong là file vào thẳng đơn, không ai duyệt lại.' : `Gửi xong ${requester} sẽ duyệt.`}
       quiet={step !== null || creating !== null}
       focused={asked === 'submit'}
       unsentRef={unsentRef}
       takeRef={takeRef}
       sendingRef={sendingRef}
-      noteTo={isOrderTask(task) ? 'Fulfillment' : nameOf(task.requested_by)}
+      action={words.submit ?? 'Gửi duyệt'}
+      noteTo={isOrderTask(task) ? 'Fulfillment' : requester}
       move={move}
       onDone={(text) => {
         setSent(data)
@@ -443,7 +447,7 @@ function TaskBody({
         </div>
       </div>
 
-      <SubmitBar note={legacy ? null : sending ? <span ref={setNoteSlot} /> : nextText(data, nameOf)} over={<TaskToast message={message} onClose={onQuiet} />}>
+      <SubmitBar note={legacy ? null : sending ? <span ref={setNoteSlot} /> : footText(data, { mine, requester, holder: nameOf(task.designer) })} over={<TaskToast message={message} onClose={onQuiet} />}>
         {failure ? (
           <div className="w-full">
             <ErrorNotice error={failure} />
@@ -455,8 +459,9 @@ function TaskBody({
             <Notice tone="danger" title={refusal} />
           </div>
         ) : null}
-        <ActionBar tail={sending ? <span ref={setButtonSlot} className="contents" /> : null} foot={workStatusOf(task)} barRef={bar} entries={entries} states={states} busy={busy || !options} onPress={press} onCopyLink={copyLink} />
-        {rights.work && handedIn ? <NextWork key={workStatusOf(task)} task={task.name} main={!mainMove} onOpen={onOpen} /> : null}
+        <ActionBar tail={sending ? <span ref={setButtonSlot} className="contents" /> : null} status={workStatusOf(task)} barRef={bar} entries={entries} states={states} words={words} unheld={!task.designer} busy={busy || !options} onPress={press} onCopyLink={rights.board ? copyLink : undefined} />
+        {workStatusOf(task) === 'done' && round ? <DownloadButton round={round} /> : null}
+        {rights.work && handedIn ? <NextWork key={workStatusOf(task)} task={task.name} main={!mainMove} more={mine} onOpen={onOpen} /> : null}
       </SubmitBar>
       {step && options ? <StepDialog key={step} about={title} writtenRef={writtenRef} step={step} data={data} options={options} nameOf={nameOf} move={move} dropped={dropped} onBack={back} onDone={stepDone} onCreateFrom={setCreating} /> : null}
       <CreateTaskDialog
@@ -478,27 +483,71 @@ function TaskBody({
   )
 }
 
-/** What comes next on this task, for the person who reads it. */
-function nextText({ task, actions, order, events }: SheetData, nameOf: NameOf): string {
-  const isOrder = isOrderTask(task)
+/** Where the task stands, for the person who reads it: whose move it is, or why it waits. */
+function footText({ task, actions, order, events }: SheetData, { mine, requester, holder }: { mine: boolean; requester: string; holder: string }): string {
   if (task.status === 'void') return 'Task đã huỷ.'
-  if (task.status === 'paused') return 'Task đang tạm ngưng.'
-  if (actions.claim.allowed) return isOrder ? 'Nhận việc để xem yêu cầu và bắt đầu.' : 'Nhận việc để bắt đầu.'
-  if (actions.submit.allowed) return isOrder ? 'Gửi xong, Print file vào thẳng đơn. Không cần ai duyệt.' : 'Gửi xong, người yêu cầu sẽ duyệt.'
-  if (task.status === 'submitted') return actions.approve.allowed ? 'Kết quả đã gửi, đang chờ bạn duyệt.' : 'Đang chờ người yêu cầu duyệt.'
-  if (workStatusOf(task) === 'done') {
-    if (!isOrder) return 'Task đã xong.'
+  if (task.status === 'paused') {
+    const why = events.findLast((event) => event.event === 'paused')?.note
+    return why ? `Đang tạm ngưng: ${why}` : 'Đang tạm ngưng.'
+  }
+  const status = workStatusOf(task)
+  if (status === 'submitted') return mine ? `Đã gửi, đang chờ ${requester} duyệt.` : actions.approve.allowed || actions.return.allowed ? `${holder} đang chờ bạn quyết.` : `Đang chờ ${requester} duyệt.`
+  if (status === 'done') {
     // The file may also have been sent as a link, or left beside one the order had already.
     const delivered = events.findLast((event) => ['file_taken_in', 'file_kept', 'file_linked'].includes(event.event))
-    return `${delivered?.event === 'file_taken_in' ? `File đã vào đơn${order?.order ? ` ${order.order}` : ''}.` : 'Task đã xong.'} Fulfillment có thể xin sửa.`
+    const points = task.points === null ? '' : `, ${formatNumber(task.points)} điểm`
+    if (delivered?.event === 'file_taken_in') return `File đã vào đơn${order?.order ? ` ${order.order}` : ''}${points}.`
+    return `Đã xong${task.done_at ? ` ${formatServerDayTime(task.done_at)}` : ''}${points}.`
   }
-  return task.designer ? `${nameOf(task.designer)} đang làm.` : 'Việc này chờ Lead giao.'
+  if (!task.designer) return isOrderTask(task) || actions.claim.allowed ? 'Chưa có người nhận.' : actions.assign.allowed ? 'Chưa có người làm.' : 'Việc này chờ Creative Lead giao người.'
+  if (mine) return status === 'todo' ? 'Chưa bắt đầu.' : 'Bạn đang giữ việc này.'
+  return `${holder} đang giữ việc này${Object.values(actions).some((action) => action?.allowed) ? '' : ', bạn chỉ xem'}.`
 }
 
-/** "Mở việc tiếp theo": the task the queue says to do next, read when this one was handed in; nothing when there is none. */
-function NextWork({ task, main, onOpen }: { task: string; main: boolean; onOpen: (task: string) => void }) {
+/** "Tải file" of what was handed in. Several stand in a menu: a browser drops all but one of the downloads a page starts at once. */
+function DownloadButton({ round }: { round: DesignTaskRound }) {
+  const files = roundPictures(round)
+  const [only] = files
+  if (!only) return null
+  const face = (
+    <>
+      <Download className="size-4" aria-hidden />
+      Tải file
+    </>
+  )
+  if (files.length === 1)
+    return (
+      <Button size="lg" className={FOOT_BUTTON} asChild>
+        <a {...downloadLink(only.url)}>{face}</a>
+      </Button>
+    )
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button size="lg" className={FOOT_BUTTON}>
+          {face}
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent side="top" align="end" className="max-w-[min(340px,calc(100vw-24px))]">
+        {files.map((file) => (
+          <DropdownMenuItem key={file.url} asChild>
+            <a {...downloadLink(file.url)}>
+              <span className="truncate">{file.name ?? fileName(file.url)}</span>
+            </a>
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
+/**
+ * "Việc tiếp theo": the task the queue says to do next, read when this one was handed in. With none, `more` offers the
+ * person the tasks that wait for somebody.
+ */
+function NextWork({ task, main, more, onOpen }: { task: string; main: boolean; more: boolean; onOpen: (task: string) => void }) {
   const read = useNextWork()
-  const [next, setNext] = useState<string | null>(null)
+  const [next, setNext] = useState<string | null | undefined>(undefined)
   useEffect(() => {
     let here = true
     read().then(
@@ -509,9 +558,16 @@ function NextWork({ task, main, onOpen }: { task: string; main: boolean; onOpen:
       here = false
     }
   }, [read, task])
-  return next ? (
-    <Button size="lg" variant={main ? 'primary' : 'secondary'} className="mobile:flex-auto" onClick={() => onOpen(next)}>
-      Mở việc tiếp theo
+  const variant = main ? 'primary' : 'secondary'
+  if (next)
+    return (
+      <Button size="lg" variant={variant} className={FOOT_BUTTON} onClick={() => onOpen(next)}>
+        Việc tiếp theo
+      </Button>
+    )
+  return next === null && more ? (
+    <Button size="lg" variant={variant} className={FOOT_BUTTON} asChild>
+      <Link to="/design/requests">Xem yêu cầu đang chờ</Link>
     </Button>
   ) : null
 }

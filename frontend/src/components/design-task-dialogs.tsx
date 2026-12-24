@@ -992,14 +992,14 @@ const ORDER_DELIVERY_LABEL: Record<OrderDelivery, string> = { file: 'Print file'
  * as they claim the task, or changes before its first hand-in. `locked` says why it no longer changes: the Creative Lead chose it,
  * and the hand-in keeps it.
  */
-export function OrderCategoryPicker({ options, value, onChange, locked }: { options: DesignBoardOptions | null | undefined; value: string; onChange: (category: string) => void; locked?: string }) {
+export function OrderCategoryPicker({ options, value, onChange, locked, error }: { options: DesignBoardOptions | null | undefined; value: string; onChange: (category: string) => void; locked?: string; error?: string }) {
   const choices: ComboOption[] = (options?.order_categories ?? []).map((category) => ({
     value: category.name,
     label: category.category_name,
     detail: [category.difficulty, `${formatNumber(category.points)} điểm`].filter(Boolean).join(' · '),
   }))
   return (
-    <PickerField label={required('Loại thiết kế')} hint={locked ?? (choices.length === 0 ? 'Chưa có loại thiết kế nào cho task trả đơn.' : undefined)}>
+    <PickerField label={required('Loại thiết kế')} error={error} hint={locked ?? (choices.length === 0 ? 'Chưa có loại thiết kế nào cho task trả đơn.' : undefined)}>
       {(aria) => <Combobox {...aria} aria-required disabled={Boolean(locked)} options={choices} value={value} onChange={onChange} placeholder="Chọn loại thiết kế" emptyText="Không có loại thiết kế khớp." />}
     </PickerField>
   )
@@ -1036,8 +1036,8 @@ export function SubmitStep({
 
 /**
  * What handing in a result asks for and does, whatever draws it: the links, the files, the note, and for an order task the
- * way it goes, its category and the word that it matches the brief. `gone`: asked once the files are up; a form that is
- * not there any more hands nothing in.
+ * way it goes and its category. `gone`: asked once the files are up; a form that is not there any more hands nothing in.
+ * `sayOf`: what to say once it is in, where the plain words do not do.
  */
 export function useSendResult({
   task,
@@ -1047,6 +1047,7 @@ export function useSendResult({
   move,
   gone,
   sendingRef,
+  sayOf,
   onDone,
   onFail,
 }: {
@@ -1058,6 +1059,8 @@ export function useSendResult({
   gone?: () => boolean
   /** True from the call that hands the result in to its answer. */
   sendingRef?: RefObject<boolean>
+  /** `state`: what the order did with the file; null for a task of no order. */
+  sayOf?: (state: DesignOrderTakeIn | null) => string | null
   onDone: StepDone
   onFail?: (error: UiError) => void
 }) {
@@ -1067,7 +1070,6 @@ export function useSendResult({
   const [delivery, setDelivery] = useState<OrderDelivery>('file')
   const [first] = useState(task.category ?? '')
   const [category, setCategory] = useState(first)
-  const [matched, setMatched] = useState(false)
   const pins = order ? [] : (pinned?.pins ?? [])
   const [ticked] = useState(() => pins.filter((pin) => pin.resolved_at).map((pin) => pin.name))
   const [fixed, setFixed] = useState(ticked)
@@ -1081,22 +1083,14 @@ export function useSendResult({
   const byLink = order && delivery === 'link'
   const linked = links.trim() !== ''
   const picked = images.files.length > 0
-  /** The first thing still missing, as what to do about it; null when the result can go. */
-  const missing = !order
-    ? linked || picked
-      ? null
-      : 'Chọn ảnh hoặc dán link kết quả để gửi.'
-    : byLink && !linked
-      ? `Dán ${LINK_LABEL} để gửi.`
-      : !picked
-        ? `Chọn ${byLink ? 'ảnh xem trước' : 'Print file'} để gửi.`
-        : scored && !kept && category === ''
-          ? 'Chọn loại thiết kế trước khi gửi kết quả.'
-          : !matched
-            ? 'Xác nhận đã khớp tên/số/màu với yêu cầu để gửi.'
-            : null
+  /** What is still missing, in the order the fields stand; nothing when the result can go. */
+  const lacks: SendLack[] = [
+    ...(byLink && !linked ? ['link' as const] : []),
+    ...(!picked && (order || !linked) ? ['file' as const] : []),
+    ...(scored && !kept && category === '' ? ['category' as const] : []),
+  ]
   /** Something was entered that leaving would lose. */
-  const changed = linked || picked || note.trim() !== '' || matched || category !== first || fixed.join() !== ticked.join()
+  const changed = linked || picked || note.trim() !== '' || category !== first || fixed.join() !== ticked.join()
   const deliver = (next: OrderDelivery) => {
     setDelivery(next)
     images.setFiles([])
@@ -1119,41 +1113,31 @@ export function useSendResult({
             fixed_pins: pins.length ? JSON.stringify(fixed) : undefined,
           }),
         )
-        if (!order) return `Đã gửi kết quả ${skuLabel(task.sku)}`
-        const state = typeof answer === 'string' ? 'taken_in' : answer.state
-        return TAKE_IN_SAID[state](skuLabel(task.sku))
+        const state = !order ? null : typeof answer === 'string' ? 'taken_in' : answer.state
+        return sayOf?.(state) ?? (state ? TAKE_IN_SAID[state](skuLabel(task.sku)) : `Đã gửi kết quả ${skuLabel(task.sku)}`)
       } finally {
         if (sendingRef) sendingRef.current = false
       }
     })
   return {
-    order, byLink, scored, kept, links, setLinks, note, setNote, delivery, deliver, category, setCategory, matched, setMatched, pins, fixed, setFixed, missing, changed, send,
+    order, byLink, scored, kept, links, setLinks, note, setNote, delivery, deliver, category, setCategory, pins, fixed, setFixed, lacks, changed, send,
     busy: step.busy,
     error: step.error,
   }
 }
 export type SendResult = ReturnType<typeof useSendResult>
+export type SendLack = 'link' | 'file' | 'category'
 
 /** The category an order task is handed in with, where it is scored by one. */
-export function SendCategory({ task, options, form }: { task: DesignTaskFields; options?: DesignBoardOptions | null; form: SendResult }) {
+export function SendCategory({ task, options, form, error }: { task: DesignTaskFields; options?: DesignBoardOptions | null; form: SendResult; error?: string }) {
   if (!form.scored) return null
-  return <OrderCategoryPicker options={options} value={form.kept ? (task.category ?? '') : form.category} onChange={form.setCategory} locked={form.kept ? 'Creative Lead đã đổi loại thiết kế, lần gửi này giữ loại đó.' : undefined} />
+  return <OrderCategoryPicker error={error} options={options} value={form.kept ? (task.category ?? '') : form.category} onChange={form.setCategory} locked={form.kept ? 'Creative Lead đã đổi loại thiết kế, lần gửi này giữ loại đó.' : undefined} />
 }
 
-/** What the designer says of the work as they hand it in: that it matches the customer's brief, or which notes it answers. */
+/** Which notes of the last round the work answers. */
 export function SendWord({ pinned, form }: { pinned?: DesignTaskRound; form: SendResult }) {
-  const matchedId = useId()
-  const { order, pins, fixed, setFixed } = form
+  const { pins, fixed, setFixed } = form
   const placeOf = pinned ? pinPlace(pinned) : () => null
-  if (order)
-    return (
-      <div className="flex items-center gap-2">
-        <Checkbox id={matchedId} checked={form.matched} onCheckedChange={(on) => form.setMatched(on === true)} />
-        <label htmlFor={matchedId} className="text-[13px]">
-          Đã khớp tên/số/màu với yêu cầu
-        </label>
-      </div>
-    )
   if (!pins.length) return null
   return (
     <fieldset className="m-0 flex min-w-0 flex-col gap-1 border-0 p-0">
@@ -1208,6 +1192,8 @@ function SendResultStep({
   const images = usePickedImages()
   const form = useSendResult({ task, options, pinned, images, move, onDone })
   const { order, byLink } = form
+  const matchedId = useId()
+  const [matched, setMatched] = useState(false)
   return (
     <Step
       title={order ? 'Gửi Print file' : 'Gửi kết quả'}
@@ -1217,7 +1203,7 @@ function SendResultStep({
           <Button onClick={onBack} disabled={form.busy}>
             <BackWord />
           </Button>
-          <Button variant="primary" disabled={form.missing !== null || form.busy} onClick={form.send}>
+          <Button variant="primary" disabled={form.lacks.length > 0 || (order && !matched) || form.busy} onClick={form.send}>
             {form.busy ? 'Đang gửi…' : 'Gửi kết quả'}
           </Button>
         </>
@@ -1245,6 +1231,14 @@ function SendResultStep({
         {...(byLink ? { max: 1, types: PREVIEW_TYPES } : resultTakes(task))}
         seed={dropped}
       />
+      {order ? (
+        <div className="flex items-center gap-2">
+          <Checkbox id={matchedId} checked={matched} onCheckedChange={(on) => setMatched(on === true)} />
+          <label htmlFor={matchedId} className="text-[13px]">
+            Đã khớp tên/số/màu với yêu cầu
+          </label>
+        </div>
+      ) : null}
       <SendWord pinned={pinned} form={form} />
       <SendNote form={form} />
     </Step>
@@ -1252,11 +1246,11 @@ function SendResultStep({
 }
 
 /** The link to a print file on the NAS, or the links of a result; nothing where the print file itself is sent. */
-export function SendLinks({ form }: { form: SendResult }) {
+export function SendLinks({ form, error }: { form: SendResult; error?: string }) {
   const { order, byLink, links, setLinks } = form
   if (order && !byLink) return null
   return (
-    <Field label={byLink ? required(LINK_LABEL) : 'Link kết quả'} hint={byLink ? LINK_HINT : form.missing ? 'Cần link hoặc ảnh.' : undefined}>
+    <Field label={byLink ? required(LINK_LABEL) : 'Link kết quả'} error={error} hint={byLink ? LINK_HINT : form.lacks.includes('file') ? 'Cần link hoặc ảnh.' : undefined}>
       {byLink ? (
         <Input value={links} onChange={(event) => setLinks(event.target.value)} spellCheck={false} placeholder={LINK_PLACEHOLDER} />
       ) : (
@@ -1289,7 +1283,7 @@ function SlotThumb({ slot }: { slot: Slot }) {
 }
 
 /**
- * "Sửa kết quả": the round waiting for a decision, changed by its designer. Each image stays, goes ("Gỡ ảnh") or takes
+ * "Gửi file khác thay": the round waiting for a decision, changed by its designer. Each image stays, goes ("Gỡ ảnh") or takes
  * a picked file in its place ("Thay"); more come through the drop zone, up to the most a round takes. Saved through
  * `edit_submission` for the round and the edit the designer saw; the toast offers the way back.
  */
@@ -1348,7 +1342,7 @@ function EditResultStep({ task, round: opened, dropped, move, onBack, onDone }: 
   const sending = progress !== null
   return (
     <Step
-      title="Sửa kết quả"
+      title="Gửi file khác thay"
       error={step.error}
       buttons={
         <>
@@ -1422,11 +1416,15 @@ function EditResultStep({ task, round: opened, dropped, move, onBack, onDone }: 
 }
 
 /** "Giao cho": another designer, who works design tasks and sees the store (the server checks both). */
+/** What is said once the holder of a task begins it. No way back is offered: giving it back would leave it with nobody. */
+export const BEGUN = 'Đã bắt đầu. Thả file vào nửa “Sau” khi xong.'
+
 /**
  * "Nhận việc" of an order task: the designer picks the category that scores it (`design_order.order_category`). `popup`:
- * alone in a dialog titled "Nhận việc", where the way back closes it.
+ * alone in a dialog titled "Nhận việc", where the way back closes it. `begins`: the person holds the task already and only
+ * begins it.
  */
-export function OrderClaimStep({ popup = false, task, options, move, onBack, onDone }: { popup?: boolean; task: Pick<DesignTaskFields, 'name' | 'sku' | 'status' | 'category'>; options: DesignBoardOptions | null; move: MoveRunner; onBack: () => void; onDone: StepDone }) {
+export function OrderClaimStep({ popup = false, begins = false, task, options, move, onBack, onDone }: { popup?: boolean; begins?: boolean; task: Pick<DesignTaskFields, 'name' | 'sku' | 'status' | 'category'>; options: DesignBoardOptions | null; move: MoveRunner; onBack: () => void; onDone: StepDone }) {
   // With no order category to pick, the task is claimed without one (`design_order.category_needed`).
   const some = Boolean(options?.order_categories?.length)
   // A category no longer offered is not proposed again: the server refuses it.
@@ -1436,7 +1434,7 @@ export function OrderClaimStep({ popup = false, task, options, move, onBack, onD
   const step = useStepRun(onDone)
   return (
     <Step
-      title="Nhận việc"
+      title={begins ? 'Bắt đầu làm' : 'Nhận việc'}
       bare={popup}
       error={step.error}
       buttons={
@@ -1447,9 +1445,14 @@ export function OrderClaimStep({ popup = false, task, options, move, onBack, onD
           <Button
             variant="primary"
             disabled={(some && !category) || step.busy}
-            onClick={() => void step.run(() => claimWithUndo({ task: task.name, sku: task.sku, seen: task.status, move, claim: claim.run, unclaim: unclaim.run, category: category || undefined }))}
+            onClick={() =>
+              void step.run(async () => {
+                const taken = await claimWithUndo({ task: task.name, sku: task.sku, seen: task.status, move, claim: claim.run, unclaim: unclaim.run, category: category || undefined })
+                return begins ? BEGUN : taken
+              })
+            }
           >
-            {step.busy ? 'Đang nhận…' : 'Nhận việc'}
+            {step.busy ? 'Đang ghi…' : begins ? 'Bắt đầu làm' : 'Nhận việc'}
           </Button>
         </>
       }

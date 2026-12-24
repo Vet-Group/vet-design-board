@@ -3,7 +3,7 @@ import type { UiError } from '@vet/ui'
 import { claimCategory, type ClaimEntry, claimWithUndo, DESIGN_PRIORITY_LABEL, isOrderTask, type MoveRunner, skuLabel, taskShareLink, type Undoable, unclaimWithUndo, type UndoMove, useApproveDesignTask, useCancelDesignFix, useClaimDesignTask, useLockDesignPoints, useResumeDesignTask, useSetDesignPriority, useUnclaimDesignTask } from '../../lib/design-board-api'
 import type { DesignBoardOptions, DesignPriority, DesignTaskSheet as SheetData } from '../../types/design-board'
 import type { Review } from '../design-round-images'
-import { addImages, resultTakes, skippedText, type TaskPrefill } from '../design-task-dialogs'
+import { addImages, BEGUN, resultTakes, skippedText, type TaskPrefill } from '../design-task-dialogs'
 import { buttonStates, MORE, MOVED, type ButtonKey, type EditKey, type EditOpen, type OpenStep, type Step } from './actions'
 
 /** How the sheet claims: the step whenever there is an order category to pick, whatever the task holds already. */
@@ -63,8 +63,8 @@ export function useTaskActions({
   const opener = useRef<ButtonKey | null>(null)
   // The words of the field pencil that opened the step, when one did (`Editable`'s `data-edit`).
   const pencilOpener = useRef<string | null>(null)
-  // After an undo, the button of the move taken back goes back to the bar: the focus goes there once it is drawn.
-  const refocus = useRef<ButtonKey | null>(null)
+  // After an undo, the move taken back may be made again: the focus goes to its button once it is drawn, or to the menu it is in.
+  const refocus = useRef<ButtonKey | typeof MORE | null>(null)
   const states = buttonStates(data)
   const lastRound = data.rounds.at(-1) ?? null
   // A link from a submission's notice opens the decision at once, for a person who may decide, and a card dropped on a
@@ -87,7 +87,7 @@ export function useTaskActions({
     const target = `[data-action="${opener.current}"]`
     // A step opened from a field's pencil gives the focus back to that pencil, drawn again once the step closes.
     const pencil = pencilOpener.current ? document.querySelector<HTMLElement>(`[data-edit="${pencilOpener.current}"]`) : null
-    // A move picked from the phone's "Thêm" menu has no button of its own: the focus goes back to that menu's button.
+    // A move picked from the "Việc khác" menu has no button of its own: the focus goes back to that menu's button.
     ;(pencil ?? find(target) ?? find(`[data-action="${MORE}"]`))?.focus()
     opener.current = null
     pencilOpener.current = null
@@ -134,7 +134,7 @@ export function useTaskActions({
     setFailure(null)
     try {
       await undo(move)
-      refocus.current = reverse ?? null
+      refocus.current = reverse === 'claim' ? reverse : reverse ? MORE : null
       onDone('Đã hoàn tác')
     } catch (error) {
       const refused = error as UiError
@@ -186,7 +186,14 @@ export function useTaskActions({
       setFailure(null)
       setAsking('claim')
     } else if (entry) {
-      void direct(() => claimWithUndo({ task: task.name, sku: task.sku, seen: task.status, move, claim: claim.run, unclaim: unclaim.run, category: entry.category }), false, 'claim')
+      void direct(
+        async () => {
+          const taken = await claimWithUndo({ task: task.name, sku: task.sku, seen: task.status, move, claim: claim.run, unclaim: unclaim.run, category: entry.category })
+          return task.designer ? BEGUN : taken
+        },
+        false,
+        'claim',
+      )
     } else if (key === 'unclaim') {
       void direct(() => unclaimWithUndo({ task: task.name, sku: task.sku, seen: task.status, move, claim: claim.run, unclaim: unclaim.run, category: claimCategory(task) }), false, 'unclaim')
     } else if (key === 'resume') {

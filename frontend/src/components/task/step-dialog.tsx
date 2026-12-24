@@ -24,7 +24,7 @@ export function StepDialog({ about, writtenRef, ...props }: ComponentProps<typeo
         onEscapeKeyDown={(event) => (elsewhere(event.target) ? event.preventDefault() : undefined)}
         // A stray click beside the dialog must not drop what was typed in it.
         onInteractOutside={(event) => (writtenRef.current || elsewhere(event.target) ? event.preventDefault() : undefined)}
-        // Opened from the "Thêm" menu, the step cannot take the focus itself: the closing menu still holds it.
+        // Opened from the "Việc khác" menu, the step cannot take the focus itself: the closing menu still holds it.
         onOpenAutoFocus={(event) => {
           const field = (event.currentTarget as HTMLElement).querySelector<HTMLElement>('section :is(input, select, textarea, button)')
           if (!field) return

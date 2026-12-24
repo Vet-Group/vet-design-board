@@ -7,6 +7,7 @@ import { AnnotateStep, AssignStep, EditBriefStep, OrderClaimStep, SubmitStep, ty
 import { RecallStep } from '../design-task-recall'
 import { WithdrawStep } from '../design-task-withdraw'
 import type { Step } from './actions'
+import { PriorityStep } from './priority-step'
 import { takesNasLink } from './order-block'
 
 /** The step of a move: what it asks before it is made. */
@@ -37,7 +38,7 @@ export function StepView({
     case 'decide':
       return round ? <DecisionStep task={task} round={round} references={referencePictures(data)} answered={pinnedRound(data.rounds, round.round_no)} nameOf={nameOf} move={move} onBack={onBack} onDone={onDone} /> : null
     case 'claim':
-      return <OrderClaimStep task={task} options={options} move={move} onBack={onBack} onDone={onDone} />
+      return <OrderClaimStep begins={task.designer !== null} task={task} options={options} move={move} onBack={onBack} onDone={onDone} />
     case 'submit':
       return <SubmitStep task={task} options={options} fileOnly={!takesNasLink(data)} pinned={pinnedRound(data.rounds, (round?.round_no ?? 0) + 1)} dropped={dropped ?? undefined} move={move} onBack={onBack} onDone={onDone} />
     case 'edit':
@@ -48,6 +49,8 @@ export function StepView({
       return <AssignStep task={task} options={options} onBack={onBack} onDone={onDone} />
     case 'update':
       return <EditBriefStep task={task} options={options} onBack={onBack} onDone={onDone} />
+    case 'priority':
+      return <PriorityStep task={task} onBack={onBack} onDone={onDone} />
     case 'annotate':
       return <AnnotateStep task={task} onBack={onBack} onDone={onDone} />
     case 'revise':

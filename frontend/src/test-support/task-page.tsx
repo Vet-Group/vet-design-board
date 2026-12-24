@@ -1,5 +1,6 @@
 import { FrappeContext, type FrappeConfig } from 'frappe-react-sdk'
-import { render } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { vi } from 'vitest'
 import { SessionProvider } from '@vet/ui'
@@ -8,6 +9,24 @@ import { DesignTaskPage } from '../routes/design/task'
 import { DESIGNER } from './design-board-fixtures'
 
 const BOARD = ['design.board.read', 'design.task.work']
+
+const foot = () => within(screen.getByRole('region', { name: 'Thao tác với task' }))
+
+/** Makes a move at the foot of the page: by its button there, else from the "Việc khác" menu. */
+export async function pressMove(name: string | RegExp) {
+  const button = foot().queryByRole('button', { name })
+  if (button) return userEvent.click(button)
+  await userEvent.click(foot().getByRole('button', { name: 'Việc khác' }))
+  await userEvent.click(await screen.findByRole('menuitem', { name }))
+}
+
+/** What the "Việc khác" menu holds, in its order. */
+export async function menuMoves(): Promise<(string | null)[]> {
+  await userEvent.click(foot().getByRole('button', { name: 'Việc khác' }))
+  const names = (await screen.findAllByRole('menuitem')).map((item) => item.textContent)
+  await userEvent.keyboard('{Escape}')
+  return names
+}
 
 /** The address, for a test to read. */
 function At() {

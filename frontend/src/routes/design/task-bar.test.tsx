@@ -6,7 +6,7 @@ import type { UiError } from '@vet/ui'
 import { mockViewport, query, allowForLoadedMachine } from '@vet/ui/test-support'
 import { DESIGNER, NOT_NOW, SELLER, actions, fields, options, round, sheet } from '../../test-support/design-board-fixtures'
 import type { DesignTaskSheet as SheetData } from '../../types/design-board'
-import { renderTaskPage } from '../../test-support/task-page'
+import { menuMoves, pressMove, renderTaskPage } from '../../test-support/task-page'
 
 const runs = { claim: vi.fn(), resume: vi.fn(), withdraw: vi.fn(), void: vi.fn(), pause: vi.fn() }
 const state: { sheet: SheetData | null } = { sheet: null }
@@ -143,21 +143,8 @@ describe('the page of a task: decision', () => {
 })
 
 describe('the page of a task: cancel', () => {
-  const openMore = () => userEvent.click(screen.getByRole('button', { name: 'Thêm' }))
-  const cancelItem = () => screen.queryByRole('menuitem', { name: 'Huỷ task' })
-  /** A lone allowed move stays a plain button; among others it waits in the "Thêm" menu. */
-  const cancelButton = () => screen.queryByRole('button', { name: 'Huỷ task' })
-  const offered = async () => {
-    if (cancelButton()) return true
-    if (!screen.queryByRole('button', { name: 'Thêm' })) return false
-    await openMore()
-    return cancelItem() !== null
-  }
-  const pickCancel = async () => {
-    if (cancelButton()) return userEvent.click(cancelButton() as HTMLElement)
-    await openMore()
-    await userEvent.click(cancelItem() as HTMLElement)
-  }
+  const offered = async () => (await menuMoves()).includes('Huỷ task')
+  const pickCancel = () => pressMove('Huỷ task')
   const mayWithdraw = (status: 'todo' | 'in_progress' | 'paused', extra: Partial<SheetData> = {}) => sheet({ task: fields({ status }), actions: actions(['priority'], {}, NOT_NOW), ...extra })
 
   it('is offered to the people who may set the priority while no round was handed in', async () => {
@@ -185,8 +172,7 @@ describe('the page of a task: cancel', () => {
 
   it('is one entry for the requester and for the person who voids: no separate "Rút yêu cầu"', async () => {
     renderPage(sheet({ actions: actions(['priority', 'void', 'pause'], {}, NOT_NOW) }))
-    await openMore()
-    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Huỷ task', 'Chép link task'])
+    expect(await menuMoves()).toEqual(['Ưu tiên: Bình thường', 'Tạm ngưng', 'Chép link task', 'Huỷ task'])
   })
 
   it('withdraws for the requester: asks for a reason first, then says so and hands focus back', async () => {
@@ -238,7 +224,7 @@ describe('the page of a task: cancel', () => {
     renderPage(mayWithdraw('todo'))
     await pickCancel()
     await userEvent.click(within(screen.getByRole('dialog', { name: 'Huỷ task' })).getAllByRole('button', { name: 'Đóng' }).at(-1)!)
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Thêm' })).toBe(document.activeElement))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Việc khác' })).toBe(document.activeElement))
     expect(runs.withdraw).not.toHaveBeenCalled()
     expect(said()).toBe('')
   })
@@ -283,59 +269,59 @@ describe('the page of a task: the moves at its foot', () => {
     await waitFor(() => expect(said()).toBe('Đã nhận việc MUG-ABC61'))
   })
 
-  it('folds the moves past the first two in "Thêm", the ones that end the task last and apart, then the link', async () => {
+  it('keeps the moves past the main ones in "Việc khác": the usual ones, the link, then apart the ones that end the task', async () => {
     renderPage(sheet({ actions: actions(['assign', 'update', 'pause', 'sibling', 'void', 'priority']) }))
     const foot = screen.getByRole('group', { name: 'Thao tác' })
-    expect(within(foot).getAllByRole('button').map((button) => button.textContent)).toEqual(['Thêm', 'Giao cho', 'Sửa yêu cầu'])
-    const more = within(foot).getByRole('button', { name: 'Thêm' })
+    expect(within(foot).getAllByRole('button').map((button) => button.textContent)).toEqual(['Việc khác', 'Giao việc'])
+    const more = within(foot).getByRole('button', { name: 'Việc khác' })
     expect([more.getAttribute('aria-haspopup'), more.getAttribute('aria-expanded')]).toEqual(['menu', 'false'])
     await userEvent.click(more)
     expect(more.getAttribute('aria-expanded')).toBe('true')
     const items = screen.getAllByRole('menuitem')
-    expect(items.map((item) => item.textContent)).toEqual(['Tạm ngưng', 'Thêm SKU khác', 'Huỷ task', 'Chép link task'])
-    expect(items[2]!.className).toContain('text-danger-strong')
-    expect(screen.getAllByRole('separator')).toHaveLength(2)
-    await userEvent.click(items[2]!)
+    expect(items.map((item) => item.textContent)).toEqual(['Sửa yêu cầu', 'Ưu tiên: Bình thường', 'Thêm SKU khác', 'Tạm ngưng', 'Chép link task', 'Huỷ task'])
+    expect(items[5]!.className).toContain('text-danger-strong')
+    expect(screen.getAllByRole('separator')).toHaveLength(1)
+    await userEvent.click(items[5]!)
     expect(await screen.findByRole('dialog', { name: 'Huỷ task' })).toBeTruthy()
   })
 
-  it('copies the link of the task from the "Thêm" menu and says so, or says it could not', async () => {
+  it('copies the link of the task from the "Việc khác" menu and says so, or says it could not', async () => {
     const writeText = vi.fn<(text: string) => Promise<void>>(() => Promise.resolve())
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
     renderPage(sheet({ actions: actions(['assign', 'update', 'pause', 'sibling', 'void', 'priority']) }))
-    await userEvent.click(screen.getByRole('button', { name: 'Thêm' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Việc khác' }))
     await userEvent.click(screen.getByRole('menuitem', { name: 'Chép link task' }))
     expect(writeText).toHaveBeenCalledTimes(1)
     expect(writeText).toHaveBeenCalledWith(`${location.origin}/workspace/design/board?task=${encodeURIComponent(sheet().task.name)}`)
     expect(said()).toBe('Đã chép link task.')
     // A browser that refuses the write, or has no clipboard at all (a page that is not secure).
     writeText.mockRejectedValueOnce(new Error('denied'))
-    await userEvent.click(screen.getByRole('button', { name: 'Thêm' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Việc khác' }))
     await userEvent.click(screen.getByRole('menuitem', { name: 'Chép link task' }))
     await waitFor(() => expect(said()).toContain('Không chép được link'))
     Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true })
-    await userEvent.click(screen.getByRole('button', { name: 'Thêm' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Việc khác' }))
     await userEvent.click(screen.getByRole('menuitem', { name: 'Chép link task' }))
     await waitFor(() => expect(said()).toContain('Không chép được link'))
   })
 
-  it('gives the focus back to the "Thêm" button after a step opened from its menu', async () => {
+  it('gives the focus back to the "Việc khác" button after a step opened from its menu', async () => {
     mockViewport(375)
     renderPage(sheet({ actions: actions(['claim', 'assign', 'update', 'pause', 'void']) }))
-    await userEvent.click(screen.getByRole('button', { name: 'Thêm' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Việc khác' }))
     await userEvent.click(screen.getByRole('menuitem', { name: 'Tạm ngưng' }))
     await userEvent.click(screen.getByRole('button', { name: 'Huỷ' }))
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Thêm' })))
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Việc khác' })))
   })
 
   it('opens the menu from the keyboard and gives the focus back to its button after a step', async () => {
     renderPage(sheet({ actions: actions(['assign', 'update', 'pause', 'sibling']) }))
-    const more = screen.getByRole('button', { name: 'Thêm' })
+    const more = screen.getByRole('button', { name: 'Việc khác' })
     more.focus()
     await userEvent.keyboard('{Enter}')
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Tạm ngưng' }))
     await userEvent.click(screen.getByRole('button', { name: 'Huỷ' }))
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Thêm' })).toBe(document.activeElement))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Việc khác' })).toBe(document.activeElement))
   })
 })
 
@@ -343,7 +329,7 @@ describe('the page of a task: message', () => {
   const resumed = async () => {
     runs.resume.mockResolvedValue('in_progress')
     renderPage(sheet({ task: fields({ status: 'paused', designer: DESIGNER }), actions: actions(['resume'], {}, NOT_NOW) }))
-    await userEvent.click(screen.getByRole('button', { name: 'Tiếp tục' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Làm tiếp' }))
     return screen.findByText('Đã tiếp tục MUG-ABC61')
   }
 
@@ -379,10 +365,10 @@ describe('the page of a task: message', () => {
     try {
       runs.resume.mockResolvedValue('in_progress')
       renderPage(sheet({ task: fields({ status: 'paused', designer: DESIGNER }), actions: actions(['resume'], {}, NOT_NOW) }))
-      await userEvent.click(screen.getByRole('button', { name: 'Tiếp tục' }))
+      await userEvent.click(screen.getByRole('button', { name: 'Làm tiếp' }))
       await screen.findByText('Đã tiếp tục MUG-ABC61')
       act(() => void vi.advanceTimersByTime(4000))
-      await userEvent.click(screen.getByRole('button', { name: 'Tiếp tục' }))
+      await userEvent.click(screen.getByRole('button', { name: 'Làm tiếp' }))
       await waitFor(() => expect(runs.resume).toHaveBeenCalledTimes(2))
       act(() => void vi.advanceTimersByTime(4000))
       expect(said()).toBe('Đã tiếp tục MUG-ABC61')
@@ -398,7 +384,7 @@ describe('the page of a task: message', () => {
     try {
       runs.pause.mockResolvedValue('paused')
       renderPage(sheet({ task: fields({ status: 'in_progress', designer: DESIGNER }), actions: actions(['pause'], {}, NOT_NOW) }))
-      await userEvent.click(screen.getByRole('button', { name: 'Tạm ngưng' }))
+      await pressMove('Tạm ngưng')
       await userEvent.type(screen.getByRole('textbox', { name: 'Lý do' }), 'Chờ khách')
       await userEvent.click(screen.getByRole('button', { name: 'Tạm ngưng' }))
       await screen.findByRole('button', { name: 'Hoàn tác' })

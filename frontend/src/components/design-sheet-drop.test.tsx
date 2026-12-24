@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { allowForLoadedMachine, mockViewport, query } from '@vet/ui/test-support'
 import { DESIGNER, NOT_NOW, actions, fields, options, round, sheet } from '../test-support/design-board-fixtures'
 import type { DesignTaskSheet as SheetData } from '../types/design-board'
-import { renderTaskPage } from '../test-support/task-page'
+import { pressMove, renderTaskPage } from '../test-support/task-page'
 
 const state: { sheet: SheetData | null } = { sheet: null }
 const idle = () => ({ run: vi.fn(), busy: false })
@@ -73,12 +73,12 @@ describe('Dropping images on the page of a task', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
-  it('opens "Sửa kết quả" with the dropped images added, for the designer of the round waiting for a decision', () => {
+  it('opens "Gửi file khác thay" with the dropped images added, for the designer of the round waiting for a decision', () => {
     renderPage(waiting())
     dragIn()
     expect(screen.getByText('Thả ảnh để thêm vào kết quả')).toBeTruthy()
     fireEvent.drop(layer()!, { dataTransfer: { types: ['Files'], files: files('fix.png') } })
-    expect(screen.getByRole('heading', { name: 'Sửa kết quả' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Gửi file khác thay' })).toBeTruthy()
     expect(within(screen.getByRole('list', { name: 'Thêm ảnh đã chọn' })).getAllByRole('listitem').map((row) => row.textContent)).toEqual(['fix.pngBỏ'])
   })
 
@@ -137,7 +137,7 @@ describe('Dropping images on the page of a task', () => {
     dragIn()
     expect(layer()).toBeNull()
     await userEvent.click(screen.getByRole('button', { name: 'Huỷ' }))
-    await userEvent.click(screen.getByRole('button', { name: 'Sửa kết quả' }))
+    await pressMove('Gửi file khác thay')
     expect(screen.queryByRole('list', { name: 'Thêm ảnh đã chọn' })).toBeNull()
   })
 

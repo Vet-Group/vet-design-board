@@ -121,7 +121,9 @@ export function DecisionStep({
 
 export type ReasonAction = 'pause' | 'void' | 'void_sku' | 'withdraw_approval'
 
-const REASON_TITLE: Record<ReasonAction, string> = { pause: 'Tạm ngưng', void: 'Huỷ task', void_sku: 'Huỷ SKU', withdraw_approval: 'Rút duyệt' }
+/** The most the server takes for the reason of a pause. */
+const PAUSE_LENGTH = 1000
+const REASON_TITLE: Record<ReasonAction, string> = { pause: 'Tạm ngưng việc này', void: 'Huỷ task', void_sku: 'Huỷ SKU', withdraw_approval: 'Rút duyệt' }
 
 /**
  * "Tạm ngưng", "Huỷ task" (before approval: the task and its number), "Huỷ SKU" (a done task keeps its points),
@@ -183,7 +185,7 @@ export function ReasonStep({
             <BackWord closes={action === 'void' || action === 'void_sku' ? 'Đóng' : undefined} />
           </Button>
           <Button variant={action === 'pause' ? 'primary' : 'danger'} disabled={step.busy} onClick={confirm}>
-            {step.busy ? 'Đang ghi…' : title}
+            {step.busy ? 'Đang ghi…' : action === 'pause' ? 'Tạm ngưng' : title}
           </Button>
         </>
       }
@@ -197,7 +199,16 @@ export function ReasonStep({
           <p className="m-0 text-[13px]">Task về Cần sửa, điểm lần duyệt này bị gỡ cho tới khi duyệt lại.</p>
         </>
       ) : null}
-      <ReasonField value={reason} onChange={setReason} label="Lý do" error={required.error} />
+      {action === 'pause' ? (
+        <>
+          <p className="m-0 text-[14px] text-fg-2">Việc rời khỏi hàng đang làm, hạn giữ nguyên.</p>
+          <Field label="Lý do" required error={required.error} hint={`${formatNumber(reason.length)}/${formatNumber(PAUSE_LENGTH)} ký tự`}>
+            <Textarea rows={3} maxLength={PAUSE_LENGTH} placeholder="Ví dụ: chờ khách gửi lại ảnh" value={reason} onChange={(event) => setReason(event.target.value)} />
+          </Field>
+        </>
+      ) : (
+        <ReasonField value={reason} onChange={setReason} label="Lý do" error={required.error} />
+      )}
       {action === 'void' ? (
         <label className="flex items-center gap-2 text-[13px] font-medium">
           <input type="checkbox" className="size-4 accent-accent" checked={replace} onChange={(event) => setReplace(event.target.checked)} />

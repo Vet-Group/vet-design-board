@@ -629,7 +629,7 @@ describe('steps of the sheet', () => {
     vi.unstubAllGlobals()
   })
 
-  describe('"Sửa kết quả" of the round waiting for a decision', () => {
+  describe('"Gửi file khác thay" of the round waiting for a decision', () => {
     const waiting = round({ round_no: 2, edits: 1, result_links: 'https://example.test/r2', result_files: '/private/files/front.png\n/private/files/back.png' })
     const task = fields({ status: 'submitted', designer: DESIGNER })
     const image = (name: string) => new File([name], name, { type: 'image/png' })
@@ -648,7 +648,7 @@ describe('steps of the sheet', () => {
 
     it('opens with the round as it is and saves nothing until something changed', () => {
       open()
-      expect(screen.getByRole('heading', { name: 'Sửa kết quả' })).toBeTruthy()
+      expect(screen.getByRole('heading', { name: 'Gửi file khác thay' })).toBeTruthy()
       expect((screen.getByRole('textbox', { name: /^Link kết quả/ }) as HTMLTextAreaElement).value).toBe('https://example.test/r2')
       const images = screen.getByRole('list', { name: 'Ảnh kết quả lần 2' })
       expect(within(images).getAllByRole('listitem').map((row) => row.textContent)).toEqual(['front.pngThay', 'back.pngThay'])

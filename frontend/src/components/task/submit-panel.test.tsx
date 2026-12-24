@@ -45,7 +45,7 @@ const returned = (n: number) => round({ round_no: n, decision: 'returned', resul
 
 const stage = () => within(screen.getByRole('region', { name: 'Thiết kế' }))
 const panel = () => within(screen.getByRole('region', { name: 'Gửi kết quả' }))
-const send = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Gửi kết quả' })
+const send = () => screen.getByRole<HTMLButtonElement>('button', { name: /^Gửi duyệt V/ })
 const said = () => screen.getByRole('status', { name: 'Kết quả thao tác' }).textContent
 const art = (name = 'art.png') => pngFile(3000, 3000, { name, perMetre: 11811 })
 const pick = (file: File | File[], name = 'file thiết kế') => userEvent.upload(stage().getByLabelText(`Chọn ${name}`), file, { applyAccept: false })
@@ -197,6 +197,18 @@ describe('the task changes under the files picked', () => {
     expect(stage().getByText('Thả bản sửa V3 vào đây')).toBeTruthy()
   })
 
+  it('closes the question of an order with the files it asked about', async () => {
+    const read = open(orderWork({ category: 'CAT-NAME' }))
+    await userEvent.upload(stage().getByLabelText('Chọn Print file'), art())
+    await userEvent.click(screen.getByRole('button', { name: /^Gửi vào đơn/ }))
+    expect(screen.getByRole('dialog', { name: /^Gửi vào đơn/ })).toBeTruthy()
+    read(orderWork({ category: 'CAT-NAME', designer: OTHER_DESIGNER }, { actions: actions([]) }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    read(orderWork({ category: 'CAT-NAME' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(runs.upload).not.toHaveBeenCalled()
+  })
+
   it('drops them for a new round, even with the same person', async () => {
     const read = open(working({ status: 'returned' }, { rounds: [returned(1)] }))
     await pick(art())
@@ -216,7 +228,7 @@ describe('the task changes under the files picked', () => {
     read(working({ status: 'submitted' }, { rounds: [round()], actions: actions([]) }))
     expect(said()).not.toContain('Đã bỏ file')
     await act(async () => answer('submitted'))
-    expect(said()).toContain('Đã gửi kết quả')
+    expect(said()).toContain('Đã gửi V1 cho')
   })
 
   it('drops them with a change of the way they go', async () => {
