@@ -26,7 +26,8 @@ written as read-only legacy rows, with a JSON report.
   still open and whose Lark values changed is refreshed through `design_task.write` (a field annotated in the ERP is
   kept, and `has_sales` is only ever raised); one whose SKU changed is repointed to a legacy registry row of the new SKU (`sku_changed`), voiding the old
   row when no other task holds it. A known task with no designer or requester gets the one an account was found for
-  since (`people`), whatever its points. A row `core.conflicts` names is skipped and reported, and its number still
+  since (`people`), whatever its points. A known task with no store gets the first one Lark names while its points are
+  open; one whose store then changes is a `store_changed` conflict. A row `core.conflicts` names is skipped and reported, and its number still
   raises the floor. A second run on the same dump changes nothing.
 - The report holds counts, codes, SKUs and record ids; never a person's name or e-mail.
 """
@@ -540,7 +541,7 @@ def _tasks(ctx: frappe._dict, kinds: tuple[str, ...]) -> None:
 			continue
 		annotated = ctx.annotated.get(old.name, set())
 		values = _values(ctx, row)
-		if values.get("design_store") != old.design_store:
+		if old.design_store and values.get("design_store") != old.design_store:
 			# The store decides who reads the task: a row that moved store on Lark is never written into the old one.
 			_skip(ctx, table, "conflict")
 			ctx.conflicts.append(_conflict(row, "store_changed"))
@@ -552,6 +553,9 @@ def _tasks(ctx: frappe._dict, kinds: tuple[str, ...]) -> None:
 			and field not in annotated
 			and not _same(field, old.get(field), values.get(field))
 		}
+		if not old.design_store and values.get("design_store"):
+			# Imported before anyone chose its store on Lark: the first store is filled in, it is not a move.
+			diff["design_store"] = values["design_store"]
 		sku_moved = row["work_type"] != "order" and core.sku_key(old.sku) != core.sku_key(row["sku"])
 		fill = {
 			field: row[field]
