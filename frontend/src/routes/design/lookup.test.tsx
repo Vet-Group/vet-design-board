@@ -165,13 +165,13 @@ describe('the lookup list', () => {
     open('/design/board?page=2', { features: READ })
     state.total = 60
     await pick('Store', 'E2EDS')
-    await pick('Loại', 'order')
+    await userEvent.click(view('Trả đơn khách'))
     await pick('Trạng thái', 'open')
     await pick('Designer', 'none')
     await pick('Hạn', 'today')
     await pick('Nguồn', '0')
     expect(last()).toMatchObject({ page: 1, filters: { design_store: 'E2EDS', scope: 'order', open: 1, unassigned: 1, due: 'today', legacy: 0 } })
-    expect(tags()).toEqual(['Store: Demo design store', 'Loại: Trả đơn', 'Trạng thái: Đang mở', 'Designer: Chưa giao', 'Hạn: Hôm nay', 'Nguồn: Task ERP'])
+    expect(tags()).toEqual(['Store: Demo design store', 'Trạng thái: Đang mở', 'Designer: Chưa giao', 'Hạn: Hôm nay', 'Nguồn: Task ERP'])
     await pick('Trạng thái', 'submitted')
     await pick('Designer', DESIGNER)
     expect(last().filters).toMatchObject({ status: 'submitted', designer: DESIGNER })
@@ -188,7 +188,7 @@ describe('the lookup list', () => {
     vi.useFakeTimers()
     try {
       open()
-      fireEvent.change(screen.getByRole('searchbox', { name: 'Tìm mã task, SKU, số đơn' }), { target: { value: 'MUG' } })
+      fireEvent.change(screen.getByRole('searchbox', { name: 'Tìm số đơn, SKU, mã task' }), { target: { value: 'MUG' } })
       act(() => void vi.advanceTimersByTime(100))
       fireEvent.change(screen.getByRole('combobox', { name: 'Hạn' }), { target: { value: 'overdue' } })
       act(() => void vi.advanceTimersByTime(1000))
@@ -198,21 +198,41 @@ describe('the lookup list', () => {
     }
   })
 
-  it('opens each view with its own filters', async () => {
-    open('/design/board?store=E2EDS&view=gallery&q=MUG')
+  it('goes from view to view, each filter of the person kept', async () => {
+    open('/design/board?store=E2EDS&view=gallery&q=MUG&page=2')
+    const own = { design_store: 'E2EDS', find: 'MUG' }
     for (const [name, filters] of [
       ['Trả đơn khách', { scope: 'order' }],
-      ['Mẫu thiết kế store', { scope: 'templates' }],
+      ['Mẫu store', { scope: 'templates' }],
+      ['Trễ, chưa giao', { due: 'overdue', unassigned: 1 }],
       ['Video', { scope: 'video' }],
       ['Thiết kế công ty', { scope: 'internal' }],
-      ['Quá hạn, chưa giao', { due: 'overdue', unassigned: 1 }],
       ['Tất cả', {}],
     ] as const) {
       await userEvent.click(view(name))
-      expect(last().filters).toEqual(filters)
+      expect(last()).toMatchObject({ page: 1 })
+      expect(last().filters).toEqual({ ...own, ...filters })
       expect(view(name).getAttribute('aria-pressed')).toBe('true')
+      expect(screen.getAllByRole('button', { pressed: true }).map((button) => button.textContent)).toEqual(['Ảnh', name])
     }
     expect(param('view')).toBe('gallery')
+  })
+
+  it('keeps the filters of "Trễ, chưa giao" from the list to the pictures and the grid', async () => {
+    open('/design/board?due=overdue&unassigned=1', { features: LEAD })
+    await userEvent.click(screen.getByRole('button', { name: 'Ảnh' }))
+    expect(last().filters).toEqual({ due: 'overdue', unassigned: 1 })
+    expect(view('Trễ, chưa giao').getAttribute('aria-pressed')).toBe('true')
+    await userEvent.click(screen.getByRole('button', { name: 'Lưới' }))
+    await waitFor(() => expect([param('view'), param('due'), param('unassigned')]).toEqual(['grid', 'overdue', '1']))
+  })
+
+  it('says how many tasks there are, and that filters narrow them', async () => {
+    state.total = 1204
+    open()
+    expect(screen.getByText('1.204 task.')).toBeTruthy()
+    await userEvent.click(view('Video'))
+    expect(screen.getByText('1.204 task khớp bộ lọc.')).toBeTruthy()
   })
 
   it('opens a task on its page with the list it came from', async () => {
@@ -297,8 +317,9 @@ describe('an address of before', () => {
   it.each([
     ['the reminder of late tasks', 'legacy=0&due=overdue', { legacy: 0, due: 'overdue' }, ['Hạn: Quá hạn', 'Nguồn: Task ERP']],
     ['the reminder of today', 'legacy=0&due=today', { legacy: 0, due: 'today' }, ['Hạn: Hôm nay', 'Nguồn: Task ERP']],
+    ['the load of the team, of one person', `designer=${DESIGNER}&open=1&legacy=0`, { designer: DESIGNER, open: 1, legacy: 0 }, ['Trạng thái: Đang mở', 'Designer: Designer One', 'Nguồn: Task ERP']],
     ['the digest of a store', 'store=E2EDS&legacy=0', { design_store: 'E2EDS', legacy: 0 }, ['Store: Demo design store', 'Nguồn: Task ERP']],
-    ['the overview, of a kind', 'view=list&kind=order&due=overdue&legacy=0', { scope: 'order', due: 'overdue', legacy: 0 }, ['Loại: Trả đơn', 'Hạn: Quá hạn', 'Nguồn: Task ERP']],
+    ['the overview, of a kind', 'view=list&kind=order&due=overdue&legacy=0', { scope: 'order', due: 'overdue', legacy: 0 }, ['Hạn: Quá hạn', 'Nguồn: Task ERP']],
     ['the overview, of a work type', 'view=list&status=returned&type=design&unassigned=1&legacy=0', { status: 'returned', work_type: 'design', unassigned: 1, legacy: 0 }, ['Trạng thái: Cần sửa', 'Designer: Chưa giao', 'Nguồn: Task ERP', 'Loại việc: Thiết kế']],
     [
       'filters with no control',
@@ -348,6 +369,8 @@ describe('the saved views', () => {
     state.views.default = { name: 'D', title: 'Chung', query: 'legacy=0' }
     open('/design/board?kind=video')
     await waitFor(() => expect(last().filters).toEqual({ legacy: 0, scope: 'video' }))
+    // Its filter stays as any other of the person's, and once taken off it does not come back with a kind.
+    await userEvent.click(screen.getByRole('button', { name: 'Bỏ lọc Nguồn: Task ERP' }))
     await userEvent.click(view('Trả đơn khách'))
     expect(last().filters).toEqual({ scope: 'order' })
   })
@@ -363,14 +386,14 @@ describe('the saved views', () => {
 describe('the grid', () => {
   it('is for the Creative Lead alone, of the kind in view', async () => {
     open('/design/board?kind=order', { features: LEAD })
-    await userEvent.click(screen.getByRole('link', { name: 'Lưới' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Lưới' }))
     expect(screen.getByRole('heading', { name: 'grid order true' })).toBeTruthy()
   })
 
   it.each([['a design partner', 'VET Design Partner'], ['Staff', 'VET Staff']])('reads as the list for %s with "design.task.manage"', (_who, role) => {
     open('/design/board?view=grid', { features: [...READ, 'design.task.manage'], roles: [role] })
     expect(table()).toBeTruthy()
-    expect(screen.queryByRole('link', { name: 'Lưới' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Lưới' })).toBeNull()
   })
 
   it('and the list are for who reads the board', () => {

@@ -31,6 +31,7 @@ import {
   SavedViewsMenu,
   SCREEN_GAP_MS,
 } from '@vet/ui'
+import { LookSwitch } from '../../components/look-switch'
 import { CreateTaskDialog, type TaskPrefill } from '../../components/design-task-dialogs'
 import { PriorityChip, SalesChip } from '../../components/task/banners'
 import { useLeaveGuard } from '../../components/task/leave-guard'
@@ -1341,10 +1342,7 @@ function BoardScreen({ scope, gridOnly, mayCreate: mayAsk, mayManage, mayWork, m
         actions={
           <>
             {gridOnly ? (
-              <Button size="touch" variant="secondary" onClick={() => go({ view: null, group: null, sort: null, cols: null, csize: null, rowh: null, page: null })}>
-                <List className="size-4" aria-hidden />
-                Danh sách
-              </Button>
+              <LookSwitch mayGrid value="grid" onChange={(look) => (look === 'grid' ? undefined : go({ view: look === 'list' ? null : look, group: null, sort: null, cols: null, csize: null, rowh: null, page: null }))} />
             ) : (
             <div role="group" aria-label="Cách xem" className="flex gap-1">
               {(

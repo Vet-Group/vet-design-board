@@ -39,18 +39,10 @@ export function TaskSub({ task, stores }: { task: DesignTaskCard; stores: Stores
   )
 }
 
-/** The quiet line where the store has a place of its own: the code of the task and its SKU. */
-export function TaskCodes({ task }: { task: Pick<DesignTaskCard, 'name' | 'sku' | 'order'> }) {
-  return (
-    <>
-      <span className="font-mono text-[12.5px]">
-        {task.name}
-        {task.sku ? `, ${task.sku}` : ''}
-      </span>
-      <OrderNumber order={task.order} />
-    </>
-  )
-}
+/** The quiet line where the store has a place of its own: the SKU and the order number, or the code of a task with neither. */
+export const TaskCodes = ({ task }: { task: Pick<DesignTaskCard, 'name' | 'sku' | 'order'> }) => (
+  <span className="font-mono text-[12.5px]">{[task.sku, task.order].filter(Boolean).join(', ') || task.name}</span>
+)
 
 /**
  * Picture, title, one quiet line. The title is a real link, so it opens in a new tab; the row opens the same page. `state` goes

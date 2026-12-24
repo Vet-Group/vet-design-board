@@ -4,7 +4,7 @@ import { cn, Skeleton } from '@vet/ui'
 import { taskTitle } from '../lib/task-look'
 import type { DesignTaskCard } from '../types/design-board'
 
-const GRID = 'm-0 grid list-none grid-cols-[repeat(auto-fill,minmax(210px,1fr))] gap-3.5 p-0 mobile:grid-cols-2 mobile:gap-2.5'
+const GRID = 'm-0 grid list-none grid-cols-[repeat(auto-fill,minmax(178px,1fr))] gap-x-3.5 gap-y-5 p-0 mobile:grid-cols-2 mobile:gap-x-2.5'
 
 /** Tasks by their pictures. `tall`: the frames of a video, 9:16; else a square, which holds a tall picture whole. */
 export function TileGrid({ label, busy, children }: { label: string; busy?: boolean; children: ReactNode }) {
@@ -21,10 +21,11 @@ const frameOf = (tall: boolean) => (tall ? 'aspect-[9/16]' : 'aspect-square')
 export function TileSkeleton({ tall = false }: { tall?: boolean }) {
   return (
     <div role="status" aria-label="Đang tải ảnh" className={GRID}>
-      {Array.from({ length: 10 }, (_, index) => (
-        <div key={index} className="overflow-hidden rounded-card border border-line bg-surface">
-          <Skeleton className={cn('w-full rounded-none', frameOf(tall))} />
-          <div className="h-[98px] border-t border-divider" />
+      {Array.from({ length: 12 }, (_, index) => (
+        <div key={index} className="grid content-start gap-2">
+          <Skeleton className={cn('w-full rounded-card', frameOf(tall))} />
+          <Skeleton className="h-4 w-4/5" />
+          <Skeleton className="mb-5 h-4 w-1/2" />
         </div>
       ))}
     </div>
@@ -63,21 +64,21 @@ export function TaskTile({
   foot: ReactNode
   onPicture?: () => void
 }) {
-  const frame = cn('grid w-full place-items-center bg-app text-faint', frameOf(tall))
+  const frame = cn('relative grid w-full place-items-center overflow-hidden rounded-card border border-line bg-surface p-0 text-faint transition-colors group-hover:border-line-control', frameOf(tall))
   const picture = <TilePicture task={task} />
   return (
-    <li className="relative flex min-w-0 flex-col overflow-hidden rounded-card border border-line bg-surface focus-within:border-line-strong hover:border-line-strong">
+    <li className="group relative min-w-0">
       {onPicture ? (
-        <button type="button" aria-label={`Xem nhanh ${taskTitle(task)}`} title="Xem nhanh" onClick={onPicture} className={cn(frame, 'relative z-[1] cursor-zoom-in border-0 p-0')}>
+        <button type="button" aria-label={`Xem nhanh ${taskTitle(task)}`} title="Xem nhanh" onClick={onPicture} className={cn(frame, 'z-[1] cursor-zoom-in')}>
           {picture}
         </button>
       ) : (
-        <div className={cn(frame, 'relative')}>{picture}</div>
+        <div className={frame}>{picture}</div>
       )}
-      <div className="grid flex-1 content-start gap-0.5 border-t border-divider p-3 mobile:p-2.5">
-        <div className="line-clamp-2 font-semibold leading-snug [overflow-wrap:anywhere]">{title}</div>
-        <div className="truncate text-[12.5px] text-muted">{sub}</div>
-        <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1.5 text-[12.5px]">{foot}</div>
+      <div className="mt-2 grid gap-0.5">
+        <div className="line-clamp-2 text-[14px] font-semibold leading-snug [overflow-wrap:anywhere] group-hover:underline">{title}</div>
+        <div className="truncate text-[13px] text-muted">{sub}</div>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px]">{foot}</div>
       </div>
     </li>
   )

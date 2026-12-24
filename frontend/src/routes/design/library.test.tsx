@@ -8,6 +8,7 @@ import { SessionProvider } from '@vet/ui'
 import { bootOf, bootState, mockViewport, query, settleThenCleanup } from '@vet/ui/test-support'
 import { fields, options, round, row, sheet } from '../../test-support/design-board-fixtures'
 import { readListContext } from '../../lib/list-context'
+import { shortDay, shortDue } from '../../lib/due'
 import type { DesignBoardFilters, DesignTaskRound, DesignTaskRow } from '../../types/design-board'
 import { DesignLibrary } from './library'
 
@@ -77,7 +78,7 @@ describe('the library', () => {
     expect(last()).toEqual({ filters: LIBRARY, page: 1, sort: 'done_day desc' })
     const tiles = within(screen.getByRole('list', { name: 'Thư viện thiết kế' })).getAllByRole('listitem')
     expect(tiles).toHaveLength(2)
-    expect(tiles[0]!.textContent).toBe('Mug ngày cướiMUG-1Demo design storeXong 18/12/2026')
+    expect(tiles[0]!.textContent).toBe(`Mug ngày cướiMug gốm, Demo design storeXong ${shortDay('2026-12-18')}`)
   })
 
   it('narrows by store, product and SKU, from the first page', async () => {
@@ -86,7 +87,7 @@ describe('the library', () => {
     expect(last().page).toBe(2)
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Store' }), 'E2EDS')
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Loại sản phẩm' }), 'MUG')
-    await userEvent.type(screen.getByRole('searchbox', { name: 'Tìm mã task, SKU, số đơn' }), 'mug-1')
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Tìm số đơn, SKU, mã task' }), 'mug-1')
     await waitFor(() => expect(last()).toMatchObject({ filters: { ...LIBRARY, design_store: 'E2EDS', product: 'MUG', find: 'mug-1' }, page: 1 }))
   })
 
@@ -127,7 +128,7 @@ describe('a design of the library', () => {
   it('shows the files of the last round and the facts of its task, and saves the file', async () => {
     open()
     const dialog = await see()
-    expect(dialog.textContent).toContain('18/12/2026 11:20')
+    expect(dialog.textContent).toContain(shortDue('2026-12-18 11:20:00'))
     expect(dialog.textContent).toContain('art.png')
     expect(dialog.textContent).not.toContain('old.png')
     expect(within(dialog).getByRole('link', { name: 'Tải file' }).getAttribute('href')).toContain('file_url=%2Fprivate%2Ffiles%2Fart.png&download=1')
@@ -165,14 +166,36 @@ describe('a design of the library', () => {
     open('/design/library?store=E2EDS')
     const dialog = await see()
     await waitFor(() => expect(window.location.search).toContain('item=DT-1'))
-    await userEvent.click(within(dialog).getByRole('link', { name: 'DT-1' }))
+    await userEvent.click(within(dialog).getByRole('link', { name: 'Mở task' }))
     expect(window.location.pathname).toBe('/design/task/DT-1')
     const sent = readListContext(JSON.parse((await screen.findByRole('heading', { name: 'task open' })).dataset.sent!))
     expect(sent).toMatchObject({ from: 'library', back: '/design/library?store=E2EDS&item=DT-1', names: ['DT-1', 'DT-2'], order: 'done_day desc' })
   })
 
+  it('goes to the designs beside it on the page, and no further', async () => {
+    open()
+    await see()
+    const step = (name: string) => within(screen.getByRole('dialog')).getByRole('button', { name })
+    expect(step('Trước').getAttribute('aria-disabled')).toBe('true')
+    await userEvent.click(step('Trước'))
+    await userEvent.click(step('Sau'))
+    await waitFor(() => expect(window.location.search).toContain('item=DT-2'))
+    expect(await screen.findByRole('dialog', { name: 'Mũ' })).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Mở task' }).getAttribute('href')).toBe('/design/task/DT-2')
+    expect(step('Sau').getAttribute('aria-disabled')).toBe('true')
+    await userEvent.click(step('Trước'))
+    await waitFor(() => expect(window.location.search).toContain('item=DT-1'))
+  })
+
+  it('says so when its round has no picture to show', async () => {
+    state.rounds = [round({ result_links: 'https://drive.example.test/1', result_files: '' })]
+    open()
+    expect((await see()).textContent).toContain('Chưa có ảnh để xem')
+  })
+
   it('opens from its address, whatever page its tile is on', () => {
     open('/design/library?item=DT-9')
-    expect(within(popup()).getByRole('link', { name: 'DT-9' })).toBeTruthy()
+    expect(within(popup()).getByRole('link', { name: 'Mở task' }).getAttribute('href')).toBe('/design/task/DT-9')
+    expect(within(popup()).queryByRole('button', { name: 'Trước' })).toBeNull()
   })
 })

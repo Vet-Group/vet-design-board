@@ -47,6 +47,9 @@ export function shortDue(deadline: string, now: Date = new Date()): string {
   return `${day}/${month}${year === todayInVietnam(now).slice(0, 4) ? '' : `/${year}`} ${deadline.slice(11, 16)}`
 }
 
+/** "24/12" for a `YYYY-MM-DD` day; with its year when that is not this one. */
+export const shortDay = (day: string, now: Date = new Date()): string => shortDue(day.slice(0, 10), now).trim()
+
 /** The time, moved on at each new minute. */
 export function useMinute(): Date {
   const [now, setNow] = useState(() => new Date())

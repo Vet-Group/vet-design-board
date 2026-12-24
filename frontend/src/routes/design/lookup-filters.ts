@@ -1,7 +1,7 @@
 import { parseAsInteger, parseAsString, parseAsStringLiteral } from 'nuqs'
 import type { FilterChip } from '@vet/ui'
 import { DESIGN_COLUMNS, DESIGN_WORK_TYPE_LABEL } from '../../lib/design-board-api'
-import { WORK_KIND_LABEL, WORK_STATUS_LABEL, type WorkKind } from '../../lib/task-look'
+import { WORK_STATUS_LABEL, type WorkKind } from '../../lib/task-look'
 import type { DesignBoardFilters, DesignBoardOptions, DesignStoreOption, DesignTaskStatus } from '../../types/design-board'
 import { DUE, PRIORITY_FILTER, SOURCES } from './board-filter-defs'
 import { condFilter, condToUrl, describeRow, parseCond } from './board-free-filter'
@@ -128,10 +128,8 @@ export function orderFrom(sort: string | null, assigned: LookupUrl['assigned']):
 }
 
 export interface PickFilter {
-  key: 'store' | 'kind' | 'status' | 'designer' | 'due' | 'legacy'
+  key: 'store' | 'status' | 'designer' | 'due' | 'legacy'
   label: string
-  /** The class of its width in the row: it stays, whatever is picked. */
-  width: string
   options: { value: string; label: string }[]
   value: string
   /** What picking `value` changes in the address; '' drops the filter. */
@@ -141,30 +139,20 @@ export interface PickFilter {
 const OPEN = 'open'
 const NOBODY = 'none'
 
-/** The six controls of the row. A value of the address the list does not know (a store out of reach) is named as it is. */
+/** The five controls of the row; the kind is chosen by the views above them. A value of the address the list does not know (a store out of reach) is named as it is. */
 export function pickFilters(url: LookupUrl, options: DesignBoardOptions | null): PickFilter[] {
   const stores: DesignStoreOption[] = storesOf(kindFrom(url.kind) ?? undefined, options?.stores ?? [])
   const picks: PickFilter[] = [
     {
       key: 'store',
       label: 'Store',
-      width: 'w-[126px]',
       options: stores.map((store) => ({ value: store.name, label: store.label || store.name })),
       value: url.store ?? '',
       patch: (value) => ({ store: value || null }),
     },
     {
-      key: 'kind',
-      label: 'Loại',
-      width: 'w-[111px]',
-      options: KINDS.map((kind) => ({ value: kind, label: WORK_KIND_LABEL[kind] })),
-      value: url.kind ?? '',
-      patch: (value) => ({ kind: value || null }),
-    },
-    {
       key: 'status',
       label: 'Trạng thái',
-      width: 'w-[140px]',
       options: [{ value: OPEN, label: 'Đang mở' }, ...STATUSES.map((status) => ({ value: status, label: WORK_STATUS_LABEL[status] }))],
       value: url.status ?? (url.open ? OPEN : ''),
       patch: (value) => (value === OPEN ? { open: 1, status: null } : { open: null, status: (value || null) as DesignTaskStatus | null }),
@@ -172,7 +160,6 @@ export function pickFilters(url: LookupUrl, options: DesignBoardOptions | null):
     {
       key: 'designer',
       label: 'Designer',
-      width: 'w-[126px]',
       options: [{ value: NOBODY, label: 'Chưa giao' }, ...(options?.designers ?? []).map((person) => ({ value: person.name, label: person.full_name || person.name }))],
       value: url.unassigned ? NOBODY : (url.designer ?? ''),
       patch: (value) => (value === NOBODY ? { unassigned: 1, designer: null } : { unassigned: null, designer: value || null }),
@@ -180,7 +167,6 @@ export function pickFilters(url: LookupUrl, options: DesignBoardOptions | null):
     {
       key: 'due',
       label: 'Hạn',
-      width: 'w-[111px]',
       options: DUE.map((entry) => ({ value: entry.key, label: entry.label })),
       value: url.due ?? '',
       patch: (value) => ({ due: (value || null) as LookupUrl['due'] }),
@@ -188,7 +174,6 @@ export function pickFilters(url: LookupUrl, options: DesignBoardOptions | null):
     {
       key: 'legacy',
       label: 'Nguồn',
-      width: 'w-[126px]',
       options: SOURCES.map((entry) => ({ value: entry.key, label: entry.label })),
       value: url.legacy === null ? '' : url.legacy ? '1' : '0',
       patch: (value) => ({ legacy: value === '' ? null : Number(value) }),
@@ -200,13 +185,14 @@ export function pickFilters(url: LookupUrl, options: DesignBoardOptions | null):
 const dayText = (day: string) => day.split('-').reverse().join('/')
 const rangeText = (label: string, from: string | null, to: string | null) => `${label} ${[from && `từ ${dayText(from)}`, to && `đến ${dayText(to)}`].filter(Boolean).join(' ')}`
 
-/** Every filter in force as a tag that takes it off, the ones with a control and the ones with none. */
+/** Every filter in force as a tag that takes it off, the ones with a control and the ones with none. A kind shows as the view it is, unless it is none. */
 export function filterTags(url: LookupUrl, options: DesignBoardOptions | null, drop: (patch: LookupPatch) => void): FilterChip[] {
   const tag = (key: string, label: string, patch: LookupPatch): FilterChip => ({ key, label, onRemove: () => drop(patch) })
   const find = url.q?.trim()
   const free = parseCond(url.cond)
   const tags = [
     find && tag('q', `Tìm: ${find}`, { q: null }),
+    url.kind && !kindFrom(url.kind) && tag('kind', `Loại: ${url.kind}`, { kind: null }),
     ...pickFilters(url, options).map((pick) => pick.value && tag(pick.key, `${pick.label}: ${pick.options.find((option) => option.value === pick.value)?.label ?? pick.value}`, pick.patch(''))),
     // Both in one address: the control shows the status and the designer, and these still narrow the list.
     url.status && url.open ? tag('open', 'Đang mở', { open: null }) : null,

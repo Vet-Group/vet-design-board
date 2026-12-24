@@ -1,5 +1,5 @@
 import type { ColumnDef } from '@tanstack/react-table'
-import { Images, List, ListFilter, Plus, Table2 } from 'lucide-react'
+import { ListFilter, Plus } from 'lucide-react'
 import { createSerializer, parseAsInteger, parseAsString, useQueryStates } from 'nuqs'
 import { useEffect, useRef, useState, type MouseEvent } from 'react'
 import { Link, useLocation, useNavigate, useNavigationType } from 'react-router-dom'
@@ -15,6 +15,7 @@ import {
   ErrorNotice,
   Field,
   FilterTags,
+  formatNumber,
   hasFeature,
   LoadingRows,
   MOBILE_QUERY,
@@ -23,7 +24,6 @@ import {
   PageHeader,
   SavedViewsMenu,
   SCREEN_GAP_MS,
-  SearchBox,
   Select,
   TablePager,
   useBoot,
@@ -33,13 +33,13 @@ import {
 } from '@vet/ui'
 import { CreateTaskDialog, type TaskPrefill } from '../../components/design-task-dialogs'
 import { ListSkeleton } from '../../components/list-skeleton'
-import { Segmented } from '../../components/segmented'
+import { LookSwitch } from '../../components/look-switch'
 import { SortedTable } from '../../components/sorted-table'
-import { SteadyTabs } from '../../components/steady-tabs'
 import { CardBody, TaskCell, TaskCodes, TaskPicture } from '../../components/task-cell'
 import { TaskPeek } from '../../components/task-peek'
 import { Due, KindTag, StatusTag } from '../../components/task-tags'
 import { TaskTile, TileGrid, TileSkeleton } from '../../components/task-tile'
+import { FilterChips, WideSearch } from '../../components/work-list'
 import { DESIGN_BOARD_PATH, DESIGN_FEATURE, DESIGN_ROWS_PAGE, designTaskPath, useDesignBoardOptions, useDesignRows } from '../../lib/design-board-api'
 import { useDesignTaskChanged } from '../../lib/design-board-realtime'
 import type { ListContext } from '../../lib/list-context'
@@ -66,12 +66,14 @@ const addressOf = createSerializer(URL_STATE)
 const VIEWS = [
   { key: 'all', label: 'Tất cả', on: {} },
   { key: 'order', label: 'Trả đơn khách', on: { kind: 'order' } },
-  { key: 'templates', label: 'Mẫu thiết kế store', on: { kind: 'templates' } },
+  { key: 'templates', label: 'Mẫu store', on: { kind: 'templates' } },
   { key: 'video', label: 'Video', on: { kind: 'video' } },
   { key: 'internal', label: 'Thiết kế công ty', on: { kind: 'internal' } },
-  { key: 'late', label: 'Quá hạn, chưa giao', on: { due: 'overdue', unassigned: 1 } },
+  { key: 'late', label: 'Trễ, chưa giao', on: { due: 'overdue', unassigned: 1 } },
 ] as const satisfies readonly { key: string; label: string; on: LookupPatch }[]
 type View = (typeof VIEWS)[number]['key']
+/** What a view may have set: the next one takes these off and leaves every other filter. */
+const OFF_VIEW: Record<View, LookupPatch> = { all: {}, order: { kind: null }, templates: { kind: null }, video: { kind: null }, internal: { kind: null }, late: { due: null, unassigned: null } }
 
 const NO_STORES: DesignStoreOption[] = []
 
@@ -166,6 +168,7 @@ function LookupScreen({ mayCreate: mayAsk, mayGrid }: { mayCreate: boolean; mayG
   const picks = pickFilters(url, options.data)
   const tags = filterTags(url, options.data, setFilter)
   const view: View = url.due === 'overdue' && url.unassigned && !url.kind ? 'late' : (kind ?? 'all')
+  const setView = (key: View) => setFilter({ ...OFF_VIEW[view], ...VIEWS.find((entry) => entry.key === key)?.on })
 
   // What a task opened from here takes along: the way back to this very list, and the tasks around it.
   const context: ListContext = {
@@ -200,61 +203,55 @@ function LookupScreen({ mayCreate: mayAsk, mayGrid }: { mayCreate: boolean; mayG
 
   return (
     <div className="min-w-0">
-      <PageHeader
-        title={LABEL}
-        actions={
-          <>
-            <Segmented
-              label="Cách xem"
-              value={gallery ? 'gallery' : 'list'}
-              onChange={(next) => void setUrl({ view: next === 'gallery' ? next : null })}
-              options={[
-                { key: 'list', label: 'Danh sách', icon: List },
-                { key: 'gallery', label: 'Ảnh', icon: Images },
-              ]}
-            />
-            {mayGrid ? (
-              <Button variant="ghost" size="touch" asChild>
-                <Link to={addressOf(DESIGN_BOARD_PATH, { ...url, view: 'grid', sort: null, page: null })}>
-                  <Table2 className="size-4" aria-hidden />
-                  Lưới
-                </Link>
-              </Button>
-            ) : null}
-            {mayCreate ? (
-              <Button size="touch" disabled={!options.data} onClick={() => setCreating(true)}>
-                <Plus className="size-4" aria-hidden />
-                Tạo task
-              </Button>
-            ) : null}
-          </>
-        }
-      />
-      <SteadyTabs<View> label="Góc nhìn" value={view} onChange={(key) => setFilter({ ...NO_FILTER, ...VIEWS.find((entry) => entry.key === key)?.on })} tabs={VIEWS}>
-        {partner ? null : <SavedViewsMenu key={kind} list={kind ? `design_board_${kind}` : 'design_board'} skipDefault={openedOn.filtered || openedOn.kind !== url.kind} />}
-      </SteadyTabs>
+      <div className="[&>div]:mb-4">
+        <PageHeader
+          title={LABEL}
+          subtitle={rows.data ? `${formatNumber(total)} task${tags.length || view !== 'all' ? ' khớp bộ lọc' : ''}.` : '\u00a0'}
+          actions={
+            <>
+              <LookSwitch
+                value={gallery ? 'gallery' : 'list'}
+                mayGrid={mayGrid}
+                onChange={(look) => void setUrl(look === 'grid' ? { view: look, sort: null, page: null } : { view: look === 'gallery' ? look : null })}
+              />
+              {mayCreate ? (
+                <Button size="touch" disabled={!options.data} onClick={() => setCreating(true)}>
+                  <Plus className="size-4" aria-hidden />
+                  Tạo task
+                </Button>
+              ) : null}
+            </>
+          }
+        />
+      </div>
+      <FilterChips<View> label="Góc nhìn" value={view} onChange={setView} chips={VIEWS} />
       <div role="group" aria-label="Bộ lọc" className="mt-3 flex flex-wrap items-center gap-2 mobile:flex-nowrap">
-        <SearchBox value={url.q ?? ''} onSearch={(text) => setFilter({ q: text.trim() || null })} label="Tìm mã task, SKU, số đơn" placeholder="Tìm mã task, SKU, số đơn" />
+        <WideSearch value={url.q ?? ''} onSearch={(text) => setFilter({ q: text.trim() || null })} />
         {phone ? (
           <Button size="touch" onClick={() => setFiltering(true)}>
             <ListFilter className="size-4" aria-hidden />
             {tags.length ? `Bộ lọc (${tags.length})` : 'Bộ lọc'}
           </Button>
         ) : (
-          picks.map((pick) => <PickSelect key={pick.key} pick={pick} empty={pick.label} aria-label={pick.label} className={pick.width} onPick={(value) => setFilter(pick.patch(value))} />)
+          picks.map((pick) => <PickSelect key={pick.key} pick={pick} empty={pick.label} aria-label={pick.label} className="w-[132px] mid:w-[116px]" onPick={(value) => setFilter(pick.patch(value))} />)
         )}
       </div>
       {/* The same height with and without a filter: the list under it never moves. */}
-      <div className="my-1.5 flex h-9 items-center gap-2 overflow-x-auto whitespace-nowrap text-[13px] text-muted [scrollbar-width:none] mobile:h-11">
-        {tags.length ? (
-          <>
-            <span className="shrink-0">Đang lọc</span>
-            <FilterTags tags={tags} onClearAll={clearAll} className="flex-nowrap [&>*]:shrink-0" />
-          </>
-        ) : (
-          <span>Chưa lọc gì</span>
-        )}
-        {orderText ? <span className="ml-auto shrink-0 pl-3">{orderText}</span> : null}
+      <div className="my-1.5 flex min-h-11 items-center justify-between gap-3 text-[13px] text-muted mobile:flex-wrap mobile:gap-y-1">
+        <div className="flex min-w-0 items-center gap-2 overflow-x-auto whitespace-nowrap [scrollbar-width:none]">
+          {tags.length ? (
+            <>
+              <span className="shrink-0">Đang lọc</span>
+              <FilterTags tags={tags} onClearAll={clearAll} className="flex-nowrap [&>*]:shrink-0" />
+            </>
+          ) : (
+            <span>Chưa lọc gì</span>
+          )}
+        </div>
+        <div className="flex shrink-0 items-center gap-3">
+          {orderText ? <span>{orderText}</span> : null}
+          {partner ? null : <SavedViewsMenu key={kind} list={kind ? `design_board_${kind}` : 'design_board'} skipDefault={openedOn.filtered || openedOn.kind !== url.kind} />}
+        </div>
       </div>
       {options.error ? <ErrorNotice error={options.error} /> : null}
       <div aria-busy={rows.loading || undefined} className={cn('min-h-[640px] transition-opacity duration-150', rows.loading && rows.data && 'opacity-60')}>
@@ -302,13 +299,13 @@ function LookupScreen({ mayCreate: mayAsk, mayGrid }: { mayCreate: boolean; mayG
                     }
                     sub={
                       <>
-                        <span className="font-mono">{task.name}</span>, {storeText(task, stores)}
+                        <TaskCodes task={task} />, {storeText(task, stores)}
                       </>
                     }
                     foot={
                       <>
                         <StatusTag task={task} />
-                        {/* On a line of its own: with the year it stands beside a short status only, and the tiles would differ. */}
+                        {/* On a line of its own: it stands beside a short status only, and the tiles would differ. */}
                         <Due task={task} className="w-full" />
                       </>
                     }
@@ -344,7 +341,20 @@ function LookupScreen({ mayCreate: mayAsk, mayGrid }: { mayCreate: boolean; mayG
               openOnRowClick
               onOpenRow={open}
               rowHref={(name) => designTaskPath(name)}
-              renderCard={(task) => <CardBody task={task} stores={stores} sub={<TaskCodes task={task} />} />}
+              renderCard={(task) => (
+                <CardBody
+                  task={task}
+                  stores={stores}
+                  sub={
+                    <>
+                      <TaskCodes task={task} />
+                      <span className="block">
+                        {stores.find((store) => store.name === task.design_store)?.label || task.design_store}, {task.designer_name || task.designer || 'Chưa giao'}
+                      </span>
+                    </>
+                  }
+                />
+              )}
               empty={empty}
             />
           </SortedTable>
@@ -408,7 +418,7 @@ function lookupColumns(stores: readonly DesignStoreOption[], context: ListContex
           sub={<TaskCodes task={task} />}
           picture={
             <button type="button" aria-label={`Xem nhanh ${taskTitle(task)}`} title="Xem nhanh" onClick={() => onPeek(task)} className="shrink-0 cursor-zoom-in rounded-[6px] border-0 bg-transparent p-0">
-              <TaskPicture task={task} />
+              <TaskPicture task={task} className="size-12" />
             </button>
           }
         />

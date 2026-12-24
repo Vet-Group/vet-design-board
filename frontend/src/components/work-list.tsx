@@ -32,6 +32,16 @@ export function FilterChips<T extends string>({ label, value, chips, onChange }:
   )
 }
 
+/** The search the server answers, by the start of an SKU, the code of a task or an order number; as wide as its row has room. */
+export function WideSearch({ value, onSearch }: { value: string; onSearch: (text: string) => void }) {
+  return (
+    <div className="relative min-w-[220px] flex-1 mobile:min-w-0 [&_input]:w-full [&_input]:min-w-0 [&_input]:pl-9">
+      <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-icon" aria-hidden />
+      <SearchBox value={value} onSearch={onSearch} label="Tìm số đơn, SKU, mã task" placeholder="Số đơn, SKU, mã task" />
+    </div>
+  )
+}
+
 /** The search over a whole list held in the browser. `found`: how many tasks match, null without a search. */
 export function ListSearch({ label, value, onSearch, list, found }: { label: string; value: string; onSearch: (text: string) => void; list: WholeList; found: number | null }) {
   return (
