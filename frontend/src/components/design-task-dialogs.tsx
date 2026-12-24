@@ -1,5 +1,5 @@
 import { ChevronDown, X } from 'lucide-react'
-import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { Combobox, PickerField, type ComboOption } from './combobox'
 import { DeadlineField } from './deadline-picker'
 import { DuplicateNotice } from './design-duplicate-notice'
@@ -163,7 +163,11 @@ export function useStepRun(onDone: StepDone, onFail?: (error: UiError) => void) 
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<UiError | null>(null)
   const [written, setWritten] = useState(false)
+  // Told at once, before the button is drawn disabled: a second press in the same turn runs nothing.
+  const running = useRef(false)
   const run = async (work: (wrote: () => void) => Promise<string | Undoable>) => {
+    if (running.current) return
+    running.current = true
     setBusy(true)
     setError(null)
     setWritten(false)
@@ -175,6 +179,7 @@ export function useStepRun(onDone: StepDone, onFail?: (error: UiError) => void) 
       setError(failure as UiError)
       onFail?.(failure as UiError)
     } finally {
+      running.current = false
       setBusy(false)
     }
   }
@@ -1041,6 +1046,7 @@ export function useSendResult({
   images,
   move,
   gone,
+  sendingRef,
   onDone,
   onFail,
 }: {
@@ -1050,6 +1056,8 @@ export function useSendResult({
   images: PickedImages
   move: MoveRunner
   gone?: () => boolean
+  /** True from the call that hands the result in to its answer. */
+  sendingRef?: RefObject<boolean>
   onDone: StepDone
   onFail?: (error: UiError) => void
 }) {
@@ -1098,20 +1106,25 @@ export function useSendResult({
       const resultFiles = await images.upload()
       if (gone?.()) throw { kind: 'server', status: 0, title: 'Máy chủ báo lỗi', detail: 'Task đã đổi trạng thái, tải lại để xem.' } satisfies UiError
       const sent = order && !byLink ? undefined : links.trim() || undefined
-      const answer = await move(task.name, order ? 'done' : 'submitted', () =>
-        submit.run({
-          task: task.name,
-          seen_status: task.status,
-          result_links: sent,
-          result_files: resultFiles,
-          note: note.trim() || undefined,
-          category: scored && !kept ? category || undefined : undefined,
-          fixed_pins: pins.length ? JSON.stringify(fixed) : undefined,
-        }),
-      )
-      if (!order) return `Đã gửi kết quả ${skuLabel(task.sku)}`
-      const state = typeof answer === 'string' ? 'taken_in' : answer.state
-      return TAKE_IN_SAID[state](skuLabel(task.sku))
+      if (sendingRef) sendingRef.current = true
+      try {
+        const answer = await move(task.name, order ? 'done' : 'submitted', () =>
+          submit.run({
+            task: task.name,
+            seen_status: task.status,
+            result_links: sent,
+            result_files: resultFiles,
+            note: note.trim() || undefined,
+            category: scored && !kept ? category || undefined : undefined,
+            fixed_pins: pins.length ? JSON.stringify(fixed) : undefined,
+          }),
+        )
+        if (!order) return `Đã gửi kết quả ${skuLabel(task.sku)}`
+        const state = typeof answer === 'string' ? 'taken_in' : answer.state
+        return TAKE_IN_SAID[state](skuLabel(task.sku))
+      } finally {
+        if (sendingRef) sendingRef.current = false
+      }
     })
   return {
     order, byLink, scored, kept, links, setLinks, note, setNote, delivery, deliver, category, setCategory, matched, setMatched, pins, fixed, setFixed, missing, changed, send,
@@ -1164,10 +1177,11 @@ export function SendWord({ pinned, form }: { pinned?: DesignTaskRound; form: Sen
   )
 }
 
-export function SendNote({ form }: { form: SendResult }) {
+/** `to`: who reads it, where the page has room for no more than a line. */
+export function SendNote({ form, to, className }: { form: SendResult; to?: string; className?: string }) {
   return (
-    <Field label="Ghi chú (không bắt buộc)" hint="Hiện thành bình luận.">
-      <Textarea rows={3} maxLength={MAX_NOTE} value={form.note} onChange={(event) => form.setNote(event.target.value)} />
+    <Field label={to ? `Ghi chú cho ${to}` : 'Ghi chú (không bắt buộc)'} hint={to ? undefined : 'Hiện thành bình luận.'} className={className}>
+      <Textarea rows={to ? 1 : 3} className={to ? 'min-h-9 mobile:min-h-11' : undefined} maxLength={MAX_NOTE} value={form.note} onChange={(event) => form.setNote(event.target.value)} />
     </Field>
   )
 }

@@ -76,7 +76,7 @@ function renderPage(data: SheetData, decide = false, reviewer = false) {
 
 const facts = () => screen.getByRole('region', { name: 'Khách yêu cầu' })
 const panel = () => screen.getByRole('region', { name: 'Gửi kết quả' })
-const zone = (name = 'Print file') => within(panel()).getByLabelText(`Chọn ${name}`) as HTMLInputElement
+const zone = (name = 'Print file') => within(screen.getByRole('region', { name: 'Thiết kế' })).getByLabelText(`Chọn ${name}`) as HTMLInputElement
 const sendButton = () => within(screen.getByRole('region', { name: 'Thao tác với task' })).getByRole('button', { name: 'Gửi kết quả' }) as HTMLButtonElement
 const png = () => new File(['x'], 'front.png', { type: 'image/png' })
 
@@ -211,7 +211,7 @@ describe('the submit of an order task', () => {
   it('takes a PDF and leaves out any other kind of file', async () => {
     renderPage(orderSheet({ task: orderTask({ status: 'in_progress', category: 'CAT-WRAP' }), actions: actions(['submit'], REFUSED, NOT_NOW) }))
     await userEvent.upload(zone(), new File(['x'], 'front.gif', { type: 'image/gif' }), { applyAccept: false })
-    expect(await within(panel()).findByText(/chỉ nhận PNG, JPG hoặc PDF/)).toBeTruthy()
+    expect(await screen.findByText(/chỉ nhận PNG, JPG hoặc PDF/)).toBeTruthy()
     expect(sendButton().disabled).toBe(true)
     await userEvent.upload(zone(), new File(['x'], 'front.pdf', { type: 'application/pdf' }))
     await userEvent.click(screen.getByLabelText(MATCHED))
@@ -232,7 +232,7 @@ describe('the hand-in of an order task as a link on the NAS', () => {
   it('takes one preview image and one link, and says the link was sent', async () => {
     renderPage(orderSheet({ task: orderTask({ status: 'in_progress', category: 'CAT-WRAP' }), actions: actions(['submit'], REFUSED, NOT_NOW) }))
     runs.submit.mockResolvedValue({ status: 'done', state: 'link' })
-    await userEvent.click(within(panel()).getByRole('button', { name: 'Gửi link NAS và ảnh xem trước' }))
+    await userEvent.click(within(panel()).getByRole('button', { name: 'File quá lớn? Gửi ảnh xem trước và link NAS' }))
     expect(zone('ảnh xem trước').accept).toBe('image/png,image/jpeg,image/webp')
     await userEvent.upload(zone('ảnh xem trước'), new File(['x'], 'preview.webp', { type: 'image/webp' }))
     await userEvent.click(screen.getByLabelText(MATCHED))

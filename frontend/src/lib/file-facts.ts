@@ -17,7 +17,12 @@ export interface FileCheck {
   /** `info` concludes nothing: there is no Print Spec to go by, or the Offerings ask for different things. */
   level: 'ok' | 'warn' | 'info'
   text: string
+  /** Printed at its size, the file comes out soft. */
+  soft?: boolean
 }
+
+/** What a file is held to where no Print Spec applies: the shortest side and the density (`file_check.MIN_SIDE`, `MIN_DPI`). */
+export const LEAST = { side: 2000, dpi: 300 } as const
 
 const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
 const INCH = 0.0254
@@ -159,22 +164,41 @@ const ratioOf = (text: string | null): number | null => {
   return wide && high && Number(high) ? Number(wide) / Number(high) : null
 }
 
+/** The size to draw at, as every one of `specs` asks for it: "4.500×5.400 px, 300 DPI". Null when they differ, or ask none. */
+export function printSize(specs: readonly DesignPrintSpec[]): string | null {
+  const [width, height, dpi] = [asked(specs, 'min_width_px'), asked(specs, 'min_height_px'), asked(specs, 'dpi')]
+  return width && height ? [sizeText(width, height), dpi ? `${formatNumber(dpi)} DPI` : null].filter(Boolean).join(', ') : null
+}
+export const LEAST_SIZE = `${sizeText(LEAST.side, LEAST.side)}, ${LEAST.dpi} DPI`
+
 /**
  * What a file is against the Print Specs of its placement, one for each Offering. It only informs: the size a file must
- * have is the smallest allowed, so a larger one passes. Without `specs` it says what the file is.
+ * have is the smallest allowed, so a larger one passes. Without `specs` it says what the file is; `least`: it is then held
+ * to what the server warns the reviewer of (`LEAST`).
  */
-export function checkAgainst(facts: FileFacts, specs: readonly DesignPrintSpec[]): FileCheck[] {
-  if (facts.kind === 'pdf') return [{ level: 'info', text: 'PDF, không đọc được cỡ' }]
+export function checkAgainst(facts: FileFacts, specs: readonly DesignPrintSpec[], least = false): FileCheck[] {
+  if (facts.kind === 'pdf') return [{ level: 'info', text: 'PDF, không đo cỡ' }]
   const { width, height, dpi } = facts
-  if (!width || !height) return [{ level: 'warn', text: 'Không đọc được file này' }]
+  if (!width || !height) return [{ level: 'info', text: 'Không đọc được cỡ' }]
+  if (least) {
+    const [size, density] = [sizeText(width, height), dpi === null ? null : Math.round(dpi)]
+    return [
+      Math.min(width, height) < LEAST.side ? { level: 'warn', text: `${size}, tối thiểu ${sizeText(LEAST.side, LEAST.side).replace(' px', '')}`, soft: true } : { level: 'ok', text: size },
+      density === null
+        ? { level: 'info', text: 'File không ghi DPI' }
+        : density < LEAST.dpi
+          ? { level: 'warn', text: `${density} DPI, cần ${LEAST.dpi}`, soft: true }
+          : { level: 'ok', text: `${formatNumber(density)} DPI` },
+    ]
+  }
   const checks: FileCheck[] = []
   const minWidth = asked(specs, 'min_width_px')
   const minHeight = asked(specs, 'min_height_px')
   const size = sizeText(width, height)
   if (!minWidth && !minHeight) checks.push({ level: 'info', text: size })
   else if ((minWidth && width < minWidth) || (minHeight && height < minHeight)) {
-    const least = minWidth && minHeight ? sizeText(minWidth, minHeight).replace(' px', '') : minWidth ? `rộng ${formatNumber(minWidth)}` : `cao ${formatNumber(minHeight!)}`
-    checks.push({ level: 'warn', text: `${size}, tối thiểu ${least}` })
+    const smallest = minWidth && minHeight ? sizeText(minWidth, minHeight).replace(' px', '') : minWidth ? `rộng ${formatNumber(minWidth)}` : `cao ${formatNumber(minHeight!)}`
+    checks.push({ level: 'warn', text: `${size}, tối thiểu ${smallest}`, soft: true })
   } else checks.push({ level: 'ok', text: size })
 
   const ratio = asked(specs, 'aspect_ratio')
@@ -185,7 +209,7 @@ export function checkAgainst(facts: FileFacts, specs: readonly DesignPrintSpec[]
   const shown = dpi === null ? null : formatNumber(Math.round(dpi))
   if (shown === null) checks.push({ level: 'info', text: 'File không ghi DPI' })
   else if (!density) checks.push({ level: 'info', text: `${shown} DPI` })
-  else checks.push(Math.abs(dpi! - density) > DPI_TOLERANCE ? { level: 'warn', text: `${shown} DPI, cần ${formatNumber(density)}` } : { level: 'ok', text: `${shown} DPI` })
+  else checks.push(Math.abs(dpi! - density) > DPI_TOLERANCE ? { level: 'warn', text: `${shown} DPI, cần ${formatNumber(density)}`, soft: dpi! < density } : { level: 'ok', text: `${shown} DPI` })
 
   if (asked(specs, 'background') === 'transparent') checks.push(facts.hasAlpha ? { level: 'ok', text: 'Nền trong suốt' } : { level: 'warn', text: 'Không có nền trong suốt' })
   return checks

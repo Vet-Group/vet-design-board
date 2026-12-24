@@ -240,10 +240,26 @@ function TaskBody({
   const [refusal, setRefusal] = useState<string | null>(null)
   /** The task as it was when its result went: the form comes back only with what the server says after that. */
   const [sent, setSent] = useState<SheetData | null>(null)
+  const [zoneSlot, setZoneSlot] = useState<HTMLElement | null>(null)
   const [noteSlot, setNoteSlot] = useState<HTMLElement | null>(null)
   const [buttonSlot, setButtonSlot] = useState<HTMLElement | null>(null)
   const takeRef = useRef<((files: File[]) => void) | null>(null)
+  const sendingRef = useRef(false)
   const legacy = Boolean(task.is_legacy)
+  // What the picked files are for: this round, of this person. Another one takes none of them, not even once the task is
+  // back with the same person. While a hand-in is on its way the new round may be the one it makes, so its answer comes first.
+  const [turn, setTurn] = useState({ round: data.rounds.length, designer: task.designer })
+  const latestTurn = useRef<() => void>(() => undefined)
+  useEffect(() => {
+    latestTurn.current = () => {
+      if (sendingRef.current || (turn.round === data.rounds.length && turn.designer === task.designer)) return
+      setTurn({ round: data.rounds.length, designer: task.designer })
+      if (!images.files.length) return
+      images.setFiles([])
+      onSay(`Đã bỏ file vừa chọn vì task ${turn.designer === task.designer ? 'đã có lần gửi mới' : 'đã đổi người giữ'}.`)
+    }
+  })
+  useEffect(() => latestTurn.current())
 
   const done = (text: string, decided = false, takeBack?: () => void) => {
     const undo = takeBack ? [{ label: 'Hoàn tác', onClick: takeBack }] : []
@@ -304,6 +320,7 @@ function TaskBody({
   const round = data.rounds.at(-1)
   const form = sending ? (
     <SubmitPanel
+      key={`${turn.round} ${turn.designer}`}
       data={data}
       options={options}
       pinned={pinnedRound(data.rounds, (round?.round_no ?? 0) + 1)}
@@ -315,12 +332,14 @@ function TaskBody({
         },
       }}
       refusal={refusal}
-      slots={{ note: noteSlot, button: buttonSlot }}
+      slots={{ zone: zoneSlot, note: noteSlot, button: buttonSlot }}
       next={nextText(data, nameOf)}
       quiet={step !== null || creating !== null}
       focused={asked === 'submit'}
       unsentRef={unsentRef}
       takeRef={takeRef}
+      sendingRef={sendingRef}
+      noteTo={isOrderTask(task) ? 'Fulfillment' : nameOf(task.requested_by)}
       move={move}
       onDone={(text) => {
         setSent(data)
@@ -332,6 +351,7 @@ function TaskBody({
         setRefusal(errorText(error))
         reload()
       }}
+      onSay={onSay}
     />
   ) : undefined
 
@@ -387,6 +407,7 @@ function TaskBody({
           active={active}
           setActive={setActive}
           fresh={fresh}
+          zoneRef={sending ? setZoneSlot : undefined}
           start={mine && task.status === 'todo' && data.actions.claim.allowed ? { busy: busy || !options, onStart: () => press('claim') } : undefined}
         >
           {form}

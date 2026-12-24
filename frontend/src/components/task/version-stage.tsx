@@ -56,6 +56,7 @@ export function WorkStage({
   active,
   setActive,
   fresh,
+  zoneRef,
   start,
   children,
 }: {
@@ -69,6 +70,8 @@ export function WorkStage({
   setActive: (name: string | null) => void
   /** The files picked for the next version. */
   fresh: readonly FreshFile[]
+  /** Takes the empty half for the place where a file is dropped (`SubmitPanel`), while the person has work to hand in. */
+  zoneRef?: (element: HTMLElement | null) => void
   /** The way to begin a task the reader holds and did not begin. */
   start?: { busy: boolean; onStart: () => void }
   children?: ReactNode
@@ -211,13 +214,15 @@ export function WorkStage({
                   Bắt đầu làm
                 </Button>
               </Quiet>
+            ) : !after && zoneRef ? (
+              <div ref={zoneRef} className="h-(--frame-h) min-w-0" />
             ) : !after ? (
               <Quiet title="Chưa có file">
                 <span>
                   {task.is_legacy
                     ? 'Task từ Lark, không có thiết kế gửi ở đây.'
                     : working
-                      ? 'Chọn file ở phần Gửi kết quả bên dưới.'
+                      ? null
                       : task.designer
                         ? `${mine ? 'Bạn' : nameOf(task.designer)} chưa gửi file nào.`
                         : 'Chưa có người làm.'}

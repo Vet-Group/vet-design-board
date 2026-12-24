@@ -726,7 +726,7 @@ export const useLockDesignPoints = (): Mutation<{ tasks: string }, { locked: str
  */
 export const MAX_UPLOAD_BYTES = 50 * 1024 * 1024
 
-function tooLarge(file: File): UiError {
+export function tooLarge(file: File): UiError {
   const size = (file.size / 1024 / 1024).toFixed(1).replace('.', ',')
   return {
     kind: 'server',

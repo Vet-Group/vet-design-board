@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { DesignPrintSpec } from '../types/design-board'
 import { pngFile } from '../test-support/image-files'
-import { checkAgainst, readFileFacts, type FileFacts } from './file-facts'
+import { checkAgainst, LEAST_SIZE, printSize, readFileFacts, type FileFacts } from './file-facts'
 
 const u32 = (value: number) => [value >>> 24, (value >>> 16) & 255, (value >>> 8) & 255, value & 255]
 const u16 = (value: number) => [(value >>> 8) & 255, value & 255]
@@ -106,7 +106,23 @@ describe('checkAgainst', () => {
   })
 
   it('checks no size of a PDF, and says when a file cannot be read', () => {
-    expect(said(facts({ kind: 'pdf', width: null, height: null }), [spec()])).toEqual(['info PDF, không đọc được cỡ'])
-    expect(said(facts({ width: null, height: null }), [spec()])).toEqual(['warn Không đọc được file này'])
+    expect(said(facts({ kind: 'pdf', width: null, height: null }), [spec()])).toEqual(['info PDF, không đo cỡ'])
+    expect(said(facts({ width: null, height: null }), [spec()])).toEqual(['info Không đọc được cỡ'])
   })
+
+  it('holds a file no Print Spec is about to what the server warns of', () => {
+    const least = (extra: Partial<FileFacts>) => checkAgainst(facts({ hasAlpha: false, ...extra }), [], true).map((check) => `${check.level} ${check.text}${check.soft ? ' (soft)' : ''}`)
+    expect(least({ width: 1500, height: 3000 })).toEqual(['warn 1.500×3.000 px, tối thiểu 2.000×2.000 (soft)', 'ok 300 DPI'])
+    expect(least({ width: 2000, height: 2000, dpi: 299.9994 })).toEqual(['ok 2.000×2.000 px', 'ok 300 DPI'])
+    expect(least({ width: 2000, height: 2000, dpi: 72 })).toEqual(['ok 2.000×2.000 px', 'warn 72 DPI, cần 300 (soft)'])
+    expect(least({ width: 2000, height: 2000, dpi: null })).toEqual(['ok 2.000×2.000 px', 'info File không ghi DPI'])
+  })
+})
+
+it('gives the size to draw at where the Offerings agree on one', () => {
+  expect(printSize([spec(), spec({ offering: 'B', background: 'any' })])).toBe('4.500×5.400 px, 300 DPI')
+  expect(printSize([spec({ dpi: null })])).toBe('4.500×5.400 px')
+  expect(printSize([spec(), spec({ offering: 'B', min_width_px: 3000 })])).toBeNull()
+  expect(printSize([])).toBeNull()
+  expect(LEAST_SIZE).toBe('2.000×2.000 px, 300 DPI')
 })

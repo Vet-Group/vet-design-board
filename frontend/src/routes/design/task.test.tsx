@@ -680,7 +680,9 @@ describe('handing in on the page', () => {
   const orderOf = (name: string, extra = {}, more = {}) => orderTask(name, { status: 'in_progress', designer: DESIGNER, ...extra }, { actions: actions(['submit', 'pause']), ...more })
   const storeOf = (name: string, extra = {}, more = {}) => task(name, { status: 'in_progress', designer: DESIGNER, ...extra }, { actions: actions(['submit', 'pause']), ...more })
   const panel = () => screen.getByRole('region', { name: 'Gửi kết quả' })
-  const zone = (name = 'Print file') => within(panel()).getByLabelText(`Chọn ${name}`) as HTMLInputElement
+  const stage = () => within(screen.getByRole('region', { name: 'Thiết kế' }))
+  /** The empty half to drop a file on, else the way to another file in a row: the first, or one more. */
+  const zone = (name = 'Print file') => (stage().queryByLabelText(`Chọn ${name}`) ?? stage().queryByLabelText(`Thêm ${name}`) ?? stage().getByLabelText(/^Đổi /)) as HTMLInputElement
   const sendButton = () => within(foot()).getByRole('button', { name: 'Gửi kết quả' }) as HTMLButtonElement
   const pick = (file: File | File[], name?: string) => userEvent.upload(zone(name), file)
   const match = () => userEvent.click(within(panel()).getByLabelText('Đã khớp tên/số/màu với yêu cầu'))
@@ -691,8 +693,8 @@ describe('handing in on the page', () => {
     state.tasks.T1 = orderOf('T1', withCategory)
     runs.submit.mockResolvedValue({ status: 'done', state: 'taken_in' })
     open('/design/task/T1')
-    expect(textOf(panel())).toContain('Print file, Front')
-    expect(textOf(panel())).toContain('tối thiểu 4.500×5.400 px')
+    expect(textOf(zone().closest('label')!)).toBe('Thả Print file vào đâyhoặc bấm để chọn. PNG, JPG hoặc PDF, tối đa 50 MB.Cỡ in 4.500×5.400 px, 300 DPI')
+    expect(textOf(panel())).toContain('Chưa có, thả vào nửa “Sau” ở trên.')
     expect(textOf(foot())).toContain('Chọn Print file để gửi.')
     await pick(right())
     expect((await checks('front_v2.png')).map((badge) => badge.textContent)).toEqual(['4.500×5.400 px', '300 DPI', 'Nền trong suốt'])
@@ -716,6 +718,7 @@ describe('handing in on the page', () => {
     open('/design/task/T1')
     await pick(small())
     expect((await checks('nho.png'))[0]!.textContent).toBe('3.000×3.600 px, tối thiểu 4.500×5.400')
+    expect(within(panel()).getByText('File này in ra có thể bị mờ. Vẫn gửi được, nhưng nên xuất lại đúng cỡ.')).toBeTruthy()
     await match()
     expect(sendButton().disabled).toBe(false)
   })
@@ -784,9 +787,9 @@ describe('handing in on the page', () => {
     state.tasks.T1 = orderOf('T1', withCategory)
     runs.submit.mockResolvedValue({ status: 'done', state: 'link' })
     open('/design/task/T1')
-    await userEvent.click(within(panel()).getByRole('button', { name: 'Gửi link NAS và ảnh xem trước' }))
+    await userEvent.click(within(panel()).getByRole('button', { name: 'File quá lớn? Gửi ảnh xem trước và link NAS' }))
     await pick(small(), 'ảnh xem trước')
-    expect(await within(panel()).findByText(/3\.000×3\.600 px · 300 DPI/)).toBeTruthy()
+    expect((await checks('nho.png')).map((check) => check.textContent)).toEqual(['3.000×3.600 px', '300 DPI'])
     expect(within(panel()).queryByText(/tối thiểu/)).toBeNull()
     expect(textOf(foot())).toContain('Dán Link NAS Print file để gửi.')
     await userEvent.type(within(panel()).getByLabelText(/Link NAS Print file/), 'smb://nas/front.png')
@@ -801,21 +804,20 @@ describe('handing in on the page', () => {
   ])('takes %s', (_, result_links, offered) => {
     state.tasks.T1 = orderOf('T1', { ...withCategory, status: 'done', fix_requested: 1, rounds_count: 1 }, { rounds: [round({ result_links, result_files: 'https://files.example.test/front.png' })] })
     open('/design/task/T1')
-    expect(textOf(panel())).toContain('Print file, Front')
-    expect(within(panel()).queryByRole('button', { name: 'Gửi link NAS và ảnh xem trước' }) !== null).toBe(offered)
+    expect(textOf(panel())).toContain('Print file')
+    expect(within(panel()).queryByRole('button', { name: 'File quá lớn? Gửi ảnh xem trước và link NAS' }) !== null).toBe(offered)
     const brief = textOf(screen.getByRole('region', { name: 'Khách yêu cầu' }))
     expect(brief).toContain('1 file PNG/JPG/PDF')
     expect(brief.includes('link NAS')).toBe(offered)
   })
 
-  it('takes up to ten pictures for another task, each with its size and nothing to measure it by', async () => {
+  it('takes up to ten pictures for another task, each held to what the server warns of', async () => {
     state.tasks.T1 = storeOf('T1')
     open('/design/task/T1')
     expect(textOf(foot())).toContain('Chọn ảnh hoặc dán link kết quả để gửi.')
-    await pick([right('a.png'), small()], 'ảnh kết quả')
-    expect(await within(panel()).findByText(/3\.000×3\.600 px/)).toBeTruthy()
-    expect(screen.queryByRole('list', { name: /^Kiểm tra/ })).toBeNull()
-    await pick(right('c.png'), 'ảnh kết quả')
+    await pick([right('a.png'), small()], 'file thiết kế')
+    expect((await checks('nho.png')).map((check) => check.textContent)).toEqual(['3.000×3.600 px', '300 DPI'])
+    await pick(right('c.png'), 'file thiết kế')
     await userEvent.click(sendButton())
     await waitFor(() => expect(runs.submit).toHaveBeenCalledWith(expect.objectContaining({ result_files: '["FILE-a.png","FILE-nho.png","FILE-c.png"]' })))
     await waitFor(() => expect(textOf(said())).toContain('Đã gửi kết quả SKU-T1'))
@@ -867,7 +869,8 @@ describe('handing in on the page', () => {
       return open('/design/task/T1', { context: from(['T1', 'T2']) })
     }
     const fill = async () => {
-      await pick(right('a.png'), 'ảnh kết quả')
+      await pick(right('a.png'), 'file thiết kế')
+      await userEvent.click(within(panel()).getByRole('button', { name: 'Thêm link kết quả' }))
       await userEvent.type(within(panel()).getByLabelText('Link kết quả'), 'https://a.test/1')
       await userEvent.type(within(panel()).getByLabelText(/Ghi chú/), 'Của T1')
     }
@@ -884,7 +887,8 @@ describe('handing in on the page', () => {
       await userEvent.click(await screen.findByRole('button', { name: 'Bỏ và rời đi' }))
       await waitFor(() => expect(heading()).toBe('Việc T2'))
       expect(within(panel()).queryByText('a.png')).toBeNull()
-      expect(within(panel()).getByLabelText('Link kết quả')).toHaveProperty('value', '')
+      expect(within(panel()).queryByLabelText('Link kết quả')).toBeNull()
+      await userEvent.click(within(panel()).getByRole('button', { name: 'Thêm link kết quả' }))
       expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:1')
       await userEvent.type(within(panel()).getByLabelText('Link kết quả'), 'https://b.test/2')
       await userEvent.click(sendButton())
@@ -894,7 +898,7 @@ describe('handing in on the page', () => {
 
     it('asks for a picked file alone', async () => {
       both()
-      await pick(right('a.png'), 'ảnh kết quả')
+      await pick(right('a.png'), 'file thiết kế')
       await userEvent.click(step('Việc sau'))
       expect(await screen.findByRole('dialog', { name: 'Rời task này?' })).toBeTruthy()
     })
