@@ -18,6 +18,9 @@ export const STATUS_TONE = Object.fromEntries(Object.entries(WORK_STATUS).map(([
 
 export const WORK_STATUS_LABEL = Object.fromEntries(Object.entries(WORK_STATUS).map(([status, { label }]) => [status, label])) as Record<DesignTaskStatus, string>
 
+/** The same on a person's own tasks, which wait for nobody to take them. */
+export const OWN_STATUS_LABEL: Record<DesignTaskStatus, string> = { ...WORK_STATUS_LABEL, todo: 'Mới' }
+
 /** The status a person reads: an order task done with a fix asked of it is "Cần sửa", as its column is. */
 export const workStatusOf = columnOf
 

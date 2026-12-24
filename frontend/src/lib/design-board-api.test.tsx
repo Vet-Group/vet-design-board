@@ -4,9 +4,9 @@ import type { ReactNode } from 'react'
 import { FrappeContext, useFrappeGetCall, useSWRConfig } from 'frappe-react-sdk'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { UiError } from '@vet/ui'
-import { board, card, row, sheet } from '../test-support/design-board-fixtures'
-import type { DesignBoardChanges, DesignBoardColumns, DesignColumnStatus } from '../types/design-board'
-import { boardKey, DESIGN_COLUMNS, designTaskPath, taskShareLink, moveCard, patchBoard, useBoardPatch, MAX_UPLOAD_BYTES, UPLOADS_AT_ONCE, uploadImages, useDesignGrid, useDesignTask, useOptimisticMove, usePrefetchDesignTask } from './design-board-api'
+import { board, card, options, row, sheet } from '../test-support/design-board-fixtures'
+import type { DesignBoardChanges, DesignBoardColumns, DesignColumnStatus, DesignOrderCategory, DesignTaskRow } from '../types/design-board'
+import { boardKey, claimEntry, DESIGN_COLUMNS, designTaskPath, taskShareLink, moveCard, patchBoard, useBoardPatch, MAX_UPLOAD_BYTES, UPLOADS_AT_ONCE, uploadImages, useDesignGrid, useDesignTask, useOptimisticMove, usePrefetchDesignTask } from './design-board-api'
 
 describe('moveCard', () => {
   const before = board([card({ name: 'DT-1' }), card({ name: 'DT-2', sku: 'MUG-ABC62' }), card({ name: 'DT-3', status: 'in_progress' })], { todo: 40 })
@@ -663,5 +663,26 @@ describe('usePrefetchDesignTask', () => {
     const { result } = renderHook(() => usePrefetchDesignTask())
     await act(async () => result.current('DT-NO-CALL'))
     expect(get).not.toHaveBeenCalled()
+  })
+})
+
+describe('claimEntry', () => {
+  const CATEGORIES: DesignOrderCategory[] = [
+    { name: 'CAT-NAME', category_name: 'Đổi tên', points: 1, difficulty: null },
+    { name: 'CAT-PHOTO', category_name: 'Vẽ lại ảnh', points: 2, difficulty: null },
+  ]
+  const order = (extra: Partial<DesignTaskRow> = {}) => row({ work_type: 'order', category: null, category_name: null, claimable: true, ...extra })
+  const chosen = options({ order_categories: CATEGORIES })
+  it.each([
+    ['the options are not read yet', order(), null, { way: 'wait' }],
+    ['a video, whatever its category', row({ work_type: 'video', category: 'CAT-REEL' }), chosen, { way: 'direct' }],
+    ['a category the Lead locked', order({ category: 'CAT-OLD', category_locked: true }), chosen, { way: 'direct', category: 'CAT-OLD' }],
+    ['a category still offered', order({ category: 'CAT-NAME' }), chosen, { way: 'direct', category: 'CAT-NAME' }],
+    ['no category, with some to pick', order(), chosen, { way: 'step' }],
+    ['a category no longer offered, with others to pick', order({ category: 'CAT-OLD' }), chosen, { way: 'step' }],
+    ['a category no longer offered, with none to pick', order({ category: 'CAT-OLD' }), options({ order_categories: [] }), { way: 'direct' }],
+    ['no category, with none to pick', order(), options(), { way: 'direct' }],
+  ] as const)('%s', (_case, task, given, entry) => {
+    expect(claimEntry(task, given)).toEqual(entry)
   })
 })

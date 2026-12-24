@@ -31,6 +31,21 @@ export function TileSkeleton({ tall = false }: { tall?: boolean }) {
   )
 }
 
+/** The picture of a task, whole, filling the frame it is put in (`relative`); an icon in its place when there is none or it fails to load. */
+export function TilePicture({ task, className }: { task: Pick<DesignTaskCard, 'cover' | 'theme' | 'category_name' | 'sku'>; className?: string }) {
+  // A cover that failed to load; another one of the same task may still show.
+  const [failed, setFailed] = useState<string | null>(null)
+  const shown = task.cover && failed !== task.cover ? task.cover : null
+  return shown ? (
+    <img src={shown} alt={`Ảnh ${taskTitle(task)}`} loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(shown)} className={cn('absolute inset-0 size-full object-contain', className)} />
+  ) : (
+    <span className="grid justify-items-center gap-1.5 text-[12.5px] text-muted">
+      <ImageOff className="size-5" aria-hidden />
+      Chưa có ảnh
+    </span>
+  )
+}
+
 /** One task: the picture first, whole, then its name, a quiet line and what `foot` says. `onPicture` makes the picture a button of its own. */
 export function TaskTile({
   task,
@@ -48,18 +63,8 @@ export function TaskTile({
   foot: ReactNode
   onPicture?: () => void
 }) {
-  // A cover that failed to load; another one of the same task may still show.
-  const [failed, setFailed] = useState<string | null>(null)
-  const shown = task.cover && failed !== task.cover ? task.cover : null
   const frame = cn('grid w-full place-items-center bg-app text-faint', frameOf(tall))
-  const picture = shown ? (
-    <img src={shown} alt={`Ảnh ${taskTitle(task)}`} loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(shown)} className="absolute inset-0 size-full object-contain" />
-  ) : (
-    <span className="grid justify-items-center gap-1.5 text-[12.5px] text-muted">
-      <ImageOff className="size-5" aria-hidden />
-      Chưa có ảnh
-    </span>
-  )
+  const picture = <TilePicture task={task} />
   return (
     <li className="relative flex min-w-0 flex-col overflow-hidden rounded-card border border-line bg-surface focus-within:border-line-strong hover:border-line-strong">
       {onPicture ? (
