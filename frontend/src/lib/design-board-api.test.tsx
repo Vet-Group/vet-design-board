@@ -628,6 +628,24 @@ describe('usePrefetchDesignTask', () => {
     const opened = renderHook(() => useDesignTask('DT-READ-AHEAD'), { wrapper })
     expect(opened.result.current.loading).toBe(false)
     expect(opened.result.current.data?.task.name).toBe(sheet().task.name)
+    // The sheet still reads again, a frame after it opened: left on its way, that read would be counted by the next test.
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(2))
+    opened.unmount()
+  })
+
+  it('reads a task once when the pointer passes again before the first read is answered', async () => {
+    let answer: (value: unknown) => void = () => {}
+    get.mockImplementation(() => new Promise((resolve) => (answer = resolve)))
+    const { result } = renderHook(() => usePrefetchDesignTask(), { wrapper })
+    act(() => {
+      result.current('DT-TWICE')
+      result.current('DT-TWICE')
+    })
+    act(() => result.current('DT-TWICE'))
+    expect(get.mock.calls).toEqual([[TASK, { name: 'DT-TWICE' }]])
+    await act(async () => answer({ message: sheet() }))
+    act(() => result.current('DT-TWICE'))
+    expect(get).toHaveBeenCalledTimes(1)
   })
 
   it('reads a task once in 30 seconds, and again after, and tries again after a read that failed', async () => {
