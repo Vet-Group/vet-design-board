@@ -36,7 +36,7 @@ export function useTaskActions({
   /** How "Nhận việc" takes the task (`claimEntry` for a designer's own screens); without it, as the sheet does. */
   claimVia?: (task: SheetData['task'], options: DesignBoardOptions | null) => ClaimEntry
   /** The hand-in stands open beside the task, not as a step: it takes the files dropped. */
-  submitHere?: (files: File[]) => void
+  submitHere: (files: File[]) => void
   onCreateFrom: (prefill: TaskPrefill) => void
   onDone: (message: string, takeBack?: () => void) => void
   onSay: (message: string) => void
@@ -65,7 +65,7 @@ export function useTaskActions({
   const states = buttonStates(data)
   const lastRound = data.rounds.at(-1) ?? null
   // A card dropped on a column opens the step of its move, for a person who may take it; once only.
-  const asked = opening && data.actions[opening].allowed && !(submitHere && opening === 'submit') ? opening : null
+  const asked = opening && data.actions[opening].allowed ? opening : null
   // A link never claims by itself: it opens the step only where claiming asks for something.
   const opens = !(asked === 'claim' && claimVia && claimVia(task, options).way !== 'step')
   const step: Step | null = asking ?? (dismissed || !opens ? null : asked)
@@ -155,6 +155,8 @@ export function useTaskActions({
       )
   const press = (key: ButtonKey) => {
     if (key === 'approve' || key === 'return') return onDecide?.(key)
+    // The hand-in stands open on the page, with a button of its own.
+    if (key === 'submit') return
     opener.current = key
     const entry = key === 'claim' ? (claimVia ?? sheetClaim)(task, options) : null
     if (entry?.way === 'wait') return
@@ -209,7 +211,7 @@ export function useTaskActions({
       ? {
           label: `Thả ${takes.types ? 'file' : 'ảnh'} để ${dropTo === 'submit' ? 'gửi kết quả' : 'thêm vào kết quả'}`,
           onDrop: (files: File[]) => {
-            if (submitHere && dropTo === 'submit') return submitHere(files)
+            if (dropTo === 'submit') return submitHere(files)
             // Nothing the step would take: say so, and open nothing.
             const { skipped } = addImages([], files, takes.max, takes.types)
             if (skipped === files.length) return onSay(skippedText(skipped, takes.max, takes.types))

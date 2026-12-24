@@ -250,11 +250,11 @@ POINTS_LOCKED = "Điểm đã chốt."
 # match goes unseen; raise the scan if a store and category ever hold more than that in `DUPLICATE_DAYS`.
 DUPLICATE_DAYS, DUPLICATE_LIMIT, DUPLICATE_SCAN = 90, 5, 200
 # `palette`: the badge (text and Badge tone) of each status and the words of a task's second line, as the board says
-# them (`DESIGN_STATUS_LABEL`, `STATUS_TONE` and `DESIGN_WORK_TYPE_LABEL` in the frontend, which these must equal); the
+# them (the labels of `WORK_STATUS`, `STATUS_TONE` and `DESIGN_WORK_TYPE_LABEL` in the frontend, which these must equal); the
 # rows of each group, which a person narrows by typing more; the longest text read (a SKU is far shorter).
 PALETTE_STATUS = {
-	flow.TODO: ("Chờ làm", "info"),
-	flow.IN_PROGRESS: ("Đang thiết kế", "review"),
+	flow.TODO: ("Mới, chờ nhận", "info"),
+	flow.IN_PROGRESS: ("Đang làm", "review"),
 	flow.SUBMITTED: ("Chờ duyệt", "attention"),
 	flow.RETURNED: ("Cần sửa", "blocked"),
 	flow.DONE: ("Xong", "success"),

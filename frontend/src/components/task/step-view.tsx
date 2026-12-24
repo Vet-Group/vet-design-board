@@ -1,13 +1,11 @@
 import type { MoveRunner, UndoMove } from '../../lib/design-board-api'
 import type { DesignBoardOptions, DesignTaskSheet as SheetData } from '../../types/design-board'
-import { pinnedRound } from '../design-round-pins'
-import { CategoryStep, ReasonStep, ReviseStep,  } from '../design-task-decide-dialogs'
-import { AnnotateStep, AssignStep, EditBriefStep, OrderClaimStep, SubmitStep, type TaskPrefill } from '../design-task-dialogs'
+import { CategoryStep, ReasonStep, ReviseStep } from '../design-task-decide-dialogs'
+import { AnnotateStep, AssignStep, EditBriefStep, EditResultStep, OrderClaimStep, type TaskPrefill } from '../design-task-dialogs'
 import { RecallStep } from '../design-task-recall'
 import { WithdrawStep } from '../design-task-withdraw'
 import type { Step } from './actions'
 import { PriorityStep } from './priority-step'
-import { takesNasLink } from './order-block'
 
 /** The step of a move: what it asks before it is made. */
 export function StepView({
@@ -34,10 +32,8 @@ export function StepView({
   switch (step) {
     case 'claim':
       return <OrderClaimStep begins={task.designer !== null} task={task} options={options} move={move} onBack={onBack} onDone={onDone} />
-    case 'submit':
-      return <SubmitStep task={task} options={options} fileOnly={!takesNasLink(data)} pinned={pinnedRound(data.rounds, (round?.round_no ?? 0) + 1)} dropped={dropped ?? undefined} move={move} onBack={onBack} onDone={onDone} />
     case 'edit':
-      return round ? <SubmitStep task={task} round={round} dropped={dropped ?? undefined} move={move} onBack={onBack} onDone={onDone} /> : null
+      return round ? <EditResultStep task={task} round={round} dropped={dropped ?? undefined} move={move} onBack={onBack} onDone={onDone} /> : null
     case 'recall':
       return round ? <RecallStep task={task} round={round} move={move} onBack={onBack} onDone={onDone} /> : null
     case 'assign':

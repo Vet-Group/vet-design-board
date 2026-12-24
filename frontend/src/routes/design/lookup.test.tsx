@@ -318,6 +318,7 @@ describe('an address of before', () => {
     ['the reminder of late tasks', 'legacy=0&due=overdue', { legacy: 0, due: 'overdue' }, ['Hạn: Quá hạn', 'Nguồn: Task ERP']],
     ['the reminder of today', 'legacy=0&due=today', { legacy: 0, due: 'today' }, ['Hạn: Hôm nay', 'Nguồn: Task ERP']],
     ['the load of the team, of one person', `designer=${DESIGNER}&open=1&legacy=0`, { designer: DESIGNER, open: 1, legacy: 0 }, ['Trạng thái: Đang mở', 'Designer: Designer One', 'Nguồn: Task ERP']],
+    ['the board of columns, by its lanes', 'view=board&lanes=designer&store=E2EDS', { design_store: 'E2EDS' }, ['Store: Demo design store']],
     ['the digest of a store', 'store=E2EDS&legacy=0', { design_store: 'E2EDS', legacy: 0 }, ['Store: Demo design store', 'Nguồn: Task ERP']],
     ['the overview, of a kind', 'view=list&kind=order&due=overdue&legacy=0', { scope: 'order', due: 'overdue', legacy: 0 }, ['Hạn: Quá hạn', 'Nguồn: Task ERP']],
     ['the overview, of a work type', 'view=list&status=returned&type=design&unassigned=1&legacy=0', { status: 'returned', work_type: 'design', unassigned: 1, legacy: 0 }, ['Trạng thái: Cần sửa', 'Designer: Chưa giao', 'Nguồn: Task ERP', 'Loại việc: Thiết kế']],

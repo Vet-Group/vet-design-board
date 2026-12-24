@@ -209,7 +209,7 @@ describe('DesignClaimable: what waits', () => {
   it('keeps the tasks read when a later page fails, and goes on from there', async () => {
     Object.assign(server, { tasks: Array.from({ length: 150 }, (_, index) => free({ name: `DT-${index}`, theme: `Task ${index}`, work_type: 'video', deadline: index === 149 ? null : '2026-12-24 15:00:00' })), pageFails: 100 })
     renderScreen()
-    const again = await screen.findByRole('button', { name: 'Tải tiếp danh sách' })
+    const again = await screen.findByRole('button', { name: 'Tải nốt danh sách' })
     expect(screen.getByText('Chưa tải hết (100/150).')).toBeTruthy()
     server.pageFails = null
     await userEvent.click(again)

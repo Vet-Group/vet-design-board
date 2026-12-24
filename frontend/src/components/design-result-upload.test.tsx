@@ -3,12 +3,11 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DESIGNER, fields, round } from '../test-support/design-board-fixtures'
-import { pastedName, SubmitStep } from './design-task-dialogs'
+import { EditResultStep, pastedName } from './design-task-dialogs'
 
-const runs = { submit: vi.fn(), edit: vi.fn(), upload: vi.fn() }
+const runs = { edit: vi.fn(), upload: vi.fn() }
 vi.mock('../lib/design-board-api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../lib/design-board-api')>()),
-  useSubmitDesignTask: () => ({ run: runs.submit, busy: false }),
   useEditSubmission: () => ({ run: runs.edit, busy: false }),
   uploadImages: (files: File[], onProgress: (index: number, share: number) => void) => runs.upload(files, onProgress),
 }))
@@ -37,12 +36,12 @@ describe('pastedName', () => {
   })
 })
 
-describe('"Gửi kết quả" and "Sửa kết quả" uploads', () => {
+describe('the uploads of "Gửi file khác thay"', () => {
   it('says how to add images and names a pasted screenshot', () => {
-    render(<SubmitStep task={fields({ status: 'in_progress', designer: DESIGNER })} move={vi.fn() as never} onBack={vi.fn()} onDone={vi.fn()} />)
+    render(<EditResultStep task={fields({ status: 'submitted', designer: DESIGNER })} round={round({ result_links: 'https://example.test/r1' })} move={vi.fn() as never} onBack={vi.fn()} onDone={vi.fn()} />)
     expect(screen.getByText('Kéo thả, chọn hoặc dán ảnh (Ctrl+V), tối đa 10.')).toBeTruthy()
     fireEvent.paste(document.body, { clipboardData: { files: [png('image.png')] } })
-    expect(picked('Ảnh kết quả đã chọn')[0]).toMatch(/^dan-anh-\d{8}-\d{6}\.pngBỏ$/)
+    expect(picked('Thêm ảnh đã chọn')[0]).toMatch(/^dan-anh-\d{8}-\d{6}\.pngBỏ$/)
   })
 
   it('shows how much of each image is sent, then the refusal of a file too heavy, in the same words', async () => {
@@ -52,9 +51,9 @@ describe('"Gửi kết quả" and "Sửa kết quả" uploads', () => {
       progress = onProgress
       return new Promise((_, reject) => (fail = reject))
     })
-    render(<SubmitStep task={fields({ status: 'in_progress', designer: DESIGNER })} move={vi.fn() as never} onBack={vi.fn()} onDone={vi.fn()} />)
+    render(<EditResultStep task={fields({ status: 'submitted', designer: DESIGNER })} round={round({ result_links: 'https://example.test/r1' })} move={vi.fn() as never} onBack={vi.fn()} onDone={vi.fn()} />)
     fireEvent.paste(document.body, { clipboardData: { files: [png('art.png'), png('back.png')] } })
-    await userEvent.click(screen.getByRole('button', { name: 'Gửi kết quả' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Lưu' }))
     act(() => progress(1, 0.4))
     const bars = screen.getAllByRole('progressbar')
     expect(bars.map((bar) => [bar.getAttribute('aria-label'), (bar as HTMLProgressElement).value])).toEqual([
@@ -64,17 +63,17 @@ describe('"Gửi kết quả" and "Sửa kết quả" uploads', () => {
     await act(async () => fail({ kind: 'server', status: 413, title: 'File quá 50 MB', detail: 'art.png nặng hơn 50 MB.' }))
     expect(screen.getByText('File quá 50 MB')).toBeTruthy()
     expect(screen.queryAllByRole('progressbar')).toEqual([])
-    expect(runs.submit).not.toHaveBeenCalled()
+    expect(runs.edit).not.toHaveBeenCalled()
   })
 
-  it('shows the progress of a replaced image and of an added one in "Sửa kết quả"', async () => {
+  it('shows the progress of a replaced image and of an added one', async () => {
     let progress: (index: number, share: number) => void = () => undefined
     runs.upload.mockImplementation((_files: File[], onProgress: typeof progress) => {
       progress = onProgress
       return new Promise(() => undefined)
     })
     const sent = round({ result_files: 'https://files.test/old.png' })
-    render(<SubmitStep task={fields({ status: 'submitted', designer: DESIGNER })} round={sent} move={vi.fn() as never} onBack={vi.fn()} onDone={vi.fn()} />)
+    render(<EditResultStep task={fields({ status: 'submitted', designer: DESIGNER })} round={sent} move={vi.fn() as never} onBack={vi.fn()} onDone={vi.fn()} />)
     await userEvent.upload(screen.getByLabelText('Thay ảnh old.png'), png('new.png'))
     fireEvent.paste(document.body, { clipboardData: { files: [png('more.png')] } })
     await userEvent.click(screen.getByRole('button', { name: 'Lưu' }))

@@ -8,7 +8,7 @@ import { ConfirmSend } from './confirm-send'
 import type { DesignBoardOptions, DesignTaskRound, DesignTaskSheet as SheetData } from '../../types/design-board'
 import { MAX_IMAGES, PREVIEW_TYPES, resultTakes, SendCategory, SendLinks, SendNote, type SendLack, useSendResult, type StepDone } from '../design-task-dialogs'
 import type { FreshFile, useFreshFiles } from './fresh-files'
-import { takesNasLink } from './order-block'
+import { takesNasLink } from './order-facts'
 import { MockupField } from './mockup-field'
 import { DropFrame, FileRows, useFilePicker, useFocusKept } from './upload-zone'
 
@@ -159,7 +159,7 @@ export function SubmitPanel({
   // A video is sent by its link: that is the field to fill, though a picture alone goes too.
   const lackIn = (lack: SendLack) => early && form.lacks.includes(lack)
   const lackName: Record<SendLack, string> = { link: 'link NAS', file: video ? 'link kết quả' : name, category: 'loại thiết kế' }
-  const left = form.pins.length - form.fixed.length
+  const left = form.pins.length - ticks.length
   const note = form.busy ? 'Đang tải file lên.' : form.lacks.length ? `Còn thiếu ${joined(form.lacks.map((lack) => lackName[lack]))}.` : left > 0 ? `Còn ${left} chỗ chưa đánh dấu đã sửa.` : next
   const press = () => {
     const [first] = form.lacks

@@ -87,6 +87,19 @@ describe('sending', () => {
     expect(runs.upload).toHaveBeenCalledTimes(1)
   })
 
+  it('sends the note trimmed, and none when only blanks were typed', async () => {
+    for (const [typed, sent] of [['  Đã đổi màu  ', 'Đã đổi màu'], ['   ', undefined]] as const) {
+      open(working())
+      await pick(art())
+      await userEvent.type(panel().getByRole('textbox', { name: /^Ghi chú cho/ }), typed)
+      await userEvent.click(send())
+      await waitFor(() => expect(runs.submit).toHaveBeenCalledTimes(1))
+      expect(runs.submit.mock.calls[0]![0].note).toBe(sent)
+      cleanup()
+      runs.submit.mockClear()
+    }
+  })
+
   it('sends once for two presses in one turn, and shows how much is sent with nothing left to change', async () => {
     const end = slowUpload()
     open(working())

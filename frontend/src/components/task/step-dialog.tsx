@@ -5,7 +5,7 @@ import type { Step } from './actions'
 import { StepView } from './step-view'
 
 /** The steps that show the work beside what they ask. */
-const WIDE = new Set<Step>(['submit', 'edit'])
+const WIDE = new Set<Step>(['edit'])
 /** The large view of a picture lies outside the dialog, and has an Escape of its own. */
 const elsewhere = (target: EventTarget | null) => target instanceof Element && target.closest('.yarl__portal') !== null
 

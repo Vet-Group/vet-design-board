@@ -23,7 +23,7 @@ import {
   type UiError,
 } from '@vet/ui'
 import { OrderClaimStep } from '../../components/design-task-dialogs'
-import { briefShapeText } from '../../components/task/order-block'
+import { briefShapeText } from '../../components/task/order-facts'
 import { KindTag } from '../../components/task-tags'
 import { TilePicture } from '../../components/task-tile'
 import { TimeAxis } from '../../components/time-axis'

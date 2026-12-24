@@ -1323,7 +1323,7 @@ class TestPalette(BoardCase):
 				"label": self.sku(self.todo),
 				"group": "Task thiết kế",
 				"target": {"to": f"/design/board?task={self.todo}"},
-				"badge": {"text": "Chờ làm", "tone": "info"},
+				"badge": {"text": "Mới, chờ nhận", "tone": "info"},
 				"detail": f"Store ABC · Thiết kế · {CATEGORY_NAME}",
 			},
 		)
@@ -1352,7 +1352,7 @@ class TestPalette(BoardCase):
 				"label": f"Mở task mã {self.todo}",
 				"group": "Mã task",
 				"target": {"to": f"/design/board?task={self.todo}"},
-				"badge": {"text": "Chờ làm", "tone": "info"},
+				"badge": {"text": "Mới, chờ nhận", "tone": "info"},
 				"detail": f"{self.sku(self.todo)} · Store ABC · Thiết kế · {CATEGORY_NAME}",
 			},
 		)
@@ -1362,7 +1362,7 @@ class TestPalette(BoardCase):
 		rows = {row["id"]: row for row in self.palette(SELLER_A, "MUG-ABC")}
 		self.assertEqual(rows[legacy]["group"], "Lịch sử Lark")
 		self.assertEqual(rows[self.todo]["group"], "Task thiết kế")
-		self.assertEqual(rows[legacy]["badge"], {"text": "Chờ làm", "tone": "info"})
+		self.assertEqual(rows[legacy]["badge"], {"text": "Mới, chờ nhận", "tone": "info"})
 		self.assertEqual(rows[legacy]["target"], {"to": f"/design/board?task={legacy}"})
 
 	def test_a_group_is_cut_to_its_limit_in_the_order_of_the_skus(self):

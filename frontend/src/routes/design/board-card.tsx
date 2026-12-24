@@ -1,7 +1,7 @@
 import { ImageIcon, Lock, Maximize2 } from 'lucide-react'
 import { Fragment, lazy, memo, Suspense, useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { DueSoonBadge, lateDays, PriorityChip, SalesChip } from '../../components/task/banners'
-import { briefShapeText } from '../../components/task/order-block'
+import { briefShapeText } from '../../components/task/order-facts'
 import { StatusTag } from '../../components/task-tags'
 import {
   Badge,

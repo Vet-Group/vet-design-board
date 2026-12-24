@@ -1,4 +1,4 @@
-import { DESIGN_PRIORITY_LABEL, DESIGN_STATUS_LABEL, isOrderTask, ORDER_REFUSED } from '../../lib/design-board-api'
+import { DESIGN_PRIORITY_LABEL, isOrderTask, ORDER_REFUSED } from '../../lib/design-board-api'
 import type { ReasonAction } from '../design-task-decide-dialogs'
 import type { DesignActionState, DesignTaskSheet as SheetData, DesignTaskStatus } from '../../types/design-board'
 
@@ -16,10 +16,10 @@ export const NOT_NOW = 'Không làm được ở trạng thái này.'
 export const NO_RIGHT = 'Bạn không có quyền này.'
 const QUIET_REASONS = new Set([NO_RIGHT, NOT_NOW, 'Task nhập từ Lark chỉ để xem.', 'Điểm đã chốt.', ORDER_REFUSED])
 
-export type Step = 'claim' | 'submit' | 'edit' | 'recall' | 'assign' | 'update' | 'priority' | 'annotate' | 'revise' | 'category' | 'withdraw' | ReasonAction
-export type ButtonKey = Step | 'approve' | 'return' | 'claim' | 'unclaim' | 'resume' | 'sibling' | 'lock' | 'cancel_fix'
-/** The steps a link may open the page at (`?step=`): a card dropped on "Chờ duyệt" or "Tạm ngưng". */
-export type OpenStep = 'submit' | 'pause' | 'claim'
+export type Step = 'claim' | 'edit' | 'recall' | 'assign' | 'update' | 'priority' | 'annotate' | 'revise' | 'category' | 'withdraw' | ReasonAction
+export type ButtonKey = Step | 'submit' | 'approve' | 'return' | 'unclaim' | 'resume' | 'sibling' | 'lock' | 'cancel_fix'
+/** The steps a link may open the page at (`?step=`): a card dropped on "Tạm ngưng", or a task to claim. */
+export type OpenStep = 'pause' | 'claim'
 
 export type EditKey = 'update' | 'assign' | 'annotate' | 'category'
 /** Opens the step of a field's move; `verb` names the pencil that did, which takes the focus back after. */
@@ -102,21 +102,6 @@ export function buttonStates(data: SheetData): Record<ButtonKey, DesignActionSta
     void_sku: shown(actions.void_sku),
     withdraw_approval: shown(actions.withdraw_approval),
   }
-}
-
-/**
- * Why the brief ("Sửa yêu cầu") cannot be changed now, in one line; null when it can. A refusal for the state says the
- * states the server takes it in (`MOVES["update"]`: Chờ làm, Tạm ngưng), and the pause that opens it when the person
- * may pause; any other reason is the server's, word for word.
- */
-export function briefLock(data: SheetData): string | null {
-  const { allowed, reason } = data.actions.update
-  if (allowed) return null
-  const { status } = data.task
-  if (reason !== NOT_NOW) return reason
-  if (status === 'done') return 'Task đã xong, không sửa yêu cầu được.'
-  if (status === 'void') return 'Task đã huỷ, không sửa yêu cầu được.'
-  return `Task đang ${DESIGN_STATUS_LABEL[status]}: chỉ sửa yêu cầu khi Chờ làm hoặc Tạm ngưng.${data.actions.pause.allowed ? ' Tạm ngưng task để sửa.' : ''}`
 }
 
 export const MORE = 'more'

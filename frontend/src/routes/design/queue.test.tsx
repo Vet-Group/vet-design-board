@@ -275,6 +275,12 @@ describe('DesignQueue: groups and search', () => {
     expect(clear()).toEqual([])
   })
 
+  it('opens an address of the paged list of before on its group, whatever its page and order', async () => {
+    renderQueue('/design/queue?tab=in_progress&page=3&sort=-deadline')
+    await waitFor(() => expect(chip(/^Đang làm/).getAttribute('aria-pressed')).toBe('true'))
+    expect(clear()).toEqual(['Mug ngày cưới'])
+  })
+
   it('hands a task its way back and the order of the axis', async () => {
     renderQueue('/design/queue?tab=todo')
     await group('Mai')
@@ -341,7 +347,7 @@ describe('DesignQueue: more than one page', () => {
   it('keeps the tasks read when a later page fails, and goes on from there', async () => {
     Object.assign(server, { tasks: many(301), pageFails: 200 })
     renderQueue()
-    const again = await screen.findByRole('button', { name: 'Tải tiếp danh sách' })
+    const again = await screen.findByRole('button', { name: 'Tải nốt danh sách' })
     expect(screen.getByText('Chưa tải hết (200/301).')).toBeTruthy()
     server.pageFails = null
     server.calls = []

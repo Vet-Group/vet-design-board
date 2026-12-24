@@ -24,7 +24,7 @@ vi.mock('../../lib/design-board-api', async (importOriginal) => ({
 const refused: UiError = { kind: 'server', status: 417, title: 'Máy chủ báo lỗi', detail: 'Task đã có người nhận.' }
 
 function mount(data: DesignTaskSheet, given: { opening?: OpenStep; categories?: boolean; claimVia?: typeof claimEntry } = {}) {
-  const calls = { onCreateFrom: vi.fn(), onDecide: vi.fn(), onDone: vi.fn(), onSay: vi.fn(), move: vi.fn((_task: string, _to: unknown, run: () => Promise<unknown>) => run()) }
+  const calls = { onCreateFrom: vi.fn(), onDecide: vi.fn(), onDone: vi.fn(), onSay: vi.fn(), submitHere: vi.fn(), move: vi.fn((_task: string, _to: unknown, run: () => Promise<unknown>) => run()) }
   const board = options(given.categories ? { order_categories: [{ name: 'CAT-ORDER', category_name: 'Đổi tên khách', points: 0.5, difficulty: null }] } : {})
   const { result } = renderHook(() =>
     useTaskActions({ data, opening: given.opening ?? null, options: board, claimVia: given.claimVia, ...calls, move: calls.move as never }),
@@ -37,11 +37,11 @@ beforeEach(() => {
 })
 afterEach(cleanup)
 
-/** The buttons that act at once; every other opens the step of its own name. */
+/** The buttons that act at once; every other opens the step of its own name, but "submit", which the page holds open. */
 const AT_ONCE: ButtonKey[] = ['claim', 'unclaim', 'resume', 'sibling', 'lock', 'cancel_fix', 'approve', 'return']
 
 describe('useTaskActions, a button at a time', () => {
-  it.each(BUTTONS.map((entry) => entry.key).filter((key) => !AT_ONCE.includes(key)))('"%s" opens its step and calls nothing', async (key) => {
+  it.each(BUTTONS.map((entry) => entry.key).filter((key) => key !== 'submit' && !AT_ONCE.includes(key)))('"%s" opens its step and calls nothing', async (key) => {
     const { result, press } = mount(sheet({ rounds: [round()], actions: actions(['void']) }))
     expect(result.current.step).toBeNull()
     await press(key)
@@ -136,20 +136,25 @@ describe('useTaskActions, what else opens a step', () => {
     expect(mount(sheet({ actions: actions([], {}, NOT_NOW) }), { opening: 'pause' }).result.current.step).toBeNull()
   })
 
-  it('opens the hand-in with the files dropped, for the designer who may hand in', async () => {
+  it('hands files dropped by the designer who may hand in to the form on the page, and opens no step', async () => {
     const file = new File(['x'], 'art.png', { type: 'image/png' })
-    const { result } = mount(sheet({ task: fields({ status: 'in_progress', designer: DESIGNER }), actions: actions(['submit']) }))
+    const { result, submitHere } = mount(sheet({ task: fields({ status: 'in_progress', designer: DESIGNER }), actions: actions(['submit']) }))
     await act(async () => result.current.drop!.onDrop([file]))
-    expect(result.current.step).toBe('submit')
-    expect(result.current.dropped).toEqual([file])
+    expect(submitHere).toHaveBeenCalledExactlyOnceWith([file])
+    expect(result.current.step).toBeNull()
     expect(mount(sheet()).result.current.drop).toBeNull()
   })
 
-  it('says a dropped file it cannot take, and opens nothing', async () => {
-    const { result, onSay } = mount(sheet({ task: fields({ status: 'in_progress', designer: DESIGNER }), actions: actions(['submit']) }))
+  it('opens the change of the round that waits with the files dropped, and says a file it cannot take', async () => {
+    const waiting = sheet({ task: fields({ status: 'submitted', designer: DESIGNER }), rounds: [round()], actions: actions(['edit_submission']) })
+    const { result, onSay } = mount(waiting)
     await act(async () => result.current.drop!.onDrop([new File(['x'], 'notes.txt', { type: 'text/plain' })]))
     expect(onSay).toHaveBeenCalledTimes(1)
     expect(result.current.step).toBeNull()
+    const file = new File(['x'], 'art.png', { type: 'image/png' })
+    await act(async () => result.current.drop!.onDrop([file]))
+    expect(result.current.step).toBe('edit')
+    expect(result.current.dropped).toEqual([file])
   })
 
   it('leaves the decision to the page, from the foot and from the large picture', async () => {

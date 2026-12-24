@@ -8,7 +8,7 @@ import type { DesignBoardOptions, DesignOrderSheet, DesignPrintSpec, DesignTaskS
 import { Pictures } from '../design-round-images'
 import { FactList, type Fact } from '../fact-list'
 import { BriefLine, larkData, Links } from './brief'
-import { briefShapeText, specMore } from './order-block'
+import { briefShapeText, specMore } from './order-facts'
 import { Panel } from './panel'
 
 const LINK = 'font-medium text-fg underline decoration-line-strong underline-offset-2 hover:decoration-ink'

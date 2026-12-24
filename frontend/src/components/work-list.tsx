@@ -67,7 +67,7 @@ export function ListEnd({ list }: { list: WholeList }) {
       <div role="alert" className="ml-[158px] flex flex-wrap items-center gap-3 py-3 text-[14px] text-fg-2 mobile:ml-0">
         {list.complete ? 'Danh sách có thể đã cũ.' : `Chưa tải hết (${far}).`}
         <Button size="touch" onClick={list.complete ? list.reload : list.resume}>
-          {list.complete ? 'Tải lại danh sách' : 'Tải tiếp danh sách'}
+          {list.complete ? 'Tải lại danh sách' : 'Tải nốt danh sách'}
         </Button>
       </div>
     )

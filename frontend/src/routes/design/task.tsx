@@ -47,7 +47,7 @@ const FROM: Record<ListContext['from'], { back: string }> = {
 }
 /** The state of a task whose decision has no answer yet. */
 const DOING = { approve: 'Đang duyệt', return: 'Đang trả sửa' } as const
-const STEPS: readonly string[] = ['submit', 'pause', 'claim'] satisfies OpenStep[]
+const STEPS: readonly string[] = ['pause', 'claim'] satisfies OpenStep[]
 
 /** What the page takes as the board's options for a person who reads no board: nothing to choose from. */
 const NO_OPTIONS: DesignBoardOptions = { stores: [], categories: [], video_products: [], designers: [], features: [] }

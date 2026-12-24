@@ -9,7 +9,6 @@ import {
   Notice,
   FieldRow,
   Button,
-  Checkbox,
   Dialog,
   DialogBody,
   DialogContent,
@@ -32,7 +31,6 @@ import {
   useDebounced,
 } from '@vet/ui'
 import { fileName } from './design-round-images'
-import { pinPlace } from './design-round-pins'
 import { AMAZON_LISTING_LABEL, type BriefChanges, claimWithUndo, type CreateArgs, CREATIVE_RATIO_LABEL, DESIGN_WORK_TYPE_LABEL, editWithUndo, isOrderTask, type MoveRunner, roundFiles, skuLabel, type Undoable, type UndoMove, uploadImages, useAnnotateDesignTask, useAssignDesignTask, newRequestKey, useClaimDesignTask, useCreateDesignTask, useEditSubmission, useSkuLookup, useSubmitDesignTask, useUnclaimDesignTask, useUpdateDesignTask, VIDEO_REVIEW_LABEL } from '../lib/design-board-api'
 import type { DesignBoardOptions, DesignCategoryOption, DesignOrderTakeIn, DesignPriority, DesignSkuMatch, DesignTaskCreated, DesignTaskFields, DesignTaskRound } from '../types/design-board'
 
@@ -986,7 +984,6 @@ const LINK_PLACEHOLDER = 'https://… hoặc \\\\nas\\…'
 
 /** How the designer hands in an order task's print file (`design_order.submit_order`). */
 type OrderDelivery = 'file' | 'link'
-const ORDER_DELIVERY_LABEL: Record<OrderDelivery, string> = { file: 'Print file', link: LINK_LABEL }
 
 /**
  * The categories an order task is scored by (`design_order.categories`), each with its points: what the designer picks
@@ -1007,39 +1004,10 @@ export function OrderCategoryPicker({ options, value, onChange, locked, error }:
 }
 
 /**
- * "Gửi kết quả": the round's links, images, or both; one of them is needed, as the server asks. The note is optional. An order
- * task takes exactly one image, the print file: the server puts it in the order and the task is done, so there are no links
- * and no seller to wait for. With `round`, the same step changes that round while it waits for a decision ("Sửa kết quả").
- */
-/**
- * `dropped`: image files dropped on the sheet to open the step, added as if picked. `pinned`: the earlier round whose pins
- * the new round answers; the designer ticks the ones they fixed. `fileOnly`: an order that takes no link this time.
- */
-export function SubmitStep({
-  round,
-  options,
-  pinned,
-  fileOnly,
-  ...props
-}: {
-  task: DesignTaskFields
-  round?: DesignTaskRound
-  pinned?: DesignTaskRound
-  fileOnly?: boolean
-  options?: DesignBoardOptions | null
-  dropped?: readonly File[]
-  move: MoveRunner
-  onBack: () => void
-  onDone: StepDone
-}) {
-  return round ? <EditResultStep {...props} round={round} /> : <SendResultStep {...props} options={options} pinned={pinned} fileOnly={fileOnly} />
-}
-
-/**
  * What handing in a result asks for and does, whatever draws it: the links, the files, the note, and for an order task the
  * way it goes and its category. `gone`: asked once the files are up; a form that is not there any more hands nothing in.
- * `sayOf`: what to say once it is in, where the plain words do not do. `ticks`: the notes marked as fixed, where the
- * screen around the form holds them.
+ * `sayOf`: what to say once it is in, where the plain words do not do. `ticks`: the notes marked as fixed, which the
+ * screen around the form holds.
  */
 export function useSendResult({
   task,
@@ -1067,7 +1035,7 @@ export function useSendResult({
   sendingRef?: RefObject<boolean>
   /** `state`: what the order did with the file; null for a task of no order. */
   sayOf?: (state: DesignOrderTakeIn | null) => string | null
-  ticks?: readonly string[]
+  ticks: readonly string[]
   onDone: StepDone
   onFail?: (error: UiError) => void
 }) {
@@ -1079,8 +1047,6 @@ export function useSendResult({
   const [category, setCategory] = useState(first)
   const pins = order ? [] : (pinned?.pins ?? [])
   const [ticked] = useState(() => pins.filter((pin) => pin.resolved_at).map((pin) => pin.name))
-  const [own, setFixed] = useState(ticked)
-  const fixed = ticks ?? own
   const submit = useSubmitDesignTask()
   const step = useStepRun(onDone, onFail)
   // The points are set at the first hand-in only: a fix of a done task keeps its category. With no order category to
@@ -1098,7 +1064,7 @@ export function useSendResult({
     ...(scored && !kept && category === '' ? ['category' as const] : []),
   ]
   /** Something was entered that leaving would lose. */
-  const changed = linked || picked || Boolean(mockups?.files.length) || note.trim() !== '' || category !== first || fixed.join() !== ticked.join()
+  const changed = linked || picked || Boolean(mockups?.files.length) || note.trim() !== '' || category !== first || ticks.join() !== ticked.join()
   const deliver = (next: OrderDelivery) => {
     setDelivery(next)
     images.setFiles([])
@@ -1120,7 +1086,7 @@ export function useSendResult({
             mockups: mockupFiles,
             note: note.trim() || undefined,
             category: scored && !kept ? category || undefined : undefined,
-            fixed_pins: pins.length ? JSON.stringify(fixed) : undefined,
+            fixed_pins: pins.length ? JSON.stringify(ticks) : undefined,
           }),
         )
         const state = !order ? null : typeof answer === 'string' ? 'taken_in' : answer.state
@@ -1130,7 +1096,7 @@ export function useSendResult({
       }
     })
   return {
-    order, byLink, scored, kept, links, setLinks, note, setNote, delivery, deliver, category, setCategory, pins, fixed, setFixed, lacks, changed, send,
+    order, byLink, scored, kept, links, setLinks, note, setNote, delivery, deliver, category, setCategory, pins, lacks, changed, send,
     busy: step.busy,
     error: step.error,
   }
@@ -1144,114 +1110,12 @@ export function SendCategory({ task, options, form, error }: { task: DesignTaskF
   return <OrderCategoryPicker error={error} options={options} value={form.kept ? (task.category ?? '') : form.category} onChange={form.setCategory} locked={form.kept ? 'Creative Lead đã đổi loại thiết kế, lần gửi này giữ loại đó.' : undefined} />
 }
 
-/** Which notes of the last round the work answers. */
-export function SendWord({ pinned, form }: { pinned?: DesignTaskRound; form: SendResult }) {
-  const { pins, fixed, setFixed } = form
-  const placeOf = pinned ? pinPlace(pinned) : () => null
-  if (!pins.length) return null
+/** `to`: who reads it. */
+export function SendNote({ form, to }: { form: SendResult; to: string }) {
   return (
-    <fieldset className="m-0 flex min-w-0 flex-col gap-1 border-0 p-0">
-      <legend className="mb-1 p-0 text-[13px] font-medium">Ý góp ý lần {pinned?.round_no} đã sửa</legend>
-      {pins.map((pin, index) => (
-        <label key={pin.name} className="flex items-start gap-2 py-1 text-[13px] mobile:min-h-11">
-          <input
-            type="checkbox"
-            className="mt-0.5 size-4 flex-none accent-accent"
-            checked={fixed.includes(pin.name)}
-            onChange={(event) => setFixed(event.target.checked ? [...fixed, pin.name] : fixed.filter((name) => name !== pin.name))}
-          />
-          <span className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">
-            {`${index + 1}. `}
-            {placeOf(pin) ? <><span className="text-muted">{`${placeOf(pin)} ·`}</span>{' '}</> : null}
-            {pin.note}
-          </span>
-        </label>
-      ))}
-    </fieldset>
-  )
-}
-
-/** `to`: who reads it, where the page has room for no more than a line. */
-export function SendNote({ form, to, className }: { form: SendResult; to?: string; className?: string }) {
-  return (
-    <Field label={to ? `Ghi chú cho ${to}` : 'Ghi chú (không bắt buộc)'} hint={to ? undefined : 'Hiện thành bình luận.'} className={className}>
-      <Textarea rows={to ? 1 : 3} className={to ? 'min-h-9 mobile:min-h-11' : undefined} maxLength={MAX_NOTE} value={form.note} onChange={(event) => form.setNote(event.target.value)} />
+    <Field label={`Ghi chú cho ${to}`}>
+      <Textarea rows={1} className="min-h-9 mobile:min-h-11" maxLength={MAX_NOTE} value={form.note} onChange={(event) => form.setNote(event.target.value)} />
     </Field>
-  )
-}
-
-function SendResultStep({
-  task,
-  options,
-  pinned,
-  fileOnly,
-  dropped,
-  move,
-  onBack,
-  onDone,
-}: {
-  task: DesignTaskFields
-  options?: DesignBoardOptions | null
-  pinned?: DesignTaskRound
-  fileOnly?: boolean
-  dropped?: readonly File[]
-  move: MoveRunner
-  onBack: () => void
-  onDone: StepDone
-}) {
-  const images = usePickedImages()
-  const form = useSendResult({ task, options, pinned, images, move, onDone })
-  const { order, byLink } = form
-  const matchedId = useId()
-  const [matched, setMatched] = useState(false)
-  return (
-    <Step
-      title={order ? 'Gửi Print file' : 'Gửi kết quả'}
-      error={form.error}
-      buttons={
-        <>
-          <Button onClick={onBack} disabled={form.busy}>
-            <BackWord />
-          </Button>
-          <Button variant="primary" disabled={form.lacks.length > 0 || (order && !matched) || form.busy} onClick={form.send}>
-            {form.busy ? 'Đang gửi…' : 'Gửi kết quả'}
-          </Button>
-        </>
-      }
-    >
-      <SendCategory task={task} options={options} form={form} />
-      {order && !fileOnly ? (
-        <PickerField label="Cách giao">
-          {(aria) => (
-            <Combobox
-              {...aria}
-              options={(Object.keys(ORDER_DELIVERY_LABEL) as OrderDelivery[]).map((key) => ({ value: key, label: ORDER_DELIVERY_LABEL[key] }))}
-              value={form.delivery}
-              onChange={(next) => form.deliver(next as OrderDelivery)}
-            />
-          )}
-        </PickerField>
-      ) : null}
-      <SendLinks form={form} />
-      <ImagesField
-        label={byLink ? 'Ảnh xem trước' : order ? 'Print file' : 'Ảnh kết quả'}
-        files={images.files}
-        onChange={images.setFiles}
-        progress={images.progress}
-        {...(byLink ? { max: 1, types: PREVIEW_TYPES } : resultTakes(task))}
-        seed={dropped}
-      />
-      {order ? (
-        <div className="flex items-center gap-2">
-          <Checkbox id={matchedId} checked={matched} onCheckedChange={(on) => setMatched(on === true)} />
-          <label htmlFor={matchedId} className="text-[13px]">
-            Đã khớp tên/số/màu với yêu cầu
-          </label>
-        </div>
-      ) : null}
-      <SendWord pinned={pinned} form={form} />
-      <SendNote form={form} />
-    </Step>
   )
 }
 
@@ -1295,9 +1159,10 @@ function SlotThumb({ slot }: { slot: Slot }) {
 /**
  * "Gửi file khác thay": the round waiting for a decision, changed by its designer. Each image stays, goes ("Gỡ ảnh") or takes
  * a picked file in its place ("Thay"); more come through the drop zone, up to the most a round takes. Saved through
- * `edit_submission` for the round and the edit the designer saw; the toast offers the way back.
+ * `edit_submission` for the round and the edit the designer saw; the toast offers the way back. `dropped`: files dropped on
+ * the page to open the step, added as if picked.
  */
-function EditResultStep({ task, round: opened, dropped, move, onBack, onDone }: { task: DesignTaskFields; round: DesignTaskRound; dropped?: readonly File[]; move: MoveRunner; onBack: () => void; onDone: StepDone }) {
+export function EditResultStep({ task, round: opened, dropped, move, onBack, onDone }: { task: DesignTaskFields; round: DesignTaskRound; dropped?: readonly File[]; move: MoveRunner; onBack: () => void; onDone: StepDone }) {
   // The round as the step opened on it: a reload of the sheet meanwhile (an edit in another tab) never pairs its newer
   // edit count with the images shown here; the server refuses the stale edit instead.
   const [round] = useState(opened)
@@ -1428,7 +1293,6 @@ function EditResultStep({ task, round: opened, dropped, move, onBack, onDone }: 
   )
 }
 
-/** "Giao cho": another designer, who works design tasks and sees the store (the server checks both). */
 /** What is said once the holder of a task begins it. No way back is offered: giving it back would leave it with nobody. */
 export const BEGUN = 'Đã bắt đầu. Thả file vào nửa “Sau” khi xong.'
 
@@ -1475,6 +1339,7 @@ export function OrderClaimStep({ popup = false, begins = false, task, options, m
   )
 }
 
+/** "Giao cho": another designer, who works design tasks and sees the store (the server checks both). */
 export function AssignStep({ task, options, onBack, onDone }: { task: DesignTaskFields; options: DesignBoardOptions; onBack: () => void; onDone: StepDone }) {
   const [designer, setDesigner] = useState(task.designer ?? '')
   const assign = useAssignDesignTask()
