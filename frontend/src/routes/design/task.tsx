@@ -1,7 +1,7 @@
 import { ArrowLeft, ChevronLeft, ChevronRight, Download } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { Button, cn, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, ErrorNotice, formatNumber, formatServerDayTime, hasFeature, LoadingRows, NotFound, Notice, OfflineNotice, parseServerDatetime, QueryState, Skeleton, useBoot, useSession, type UiError } from '@vet/ui'
+import { Button, cn, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, ErrorNotice, formatNumber, hasFeature, LoadingRows, NotFound, Notice, OfflineNotice, parseServerDatetime, QueryState, Skeleton, useBoot, useSession, type UiError } from '@vet/ui'
 import { SheetDrop } from '../../components/design-sheet-drop'
 import { CommentForm } from '../../components/design-task-comments'
 import { downloadLink, fileName, roundPictures } from '../../components/design-round-images'
@@ -30,6 +30,7 @@ import { Due, KindTag, StatusTag } from '../../components/task-tags'
 import { claimEntry, DESIGN_BOARD_METHOD, DESIGN_BOARD_PATH, DESIGN_FEATURE, DESIGN_PRIORITY_LABEL, isOrderTask, type MoveRunner, useDesignBoardOptions, skuLabel, useDesignTask, designTaskPath } from '../../lib/design-board-api'
 import { useDesignTaskChanged } from '../../lib/design-board-realtime'
 import { useNextWork } from '../../lib/design-queue-api'
+import { shortDue } from '../../lib/due'
 import { holdStep, LateSendSlot, useLateAnswered, useLateStep } from '../../lib/late-send'
 import { mayStep, readListContext, useStepTask, type ListContext } from '../../lib/list-context'
 import { taskTitle, WORK_STATUS_LABEL, workStatusOf } from '../../lib/task-look'
@@ -555,13 +556,20 @@ function footText({ task, actions, order, events, rounds }: SheetData, { mine, r
   }
   const status = workStatusOf(task)
   if (late) return `${DOING[late]} V${rounds.length}.`
-  if (status === 'submitted') return mine ? `Đã gửi, đang chờ ${requester} duyệt.` : actions.approve.allowed || actions.return.allowed ? marked ? `Trả lại ${holder} với ${formatNumber(marked)} chỗ cần sửa.` : `${holder} đang chờ bạn quyết.` : `Đang chờ ${requester} duyệt.`
+  if (status === 'submitted') {
+    // Who may decide reads that it is up to them, also for a task of their own.
+    if (actions.approve.allowed || actions.return.allowed) {
+      if (marked) return `Trả lại ${mine ? '' : `${holder} `}với ${formatNumber(marked)} chỗ cần sửa.`
+      return mine ? 'Task của chính bạn đang chờ bạn quyết.' : `${holder} đang chờ bạn quyết.`
+    }
+    return mine ? `Đã gửi, đang chờ ${requester} duyệt.` : `Đang chờ ${requester} duyệt.`
+  }
   if (status === 'done') {
     // The file may also have been sent as a link, or left beside one the order had already.
     const delivered = events.findLast((event) => ['file_taken_in', 'file_kept', 'file_linked'].includes(event.event))
     const points = task.points === null ? '' : `, ${formatNumber(task.points)} điểm`
     if (delivered?.event === 'file_taken_in') return `File đã vào đơn${order?.order ? ` ${order.order}` : ''}${points}.`
-    return `Đã xong${task.done_at ? ` ${formatServerDayTime(task.done_at)}` : ''}${points}.`
+    return `Đã xong${task.done_at ? ` ${shortDue(task.done_at)}` : ''}${points}.`
   }
   if (!task.designer) return isOrderTask(task) || actions.claim.allowed ? 'Chưa có người nhận.' : actions.assign.allowed ? 'Chưa có người làm.' : 'Việc này chờ Creative Lead giao người.'
   if (mine) return status === 'todo' ? 'Chưa bắt đầu.' : 'Bạn đang giữ việc này.'

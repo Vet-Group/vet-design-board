@@ -10,6 +10,7 @@ import { BUTTONS, wordsOf } from '../../components/task/actions'
 import { actions, DESIGNER, fields, NO_RIGHT, NOT_NOW, options, READ_ONLY, round, row, SELLER, sheet } from '../../test-support/design-board-fixtures'
 import { pngFile } from '../../test-support/image-files'
 import { menuMoves, pressMove } from '../../test-support/task-page'
+import { shortDue } from '../../lib/due'
 import type { ListContext } from '../../lib/list-context'
 import type { DesignBoardOptions, DesignOrderSheet, DesignTaskAction, DesignTaskRow, DesignTaskSheet } from '../../types/design-board'
 import { DesignTaskPage } from './task'
@@ -585,7 +586,7 @@ describe('the work and the talk about it', () => {
     const stage = screen.getByRole('region', { name: 'Thiết kế' })
     expect(befores().getAllByRole('button').map((button) => button.textContent)).toEqual(['Tham khảo', 'V1'])
     expect(befores().getByRole('button', { name: 'V1' }).getAttribute('aria-pressed')).toBe('true')
-    expect(textOf(stage)).toContain('V2, gửi 03/12/2026 08:00')
+    expect(textOf(stage)).toContain(`V2, gửi ${shortDue('2026-12-03 08:00:00')}`)
     expect(within(stage).getAllByRole('img').map((image) => image.getAttribute('src'))).toEqual(['/files/v1.png', '/files/v2.png'])
     expect(textOf(screen.getByRole('region', { name: 'Lý do trả lại V1' }))).toContain('Chữ nhỏ')
     await userEvent.click(befores().getByRole('button', { name: 'Tham khảo' }))
@@ -913,7 +914,7 @@ describe('handing in on the page', () => {
     expect(pictures()).toEqual(['Lần 1 · ảnh 1'])
     await pick(right())
     expect(pictures()).toHaveLength(2)
-    expect(textOf(stage)).toContain('Gửi 03/12/2026 08:00')
+    expect(textOf(stage)).toContain(`Gửi ${shortDue('2026-12-03 08:00:00')}`)
     expect(textOf(stage)).toContain('4500×5100 px')
     await userEvent.click(within(stage).getByRole('button', { name: 'Chồng lên nhau' }))
     expect(within(stage).getByRole('group', { name: 'So trước và sau' })).toBeTruthy()
@@ -1046,5 +1047,5 @@ it('says beside the status that a task is urgent, and its hour in the head', () 
   const header = screen.getByRole('heading', { level: 1 }).closest('header')!
   expect(within(header).getByText('Ưu tiên khẩn').previousElementSibling?.textContent).toBe('Đang làm')
   expect(textOf(header)).toContain('Bạn đang giữ')
-  expect(textOf(header)).toContain('Hạn 02/12/2026 09:00')
+  expect(textOf(header)).toContain(`Hạn ${shortDue('2026-12-02 09:00:00')}`)
 })

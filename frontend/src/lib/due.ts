@@ -42,7 +42,7 @@ export function dayLabel(day: string): string {
 }
 
 /** "24/12 15:00" for a server datetime; with its year when that is not this one. */
-export function shortDue(deadline: string, now: Date): string {
+export function shortDue(deadline: string, now: Date = new Date()): string {
   const [year, month, day] = deadline.slice(0, 10).split('-')
   return `${day}/${month}${year === todayInVietnam(now).slice(0, 4) ? '' : `/${year}`} ${deadline.slice(11, 16)}`
 }

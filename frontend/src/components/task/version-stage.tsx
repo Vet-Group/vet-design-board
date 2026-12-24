@@ -1,7 +1,8 @@
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Columns2, Download, Play, SquareSplitHorizontal } from 'lucide-react'
-import { Badge, Button, cn, FieldRow, fileLabel, formatServerDayTime, useMediaQuery } from '@vet/ui'
+import { Badge, Button, cn, FieldRow, fileLabel, useMediaQuery } from '@vet/ui'
 import { isOrderTask } from '../../lib/design-board-api'
+import { shortDue } from '../../lib/due'
 import type { DesignTaskSheet as SheetData } from '../../types/design-board'
 import { referencePictures } from '../design-reference-compare'
 import { editedPictures, RoundBefore } from '../design-round-edit'
@@ -21,7 +22,7 @@ const FRESH = 'new'
 
 /** The words of a round beside its number: whose decision it had and when, else when it was sent. An order has no one deciding. */
 function roundNote(round: Round, order: boolean, nameOf: NameOf): string {
-  const day = (at: string | null) => (at ? ` ${formatServerDayTime(at)}` : '')
+  const day = (at: string | null) => (at ? ` ${shortDue(at)}` : '')
   if (round.decision && !order) {
     const who = nameOf(round.decided_by)
     const said = { approved: `${who} duyệt`, returned: `${who} trả lại`, withdrawn: `${who} rút duyệt`, recalled: 'Đã rút về' }[round.decision]

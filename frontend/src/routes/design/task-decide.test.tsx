@@ -97,6 +97,17 @@ afterEach(async () => {
 })
 
 describe('deciding on the page of a task', () => {
+  it('says whose task waits, and to who handed in their own that it is theirs to decide', () => {
+    open(waiting())
+    expect(foot().textContent).toContain('other@example.test đang chờ bạn quyết.')
+    cleanup()
+    open(waiting({ extra: { designer: DESIGNER } }))
+    expect(foot().textContent).toContain('Task của chính bạn đang chờ bạn quyết.')
+    cleanup()
+    open(waiting({ may: [], extra: { designer: DESIGNER } }))
+    expect(foot().textContent).toMatch(/Đã gửi, đang chờ .* duyệt\./)
+  })
+
   it('approves what the person saw, a while after the press and not before', async () => {
     open(waiting())
     expect(foot().textContent).toContain('other@example.test đang chờ bạn quyết.')

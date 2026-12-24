@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
-import { cn, formatServerDatetime, formatServerDayTime } from '@vet/ui'
+import { cn, formatServerDatetime } from '@vet/ui'
 import { DESIGN_EVENT_LABEL, historyNote } from '../../lib/design-board-api'
+import { shortDue } from '../../lib/due'
 import type { DesignTaskComment, DesignTaskEvent, DesignTaskEventKind, DesignTaskRound } from '../../types/design-board'
 import type { NameOf } from '../design-task-decide-dialogs'
 
@@ -130,7 +131,7 @@ export function Timeline(said: Said) {
             <span className="whitespace-pre-wrap [overflow-wrap:anywhere]">{item.says}</span>
             {item.at ? (
               <time title={formatServerDatetime(item.at)} className="block text-[12.5px] tabular-nums text-muted">
-                {formatServerDayTime(item.at)}
+                {shortDue(item.at)}
               </time>
             ) : null}
           </li>

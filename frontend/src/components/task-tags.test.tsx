@@ -57,7 +57,7 @@ describe('KindTag and LarkTag', () => {
 describe('Due', () => {
   const due = (extra: Partial<DesignTaskCard>) => {
     render(<Due task={card({ deadline: '2026-12-21 17:00:00', ...extra })} now={NOW} />)
-    return screen.queryAllByText('21/12/2026 17:00').at(-1)
+    return screen.queryAllByText('21/12 17:00').at(-1)
   }
 
   it('is red once late and orange when near, as the server says', () => {

@@ -5,6 +5,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import type { UiError } from '@vet/ui'
 import { mockViewport, query, allowForLoadedMachine } from '@vet/ui/test-support'
 import { DESIGNER, NOT_NOW, READ_ONLY, SELLER, actions, fields, options, round, sheet } from '../../test-support/design-board-fixtures'
+import { shortDue } from '../../lib/due'
 import type { DesignTaskSheet as SheetData } from '../../types/design-board'
 import { menuMoves, pressMove, renderTaskPage } from '../../test-support/task-page'
 
@@ -270,8 +271,8 @@ describe('the page of a task: per person', () => {
   it('labels a withdrawn round with who withdrew it, when and why, and never as approved', () => {
     const withdrawn = round({ decision: 'withdrawn', decided_by: DESIGNER, decided_at: '2026-12-04 08:00:00', return_reason: 'Sai file' })
     renderPage(sheet({ task: fields({ status: 'done', designer: DESIGNER }), rounds: [withdrawn, round({ round_no: 2, decision: 'approved', decided_by: DESIGNER, decided_at: '2026-12-05 08:00:00' })], actions: actions() }))
-    expect(within(work()).getByText('Designer One rút duyệt 04/12/2026 08:00')).toBeTruthy()
-    expect(within(work()).getByText('V2, Designer One duyệt 05/12/2026 08:00')).toBeTruthy()
+    expect(within(work()).getByText(`Designer One rút duyệt ${shortDue('2026-12-04 08:00:00')}`)).toBeTruthy()
+    expect(within(work()).getByText(`V2, Designer One duyệt ${shortDue('2026-12-05 08:00:00')}`)).toBeTruthy()
     expect(screen.getByRole('region', { name: 'Lý do trả lại V1' }).textContent).toContain('Sai file')
   })
 
@@ -456,8 +457,8 @@ describe('the page of a task: states', () => {
         ],
       }),
     )
-    expect(work().textContent).toContain('V2, seller@example.test duyệt 03/12/2026 10:00')
-    expect(work().textContent).toContain('seller@example.test trả lại 02/12/2026 11:00')
+    expect(work().textContent).toContain(`V2, seller@example.test duyệt ${shortDue('2026-12-03 10:00:00')}`)
+    expect(work().textContent).toContain(`seller@example.test trả lại ${shortDue('2026-12-02 11:00:00')}`)
     expect(within(screen.getByRole('region', { name: 'Lý do trả lại V1' })).getByText('Màu chưa đúng')).toBeTruthy()
   })
 
@@ -465,7 +466,7 @@ describe('the page of a task: states', () => {
     for (const data of [submitted(), sheet({ task: fields({ status: 'done', work_type: 'order', designer: DESIGNER, rounds_count: 1 }), rounds: [round({ decision: 'approved' })], actions: actions([], {}, NOT_NOW) })]) {
       renderPage(data)
       expect(within(work()).queryByText(/duyệt|trả lại/)).toBeNull()
-      expect(work().textContent).toContain('V1, gửi 02/12/2026')
+      expect(work().textContent).toContain('V1, gửi 02/12')
       cleanup()
     }
   })
@@ -537,7 +538,7 @@ describe('the page of a task: states', () => {
       }),
     )
     const rounds = screen.getByRole('region', { name: 'Thiết kế' })
-    expect(within(rounds).getByText('Đã rút về 02/12/2026 11:00')).toBeTruthy()
+    expect(within(rounds).getByText(`Đã rút về ${shortDue('2026-12-02 11:00:00')}`)).toBeTruthy()
     expect(within(rounds).queryByText(/duyệt/)).toBeNull()
   })
 
