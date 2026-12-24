@@ -598,7 +598,7 @@ class TestQueue(BoardCase):
 		self.assertEqual(
 			self.cards(LEAD, {"assigned": "me"}), {status: [] for status in design_board.COLUMNS}
 		)
-		for wrong in (DRAWER, "you", 1):
+		for wrong in (DRAWER, "xyz", 1):
 			with self.subTest(assigned=wrong):
 				self.assertRaises(
 					frappe.ValidationError, self.as_user, DRAWER, design_board.board, {"assigned": wrong}

@@ -75,6 +75,7 @@ CLOSED = {
 	"design_task.edit_submission": "doc = _task(task, 'design.task.work')",
 	"design_task.recall_submission": "doc = _task(task, 'design.task.work')",
 	"design_task.void_sku": "doc = _task(task, 'design.points.manage')",
+	"screens.design_queue.claimable_count": "access.require(WORK)",
 	"screens.design_queue.menu_count": "access.require(WORK)",
 	"screens.design_queue.summary": "access.require(WORK)",
 	"screens.design_points.month": "everyone = _require_reader()",

@@ -110,6 +110,7 @@ ADDED_AFTER_MOVE = {
 	"vet_design_board.screens.design_board.grid",
 	"vet_design_board.screens.design_board.filter_totals",
 	"vet_design_board.screens.design_overview.lead_stats",
+	"vet_design_board.screens.design_queue.claimable_count",
 	"vet_design_board.screens.design_queue.menu_count",
 	"vet_design_board.screens.design_queue.summary",
 }

@@ -1,5 +1,5 @@
-"""A designer's queue: what it holds, that each count is the rows of its tab, the task to do next, the search box, and the
-orders of the list that are read part by part."""
+"""A designer's queue: what it holds and what is claimed beside it, that each count is the rows of its group, what is late
+and due today, the task to do next, the search box, and the orders of the list that are read part by part."""
 
 from collections.abc import Callable
 from datetime import timedelta
@@ -30,7 +30,8 @@ from vet_design_board.tests.test_design_order import DESIGNER_B as ORDER_DESIGNE
 from vet_design_board.tests.test_design_order import DRAWER as ORDER_DRAWER
 from vet_design_board.tests.test_design_task_flow import DRAWER_2, SELLER_DRAWER, VIDEO
 
-QUEUE = {"assigned": "me_or_claimable", "open": 1, "legacy": 0}
+QUEUE = {"assigned": "me", "open": 1, "legacy": 0}
+CLAIMABLE = {"assigned": "claimable", "legacy": 0}
 # The rows each tab asks for beside the filters of the queue.
 TABS = {
 	"all": {},
@@ -100,40 +101,71 @@ class Reads:
 
 
 class TestWhatTheQueueHolds(Reads, BoardCase):
-	def test_it_is_the_readers_tasks_and_the_ones_they_may_claim(self):
-		video = self.new(**VIDEO)["task"]
-		given_video = self.new(**VIDEO, designer=DRAWER_2)["task"]
+	def test_it_is_the_open_tasks_given_to_the_reader(self):
+		free = self.new(**VIDEO)["task"]
+		given = self.new(**VIDEO, designer=DRAWER_2)["task"]
+		lark = self.legacy_task()
+		frappe.db.set_value(TASK, lark, "designer", DRAWER)
+		self.assertEqual(
+			set(self.names(DRAWER, QUEUE)), {self.todo, self.working, self.handed_in, self.returned}
+		)
+		self.assertEqual(self.names(DRAWER_2, QUEUE), [given])
+		self.assertNotIn(free, self.names(DRAWER, QUEUE))
+
+	def test_claimable_is_what_nobody_holds_and_the_reader_may_claim(self):
+		video, gone = self.new(**VIDEO)["task"], self.new(**VIDEO)["task"]
+		self.new(**VIDEO, designer=DRAWER_2)
 		general = self.new()["task"]
 		lark = self.legacy_task()
 		frappe.db.set_value(TASK, lark, "work_type", "video")
-		frappe.db.set_value(TASK, general, "designer", None)
-		held = self.names(DRAWER, {"assigned": "me_or_claimable"})
+		self.as_user(SELLER_A, design_task.void, gone, "todo", "Khách huỷ")
+		self.assertFalse(frappe.db.get_value(TASK, general, "designer"))
+		found = self.listed(DRAWER, CLAIMABLE, "due asc")
+		self.assertEqual([row.name for row in found["rows"]], [video])
+		# What the list holds is what the card offers to claim.
+		self.assertTrue(all(row.claimable for row in found["rows"]))
+		# A general task nobody holds is in neither list: the Creative Lead gives it out.
+		self.assertNotIn(general, self.names(DRAWER, QUEUE))
+		self.assertEqual(self.names(DRAWER, {"assigned": "claimable"}), [video])
+		# The older word asks for no status: what is void is in it too, unless `open` leaves it out.
 		mine = {row.name for row in self.listed(DRAWER)["rows"] if row.designer == DRAWER}
-		self.assertTrue({self.todo, self.working, self.handed_in, self.returned, self.done} <= mine)
-		self.assertEqual(set(held), mine | {video})
-		for name in (general, lark, given_video):
-			self.assertNotIn(name, held)
-		# What nobody holds and is in the queue is what the card offers to claim.
-		rows = self.listed(DRAWER, QUEUE)["rows"]
-		self.assertTrue(all(row.claimable for row in rows if not row.designer))
+		self.assertEqual(set(self.names(DRAWER, {"assigned": "me_or_claimable"})), mine | {video, gone})
 
-	def test_a_task_nobody_holds_in_a_store_out_of_reach_is_not_in_it(self):
+	def test_claiming_moves_a_task_from_one_list_to_the_other(self):
+		video = self.new(**VIDEO)["task"]
+
+		def held() -> tuple:
+			lists = (
+				self.names(DRAWER, CLAIMABLE),
+				self.names(DRAWER, QUEUE),
+				self.names(DRAWER_2, CLAIMABLE),
+			)
+			return tuple(names.count(video) for names in lists)
+
+		self.assertEqual(held(), (1, 0, 1))
+		self.as_user(DRAWER, design_task.claim, video, "todo")
+		self.assertEqual(held(), (0, 1, 0))
+		self.as_user(DRAWER, design_task.unclaim, video, "in_progress")
+		self.assertEqual(held(), (1, 0, 1))
+
+	def test_a_task_of_a_store_out_of_reach_is_in_neither(self):
 		near = self.new(**VIDEO)["task"]
 		far = self.new(user=LEAD_SELLER, design_store="XYZ", **VIDEO)["task"]
 		# A designer works for every store; one who is also a seller is held to the stores of the seller.
-		self.assertTrue({near, far} <= set(self.names(DRAWER, QUEUE)))
-		held = self.names(SELLER_DRAWER, QUEUE)
-		self.assertIn(near, held)
-		self.assertNotIn(far, held)
-		self.assert_the_tabs_count_their_rows(SELLER_DRAWER)
+		for user, seen in ((DRAWER, {near, far}), (SELLER_DRAWER, {near})):
+			with self.subTest(user=user):
+				self.assertEqual(set(self.names(user, CLAIMABLE)), seen)
+				self.assertEqual(self.as_user(user, design_queue.claimable_count), len(seen))
+		frappe.db.set_value(TASK, {"name": ["in", [near, far]]}, "designer", SELLER_DRAWER)
+		self.assert_the_tabs_hold(SELLER_DRAWER, {"todo": {near}})
 
 	def test_active_is_what_is_being_drawn_and_what_came_back(self):
 		self.assertEqual(
 			set(self.names(DRAWER, {"assigned": "me", "status": "active"})), {self.working, self.returned}
 		)
 
-	def test_the_assigned_filter_takes_no_other_word_and_asked_does_not_take_this_one(self):
-		for filters in ({"assigned": "claimable"}, {"asked": "me_or_claimable"}):
+	def test_the_assigned_filter_takes_no_other_word_and_asked_does_not_take_these(self):
+		for filters in ({"assigned": "xyz"}, {"asked": "me_or_claimable"}, {"asked": "claimable"}):
 			with self.subTest(filters=filters):
 				self.assertRaises(frappe.ValidationError, self.listed, DRAWER, filters)
 
@@ -171,7 +203,8 @@ class TestFind(Reads, BoardCase):
 	def test_the_id_of_a_task_of_another_store_answers_as_one_that_does_not_exist(self):
 		far = self.new(user=LEAD_SELLER, design_store="XYZ", **VIDEO)["task"]
 		near = self.new(**VIDEO)["task"]
-		self.assertIn(far, self.names(DRAWER, {**QUEUE, "find": far}))
+		frappe.db.set_value(TASK, {"name": ["in", [near, far]]}, "designer", SELLER_DRAWER)
+		self.assertEqual(self.names(DRAWER, {"legacy": 0, "find": far}), [far])
 
 		def answer(text: str) -> tuple:
 			found = self.listed(SELLER_DRAWER, {**QUEUE, "find": text})
@@ -190,11 +223,12 @@ class TestFind(Reads, BoardCase):
 	def test_a_sku_that_reads_as_the_id_of_a_hidden_task_finds_only_what_the_person_sees(self):
 		far = self.new(user=LEAD_SELLER, design_store="XYZ", **VIDEO)["task"]
 		near = self.new(**VIDEO)["task"]
-		self.new(**VIDEO)
+		other = self.new(**VIDEO)["task"]
 		frappe.db.set_value(TASK, near, "sku", f"{far}-1")
+		frappe.db.set_value(TASK, {"name": ["in", [near, far, other]]}, "designer", SELLER_DRAWER)
 		self.assert_the_tabs_hold(SELLER_DRAWER, {"todo": {near}}, far)
 		# Who sees both stores finds the one by its id and the other by its SKU.
-		self.assert_the_tabs_hold(DRAWER, {"todo": {near, far}}, far)
+		self.assertEqual(set(self.names(DRAWER, {"legacy": 0, "find": far})), {near, far})
 
 
 class TestSummary(Reads, BoardCase):
@@ -216,7 +250,8 @@ class TestSummary(Reads, BoardCase):
 
 	def test_each_tab_holds_the_tasks_of_its_column_in_every_order(self):
 		soon = now_datetime() + timedelta(days=1)
-		video = self.new(**VIDEO)["task"]
+		# Nobody's yet: in no tab.
+		self.new(**VIDEO)
 		dated, undated = self.done_task(), self.done_task()
 		for name, deadline in ((dated, soon), (undated, None)):
 			frappe.db.set_value(TASK, name, {"work_type": "order", "fix_requested": 1, "deadline": deadline})
@@ -230,7 +265,7 @@ class TestSummary(Reads, BoardCase):
 		self.assert_the_tabs_hold(
 			DRAWER,
 			{
-				"todo": {self.todo, video},
+				"todo": {self.todo},
 				"returned": {self.returned, dated, undated},
 				"in_progress": {self.working},
 				"submitted": {self.handed_in},
@@ -239,29 +274,55 @@ class TestSummary(Reads, BoardCase):
 		)
 
 	def test_late_due_today_and_next_count_nothing_of_a_store_out_of_reach(self):
-		now, today = now_datetime(), f"{getdate()} 23:59:59"
-		frappe.db.set_value(TASK, {"name": ["is", "set"]}, "deadline", None)
+		now, tonight = now_datetime(), f"{getdate()} 23:59:59"
 		made = {}
 		for key, store, deadline in (
 			("far_late", "XYZ", now - timedelta(days=5)),
-			("far_today", "XYZ", today),
+			("far_today", "XYZ", tonight),
 			("far_own", "XYZ", now - timedelta(days=9)),
 			("near_late", "ABC", now - timedelta(days=2)),
-			("near_today", "ABC", today),
+			("near_today", "ABC", tonight),
 		):
 			made[key] = self.new(user=LEAD_SELLER, design_store=store, **VIDEO)["task"]
-			frappe.db.set_value(TASK, made[key], "deadline", deadline)
+			frappe.db.set_value(TASK, made[key], {"deadline": deadline, "designer": SELLER_DRAWER})
 		# Their own work under way, in a store that is no longer theirs.
-		frappe.db.set_value(TASK, made["far_own"], {"designer": SELLER_DRAWER, "status": "in_progress"})
+		frappe.db.set_value(TASK, made["far_own"], "status", "in_progress")
 		held = self.summary(SELLER_DRAWER)
 		self.assertEqual((held["overdue"], held["due_today"], held["next"].name), (1, 1, made["near_late"]))
-		# The same reads of a designer held to no store: the tasks above are there to be seen.
+		self.assertEqual(self.as_user(SELLER_DRAWER, design_queue.menu_count), 2)
+		# The same tasks in the hands of a designer held to no store: they are there to be seen.
+		frappe.db.set_value(TASK, {"name": ["in", list(made.values())]}, "designer", DRAWER_2)
 		free = self.summary(DRAWER_2)
-		self.assertEqual((free["overdue"], free["due_today"], free["next"].name), (2, 2, made["far_late"]))
+		self.assertEqual((free["overdue"], free["due_today"], free["next"].name), (3, 2, made["far_own"]))
+
+	def test_only_what_waits_for_the_designer_is_late_or_due_today(self):
+		now = now_datetime().replace(hour=15, minute=0, second=0, microsecond=0)
+		morning, tonight = now.replace(hour=9), now.replace(hour=21)
+		midnight = now.replace(hour=0) + timedelta(days=1)
+		frappe.db.set_value(TASK, {"designer": DRAWER}, "deadline", None)
+
+		def late_and_today(**deadlines) -> tuple[int, int]:
+			for field, value in deadlines.items():
+				frappe.db.set_value(TASK, getattr(self, field), "deadline", value)
+			with patch.object(design_queue, "now_datetime", return_value=now):
+				found = self.summary(DRAWER)
+			return found["overdue"], found["due_today"]
+
+		frappe.db.set_value(TASK, self.paused, "designer", DRAWER)
+		self.assertEqual(late_and_today(), (0, 0))
+		# Handed in and past its deadline, paused and due today: neither waits for the designer.
+		self.assertEqual(late_and_today(handed_in=morning, paused=tonight), (0, 0))
+		# Due this morning, read in the afternoon: late, and not due today as well.
+		self.assertEqual(late_and_today(working=morning), (1, 0))
+		self.assertEqual(late_and_today(todo=tonight), (1, 1))
+		# At its very minute it is not late yet; at midnight the day is over.
+		self.assertEqual(late_and_today(working=now), (0, 2))
+		self.assertEqual(late_and_today(returned=midnight), (0, 2))
+		self.assertEqual(late_and_today(returned=midnight - timedelta(seconds=1)), (0, 3))
 
 	def test_next_reads_one_row_a_part_and_counts_nothing(self):
 		same = now_datetime().replace(microsecond=0) + timedelta(days=1)
-		first, second = sorted(self.new(**VIDEO)["task"] for _ in range(2))
+		first, second = sorted(self.new(**VIDEO, designer=DRAWER_2)["task"] for _ in range(2))
 		frappe.db.set_value(TASK, {"name": ["in", [first, second]]}, "deadline", same)
 
 		def read() -> tuple:
@@ -280,13 +341,12 @@ class TestSummary(Reads, BoardCase):
 		self.assertEqual(read(), (None, []))
 
 	def test_each_count_is_the_rows_of_its_tab_and_a_column_with_none_is_zero(self):
-		self.new(**VIDEO)
 		self.assert_the_tabs_count_their_rows(DRAWER)
 		counts = self.summary(DRAWER)["counts"]
 		self.assertEqual(counts["all"], sum(counts[status] for status in design_queue.COLUMNS))
 		self.assertEqual((counts["active"], counts["paused"]), (2, 0))
 		# A person who holds nothing reads zeros, not a missing key.
-		frappe.db.delete(TASK, {"work_type": "video"})
+		self.new(**VIDEO)
 		empty = self.summary(DRAWER_2)
 		self.assertEqual(empty["counts"], dict.fromkeys(TABS, 0))
 		self.assertEqual((empty["overdue"], empty["due_today"], empty["next"]), (0, 0, None))
@@ -307,7 +367,9 @@ class TestSummary(Reads, BoardCase):
 
 	def test_next_is_the_readers_own_work_first_and_a_deadline_wins_in_a_group(self):
 		now = now_datetime()
-		video = self.new(**VIDEO)["task"]
+		video = self.new(**VIDEO, designer=DRAWER)["task"]
+		# Nobody's yet and the most urgent of all: it is not theirs to go on with.
+		frappe.db.set_value(TASK, self.new(**VIDEO)["task"], "deadline", now - timedelta(days=3))
 
 		def due(**days) -> None:
 			for field, value in days.items():
@@ -349,20 +411,28 @@ class TestSummary(Reads, BoardCase):
 				self.assertRaises(frappe.PermissionError, self.summary, user)
 
 
-class TestMenuCount(Reads, BoardCase):
-	"""The number beside "Việc thiết kế" in the menu."""
+class TestMenuCounts(Reads, BoardCase):
+	"""The numbers beside "Việc thiết kế" and "Yêu cầu thiết kế" in the menu."""
 
-	def test_it_is_the_tab_that_shows_every_task_and_only_for_who_works_on_them(self):
-		held = self.new(work_type="video", product="VMUG")["task"]
-		for user in (DRAWER, DRAWER_2):
-			with self.subTest(user=user):
-				count = self.as_user(user, design_queue.menu_count)
-				self.assertEqual(count, self.summary(user)["counts"]["all"])
-				self.assertEqual(count, self.listed(user, QUEUE, "due asc")["total"])
-		self.assertIn(held, self.names(DRAWER_2, QUEUE))
+	def test_the_queue_counts_what_waits_for_the_designer(self):
+		frappe.db.set_value(TASK, self.paused, "designer", DRAWER)
+		self.new(**VIDEO)
+		counts = self.summary(DRAWER)["counts"]
+		self.assertEqual((counts["all"], counts["submitted"], counts["paused"]), (5, 1, 1))
+		self.assertEqual(self.as_user(DRAWER, design_queue.menu_count), 3)
+		self.assertEqual(self.as_user(DRAWER_2, design_queue.menu_count), 0)
+
+	def test_the_claimable_count_is_the_total_of_its_list(self):
+		for made in range(3):
+			self.assertEqual(self.as_user(DRAWER, design_queue.claimable_count), made)
+			self.assertEqual(self.listed(DRAWER, CLAIMABLE, "due asc")["total"], made)
+			self.new(**VIDEO)
+
+	def test_both_are_for_the_people_who_work_design_tasks(self):
 		for user in (OUTSIDER, SELLER_A):
-			with self.subTest(user=user):
-				self.assertRaises(frappe.PermissionError, self.as_user, user, design_queue.menu_count)
+			for method in (design_queue.menu_count, design_queue.claimable_count):
+				with self.subTest(user=user, method=method.__name__):
+					self.assertRaises(frappe.PermissionError, self.as_user, user, method)
 
 
 class TestLibrary(Reads, BoardCase):
@@ -500,6 +570,7 @@ class TestOrders(Reads, BoardCase):
 			{"due": "week"},
 			{"unassigned": 1},
 			{"assigned": "me_or_claimable"},
+			{"assigned": "claimable"},
 			{"asked": "me"},
 			{"from": day, "to": day},
 			{"done_from": "2020-01-01", "done_to": day},
@@ -548,7 +619,7 @@ class TestOrders(Reads, BoardCase):
 
 
 class TestOrderTasks(Reads, OrderTaskCase):
-	"""An order task nobody holds is in the queue; one done with a fix asked of it is work again."""
+	"""An order task nobody holds is there to be claimed; one done with a fix asked of it is work again."""
 
 	def pending_fix(self) -> str:
 		task = self.claimed()
@@ -558,13 +629,26 @@ class TestOrderTasks(Reads, OrderTaskCase):
 		self.assertEqual((row.status, cint(row.fix_requested)), ("done", 1))
 		return task
 
-	def test_an_order_task_nobody_holds_is_in_the_queue_of_every_designer(self):
+	def test_an_order_task_nobody_holds_is_in_no_queue_until_it_is_claimed(self):
 		task = self.open()["task"]
-		self.assertEqual(self.names(ORDER_DRAWER, QUEUE), [task])
-		self.assertEqual(self.names(ORDER_DESIGNER_B, QUEUE), [task])
+		for user in (ORDER_DRAWER, ORDER_DESIGNER_B):
+			with self.subTest(user=user):
+				self.assertEqual((self.names(user, QUEUE), self.names(user, CLAIMABLE)), ([], [task]))
+				found = self.summary(user)
+				self.assertEqual((found["counts"]["all"], found["next"]), (0, None))
+				self.assertEqual(self.as_user(user, design_queue.claimable_count), 1)
 		self.as_user(ORDER_DRAWER, design_task.claim, task, "todo", self.category)
-		self.assertEqual(self.names(ORDER_DRAWER, QUEUE), [task])
-		self.assertEqual(self.names(ORDER_DESIGNER_B, QUEUE), [])
+		self.assertEqual((self.names(ORDER_DRAWER, QUEUE), self.names(ORDER_DRAWER, CLAIMABLE)), ([task], []))
+		self.assertEqual(
+			(self.names(ORDER_DESIGNER_B, QUEUE), self.names(ORDER_DESIGNER_B, CLAIMABLE)), ([], [])
+		)
+
+	def test_a_pending_fix_past_its_deadline_is_late_once(self):
+		task = self.pending_fix()
+		frappe.db.set_value(TASK, task, "deadline", now_datetime() - timedelta(hours=1))
+		found = self.summary(ORDER_DRAWER)
+		self.assertEqual((found["overdue"], found["due_today"]), (1, 0))
+		self.assertEqual(self.as_user(ORDER_DRAWER, design_queue.menu_count), 1)
 
 	def test_a_pending_fix_is_counted_and_listed_as_work_that_came_back(self):
 		task = self.pending_fix()
