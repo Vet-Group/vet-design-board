@@ -125,13 +125,13 @@ export function useStepTask(): (context: ListContext, task: string, by: 1 | -1) 
   )
 }
 
-/** A task that waits for a decision, other than `task`, among those of the list it was opened from or of the whole board. */
-export function useNextReview(): (context: ListContext | null, task: string) => Promise<string | null> {
+/** The first task that waits for a decision and is none of `skip`, in the list one was opened from or on the whole board. */
+export function useNextReview(): (context: ListContext | null, skip: readonly string[]) => Promise<string | null> {
   const read = useReadNow()
   return useCallback(
-    async (context, task) => {
-      const answer = await read<DesignTaskRows>(DESIGN_BOARD_METHOD.rows, rowsOf({ ...(context?.params ?? { legacy: 0 }), status: 'submitted' }, context?.params && context.order, 0, 2))
-      return answer.rows.find((row) => row.name !== task)?.name ?? null
+    async (context, skip) => {
+      const answer = await read<DesignTaskRows>(DESIGN_BOARD_METHOD.rows, rowsOf({ ...(context?.params ?? { legacy: 0 }), status: 'submitted' }, context?.params && context.order, 0, skip.length + 1))
+      return answer.rows.find((row) => !skip.includes(row.name))?.name ?? null
     },
     [read],
   )
