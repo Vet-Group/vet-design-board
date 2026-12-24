@@ -82,13 +82,16 @@ describe('a link to a task sent before it had a page', () => {
   it('to decide opens the decision, only for a person who may take it', async () => {
     state.sheet = waiting({ actions: actions(['approve', 'return']) })
     follow('/workspace/design/board?task=DT-0001&decide=1', ['design.board.read', 'design.task.decide'])
-    const dialog = await screen.findByRole('dialog', { name: 'Duyệt kết quả' })
-    expect(within(dialog).getByRole('button', { name: 'Duyệt' })).toBeTruthy()
+    expect(await screen.findByRole('region', { name: 'Quyết định của bạn' })).toBeTruthy()
+    const foot = within(screen.getByRole('region', { name: 'Thao tác với task' }))
+    expect(foot.getByRole('button', { name: 'Duyệt' })).toBeTruthy()
+    expect(foot.getByRole('button', { name: 'Trả sửa' })).toBeTruthy()
     await settleThenCleanup()
     state.sheet = waiting()
     follow('/workspace/design/board?task=DT-0001&decide=1', ['design.board.read'])
     expect(await screen.findByRole('heading', { level: 1 })).toBeTruthy()
-    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.queryByRole('region', { name: 'Quyết định của bạn' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Duyệt' })).toBeNull()
   })
 
   it.each(['/workspace/design/board?task=DT-0001', '/workspace/design/orders?task=DT-0001'])('opens for a person who reads no board but gave the task out: %s', async (link) => {
