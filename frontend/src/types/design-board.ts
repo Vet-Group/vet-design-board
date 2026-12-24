@@ -535,7 +535,8 @@ export interface DesignOrderSheet {
   colour: string | null
   size: string | null
   store: string | null
-  picture: string | null
+  /** The listing's picture on the sales channel: public, `scope` says whether it is of the variant or of the whole product. */
+  picture: { url: string; scope: string | null } | null
   /** The name of the order the item belongs to, and whether the person may open its page. */
   order?: string | null
   order_open?: boolean

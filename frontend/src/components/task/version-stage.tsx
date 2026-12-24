@@ -119,7 +119,7 @@ export function WorkStage({
   const photos = customerPhotos(order)
   const references = referencePictures(data)
   const befores: Source[] = [
-    ...(order?.picture ? [{ key: 'item', label: 'Sản phẩm', note: 'Mẫu đang bán', pictures: [{ url: order.picture, label: 'Ảnh sản phẩm' }] }] : []),
+    ...(order?.picture ? [{ key: 'item', label: 'Sản phẩm', note: 'Mẫu đang bán', pictures: [{ url: order.picture.url, label: 'Ảnh sản phẩm' }] }] : []),
     ...(photos.length ? [{ key: 'photo', label: 'Ảnh khách', note: photos.length > 1 ? `${photos.length} ảnh` : 'Khách gửi', pictures: photos }] : []),
     ...(references.length ? [{ key: 'ref', label: 'Tham khảo', note: references.length > 1 ? `${references.length} ảnh` : 'Hình tham khảo', pictures: references }] : []),
     ...data.rounds.filter((round) => round !== after?.round && (round.result_files || round.result_links)).map(version),

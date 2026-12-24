@@ -51,7 +51,7 @@ const ORDER: DesignOrderSheet = {
   colour: 'Red',
   size: 'Medium',
   store: 'ABC',
-  picture: 'https://pictures.example.test/tee.jpg',
+  picture: { url: 'https://pictures.example.test/tee.jpg', scope: 'variant' },
   order: 'SO-0042',
   order_open: true,
   print_specs: [{ offering: 'OFF-1', placement: 'front', min_width_px: 4500, min_height_px: 5400, dpi: 300, aspect_ratio: null, background: 'Trong suốt', formats: 'PNG' }],
@@ -103,6 +103,14 @@ describe('the page of an order task', () => {
     expect(within(facts()).getByText('Zebulon')).toBeTruthy()
     expect(within(screen.getByRole('region', { name: 'Thiết kế' })).getByRole('img', { name: 'Ảnh sản phẩm' })).toBeTruthy()
     expect(screen.getByText('Trả đơn')).toBeTruthy()
+  })
+
+  it('puts the picture of the listing beside the result, by its address', () => {
+    renderPage(orderSheet({ rounds: [round({ result_files: '/private/files/result.png' })] }))
+    const pictures = [...document.querySelectorAll('img')].map((img) => img.getAttribute('src') ?? '')
+    expect(screen.getAllByText(/Mẫu đang bán/).length).toBeGreaterThan(0)
+    expect(pictures.some((src) => src.includes('pictures.example.test/tee.jpg'))).toBe(true)
+    expect(pictures.join()).not.toContain('[object')
   })
 
   it('links the order number back to the order page, and shows none without the order', () => {
