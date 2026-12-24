@@ -10,7 +10,7 @@ const TILES = 'grid-cols-[repeat(auto-fill,minmax(164px,1fr))] gap-x-3.5 gap-y-4
 const tasks = (count: number) => `${formatNumber(count)} việc`
 
 /** What a group is called, and the day under it; the days after tomorrow start with the first one, whatever has work. */
-function wordsOf(group: DueGroup, now: Date): { title: string; day?: string } {
+export function wordsOf(group: DueGroup, now: Date): { title: string; day?: string } {
   const today = todayInVietnam(now)
   switch (group) {
     case 'late':

@@ -56,7 +56,7 @@ export const useClaimableRows = (): WholeList => useWholeList(CLAIMABLE)
  * Every task under `filters` (one object for good), the earliest deadline first, page after page until the last one: a search in the browser reaches them
  * all. Read again, the rows on the screen stay until the new ones are all there.
  */
-function useWholeList(filters: DesignBoardFilters): WholeList {
+export function useWholeList(filters: DesignBoardFilters): WholeList {
   const first = useQuery<DesignTaskRows>(DESIGN_BOARD_METHOD.rows, pageParams(filters, 0), true, { keepPrevious: true })
   const { data, refetch } = first
   const read = useReadNow()

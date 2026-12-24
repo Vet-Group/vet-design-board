@@ -626,7 +626,7 @@ function useHolderMove<A extends Record<string, unknown>, R>(method: string): Mu
   return { run, busy }
 }
 
-export const useAssignDesignTask = (): Mutation<{ task: string; designer: string; seen_status: string }, DesignTaskStatus> =>
+export const useAssignDesignTask = (): Mutation<{ task: string; designer: string; seen_status: string; seen_round?: number; priority?: DesignPriority; note?: string }, DesignTaskStatus> =>
   useHolderMove(DESIGN_BOARD_METHOD.assign)
 export const useClaimDesignTask = (): Mutation<{ task: string; seen_status: string; category?: string }, DesignTaskStatus> =>
   useHolderMove(DESIGN_BOARD_METHOD.claim)
