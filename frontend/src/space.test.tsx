@@ -14,7 +14,8 @@ vi.mock('./routes/design/queue', () => ({ DesignQueue: () => <h1>screen queue</h
 vi.mock('./routes/design/task', () => ({ DesignTaskPage: () => <h1>screen task</h1> }))
 vi.mock('./routes/design/library', () => ({ DesignLibrary: () => <h1>screen library</h1> }))
 vi.mock('./routes/design/team', () => ({ DesignTeam: () => <h1>screen team</h1> }))
-vi.mock('./routes/design/requests', () => ({ DesignRequests: () => <h1>screen requests</h1> }))
+vi.mock('./routes/design/claimable', () => ({ DesignClaimable: () => <h1>screen requests</h1> }))
+vi.mock('./routes/design/requests', () => ({ DesignRequests: () => <h1>screen old requests</h1> }))
 vi.mock('./routes/design/overview', () => ({ DesignOverview: () => <h1>screen overview</h1> }))
 vi.mock('./routes/design/catalog', () => ({ DesignCatalog: () => <h1>screen catalog</h1> }))
 // The frame listens on the socket of the Workspace's provider, which a test has none of.
@@ -86,15 +87,18 @@ describe('the data of the space', () => {
     expect(SPACE.sub.find((screen) => screen.id === 'design-team')?.features).toEqual(['design.points.manage'])
   })
 
-  it('counts "Việc thiết kế" alone, with a method of this app', () => {
+  it('counts the work of the person and the tasks they may claim, with methods of this app', () => {
     const counted = SPACE.sub.flatMap((screen) => (screen.count ? [[screen.id, screen.count.method]] : []))
-    expect(counted).toEqual([['design-queue', 'vet_design_board.screens.design_queue.menu_count']])
+    expect(counted).toEqual([
+      ['design-queue', 'vet_design_board.screens.design_queue.menu_count'],
+      ['design-requests', 'vet_design_board.screens.design_queue.claimable_count'],
+    ])
   })
 
   it('opens on "Việc thiết kế" for a person who takes design work, and on the board for the others', () => {
     // The shell opens the first screen the person may see.
-    expect(SPACE.sub.slice(0, 2).map((screen) => screen.id)).toEqual(['design-queue', 'design-board'])
-    expect(SPACE.sub[0]?.features).toEqual(['design.task.work'])
+    expect(SPACE.sub.map((screen) => screen.id)).toEqual(['design-queue', 'design-requests', 'design-board', 'design-library', 'design-points', 'design-team', 'design-overview', 'design-catalog'])
+    for (const screen of SPACE.sub.slice(0, 2)) expect(screen.features).toEqual(['design.task.work'])
   })
 
   it('names only features of the design board', () => {
@@ -107,6 +111,11 @@ describe('the routes of the space', () => {
   it.each(SPACE.sub.map((entry) => [entry.path, entry.id.replace('design-', '')] as const))('open %s', (path, name) => {
     open(path)
     expect(screen.getByRole('heading', { name: `screen ${name}` })).toBeTruthy()
+  })
+
+  it('keep the design requests of before under a path of their own', () => {
+    open('/design/requests/old')
+    expect(screen.getByRole('heading', { name: 'screen old requests' })).toBeTruthy()
   })
 
   // Links sent long since: they have to open the task for good.

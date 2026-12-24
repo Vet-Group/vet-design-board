@@ -4,7 +4,7 @@ import { toUiError } from '@vet/ui'
 import type { DesignBoardFilters, DesignTaskRows } from '../types/design-board'
 import { DESIGN_BOARD_METHOD, DESIGN_ROWS_PAGE } from './design-board-api'
 
-const SOURCES = ['queue', 'board', 'team', 'library'] as const
+const SOURCES = ['queue', 'requests', 'board', 'team', 'library'] as const
 
 /**
  * Where a task was opened from, sent along in the router's `state`: the way back, and the tasks before and after it. Two

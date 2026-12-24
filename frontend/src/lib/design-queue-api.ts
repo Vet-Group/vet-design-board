@@ -21,9 +21,11 @@ export function useNextWork(): () => Promise<DesignQueueSummary['next']> {
 
 /** The queue as `design_queue.QUEUE` counts it: given to me, still open, the board's own. */
 const QUEUE = { assigned: 'me', open: 1, legacy: 0 } as const satisfies DesignBoardFilters
+/** The tasks nobody holds that the person may claim, as `design_queue.CLAIMABLE` counts them. */
+const CLAIMABLE = { assigned: 'claimable', legacy: 0 } as const satisfies DesignBoardFilters
 /** The most rows the server gives in one answer. */
 const PAGE = 100
-const pageParams = (start: number) => ({ filters: JSON.stringify(QUEUE), start, page_length: PAGE, order_by: 'due asc' })
+const pageParams = (filters: DesignBoardFilters, start: number) => ({ filters: JSON.stringify(filters), start, page_length: PAGE, order_by: 'due asc' })
 
 export interface WholeList {
   /** The rows read so far, in the order of the server; null before the first page. */
@@ -47,12 +49,15 @@ interface Later {
 }
 const NOTHING: Later = { rows: [], total: 0, complete: false, failed: null }
 
+export const useQueueRows = (): WholeList => useWholeList(QUEUE)
+export const useClaimableRows = (): WholeList => useWholeList(CLAIMABLE)
+
 /**
- * Every task of the queue, the earliest deadline first, page after page until the last one: a search in the browser reaches them
+ * Every task under `filters` (one object for good), the earliest deadline first, page after page until the last one: a search in the browser reaches them
  * all. Read again, the rows on the screen stay until the new ones are all there.
  */
-export function useQueueRows(): WholeList {
-  const first = useQuery<DesignTaskRows>(DESIGN_BOARD_METHOD.rows, pageParams(0), true, { keepPrevious: true })
+function useWholeList(filters: DesignBoardFilters): WholeList {
+  const first = useQuery<DesignTaskRows>(DESIGN_BOARD_METHOD.rows, pageParams(filters, 0), true, { keepPrevious: true })
   const { data, refetch } = first
   const read = useReadNow()
   const [later, setLater] = useState<Later>(NOTHING)
@@ -72,7 +77,7 @@ export function useQueueRows(): WholeList {
       let total = data.total
       try {
         while (data.rows.length + rows.length < total) {
-          const page = await read<DesignTaskRows>(DESIGN_BOARD_METHOD.rows, pageParams(data.rows.length + rows.length))
+          const page = await read<DesignTaskRows>(DESIGN_BOARD_METHOD.rows, pageParams(filters, data.rows.length + rows.length))
           if (!wanted) return
           // The list got shorter while it was read.
           if (!page.rows.length) break
@@ -89,7 +94,7 @@ export function useQueueRows(): WholeList {
     return () => {
       wanted = false
     }
-  }, [data, asked, read])
+  }, [data, asked, read, filters])
 
   const paged = data !== null && data.total > data.rows.length
   const rows = useMemo(() => {

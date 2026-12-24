@@ -56,3 +56,13 @@ export function useMinute(): Date {
   }, [now])
   return now
 }
+
+/** Calls `run` every `ms` while the tab is shown. */
+export function useWhileShown(run: () => void, ms: number) {
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') run()
+    }, ms)
+    return () => clearInterval(timer)
+  }, [run, ms])
+}

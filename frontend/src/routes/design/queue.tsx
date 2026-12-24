@@ -1,6 +1,6 @@
-import { ChartColumn, Search } from 'lucide-react'
+import { ChartColumn } from 'lucide-react'
 import { createSerializer, parseAsString, parseAsStringLiteral, useQueryStates } from 'nuqs'
-import { useEffect, useMemo, type ReactNode } from 'react'
+import { useMemo, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import {
   Button,
@@ -14,7 +14,6 @@ import {
   PageHeader,
   QueryState,
   SCREEN_GAP_MS,
-  SearchBox,
   Skeleton,
   todayInVietnam,
   useBoot,
@@ -23,14 +22,15 @@ import {
 import { TilePicture } from '../../components/task-tile'
 import { KindTag, StatusTag } from '../../components/task-tags'
 import { AxisSection, TimeAxis } from '../../components/time-axis'
+import { FilterChips, ListEnd, ListSearch } from '../../components/work-list'
 import { DESIGN_FEATURE, designTaskPath, useDesignBoardOptions, useDesignTask } from '../../lib/design-board-api'
 import { useDesignTaskChanged } from '../../lib/design-board-realtime'
 import { DESIGN_POINTS_PATH, useDesignerMonth, useDesignPointsMonth } from '../../lib/design-points-api'
-import { useClaimableCount, useQueueRows, useQueueSummary, type WholeList } from '../../lib/design-queue-api'
-import { dueGroup, dueNote, isDueSoon, shortDue, useMinute } from '../../lib/due'
+import { useClaimableCount, useQueueRows, useQueueSummary } from '../../lib/design-queue-api'
+import { dueGroup, dueNote, isDueSoon, shortDue, useMinute, useWhileShown } from '../../lib/due'
 import type { ListContext } from '../../lib/list-context'
-import { kindOf, OWN_STATUS_LABEL, taskTitle, WORK_KIND_LABEL, workStatusOf } from '../../lib/task-look'
-import type { DesignPin, DesignQueueSummary, DesignStoreOption, DesignTaskCard, DesignTaskSheet, DesignTaskStatus } from '../../types/design-board'
+import { kindOf, matches, OWN_STATUS_LABEL, searchWords, storeLabel, taskTitle, WORK_KIND_LABEL, workStatusOf } from '../../lib/task-look'
+import type { DesignPin, DesignStoreOption, DesignTaskCard, DesignTaskSheet, DesignTaskStatus } from '../../types/design-board'
 
 const LABEL = 'Việc thiết kế'
 const REQUESTS_PATH = '/design/requests'
@@ -39,7 +39,6 @@ const SUMMARY_MS = 5 * 60_000
 
 /** The groups a designer picks out, each a status; what is not in it stays in its place on the axis, faint. */
 const CHIPS = ['all', 'returned', 'in_progress', 'todo', 'submitted', 'paused'] as const
-type Chip = (typeof CHIPS)[number]
 
 const URL_STATE = {
   tab: parseAsStringLiteral(CHIPS).withDefault('all'),
@@ -56,10 +55,6 @@ export function DesignQueue() {
   if (!hasFeature(boot.data, DESIGN_FEATURE.work)) return <NotFound />
   return <QueueScreen />
 }
-
-/** Letters without their marks, so "vong hoa" finds "Vòng hoa". */
-const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/gi, 'd').toLowerCase()
-const wordsOf = (task: DesignTaskCard) => plain([task.sku, task.order, task.theme, taskTitle(task), task.name].filter(Boolean).join(' '))
 
 /** What is handed in or paused waits for someone else; the rest waits for the designer. */
 const waitsForOthers = (task: DesignTaskCard) => ['submitted', 'paused'].includes(workStatusOf(task))
@@ -85,8 +80,8 @@ function QueueScreen() {
   // What a task opened from here takes along: the way back to this very screen, and the tasks in the order of the axis.
   const context: ListContext = { from: 'queue', back: addressOf('/design/queue', url), names: [...mine, ...others].map((task) => task.name) }
 
-  const find = plain(url.q.trim().replace(/\s+/g, ' '))
-  const kept = find || url.tab !== 'all' ? (task: DesignTaskCard) => (url.tab === 'all' || workStatusOf(task) === url.tab) && (!find || wordsOf(task).includes(find)) : undefined
+  const find = searchWords(url.q)
+  const kept = find || url.tab !== 'all' ? (task: DesignTaskCard) => (url.tab === 'all' || workStatusOf(task) === url.tab) && (!find || matches(task, find)) : undefined
   const cell = (task: DesignTaskCard, faint: boolean) => <QueueTile task={task} stores={stores} now={now} context={context} faint={faint} />
 
   const nothing = list.complete && !rows.length
@@ -100,15 +95,19 @@ function QueueScreen() {
       {nothing ? null : (
         <>
           <div className="mt-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
-            <Chips value={url.tab} counts={summary.data?.counts} onChange={(tab) => void setUrl({ tab: tab === 'all' ? null : tab })} />
-            <div className="relative w-60 mobile:w-full [&_input]:w-full [&_input]:min-w-0 [&_input]:pl-9">
-              <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-icon" aria-hidden />
-              <SearchBox value={url.q} onSearch={(q) => void setUrl({ q: q.trim() || null })} label="Tìm việc của bạn theo số đơn, SKU, tên" placeholder="Tìm số đơn, SKU, tên" />
-              {/* In the gap under the box, so nothing moves when it speaks. */}
-              <p role="status" className="absolute right-0 top-full m-0 whitespace-nowrap text-[12.5px] leading-5 text-muted">
-                {find && list.rows ? searchNote(list, kept ? rows.filter(kept).length : 0) : null}
-              </p>
-            </div>
+            <FilterChips
+              label="Làm nổi nhóm việc"
+              value={url.tab}
+              chips={CHIPS.map((key) => ({ key, label: key === 'all' ? 'Tất cả' : OWN_STATUS_LABEL[key], count: summary.data?.counts[key] }))}
+              onChange={(tab) => void setUrl({ tab: tab === 'all' ? null : tab })}
+            />
+            <ListSearch
+              label="Tìm việc của bạn theo số đơn, SKU, tên"
+              value={url.q}
+              onSearch={(q) => void setUrl({ q: q.trim() || null })}
+              list={list}
+              found={find && kept ? rows.filter(kept).length : null}
+            />
           </div>
           <div className="mt-3.5">
             {list.rows ? (
@@ -134,19 +133,6 @@ function QueueScreen() {
     </div>
   )
 }
-
-/** Calls `run` every `ms` while the tab is shown. */
-function useWhileShown(run: () => void, ms: number) {
-  useEffect(() => {
-    const timer = setInterval(() => {
-      if (document.visibilityState === 'visible') run()
-    }, ms)
-    return () => clearInterval(timer)
-  }, [run, ms])
-}
-
-const searchNote = (list: WholeList, found: number): string =>
-  list.complete ? (found ? `${formatNumber(found)} việc khớp` : 'Không có việc nào khớp') : `Đang tìm trong ${formatNumber(list.rows?.length ?? 0)}/${formatNumber(list.total)} việc`
 
 /** What waits for the designer, and how much of it is late or due today: the tasks handed in or paused are not in these numbers. */
 function FirstSentence({ summary }: { summary: ReturnType<typeof useQueueSummary> }) {
@@ -194,37 +180,6 @@ function MonthPoints() {
     </Button>
   )
 }
-
-function Chips({ value, counts, onChange }: { value: Chip; counts: DesignQueueSummary['counts'] | undefined; onChange: (chip: Chip) => void }) {
-  return (
-    <div
-      role="group"
-      aria-label="Làm nổi nhóm việc"
-      className="flex min-w-0 flex-wrap gap-1.5 mobile:-mx-(--vet-main-pad-x) mobile:flex-1 mobile:basis-[calc(100%+2*var(--vet-main-pad-x))] mobile:flex-nowrap mobile:overflow-x-auto mobile:px-(--vet-main-pad-x) mobile:py-0.5 mobile:[scrollbar-width:none]"
-    >
-      {CHIPS.map((chip) => {
-        const on = chip === value
-        return (
-          <button
-            key={chip}
-            type="button"
-            aria-pressed={on}
-            onClick={() => onChange(chip)}
-            className={cn(
-              'inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-3 text-[13px] font-medium transition-colors mobile:h-11 mobile:px-3.5',
-              on ? 'border-ink bg-ink text-on-ink' : 'border-line bg-surface text-fg hover:border-line-control',
-            )}
-          >
-            {chip === 'all' ? 'Tất cả' : OWN_STATUS_LABEL[chip]}
-            {counts ? <span className={cn('tabular-nums', on ? 'opacity-80' : 'text-muted')}>{formatNumber(counts[chip])}</span> : null}
-          </button>
-        )
-      })}
-    </div>
-  )
-}
-
-const storeLabel = (task: DesignTaskCard, stores: readonly DesignStoreOption[]) => stores.find((store) => store.name === task.design_store)?.label || task.design_store
 
 /** The quiet line of a tile: the order a file is for, else the kind of work; for one sent back more than once, how often. */
 function tileNote(task: DesignTaskCard, stores: readonly DesignStoreOption[]): string {
@@ -392,25 +347,6 @@ function NoWork({ others }: { others: number }) {
         </Button>
       ) : null}
     </section>
-  )
-}
-
-/** Under the axis: how far the list is read, or where it stopped. */
-function ListEnd({ list }: { list: WholeList }) {
-  const far = `${formatNumber(list.rows?.length ?? 0)}/${formatNumber(list.total)}`
-  if (list.failed)
-    return (
-      <div role="alert" className="ml-[158px] flex flex-wrap items-center gap-3 py-3 text-[14px] text-fg-2 mobile:ml-0">
-        {list.complete ? 'Danh sách có thể đã cũ.' : `Chưa tải hết (${far}).`}
-        <Button size="touch" onClick={list.complete ? list.reload : list.resume}>
-          {list.complete ? 'Tải lại danh sách' : 'Tải tiếp danh sách'}
-        </Button>
-      </div>
-    )
-  return list.complete ? null : (
-    <p role="status" className="m-0 ml-[158px] py-3 text-[14px] text-muted mobile:ml-0">
-      Đang tải thêm ({far})
-    </p>
   )
 }
 

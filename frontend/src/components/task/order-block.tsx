@@ -18,13 +18,13 @@ export function specText(spec: DesignPrintSpec): string {
 }
 
 /** The shape of a customer's brief, in counts only: "3 thông tin của khách · 1 ảnh khách". */
-export function briefShapeText(shape: DesignBriefShape | null | undefined): string | null {
+export function briefShapeText(shape: DesignBriefShape | null | undefined, between = ' · '): string | null {
   if (!shape) return null
   const parts = [
     shape.fields ? `${formatNumber(shape.fields)} thông tin của khách` : null,
     shape.photos ? `${formatNumber(shape.photos)} ảnh khách` : null,
   ].filter(Boolean)
-  return parts.length ? parts.join(' · ') : null
+  return parts.length ? parts.join(between) : null
 }
 
 /** What an order task hands in (`design_order.submit_order`). */

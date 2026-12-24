@@ -218,8 +218,8 @@ export interface DesignBoardFilters {
   mine?: 1
   /** Tasks with no designer yet. */
   unassigned?: 1
-  /** The tasks given to the person who reads (the server knows who); `me_or_none`: those and the tasks nobody holds yet; `me_or_claimable`: those and the ones they may claim, a designer's queue. */
-  assigned?: 'me' | 'me_or_none' | 'me_or_claimable'
+  /** The tasks given to the person who reads (the server knows who); `me_or_none`: those and the tasks nobody holds yet; `me_or_claimable`: those and the ones they may claim; `claimable`: only the latter. */
+  assigned?: 'me' | 'me_or_none' | 'me_or_claimable' | 'claimable'
   /** The tasks asked for by the person who reads. */
   asked?: 'me'
   /** Tasks that are not done or void. */

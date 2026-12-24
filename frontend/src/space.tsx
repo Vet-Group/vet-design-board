@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { NotFound } from '@vet/ui'
 import { DesignCatalog } from './routes/design/catalog'
+import { DesignClaimable } from './routes/design/claimable'
 import { DesignLibrary } from './routes/design/library'
 import { DesignLookup } from './routes/design/lookup'
 import { DesignOverview } from './routes/design/overview'
@@ -58,7 +59,9 @@ export default function BoardSpace() {
         ))}
         <Route path="library" element={<DesignLibrary />} />
         <Route path="team" element={<DesignTeam />} />
-        <Route path="requests" element={<DesignRequests />} />
+        <Route path="requests" element={<DesignClaimable />} />
+        {/* The design requests of Fulfillment from before the order tasks, reached from the screen above. */}
+        <Route path="requests/old" element={<DesignRequests />} />
         <Route path="points" element={<DesignPoints />} />
         <Route path="overview" element={<DesignOverview />} />
         <Route path="catalog" element={<DesignCatalog />} />

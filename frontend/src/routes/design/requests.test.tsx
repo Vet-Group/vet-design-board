@@ -79,7 +79,7 @@ const ASKED_SUBMITTED = request({
 });
 
 function renderRequests(
-  url = "/design/requests",
+  url = "/design/requests/old",
   features = ["design.board.read", "design.task.work"],
 ) {
   bootState.boot = bootOf(["VET Designer"], { features });
@@ -96,7 +96,7 @@ function renderRequests(
           }}
         >
           <Routes>
-            <Route path="/design/requests" element={<DesignRequests />} />
+            <Route path="/design/requests/old" element={<DesignRequests />} />
           </Routes>
         </SessionProvider>
       </NuqsAdapter>
@@ -123,10 +123,22 @@ const titles = (section: HTMLElement) =>
 
 describe("DesignRequests", () => {
   it("is not found for a person without the designer feature", () => {
-    renderRequests("/design/requests", ["design.board.read"]);
+    renderRequests("/design/requests/old", ["design.board.read"]);
     expect(
-      screen.queryByRole("heading", { name: "Yêu cầu thiết kế" }),
+      screen.queryByRole("heading", { name: "Yêu cầu kiểu cũ" }),
     ).toBeNull();
+  });
+
+  it("is named apart from the tasks to claim, and leads back to them", () => {
+    renderRequests();
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Yêu cầu kiểu cũ" }),
+    ).toBeTruthy();
+    expect(
+      screen
+        .getByRole("link", { name: "Yêu cầu thiết kế" })
+        .getAttribute("href"),
+    ).toBe("/design/requests");
   });
 
   it('says in the header only what the section heads do not count, and lists "Cần làm" before "Tôi đã giao", mine first', () => {
@@ -200,7 +212,7 @@ describe("DesignRequests", () => {
     await vi.waitFor(() =>
       expect(window.location.search).toBe("?design_request=DRQ-00004"),
     );
-    expect(window.location.pathname).toBe("/design/requests");
+    expect(window.location.pathname).toBe("/design/requests/old");
     expect(window.history.length).toBe(length);
     const row = screen.getByRole("button", {
       name: "Mở yêu cầu TEE-FOX · Back",

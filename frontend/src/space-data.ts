@@ -20,12 +20,12 @@ export const SPACE = {
   sub: [
     // First, so that "Thiết kế" opens on it for who works on tasks: the shell opens the first screen a person may see.
     { id: 'design-queue', label: 'Việc thiết kế', path: '/design/queue', features: ['design.task.work'], count: { method: 'vet_design_board.screens.design_queue.menu_count' } },
+    { id: 'design-requests', label: 'Yêu cầu thiết kế', path: '/design/requests', features: ['design.task.work'], count: { method: 'vet_design_board.screens.design_queue.claimable_count' } },
     { id: 'design-board', label: 'Bảng thiết kế', path: '/design/board', features: ['design.board.read'] },
     { id: 'design-library', label: 'Thư viện thiết kế', path: '/design/library', features: ['design.board.read'] },
-    { id: 'design-team', label: 'Tải việc của nhóm', path: '/design/team', features: ['design.points.manage'] },
-    { id: 'design-requests', label: 'Yêu cầu thiết kế', path: '/design/requests', features: ['design.task.work'] },
-    { id: 'design-overview', label: 'Tổng quan thiết kế', path: '/design/overview', features: ['design.board.read', 'design.points.read'] },
     { id: 'design-points', label: 'Điểm thiết kế', path: '/design/points', features: ['design.points.read', 'design.task.work'] },
+    { id: 'design-team', label: 'Tải việc của nhóm', path: '/design/team', features: ['design.points.manage'] },
+    { id: 'design-overview', label: 'Tổng quan thiết kế', path: '/design/overview', features: ['design.board.read', 'design.points.read'] },
     { id: 'design-catalog', label: 'Danh mục thiết kế', path: '/design/catalog', features: ['design.catalog.manage', 'design.product.manage'] },
   ],
   palette: { method: 'vet_design_board.screens.design_board.palette', group: 'Thiết kế' },
