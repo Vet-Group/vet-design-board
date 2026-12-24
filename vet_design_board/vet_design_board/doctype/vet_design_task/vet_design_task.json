@@ -336,6 +336,7 @@
    "label": "Design của đơn",
    "options": "VET Design",
    "read_only": 1,
+   "search_index": 1,
    "set_only_once": 1
   },
   {
@@ -476,7 +477,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-24 09:00:00.000000",
+ "modified": "2026-12-24 16:00:00.000000",
  "modified_by": "Administrator",
  "module": "VET Design Board",
  "name": "VET Design Task",

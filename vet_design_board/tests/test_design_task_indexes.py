@@ -23,6 +23,8 @@ class TestDesignTaskIndexes(IntegrationTestCase):
 		self.assertIn(("work_type", "status"), indexes)
 		# The tasks of a page of order items (`design_order.of_lines`).
 		self.assertIn(("order_line",), indexes)
+		# The tasks of a design (`design_order.of_designs`): with its lock, a scan would hold every row it reads.
+		self.assertIn(("order_design",), indexes)
 
 	def test_the_tasks_there_to_be_claimed_can_be_read_through_an_index(self):
 		where, _ = design_board._where(design_queue.CLAIMABLE)

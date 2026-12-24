@@ -52,7 +52,12 @@ def test_the_task_reader_only_reads():
 
 def test_the_task_reader_locks_the_rows_it_reads():
 	"""vet_erp calls it under the lock of the design row: a plain read would miss a task committed after its snapshot."""
-	assert " for update" in ast.unparse(function("of_designs"))
+	reader = function("of_designs")
+	assert " for update" in ast.unparse(reader)
+	# Unless the caller says otherwise.
+	assert [
+		(a.arg, ast.literal_eval(d)) for a, d in zip(reader.args.args[1:], reader.args.defaults, strict=True)
+	] == [("lock", True)]
 
 
 def test_the_reader_by_order_item_is_one_plain_read():

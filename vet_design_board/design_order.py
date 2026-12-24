@@ -25,7 +25,7 @@ a designer submits one file, and vet_erp puts it in use in the same transaction.
   first handed the task in (`first_designer`, `core.design_points.points_owner`) and the deadline is not reset. A task with a pending fix
   is open work: the board puts it in "Cần sửa" (`flow.column_of`) and the reminder counts it.
 - `of_designs` only reads, with `for update` (as `_held`), so what vet_erp decides under the lock of the design row sees
-  every committed task. Nobody approves an order task: there is no `submitted` state.
+  every committed task; a page that decides nothing asks with `lock=False` and waits for nobody. Nobody approves an order task: there is no `submitted` state.
 """
 
 import json
@@ -285,20 +285,21 @@ def _designer_told(row) -> str | None:
 	return None if row.status == flow.PAUSED and row.paused_from == flow.TODO else row.designer
 
 
-def of_designs(pairs) -> list[dict]:
+def of_designs(pairs, lock: bool = True) -> list[dict]:
 	"""The open order task and the latest done one of each `(design, placement)`, with no free text but `result_link`:
 	the link (on the NAS) of the last round, when the designer handed the file in as a link, and `mockup`, only on a task
 	whose newest round has one: the address of this site that shows it. Only reads, with a
 	lock: vet_erp calls it under the lock of the design row, and a plain read would miss a task another connection
 	committed after the snapshot of this one began (as `_held` does for its key), so a design request and a task never
-	both open for one design and placement."""
+	both open for one design and placement. With `lock=False` the same rows are read plainly: for a page that only shows
+	them and decides nothing, so it does not wait for a designer's hand-in."""
 	wanted = {(design, placement) for design, placement in pairs}
 	if not wanted:
 		return []
 	rows = frappe.db.sql(
 		"select name, status, paused_from, fix_requested, has_mockup, designer, rounds_count, order_line, order_design, placement, order_key, "
 		"done_at from `tabVET Design Task` where work_type = %s and is_legacy = 0 and status != %s "
-		"and order_design in %s order by done_at desc, creation desc for update",
+		"and order_design in %s order by done_at desc, creation desc" + (" for update" if lock else ""),
 		(ORDER, flow.VOID, sorted({design for design, _placement in wanted})),
 		as_dict=True,
 	)

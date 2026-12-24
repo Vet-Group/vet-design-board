@@ -243,9 +243,9 @@ class TestAListWaitsForNobody(NumbersCase):
 	def write(self, name, line, design, designer=None) -> str:
 		frappe.db.sql(
 			"insert into `tabVET Design Task` (name, creation, requested_at, work_type, status, is_legacy, "
-			"design_store, order_line, order_design, placement, designer) "
-			"values (%s, now(), now(), 'order', 'in_progress', 0, %s, %s, %s, 'front', %s)",
-			(name, self.board_store, line, design, designer),
+			"design_store, order_line, order_design, placement, order_key, designer) "
+			"values (%s, now(), now(), 'order', 'in_progress', 0, %s, %s, %s, 'front', %s, %s)",
+			(name, self.board_store, line, design, f"{design}|front", designer),
 		)
 		return name
 
@@ -282,3 +282,5 @@ class TestAListWaitsForNobody(NumbersCase):
 		# The task is held: the reader a decision is made by waits for it.
 		with self.assertRaises(frappe.QueryTimeoutError):
 			design_order.of_designs([(self.HELD_DESIGN, "front")])
+		# A page that only shows the tasks asks without the lock: it answers, without the row nobody committed.
+		self.assertEqual(design_order.of_designs([(self.HELD_DESIGN, "front")], lock=False), [])

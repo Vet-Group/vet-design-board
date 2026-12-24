@@ -929,6 +929,7 @@ class TestWatching(OrderTaskCase):
 			before,
 		)
 		self.assertEqual({row["task"] for row in rows}, {done, open_})
+		self.assertEqual(design_order.of_designs([(DESIGN, "front"), (DESIGN, "back")], lock=False), rows)
 		by_task = {row["task"]: row for row in rows}
 		self.assertEqual(
 			(by_task[done]["status"], by_task[done]["designer"], by_task[done]["rounds"]), ("done", DRAWER, 1)

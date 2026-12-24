@@ -123,7 +123,8 @@ class DesignBoardCase(IntegrationTestCase):
 			("DRAWER", ("VET Designer",)),
 			("LEAD", (CREATIVE_LEAD,)),
 			# Asks for designs as a Seller (which holds `design.task.create` and `design.task.decide`, in the stores of its
-			# grants below) and hears of submissions as a Creative Lead: the Lead role alone holds neither feature.
+			# grants below) and hears of submissions as a Creative Lead. Whether the Lead role alone holds the two
+			# features is vet_erp's to say, and no test here rests on it.
 			("LEAD_SELLER", ("VET Seller", CREATIVE_LEAD)),
 			("HR_USER", (HR,)),
 			("OUTSIDER", ("VET Finance",)),
@@ -254,6 +255,6 @@ def seed_e2e(run_as, channel_stores: tuple[str, str]) -> dict:
 	run_as("seller", design_task.approve, tasks["done"], 1)
 	tasks["paused"] = new()
 	run_as("seller", design_task.pause, tasks["paused"], "todo", "Chờ khách xác nhận")
-	# The Creative Lead no longer creates tasks, and no persona of the suite asks in the other store.
+	# No persona of the suite asks in the other store.
 	tasks["other"] = new(None, E2E_STORES["other_store"])
 	return {"design_board": {**E2E_STORES, "tasks": tasks}}
