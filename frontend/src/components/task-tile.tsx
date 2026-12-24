@@ -67,7 +67,7 @@ export function TaskTile({
   const frame = cn('relative grid w-full place-items-center overflow-hidden rounded-card border border-line bg-surface p-0 text-faint transition-colors group-hover:border-line-control', frameOf(tall))
   const picture = <TilePicture task={task} />
   return (
-    <li className="group relative min-w-0">
+    <li className="group relative flex min-w-0 flex-col">
       {onPicture ? (
         <button type="button" aria-label={`Xem nhanh ${taskTitle(task)}`} title="Xem nhanh" onClick={onPicture} className={cn(frame, 'z-[1] cursor-zoom-in')}>
           {picture}
@@ -75,10 +75,10 @@ export function TaskTile({
       ) : (
         <div className={frame}>{picture}</div>
       )}
-      <div className="mt-2 grid gap-0.5">
+      <div className="mt-2 flex grow flex-col gap-0.5">
         <div className="line-clamp-2 text-[14px] font-semibold leading-snug [overflow-wrap:anywhere] group-hover:underline">{title}</div>
         <div className="truncate text-[13px] text-muted">{sub}</div>
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px]">{foot}</div>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] has-[button]:grow has-[button]:content-between">{foot}</div>
       </div>
     </li>
   )
