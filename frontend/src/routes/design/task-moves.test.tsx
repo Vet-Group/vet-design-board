@@ -68,8 +68,8 @@ function renderPage(data: SheetData, decide = false, reviewer = false) {
   return renderTaskPage(data.task.name, { search: decide ? '?decide=1' : '', features: ['design.board.read', 'design.task.work', ...(reviewer ? ['design.task.decide'] : [])] })
 }
 
-/** The one of the versions of the work the panel shows. */
-const show = (version: string) => userEvent.click(within(screen.getByRole('group', { name: 'Bản đang xem' })).getByRole('button', { name: version }))
+/** What stands on the left of the stage. */
+const show = (version: string) => userEvent.click(within(screen.getByRole('group', { name: 'Trước' })).getByRole('button', { name: version }))
 const work = () => screen.getByRole('region', { name: 'Thiết kế' })
 
 const bar = () => screen.queryByRole('group', { name: 'Thao tác' })
@@ -277,14 +277,11 @@ describe('the page of a task: per person', () => {
     expect(barButtons()).toEqual(['Yêu cầu sửa thêm'])
   })
 
-  it('labels a withdrawn round with who withdrew it, when and why, and never as approved', async () => {
+  it('labels a withdrawn round with who withdrew it, when and why, and never as approved', () => {
     const withdrawn = round({ decision: 'withdrawn', decided_by: DESIGNER, decided_at: '2026-12-04 08:00:00', return_reason: 'Sai file' })
     renderPage(sheet({ task: fields({ status: 'done', designer: DESIGNER }), rounds: [withdrawn, round({ round_no: 2, decision: 'approved', decided_by: DESIGNER, decided_at: '2026-12-05 08:00:00' })], actions: actions() }))
-    expect(within(work()).getByText('Đã duyệt')).toBeTruthy()
-    await show('V1')
-    expect(within(work()).getByText('Đã rút duyệt')).toBeTruthy()
-    expect(within(work()).queryByText('Đã duyệt')).toBeNull()
-    expect(work().textContent).toContain('04/12/2026 08:00')
+    expect(within(work()).getByText('Designer One rút duyệt 04/12/2026 08:00')).toBeTruthy()
+    expect(within(work()).getByText('V2, Designer One duyệt 05/12/2026 08:00')).toBeTruthy()
     expect(screen.getByRole('region', { name: 'Lý do trả lại V1' }).textContent).toContain('Sai file')
   })
 
@@ -547,7 +544,7 @@ describe('the page of a task: states', () => {
     expect(screen.queryByRole('button', { name: 'Thêm SKU khác' })).toBeNull()
   })
 
-  it('shows the newest round first, a returned one with its reason, each with who sent and who decided it', async () => {
+  it('shows the newest round beside the one before it, that one with its reason, each with who decided it', () => {
     renderPage(
       submitted({
         rounds: [
@@ -556,18 +553,16 @@ describe('the page of a task: states', () => {
         ],
       }),
     )
-    expect(work().textContent).toContain('Designer One gửi 03/12/2026 09:00, sửa 03/12/2026 09:41')
-    expect(work().textContent).toContain('Đã duyệtseller@example.test, 03/12/2026 10:00')
-    await show('V1')
-    expect(work().textContent).toContain('Trả sửaseller@example.test, 02/12/2026 11:00')
-    expect(work().textContent).not.toContain('sửa 03/12')
+    expect(work().textContent).toContain('V2, seller@example.test duyệt 03/12/2026 10:00')
+    expect(work().textContent).toContain('seller@example.test trả lại 02/12/2026 11:00')
     expect(within(screen.getByRole('region', { name: 'Lý do trả lại V1' })).getByText('Màu chưa đúng')).toBeTruthy()
   })
 
   it('says no decision on a round that waits for one, nor on an order task', () => {
     for (const data of [submitted(), sheet({ task: fields({ status: 'done', work_type: 'order', designer: DESIGNER, rounds_count: 1 }), rounds: [round({ decision: 'approved' })], actions: actions([], {}, NOT_NOW) })]) {
       renderPage(data)
-      expect(within(work()).queryByText(/Đã duyệt|Chờ duyệt/)).toBeNull()
+      expect(within(work()).queryByText(/duyệt|trả lại/)).toBeNull()
+      expect(work().textContent).toContain('V1, gửi 02/12/2026')
       cleanup()
     }
   })
@@ -630,7 +625,7 @@ describe('the page of a task: states', () => {
     expect(screen.queryByRole('button', { name: /Rút kết quả/ })).toBeNull()
   })
 
-  it('heads a recalled round "Đã rút về" and waits on nobody', () => {
+  it('says of a recalled round that it was taken back, and waits on nobody', () => {
     renderPage(
       sheet({
         task: fields({ status: 'in_progress', designer: DESIGNER, rounds_count: 1 }),
@@ -639,8 +634,8 @@ describe('the page of a task: states', () => {
       }),
     )
     const rounds = screen.getByRole('region', { name: 'Thiết kế' })
-    expect(within(rounds).getByText('Đã rút về')).toBeTruthy()
-    expect(within(rounds).queryByText('Chờ duyệt')).toBeNull()
+    expect(within(rounds).getByText('Đã rút về 02/12/2026 11:00')).toBeTruthy()
+    expect(within(rounds).queryByText(/duyệt/)).toBeNull()
   })
 
   it('marks the images the last edit added and shows the round as it was before that edit', async () => {
@@ -649,7 +644,7 @@ describe('the page of a task: states', () => {
     const rounds = screen.getByRole('region', { name: 'Thiết kế' })
     const tile = (name: string, within_: HTMLElement) => within(within_).getByText(name).closest('figure')!
     expect(within(rounds).queryByText('Mới')).toBeNull()
-    await userEvent.click(within(screen.getByRole('group', { name: 'Ảnh của bản này' })).getAllByRole('button')[1]!)
+    await userEvent.click(within(screen.getByRole('group', { name: 'Ảnh của Sau' })).getAllByRole('button')[1]!)
     expect(within(rounds).getByRole('link', { name: /^Tải c.png/ }).textContent).toBe('Tải c.pngMới')
     expect(screen.queryByRole('region', { name: 'Bản trước khi sửa' })).toBeNull()
     const toggle = screen.getByRole('button', { name: 'Xem bản trước khi sửa' })
@@ -739,7 +734,6 @@ describe('the page of a task: pictures', () => {
 
   it('opens a picture of a round large and pages through the pictures of that round only', async () => {
     const view = renderPage(twoRounds())
-    await show('V1')
     await userEvent.click(screen.getByRole('button', { name: 'Xem lớn: Lần 1 · ảnh 1' }))
     const lightbox = await screen.findByRole('dialog', { name: 'Xem ảnh lớn' })
     expect(current()).toBe('Lần 1 · ảnh 1')
@@ -778,13 +772,11 @@ describe('the page of a task: pictures', () => {
     })
     renderPage(waiting, false, true)
     // An older round decides nothing.
-    await show('V1')
     await userEvent.click(screen.getByRole('button', { name: 'Xem lớn: Lần 1 · ảnh 1' }))
     const older = await screen.findByRole('dialog', { name: 'Xem ảnh lớn' })
     expect(within(older).queryByRole('button', { name: 'Duyệt' })).toBeNull()
     fireEvent.keyDown(document.querySelector('.yarl__container') as HTMLElement, { key: 'Escape' })
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Xem ảnh lớn' })).toBeNull())
-    await show('V2')
     await userEvent.click(screen.getByRole('button', { name: 'Xem lớn: Lần 2 · ảnh 1' }))
     await userEvent.click(within(await screen.findByRole('dialog', { name: 'Xem ảnh lớn' })).getByRole('button', { name: 'Trả sửa' }))
     // "Trả sửa" opens the decision step, where the reason is asked for.
@@ -811,25 +803,19 @@ describe('the page of a task: pictures', () => {
     expect(within(lightbox).queryByRole('button', { name: 'Ảnh sau' })).toBeNull()
   })
 
-  it('compares two rounds side by side, the last two to start', async () => {
+  it('compares any version with the newest, the one before it to start', async () => {
     renderPage(sheet({ ...twoRounds(), rounds: [...twoRounds().rounds, round({ round_no: 3, result_files: '/private/files/r3-a.png' })] }))
-    expect(screen.queryByRole('region', { name: 'So sánh các lần gửi' })).toBeNull()
-    expect(screen.getByRole('button', { name: 'So sánh các lần gửi' }).className).toContain('mobile:h-11')
-    await userEvent.click(screen.getByRole('button', { name: 'So sánh các lần gửi' }))
-    const compare = screen.getByRole('region', { name: 'So sánh các lần gửi' })
-    const left = within(compare).getByRole('combobox', { name: 'Lần bên trái' }) as HTMLSelectElement
-    expect(left.value).toBe('2')
-    expect((within(compare).getByRole('combobox', { name: 'Lần bên phải' }) as HTMLSelectElement).value).toBe('3')
-    expect(within(compare).getByRole('button', { name: 'Xem lớn: Lần 2 · ảnh 1' })).toBeTruthy()
-    await userEvent.selectOptions(left, '1')
-    expect(within(compare).getAllByRole('button', { name: /^Xem lớn: Lần 1/ })).toHaveLength(2)
-    await userEvent.click(within(compare).getByRole('button', { name: 'Xem lớn: Lần 3 · ảnh 1' }))
-    await screen.findByRole('dialog', { name: 'Xem ảnh lớn' })
-    expect(current()).toBe('Lần 3 · ảnh 1')
+    const large = () => within(work()).getAllByRole('button', { name: /^Xem lớn/ }).map((button) => button.getAttribute('aria-label'))
+    expect(large()).toEqual(['Xem lớn: Lần 2 · ảnh 1', 'Xem lớn: Lần 3 · ảnh 1'])
+    await show('V1')
+    expect(large()).toEqual(['Xem lớn: Lần 1 · ảnh 1', 'Xem lớn: Lần 3 · ảnh 1'])
+    await userEvent.click(within(within(work()).getByRole('group', { name: 'Ảnh của Trước' })).getByRole('button', { name: 'Lần 1 · ảnh 2' }))
+    expect(large()).toEqual(['Xem lớn: Lần 1 · ảnh 2', 'Xem lớn: Lần 3 · ảnh 1'])
   })
 
-  it('offers no comparison for a single round', () => {
+  it('offers nothing to choose from for a single round', () => {
     renderPage(submitted())
-    expect(screen.queryByRole('button', { name: 'So sánh các lần gửi' })).toBeNull()
+    expect(screen.queryByRole('group', { name: 'Trước' })).toBeNull()
+    expect(within(work()).getByText('Chưa có ảnh để so')).toBeTruthy()
   })
 })

@@ -168,6 +168,7 @@ function facts({ task, order, rounds, actions }: SheetData, options: DesignBoard
     lastDesigner && lastDesigner !== task.designer ? ['Designer gần nhất', nameOf(lastDesigner)] : null,
     // Points are pay: only once the task is done, with no fix asked of it, are they what it earns.
     workStatusOf(task) === 'done' && task.points !== null ? ['Điểm', formatNumber(task.points)] : null,
+    ['Mã task', <span className="font-mono text-[12.5px]">{task.name}</span>],
     lark.level ? ['Cấp độ', lark.level] : null,
     lark.result_link ? ['Link kết quả', <Links text={lark.result_link} />] : null,
   ]

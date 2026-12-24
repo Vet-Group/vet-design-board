@@ -1,7 +1,7 @@
 import { ArrowLeft, ChevronLeft, ChevronRight } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { Button, cn, ErrorNotice, formatNumber, hasFeature, LoadingRows, NotFound, Notice, OfflineNotice, parseServerDatetime, QueryState, Skeleton, useBoot, type UiError } from '@vet/ui'
+import { Button, cn, ErrorNotice, formatNumber, hasFeature, LoadingRows, NotFound, Notice, OfflineNotice, parseServerDatetime, QueryState, Skeleton, useBoot, useSession, type UiError } from '@vet/ui'
 import { SheetDrop } from '../../components/design-sheet-drop'
 import { CommentForm } from '../../components/design-task-comments'
 import { pinnedRound } from '../../components/design-round-pins'
@@ -10,7 +10,7 @@ import { CreateTaskDialog, type TaskPrefill } from '../../components/design-task
 import { LarkFilesBlock } from '../../components/design-task-lark-files'
 import { ActionBar } from '../../components/task/action-bar'
 import { BUTTONS, type OpenStep } from '../../components/task/actions'
-import { DueSoonBadge, FixBanner, PriorityChip, ReturnBanner, SheetSales } from '../../components/task/banners'
+import { FixBanner, ReturnBanner, SheetSales } from '../../components/task/banners'
 import { peopleNames } from '../../components/task/brief'
 import { BriefPanel } from '../../components/task/brief-panel'
 import { useFreshFiles } from '../../components/task/fresh-files'
@@ -23,9 +23,9 @@ import { SubmitPanel } from '../../components/task/submit-panel'
 import { TaskToast, type TaskMessage } from '../../components/task/task-toast'
 import { Timeline } from '../../components/task/timeline'
 import { useTaskActions } from '../../components/task/use-task-actions'
-import { WorkPanel } from '../../components/task/version-stage'
+import { WorkStage } from '../../components/task/version-stage'
 import { Due, KindTag, StatusTag } from '../../components/task-tags'
-import { claimEntry, DESIGN_BOARD_PATH, DESIGN_FEATURE, isOrderTask, type MoveRunner, useDesignBoardOptions, useDesignTask, useRemoveDesignPin, designTaskPath } from '../../lib/design-board-api'
+import { claimEntry, DESIGN_BOARD_PATH, DESIGN_FEATURE, DESIGN_PRIORITY_LABEL, isOrderTask, type MoveRunner, useDesignBoardOptions, useDesignTask, useRemoveDesignPin, designTaskPath } from '../../lib/design-board-api'
 import { useDesignTaskChanged } from '../../lib/design-board-realtime'
 import { useNextWork } from '../../lib/design-queue-api'
 import { mayStep, readListContext, useNextReview, useStepTask, type ListContext } from '../../lib/list-context'
@@ -34,12 +34,12 @@ import { boardKey } from './board-keys'
 import type { DesignBoardOptions, DesignTaskFields, DesignTaskSheet as SheetData } from '../../types/design-board'
 
 const QUEUE_PATH = '/design/queue'
-const FROM: Record<ListContext['from'], { back: string; within: string }> = {
-  queue: { back: 'Việc thiết kế', within: 'trong hàng việc' },
-  requests: { back: 'Yêu cầu thiết kế', within: 'trong yêu cầu' },
-  board: { back: 'Bảng thiết kế', within: 'trong bộ lọc' },
-  team: { back: 'Tải việc của nhóm', within: 'trong danh sách' },
-  library: { back: 'Thư viện thiết kế', within: 'trong thư viện' },
+const FROM: Record<ListContext['from'], { back: string }> = {
+  queue: { back: 'Việc thiết kế' },
+  requests: { back: 'Yêu cầu thiết kế' },
+  board: { back: 'Bảng thiết kế' },
+  team: { back: 'Tải việc của nhóm' },
+  library: { back: 'Thư viện thiết kế' },
 }
 const STEPS: readonly string[] = ['submit', 'pause', 'claim'] satisfies OpenStep[]
 
@@ -147,7 +147,7 @@ function TaskScreen({ name, rights }: { name: string; rights: Rights }) {
   )
 }
 
-/** "Task 3/12 trong hàng việc", "Trước" and "Sau" of the list the task was opened from; K and J do the same, as on the board. */
+/** "Việc 3/12", and the tasks before and after it in the list the task was opened from; K and J do the same, as on the board. */
 function Neighbours({ context, task, onOpen, onSay }: { context: ListContext; task: string; onOpen: (task: string, context: ListContext) => void; onSay: (text: string) => void }) {
   const step = useStepTask()
   const [busy, setBusy] = useState(false)
@@ -184,16 +184,14 @@ function Neighbours({ context, task, onOpen, onSay }: { context: ListContext; ta
   return (
     <span className="flex items-center gap-2 text-[13px] text-muted">
       {at < 0 ? null : (
-        <span className="mr-1 mobile:hidden">
-          Task {formatNumber((context.start ?? 0) + at + 1)}/{formatNumber(context.total ?? context.names.length)} {context.params ? FROM[context.from].within : 'đang hiện'}
+        <span className="mr-0.5 tabular-nums">
+          Việc {formatNumber((context.start ?? 0) + at + 1)}/{formatNumber(context.total ?? context.names.length)}
         </span>
       )}
-      <Button size="touch" className="px-2.5" disabled={off(-1)} onClick={() => void go(-1)}>
+      <Button size="icon" className="h-[30px] w-[38px] mobile:size-11" aria-label="Việc trước" title="Phím K" disabled={off(-1)} onClick={() => void go(-1)}>
         <ChevronLeft className="size-4" aria-hidden />
-        Trước
       </Button>
-      <Button size="touch" className="px-2.5" disabled={off(1)} onClick={() => void go(1)}>
-        Sau
+      <Button size="icon" className="h-[30px] w-[38px] mobile:size-11" aria-label="Việc sau" title="Phím J" disabled={off(1)} onClick={() => void go(1)}>
         <ChevronRight className="size-4" aria-hidden />
       </Button>
     </span>
@@ -230,6 +228,8 @@ function TaskBody({
   onOpen: (task: string, context?: ListContext | null) => void
 }) {
   const { task } = data
+  const { user } = useSession()
+  const mine = task.designer !== null && task.designer === user
   const [query] = useSearchParams()
   const asked = query.get('step')
   const [creating, setCreating] = useState<TaskPrefill | null>(null)
@@ -284,6 +284,8 @@ function TaskBody({
 
   const names = peopleNames(data)
   const nameOf: NameOf = (user) => (user ? names.get(user) || options?.designers.find((entry) => entry.name === user)?.full_name || user : '—')
+  const holding = `${mine ? 'Bạn' : nameOf(task.designer)} ${workStatusOf(task) === 'done' ? 'đã làm' : 'đang giữ'}`
+  const holder = task.status === 'void' ? null : task.designer ? holding : 'Chưa có người làm'
   const sending = data.actions.submit.allowed && options !== null && sent !== data
   // Just after the result went, that move is over.
   const entries = BUTTONS.filter((entry) => states[entry.key] && !(entry.key === 'submit' && sent === data))
@@ -335,25 +337,20 @@ function TaskBody({
 
   return (
     <>
-      <header className="mb-4 flex items-start justify-between gap-4">
-        <div className="grid min-w-0 gap-2">
-          <h1 style={{ fontSize: 'var(--vet-text-h1)' }} className="m-0 font-semibold leading-tight tracking-tight [overflow-wrap:anywhere]">
-            {title}
-          </h1>
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-[13px] text-muted">
+      <header className="mb-3.5 mt-0.5 flex items-start justify-between gap-4 mobile:gap-3">
+        <div className="min-w-0">
+          <h1 className="m-0 text-[26px] font-bold leading-tight tracking-[-0.015em] [overflow-wrap:anywhere] mobile:text-[22px]">{title}</h1>
+          <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-[13px] text-muted">
             <StatusTag task={task} />
-            {/* Said once: a high priority by its field, Lark by its notice. */}
-            {task.priority === 2 ? <PriorityChip priority={task.priority} /> : null}
-            <DueSoonBadge task={task} />
+            {task.priority > 0 ? <b className={cn('font-semibold', task.priority > 1 ? 'text-danger-strong' : 'text-fg')}>Ưu tiên {DESIGN_PRIORITY_LABEL[task.priority].toLowerCase()}</b> : null}
             <KindTag task={task} stores={stores} />
             <SheetSales task={task} reviewed={reviewed} />
-            <span>Từ {isOrderTask(task) ? 'Fulfillment' : nameOf(task.requested_by)}</span>
-            <span className="font-mono text-[12.5px]">{task.name}</span>
+            {holder ? <span>{holder}</span> : null}
           </div>
         </div>
         {task.deadline ? (
           <div className="shrink-0 text-right">
-            <div className="text-[12.5px] text-muted">Hạn</div>
+            <span className="sr-only">Hạn </span>
             <Due big task={{ ...task, due_soon: Boolean(task.due_soon), overdue: isLate(task), rounds_count: data.rounds.length }} />
           </div>
         ) : null}
@@ -380,36 +377,49 @@ function TaskBody({
       </div>
       <SheetDrop drop={drop} />
 
-      <div className="mb-4 grid grid-cols-1 items-start gap-4 min-[821px]:max-[1180px]:grid-cols-[270px_minmax(0,1fr)] wide:max-[1760px]:grid-cols-[288px_minmax(0,1fr)_288px] min-[1760px]:grid-cols-[320px_minmax(0,1fr)_320px]">
-        <BriefPanel data={data} options={options} nameOf={nameOf} onPriority={changePriority} onSay={onSay} />
-        <WorkPanel data={data} nameOf={nameOf} review={review} comparable={!step} onPinned={taken} active={active} setActive={setActive} fresh={fresh} submit={form}>
+      <div className={BODY}>
+        <WorkStage
+          data={data}
+          nameOf={nameOf}
+          mine={mine}
+          review={review}
+          onPinned={taken}
+          active={active}
+          setActive={setActive}
+          fresh={fresh}
+          start={mine && task.status === 'todo' && data.actions.claim.allowed ? { busy: busy || !options, onStart: () => press('claim') } : undefined}
+        >
+          {form}
           <LarkFilesBlock groups={data.lark_files} />
           {reviewed ? <ResultBlock data={data} onEdit={editable} /> : null}
           <RelatedBlock data={data} onOpenTask={(name) => onOpen(name)} />
-        </WorkPanel>
-        <Panel title="Góp ý và lịch sử" className="mid:col-span-full">
-          <div className="grid gap-4 p-4">
-            <Timeline
-              comments={data.comments}
-              events={data.events}
-              rounds={data.rounds}
-              nameOf={nameOf}
-              active={active}
-              setActive={setActive}
-              removing={removePin.busy}
-              onRemovePin={
-                canPin
-                  ? (pin) =>
-                      void removePin.run({ task: task.name, pin: pin.name }).then(
-                        () => taken('Đã xoá ghim'),
-                        (error: UiError) => onSay(errorText(error)),
-                      )
-                  : undefined
-              }
-            />
-            {legacy || !rights.board ? null : <CommentForm quiet label="Viết trả lời" task={task.name} onAdded={taken} />}
-          </div>
-        </Panel>
+        </WorkStage>
+        <div className="grid min-w-0 grid-cols-1 gap-4">
+          <BriefPanel data={data} options={options} nameOf={nameOf} onPriority={changePriority} onSay={onSay} />
+          <Panel title="Góp ý và lịch sử">
+            <div className="grid gap-4 p-4">
+              <Timeline
+                comments={data.comments}
+                events={data.events}
+                rounds={data.rounds}
+                nameOf={nameOf}
+                active={active}
+                setActive={setActive}
+                removing={removePin.busy}
+                onRemovePin={
+                  canPin
+                    ? (pin) =>
+                        void removePin.run({ task: task.name, pin: pin.name }).then(
+                          () => taken('Đã xoá ghim'),
+                          (error: UiError) => onSay(errorText(error)),
+                        )
+                    : undefined
+                }
+              />
+              {legacy || !rights.board ? null : <CommentForm quiet label="Viết trả lời" task={task.name} onAdded={taken} />}
+            </div>
+          </Panel>
+        </div>
       </div>
 
       <SubmitBar note={legacy ? null : sending ? <span ref={setNoteSlot} /> : nextText(data, nameOf)} over={<TaskToast message={message} onClose={onQuiet} />}>
@@ -485,15 +495,18 @@ function NextWork({ task, main, onOpen }: { task: string; main: boolean; onOpen:
   ) : null
 }
 
-/** The page before its task: the same three cards, so nothing moves when it comes. */
+/** The stage beside what there is to know of the task; under it where there is no room. */
+const BODY = 'mb-4 grid grid-cols-[minmax(0,1fr)_312px] items-start gap-4 min-[1600px]:grid-cols-[minmax(0,1fr)_372px] mid:grid-cols-[minmax(0,1fr)]'
+
+/** The page before its task: the same two cards, so nothing moves when it comes. */
 function TaskSkeleton(): ReactNode {
   return (
     <div role="status" aria-label="Đang tải task">
-      <Skeleton className="mb-2 h-7 w-2/5" />
-      <Skeleton className="mb-4 h-6 w-1/3" />
-      <div className="grid grid-cols-1 items-start gap-4 min-[821px]:max-[1180px]:grid-cols-[270px_minmax(0,1fr)] wide:max-[1760px]:grid-cols-[288px_minmax(0,1fr)_288px] min-[1760px]:grid-cols-[320px_minmax(0,1fr)_320px]">
-        {['h-[420px]', 'h-[433px]', 'h-[420px] mid:col-span-full'].map((height) => (
-          <Skeleton key={height} className={cn('rounded-card', height)} />
+      <Skeleton className="mb-2 h-8 w-2/5" />
+      <Skeleton className="mb-3.5 h-6 w-1/3" />
+      <div className={BODY}>
+        {['h-[480px]', 'h-[480px]'].map((height, index) => (
+          <Skeleton key={index} className={cn('rounded-card', height)} />
         ))}
       </div>
     </div>

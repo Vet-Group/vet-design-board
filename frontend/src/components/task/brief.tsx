@@ -4,7 +4,7 @@ import { Button, cn, FieldRow, formatNumber, formatServerDatetime, parseServerDa
 import { DESIGN_PRIORITIES, DESIGN_PRIORITY_LABEL, isOrderTask } from '../../lib/design-board-api'
 import { NAS_PATH } from '../../lib/nas-path'
 import type { DesignBoardOptions, DesignPriority, DesignTaskSheet as SheetData } from '../../types/design-board'
-import { downloadLink, Pictures } from '../design-round-images'
+import { downloadLink, Pictures, type Picture } from '../design-round-images'
 import type { NameOf } from '../design-task-decide-dialogs'
 import { briefLock, NO_RIGHT, NOT_NOW, type EditKey, type EditOpen } from './actions'
 import { lateDays } from './banners'
@@ -126,6 +126,10 @@ export function NasPath({ path }: { path: string }) {
 /** A value of the brief that is a link to a picture, the same pattern as `core.design_order.PHOTO`; the browser shows all but HEIC. */
 const PHOTO = /^https?:\/\/\S+\.(?:jpe?g|png|webp|avif|gif|heic)(?:[?#]\S*)?$/i
 const SHOWN_PHOTO = /\.(?:jpe?g|png|webp|avif|gif)(?:[?#]|$)/i
+
+/** The customer's pictures the browser can show, of those the server lets this person see. */
+export const customerPhotos = (order: SheetData['order']): Picture[] =>
+  (order?.brief ?? []).filter(({ hidden, value }) => !hidden && PHOTO.test(value.trim()) && SHOWN_PHOTO.test(value.trim())).map(({ name, value }) => ({ url: value.trim(), label: `Ảnh khách gửi: ${name}` }))
 
 /** One line of the customer's brief: its value to copy, or the customer's picture to look at and download. */
 export function BriefLine({ name, value }: { name: string; value: string }) {

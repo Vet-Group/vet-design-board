@@ -1,27 +1,93 @@
-import { lazy, Suspense, useState } from 'react'
-import { FileText } from 'lucide-react'
+import { useState, type KeyboardEvent, type ReactNode } from 'react'
+import { FileText, ZoomIn } from 'lucide-react'
 import { CHECKER, cn, fileLabel } from '@vet/ui'
+import type { DesignPin } from '../../types/design-board'
 import { fileName, videoType, type Picture } from '../design-round-images'
 import { PICTURE } from '../design-task-lark-files'
+import type { Round } from './rounds'
 
-const DesignLightbox = lazy(() => import('../design-lightbox'))
+/** The frame of a picture. Its height is the same whatever it holds, so another version never moves what is under it. */
+export const FRAME = 'relative grid h-(--frame-h) min-w-0 place-items-center overflow-hidden rounded-[10px] border border-line bg-app'
+/** The height of the two frames side by side, and of the one where they overlap, which has its slider under it. */
+export const SIDE_HEIGHT = '[--frame-h:clamp(320px,calc(100dvh-510px),620px)] mobile:[--frame-h:330px]'
+const OVER_HEIGHT = '[--frame-h:clamp(320px,calc(100dvh-550px),620px)] mobile:[--frame-h:360px]'
+/** Room for a picture in the frame: its height less the two edges. */
+const ROOM = 'max-h-[calc(var(--frame-h)-2px)] max-w-full'
 
-/** The box of the frame. Its height is the same whatever it holds: another version never moves what is under it. */
-export const FRAME_BOX = 'h-[348px] min-w-0 rounded-control border border-divider bg-app p-3 mobile:h-[264px]'
-
-/** One of the things the frame may show: the references, a version, or the files picked but not sent. */
+/** One of the things a side may show: a picture of the item, of the customer, of the request, a version, or the files picked but not sent. */
 export interface Source {
   key: string
   label: string
-  /** When it was sent, or that it was not. */
-  said?: string
+  /** When it was sent, or whose decision it had. */
+  note: string
   pictures: Picture[]
+  round?: Round
 }
 
 /** A file the browser draws, by its name; the pictures of a brief and of an item may have none. */
 export const isDrawn = (picture: Picture): boolean => !videoType(picture.url) && (picture.name === undefined || PICTURE.test(picture.name))
 
-/** The small pictures under the frame, to go from one to another. */
+/** A pin of a round as it stands on its picture, numbered by its place among the pins of the round. */
+export interface PinMark {
+  pin: DesignPin
+  n: number
+}
+export const pinMarks = (round: Round | undefined, picture: Picture | undefined): PinMark[] =>
+  (round?.pins ?? []).map((pin, index) => ({ pin, n: index + 1 })).filter(({ pin }) => pin.file_url === picture?.url)
+
+/** The look of a pin's number: a drop whose corner points at the spot. */
+export const PIN_NUMBER = 'grid size-[26px] shrink-0 place-items-center rounded-[50%_50%_50%_3px] border-2 text-[13px] font-semibold shadow-raised'
+export const pinTone = (fixed: boolean) => (fixed ? 'border-surface bg-success text-surface' : 'border-on-accent bg-accent text-on-accent')
+
+/** The numbers on a picture. Pressing one goes to what was said of that spot. */
+function Pins({ marks, active, onActive, onPin }: { marks: readonly PinMark[]; active: string | null; onActive: (name: string | null) => void; onPin: (mark: PinMark) => void }) {
+  return marks.map(({ pin, n }) => (
+    <button
+      key={pin.name}
+      type="button"
+      aria-label={`Ghim ${n}: ${pin.note}`}
+      style={{ left: `${pin.x * 100}%`, top: `${pin.y * 100}%` }}
+      onClick={() => onPin({ pin, n })}
+      onMouseEnter={() => onActive(pin.name)}
+      onMouseLeave={() => onActive(null)}
+      onFocus={() => onActive(pin.name)}
+      onBlur={() => onActive(null)}
+      // The spot is a dot, and the number stands above and to the right of it, so it never covers what it is about.
+      className="absolute size-0 border-0 bg-transparent p-0 before:absolute before:-left-1.5 before:-top-9 before:size-11 focus-visible:outline-none [&:focus-visible>span]:outline-2 [&:focus-visible>span]:outline-offset-2 [&:focus-visible>span]:outline-ring"
+    >
+      <span aria-hidden className={cn('absolute -left-1 -top-1 size-2 rounded-full border', pinTone(Boolean(pin.resolved_at)))} />
+      <span
+        aria-hidden
+        className={cn(PIN_NUMBER, 'absolute -top-7 left-0.5 origin-bottom-left transition-transform motion-reduce:transition-none', pinTone(Boolean(pin.resolved_at)), active === pin.name && 'scale-115')}
+      >
+        {n}
+      </span>
+    </button>
+  ))
+}
+
+/**
+ * One picture as large as the frame lets it be, in a box of its own shape: what stands on it (`children`) is placed in
+ * parts of the picture, not of the frame.
+ */
+export function Drawn({ picture, children }: { picture: Picture; children?: ReactNode }) {
+  const [shape, setShape] = useState<number | null>(null)
+  return (
+    <span className="relative block" style={shape ? { width: `min(100%, calc((var(--frame-h) - 2px) * ${shape}))`, aspectRatio: shape } : undefined}>
+      <img
+        src={picture.url}
+        alt={picture.label}
+        referrerPolicy="no-referrer"
+        draggable={false}
+        onLoad={({ currentTarget: image }) => (image.naturalWidth && image.naturalHeight ? setShape(image.naturalWidth / image.naturalHeight) : undefined)}
+        className={cn('block', shape ? cn('size-full', CHECKER) : ROOM)}
+      />
+      {children}
+    </span>
+  )
+}
+
+/** The small pictures under a frame, to go from one to another. */
 export function PictureStrip({ pictures, at, onAt, label }: { pictures: Picture[]; at: number; onAt: (at: number) => void; label: string }) {
   if (pictures.length < 2) return null
   return (
@@ -42,58 +108,92 @@ export function PictureStrip({ pictures, at, onAt, label }: { pictures: Picture[
   )
 }
 
-/** "So sánh": two of them side by side in the frame, the older on the left, each at its own shape in the same room. */
-export function CompareStage({ before, after }: { before: Source; after: Source }) {
-  const [at, setAt] = useState(0)
-  const [large, setLarge] = useState<number | null>(null)
-  const longer = after.pictures.length >= before.pictures.length ? after : before
-  const shown = Math.max(0, Math.min(at, longer.pictures.length - 1))
-  const sides = [before, after].map((source) => ({ source, picture: source.pictures[shown] }))
-  const drawn = sides.flatMap(({ picture }) => (picture && isDrawn(picture) ? [picture] : []))
+/** One side of the comparison: its picture with its pins, a video to play, or the name of a file no browser draws. */
+export function SideFrame({
+  source,
+  picture,
+  marks,
+  active,
+  onActive,
+  onPin,
+  onLarge,
+}: {
+  source: Source
+  picture: Picture | undefined
+  marks: readonly PinMark[]
+  active: string | null
+  onActive: (name: string | null) => void
+  onPin: (mark: PinMark) => void
+  onLarge: () => void
+}) {
+  const video = picture && videoType(picture.url)
   return (
-    <div className="flex min-w-0 flex-col gap-2">
-      <div role="group" aria-label={`So sánh ${before.label} và ${after.label}`} className={cn(FRAME_BOX, 'grid grid-cols-2 items-center gap-3')}>
-        {sides.map(({ source, picture }) => (
-          <figure key={source.key} className="m-0 flex min-w-0 flex-col items-center gap-1.5">
-            {!picture ? (
-              <span className="text-center text-[13px] text-muted">{source.pictures.length ? 'Không có ảnh này.' : 'Bản này không có ảnh.'}</span>
-            ) : drawn.includes(picture) ? (
-              <button type="button" aria-label={`Xem lớn: ${picture.label}`} title="Bấm để xem lớn" onClick={() => setLarge(drawn.indexOf(picture))} className="relative block max-w-full cursor-zoom-in border-0 bg-transparent p-0">
-                <img src={picture.url} alt={picture.label} referrerPolicy="no-referrer" className={cn('block max-h-[234px] max-w-full rounded-[8px] border border-line mobile:max-h-[168px]', CHECKER)} />
-                {(picture.pins ?? []).map((pin) => (
-                  <span
-                    key={pin.n}
-                    style={{ left: `${pin.x * 100}%`, top: `${pin.y * 100}%` }}
-                    className="pointer-events-none absolute flex size-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 border-surface bg-accent text-[12px] font-semibold text-on-accent"
-                  >
-                    <span aria-hidden>{pin.n}</span>
-                    <span className="sr-only">{`Ghim ${pin.n}: ${pin.note}`}</span>
-                  </span>
-                ))}
-              </button>
-            ) : (
-              <span className="flex max-w-full flex-col items-center gap-2 text-center text-[13px]">
-                <FileText className="size-8 text-muted" aria-hidden />
-                <span className="max-w-full truncate">{fileLabel(picture.name ?? fileName(picture.url)).short}</span>
-              </span>
-            )}
-            <figcaption className="max-w-full text-center text-[12.5px] leading-[18px]">
-              <span className="block truncate">
-                <b className="font-semibold">{source.label}</b>
-                {source.said ? <span className="text-muted">, {source.said}</span> : null}
-              </span>
-              {/* Always a line, so the two captions end level. */}
-              <span className="block min-h-[18px] text-muted">{picture?.size ?? ''}</span>
-            </figcaption>
-          </figure>
-        ))}
-      </div>
-      <PictureStrip pictures={longer.pictures} at={shown} onAt={setAt} label="Ảnh đang so sánh" />
-      {large === null ? null : (
-        <Suspense fallback={null}>
-          <DesignLightbox pictures={drawn} index={large} onClose={() => setLarge(null)} />
-        </Suspense>
+    <div className={FRAME}>
+      {!picture ? (
+        <p className="m-0 px-4 text-center text-[13.5px] text-muted">{source.round?.result_links ? 'Bản này gửi bằng link, xem bên dưới.' : 'Bản này không có ảnh.'}</p>
+      ) : isDrawn(picture) ? (
+        <Drawn key={picture.url} picture={picture}>
+          <Pins marks={marks} active={active} onActive={onActive} onPin={onPin} />
+        </Drawn>
+      ) : video ? (
+        <video src={picture.url} controls playsInline preload="metadata" aria-label={picture.label} className={ROOM} />
+      ) : (
+        <span className="flex max-w-full flex-col items-center gap-2 px-4 text-[13.5px]">
+          <FileText className="size-9 text-icon" strokeWidth={1.5} aria-hidden />
+          <span className="max-w-full truncate">{fileLabel(picture.name ?? fileName(picture.url)).short}</span>
+        </span>
       )}
+      {picture && isDrawn(picture) ? (
+        <button
+          type="button"
+          aria-label={`Xem lớn: ${picture.label}`}
+          title="Xem ảnh lớn"
+          onClick={onLarge}
+          className="absolute bottom-2 right-2 grid size-[34px] place-items-center rounded-control border border-line bg-surface text-fg hover:border-line-strong mobile:size-11"
+        >
+          <ZoomIn className="size-4" aria-hidden />
+        </button>
+      ) : null}
+    </div>
+  )
+}
+
+const ARROW = 5
+
+/** "Chồng lên nhau": the picture before laid over the one after and cut where the slider stands. */
+export function OverlayStage({ before, after, beforeNote }: { before: Picture; after: Picture; beforeNote: string }) {
+  const [at, setAt] = useState(50)
+  // An arrow goes far enough to see the difference; the pointer still stops anywhere.
+  const onKeyDown = (event: KeyboardEvent) => {
+    const by = { ArrowLeft: -ARROW, ArrowDown: -ARROW, ArrowRight: ARROW, ArrowUp: ARROW }[event.key]
+    if (!by) return
+    event.preventDefault()
+    setAt(Math.min(100, Math.max(0, at + by)))
+  }
+  return (
+    <div role="group" aria-label="So trước và sau" className={OVER_HEIGHT}>
+      <div className={FRAME}>
+        <Drawn key={after.url} picture={after} />
+        <div data-testid="before-layer" className="absolute inset-0 grid place-items-center bg-app" style={{ clipPath: `inset(0 ${100 - at}% 0 0)` }}>
+          <Drawn key={before.url} picture={before} />
+        </div>
+        <span aria-hidden className="pointer-events-none absolute inset-y-0 w-0.5 -translate-x-1/2 bg-accent" style={{ left: `${at}%` }} />
+      </div>
+      <input
+        type="range"
+        min={0}
+        max={100}
+        value={at}
+        aria-label="Kéo để so"
+        aria-valuetext={`Trước ${at}%, Sau ${100 - at}%`}
+        onChange={(event) => setAt(Number(event.target.value))}
+        onKeyDown={onKeyDown}
+        className="mt-2.5 block h-6 w-full accent-accent mobile:h-11"
+      />
+      <div className="flex justify-between gap-3 text-[13px] text-muted">
+        <span className="min-w-0 truncate">Trước, {beforeNote}</span>
+        <span className="shrink-0">Sau</span>
+      </div>
     </div>
   )
 }

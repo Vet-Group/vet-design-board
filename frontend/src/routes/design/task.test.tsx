@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { FrappeContext, type FrappeConfig } from 'frappe-react-sdk'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
@@ -118,7 +118,7 @@ const foot = () => screen.getByRole('region', { name: 'Thao tác với task' })
 const press = (name: string | RegExp) => userEvent.click(within(foot()).getByRole('button', { name }))
 const said = () => screen.getByRole('status', { name: 'Kết quả thao tác' })
 const heading = () => screen.getByRole('heading', { level: 1 }).textContent
-const step = (name: 'Trước' | 'Sau') => screen.getByRole('button', { name })
+const step = (name: 'Việc trước' | 'Việc sau') => screen.getByRole('button', { name })
 
 beforeEach(() => {
   mockViewport(1440)
@@ -192,7 +192,7 @@ describe('the page', () => {
     open('/design/task/T1', { features: ['fulfillment.design_task'], context: from(['T1', 'T2']) })
     expect(heading()).toBe('Việc T1')
     expect(screen.queryByRole('link', { name: /Việc thiết kế|Bảng thiết kế/ })).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Sau' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Việc sau' })).toBeNull()
     expect(screen.queryByRole('textbox', { name: 'Viết trả lời' })).toBeNull()
     expect(get).not.toHaveBeenCalled()
   })
@@ -352,22 +352,22 @@ describe('the list around the task', () => {
     state.tasks.T1 = task('T1')
     open('/design/task/T1', { features })
     expect(screen.getByRole('link', { name: label }).getAttribute('href')).toBe(href)
-    expect(screen.queryByRole('button', { name: 'Trước' })).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Sau' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Việc trước' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Việc sau' })).toBeNull()
   })
 
   it('walks the names with the list sent on, reading nothing', async () => {
     for (const name of ['T1', 'T2', 'T3']) state.tasks[name] = task(name)
     const context = from(['T1', 'T2', 'T3'])
     open('/design/task/T1', { context })
-    expect(screen.getByText('Task 1/3 trong hàng việc')).toBeTruthy()
-    expect(step('Trước')).toHaveProperty('disabled', true)
-    await userEvent.click(step('Sau'))
+    expect(screen.getByText('Việc 1/3')).toBeTruthy()
+    expect(step('Việc trước')).toHaveProperty('disabled', true)
+    await userEvent.click(step('Việc sau'))
     await waitFor(() => expect(heading()).toBe('Việc T2'))
     expect(JSON.parse(screen.getByTestId('where').dataset.carried!)).toEqual(context)
-    await userEvent.click(step('Sau'))
+    await userEvent.click(step('Việc sau'))
     await waitFor(() => expect(heading()).toBe('Việc T3'))
-    expect(step('Sau')).toHaveProperty('disabled', true)
+    expect(step('Việc sau')).toHaveProperty('disabled', true)
     expect(get).not.toHaveBeenCalled()
   })
 
@@ -376,27 +376,27 @@ describe('the list around the task', () => {
     for (const name of ['T25', 'T26']) state.tasks[name] = task(name)
     get.mockResolvedValue(answer([...names.slice(0, 24), 'T26'].map((name) => ({ name }))))
     open('/design/task/T25', { context: from(names, { total: 26 }) })
-    await userEvent.click(step('Sau'))
+    await userEvent.click(step('Việc sau'))
     await waitFor(() => expect(heading()).toBe('Việc T26'))
     expect(get).toHaveBeenCalledWith('vet_design_board.screens.design_board.rows', { filters: '{"open":1,"legacy":0}', start: 0, page_length: 50, order_by: 'due asc' })
-    expect(screen.getByText('Task 25/25 trong hàng việc')).toBeTruthy()
+    expect(screen.getByText('Việc 25/25')).toBeTruthy()
   })
 
   it('turns the side off that the list turns out to have nobody on', async () => {
     state.tasks.T1 = task('T1')
     get.mockResolvedValue(answer([{ name: 'T1' }]))
     open('/design/task/T1', { context: from(['T1'], { total: 2 }) })
-    await userEvent.click(step('Sau'))
-    await waitFor(() => expect(step('Sau')).toHaveProperty('disabled', true))
+    await userEvent.click(step('Việc sau'))
+    await waitFor(() => expect(step('Việc sau')).toHaveProperty('disabled', true))
     expect(heading()).toBe('Việc T1')
   })
 
   it('stops at the ends of a list it cannot read', () => {
     state.tasks.T2 = task('T2')
     open('/design/task/T2', { context: { from: 'board', back: '/design/board?view=grid', names: ['T1', 'T2'] } })
-    expect(screen.getByText('Task 2/2 đang hiện')).toBeTruthy()
-    expect(step('Trước')).toHaveProperty('disabled', false)
-    expect(step('Sau')).toHaveProperty('disabled', true)
+    expect(screen.getByText('Việc 2/2')).toBeTruthy()
+    expect(step('Việc trước')).toHaveProperty('disabled', false)
+    expect(step('Việc sau')).toHaveProperty('disabled', true)
   })
 
   it('walks with J and K as on the board, but not while typing, with Ctrl, or under a dialog', async () => {
@@ -424,12 +424,12 @@ describe('the list around the task', () => {
     state.tasks.T2 = task('T2', { status: 'in_progress' }, { actions: actions(['pause']) })
     open('/design/task/T1', { context: from(['T1', 'T2']) })
     await userEvent.type(screen.getByRole('textbox', { name: 'Viết trả lời' }), 'Đang dở')
-    await userEvent.click(step('Sau'))
+    await userEvent.click(step('Việc sau'))
     const question = await screen.findByRole('dialog', { name: 'Rời task này?' })
     await userEvent.click(within(question).getByRole('button', { name: 'Ở lại' }))
     await waitFor(() => expect(heading()).toBe('Việc T1'))
     expect(screen.getByRole('textbox', { name: 'Viết trả lời' })).toHaveProperty('value', 'Đang dở')
-    await userEvent.click(step('Sau'))
+    await userEvent.click(step('Việc sau'))
     await userEvent.click(await screen.findByRole('button', { name: 'Bỏ và rời đi' }))
     await waitFor(() => expect(heading()).toBe('Việc T2'))
     expect(screen.getByRole('textbox', { name: 'Viết trả lời' })).toHaveProperty('value', '')
@@ -442,7 +442,7 @@ describe('the list around the task', () => {
     await press('Tạm ngưng')
     fireEvent.change(await screen.findByRole('textbox', { name: /Lý do/ }), { target: { value: 'Chờ ảnh' } })
     // The dialog covers the page, so only a click sent straight to the button gets there.
-    fireEvent.click(screen.getByText('Sau'))
+    fireEvent.click(screen.getByLabelText('Việc sau'))
     fireEvent.click(await screen.findByText('Bỏ và rời đi'))
     await waitFor(() => expect(heading()).toBe('Việc T2'))
     expect(screen.queryByRole('dialog')).toBeNull()
@@ -557,21 +557,64 @@ describe('the work and the talk about it', () => {
       ],
       ...extra,
     })
-  // The first thing in the panel that has a height of its own.
-  const frame = () => screen.getByRole('region', { name: 'Thiết kế' }).querySelector('[class*="h-[348px]"]')
+  const befores = () => within(screen.getByRole('group', { name: 'Trước' }))
+  const large = () => within(screen.getByRole('region', { name: 'Thiết kế' })).getAllByRole('button', { name: /^Xem lớn/ }).map((button) => button.getAttribute('aria-label'))
 
-  it('opens on the newest version, in a frame that keeps its height from version to version', async () => {
+  it('puts the newest version on the right, beside the last thing before it, and lets the person choose what is on the left', async () => {
     state.tasks.T1 = two()
     open('/design/task/T1')
-    const versions = screen.getByRole('group', { name: 'Bản đang xem' })
-    expect(within(versions).getAllByRole('button').map((button) => button.textContent)).toEqual(['Tham khảo', 'V1', 'V2', 'So sánh'])
-    expect(within(versions).getByRole('button', { name: 'V2' }).getAttribute('aria-pressed')).toBe('true')
-    expect(frame()).toBeTruthy()
-    await userEvent.click(within(versions).getByRole('button', { name: 'V1' }))
-    expect(frame()).toBeTruthy()
+    const stage = screen.getByRole('region', { name: 'Thiết kế' })
+    expect(befores().getAllByRole('button').map((button) => button.textContent)).toEqual(['Tham khảo', 'V1'])
+    expect(befores().getByRole('button', { name: 'V1' }).getAttribute('aria-pressed')).toBe('true')
+    expect(textOf(stage)).toContain('V2, gửi 03/12/2026 08:00')
+    expect(within(stage).getAllByRole('img').map((image) => image.getAttribute('src'))).toEqual(['/files/v1.png', '/files/v2.png'])
     expect(textOf(screen.getByRole('region', { name: 'Lý do trả lại V1' }))).toContain('Chữ nhỏ')
-    await userEvent.click(within(versions).getByRole('button', { name: 'Tham khảo' }))
-    expect(frame()).toBeTruthy()
+    await userEvent.click(befores().getByRole('button', { name: 'Tham khảo' }))
+    expect(within(stage).getAllByRole('img').map((image) => image.getAttribute('src'))).toEqual(['/files/ref.png', '/files/v2.png'])
+    expect(screen.queryByRole('region', { name: 'Lý do trả lại V1' })).toBeNull()
+  })
+
+  it('lays the two over one another when asked, and at first on a phone', async () => {
+    state.tasks.T1 = two()
+    open('/design/task/T1')
+    expect(screen.queryByRole('group', { name: 'So trước và sau' })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Chồng lên nhau' }))
+    expect(within(screen.getByRole('group', { name: 'So trước và sau' })).getAllByRole('img').map((image) => image.getAttribute('src'))).toEqual(['/files/v2.png', '/files/v1.png'])
+    cleanup()
+    mockViewport(390)
+    open('/design/task/T1')
+    expect(screen.getByRole('group', { name: 'So trước và sau' })).toBeTruthy()
+    await userEvent.click(screen.getByRole('button', { name: 'Cạnh nhau' }))
+    expect(screen.queryByRole('group', { name: 'So trước và sau' })).toBeNull()
+    expect(large()).toEqual(['Xem lớn: Lần 1 · ảnh 1', 'Xem lớn: Lần 2 · ảnh 1'])
+  })
+
+  it('gives the version sent back, with its pins, to the person who has to work on it, and says there is no file yet', () => {
+    state.tasks.T1 = two({ actions: actions(['submit']) })
+    state.tasks.T1.task = { ...state.tasks.T1.task, status: 'returned', designer: DESIGNER }
+    state.tasks.T1.rounds[1] = { ...state.tasks.T1.rounds[1]!, decision: 'returned', decided_by: SELLER, decided_at: '2026-12-03 12:00:00' }
+    open('/design/task/T1')
+    expect(befores().getByRole('button', { name: 'V2' }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByRole('button', { name: 'Ghim 2: Ý P2' })).toBeTruthy()
+    expect(textOf(screen.getByRole('region', { name: 'Thiết kế' }))).toContain('chưa có file')
+    const over = screen.getByRole('button', { name: /^Chồng lên nhau/ })
+    expect(over.getAttribute('aria-disabled')).toBe('true')
+    expect(over.title).toBe('Cần ảnh ở cả hai bên mới chồng được')
+    fireEvent.click(over)
+    expect(screen.queryByRole('group', { name: 'So trước và sau' })).toBeNull()
+  })
+
+  it('has the person who holds the task begin it in the empty half', async () => {
+    state.tasks.T1 = task('T1', { status: 'todo', designer: DESIGNER }, { actions: actions(['claim']) })
+    open('/design/task/T1')
+    const stage = within(screen.getByRole('region', { name: 'Thiết kế' }))
+    expect(stage.getByText('Chưa bắt đầu')).toBeTruthy()
+    await userEvent.click(stage.getByRole('button', { name: 'Bắt đầu làm' }))
+    expect(runs.claim).toHaveBeenCalledTimes(1)
+    cleanup()
+    state.tasks.T1 = task('T1', { status: 'todo' }, { actions: actions(['claim']) })
+    open('/design/task/T1')
+    expect(screen.queryByRole('button', { name: 'Bắt đầu làm' })).toBeNull()
   })
 
   it('tells feedback and history in one line of time, the pins under their numbers on the picture', async () => {
@@ -642,7 +685,6 @@ describe('handing in on the page', () => {
   const pick = (file: File | File[], name?: string) => userEvent.upload(zone(name), file)
   const match = () => userEvent.click(within(panel()).getByLabelText('Đã khớp tên/số/màu với yêu cầu'))
   const checks = async (name: string) => within(await screen.findByRole('list', { name: `Kiểm tra ${name}` })).findAllByText(/px|DPI|Nền|nền/)
-  const picture = (name: string) => screen.getByRole('group', { name })
   const withCategory = { category: 'CAT-NAME' }
 
   it('sends the one print file of an order from the page, with no dialog', async () => {
@@ -779,29 +821,22 @@ describe('handing in on the page', () => {
     await waitFor(() => expect(textOf(said())).toContain('Đã gửi kết quả SKU-T1'))
   })
 
-  it('shows the file beside the version before it, in the frame of one version', async () => {
+  it('shows the file picked beside the version before it, each with what was read from it', async () => {
     state.tasks.T1 = orderOf('T1', { ...withCategory, status: 'returned' }, { rounds: [round({ round_no: 1, result_files: '/files/v1.png', submitted_at: '2026-12-03 08:00:00', file_check: [{ file: 'v1.png', width: 4500, height: 5100, warnings: [] }] })] })
     open('/design/task/T1')
-    const before = screen.getByRole('region', { name: 'Thiết kế' }).querySelector('[class*="h-[348px]"]')!
+    const stage = screen.getByRole('region', { name: 'Thiết kế' })
+    const pictures = () => within(stage).getAllByRole('img').map((image) => image.getAttribute('alt'))
+    expect(pictures()).toEqual(['Lần 1 · ảnh 1'])
     await pick(right())
-    const compare = picture('So sánh V1 và File mới')
-    await waitFor(() => expect(textOf(compare)).toContain('4.500×5.400 px'))
-    expect(textOf(compare)).toContain('V1, 03/12/2026 08:00')
-    expect(textOf(compare)).toContain('4.500×5.100 px')
-    expect(textOf(compare)).toContain('File mới, chưa gửi')
-    for (const height of ['h-[348px]', 'mobile:h-[264px]']) expect([before.className, compare.className].every((name) => name.split(' ').includes(height))).toBe(true)
-    const [left, other] = within(compare).getAllByRole('img').map((image) => image.className)
-    expect(left).toBe(other)
-    // The person may look at one alone, until another file comes.
-    const versions = within(picture('Bản đang xem'))
-    await userEvent.click(versions.getByRole('button', { name: 'V1' }))
-    expect(screen.queryByRole('group', { name: 'So sánh V1 và File mới' })).toBeNull()
-    await pick(small())
-    expect(picture('So sánh V1 và File mới')).toBeTruthy()
-    await userEvent.click(within(panel()).getByRole('button', { name: 'Bỏ nho.png' }))
-    // One version alone has nothing to choose from.
-    expect(screen.queryByRole('group', { name: 'Bản đang xem' })).toBeNull()
-    expect(screen.getByRole('button', { name: 'Xem lớn: Lần 1 · ảnh 1' })).toBeTruthy()
+    expect(pictures()).toHaveLength(2)
+    expect(textOf(stage)).toContain('Gửi 03/12/2026 08:00')
+    expect(textOf(stage)).toContain('4500×5100 px')
+    await userEvent.click(within(stage).getByRole('button', { name: 'Chồng lên nhau' }))
+    expect(within(stage).getByRole('group', { name: 'So trước và sau' })).toBeTruthy()
+    // Without the file there is nothing to lay over.
+    await userEvent.click(within(panel()).getByRole('button', { name: /^Bỏ / }))
+    expect(within(stage).queryByRole('group', { name: 'So trước và sau' })).toBeNull()
+    expect(pictures()).toEqual(['Lần 1 · ảnh 1'])
   })
 
   it('a link to the hand-in brings the zone up, with no dialog', () => {
@@ -840,12 +875,12 @@ describe('handing in on the page', () => {
     it('asks first, keeps all of it for who stays, and carries none of it over', async () => {
       both()
       await fill()
-      await userEvent.click(step('Sau'))
+      await userEvent.click(step('Việc sau'))
       await userEvent.click(await screen.findByRole('button', { name: 'Ở lại' }))
       expect(heading()).toBe('Việc T1')
       expect(within(panel()).getByText('a.png')).toBeTruthy()
       expect(within(panel()).getByLabelText(/Ghi chú/)).toHaveProperty('value', 'Của T1')
-      await userEvent.click(step('Sau'))
+      await userEvent.click(step('Việc sau'))
       await userEvent.click(await screen.findByRole('button', { name: 'Bỏ và rời đi' }))
       await waitFor(() => expect(heading()).toBe('Việc T2'))
       expect(within(panel()).queryByText('a.png')).toBeNull()
@@ -860,7 +895,7 @@ describe('handing in on the page', () => {
     it('asks for a picked file alone', async () => {
       both()
       await pick(right('a.png'), 'ảnh kết quả')
-      await userEvent.click(step('Sau'))
+      await userEvent.click(step('Việc sau'))
       expect(await screen.findByRole('dialog', { name: 'Rời task này?' })).toBeTruthy()
     })
 
@@ -870,7 +905,7 @@ describe('handing in on the page', () => {
       both()
       await fill()
       await userEvent.click(sendButton())
-      await userEvent.click(step('Sau'))
+      await userEvent.click(step('Việc sau'))
       await userEvent.click(await screen.findByRole('button', { name: 'Bỏ và rời đi' }))
       await waitFor(() => expect(heading()).toBe('Việc T2'))
       await act(async () => end('["FILE-a.png"]'))
@@ -885,7 +920,7 @@ describe('handing in on the page', () => {
       await fill()
       await userEvent.click(sendButton())
       await waitFor(() => expect(runs.submit).toHaveBeenCalled())
-      await userEvent.click(step('Sau'))
+      await userEvent.click(step('Việc sau'))
       await userEvent.click(await screen.findByRole('button', { name: 'Bỏ và rời đi' }))
       await waitFor(() => expect(heading()).toBe('Việc T2'))
       await act(async () => end())
@@ -919,12 +954,11 @@ it('is as wide as the queue, with a bar as wide as the frame around it', () => {
   }
 })
 
-it.each([
-  ['an order due within hours', { due_soon: true }, 'Gấp'],
-  ['an urgent task', { priority: 2 as const }, 'Ưu tiên khẩn'],
-])('says beside the status that %s is urgent', (_, extra, badge) => {
-  state.tasks.T1 = orderTask('T1', { status: 'in_progress', designer: DESIGNER, ...extra })
+it('says beside the status that a task is urgent, and its hour in the head', () => {
+  state.tasks.T1 = orderTask('T1', { status: 'in_progress', designer: DESIGNER, priority: 2, deadline: '2026-12-02 09:00:00' })
   open('/design/task/T1')
   const header = screen.getByRole('heading', { level: 1 }).closest('header')!
-  expect(within(header).getByText(badge).previousElementSibling?.textContent).toBe('Đang làm')
+  expect(within(header).getByText('Ưu tiên khẩn').previousElementSibling?.textContent).toBe('Đang làm')
+  expect(textOf(header)).toContain('Bạn đang giữ')
+  expect(textOf(header)).toContain('Hạn 02/12/2026 09:00')
 })

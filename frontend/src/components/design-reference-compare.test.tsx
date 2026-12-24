@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { allowForLoadedMachine, mockViewport, query } from '@vet/ui/test-support'
 import { DESIGNER, NOT_NOW, actions, fields, options, round, sheet } from '../test-support/design-board-fixtures'
 import type { DesignTaskSheet as SheetData } from '../types/design-board'
-import { referencePictures } from './design-reference-compare'
+import { ReferenceCompare, referencePictures } from './design-reference-compare'
 import { renderTaskPage } from '../test-support/task-page'
 
 const state: { sheet: SheetData | null } = { sheet: null }
@@ -72,24 +72,25 @@ describe('referencePictures', () => {
 
 describe('So sánh với ảnh tham khảo', () => {
   const COMPARE = 'So sánh với ảnh tham khảo'
+  const renderCompare = (data: SheetData) => render(<ReferenceCompare references={referencePictures(data)} round={data.rounds.at(-1)!} />)
 
   it('is offered only with a reference image and a result image', () => {
-    renderPage(waiting())
+    renderCompare(waiting())
     expect(screen.queryByRole('button', { name: COMPARE })).toBeNull()
     cleanup()
-    renderPage(waiting({ reference_files: ['https://files.test/brief.png'], rounds: [round({ result_files: 'https://files.test/clip.mp4' })] }))
+    renderCompare(waiting({ reference_files: ['https://files.test/brief.png'], rounds: [round({ result_files: 'https://files.test/clip.mp4' })] }))
     expect(screen.queryByRole('button', { name: COMPARE })).toBeNull()
     cleanup()
     // The PDF print file of an order task is no picture.
-    renderPage(waiting({ reference_files: ['https://files.test/brief.png'], rounds: [round({ result_files: 'https://files.test/print.pdf' })] }))
+    renderCompare(waiting({ reference_files: ['https://files.test/brief.png'], rounds: [round({ result_files: 'https://files.test/print.pdf' })] }))
     expect(screen.queryByRole('button', { name: COMPARE })).toBeNull()
     cleanup()
-    renderPage(waiting({ lark_files: LARK.filter((group) => group.field === 'lark_customer_photo') }))
+    renderCompare(waiting({ lark_files: LARK.filter((group) => group.field === 'lark_customer_photo') }))
     expect(screen.queryByRole('button', { name: COMPARE })).toBeNull()
   })
 
   it('compares a chosen reference with a chosen result, side by side, with the slider or laid over', async () => {
-    renderPage(waiting({ reference_files: ['https://files.test/brief.png'], lark_files: LARK }))
+    renderCompare(waiting({ reference_files: ['https://files.test/brief.png'], lark_files: LARK }))
     await userEvent.click(screen.getByRole('button', { name: COMPARE }))
     const view = screen.getByRole('region', { name: COMPARE })
     expect(within(view).getAllByRole('button', { pressed: false }).map((button) => button.textContent)).toContain('Thanh trượt')
@@ -113,7 +114,7 @@ describe('So sánh với ảnh tham khảo', () => {
   })
 
   it('offers only the image results of a round that also holds a PDF', async () => {
-    renderPage(waiting({ reference_files: ['https://files.test/brief.png'], rounds: [round({ result_files: 'https://files.test/print.pdf\nhttps://files.test/art.png\nhttps://files.test/back.png' })] }))
+    renderCompare(waiting({ reference_files: ['https://files.test/brief.png'], rounds: [round({ result_files: 'https://files.test/print.pdf\nhttps://files.test/art.png\nhttps://files.test/back.png' })] }))
     await userEvent.click(screen.getByRole('button', { name: COMPARE }))
     const view = screen.getByRole('region', { name: COMPARE })
     expect(within(within(view).getByRole('group', { name: 'Ảnh kết quả' })).getAllByRole('button').map((button) => button.getAttribute('aria-label'))).toEqual(['Lần 1 · ảnh 2', 'Lần 1 · ảnh 3'])
