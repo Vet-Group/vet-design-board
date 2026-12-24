@@ -154,6 +154,14 @@ describe('picking', () => {
     expect(names()).toEqual(['d.png', 'c.png', 'e.png'])
   })
 
+  it('leaves the focus on what stands there once a file is picked, and once it is taken out', async () => {
+    open(working())
+    await pick(art('mot.png'))
+    await waitFor(() => expect(document.activeElement).toBe(panel().getByLabelText('Đổi mot.png')))
+    await userEvent.click(panel().getByRole('button', { name: 'Bỏ mot.png' }))
+    await waitFor(() => expect(document.activeElement).toBe(stage().getByLabelText('Chọn file thiết kế')))
+  })
+
   it('takes a video as a link, with its field open, and no MP4', async () => {
     open(working({ work_type: 'video' }))
     expect(stage().getByText('Video gửi bằng link kết quả. Ảnh xem trước thả vào đây.')).toBeTruthy()

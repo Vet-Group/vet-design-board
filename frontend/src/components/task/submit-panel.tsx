@@ -21,6 +21,8 @@ export interface FormSlots {
 const SENT_LINE = 'Chưa gửi được. File vẫn giữ trên màn.'
 const joined = (parts: readonly string[]): string => (parts.length > 1 ? `${parts.slice(0, -1).join(', ')} và ${parts.at(-1)}` : (parts[0] ?? ''))
 
+const FILE_INPUT = 'input[type="file"]'
+
 /**
  * The hand-in on the task page itself: the place to drop a file is the empty half of the stage, and under the stage stand
  * the files, checked as they are picked, and the fields. Nothing is uploaded before the person sends. What was read from a
@@ -120,8 +122,22 @@ export function SubmitPanel({
     if (refusal) refused.current?.scrollIntoView?.({ block: 'center' })
   }, [refusal])
   useEffect(() => {
-    if (focused) slots.zone?.querySelector<HTMLElement>('input[type="file"]')?.focus()
+    if (focused) slots.zone?.querySelector<HTMLElement>(FILE_INPUT)?.focus()
   }, [focused, slots.zone])
+  // The place pressed goes with the file it took, and a file's own buttons with the file: the focus moves to what stands
+  // there now, the place to drop a file on once it is back.
+  const rows = useRef<HTMLDivElement>(null)
+  const held = useRef(images.files.length)
+  const homeless = useRef(false)
+  useEffect(() => {
+    if (images.files.length !== held.current) homeless.current = true
+    held.current = images.files.length
+    if (!homeless.current) return
+    const input = document.activeElement === document.body ? rows.current?.querySelector<HTMLElement>(FILE_INPUT) ?? slots.zone?.querySelector<HTMLElement>(FILE_INPUT) : null
+    if (document.activeElement === document.body && !input) return
+    homeless.current = false
+    input?.focus({ preventScroll: true })
+  }, [images.files, slots.zone])
   const deliver = (way: 'file' | 'link') => {
     if (images.files.length) onSay('Đã bỏ file vừa chọn vì đổi cách gửi.')
     form.deliver(way)
@@ -167,7 +183,7 @@ export function SubmitPanel({
   return (
     <section aria-label="Gửi kết quả" className="grid min-w-0 scroll-mb-24 grid-cols-1 gap-3">
       {slots.zone ? createPortal(<DropFrame picker={picker} name={name} title={title} lines={lines} wanted={lackIn('file') && !video ? `Thả ${name} vào nửa “Sau” trước khi gửi.` : null} />, slots.zone) : null}
-      <div className="min-w-0">
+      <div ref={rows} className="min-w-0">
         <h3 className="m-0 mb-2 text-[14px] font-semibold">{byLink || video ? 'Ảnh xem trước' : order ? 'Print file' : 'File thiết kế'}</h3>
         <FileRows
           picker={picker}
