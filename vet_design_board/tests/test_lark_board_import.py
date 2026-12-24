@@ -541,6 +541,19 @@ class TestReimport(ImportCase):
 		self.assertEqual((filled.design_store, filled.sku, filled.points), (task.design_store, task.sku, 1.5))
 		self.assertEqual(filled.sku_ref, task.sku_ref)
 
+	def test_the_registry_row_of_an_unchanged_sku_gets_the_first_store_too(self):
+		task = task_of("recFakeA005")
+		fields = ["design_store", "seq", "design_code"]
+		before = frappe.db.get_value(SKU, task.sku_ref, fields)
+		self.assertTrue(all(before))
+		# As if the SKU was typed before anyone chose the store: neither the task nor its registry row has one.
+		frappe.db.set_value(TASK, task.name, "design_store", None)
+		frappe.db.set_value(SKU, task.sku_ref, {"design_store": None, "seq": 0, "design_code": None})
+		self.apply(SECOND)
+		filled = task_of("recFakeA005")
+		self.assertEqual((filled.design_store, filled.sku_ref), (task.design_store, task.sku_ref))
+		self.assertEqual(frappe.db.get_value(SKU, task.sku_ref, fields), before)
+
 	def test_a_row_without_a_store_whose_points_are_locked_is_left_alone(self):
 		design_task.set_month_points_status(date(2026, 2, 1), date(2026, 2, 28), "locked")
 		task = task_of("recFakeA001")

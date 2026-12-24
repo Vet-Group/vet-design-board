@@ -457,6 +457,22 @@ def _insert(ctx: frappe._dict, row: dict) -> str:
 	return "imported"
 
 
+def _fill_sku_store(row: dict, store: str, ref: str) -> None:
+	"""Put the store, number and code of `row` on its legacy registry row when that was made before the store was known:
+	a store-limited user finds a SKU by its store."""
+	code, seq = row["store_code"], row["seq"]
+	frappe.db.set_value(
+		SKU,
+		{"name": ref, "origin": "legacy", "design_store": ["is", "not set"]},
+		{
+			"design_store": store,
+			"seq": cint(seq),
+			"design_code": core_sku.design_code(code, seq) if seq else None,
+		},
+		update_modified=False,
+	)
+
+
 def _refresh(ctx: frappe._dict, row: dict, old: frappe._dict, diff: dict, sku_moved: bool) -> str:
 	"""Bring a known task's changed Lark values over, and repoint it when its SKU changed."""
 	values = {field: value for field, value in diff.items() if field != "status"}
@@ -479,6 +495,9 @@ def _refresh(ctx: frappe._dict, row: dict, old: frappe._dict, diff: dict, sku_mo
 	)
 	if not moved:
 		return "changed_meanwhile"
+	ref = values.get("sku_ref") if sku_moved else old.sku_ref
+	if ref and "design_store" in diff:
+		_fill_sku_store(row, diff["design_store"], ref)
 	if not sku_moved:
 		return "updated"
 	if key:
