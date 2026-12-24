@@ -806,6 +806,12 @@ class TestAssigningWhatWasSeen(TaskCase):
 		)
 		self.assertCountEqual([words.split(":")[0] for words in told], ["Được giao việc", "Bình luận mới"])
 
+	def test_a_note_that_grows_as_it_is_cleaned_is_measured_as_typed(self):
+		task = self.working()
+		self.assign(task, note="x" * (design_comment.MAX_BODY - 3) + "S<M")
+		body = frappe.db.get_value(COMMENT, {"task": task}, "body")
+		self.assertEqual(len(body), design_comment.MAX_BODY + 1)
+
 	def test_an_empty_note_and_the_same_priority_write_nothing_more(self):
 		task = self.working()
 		self.assign(task, priority=0, note="  ")
@@ -845,6 +851,8 @@ class TestLegacyAndWrites(TaskCase):
 		legacy = self.legacy_task()
 		for user, call, args in (
 			(DRAWER, design_task.claim, ("todo",)),
+			# On purpose: who manages the task hears that it is only read, while the designer who holds it is answered as
+			# for a task that is not theirs (`TestPausingAsTheDesigner`).
 			(SELLER_A, design_task.pause, ("todo", "x")),
 			(SELLER_A, design_task.void, ("todo", "x")),
 			(LEAD, design_task.assign, (DRAWER, "todo")),
@@ -889,6 +897,11 @@ class TestTasksAcrossConnections(IntegrationTestCase):
 
 	stores: ClassVar[list[str]] = []
 	DESIGNER = "race-designer@example.test"
+
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		testing.make_user(DRAWER, ("VET Designer",))
 
 	def setUp(self):
 		super().setUp()
@@ -950,6 +963,42 @@ class TestTasksAcrossConnections(IntegrationTestCase):
 		self.assertEqual(doc.status, "done")
 		self.assertEqual([r.decision for r in doc.rounds], ["approved"])
 		self.assertEqual([e.idx for e in doc.events], list(range(1, doc.events_count + 1)))
+
+	def test_a_note_that_fails_after_the_move_takes_the_move_back(self):
+		task = design_task._insert(
+			{"work_type": "design", "design_store": self.code, "sku": f"MUG-{self.code}8", "product": "MUG"},
+			"created",
+		).name
+		frappe.db.commit()  # nosemgrep
+
+		def written() -> dict:
+			row = frappe.db.get_value(TASK, task, ["designer", "priority", "status", "events_count"])
+			told = frappe.db.count("Notification Log", {"document_name": task})
+			events = frappe.db.count(EVENT, {"parent": task})
+			return {
+				"row": list(row),
+				"told": told,
+				"events": events,
+				"notes": frappe.db.count(COMMENT, {"task": task}),
+			}
+
+		before, moved = written(), []
+
+		def fail(*_args):
+			moved.append((written(), len(frappe.db.after_commit)))
+			raise RuntimeError("the note is not written")
+
+		jobs = len(frappe.db.after_commit)
+		with patch.object(design_comment, "write", side_effect=fail), self.assertRaises(RuntimeError):
+			design_task.assign(task, DRAWER, "todo", seen_round=0, priority=2, note="Gấp")
+		# The move and its notice were there by then, and another connection never saw them.
+		self.assertEqual(moved[0][0]["row"][:2], [DRAWER, 2])
+		self.assertGreater(moved[0][0]["told"], before["told"])
+		self.assertGreater(moved[0][1], jobs)
+		self.assertEqual(on_another_connection(written), {"result": before})
+		frappe.db.rollback()  # what a request does with an error
+		self.assertEqual(written(), before)
+		self.assertEqual(len(frappe.db.after_commit), 0)
 
 	def test_two_tasks_move_at_once_without_waiting(self):
 		first, second = self.tasks

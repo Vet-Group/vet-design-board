@@ -1734,7 +1734,7 @@ def _actions(doc, facts: dict | None = None) -> dict:
 			return doc.status not in flow.MOVES["submit_order"][0] or (doc.status == flow.DONE) != bool(
 				cint(doc.fix_requested)
 			)
-		return action in flow.MOVES and doc.status not in flow.MOVES[action][0]
+		return action in flow.MOVES and not flow.may_move(action, doc.status, doc.paused_from)
 
 	last = doc.rounds[-1].designer if doc.rounds else None
 	sku = (
@@ -1769,8 +1769,6 @@ def _actions(doc, facts: dict | None = None) -> dict:
 		elif doc.is_legacy and not (action == "annotate" and doc.status == flow.DONE):
 			reason = READ_ONLY
 		elif not_now(action):
-			reason = NOT_NOW
-		elif action == "resume" and doc.paused_from not in flow.MOVES["pause"][0]:
 			reason = NOT_NOW
 		elif action == "claim" and (problem := flow.claim_problem(doc.work_type, doc.designer, user)):
 			reason = problem

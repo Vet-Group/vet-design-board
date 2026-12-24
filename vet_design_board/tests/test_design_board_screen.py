@@ -1488,6 +1488,15 @@ class TestSheet(BoardCase):
 		self.as_user(LEAD, design_task.pause, task, "todo", "x")
 		self.assertEqual(all_of("resume"), {DRAWER: False, DRAWER_2: False, **managers})
 		self.assertEqual(self.allowed(DRAWER, task)["resume"], design_task.PAUSED_BY_ANOTHER)
+		self.as_user(LEAD, design_task.resume, task)
+		self.as_user(DRAWER, design_task.pause, task, "todo", "x")
+		# Rows as no move leaves them: no status to go back to, or nobody known to have paused.
+		for lost in (None, "done"):
+			frappe.db.set_value(TASK, task, "paused_from", lost)
+			self.assertFalse(any(all_of("resume").values()))
+		frappe.db.set_value(TASK, task, "paused_from", "todo")
+		frappe.db.delete(EVENT, {"parent": task, "event": "paused"})
+		self.assertEqual(all_of("resume"), {DRAWER: False, DRAWER_2: False, **managers})
 
 	def test_a_person_who_handed_in_the_round_may_not_decide_it(self):
 		task = self.new(designer=SELLER_DRAWER)["task"]

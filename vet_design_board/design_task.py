@@ -576,6 +576,19 @@ def may_set_priority(doc: Document, user: str | None = None) -> bool:
 	return doc.requested_by == user or bool(PRIORITY_ROLES & set(frappe.get_roles(user)))
 
 
+def _new_priority(doc: Document, value) -> int | None:
+	"""The priority a person gives the task, or None when it has it already. Refused to who may not set one, and in a
+	status whose priority does not change, on every way there is to change it."""
+	new = _priority(value)
+	if new == cint(doc.priority):
+		return None
+	if not may_set_priority(doc):
+		raise frappe.PermissionError
+	if not flow.may_move("priority", doc.status):
+		_refuse_moved(doc.name)
+	return new
+
+
 def _same(old, new) -> bool:
 	if isinstance(new, datetime):
 		return bool(old) and get_datetime(old) == new
@@ -618,10 +631,11 @@ def set_priority(task: str, priority: int) -> str:
 	"""Change how soon a task is wanted. Only the person who asked for it, a Creative Lead and the admins may; the move
 	is refused for a task that is done, voided or taken over from Lark."""
 	doc = _task(task, "design.board.read")
-	new = _priority(priority)
+	_priority(priority)
 	if not may_set_priority(doc):
 		raise frappe.PermissionError
-	if new == cint(doc.priority):
+	new = _new_priority(doc, priority)
+	if new is None:
 		return doc.status
 	return _move(doc, "priority", doc.status, note=f"priority: {cint(doc.priority)} → {new}", priority=new)
 
@@ -641,7 +655,7 @@ def assign(
 
 	`seen_round` is the count of rounds the person saw: a task handed in since is not given on, even when its status and
 	its designer are the same again. `priority` and `note` (a comment for the designer) go with the move or not at all;
-	a task its designer already holds takes neither."""
+	a task its designer already holds takes neither, and a done one no other priority."""
 	from vet_design_board import design_comment
 
 	doc = _task(task, "design.task.manage")
@@ -656,11 +670,9 @@ def assign(
 	if designer == doc.designer:
 		return doc.status
 	notes, values, where = [f"designer: {doc.designer or ''} → {designer}"], {}, {}
-	if priority is not None and _priority(priority) != cint(doc.priority):
-		if not may_set_priority(doc):
-			raise frappe.PermissionError
-		notes.append(f"priority: {cint(doc.priority)} → {priority}")
-		values["priority"] = priority
+	if priority is not None and (new := _new_priority(doc, priority)) is not None:
+		notes.append(f"priority: {cint(doc.priority)} → {new}")
+		values["priority"] = new
 	comment = design_comment.checked(note)
 	# The database checks the round and the fix again at the write, as `design_order.cancel_fix` does.
 	if seen_round is not None:

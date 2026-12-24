@@ -274,7 +274,11 @@ class TestSummary(Reads, BoardCase):
 		)
 
 	def test_late_due_today_and_next_count_nothing_of_a_store_out_of_reach(self):
-		now, tonight = now_datetime(), f"{getdate()} 23:59:59"
+		now = now_datetime().replace(hour=15, minute=0, second=0, microsecond=0)
+		tonight = now.replace(hour=23, minute=59, second=59)
+		clock = patch.object(design_queue, "now_datetime", return_value=now)
+		clock.start()
+		self.addCleanup(clock.stop)
 		made = {}
 		for key, store, deadline in (
 			("far_late", "XYZ", now - timedelta(days=5)),
@@ -352,10 +356,13 @@ class TestSummary(Reads, BoardCase):
 		self.assertEqual((empty["overdue"], empty["due_today"], empty["next"]), (0, 0, None))
 
 	def test_late_and_due_today_and_next_do_not_follow_the_search_box(self):
-		now = now_datetime()
+		now = now_datetime().replace(hour=15, minute=0, second=0, microsecond=0)
+		clock = patch.object(design_queue, "now_datetime", return_value=now)
+		clock.start()
+		self.addCleanup(clock.stop)
 		frappe.db.set_value(TASK, {"designer": DRAWER}, "deadline", now + timedelta(days=9))
 		frappe.db.set_value(TASK, self.working, "deadline", now - timedelta(days=2))
-		frappe.db.set_value(TASK, self.todo, "deadline", f"{getdate()} 23:59:59")
+		frappe.db.set_value(TASK, self.todo, "deadline", now.replace(hour=23, minute=59, second=59))
 		# Late by the clock, but done: nobody works on it.
 		frappe.db.set_value(TASK, self.done, "deadline", now - timedelta(days=2))
 		whole = self.summary(DRAWER)

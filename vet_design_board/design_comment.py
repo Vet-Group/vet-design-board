@@ -42,9 +42,10 @@ def note_of(value) -> str | None:
 	return None if value is None or (isinstance(value, str) and not value.strip()) else body_of(value)
 
 
-def checked(value) -> str | None:
-	"""The text of a comment a person sends now, or None when left empty: `note_of`, within `PER_MINUTE`."""
-	text = note_of(value)
+def checked(value, required: bool = False) -> str | None:
+	"""The text of a comment a person sends now, within `PER_MINUTE`. Left empty it is None, or refused when `required`.
+	The one check of the text on the way: a text already cleaned may be longer than it was typed."""
+	text = body_of(value) if required else note_of(value)
 	if text is None:
 		return None
 	recent = frappe.db.count(
@@ -86,4 +87,4 @@ def add_comment(name: str, body: str) -> str:
 	doc = _task(name, "design.board.read")
 	if doc.is_legacy:
 		frappe.throw(_(READ_ONLY))
-	return post(doc.name, checked(body_of(body)))
+	return post(doc.name, checked(body, required=True))

@@ -23,7 +23,16 @@ from vet_design_board import (
 )
 from vet_design_board.core import board_free_filter as free_filter
 from vet_design_board.core import design_lark_card
-from vet_design_board.design_board_setup import CATEGORY, CREATIVE_LEAD, PRODUCT, SETTINGS, SKU, STORE, TASK
+from vet_design_board.design_board_setup import (
+	CATEGORY,
+	COMMENT,
+	CREATIVE_LEAD,
+	PRODUCT,
+	SETTINGS,
+	SKU,
+	STORE,
+	TASK,
+)
 from vet_design_board.screens import design_board, design_overview
 from vet_design_board.screens import design_points as points_screen
 from vet_design_board.tests.design_board_testing import channel_store
@@ -1174,7 +1183,26 @@ class TestOrderTaskUx(OrderTaskCase):
 		with self.assertRaisesRegex(frappe.ValidationError, "đổi trạng thái"):
 			self.as_user(*assign, seen_round=seen)
 		self.assertEqual(self.row(task).designer, DRAWER)
-		self.as_user(*assign, seen_round=seen + 1)
+
+		def written() -> tuple:
+			row = self.row(task)
+			told = frappe.db.count("Notification Log", {"document_name": task})
+			return (
+				row.designer,
+				row.priority,
+				row.events_count,
+				frappe.db.count(COMMENT, {"task": task}),
+				told,
+			)
+
+		# A done task keeps its priority, on this way as on that of its own; and then nothing else goes with it either.
+		before = written()
+		with self.assertRaisesRegex(frappe.ValidationError, "đổi trạng thái"):
+			self.as_user(CREATIVE, design_task.set_priority, task, 2)
+		with self.assertRaisesRegex(frappe.ValidationError, "đổi trạng thái"):
+			self.as_user(*assign, seen_round=seen + 1, priority=2, note="Gấp")
+		self.assertEqual(written(), before)
+		self.as_user(*assign, seen_round=seen + 1, priority=0)
 		self.assertEqual(self.row(task).designer, DESIGNER_B)
 
 	def test_the_requester_hears_that_the_link_is_ready(self):
