@@ -627,6 +627,8 @@ describe('usePrefetchDesignTask', () => {
     const opened = renderHook(() => useDesignTask('DT-READ-AHEAD'), { wrapper })
     expect(opened.result.current.loading).toBe(false)
     expect(opened.result.current.data?.task.name).toBe(sheet().task.name)
+    // the sheet reads again a frame after it opens: left on its way, that read counts in the next test
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(2))
   })
 
   it('reads a task once in 30 seconds, and again after, and tries again after a read that failed', async () => {
