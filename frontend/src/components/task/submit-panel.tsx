@@ -6,10 +6,11 @@ import type { MoveRunner } from '../../lib/design-board-api'
 import { FOOT_BUTTON } from './action-bar'
 import { ConfirmSend } from './confirm-send'
 import type { DesignBoardOptions, DesignTaskRound, DesignTaskSheet as SheetData } from '../../types/design-board'
-import { PREVIEW_TYPES, resultTakes, SendCategory, SendLinks, SendNote, type SendLack, useSendResult, type StepDone } from '../design-task-dialogs'
+import { MAX_IMAGES, PREVIEW_TYPES, resultTakes, SendCategory, SendLinks, SendNote, type SendLack, useSendResult, type StepDone } from '../design-task-dialogs'
 import type { FreshFile, useFreshFiles } from './fresh-files'
 import { takesNasLink } from './order-block'
-import { DropFrame, FileRows, useFilePicker } from './upload-zone'
+import { MockupField } from './mockup-field'
+import { DropFrame, FileRows, useFilePicker, useFocusKept } from './upload-zone'
 
 /** Where the page takes what belongs to the open form: the empty half of the stage, and at the foot what is still missing and the button. */
 export interface FormSlots {
@@ -34,6 +35,7 @@ export function SubmitPanel({
   pinned,
   ticks,
   images,
+  mockups,
   refusal,
   slots,
   next,
@@ -56,6 +58,7 @@ export function SubmitPanel({
   /** The notes of it marked as fixed, in the list under the stage. */
   ticks: readonly string[]
   images: ReturnType<typeof useFreshFiles>
+  mockups: ReturnType<typeof useFreshFiles>
   refusal: string | null
   slots: FormSlots
   /** What happens once the result is sent, for the foot when nothing is missing. */
@@ -93,6 +96,7 @@ export function SubmitPanel({
     pinned,
     ticks,
     images,
+    mockups,
     move,
     gone: () => !open.current,
     sendingRef,
@@ -107,11 +111,11 @@ export function SubmitPanel({
   /** Pressed too early: what is missing says so where it stands. */
   const [early, setEarly] = useState(false)
   /** The files the question before an order's hand-in was asked about: other files are another question. */
-  const [asking, setAsking] = useState<readonly File[] | null>(null)
-  const asked = asking !== null && asking === images.files && !form.busy && !form.lacks.length
+  const [asking, setAsking] = useState<{ files: readonly File[]; mockups: readonly File[] } | null>(null)
+  const asked = asking !== null && asking.files === images.files && asking.mockups === mockups.files && !form.busy && !form.lacks.length
   const linksField = useRef<HTMLDivElement>(null)
   const categoryField = useRef<HTMLDivElement>(null)
-  const picker = useFilePicker({ files: images.files, onChange: images.setFiles, ...(byLink ? { max: 1, types: PREVIEW_TYPES } : resultTakes(task)), busy: form.busy, quiet: quiet || asked, takeRef })
+  const picker = useFilePicker({ files: images.files, onChange: images.setFiles, ...(byLink ? { max: 1, types: PREVIEW_TYPES } : order ? resultTakes(task) : { max: MAX_IMAGES - mockups.files.length, one: false }), busy: form.busy, quiet: quiet || asked, takeRef })
   useEffect(() => {
     unsentRef.current = changed
     return () => {
@@ -124,20 +128,8 @@ export function SubmitPanel({
   useEffect(() => {
     if (focused) slots.zone?.querySelector<HTMLElement>(FILE_INPUT)?.focus()
   }, [focused, slots.zone])
-  // The place pressed goes with the file it took, and a file's own buttons with the file: the focus moves to what stands
-  // there now, the place to drop a file on once it is back.
   const rows = useRef<HTMLDivElement>(null)
-  const held = useRef(images.files.length)
-  const homeless = useRef(false)
-  useEffect(() => {
-    if (images.files.length !== held.current) homeless.current = true
-    held.current = images.files.length
-    if (!homeless.current) return
-    const input = document.activeElement === document.body ? rows.current?.querySelector<HTMLElement>(FILE_INPUT) ?? slots.zone?.querySelector<HTMLElement>(FILE_INPUT) : null
-    if (document.activeElement === document.body && !input) return
-    homeless.current = false
-    input?.focus({ preventScroll: true })
-  }, [images.files, slots.zone])
+  useFocusKept(images.files.length, () => rows.current?.querySelector<HTMLElement>(FILE_INPUT) ?? slots.zone?.querySelector<HTMLElement>(FILE_INPUT))
   const deliver = (way: 'file' | 'link') => {
     if (images.files.length) onSay('Đã bỏ file vừa chọn vì đổi cách gửi.')
     form.deliver(way)
@@ -171,7 +163,7 @@ export function SubmitPanel({
   const note = form.busy ? 'Đang tải file lên.' : form.lacks.length ? `Còn thiếu ${joined(form.lacks.map((lack) => lackName[lack]))}.` : left > 0 ? `Còn ${left} chỗ chưa đánh dấu đã sửa.` : next
   const press = () => {
     const [first] = form.lacks
-    if (!first) return order ? setAsking(images.files) : form.send()
+    if (!first) return order ? setAsking({ files: images.files, mockups: mockups.files }) : form.send()
     setEarly(true)
     const place = first === 'category' ? categoryField.current : first === 'link' || video ? linksField.current : slots.zone
     place?.querySelector<HTMLElement>('input, textarea, button')?.focus()
@@ -179,60 +171,66 @@ export function SubmitPanel({
   const checksOf = ({ facts }: FreshFile) => facts && checkAgainst(facts, specs, !order && !video)
   const words = byLink ? 'Gửi link Print file' : action
   const [entry] = images.fresh
+  const [mockup] = mockups.fresh
   const category = form.kept || !form.scored ? task.category : form.category
   return (
     <section aria-label="Gửi kết quả" className="grid min-w-0 scroll-mb-24 grid-cols-1 gap-3">
       {slots.zone ? createPortal(<DropFrame picker={picker} name={name} title={title} lines={lines} wanted={lackIn('file') && !video ? `Thả ${name} vào nửa “Sau” trước khi gửi.` : null} />, slots.zone) : null}
-      <div ref={rows} className="min-w-0">
-        <h3 className="m-0 mb-2 text-[14px] font-semibold">{byLink || video ? 'Ảnh xem trước' : order ? 'Print file' : 'File thiết kế'}</h3>
-        <FileRows
-          picker={picker}
-          name={name}
-          files={images.fresh}
-          progress={images.progress}
-          checksOf={checksOf}
-          failed={refusal !== null}
-        >
-          {refusal ? (
-            <div ref={refused} className="scroll-mb-24">
-              <Notice
-                tone="danger"
-                title={refusal}
-                action={
-                  form.lacks.length ? undefined : (
-                    <Button size="sm" className="mobile:h-11" onClick={form.send}>
-                      Gửi lại
-                    </Button>
-                  )
-                }
-              >
-                {images.files.length ? SENT_LINE : 'Chưa gửi được.'}
-              </Notice>
+      <div className="grid grid-cols-2 items-start gap-x-3.5 gap-y-3 mobile:grid-cols-1">
+        <div className="grid min-w-0 grid-cols-1 gap-3">
+          <div ref={rows} className="min-w-0">
+            <h3 className="m-0 mb-2 text-[14px] font-semibold">{byLink || video ? 'Ảnh xem trước' : order ? 'Print file' : 'File thiết kế'}</h3>
+            <FileRows
+              picker={picker}
+              name={name}
+              files={images.fresh}
+              progress={images.progress}
+              checksOf={checksOf}
+              failed={refusal !== null}
+            >
+              {refusal ? (
+                <div ref={refused} className="scroll-mb-24">
+                  <Notice
+                    tone="danger"
+                    title={refusal}
+                    action={
+                      form.lacks.length ? undefined : (
+                        <Button size="sm" className="mobile:h-11" onClick={form.send}>
+                          Gửi lại
+                        </Button>
+                      )
+                    }
+                  >
+                    {images.files.length ? SENT_LINE : 'Chưa gửi được.'}
+                  </Notice>
+                </div>
+              ) : null}
+            </FileRows>
+            {order && nas ? (
+              <Button variant="ghost" size="sm" className="-ml-2.5 mt-1.5 mobile:h-11" disabled={form.busy} onClick={() => deliver(byLink ? 'file' : 'link')}>
+                {byLink ? 'Gửi Print file ở đây' : 'File quá lớn? Gửi ảnh xem trước và link NAS'}
+              </Button>
+            ) : !order && !linking ? (
+              <Button variant="ghost" size="sm" className="-ml-2.5 mt-1.5 mobile:h-11" disabled={form.busy} onClick={() => setLinking(true)}>
+                Thêm link kết quả
+              </Button>
+            ) : null}
+          </div>
+          {byLink || linking ? (
+            <div ref={linksField}>
+              <SendLinks form={form} error={lackIn('link') ? 'Dán link NAS trước khi gửi.' : video && lackIn('file') ? 'Dán link kết quả trước khi gửi.' : undefined} />
             </div>
           ) : null}
-        </FileRows>
-        {order && nas ? (
-          <Button variant="ghost" size="sm" className="-ml-2.5 mt-1.5 mobile:h-11" disabled={form.busy} onClick={() => deliver(byLink ? 'file' : 'link')}>
-            {byLink ? 'Gửi Print file ở đây' : 'File quá lớn? Gửi ảnh xem trước và link NAS'}
-          </Button>
-        ) : !order && !linking ? (
-          <Button variant="ghost" size="sm" className="-ml-2.5 mt-1.5 mobile:h-11" disabled={form.busy} onClick={() => setLinking(true)}>
-            Thêm link kết quả
-          </Button>
-        ) : null}
-      </div>
-      {byLink || linking ? (
-        <div ref={linksField}>
-          <SendLinks form={form} error={lackIn('link') ? 'Dán link NAS trước khi gửi.' : video && lackIn('file') ? 'Dán link kết quả trước khi gửi.' : undefined} />
+          {form.scored ? (
+            <div ref={categoryField} className="min-w-0">
+              <SendCategory task={task} options={options} form={form} error={lackIn('category') ? 'Chọn loại thiết kế trước khi gửi.' : undefined} />
+            </div>
+          ) : null}
         </div>
-      ) : null}
-      <div className="grid grid-cols-2 items-start gap-3.5 mobile:grid-cols-1">
-        {form.scored ? (
-          <div ref={categoryField} className="min-w-0">
-            <SendCategory task={task} options={options} form={form} error={lackIn('category') ? 'Chọn loại thiết kế trước khi gửi.' : undefined} />
-          </div>
-        ) : null}
-        <SendNote form={form} to={noteTo} className={form.scored ? undefined : 'col-span-2 mobile:col-span-1'} />
+        <div className="grid min-w-0 grid-cols-1 gap-3">
+          <MockupField order={order} mockups={mockups} files={images.files.length} busy={form.busy} failed={refusal !== null && mockups.files.length > 0} />
+          <SendNote form={form} to={noteTo} />
+        </div>
       </div>
       {slots.note ? createPortal(<span id={noteId}>{note}</span>, slots.note) : null}
       {slots.button
@@ -249,6 +247,7 @@ export function SubmitPanel({
           entry={entry}
           soft={checksOf(entry)?.some((check) => check.soft) ?? false}
           link={byLink ? form.links.trim() : undefined}
+          mockup={mockup}
           category={options.order_categories?.find((choice) => choice.name === category)?.category_name ?? null}
           note={form.note.trim()}
           action={words}

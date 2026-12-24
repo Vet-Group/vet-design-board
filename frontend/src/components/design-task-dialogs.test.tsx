@@ -8,7 +8,7 @@ import { choose, listed } from '../test-support/combobox'
 import { DESIGNER, OTHER_DESIGNER, fields, options, round } from '../test-support/design-board-fixtures'
 import type { DesignDuplicate, DesignSkuMatch } from '../types/design-board'
 import { replacementOf } from './design-task-decide-dialogs'
-import { addImages, AnnotateStep, AssignStep, CreateTaskDialog, EditBriefStep, SubmitStep, type TaskPrefill } from './design-task-dialogs'
+import { addImages, AnnotateStep, AssignStep, CreateTaskDialog, EditBriefStep, SubmitStep, type TaskPrefill, resultTakes } from './design-task-dialogs'
 
 const runs = { create: vi.fn(), update: vi.fn(), assign: vi.fn(), submit: vi.fn(), annotate: vi.fn(), edit: vi.fn(), upload: vi.fn() }
 const lookup: { matches: DesignSkuMatch[] } = { matches: [] }
@@ -653,6 +653,12 @@ describe('steps of the sheet', () => {
       const images = screen.getByRole('list', { name: 'Ảnh kết quả lần 2' })
       expect(within(images).getAllByRole('listitem').map((row) => row.textContent)).toEqual(['front.pngThay', 'back.pngThay'])
       expect((screen.getByRole('button', { name: 'Lưu' }) as HTMLButtonElement).disabled).toBe(true)
+    })
+
+    it('leaves the mockups of the round alone, and says how many files fit beside them', async () => {
+      render(<SubmitStep task={task} round={{ ...waiting, mockups: Array.from({ length: 8 }, (_, at) => `/private/files/m${at}.png`) }} move={move as never} onBack={vi.fn()} onDone={vi.fn()} />)
+      expect(screen.getByText('Lần gửi này có 8 mockup, giữ nguyên, nên nhận tối đa 2 file.')).toBeTruthy()
+      expect(resultTakes(task, { ...waiting, mockups: ['/private/files/m.png'] }).max).toBe(7)
     })
 
     it('removes one image, puts a picked file in the place of another and adds one, against the edit the designer saw', async () => {

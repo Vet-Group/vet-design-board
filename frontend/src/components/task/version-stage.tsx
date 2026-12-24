@@ -6,11 +6,12 @@ import { shortDue } from '../../lib/due'
 import type { DesignTaskSheet as SheetData } from '../../types/design-board'
 import { referencePictures } from '../design-reference-compare'
 import { editedPictures, RoundBefore } from '../design-round-edit'
-import { downloadLink, fileName, RoundFileCheck, roundPictures, type Picture, type Review } from '../design-round-images'
+import { downloadLink, fileName, mockupPictures, RoundFileCheck, roundPictures, type Picture, type Review } from '../design-round-images'
 import { pinItemId, pinnedRound, type Pinning } from '../design-round-pins'
 import type { NameOf } from '../design-task-decide-dialogs'
 import { Segmented } from '../segmented'
 import { customerPhotos, Links } from './brief'
+import type { Marks } from './decide-panel'
 import { FRAME, isDrawn, OverlayStage, pinMarks, PictureStrip, SIDE_HEIGHT, SideFrame, type PinMark, type Source } from './compare-stage'
 import { FixList, SentBack, type Ticks } from './fix-list'
 import { freshPictures, type FreshFile } from './fresh-files'
@@ -71,7 +72,7 @@ export function WorkStage({
   /** The spots to fix, while the reader may still mark them. */
   pinning?: Pinning
   /** What the reader decides with, under the pictures; `marks` says how a spot is marked now. */
-  decision?: (marks: 'here' | 'side' | 'none') => ReactNode
+  decision?: (marks: Marks) => ReactNode
   /** Came for the newest version, which on a phone stands under the one before. */
   toAfter?: boolean
   /** What the reader marked as fixed, while they have work to hand in. */
@@ -92,6 +93,8 @@ export function WorkStage({
   const narrow = useMediaQuery('(max-width: 767px)')
   const [leftKey, setLeftKey] = useState<string | null>(null)
   const [chosenMode, setMode] = useState<'side' | 'over' | null>(null)
+  /** Whether "Sau" shows what was made, or how it looks on the product. */
+  const [look, setLook] = useState<'print' | 'mockup'>('print')
   /** Which of its pictures each source shows. */
   const [shownAt, setShownAt] = useState<Record<string, number>>({})
   /** The pin a picture is drawn up close at. */
@@ -125,9 +128,15 @@ export function WorkStage({
 
   const indexOf = (source: Source | null) => Math.max(0, Math.min(shownAt[source?.key ?? ''] ?? 0, (source?.pictures.length ?? 0) - 1))
   const pictureOf = (source: Source | null) => source?.pictures[indexOf(source)]
-  const [left, right] = [pictureOf(before), pictureOf(after)]
-  const markable = Boolean(decision && after?.round && right && isDrawn(right))
-  const overlaps = Boolean(left && right && isDrawn(left) && isDrawn(right))
+  // A mockup stands in the place of the result to be looked at: nothing is marked on it, and nothing laid over it.
+  const mocked = after?.round ? mockupPictures(after.round) : []
+  const seen: Source | null = after && look === 'mockup' && mocked.length ? { key: `${after.key}-mockup`, label: after.label, note: after.note, pictures: mocked } : after
+  const onMockup = seen !== after
+  const result = pictureOf(after)
+  const [left, right] = [pictureOf(before), pictureOf(seen)]
+  const drawnResult = Boolean(decision && after?.round && result && isDrawn(result))
+  const markable = drawnResult && !onMockup
+  const overlaps = Boolean(!onMockup && left && right && isDrawn(left) && isDrawn(right))
   const mode = overlaps ? (chosenMode ?? (narrow && !decision ? 'over' : 'side')) : 'side'
 
   // The notes the next version answers, and beside them those of the version shown on the left: that one is what the person looks at.
@@ -141,6 +150,7 @@ export function WorkStage({
     const index = source?.pictures.findIndex((picture) => picture.url === pin.file_url) ?? -1
     if (!source || index < 0) return
     if (source !== after) setLeftKey(source.key)
+    else setLook('print')
     setShownAt((now) => ({ ...now, [source.key]: index }))
     setMode('side')
     setZoomed(zoomed === pin.name ? null : pin.name)
@@ -163,7 +173,9 @@ export function WorkStage({
     <SideFrame source={source} picture={picture} marks={pinMarks(source.round, picture, source.round === told ? ticking?.fixed : undefined)} active={zoomed} onPin={(mark) => (!source.round ? undefined : markable && source === after ? toLine(source.round, mark) : zoomTo(source.round, mark))} onLarge={() => enlarge(source)} placing={markable && source === after ? pinning : undefined} />
   )
   const facts = (source: Source | null, picture: Picture | undefined) =>
-    source?.round ? <VersionFacts round={source.round} latest={source.round === latest} told={source.round === told || source.round === back} picture={picture} /> : null
+    source && source === seen && onMockup ? (
+      <SaveLink picture={picture} />
+    ) : source?.round ? <VersionFacts round={source.round} latest={source.round === latest} told={source.round === told || source.round === back} picture={picture} /> : null
 
   const beforeNote = before?.note ?? 'chưa có ảnh'
   const afterNote = after ? (after.round ? `${after.label}, ${after.note.replace(/^(Gửi|Đã)/, (word) => word.toLowerCase())}` : after.note) : working ? 'chưa có file' : ''
@@ -179,16 +191,31 @@ export function WorkStage({
       label="Cách so"
       value={mode}
       onChange={setMode}
-      textClassName={phone ? undefined : '@max-[760px]:sr-only'}
+      // With the choice of a mockup beside it, the head of "Sau" has room for the words only on a wide stage.
+      textClassName={phone ? undefined : mocked.length ? '@max-[1100px]:sr-only' : '@max-[760px]:sr-only'}
       options={[
         { key: 'side', label: 'Cạnh nhau', icon: Columns2 },
-        { key: 'over', label: 'Chồng lên nhau', icon: SquareSplitHorizontal, off: overlaps ? undefined : 'Cần ảnh ở cả hai bên mới chồng được' },
+        { key: 'over', label: 'Chồng lên nhau', icon: SquareSplitHorizontal, off: overlaps ? undefined : onMockup ? 'Chuyển về Hình in mới chồng được' : 'Cần ảnh ở cả hai bên mới chồng được' },
       ]}
     />
   )
-  const title = (name: string, note: string) => (
+  const looks = mocked.length ? (
+    <Segmented
+      strong
+      label="Xem trên Sau"
+      value={onMockup ? 'mockup' : 'print'}
+      onChange={setLook}
+      className="shrink-0"
+      options={[
+        { key: 'print', label: 'Hình in' },
+        { key: 'mockup', label: 'Mockup' },
+      ]}
+    />
+  ) : null
+  const title = (name: string, note: string, choice: ReactNode = null) => (
     <>
       <h2 className="m-0 shrink-0 text-[15px] font-semibold">{name}</h2>
+      {choice}
       <span className="min-w-0 flex-1 basis-0 truncate text-[13px] text-muted" title={note || undefined}>
         {note}
       </span>
@@ -213,7 +240,7 @@ export function WorkStage({
             </span>
           </div>
           <div className="flex min-h-9 min-w-0 items-center gap-2">
-            {title('Sau', afterNote)}
+            {title('Sau', afterNote, looks)}
             {compared}
           </div>
         </div>
@@ -242,6 +269,7 @@ export function WorkStage({
           </Side>
           <Side innerRef={afterSide}>
             {heading('Sau', afterNote)}
+            {phone && looks ? <div>{looks}</div> : null}
             {start ? (
               <Quiet title="Chưa bắt đầu">
                 <span>Bấm bắt đầu để {isOrder ? 'Fulfillment' : nameOf(task.requested_by)} biết bạn đang làm và mở chỗ thả file.</span>
@@ -265,10 +293,10 @@ export function WorkStage({
                 </span>
               </Quiet>
             ) : (
-              frame(after, right)
+              frame(seen!, right)
             )}
-            {strip(after, 'Sau')}
-            {facts(after, right)}
+            {strip(seen, 'Sau')}
+            {facts(seen, right)}
           </Side>
         </div>
       )}
@@ -290,7 +318,7 @@ export function WorkStage({
           />
         ) : null}
         {decision ? (
-          decision(!markable ? 'none' : mode === 'over' ? 'side' : 'here')
+          decision(!drawnResult ? 'none' : onMockup ? 'print' : mode === 'over' ? 'side' : 'here')
         ) : after?.round?.pins?.length ? (
           <FixList
             title={`${whoTold(after.round)} đã dặn ở V${after.round.round_no}`}
@@ -317,19 +345,22 @@ const Side = ({ innerRef, children }: { innerRef?: RefObject<HTMLDivElement | nu
   </div>
 )
 
+const SaveLink = ({ picture }: { picture: Picture | undefined }) =>
+  picture ? (
+    <a {...downloadLink(picture.url)} className="inline-flex min-w-0 max-w-full items-center gap-1.5 self-start text-[13px] font-medium text-fg underline decoration-line-strong underline-offset-2 mobile:min-h-11">
+      <Download className="size-4 shrink-0" aria-hidden />
+      <span className="truncate">Tải {fileLabel(picture.name ?? fileName(picture.url)).short}</span>
+      {picture.mark === 'added' ? <Badge tone="info">Mới</Badge> : null}
+    </a>
+  ) : null
+
 /** What came with a version besides its picture: the file to download, its links, what was read from it, and why it was sent back. */
 function VersionFacts({ round, latest, told, picture }: { round: Round; latest: boolean; /** What was said of it stands under the stage. */ told: boolean; picture: Picture | undefined }) {
   const sentBack = round.decision === 'returned' || round.decision === 'withdrawn'
   return (
     <div className="flex min-w-0 flex-col gap-2 text-[13px] empty:hidden">
       <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 empty:hidden">
-      {picture ? (
-        <a {...downloadLink(picture.url)} className="inline-flex min-w-0 max-w-full items-center gap-1.5 self-start font-medium text-fg underline decoration-line-strong underline-offset-2 mobile:min-h-11">
-          <Download className="size-4 shrink-0" aria-hidden />
-          <span className="truncate">Tải {fileLabel(picture.name ?? fileName(picture.url)).short}</span>
-          {picture.mark === 'added' ? <Badge tone="info">Mới</Badge> : null}
-        </a>
-      ) : null}
+      <SaveLink picture={picture} />
       {picture && round.file_check?.length === 1 ? <RoundFileCheck unnamed round={round} /> : null}
       </div>
       {round.result_links ? <Links text={round.result_links} /> : null}

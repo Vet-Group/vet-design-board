@@ -19,6 +19,9 @@ const CLEAR = {
   onFocus: (event: FocusEvent<HTMLElement>) => event.currentTarget.scrollIntoView?.({ block: 'nearest' }),
 }
 
+/** How a spot is marked now: on the picture; once the pictures stand side by side again, or the result shows in the place of its mockup; or not at all (a video, a link). */
+export type Marks = 'here' | 'side' | 'print' | 'none'
+
 /**
  * What the reader decides with, under the version itself: the spots they marked on it, each a line to write in, and what they
  * say of the whole. A line is saved when it is left or on Enter; the decision waits for them.
@@ -35,8 +38,7 @@ export function DecidePanel({
 }: {
   round: DesignTaskRound
   pinning: Pinning
-  /** How spots are marked now: on the picture, after the pictures stand side by side again, or not at all (a video, a link). */
-  marks: 'here' | 'side' | 'none'
+  marks: Marks
   note: string
   onNote: (note: string) => void
   noteRef: RefObject<HTMLTextAreaElement | null>
@@ -49,7 +51,7 @@ export function DecidePanel({
   const count = pins.length + (draft ? 1 : 0)
   const placeOf = pinPlace(round)
   const mine = pins.every((pin) => pin.mine)
-  const title = count ? `${mine ? 'Bạn đánh dấu' : 'Đã đánh dấu'} ${count} chỗ` : marks === 'none' ? null : marks === 'here' ? 'Cần sửa chỗ nào thì bấm vào đúng chỗ đó trên hình “Sau”' : 'Muốn đánh dấu chỗ cần sửa thì chuyển về Cạnh nhau'
+  const title = count ? `${mine ? 'Bạn đánh dấu' : 'Đã đánh dấu'} ${count} chỗ` : marks === 'none' ? null : marks === 'here' ? 'Cần sửa chỗ nào thì bấm vào đúng chỗ đó trên hình “Sau”' : marks === 'print' ? 'Muốn đánh dấu chỗ cần sửa thì chuyển về Hình in' : 'Muốn đánh dấu chỗ cần sửa thì chuyển về Cạnh nhau'
   const errorId = useId()
   const draftField = useRef<HTMLInputElement>(null)
   // Each click on the picture comes here, to say what is wrong at that spot.

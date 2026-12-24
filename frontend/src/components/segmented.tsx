@@ -29,7 +29,7 @@ export function Segmented<K extends string>({
           type="button"
           aria-pressed={key === value}
           aria-disabled={off ? true : undefined}
-          title={off}
+          title={off ?? (Icon && textClassName ? text : undefined)}
           onClick={() => (off ? undefined : onChange(key))}
           className={cn(
             'inline-flex flex-auto items-center justify-center gap-1.5 whitespace-nowrap rounded-[6px] border px-2.5 text-[13px] font-medium',

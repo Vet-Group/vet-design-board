@@ -194,6 +194,19 @@ describe('the page of an order task', () => {
     await waitFor(() => expect(runs.submit).toHaveBeenCalledWith({ task: 'DT-0001', seen_status: 'in_progress', result_links: undefined, result_files: JSON.stringify(['FILE-front.png']), note: undefined, category: 'CAT-WRAP', fixed_pins: undefined }))
   })
 
+  it('shows the mockup in the question, says where it goes, and sends it beside the Print file', async () => {
+    renderPage(orderSheet({ task: orderTask({ status: 'in_progress', category: 'CAT-WRAP' }), actions: actions(['submit'], REFUSED, NOT_NOW) }))
+    runs.submit.mockResolvedValue({ status: 'done', state: 'taken_in' })
+    await userEvent.upload(zone(), png())
+    await userEvent.upload(within(panel()).getByLabelText('Chọn mockup'), new File(['x'], 'ao.jpg', { type: 'image/jpeg' }))
+    await userEvent.click(sendButton())
+    const question = await screen.findByRole('dialog', { name: 'Gửi vào đơn SO-0042?' })
+    expect(within(question).getByRole('img', { name: 'Mockup sắp gửi' })).toBeTruthy()
+    expect(within(question).getByText('Fulfillment thấy mockup trên dòng đơn. Mockup không phải Print file.')).toBeTruthy()
+    await userEvent.click(within(question).getByRole('button', { name: 'Gửi vào đơn SO-0042' }))
+    await waitFor(() => expect(runs.submit).toHaveBeenCalledWith(expect.objectContaining({ result_files: JSON.stringify(['FILE-front.png']), mockups: JSON.stringify(['FILE-ao.jpg']) })))
+  })
+
   it('sends no category with the hand-in when a lead set it after the claim', async () => {
     renderPage(orderSheet({ task: orderTask({ status: 'in_progress', category: 'CAT-WRAP', category_locked: true }), actions: actions(['submit'], REFUSED, NOT_NOW) }))
     runs.submit.mockResolvedValue({ status: 'done', state: 'taken_in' })

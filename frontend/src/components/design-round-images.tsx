@@ -83,6 +83,15 @@ export const roundPictures = (round: DesignTaskRound): Picture[] => {
     })
 }
 
+/** The pictures of the work on the product that came with a round. */
+export const mockupPictures = (round: DesignTaskRound): Picture[] =>
+  (round.mockups ?? []).map((url, index, all) => ({
+    url,
+    label: `Mockup V${round.round_no}${all.length > 1 ? ` · ảnh ${index + 1}` : ''}`,
+    name: fileName(url),
+    ...(round.thumbs?.[url] ? { preview: round.thumbs[url] } : {}),
+  }))
+
 /**
  * The pictures of one round, or of the brief: pressing one opens them all in the lightbox from that one, so the arrow
  * keys move between the pictures of the same round. `small` thumbnails with their download, `medium` tiles with the

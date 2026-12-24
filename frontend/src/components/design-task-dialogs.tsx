@@ -39,7 +39,8 @@ import type { DesignBoardOptions, DesignCategoryOption, DesignOrderTakeIn, Desig
 /** The longest theme the server keeps (`design_task.THEME_LENGTH`) and the most a brief may ask for. */
 const THEME_LENGTH = 140
 const MAX_QUANTITY = 1000
-const MAX_IMAGES = 10
+/** The most files of one round, its mockups among them (`design_task.MAX_FILES`). */
+export const MAX_IMAGES = 10
 /** What the print file of an order task may be (`take_in_board_file` reads a PNG, a JPG or a PDF). */
 const PRINT_FILE_TYPES = ['image/png', 'image/jpeg', 'application/pdf'] as const
 /** The preview that goes with a link to the print file on the NAS (`design_order.PREVIEW_TYPES`). */
@@ -339,7 +340,7 @@ export const skippedText = (skipped: number, max: number, types?: readonly strin
  * the round leaves room for), of `types` (images when none).
  */
 export function resultTakes(task: DesignTaskFields, round?: DesignTaskRound): { max: number; types?: readonly string[] } {
-  if (round) return { max: Math.max(0, MAX_IMAGES - roundFiles(round).length) }
+  if (round) return { max: Math.max(0, MAX_IMAGES - (round.mockups?.length ?? 0) - roundFiles(round).length) }
   return isOrderTask(task) ? { max: 1, types: PRINT_FILE_TYPES } : { max: MAX_IMAGES }
 }
 
@@ -1045,6 +1046,7 @@ export function useSendResult({
   options,
   pinned,
   images,
+  mockups,
   move,
   gone,
   sendingRef,
@@ -1057,6 +1059,8 @@ export function useSendResult({
   options?: DesignBoardOptions | null
   pinned?: DesignTaskRound
   images: PickedImages
+  /** The pictures of the work on the product, where the form has a field for them. */
+  mockups?: PickedImages
   move: MoveRunner
   gone?: () => boolean
   /** True from the call that hands the result in to its answer. */
@@ -1094,7 +1098,7 @@ export function useSendResult({
     ...(scored && !kept && category === '' ? ['category' as const] : []),
   ]
   /** Something was entered that leaving would lose. */
-  const changed = linked || picked || note.trim() !== '' || category !== first || fixed.join() !== ticked.join()
+  const changed = linked || picked || Boolean(mockups?.files.length) || note.trim() !== '' || category !== first || fixed.join() !== ticked.join()
   const deliver = (next: OrderDelivery) => {
     setDelivery(next)
     images.setFiles([])
@@ -1102,6 +1106,7 @@ export function useSendResult({
   const send = () =>
     void step.run(async () => {
       const resultFiles = await images.upload()
+      const mockupFiles = mockups?.files.length ? await mockups.upload() : undefined
       if (gone?.()) throw { kind: 'server', status: 0, title: 'Máy chủ báo lỗi', detail: 'Task đã đổi trạng thái, tải lại để xem.' } satisfies UiError
       const sent = order && !byLink ? undefined : links.trim() || undefined
       if (sendingRef) sendingRef.current = true
@@ -1112,6 +1117,7 @@ export function useSendResult({
             seen_status: task.status,
             result_links: sent,
             result_files: resultFiles,
+            mockups: mockupFiles,
             note: note.trim() || undefined,
             category: scored && !kept ? category || undefined : undefined,
             fixed_pins: pins.length ? JSON.stringify(fixed) : undefined,
@@ -1296,6 +1302,8 @@ function EditResultStep({ task, round: opened, dropped, move, onBack, onDone }: 
   // edit count with the images shown here; the server refuses the stale edit instead.
   const [round] = useState(opened)
   const before = roundFiles(round)
+  /** Its mockups stay as they are, and count among the files of the round. */
+  const shown = round.mockups?.length ?? 0
   const [links, setLinks] = useState(round.result_links ?? '')
   const [slots, setSlots] = useState<Slot[]>(() => before.map((url) => ({ key: url, url })))
   const [added, setAdded] = useState<File[]>([])
@@ -1410,7 +1418,8 @@ function EditResultStep({ task, round: opened, dropped, move, onBack, onDone }: 
         </ul>
       ) : null}
       <div ref={addZone}>
-        <ImagesField label="Thêm ảnh" files={added} onChange={setAdded} progress={progress && progress.slice(swapped.length)} max={Math.max(0, MAX_IMAGES - kept.length)} seed={dropped} />
+        <ImagesField label="Thêm ảnh" files={added} onChange={setAdded} progress={progress && progress.slice(swapped.length)} max={Math.max(0, MAX_IMAGES - shown - kept.length)} seed={dropped} />
+        {shown ? <p className="m-0 mt-1.5 text-[13px] text-muted">{`Lần gửi này có ${shown} mockup, giữ nguyên, nên nhận tối đa ${MAX_IMAGES - shown} file.`}</p> : null}
       </div>
       <Field label="Ghi chú (không bắt buộc)" hint="Hiện thành bình luận.">
         <Textarea rows={3} maxLength={MAX_NOTE} value={note} onChange={(event) => setNote(event.target.value)} />

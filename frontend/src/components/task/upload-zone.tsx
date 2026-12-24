@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type DragEvent, type ReactNode, type RefObject } from 'react'
-import { Check, CloudUpload, FileText, Info, Plus, TriangleAlert } from 'lucide-react'
+import { Check, CloudUpload, FileText, Info, Plus, TriangleAlert, type LucideIcon } from 'lucide-react'
 import { Button, CHECKER, cn, formatNumber } from '@vet/ui'
 import { MAX_UPLOAD_BYTES, tooLarge } from '../../lib/design-board-api'
 import type { FileCheck } from '../../lib/file-facts'
@@ -30,6 +30,8 @@ export function useFilePicker({
   files,
   onChange,
   max,
+  one = max === 1,
+  heaviest = MAX_UPLOAD_BYTES,
   types,
   busy,
   quiet,
@@ -38,6 +40,9 @@ export function useFilePicker({
   files: readonly File[]
   onChange: (files: File[]) => void
   max: number
+  /** It never holds more than one. Where `max` is only the room there is now, say so: one file more is then added, not put in the place of the others. */
+  one?: boolean
+  heaviest?: number
   types?: readonly string[]
   /** The files are on their way: they stay as they are. */
   busy: boolean
@@ -47,16 +52,15 @@ export function useFilePicker({
   takeRef?: RefObject<((files: File[]) => void) | null>
 }): FilePicker {
   const [left, setLeft] = useState<string | null>(null)
-  const one = max === 1
   const put = (others: File[], incoming: File[], room: number, at = others.length) => {
     if (busy || !incoming.length) return
-    const heavy = incoming.filter((file) => file.size > MAX_UPLOAD_BYTES)
+    const heavy = incoming.filter((file) => file.size > heaviest)
     const light = incoming.filter((file) => !heavy.includes(file))
     const { files: taken, skipped } = addImages([], light, room, types)
     const valid = addImages([], light, light.length, types).files.length
     setLeft(
       heavy.length
-        ? (tooLarge(heavy[0]!).detail ?? null)
+        ? (tooLarge(heavy[0]!, heaviest).detail ?? null)
         : !skipped
           ? null
           : one && valid > 1
@@ -183,6 +187,8 @@ export function FileRows({
   progress,
   checksOf,
   failed,
+  empty = 'Chưa có, thả vào nửa “Sau” ở trên.',
+  more = 'Thêm file',
   children,
 }: {
   picker: FilePicker
@@ -191,9 +197,13 @@ export function FileRows({
   files: readonly FreshFile[]
   progress: number[] | null
   /** Null while the file is being read. */
-  checksOf: (file: FreshFile) => FileCheck[] | null
+  checksOf?: (file: FreshFile) => FileCheck[] | null
   /** The last send did not go through. */
   failed: boolean
+  /** What stands there with no file picked. */
+  empty?: ReactNode
+  /** The words of the button that takes another. */
+  more?: string
   children?: ReactNode
 }) {
   return (
@@ -202,7 +212,7 @@ export function FileRows({
         <ul aria-label={`${name} đã chọn`} className="m-0 grid list-none grid-cols-1 gap-2 p-0">
           {files.map((entry, index) => {
             const { file, url } = entry
-            const checks = checksOf(entry)
+            const checks = checksOf?.(entry)
             const sent = progress?.[index]
             return (
               <li key={url || index} className="grid min-w-0 grid-cols-1 gap-1.5">
@@ -240,6 +250,7 @@ export function FileRows({
                     <span aria-hidden className="absolute inset-x-0 bottom-0 h-1 bg-danger" />
                   ) : null}
                 </div>
+                {!checksOf ? null : (
                 <ul aria-label={`Kiểm tra ${file.name}`} className="m-0 flex list-none flex-wrap gap-x-3.5 gap-y-1 p-0 text-[13px]">
                   {(checks ?? [{ level: 'info' as const, text: 'Đang đọc file' }]).map(({ level, text }) => {
                     const Sign = SIGN[level]
@@ -251,17 +262,20 @@ export function FileRows({
                     )
                   })}
                 </ul>
+                )}
                 {checks?.some((check) => check.soft) ? <p className="m-0 rounded-control bg-warn-bg px-3 py-2 text-[13px] text-warn">File này in ra có thể bị mờ. Vẫn gửi được, nhưng nên xuất lại đúng cỡ.</p> : null}
               </li>
             )
           })}
         </ul>
+      ) : typeof empty !== 'string' ? (
+        empty
       ) : (
         <div className="flex min-w-0 items-center gap-2.5 rounded-[10px] border border-dashed border-line p-[7px] text-[14px] text-muted">
           <span className="grid size-[46px] shrink-0 place-items-center rounded-[6px] bg-app">
             <FileText className="size-[18px] text-icon" aria-hidden />
           </span>
-          Chưa có, thả vào nửa “Sau” ở trên.
+          {empty}
         </div>
       )}
       {files.length ? <Left text={picker.left} /> : null}
@@ -269,7 +283,7 @@ export function FileRows({
         <Button variant="secondary" size="sm" className="justify-self-start has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring mobile:h-11" asChild>
           <label className="cursor-pointer">
             <Plus className="size-4" aria-hidden />
-            Thêm file
+            {more}
             <Pick picker={picker} label={`Thêm ${name}`} multiple onPick={picker.add} />
           </label>
         </Button>
@@ -277,4 +291,49 @@ export function FileRows({
       {children}
     </div>
   )
+}
+
+/** A row to press in place of the files a field does not have yet. A file dropped on the page is for the result, wherever it lands. */
+export function PickRow({ picker, name, icon: Icon, children }: { picker: FilePicker; name: string; icon: LucideIcon; children: ReactNode }) {
+  const off = picker.busy || picker.full
+  return (
+    <>
+      <label
+        className={cn(
+          'flex min-w-0 items-center gap-2.5 rounded-[10px] border border-dashed border-line-control p-[7px] text-[14px] transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring',
+          off ? 'cursor-not-allowed opacity-60' : 'cursor-pointer hover:border-ink',
+        )}
+      >
+        <span className="grid size-[46px] shrink-0 place-items-center rounded-[6px] bg-app">
+          <Icon className="size-[18px] text-icon" aria-hidden />
+        </span>
+        {children}
+        <Pick picker={picker} label={`Chọn ${name}`} multiple={!picker.one} off={off} onPick={picker.add} />
+      </label>
+      <Left text={picker.left} />
+    </>
+  )
+}
+
+/**
+ * The place pressed goes with the file it took, and a file's own buttons with the file: the focus moves to what stands
+ * there now, the place to pick one once it is back.
+ */
+export function useFocusKept(count: number, find: () => HTMLElement | null | undefined): void {
+  const held = useRef(count)
+  const homeless = useRef(false)
+  const latest = useRef(find)
+  useEffect(() => {
+    latest.current = find
+  })
+  useEffect(() => {
+    if (count !== held.current) homeless.current = true
+    held.current = count
+    if (!homeless.current) return
+    const lost = document.activeElement === document.body
+    const place = lost ? latest.current() : null
+    if (lost && !place) return
+    homeless.current = false
+    place?.focus({ preventScroll: true })
+  })
 }

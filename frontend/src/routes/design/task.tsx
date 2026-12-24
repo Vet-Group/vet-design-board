@@ -251,6 +251,7 @@ function TaskBody({
   const asked = query.get('step')
   const [creating, setCreating] = useState<TaskPrefill | null>(null)
   const images = useFreshFiles()
+  const mockups = useFreshFiles()
   const [refusal, setRefusal] = useState<string | null>(null)
   /** The task as it was when its result went: the form comes back only with what the server says after that. */
   const [sent, setSent] = useState<SheetData | null>(null)
@@ -270,8 +271,9 @@ function TaskBody({
     latestTurn.current = () => {
       if (sendingRef.current || (turn.round === data.rounds.length && turn.designer === task.designer)) return
       setTurn({ round: data.rounds.length, designer: task.designer })
-      if (!images.files.length) return
+      if (!images.files.length && !mockups.files.length) return
       images.setFiles([])
+      mockups.setFiles([])
       onSay(`Đã bỏ file vừa chọn vì task ${turn.designer === task.designer ? 'đã có lần gửi mới' : 'đã đổi người giữ'}.`)
     }
   })
@@ -391,6 +393,13 @@ function TaskBody({
           images.setFiles(files)
         },
       }}
+      mockups={{
+        ...mockups,
+        setFiles: (files) => {
+          setRefusal(null)
+          mockups.setFiles(files)
+        },
+      }}
       refusal={refusal}
       slots={{ zone: zoneSlot, note: noteSlot, button: buttonSlot }}
       next={isOrderTask(task) ? 'Gửi xong là file vào thẳng đơn, không ai duyệt lại.' : `Gửi xong ${requester} sẽ duyệt.`}
@@ -406,6 +415,7 @@ function TaskBody({
         setSent(data)
         setRefusal(null)
         images.setFiles([])
+        mockups.setFiles([])
         done(text)
       }}
       onFail={(error) => {

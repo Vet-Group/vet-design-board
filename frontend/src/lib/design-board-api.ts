@@ -634,7 +634,7 @@ export const useUnclaimDesignTask = (): Mutation<{ task: string; seen_status: st
   useHolderMove(DESIGN_BOARD_METHOD.unclaim)
 export const useSubmitDesignTask = (): Mutation<
   /** `fixed_pins`: a JSON list of the pins of the earlier round the designer ticked as fixed. */
-  { task: string; seen_status: string; result_links?: string; result_files?: string; note?: string; fixed_pins?: string; category?: string },
+  { task: string; seen_status: string; result_links?: string; result_files?: string; mockups?: string; note?: string; fixed_pins?: string; category?: string },
   DesignTaskStatus | { status: DesignTaskStatus; state: DesignOrderTakeIn }
 > => useMutation(DESIGN_BOARD_METHOD.submit)
 
@@ -742,13 +742,17 @@ export const useLockDesignPoints = (): Mutation<{ tasks: string }, { locked: str
  */
 export const MAX_UPLOAD_BYTES = 50 * 1024 * 1024
 
-export function tooLarge(file: File): UiError {
+/** The heaviest mockup the server takes: it makes the small picture of it (`task_cover.MAX_BYTES`). */
+export const MAX_MOCKUP_BYTES = 40 * 1024 * 1024
+
+export function tooLarge(file: File, most = MAX_UPLOAD_BYTES): UiError {
   const size = (file.size / 1024 / 1024).toFixed(1).replace('.', ',')
+  const limit = most / 1024 / 1024
   return {
     kind: 'server',
     status: 413,
-    title: 'File quá 50 MB',
-    detail: `${file.name} nặng ${size} MB. Giảm dung lượng file xuống dưới 50 MB, hoặc gửi link file thay cho file.`,
+    title: `File quá ${limit} MB`,
+    detail: `${file.name} nặng ${size} MB. Giảm dung lượng file xuống dưới ${limit} MB${most === MAX_UPLOAD_BYTES ? ', hoặc gửi link file thay cho file' : ''}.`,
   }
 }
 

@@ -232,6 +232,8 @@ export interface DesignBoardFilters {
   all_done?: 1
   /** Only the tasks with a picture on their card. */
   cover?: 1
+  /** Only the done tasks whose newest round has a mockup, which is then the picture of their card. */
+  mockup?: 1
   /** 1: high and urgent, 2: urgent only. */
   priority?: 1 | 2
   /** The urgent ones first in each column of the board. */
@@ -343,6 +345,8 @@ export interface DesignTaskRound {
   pins?: DesignPin[]
   /** Result image URL -> its small WebP preview; one not made yet fails to load and the original shows instead. */
   thumbs?: Record<string, string>
+  /** Private URLs of the pictures of the work on the product that came with the round; they are no result. */
+  mockups?: string[]
 }
 
 /** A note pinned on a point of one result image; `x` and `y` are fractions of its width and height. */

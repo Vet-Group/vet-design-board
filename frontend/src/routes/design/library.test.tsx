@@ -91,6 +91,20 @@ describe('the library', () => {
     await waitFor(() => expect(last()).toMatchObject({ filters: { ...LIBRARY, design_store: 'E2EDS', product: 'MUG', find: 'mug-1' }, page: 1 }))
   })
 
+  it('shows the designs on the product instead, from the first page, and says when none has a mockup', async () => {
+    state.total = 60
+    open('/design/library?page=2&store=E2EDS')
+    await userEvent.click(screen.getByRole('button', { name: 'Trên sản phẩm' }))
+    await waitFor(() => expect(last()).toEqual({ filters: { status: 'done', mockup: 1, legacy: 0, design_store: 'E2EDS' }, page: 1, sort: 'done_day desc' }))
+    expect(screen.getByText('60 thiết kế có mockup khớp bộ lọc, mới nhất trước.')).toBeTruthy()
+    state.rows = []
+    state.total = 0
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Store' }), '')
+    expect(await screen.findByText('Chưa có mockup nào.')).toBeTruthy()
+    await userEvent.click(screen.getByRole('button', { name: 'Hình in' }))
+    await waitFor(() => expect(last().filters).toEqual(LIBRARY))
+  })
+
   it('offers a way out of filters nothing matches, and none when it is empty', async () => {
     state.rows = []
     open('/design/library?store=E2EDS')
@@ -150,6 +164,26 @@ describe('a design of the library', () => {
     expect(within(dialog).getByRole('link', { name: 'front.png' })).toBeTruthy()
     // Only the picture is drawn.
     expect(within(dialog).getAllByRole('img')).toHaveLength(1)
+  })
+
+  it('opens on the mockup from the mockups, saves the one in view, and shows the file at a press', async () => {
+    state.rounds = [round({ result_links: NAS, result_files: '/private/files/art.png', mockups: ['/private/files/shirt.jpg'] })]
+    open('/design/library?show=mockup')
+    const dialog = await see()
+    const saved = () => within(dialog).getByRole('link', { name: 'Tải file' }).getAttribute('href')
+    expect(within(dialog).getByRole('img').getAttribute('src')).toBe('/private/files/shirt.jpg')
+    expect(saved()).toContain('shirt.jpg&download=1')
+    // The path on the NAS is that of the print file, not of the picture in view.
+    expect(within(dialog).queryByRole('button', { name: 'Chép đường dẫn NAS' })).toBeNull()
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Hình in' }))
+    expect(within(dialog).getByRole('img').getAttribute('src')).toBe('/private/files/art.png')
+    expect(saved()).toContain('art.png&download=1')
+    expect(within(dialog).getByRole('button', { name: 'Chép đường dẫn NAS' })).toBeTruthy()
+  })
+
+  it('offers no choice for a design with no mockup', async () => {
+    open()
+    expect(within(await see()).queryByRole('button', { name: 'Trên sản phẩm' })).toBeNull()
   })
 
   it('copies the path of a file on the NAS', async () => {

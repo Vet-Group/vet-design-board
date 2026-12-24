@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { UiError } from '@vet/ui'
 import { allowForLoadedMachine, mockViewport, query } from '@vet/ui/test-support'
-import { MAX_UPLOAD_BYTES } from '../../lib/design-board-api'
+import { MAX_MOCKUP_BYTES, MAX_UPLOAD_BYTES } from '../../lib/design-board-api'
 import { actions, DESIGNER, fields, options, OTHER_DESIGNER, round, sheet } from '../../test-support/design-board-fixtures'
 import { pngFile } from '../../test-support/image-files'
 import { renderTaskPage } from '../../test-support/task-page'
@@ -160,6 +160,51 @@ describe('picking', () => {
     await waitFor(() => expect(document.activeElement).toBe(panel().getByLabelText('Đổi mot.png')))
     await userEvent.click(panel().getByRole('button', { name: 'Bỏ mot.png' }))
     await waitFor(() => expect(document.activeElement).toBe(stage().getByLabelText('Chọn file thiết kế')))
+  })
+
+  it('takes one mockup of an order, puts another in its place, and measures nothing on it', async () => {
+    open(orderWork())
+    const field = () => panel().getByLabelText<HTMLInputElement>(/^(Chọn mockup|Đổi )/)
+    expect(field().multiple).toBe(false)
+    expect(panel().getByRole('heading', { name: 'Mockup không bắt buộc' })).toBeTruthy()
+    await userEvent.upload(field(), new File(['x'], 'mockup.psd', { type: 'image/vnd.adobe.photoshop' }), { applyAccept: false })
+    expect(panel().getByText(/chỉ nhận PNG, JPG hoặc WebP/)).toBeTruthy()
+    const heavy = art('nang.png')
+    Object.defineProperty(heavy, 'size', { value: MAX_MOCKUP_BYTES + 1 })
+    await userEvent.upload(field(), heavy)
+    expect(panel().getByText('nang.png nặng 40,0 MB. Giảm dung lượng file xuống dưới 40 MB.')).toBeTruthy()
+    await userEvent.upload(field(), art('ao.png'))
+    expect(panel().queryByRole('list', { name: 'Kiểm tra ao.png' })).toBeNull()
+    expect(panel().queryByLabelText('Thêm mockup')).toBeNull()
+    await userEvent.upload(panel().getByLabelText('Đổi ao.png'), art('coc.png'))
+    expect(within(panel().getByRole('list', { name: 'mockup đã chọn' })).getAllByText(/\.png$/).map((name) => name.textContent)).toEqual(['coc.png'])
+    // It is no Print file: that one is still missing.
+    expect(stage().getByLabelText('Chọn Print file')).toBeTruthy()
+  })
+
+  it('takes nine mockups beside one file, and no more than ten files in all', async () => {
+    open(working())
+    await userEvent.upload(panel().getByLabelText('Chọn mockup'), Array.from({ length: 11 }, (_, index) => art(`m${index}.png`)))
+    const mockups = () => within(panel().getByRole('list', { name: 'mockup đã chọn' })).getAllByText(/^m\d+\.png$/)
+    expect(mockups()).toHaveLength(9)
+    await pick([art('a.png'), art('b.png')])
+    expect(within(panel().getByRole('list', { name: 'file thiết kế đã chọn' })).getAllByText(/^\w\.png$/)).toHaveLength(1)
+    // With room for one more, that one is added; it does not take the place of what is there.
+    await userEvent.click(panel().getByRole('button', { name: 'Bỏ m0.png' }))
+    await userEvent.upload(panel().getByLabelText('Thêm file thiết kế'), art('c.png'))
+    expect(within(panel().getByRole('list', { name: 'file thiết kế đã chọn' })).getAllByText(/^\w\.png$/).map((name) => name.textContent)).toEqual(['a.png', 'c.png'])
+    expect(mockups()).toHaveLength(8)
+  })
+
+  it('sends the mockups beside the result, and never in the place of it', async () => {
+    open(working())
+    await userEvent.upload(panel().getByLabelText('Chọn mockup'), art('ao.png'))
+    await userEvent.click(send())
+    expect(stage().getByRole('alert').textContent).toContain('trước khi gửi')
+    expect(runs.upload).not.toHaveBeenCalled()
+    await pick(art())
+    await userEvent.click(send())
+    await waitFor(() => expect(runs.submit).toHaveBeenCalledWith(expect.objectContaining({ result_files: '["FILE-art.png"]', mockups: '["FILE-ao.png"]' })))
   })
 
   it('takes a video as a link, with its field open, and no MP4', async () => {

@@ -1,5 +1,5 @@
-import { ChevronLeft, ChevronRight, Copy, Download, ExternalLink, FileText } from 'lucide-react'
-import { createSerializer, parseAsInteger, parseAsString, useQueryStates } from 'nuqs'
+import { ChevronLeft, ChevronRight, Copy, Download, ExternalLink, FileText, Images, Shirt } from 'lucide-react'
+import { createSerializer, parseAsInteger, parseAsString, parseAsStringLiteral, useQueryStates } from 'nuqs'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
@@ -24,8 +24,9 @@ import {
   useBoot,
   useMediaQuery,
 } from '@vet/ui'
-import { downloadLink, fileName, Pictures, roundPictures, videoType } from '../../components/design-round-images'
+import { downloadLink, fileName, mockupPictures, Pictures, roundPictures, videoType } from '../../components/design-round-images'
 import { FactList } from '../../components/fact-list'
+import { Segmented } from '../../components/segmented'
 import { TaskTile, TileGrid, TileSkeleton } from '../../components/task-tile'
 import { KindTag } from '../../components/task-tags'
 import { Links } from '../../components/task/brief'
@@ -48,11 +49,18 @@ const URL_STATE = {
   store: parseAsString,
   product: parseAsString,
   page: parseAsInteger.withDefault(1),
+  /** The designs as they look on the product; absent: the designs themselves. */
+  show: parseAsStringLiteral(['mockup']),
   /** The design open in the popup, so the way back from its task leads to it. */
   item: parseAsString,
 }
 const addressOf = createSerializer(URL_STATE)
 const NO_STORES: DesignStoreOption[] = []
+type Look = 'print' | 'mockup'
+const LOOKS = [
+  { key: 'print', label: 'Hình in', icon: Images },
+  { key: 'mockup', label: 'Trên sản phẩm', icon: Shirt },
+] as const
 const PICK = 'w-[170px] mobile:w-[calc(50%-4px)]'
 
 /** Thư viện thiết kế (`/design/library`): the finished designs of the stores a person may read, to get their files again. */
@@ -72,7 +80,8 @@ function LibraryScreen({ mayLookup }: { mayLookup: boolean }) {
   // A done task with a fix asked is not "done" to the server, so it is not here until the fix is in.
   const filters: DesignBoardFilters = {
     status: 'done',
-    cover: 1,
+    // The mockup is then the picture of a row, and a design with no picture of its own may have one.
+    ...(url.show ? { mockup: 1 } : { cover: 1 }),
     legacy: 0,
     ...(url.store && { design_store: url.store }),
     ...(url.product && { product: url.product }),
@@ -112,16 +121,19 @@ function LibraryScreen({ mayLookup }: { mayLookup: boolean }) {
       <div className="[&>div]:mb-4">
       <PageHeader
         title={LABEL}
-        subtitle={rows.data && (total || filtered) ? `${formatNumber(total)} thiết kế đã xong${filtered ? ' khớp bộ lọc' : ''}, mới nhất trước.` : '\u00a0'}
+        subtitle={rows.data && (total || filtered) ? `${formatNumber(total)} thiết kế ${url.show ? 'có mockup' : 'đã xong'}${filtered ? ' khớp bộ lọc' : ''}, mới nhất trước.` : '\u00a0'}
         actions={
-          mayLookup ? (
-            <Button size="touch" asChild>
-              <Link to="/catalog-lookup">
-                Dữ liệu cơ sở
-                <ExternalLink className="size-4" aria-hidden />
-              </Link>
-            </Button>
-          ) : null
+          <>
+            <Segmented<Look> strong label="Xem" value={url.show ?? 'print'} onChange={(look) => void setUrl({ show: look === 'mockup' ? look : null, page: null })} options={LOOKS} />
+            {mayLookup ? (
+              <Button size="touch" asChild>
+                <Link to="/catalog-lookup">
+                  Dữ liệu cơ sở
+                  <ExternalLink className="size-4" aria-hidden />
+                </Link>
+              </Button>
+            ) : null}
+          </>
         }
       />
       </div>
@@ -175,7 +187,7 @@ function LibraryScreen({ mayLookup }: { mayLookup: boolean }) {
           </>
         ) : (
           <section aria-label={LABEL} className="grid justify-items-center gap-3 rounded-card border border-line bg-surface px-4 py-10 text-center">
-            <p className="m-0 text-[14px] font-medium text-fg">{filtered ? 'Không có thiết kế nào khớp bộ lọc' : 'Chưa có thiết kế nào xong'}</p>
+            <p className="m-0 text-[14px] font-medium text-fg">{filtered ? 'Không có thiết kế nào khớp bộ lọc' : url.show ? 'Chưa có mockup nào.' : 'Chưa có thiết kế nào xong'}</p>
             {filtered ? <Button onClick={() => void setUrl({ q: null, store: null, product: null, page: null })}>Xoá lọc</Button> : null}
           </section>
         )}
@@ -191,6 +203,7 @@ function LibraryScreen({ mayLookup }: { mayLookup: boolean }) {
             before={names[at - 1]}
             after={at < 0 ? undefined : names[at + 1]}
             onShow={open}
+            first={url.show ?? 'print'}
           />
         ) : null}
       </Dialog>
@@ -210,6 +223,7 @@ function DesignPopup({
   before,
   after,
   onShow,
+  first,
 }: {
   name: string
   row?: DesignTaskRow
@@ -220,14 +234,21 @@ function DesignPopup({
   before?: string
   after?: string
   onShow: (name: string) => void
+  /** What the list behind it shows. */
+  first: Look
 }) {
+  // Kept from one design to the next; one with no mockup shows its file.
+  const [look, setLook] = useState(first)
   const sheet = useDesignTask(name)
   const task = sheet.data?.task.name === name ? sheet.data.task : undefined
   const round = task && sheet.data ? lastRound(sheet.data) : undefined
-  const files = round ? roundPictures(round) : []
+  const mocked = round ? mockupPictures(round) : []
+  const onMockup = look === 'mockup' && mocked.length > 0
+  const files = onMockup ? mocked : round ? roundPictures(round) : []
   const drawn = files.filter(isDrawn)
   const only = files.length === 1 ? files[0] : undefined
-  const path = nasPathOf(round?.result_links)
+  // The path leads to the file of the design, not to the picture in view.
+  const path = onMockup ? null : nasPathOf(round?.result_links)
   // Of one design: the next one has not been copied.
   const [copied, setCopied] = useState<{ name: string; ok: boolean } | null>(null)
   const copy = (text: string) =>
@@ -248,6 +269,8 @@ function DesignPopup({
           {({ task: read }) => (
             <div className="grid grid-cols-[minmax(0,1fr)_300px] items-start gap-5 mobile:grid-cols-1">
               {drawn.length ? <Pictures pictures={drawn} size={drawn.length === 1 ? 'large' : 'medium'} /> : <p className="m-0 grid min-h-40 place-items-center rounded-card border border-line text-[14px] text-muted">Chưa có ảnh để xem</p>}
+              <div className="grid min-w-0 gap-3.5">
+              {mocked.length ? <Segmented<Look> strong label="Xem thiết kế" className="justify-self-start" value={onMockup ? 'mockup' : 'print'} onChange={setLook} options={LOOKS} /> : null}
               <FactList
                 rows={[
                   ['Sản phẩm', productOf(read.product) || '—'],
@@ -259,6 +282,7 @@ function DesignPopup({
                   round?.result_links ? ['Link kết quả', <Links key="links" text={round.result_links} />] : null,
                 ]}
               />
+              </div>
             </div>
           )}
         </QueryState>

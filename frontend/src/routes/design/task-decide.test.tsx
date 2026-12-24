@@ -304,6 +304,31 @@ describe('marking what to fix', () => {
     expect(within(panel()).getByText('Muốn đánh dấu chỗ cần sửa thì chuyển về Cạnh nhau')).toBeTruthy()
   })
 
+  it('shows the mockup of the version only to look at, and leads back to the result to mark a spot', async () => {
+    const data = waiting({ pins: [pin('P1')] })
+    data.rounds[1]!.mockups = ['/private/files/shirt.jpg']
+    open(data)
+    const after = () => within(screen.getByRole('region', { name: 'Thiết kế' }))
+    await userEvent.click(after().getByRole('button', { name: 'Mockup' }))
+    expect(after().getByRole('img', { name: 'Mockup V2' }).getAttribute('src')).toBe('/private/files/shirt.jpg')
+    expect(screen.queryByRole('button', { name: /^Bấm vào hình/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Ghim 1: Ý P1' })).toBeNull()
+    expect(screen.getByRole('link', { name: 'Tải shirt.jpg' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /^Chồng lên nhau/ }).getAttribute('aria-disabled')).toBe('true')
+    // What was said of the result stays, and a word may be added.
+    expect(lines()).toHaveLength(1)
+    await userEvent.click(after().getByRole('button', { name: 'Hình in' }))
+    expect(picture()).toBeTruthy()
+  })
+
+  it('says how to mark a spot while the mockup shows', async () => {
+    const data = waiting()
+    data.rounds[1]!.mockups = ['/private/files/shirt.jpg']
+    open(data)
+    await userEvent.click(screen.getByRole('button', { name: 'Mockup' }))
+    expect(within(panel()).getByText('Muốn đánh dấu chỗ cần sửa thì chuyển về Hình in')).toBeTruthy()
+  })
+
   it('has words only for a version with no picture', () => {
     open(waiting({ files: null }))
     expect(screen.queryByRole('button', { name: /^Bấm vào hình/ })).toBeNull()
