@@ -429,10 +429,13 @@ def request_fix(design, placement, note) -> dict:
 # ---------------------------------------------------------------- the designer's submit
 
 
-def submit_order(doc, seen_status: str, links, files: list[tuple[str, str]], note, category=None) -> dict:
+def submit_order(
+	doc, seen_status: str, links, files: list[tuple[str, str]], note, category=None, mockups=None
+) -> dict:
 	"""The designer of order task `doc` hands in the print file, in one of two ways: the one file, which vet_erp takes
 	in, or a preview image with one link to the file on the NAS, which leaves the order as it is. Then the task is done
-	(and paid by its category, the first time; `category` may change it until then). Any refusal rolls every write of
+	(and paid by its category, the first time; `category` may change it until then). `mockups` is at most one image of the
+	work on the product: it stays on the round, vet_erp never takes it in. Any refusal rolls every write of
 	the submit back. Answers the status and what became of the file (`taken_in`, `duplicate`, `kept_existing` or
 	`link`)."""
 	from vet_design_board import design_comment, file_check, task_cover
@@ -444,9 +447,10 @@ def submit_order(doc, seen_status: str, links, files: list[tuple[str, str]], not
 		frappe.throw(_(NO_FILE))
 	file, url = files[0]
 	# As `design_task._own_files`, by the URL and the name both: a File with the bytes of another keeps that one's URL.
-	shown = (urlsplit(url).path, frappe.db.get_value("File", file, "file_name") if file else url)
-	if by_link and any(mimetypes.guess_type(n or "")[0] not in PREVIEW_TYPES for n in shown):
+	names = (urlsplit(url).path, frappe.db.get_value("File", file, "file_name") if file else url)
+	if by_link and any(mimetypes.guess_type(n or "")[0] not in PREVIEW_TYPES for n in names):
 		frappe.throw(_(NOT_PREVIEW))
+	shown = design_task.with_mockups(files, mockups, 1)
 	if seen_status != doc.status or (doc.status == flow.DONE) != fix:
 		design_task._refuse_moved(doc.name, "submit")
 	try:
@@ -471,6 +475,7 @@ def submit_order(doc, seen_status: str, links, files: list[tuple[str, str]], not
 		"fix_requested": 0,
 		"fix_note": None,
 		"order_key": None,
+		"has_mockup": int(bool(shown)),
 	}
 	event_note = None
 	if not fix:
@@ -483,6 +488,7 @@ def submit_order(doc, seen_status: str, links, files: list[tuple[str, str]], not
 	frappe.db.savepoint(SAVEPOINT)
 	try:
 		design_task._attach(doc.name, files)
+		design_task._attach(doc.name, shown, design_task.MOCKUP)
 		if by_link:
 			state = "link"
 		else:
@@ -498,7 +504,11 @@ def submit_order(doc, seen_status: str, links, files: list[tuple[str, str]], not
 			flow.DONE,
 			event={"event": EVENT_OF.get(state, "file_kept"), "note": event_note},
 			where={"designer": (user,), "fix_requested": (int(fix),), "events_count": (doc.events_count,)},
-			new_round={"result_links": links if by_link else None, "result_files": url},
+			new_round={
+				"result_links": links if by_link else None,
+				"result_files": url,
+				design_task.MOCKUP: design_task._lines(shown),
+			},
 			**values,
 		)
 		if not moved:
@@ -509,7 +519,7 @@ def submit_order(doc, seen_status: str, links, files: list[tuple[str, str]], not
 	if note:
 		design_comment.write(doc.name, note)
 	task_cover.queue(doc.name, tell=True)  # the UPDATE of `_attach` runs no File event
-	task_cover.queue_thumbs(doc.name, [url])
+	task_cover.queue_thumbs(doc.name, [url, *(mockup for _name, mockup in shown)])
 	file_check.queue(doc.name)
 	design_task_notice.after_move(doc.name, BELL_OF.get(state, "submit_order_kept"))
 	return {"status": flow.DONE, "state": state}

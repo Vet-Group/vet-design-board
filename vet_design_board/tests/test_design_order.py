@@ -20,6 +20,7 @@ from vet_design_board import (
 	design_task,
 	design_task_notice,
 	design_withdraw,
+	task_cover,
 )
 from vet_design_board.core import board_free_filter as free_filter
 from vet_design_board.core import design_lark_card
@@ -35,7 +36,13 @@ from vet_design_board.design_board_setup import (
 )
 from vet_design_board.screens import design_board, design_overview
 from vet_design_board.screens import design_points as points_screen
-from vet_design_board.tests.design_board_testing import channel_store
+from vet_design_board.tests.design_board_testing import (
+	channel_store,
+	not_mockups,
+	picture,
+	private_upload,
+)
+from vet_design_board.tests.test_design_task_flow import file_bytes
 
 DRAWER, APPROVER, OUTSIDER, DESIGN = (
 	testing.DRAWER,
@@ -1233,3 +1240,105 @@ class TestOrderTaskUx(OrderTaskCase):
 		frappe.db.set_value(CATEGORY, self.harder, "design_kind", " Trả đơn ")
 		task = self.open()["task"]
 		self.assertEqual(self.as_user(DRAWER, design_task.claim, task, "todo", self.harder), "in_progress")
+
+
+class TestMockup(OrderTaskCase):
+	"""One picture of the work on the product beside the print file: it stays on the round and never enters the order."""
+
+	def mockup(self, user=DRAWER, data: bytes | None = None, name: str = "mockup.png", **values):
+		return self.as_user(user, private_upload, data or picture(), name, **values)
+
+	def assert_nothing_written(self, task: str, *files) -> None:
+		self.assertEqual((self.row(task).status, self.events(task)), ("in_progress", ["created", "claimed"]))
+		self.assertEqual(frappe.db.count("VET Design Task Round", {"parent": task}), 0)
+		for file in files:
+			self.assertFalse(frappe.db.get_value("File", file.name, "attached_to_name"))
+
+	def test_the_print_file_goes_into_the_order_and_the_mockup_stays_on_the_round(self):
+		task, mockup = self.claimed(), self.mockup()
+		with patch.object(
+			design_order.erp_design,
+			"take_in_board_file",
+			wraps=design_order.erp_design.take_in_board_file,
+		) as taken:
+			self.assertEqual(self.hand_in(task, mockups=[mockup.name])["state"], "taken_in")
+		self.assertEqual(taken.call_count, 1)
+		self.assertNotIn(mockup.name, taken.call_args.args)
+		round_ = frappe.get_doc(TASK, task).rounds[0]
+		self.assertEqual(round_.mockup_files, mockup.file_url)
+		self.assertNotIn(mockup.file_url, round_.result_files)
+		self.assertEqual(
+			frappe.db.get_value("File", mockup.name, ["attached_to_name", "attached_to_field"]),
+			(task, design_task.MOCKUP),
+		)
+		self.assertEqual(frappe.db.count("VET Artwork", {"parent": DESIGN}), 1)
+
+	def test_what_is_no_mockup_of_an_order_task_is_refused_and_nothing_is_written(self):
+		task = self.claimed()
+		free = [self.mockup(), self.mockup()]
+		public = self.mockup(is_private=0)
+		taken = self.mockup(attached_to_doctype="User", attached_to_name=DRAWER)
+		for reason, names in {
+			"two": [file.name for file in free],
+			"PDF": [self.mockup(data=file_bytes("mockup.pdf"), name="mockup.pdf").name],
+			"of another person": [self.mockup(user=DESIGNER_B).name],
+			"public": [public.name],
+			"attached": [taken.name],
+		}.items():
+			with self.subTest(reason), self.assertRaises(frappe.ValidationError):
+				self.hand_in(task, mockups=names)
+			self.assert_nothing_written(task, *free)
+		both = self.board_file(self.master(), "front.png", DRAWER)
+		with self.assertRaisesRegex(frappe.ValidationError, "không vừa là"):
+			self.as_user(
+				DRAWER,
+				design_task.submit,
+				task,
+				"in_progress",
+				result_files=[both.name],
+				mockups=[both.name],
+			)
+		with self.assertRaisesRegex(frappe.ValidationError, "ít nhất|đúng một file"):
+			self.as_user(DRAWER, design_task.submit, task, "in_progress", mockups=[free[0].name])
+		self.assert_nothing_written(task, both, *free)
+
+	def test_a_mockup_is_judged_by_its_bytes(self):
+		task = self.claimed()
+		for reason, (data, name) in not_mockups().items():
+			file = self.mockup(data=data, name=name)
+			with self.subTest(reason), self.assertRaisesRegex(frappe.ValidationError, "Mockup phải là"):
+				self.hand_in(task, mockups=[file.name])
+			self.assert_nothing_written(task, file)
+		file = self.mockup()
+		with (
+			patch.object(task_cover, "MAX_PIXELS", 8 * 8 - 1),
+			self.assertRaisesRegex(frappe.ValidationError, "quá lớn"),
+		):
+			self.hand_in(task, mockups=[file.name])
+		self.assert_nothing_written(task, file)
+
+	def test_a_print_file_vet_erp_refuses_leaves_both_uploads_free(self):
+		task, mockup = self.claimed(), self.mockup()
+		wrong = self.board_file(GIF, "front.png", DRAWER)
+		with self.assertRaisesRegex(frappe.ValidationError, "not the PNG or JPG"):
+			self.as_user(
+				DRAWER,
+				design_task.submit,
+				task,
+				"in_progress",
+				result_files=[wrong.name],
+				mockups=[mockup.name],
+			)
+		self.assert_nothing_written(task, wrong, mockup)
+		self.assertEqual(self.hand_in(task, mockups=[mockup.name])["state"], "taken_in")
+
+	def test_of_two_requests_with_one_upload_the_second_is_refused(self):
+		task, mockup = self.claimed(), self.mockup()
+		# Both read the upload while it was free.
+		first, second = (
+			self.as_user(DRAWER, design_task._mockups, [mockup.name], 1),
+			self.as_user(DRAWER, design_task._mockups, [mockup.name], 1),
+		)
+		self.as_user(DRAWER, design_task._attach, task, first, design_task.MOCKUP)
+		with self.assertRaisesRegex(frappe.ValidationError, "Tải ảnh lên trước"):
+			self.as_user(DRAWER, design_task._attach, task, second, design_task.MOCKUP)

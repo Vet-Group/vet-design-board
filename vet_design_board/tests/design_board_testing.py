@@ -2,8 +2,12 @@
 one store, a designer, the creative lead, HR, someone outside the board), the product `MUG` and a category worth two
 points. Every test runs inside a savepoint that is rolled back after it, so each one starts from the same stores."""
 
+import io
+import os
+
 import frappe
 from frappe.tests import IntegrationTestCase
+from PIL import Image
 from vet_erp.contract import testing
 
 from vet_design_board import design_task
@@ -40,6 +44,31 @@ def __getattr__(name: str) -> str:
 
 
 CATEGORY_NAME = "Mug thường"
+
+
+def picture(kind: str = "PNG", size: tuple[int, int] = (8, 8)) -> bytes:
+	"""An image of its own bytes each time: Frappe gives two uploads of the same bytes one URL."""
+	out = io.BytesIO()
+	Image.new("RGB", size, tuple(os.urandom(3))).save(out, kind)
+	return out.getvalue()
+
+
+def private_upload(data: bytes, name: str = "mockup.png", **values):
+	"""A File of the session user with `data`, private and attached to nothing unless `values` say otherwise."""
+	return frappe.get_doc(
+		{"doctype": "File", "file_name": name, "content": data, "is_private": 1, **values}
+	).insert(ignore_permissions=True)
+
+
+def not_mockups() -> dict[str, tuple[bytes, str]]:
+	"""Uploads whose name says a picture a mockup may be and whose bytes say otherwise, by what is wrong."""
+	return {
+		"text": (b"not a picture " + os.urandom(4).hex().encode(), "mockup.png"),
+		"GIF": (picture("GIF"), "mockup.png"),
+		"BMP": (picture("BMP"), "mockup.png"),
+		"TIFF": (picture("TIFF"), "mockup.png"),
+		"PNG named JPG": (picture("PNG"), "mockup.jpg"),
+	}
 
 
 def channel_store(code: str) -> None:

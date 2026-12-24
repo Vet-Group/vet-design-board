@@ -16,7 +16,7 @@ from pypdf import PdfWriter
 from vet_erp.contract import access, testing
 from vet_erp.contract.testing import on_another_connection
 
-from vet_design_board import design_comment, design_sku, design_task
+from vet_design_board import design_comment, design_sku, design_task, task_cover
 from vet_design_board.design_board_setup import (
 	CATEGORY,
 	COMMENT,
@@ -42,6 +42,9 @@ from vet_design_board.tests.design_board_testing import (
 	SELLER_A,
 	SELLER_B,
 	DesignBoardCase,
+	not_mockups,
+	picture,
+	private_upload,
 )
 
 SELLER_DRAWER, DRAWER_2 = (testing.email(f"desboard-{n}") for n in ("seller-drawer", "drawer-2"))
@@ -889,6 +892,80 @@ class TestLegacyAndWrites(TaskCase):
 			frappe.get_doc(
 				{"doctype": TASK, "work_type": "order", "is_legacy": 1, "status": "done", "legacy_key": "k1"}
 			).insert(ignore_permissions=True)
+
+
+class TestMockups(TaskCase):
+	"""Pictures of the work on the product, sent beside the result of a round."""
+
+	def setUp(self):
+		super().setUp()
+		self.task = self.new(designer=DRAWER)["task"]
+		self.as_user(DRAWER, design_task.claim, self.task, "todo")
+
+	def mockups(self, count: int) -> list[str]:
+		return [self.as_user(DRAWER, private_upload, picture()).name for _ in range(count)]
+
+	def submit(self, results: int = 1, **kwargs):
+		files = [self.as_user(DRAWER, private_upload, picture(), "result.png").name for _ in range(results)]
+		return self.as_user(
+			DRAWER, design_task.submit, self.task, "in_progress", result_files=files, **kwargs
+		)
+
+	def assert_not_sent(self) -> None:
+		self.assertEqual(
+			(self.field(self.task, "status"), self.field(self.task, "rounds_count")), ("in_progress", 0)
+		)
+		self.assertEqual(frappe.db.count("File", {"attached_to_name": self.task}), 0)
+
+	def test_a_round_takes_nine_mockups_and_ten_files_in_all(self):
+		many = self.mockups(design_task.MAX_FILES)
+		for results, count, said in ((1, 10, "tối đa 9 mockup"), (2, 9, "tính cả mockup")):
+			with self.subTest(results=results), self.assertRaisesRegex(frappe.ValidationError, said):
+				self.submit(results, mockups=many[:count])
+			self.assert_not_sent()
+		self.assertEqual(self.submit(1, mockups=many[:9]), "submitted")
+		round_ = frappe.get_doc(TASK, self.task).rounds[0]
+		self.assertEqual(len(round_.mockup_files.splitlines()), 9)
+		self.assertEqual(len(round_.result_files.splitlines()), 1)
+		self.assertEqual(self.field(self.task, "has_mockup"), 1)
+		self.assertEqual(
+			frappe.db.count("File", {"attached_to_name": self.task, "attached_to_field": design_task.MOCKUP}),
+			9,
+		)
+
+	def test_a_mockup_goes_with_a_link_and_never_alone(self):
+		(mockup,) = self.mockups(1)
+		with self.assertRaisesRegex(frappe.ValidationError, "ít nhất một link"):
+			self.submit(0, mockups=[mockup])
+		self.assert_not_sent()
+		self.assertEqual(self.submit(0, result_links=LINK, mockups=[mockup]), "submitted")
+
+	def test_a_mockup_is_judged_by_its_bytes(self):
+		for reason, (data, name) in not_mockups().items():
+			file = self.as_user(DRAWER, private_upload, data, name)
+			with self.subTest(reason), self.assertRaisesRegex(frappe.ValidationError, "Mockup phải là"):
+				self.submit(mockups=[file.name])
+			self.assert_not_sent()
+		(mockup,) = self.mockups(1)
+		with (
+			patch.object(task_cover, "MAX_PIXELS", 8 * 8 - 1),
+			self.assertRaisesRegex(frappe.ValidationError, "quá lớn"),
+		):
+			self.submit(mockups=[mockup])
+		self.assert_not_sent()
+		for kind, name in (("JPEG", "a.jpg"), ("WEBP", "b.webp")):
+			file = self.as_user(DRAWER, private_upload, picture(kind), name)
+			self.assertEqual(
+				self.as_user(DRAWER, design_task._mockups, [file.name], 1), [(file.name, file.file_url)]
+			)
+
+	def test_the_thumbnails_of_the_results_and_of_the_mockups_are_made(self):
+		with patch.object(task_cover, "queue_thumbs") as queued:
+			self.submit(mockups=self.mockups(2))
+		round_ = frappe.get_doc(TASK, self.task).rounds[0]
+		queued.assert_called_once_with(
+			self.task, [*round_.result_files.splitlines(), *round_.mockup_files.splitlines()]
+		)
 
 
 class TestTasksAcrossConnections(IntegrationTestCase):

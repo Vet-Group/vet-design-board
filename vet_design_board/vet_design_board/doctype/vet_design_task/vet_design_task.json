@@ -34,6 +34,7 @@
   "points_status",
   "points_paid_elsewhere",
   "rounds_count",
+  "has_mockup",
   "events_count",
   "has_sales",
   "has_sales_at",
@@ -244,6 +245,15 @@
    "fieldname": "rounds_count",
    "fieldtype": "Int",
    "label": "Số lần nộp"
+  },
+  {
+   "default": "0",
+   "description": "Whether the newest round came with a mockup. Written by each submit; only the board's filter reads it.",
+   "fieldname": "has_mockup",
+   "fieldtype": "Check",
+   "label": "Có mockup",
+   "no_copy": 1,
+   "read_only": 1
   },
   {
    "default": "0",
@@ -466,7 +476,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-23 09:00:00.000000",
+ "modified": "2026-12-24 09:00:00.000000",
  "modified_by": "Administrator",
  "module": "VET Design Board",
  "name": "VET Design Task",

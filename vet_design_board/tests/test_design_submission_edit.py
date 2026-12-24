@@ -6,7 +6,7 @@ import frappe
 from vet_design_board import design_task
 from vet_design_board.design_board_setup import ROUND, TASK
 from vet_design_board.screens import design_board
-from vet_design_board.tests.design_board_testing import DRAWER, SELLER_A
+from vet_design_board.tests.design_board_testing import DRAWER, SELLER_A, picture, private_upload
 from vet_design_board.tests.test_design_task_flow import DRAWER_2, LINK, TaskCase
 
 OTHER_LINK = "https://example.test/result-2"
@@ -244,3 +244,36 @@ class TestDecisionOnAnEdit(EditCase):
 		self.assertEqual(edit_reason(SELLER_A), design_board.NO_RIGHT)
 		self.as_user(SELLER_A, design_task.approve, task, 1)
 		self.assertEqual(edit_reason(DRAWER), design_board.NOT_NOW)
+
+	def test_the_mockups_of_the_round_stay_and_count_among_its_files(self):
+		mockups = [self.as_user(DRAWER, private_upload, picture()) for _ in range(design_task.MAX_FILES - 1)]
+		first, second, third = (self.upload(data) for data in (b"image a", b"image b", b"image c"))
+		task = self.new(designer=DRAWER)["task"]
+		self.as_user(DRAWER, design_task.claim, task, "todo")
+		self.as_user(
+			DRAWER,
+			design_task.submit,
+			task,
+			"in_progress",
+			result_files=[first.name],
+			mockups=[file.name for file in mockups],
+		)
+		kept = "\n".join(file.file_url for file in mockups)
+
+		def assert_round(result) -> None:
+			row = frappe.db.get_value(
+				ROUND, {"parent": task, "round_no": 1}, ["result_files", "mockup_files"], as_dict=True
+			)
+			self.assertEqual((row.result_files, row.mockup_files), (self.url(result), kept))
+
+		with self.assertRaisesRegex(frappe.ValidationError, "tính cả mockup"):
+			self.edit(task, [self.url(first), second.name], links=None)
+		assert_round(first)
+		self.assertEqual(self.edit(task, [third.name], links=None)["edits"], 1)
+		assert_round(third)
+		# The undo puts the first list back; it cannot bring both lists.
+		with self.assertRaisesRegex(frappe.ValidationError, "tính cả mockup"):
+			self.edit(task, [self.url(first), self.url(third)], seen_edits=1, links=None)
+		self.assertEqual(self.edit(task, [self.url(first)], seen_edits=1, links=None)["edits"], 2)
+		assert_round(first)
+		self.assertEqual(self.field(task, "has_mockup"), 1)

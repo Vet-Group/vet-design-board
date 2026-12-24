@@ -6,7 +6,7 @@ import frappe
 from vet_design_board import design_task
 from vet_design_board.design_board_setup import ROUND, TASK
 from vet_design_board.screens import design_board
-from vet_design_board.tests.design_board_testing import DRAWER, SELLER_A
+from vet_design_board.tests.design_board_testing import DRAWER, SELLER_A, picture, private_upload
 from vet_design_board.tests.test_design_submission_edit import OTHER_LINK, EditCase
 from vet_design_board.tests.test_design_task_flow import DRAWER_2, LINK
 
@@ -107,3 +107,15 @@ class TestRecall(RecallCase):
 		self.assertEqual(reason(SELLER_A), design_board.NO_RIGHT)
 		self.recall(task)
 		self.assertEqual(reason(DRAWER), design_board.NOT_NOW)
+
+	def test_a_round_sent_again_without_a_mockup_leaves_the_task_with_none(self):
+		task = self.new(designer=DRAWER)["task"]
+		self.as_user(DRAWER, design_task.claim, task, "todo")
+		mockup = self.as_user(DRAWER, private_upload, picture())
+		self.as_user(
+			DRAWER, design_task.submit, task, "in_progress", result_links=LINK, mockups=[mockup.name]
+		)
+		self.assertEqual(self.field(task, "has_mockup"), 1)
+		self.recall(task)
+		self.as_user(DRAWER, design_task.submit, task, "in_progress", result_links=OTHER_LINK)
+		self.assertEqual(self.field(task, "has_mockup"), 0)
