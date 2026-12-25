@@ -307,7 +307,7 @@ describe('the calendar of the deadline', () => {
     expect(screen.getByRole('button', { name: 'Ngày 14 tháng 12 năm 2026' }).getAttribute('aria-current')).toBe('date')
     const tomorrow = within(screen.getByRole('group', { name: 'Chọn nhanh' })).getByRole('button', { name: 'Ngày mai' })
     expect(tomorrow.getAttribute('aria-pressed')).toBe('true')
-    expect(tomorrow.className).toContain('bg-ink')
+    expect(tomorrow.className).toContain('bg-navy-100')
   })
 })
 
