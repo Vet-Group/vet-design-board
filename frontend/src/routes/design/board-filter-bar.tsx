@@ -291,7 +291,7 @@ export function FilterBar(props: FilterBarProps) {
             </div>
           </PopoverContent>
         </Popover>
-        <div className="flex min-w-[180px] flex-1">{search}</div>
+        <div className="flex min-w-[180px] flex-1 min-[1440px]:min-w-[240px]">{search}</div>
         {display.length ? <ViewMenu items={display} /> : null}
       </div>
       {resultLine}
