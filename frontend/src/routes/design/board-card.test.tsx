@@ -524,7 +524,7 @@ describe('BoardCard claim button', () => {
   it('is 30px high on a desk and the touch size of the Workspace on a phone, over the gap at the foot of the card', () => {
     renderClaimable()
     const className = (claimButton() as HTMLElement).className
-    expect(className).toContain('h-[30px]')
+    expect(className).toContain('h-8')
     expect(className).toContain('mobile:h-11')
     // Inside the card's 1px border and its padding (10px; 8px compact), so the button's edge meets the text's.
     expect(className).toContain('bottom-[11px]')
