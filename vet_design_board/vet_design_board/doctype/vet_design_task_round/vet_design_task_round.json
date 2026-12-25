@@ -11,6 +11,7 @@
   "submitted_at",
   "result_links",
   "result_files",
+  "mockup_files",
   "edits",
   "edited_at",
   "previous_links",
@@ -51,6 +52,13 @@
    "fieldname": "result_files",
    "fieldtype": "Small Text",
    "label": "Ảnh kết quả"
+  },
+  {
+   "description": "The work shown on the product, one private file URL per line. Never a print file.",
+   "fieldname": "mockup_files",
+   "fieldtype": "Small Text",
+   "label": "Mockup",
+   "read_only": 1
   },
   {
    "default": "0",
@@ -116,7 +124,7 @@
  "index_web_pages_for_search": 0,
  "istable": 1,
  "links": [],
- "modified": "2026-12-25 00:45:00.000000",
+ "modified": "2026-12-25 01:00:00.000000",
  "modified_by": "Administrator",
  "module": "VET Design Board",
  "name": "VET Design Task Round",

@@ -25,7 +25,7 @@ a designer submits one file, and vet_erp puts it in use in the same transaction.
   first handed the task in (`first_designer`, `core.design_points.points_owner`) and the deadline is not reset. A task with a pending fix
   is open work: the board puts it in "Cần sửa" (`flow.column_of`) and the reminder counts it.
 - `of_designs` only reads, with `for update` (as `_held`), so what vet_erp decides under the lock of the design row sees
-  every committed task. Nobody approves an order task: there is no `submitted` state.
+  every committed task; a page that decides nothing asks with `lock=False` and waits for nobody. Nobody approves an order task: there is no `submitted` state.
 """
 
 import json
@@ -61,6 +61,7 @@ NOT_FOR_ORDER = "Task trả đơn không dùng thao tác này."
 NO_FILE = "Task trả đơn nhận đúng một file in (PNG, JPG hoặc PDF), hoặc một ảnh xem trước (PNG, JPG, WEBP) kèm một link NAS."
 NOT_PREVIEW = "Ảnh xem trước phải là PNG, JPG hoặc WEBP."
 ORDER_KIND = rules.ORDER_KIND
+MOCKUP_PATH = "/api/method/vet_design_board.screens.design_board.mockup"
 LINK_ON_FILE = "Task này đã có file trong đơn, hãy gửi file in đã sửa."
 NO_CATEGORY = "Chọn loại thiết kế trước khi nhận."
 NO_CATEGORY_SUBMIT = "Chọn loại thiết kế trước khi gửi kết quả."
@@ -278,19 +279,27 @@ def _linked(design: str, placement: str):
 	return rows[0] if rows and _last_links([rows[0].name]).get(rows[0].name) else None
 
 
-def of_designs(pairs) -> list[dict]:
+def _designer_told(row) -> str | None:
+	"""The designer of an order task as vet_erp is told. It takes whoever holds an open task that is past `todo` for one
+	who claimed it, and opens the customer's request to them: a task paused before it was claimed names nobody."""
+	return None if row.status == flow.PAUSED and row.paused_from == flow.TODO else row.designer
+
+
+def of_designs(pairs, lock: bool = True) -> list[dict]:
 	"""The open order task and the latest done one of each `(design, placement)`, with no free text but `result_link`:
-	the link (on the NAS) of the last round, when the designer handed the file in as a link. Only reads, with a
+	the link (on the NAS) of the last round, when the designer handed the file in as a link, and `mockup`, only on a task
+	whose newest round has one: the address of this site that shows it. Only reads, with a
 	lock: vet_erp calls it under the lock of the design row, and a plain read would miss a task another connection
 	committed after the snapshot of this one began (as `_held` does for its key), so a design request and a task never
-	both open for one design and placement."""
+	both open for one design and placement. With `lock=False` the same rows are read plainly: for a page that only shows
+	them and decides nothing, so it does not wait for a designer's hand-in."""
 	wanted = {(design, placement) for design, placement in pairs}
 	if not wanted:
 		return []
 	rows = frappe.db.sql(
-		"select name, status, fix_requested, designer, rounds_count, order_line, order_design, placement, order_key, "
+		"select name, status, paused_from, fix_requested, has_mockup, designer, rounds_count, order_line, order_design, placement, order_key, "
 		"done_at from `tabVET Design Task` where work_type = %s and is_legacy = 0 and status != %s "
-		"and order_design in %s order by done_at desc, creation desc for update",
+		"and order_design in %s order by done_at desc, creation desc" + (" for update" if lock else ""),
 		(ORDER, flow.VOID, sorted({design for design, _placement in wanted})),
 		as_dict=True,
 	)
@@ -313,13 +322,78 @@ def of_designs(pairs) -> list[dict]:
 					"line": row.order_line,
 					"status": row.status,
 					"fix_requested": bool(cint(row.fix_requested)),
-					"designer": row.designer,
+					"designer": _designer_told(row),
 					"rounds": cint(row.rounds_count),
 					"route": _route(row.name),
 					"result_link": links.get(row.name),
+					# Where the picture is read, never the picture: `design_board.mockup` asks who opens it, each time.
+					**(
+						{"mockup": f"{MOCKUP_PATH}?task={quote(row.name, safe='')}"}
+						if cint(row.has_mockup)
+						else {}
+					),
 				}
 			)
 	return found
+
+
+def of_lines(lines) -> list[dict]:
+	"""Every order task made from one of the order items `lines`, the void ones left out: what vet_erp tells by who may know
+	the order of a task on a list (`order_numbers`, `of_order_number`). One plain read, unlike `of_designs`: a list does
+	not wait for a task someone is working on, and nothing is decided here that a stale row could make wrong."""
+	wanted = sorted(set(lines))
+	if not wanted:
+		return []
+	return [
+		{
+			"line": row.order_line,
+			"design": row.order_design,
+			"placement": row.placement,
+			"status": row.status,
+			"fix_requested": bool(cint(row.fix_requested)),
+			"designer": _designer_told(row),
+		}
+		for row in frappe.db.sql(
+			"select order_line, order_design, placement, status, paused_from, fix_requested, designer "
+			"from `tabVET Design Task` where order_line in %s and work_type = %s and is_legacy = 0 and status != %s",
+			(wanted, ORDER, flow.VOID),
+			as_dict=True,
+		)
+	]
+
+
+def order_numbers(rows: list) -> dict[str, str]:
+	"""The number of the order of each order task among `rows` (with `name`, `work_type`, `order_line`, `placement`) that the
+	session user may know, by the name of the task: vet_erp answers for the whole page in one call, by the rule it shows
+	the item itself by (`line_facts`)."""
+	pairs = {
+		row["name"]: (row["order_line"], row["placement"])
+		for row in rows
+		if row.get("work_type") == ORDER and row.get("order_line") and row.get("placement")
+	}
+	if not pairs:
+		return {}
+	numbers = erp_design.order_numbers_of_tasks(sorted(set(pairs.values())))
+	return {name: numbers[pair] for name, pair in pairs.items() if pair in numbers}
+
+
+def of_order_number(number: str) -> list[str]:
+	"""The order tasks of the order `number` (its whole code, or its number on the sales channel) that the session user may
+	know the order of. A task is of the order by its item and its placement together: another placement of the same item
+	may be somebody else's to know."""
+	pairs = set(erp_design.tasks_of_order_number(number))
+	if not pairs:
+		return []
+	return [
+		row.name
+		for row in frappe.get_all(
+			TASK,
+			filters={"work_type": ORDER, "order_line": ["in", sorted({line for line, _placement in pairs})]},
+			fields=["name", "order_line", "placement"],
+			limit_page_length=0,
+		)
+		if (row.order_line, row.placement) in pairs
+	]
 
 
 def request_fix(design, placement, note) -> dict:
@@ -364,10 +438,13 @@ def request_fix(design, placement, note) -> dict:
 # ---------------------------------------------------------------- the designer's submit
 
 
-def submit_order(doc, seen_status: str, links, files: list[tuple[str, str]], note, category=None) -> dict:
+def submit_order(
+	doc, seen_status: str, links, files: list[tuple[str, str]], note, category=None, mockups=None
+) -> dict:
 	"""The designer of order task `doc` hands in the print file, in one of two ways: the one file, which vet_erp takes
 	in, or a preview image with one link to the file on the NAS, which leaves the order as it is. Then the task is done
-	(and paid by its category, the first time; `category` may change it until then). Any refusal rolls every write of
+	(and paid by its category, the first time; `category` may change it until then). `mockups` is at most one image of the
+	work on the product: it stays on the round, vet_erp never takes it in. Any refusal rolls every write of
 	the submit back. Answers the status and what became of the file (`taken_in`, `duplicate`, `kept_existing` or
 	`link`)."""
 	from vet_design_board import design_comment, file_check, task_cover
@@ -379,9 +456,10 @@ def submit_order(doc, seen_status: str, links, files: list[tuple[str, str]], not
 		frappe.throw(_(NO_FILE))
 	file, url = files[0]
 	# As `design_task._own_files`, by the URL and the name both: a File with the bytes of another keeps that one's URL.
-	shown = (urlsplit(url).path, frappe.db.get_value("File", file, "file_name") if file else url)
-	if by_link and any(mimetypes.guess_type(n or "")[0] not in PREVIEW_TYPES for n in shown):
+	names = (urlsplit(url).path, frappe.db.get_value("File", file, "file_name") if file else url)
+	if by_link and any(mimetypes.guess_type(n or "")[0] not in PREVIEW_TYPES for n in names):
 		frappe.throw(_(NOT_PREVIEW))
+	shown = design_task.with_mockups(files, mockups, 1)
 	if seen_status != doc.status or (doc.status == flow.DONE) != fix:
 		design_task._refuse_moved(doc.name, "submit")
 	try:
@@ -406,6 +484,7 @@ def submit_order(doc, seen_status: str, links, files: list[tuple[str, str]], not
 		"fix_requested": 0,
 		"fix_note": None,
 		"order_key": None,
+		"has_mockup": int(bool(shown)),
 	}
 	event_note = None
 	if not fix:
@@ -418,6 +497,7 @@ def submit_order(doc, seen_status: str, links, files: list[tuple[str, str]], not
 	frappe.db.savepoint(SAVEPOINT)
 	try:
 		design_task._attach(doc.name, files)
+		design_task._attach(doc.name, shown, design_task.MOCKUP)
 		if by_link:
 			state = "link"
 		else:
@@ -433,7 +513,11 @@ def submit_order(doc, seen_status: str, links, files: list[tuple[str, str]], not
 			flow.DONE,
 			event={"event": EVENT_OF.get(state, "file_kept"), "note": event_note},
 			where={"designer": (user,), "fix_requested": (int(fix),), "events_count": (doc.events_count,)},
-			new_round={"result_links": links if by_link else None, "result_files": url},
+			new_round={
+				"result_links": links if by_link else None,
+				"result_files": url,
+				design_task.MOCKUP: design_task._lines(shown),
+			},
 			**values,
 		)
 		if not moved:
@@ -444,7 +528,7 @@ def submit_order(doc, seen_status: str, links, files: list[tuple[str, str]], not
 	if note:
 		design_comment.write(doc.name, note)
 	task_cover.queue(doc.name, tell=True)  # the UPDATE of `_attach` runs no File event
-	task_cover.queue_thumbs(doc.name, [url])
+	task_cover.queue_thumbs(doc.name, [url, *(mockup for _name, mockup in shown)])
 	file_check.queue(doc.name)
 	design_task_notice.after_move(doc.name, BELL_OF.get(state, "submit_order_kept"))
 	return {"status": flow.DONE, "state": state}

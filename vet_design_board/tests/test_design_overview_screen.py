@@ -83,6 +83,29 @@ class TestOverview(BoardCase):
 				self.assertRaises(frappe.ValidationError, self.counts, SELLER_A, legacy=wrong)
 		self.assertRaises(frappe.ValidationError, self.as_user, SELLER_A, design_overview.overview, None, "x")
 
+	def test_a_fix_asked_of_a_done_task_counts_for_who_holds_it_now(self):
+		# An order task the first designer handed in, done in an earlier month, whose fix was given to another.
+		earlier = add_months(getdate(self.month + "-01"), -1)
+		values = {"work_type": "order", "fix_requested": 1, "designer": DRAWER_2, "first_designer": DRAWER}
+		frappe.db.set_value(TASK, self.done, values)
+
+		def fixing(user, **kwargs) -> dict:
+			cells = self.as_user(user, design_overview.overview, month=self.month, **kwargs)["cells"]
+			return {(c["designer"], c["design_store"]): c["fixing"] for c in cells if c["fixing"]}
+
+		self.assertEqual(fixing(SELLER_A), {(DRAWER_2, "ABC"): 1})
+		# Whom the points are paid to, and the month they fall in, stay as they were.
+		self.assertEqual(self.counts(SELLER_A)[(DRAWER, "ABC")]["done"], 1)
+		self.assertEqual(self.counts(SELLER_A)[(DRAWER_2, "ABC")], ZERO)
+		frappe.db.set_value(TASK, self.done, "done_day", earlier)
+		self.assertEqual(fixing(SELLER_A), {(DRAWER_2, "ABC"): 1})
+		# With the tasks sent back it is the board's column "Cần sửa", in the stores of the person who reads.
+		column = self.cards(SELLER_A)["returned"]
+		cells = self.as_user(SELLER_A, design_overview.overview, month=self.month)["cells"]
+		self.assertEqual(sum(c["returned"] + c["fixing"] for c in cells), len(column))
+		self.assertEqual(fixing(SELLER_B), {})
+		self.assertEqual(fixing(LEAD, work_type="video"), {})
+
 
 class TestOverviewScopes(BoardCase):
 	"""Each screen of the board is a scope of the overview: what it counts is what the board lists for that screen."""

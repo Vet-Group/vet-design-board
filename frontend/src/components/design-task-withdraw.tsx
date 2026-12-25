@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Step, useRequiredReason, useStepRun, type StepDone } from './design-task-dialogs'
+import { BackWord, Step, useRequiredReason, useStepRun, type StepDone } from './design-task-dialogs'
 import { ReasonField, Button, Box } from '@vet/ui'
 import { type MoveRunner, skuLabel, useWithdrawDesignTask } from '../lib/design-board-api'
 import type { DesignTaskFields } from '../types/design-board'
@@ -32,7 +32,7 @@ export function WithdrawStep({
       buttons={
         <>
           <Button onClick={onBack} disabled={step.busy}>
-            Quay lại
+            <BackWord closes="Đóng" />
           </Button>
           <Button
             variant="danger"

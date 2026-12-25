@@ -98,6 +98,15 @@ def move(action: str, status: str, paused_from: str | None = None) -> str:
 	return status if target is None else target
 
 
+def may_move(action: str, status: str, paused_from: str | None = None) -> bool:
+	"""Whether `move` takes `action` from there."""
+	try:
+		move(action, status, paused_from)
+	except FlowError:
+		return False
+	return True
+
+
 def reason_problem(action: str, reason: str | None) -> str | None:
 	"""None when the reason fits the action: required ones are not blank, and none is longer than MAX_REASON."""
 	text = (reason or "").strip()

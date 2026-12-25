@@ -4,8 +4,10 @@ import { ArrowDown, ArrowUp, ArrowUpDown, Barcode, Calendar, ChevronDown, Chevro
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Badge, Button, Checkbox, DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger, MOBILE_QUERY, Popover, PopoverContent, PopoverTrigger, Skeleton, cn, formatDate, formatNumber, formatServerDatetime, personColours, storeTone, useMediaQuery, type UiError } from '@vet/ui'
-import { PriorityChip, SalesChip, STATUS_TONE } from '../../components/design-task-sheet'
+import { PriorityChip, SalesChip } from '../../components/task/banners'
+import { StatusTag } from '../../components/task-tags'
 import { columnOf, DESIGN_COLUMNS, DESIGN_GRID_SORT_LIMIT, DESIGN_PRIORITY_LABEL, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, skuLabel, type DesignGrid } from '../../lib/design-board-api'
+import { STATUS_TONE } from '../../lib/task-look'
 import type { DesignBoardOptions, DesignGridGroup, DesignGridTotals, DesignPriority, DesignTaskRow } from '../../types/design-board'
 import { DueText, nameInitials, SkuText, storeLabel } from './board-card'
 import { CellEditor, EDIT_FIELDS, isPicked, lockReason, mayEdit, patchOf, type EditField, type GridChange, type GridEdit, type Then } from './board-grid-edit'
@@ -282,7 +284,7 @@ function gridColumns(options: DesignBoardOptions | null, withSales: boolean, lin
       header: 'Trạng thái',
       size: 120,
       accessorFn: (row) => STATUS_RANK.indexOf(columnOf(row)),
-      cell: ({ row }) => <Badge tone={STATUS_TONE[columnOf(row.original)]}>{DESIGN_STATUS_LABEL[columnOf(row.original)]}</Badge>,
+      cell: ({ row }) => <StatusTag task={row.original} labels={DESIGN_STATUS_LABEL} />,
     },
     {
       id: 'designer',
@@ -461,7 +463,6 @@ interface GridRowProps {
   measure: Measure
   /** The column of this row the Tab key stops on; null: another row holds the stop. */
   stopCol: string | null
-  open: boolean
   /** The columns drawn: a row is drawn again when they change. */
   layout: unknown
   options: DesignBoardOptions | null
@@ -479,8 +480,8 @@ interface GridRowProps {
 const EDIT_MARK = 'pointer-events-none absolute right-1.5 top-2 size-3.5 text-muted group-hover/cell:text-fg-2 group-focus/cell:text-fg-2'
 
 /** One row. Memoised: a move of the focus or of the editor draws the rows it concerns, not the thousand others. */
-const GridRow = memo(function GridRow({ row, itemKey, number, index, at, measure, stopCol, open, options, editing, phone, editor, busy, act }: GridRowProps) {
-  const tint = open ? 'bg-selected' : 'bg-surface group-hover:bg-app'
+const GridRow = memo(function GridRow({ row, itemKey, number, index, at, measure, stopCol, options, editing, phone, editor, busy, act }: GridRowProps) {
+  const tint = 'bg-surface group-hover:bg-app'
   return (
     <tr
       ref={measure}
@@ -490,12 +491,11 @@ const GridRow = memo(function GridRow({ row, itemKey, number, index, at, measure
       aria-rowindex={at}
       onFocus={() => act.focusRow(row.id)}
       onClick={phone ? rowClick(() => act.open(row.id)) : undefined}
-      aria-current={open ? 'true' : undefined}
       // The margin keeps a row that comes into view clear of the pinned header and footer.
       className={cn('group scroll-my-10', phone && 'cursor-pointer')}
     >
       <td role="gridcell" className={cn('sticky left-0 z-[1] border-b border-r border-divider px-2 py-1.5 text-right align-top text-[12px] tabular-nums text-muted', tint)}>
-        <span className={cn('group-focus-within:invisible group-hover:invisible', open && 'invisible')}>{formatNumber(number)}</span>
+        <span className="group-focus-within:invisible group-hover:invisible">{formatNumber(number)}</span>
         {/* Where a Lark Base grid has "Expand Details": always there for the keyboard, seen on the row's hover and focus. */}
         <button
           type="button"
@@ -503,10 +503,7 @@ const GridRow = memo(function GridRow({ row, itemKey, number, index, at, measure
           tabIndex={stopCol === '#' ? 0 : -1}
           aria-label={`Mở task ${skuLabel(row.original.sku)}`}
           onClick={() => act.open(row.id)}
-          className={cn(
-            'absolute inset-0 m-auto grid size-6 place-items-center rounded-control text-muted opacity-0 outline-none hover:bg-app hover:text-fg focus:opacity-100 focus:outline-2 focus:outline-accent group-focus-within:opacity-100 group-hover:opacity-100',
-            open && 'opacity-100',
-          )}
+          className="absolute inset-0 m-auto grid size-6 place-items-center rounded-control text-muted opacity-0 outline-none hover:bg-app hover:text-fg focus:opacity-100 focus:outline-2 focus:outline-accent group-focus-within:opacity-100 group-hover:opacity-100"
         >
           <Maximize2 aria-hidden className="size-3.5" />
         </button>
@@ -586,7 +583,6 @@ export function BoardGrid({
   group,
   sort,
   setup,
-  openRow,
   empty,
   edit,
   onGroup,
@@ -605,7 +601,6 @@ export function BoardGrid({
   /** The `sort` of the address. */
   sort: string
   setup: GridSetup
-  openRow: string | null
   empty: ReactNode
   /** What changes a row in place; none: the grid only reads. */
   edit?: GridEdit
@@ -613,9 +608,13 @@ export function BoardGrid({
   onSort: (sort: string) => void
   /** Writes the setup to the address (replacing the entry: a width is not a page to go back to). */
   onSetup: (setup: GridSetup) => void
-  onOpen: (name: string) => void
+  /** `names`: the rows read, in the order shown. */
+  onOpen: (name: string, names: string[]) => void
 }) {
   const { totals, rows: loaded } = grid
+  // The rows in the order shown, which go along with the one opened.
+  const order = useRef<string[]>([])
+  const open = useCallback((name: string) => onOpen(name, order.current), [onOpen])
   const [local, setLocal] = usePrefs(user, GRID_COLUMN_IDS)
   const { cols, csize, rowh } = setup
   const prefs = useMemo(() => (cols ? prefsOfSetup({ cols, csize, rowh }, local, GRID_COLUMN_IDS) : local), [cols, csize, rowh, local])
@@ -676,7 +675,7 @@ export function BoardGrid({
     }
   }, [editor, active])
   const height = HEIGHTS[prefs.height]
-  const columns = useMemo(() => gridColumns(options, withSales, height.lines, height.cover, onOpen, phone), [options, withSales, height.lines, height.cover, onOpen, phone])
+  const columns = useMemo(() => gridColumns(options, withSales, height.lines, height.cover, open, phone), [options, withSales, height.lines, height.cover, open, phone])
   // Kept as they are while the choices are, so the table's own caches and the memoised rows hold between renders.
   const columnVisibility = useMemo(() => Object.fromEntries(prefs.hidden.map((id) => [id, false])), [prefs.hidden])
   // SKU leads whatever order the person chose: it is the column that stays put.
@@ -842,13 +841,14 @@ export function BoardGrid({
     )
   }
   // What the memoised rows call: one object, which reads what is current when it runs.
-  const latest = useRef({ onOpen, finish, commit })
+  const latest = useRef({ open, finish, commit })
   useEffect(() => {
-    latest.current = { onOpen, finish, commit }
+    latest.current = { open, finish, commit }
+    order.current = rows.map((row) => row.id)
   })
   const act = useMemo<CellActions>(
     () => ({
-      open: (name) => latest.current.onOpen(name),
+      open: (name) => latest.current.open(name),
       focusRow: (id) => setCursor(id),
       edit: (task, field, seed) => setEditor((now) => (now?.task === task && now.field === field ? now : { task, field, seed })),
       commit: (row, field, change, then) => latest.current.commit(row, field, change, then),
@@ -901,10 +901,10 @@ export function BoardGrid({
     const at = navColumns.indexOf(col)
     const command = event.ctrlKey || event.metaKey
     let to: [number, number] | null = null
-    if (key === ' ' || (key === 'Enter' && command)) onOpen(id)
+    if (key === ' ' || (key === 'Enter' && command)) open(id)
     else if (key === 'Enter' || key === 'F2') {
       if (can) act.edit(id, field, null)
-      else if (key === 'Enter' && field === null) onOpen(id)
+      else if (key === 'Enter' && field === null) open(id)
       // A locked cell opens nothing: it says why, quietly, under itself.
       else {
         showTip(from)
@@ -1056,7 +1056,6 @@ export function BoardGrid({
             at={item.at}
             measure={virtual.measureElement}
             stopCol={item.row.id === tabStop ? stopColumn : null}
-            open={openRow === item.row.id}
             layout={visible}
             options={options}
             editing={editing}

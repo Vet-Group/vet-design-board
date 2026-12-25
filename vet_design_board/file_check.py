@@ -25,6 +25,7 @@ from vet_erp.contract.files import MAX_IMAGE_PIXELS as MAX_PIXELS
 from vet_erp.contract.storage import StorageUnavailable
 
 from vet_design_board.design_board_setup import ROUND, TASK
+from vet_design_board.design_task import MOCKUP
 from vet_design_board.task_cover import IMAGE_EXTENSIONS, QUEUE_ERRORS, UNREADABLE
 
 # Print shops ask for 300 DPI; a file that says less was likely exported for a screen.
@@ -91,11 +92,18 @@ def _facts(task: str, result_files: str) -> list[dict]:
 	for url in result_files.split("\n"):
 		if os.path.splitext(url)[1].lower() not in IMAGE_EXTENSIONS:
 			continue
-		file = frappe.db.get_value(
-			"File",
-			{"file_url": url, "attached_to_doctype": TASK, "attached_to_name": task},
-			["name", "file_name"],
-			as_dict=True,
+		# A mockup of another round with the same bytes has the same URL: it is not the result.
+		file = next(
+			(
+				f
+				for f in frappe.get_all(
+					"File",
+					filters={"file_url": url, "attached_to_doctype": TASK, "attached_to_name": task},
+					fields=["name", "file_name", "attached_to_field"],
+				)
+				if f.attached_to_field != MOCKUP
+			),
+			None,
 		)
 		name = file.file_name if file else os.path.basename(url)
 		try:

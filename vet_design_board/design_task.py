@@ -22,6 +22,7 @@ seller's decision on it. The moves are those of `core.design_task_flow`.
   nobody's decision and never the card's cover, and the next submit is the next round.
 """
 
+import io
 import json
 import mimetypes
 import re
@@ -34,6 +35,7 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import cint, get_datetime, now_datetime
 from frappe.utils.html_utils import sanitize_html
+from PIL import Image
 from vet_erp.contract import access, design
 from vet_erp.contract.access import log_sensitive_action
 from vet_erp.contract.ops import one_at_a_time
@@ -93,12 +95,23 @@ MONTH_CLOSED = "Tháng {0} đã chốt điểm, cần mở lại tháng đó."
 POINTS_LOCKED = "Điểm đã chốt, chỉ người quản lý điểm rút duyệt được."
 OTHER_PRODUCT = "Loại thiết kế này dùng mã sản phẩm khác SKU; huỷ task rồi tạo task mới."
 READ_ONLY = "Task nhập từ Lark chỉ để xem."
+PAUSED_BY_ANOTHER = "Việc đang tạm ngưng. Nhờ người quản lý mở lại."
 FIX_ONLY = "Task đã xong chỉ giao lại được khi đang chờ sửa file."
 # A decision on a round its designer changed after the person read it (`edit_submission`).
 EDITED = "Designer vừa sửa kết quả. Xem lại rồi duyệt."
 # The `attached_to_field` of a result image taken out of a round waiting for a decision: the File stays attached (pins
 # may point at it, an undo puts it back) but it is neither a brief image nor a result any more.
 REMOVED_RESULT = "removed_result"
+# `attached_to_field` of the File of a mockup, the field of the round that lists its URL.
+MOCKUP = "mockup_files"
+# What a mockup may be, by its bytes, and the media type its name must then give. A phone writes a JPEG that holds a
+# second picture (a gain map): Pillow opens it as a JPEG and calls it MPO, a browser shows the first picture.
+MOCKUP_FORMATS = ("PNG", "JPEG", "WEBP")
+MOCKUP_TYPES = {"PNG": "image/png", "JPEG": "image/jpeg", "MPO": "image/jpeg", "WEBP": "image/webp"}
+NOT_MOCKUP = "Mockup phải là ảnh PNG, JPG hoặc WEBP."
+MOCKUP_TOO_LARGE = "Mockup quá lớn, hãy gửi ảnh nhỏ hơn."
+RESULT_IS_MOCKUP = "Một file không vừa là kết quả vừa là mockup."
+TOO_MANY_FILES = "Mỗi lần gửi tối đa {0} file, tính cả mockup."
 # Besides the person who asked for a task, who may change how soon it is wanted.
 PRIORITY_ROLES = frozenset({CREATIVE_LEAD, "VET Operations Lead", "System Manager"})
 
@@ -393,14 +406,63 @@ def _own_files(
 	return found
 
 
-def _attach(task: str, files: list[tuple[str, str]]) -> None:
-	"""Attach each file while it is still the person's and attached to nothing: of two requests sending the same
-	upload, the second is refused."""
-	for name, _url in files:
+def _mockups(value, limit: int) -> list[tuple[str, str]]:
+	"""The mockups a person sends with a round, at most `limit`, as `_own_files` gives them: each a PNG, JPEG or WebP by
+	its bytes, which the name must agree with, of no more bytes and pixels than a preview is made from. Only the header of
+	the image is decoded. The File checked is the one `_attach` then takes, by its name."""
+	from vet_design_board import task_cover
+
+	files = _own_files(value, types=IMAGE_TYPES)
+	if len(files) > limit:
+		frappe.throw(_("Mỗi lần gửi tối đa {0} mockup.").format(limit))
+	for name, url in files:
+		file = frappe.get_doc("File", name)
+		# Before its content is read; what the storage then gives is measured too, as the size is only a field.
+		if cint(file.file_size) > task_cover.MAX_BYTES:
+			frappe.throw(_(MOCKUP_TOO_LARGE))
+		try:
+			content = file.get_content(encodings=[])
+			if len(content) > task_cover.MAX_BYTES:
+				frappe.throw(_(MOCKUP_TOO_LARGE))
+			with Image.open(io.BytesIO(content), formats=MOCKUP_FORMATS) as image:
+				kind, pixels = MOCKUP_TYPES.get(image.format), image.width * image.height
+		except task_cover.UNREADABLE:
+			kind, pixels = None, 0
+		named = {mimetypes.guess_type(n or "")[0] for n in (urlsplit(url).path, file.file_name)}
+		if named != {kind}:
+			frappe.throw(_(NOT_MOCKUP))
+		if pixels > task_cover.MAX_PIXELS:
+			frappe.throw(_(MOCKUP_TOO_LARGE))
+	return files
+
+
+def with_mockups(files: list[tuple[str, str]], value, limit: int) -> list[tuple[str, str]]:
+	"""`_mockups` for a round that hands in `files`: no File is both, nor two uploads of the same bytes, which share the
+	URL the round keeps, and the two together are one round's files."""
+	mockups = _mockups(value, limit)
+	# File names and URLs together: a URL starts with a slash, so neither is ever taken for the other.
+	if {part for file in files for part in file} & {part for file in mockups for part in file}:
+		frappe.throw(_(RESULT_IS_MOCKUP))
+	if len(files) + len(mockups) > MAX_FILES:
+		frappe.throw(_(TOO_MANY_FILES).format(MAX_FILES))
+	return mockups
+
+
+def _lines(files: list[tuple[str, str]]) -> str | None:
+	"""The URLs of `files` as a round keeps them, one per line."""
+	return "\n".join(url for _name, url in files) or None
+
+
+def _attach(task: str, files: list[tuple[str, str]], field: str | None = None) -> None:
+	"""Attach each file while it is still as it was checked: the person's, attached to nothing, private and at the URL the
+	round keeps. Of two requests sending the same upload, the second is refused. `field` says what the File is to the
+	task (`MOCKUP`)."""
+	for name, url in files:
 		frappe.db.sql(
-			"update `tabFile` set attached_to_doctype = %s, attached_to_name = %s "
-			"where name = %s and owner = %s and ifnull(attached_to_name, '') = ''",
-			(TASK, task, name, frappe.session.user),
+			"update `tabFile` set attached_to_doctype = %s, attached_to_name = %s, attached_to_field = %s "
+			"where name = %s and owner = %s and ifnull(attached_to_name, '') = '' and is_private = 1 "
+			"and binary file_url = %s",
+			(TASK, task, field, name, frappe.session.user, url),
 		)
 		if frappe.db._cursor.rowcount != 1:
 			frappe.throw(_("Tải ảnh lên trước rồi mới gửi kèm."))
@@ -575,6 +637,19 @@ def may_set_priority(doc: Document, user: str | None = None) -> bool:
 	return doc.requested_by == user or bool(PRIORITY_ROLES & set(frappe.get_roles(user)))
 
 
+def _new_priority(doc: Document, value) -> int | None:
+	"""The priority a person gives the task, or None when it has it already. Refused to who may not set one, and in a
+	status whose priority does not change, on every way there is to change it."""
+	new = _priority(value)
+	if new == cint(doc.priority):
+		return None
+	if not may_set_priority(doc):
+		raise frappe.PermissionError
+	if not flow.may_move("priority", doc.status):
+		_refuse_moved(doc.name)
+	return new
+
+
 def _same(old, new) -> bool:
 	if isinstance(new, datetime):
 		return bool(old) and get_datetime(old) == new
@@ -617,44 +692,68 @@ def set_priority(task: str, priority: int) -> str:
 	"""Change how soon a task is wanted. Only the person who asked for it, a Creative Lead and the admins may; the move
 	is refused for a task that is done, voided or taken over from Lark."""
 	doc = _task(task, "design.board.read")
-	new = _priority(priority)
+	_priority(priority)
 	if not may_set_priority(doc):
 		raise frappe.PermissionError
-	if new == cint(doc.priority):
+	new = _new_priority(doc, priority)
+	if new is None:
 		return doc.status
 	return _move(doc, "priority", doc.status, note=f"priority: {cint(doc.priority)} → {new}", priority=new)
 
 
 @frappe.whitelist(methods=["POST"])
-def assign(task: str, designer: str, seen_status: str) -> str:
+def assign(
+	task: str,
+	designer: str,
+	seen_status: str,
+	seen_round: int | None = None,
+	priority: int | None = None,
+	note: str | None = None,
+) -> str:
 	"""Give the task to a designer. A done task is given on only while a fix is asked of an order task, and only by a
 	Creative Lead (`design_requester.is_creative_lead`): the new designer answers the fix, the deadline and the
-	points stay (they belong to the designer who first handed it in, `core.design_points.points_owner`)."""
+	points stay (they belong to the designer who first handed it in, `core.design_points.points_owner`).
+
+	`seen_round` is the count of rounds the person saw: a task handed in since is not given on, even when its status and
+	its designer are the same again. `priority` and `note` (a comment for the designer) go with the move or not at all;
+	a task its designer already holds takes neither, and a done one no other priority."""
+	from vet_design_board import design_comment
+
 	doc = _task(task, "design.task.manage")
 	pending_fix = doc.status == flow.DONE
 	if pending_fix and not (doc.work_type == "order" and cint(doc.fix_requested)):
 		frappe.throw(_(FIX_ONLY))
 	if pending_fix and not design_requester.is_creative_lead():
 		raise frappe.PermissionError
+	if seen_round is not None and (type(seen_round) is not int or seen_round != cint(doc.rounds_count)):
+		_refuse_moved(doc.name)
 	designer = _designer(designer, doc.design_store)
 	if designer == doc.designer:
 		return doc.status
-	# The database checks the fix again at the write, as `design_order.cancel_fix` does.
-	extra = (
-		{"where": {"fix_requested": (1,)}, "first_designer": doc.first_designer or doc.designer}
-		if pending_fix
-		else {}
-	)
+	notes, values, where = [f"designer: {doc.designer or ''} → {designer}"], {}, {}
+	if priority is not None and (new := _new_priority(doc, priority)) is not None:
+		notes.append(f"priority: {cint(doc.priority)} → {new}")
+		values["priority"] = new
+	comment = design_comment.checked(note)
+	# The database checks the round and the fix again at the write, as `design_order.cancel_fix` does.
+	if seen_round is not None:
+		where["rounds_count"] = (seen_round,)
+	if pending_fix:
+		where["fix_requested"] = (1,)
+		values["first_designer"] = doc.first_designer or doc.designer
 	to = _move(
 		doc,
 		"assign",
 		seen_status,
-		note=f"designer: {doc.designer or ''} → {designer}",
+		note=", ".join(notes),
+		where=where,
 		designer=designer,
-		**extra,
+		**values,
 	)
 	if pending_fix and doc.designer:
 		design_task_notice.fix_given_away(doc.name, doc.designer)
+	if comment:
+		design_comment.post(doc.name, comment)
 	return to
 
 
@@ -733,10 +832,12 @@ def submit(
 	note: str | None = None,
 	fixed_pins: list | str | None = None,
 	category: str | None = None,
+	mockups: list | str | None = None,
 ) -> str:
 	"""The designer of the task hands in a round: links, private images, or both, a note that becomes the first
 	comment of the round, and the pins of the earlier round they fixed (`design_pins.mark_fixed`). `category` is for an
-	order task only (`design_order.submit_order`)."""
+	order task only (`design_order.submit_order`). `mockups` are images of the work on the product, beside the result and
+	never in its place: only a hand-in carries them, so a later one says anew whether the task has any (`has_mockup`)."""
 	from vet_design_board import design_comment, design_pins
 
 	doc = _task(task, "design.task.work")
@@ -747,9 +848,10 @@ def submit(
 	if doc.work_type == "order" and not doc.is_legacy:
 		from vet_design_board import design_order
 
-		return design_order.submit_order(doc, seen_status, links, files, note, category)
+		return design_order.submit_order(doc, seen_status, links, files, note, category, mockups)
 	if not links and not files:
 		frappe.throw(_("Cần ít nhất một link hoặc ảnh kết quả."))
+	shown = with_mockups(files, mockups, MAX_FILES - 1)
 	note = design_comment.note_of(note)
 	# Before the move, so a refused list writes nothing; a refused move rolls the marks back with the request.
 	design_pins.mark_fixed(doc.name, cint(doc.rounds_count), fixed_pins)
@@ -758,19 +860,21 @@ def submit(
 		"submit",
 		seen_status,
 		where={"designer": (user,)},
-		new_round={"result_links": links, "result_files": "\n".join(url for _name, url in files) or None},
+		new_round={"result_links": links, "result_files": _lines(files), MOCKUP: _lines(shown)},
+		has_mockup=int(bool(shown)),
 		last_submitted_at=now_datetime(),
 		first_designer=doc.first_designer or user,
 	)
 	_attach(doc.name, files)
+	_attach(doc.name, shown, MOCKUP)
 	if note:
 		design_comment.write(doc.name, note)
-	if files:
-		from vet_design_board import file_check, task_cover
+	from vet_design_board import file_check, task_cover
 
+	if files:
 		task_cover.queue(doc.name, tell=True)  # the UPDATE of `_attach` runs no File event
-		task_cover.queue_thumbs(doc.name, [url for _name, url in files])
 		file_check.queue(doc.name)
+	task_cover.queue_thumbs(doc.name, [url for _name, url in (*files, *shown)])
 	return to
 
 
@@ -834,6 +938,13 @@ def edit_submission(
 	urls = list(dict.fromkeys(url for _name, url in files))
 	if not links and not urls:
 		frappe.throw(_("Cần ít nhất một link hoặc ảnh kết quả."))
+	# An edit never touches the mockups of the round, but they count among its files and none becomes a result, also not
+	# through another upload of the same bytes or an image put back.
+	mockups = (row.mockup_files or "").splitlines()
+	if set(urls) & set(mockups):
+		frappe.throw(_(RESULT_IS_MOCKUP))
+	if len(urls) + len(mockups) > MAX_FILES:
+		frappe.throw(_(TOO_MANY_FILES).format(MAX_FILES))
 	changes = _edit_note(row.result_links, links, old, urls)
 	if not changes:
 		return {"status": doc.status, "edits": seen_edits}
@@ -1102,17 +1213,50 @@ def withdraw_approval(task: str, seen_round: int, reason: str) -> str:
 	return flow.RETURNED
 
 
+def _pause_right(doc: Document, user: str | None = None) -> str | None:
+	"""As whom the person may pause this very task and take it up again: "manager" (they run it, `not_theirs`), "holder"
+	(its designer, for no other move than these two), or None. One who runs other tasks and not this one is asked
+	about as its designer only."""
+	user = user or frappe.session.user
+	manage = "design.task.manage"
+	if access.allows(manage, user) and not design_requester.not_theirs(manage, doc, user):
+		return "manager"
+	if not doc.is_legacy and doc.designer == user and access.allows("design.task.work", user):
+		return "holder"
+	return None
+
+
+def paused_by(doc: Document) -> str | None:
+	"""Who paused the task last."""
+	events = [event for event in doc.events if event.event == EVENT_OF["pause"]]
+	return max(events, key=lambda event: event.idx).by_user if events else None
+
+
+def _to_pause(name) -> tuple[Document, str]:
+	"""The task and the right on it (`_pause_right`); without one it answers like a task that does not exist."""
+	if not isinstance(name, str) or not frappe.db.exists(TASK, name):
+		raise frappe.PermissionError
+	doc = frappe.get_doc(TASK, name)
+	right = _pause_right(doc) if frappe.has_permission(TASK, "read", doc=doc) else None
+	if not right:
+		raise frappe.PermissionError
+	return doc, right
+
+
 @frappe.whitelist(methods=["POST"])
 def pause(task: str, seen_status: str, reason: str) -> str:
-	doc = _task(task, "design.task.manage")
+	"""Put the task aside, with a reason that stays in its history: whoever manages it, or the designer who holds it."""
+	doc, _right = _to_pause(task)
 	reason = _reason("pause", reason)
 	return _move(doc, "pause", seen_status, note=reason, paused_from=seen_status)
 
 
 @frappe.whitelist(methods=["POST"])
 def resume(task: str) -> str:
-	"""Back to the status the task was paused from."""
-	doc = _task(task, "design.task.manage")
+	"""Back to the status the task was paused from. Its designer takes up only what they paused themselves."""
+	doc, right = _to_pause(task)
+	if right == "holder" and doc.status == flow.PAUSED and paused_by(doc) != frappe.session.user:
+		frappe.throw(_(PAUSED_BY_ANOTHER))
 	return _move(doc, "resume", flow.PAUSED, where={"paused_from": (doc.paused_from,)}, paused_from=None)
 
 

@@ -54,6 +54,9 @@ const USER = 'lead@example.test'
 const MANAGE = ['design.task.manage']
 
 /** The decision is a feature of the person, not of a role: `decide` false renders a board whose person lacks it. */
+/** The address the person is at. */
+const opened = () => window.location.pathname + window.location.search
+
 function renderBoard(roles: string[] = LEAD, features: string[] = [], search = '', decide = true) {
   bootState.boot = bootOf(roles, { features: ['design.board.read', ...(decide ? ['design.task.decide'] : []), ...features] })
   bootState.pending = false
@@ -329,12 +332,11 @@ describe('the keys of the board', () => {
     expect(screen.queryByRole('img', { name: 'Lần 2 · ảnh 1' })).toBeNull()
   })
 
-  it('opens "Duyệt kết quả" of the sheet on R, where sending back asks for a reason', async () => {
+  it('opens "Duyệt kết quả" on the page of the task on R, where sending back asks for a reason', async () => {
     renderBoard()
     cardButton('MUG-ABC62').focus()
     press('r')
-    await waitFor(() => expect(new URLSearchParams(window.location.search).get('decide')).toBe('1'))
-    expect(new URLSearchParams(window.location.search).get('task')).toBe('DT-0002')
+    await waitFor(() => expect(opened()).toBe('/design/task/DT-0002?decide=1'))
   })
 
   it('gives A and R nothing to do for a Creative Lead who lacks the feature to decide', async () => {
@@ -370,8 +372,7 @@ describe('the keys of the board', () => {
     renderBoard(['VET Designer'])
     cardButton('MUG-ABC61').focus()
     press('t')
-    await waitFor(() => expect(new URLSearchParams(window.location.search).get('step')).toBe('claim'))
-    expect(new URLSearchParams(window.location.search).get('task')).toBe('DT-0001')
+    await waitFor(() => expect(opened()).toBe('/design/task/DT-0001?step=claim'))
     expect(claimRun).not.toHaveBeenCalled()
   })
 
@@ -479,9 +480,9 @@ describe('the keys of the board', () => {
     expect(new URLSearchParams(window.location.search).get('mine')).toBeNull()
   })
 
-  it('turns the view of the role\'s own "Việc của tôi" with Q, as its button does, and says so in the hint', async () => {
+  it('turns the view of the role\'s own "Giao cho tôi" with Q, as its button does, and says so in the hint', async () => {
     renderBoard(['VET Designer'])
-    expect(screen.getByRole('button', { name: 'Việc của tôi' }).getAttribute('aria-keyshortcuts')).toBe('Q')
+    expect(screen.getByRole('button', { name: 'Giao cho tôi' }).getAttribute('aria-keyshortcuts')).toBe('Q')
     press('q')
     await waitFor(() => expect(new URLSearchParams(window.location.search).get('assigned')).toBe('me'))
     // The choice kept: the role's view is on (the key of "all" is gone).
@@ -490,7 +491,7 @@ describe('the keys of the board', () => {
     await waitFor(() => expect(new URLSearchParams(window.location.search).get('assigned')).toBeNull())
     expect(window.localStorage.getItem(`vet.design.board.preset:${USER}`)).toBe('all')
     press('?')
-    expect(await within(await screen.findByRole('dialog', { name: 'Phím tắt của bảng' })).findByText('Bật hoặc tắt "Việc của tôi"')).toBeTruthy()
+    expect(await within(await screen.findByRole('dialog', { name: 'Phím tắt của bảng' })).findByText('Bật hoặc tắt "Giao cho tôi"')).toBeTruthy()
   })
 
   it('names the keys of the SKU search, the "Của tôi" toggle and "Tạo task" for assistive technology', () => {
@@ -629,10 +630,10 @@ describe('the keys of the board', () => {
   })
 
   // Last: the sheet it opens stays in the address of the tests after it.
-  it('opens the sheet of the focused card on Enter', async () => {
+  it('opens the page of the focused card on Enter', async () => {
     renderBoard()
     press('j')
     await userEvent.keyboard('{Enter}')
-    await waitFor(() => expect(new URLSearchParams(window.location.search).get('task')).toBe('DT-0001'))
+    await waitFor(() => expect(opened()).toBe('/design/task/DT-0001'))
   })
 })

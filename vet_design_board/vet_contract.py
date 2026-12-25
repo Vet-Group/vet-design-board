@@ -18,7 +18,7 @@ from vet_design_board.design_board_hooks import (
 from vet_design_board.old_paths import OLD_PATHS
 
 # The lowest version of the vet_erp contract this app needs.
-CONTRACT = "1.11"
+CONTRACT = "1.27"
 
 _BOARD = "vet_design_board.screens.design_board."
 _TASK = "vet_design_board.design_task."
@@ -306,3 +306,5 @@ SAVED_VIEW_LISTS = (
 ORDER_DESIGN_OPEN = ("vet_design_board.design_order.open_for_line",)
 ORDER_DESIGN_TASKS = ("vet_design_board.design_order.of_designs",)
 ORDER_DESIGN_FIX = ("vet_design_board.design_order.request_fix",)
+# The same tasks by the order items they were made from, read without a lock: what order number a list may show.
+ORDER_DESIGN_LINE_TASKS = ("vet_design_board.design_order.of_lines",)

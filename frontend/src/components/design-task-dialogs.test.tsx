@@ -8,7 +8,7 @@ import { choose, listed } from '../test-support/combobox'
 import { DESIGNER, OTHER_DESIGNER, fields, options, round } from '../test-support/design-board-fixtures'
 import type { DesignDuplicate, DesignSkuMatch } from '../types/design-board'
 import { replacementOf } from './design-task-decide-dialogs'
-import { addImages, AnnotateStep, AssignStep, CreateTaskDialog, EditBriefStep, SubmitStep, type TaskPrefill } from './design-task-dialogs'
+import { addImages, AnnotateStep, AssignStep, CreateTaskDialog, EditBriefStep, EditResultStep, type TaskPrefill, resultTakes } from './design-task-dialogs'
 
 const runs = { create: vi.fn(), update: vi.fn(), assign: vi.fn(), submit: vi.fn(), annotate: vi.fn(), edit: vi.fn(), upload: vi.fn() }
 const lookup: { matches: DesignSkuMatch[] } = { matches: [] }
@@ -302,7 +302,7 @@ describe('CreateTaskDialog', () => {
     expect(within(region).getByText('Chưa có chủ đề · Xong · 20/11/2026')).toBeTruthy()
     // A link is reachable by keyboard and opens the sheet of the task instead of creating a second one.
     const link = within(region).getByRole('link', { name: 'MUG-ABC55' })
-    expect(link.getAttribute('href')).toBe('/design/board?task=DT-0007')
+    expect(link.getAttribute('href')).toBe('/design/task/DT-0007')
     expect(createButton().disabled).toBe(false)
     await userEvent.click(link)
     expect(onOpenTask).toHaveBeenCalledWith('DT-0007')
@@ -510,64 +510,9 @@ describe('CreateTaskDialog', () => {
 describe('steps of the sheet', () => {
   const move = vi.fn((_task: string, _to: unknown, run: () => Promise<unknown>) => run())
 
-  it('hands in a round only with a link or an image', async () => {
-    runs.submit.mockResolvedValue('submitted')
-    const onDone = vi.fn()
-    render(<SubmitStep task={fields({ status: 'in_progress', designer: DESIGNER })} move={move as never} onBack={vi.fn()} onDone={onDone} />)
-    const send = screen.getByRole('button', { name: 'Gửi kết quả' }) as HTMLButtonElement
-    expect(send.disabled).toBe(true)
-    expect(screen.getByText('Cần link hoặc ảnh.')).toBeTruthy()
-    await userEvent.type(screen.getByRole('textbox', { name: /^Link kết quả/ }), 'https://example.test/done-1')
-    await userEvent.click(send)
-    await waitFor(() => expect(onDone).toHaveBeenCalledWith('Đã gửi kết quả MUG-ABC61'))
-    expect(move.mock.calls.at(-1)?.slice(0, 2)).toEqual(['DT-0001', 'submitted'])
-    expect(runs.submit).toHaveBeenCalledWith({ task: 'DT-0001', seen_status: 'in_progress', result_links: 'https://example.test/done-1', result_files: undefined })
-  })
-
-  it('hands in the pins of the earlier round the designer ticked as fixed', async () => {
-    runs.submit.mockResolvedValue('submitted')
-    const note = (name: string, text: string, resolved_at: string | null = null) => ({ name, file_url: '/private/files/a.png', x: 0.5, y: 0.5, note: text, author: 'seller@example.test', creation: '2026-12-02 10:00:00', mine: 0 as const, resolved_at })
-    const pinned = round({
-      round_no: 1,
-      decision: 'returned',
-      result_files: '/private/files/a.png\n/private/files/b.png',
-      pins: [note('p1', 'Chữ lệch'), { ...note('p2', 'Màu nhạt', '2026-12-02 11:00:00'), file_url: '/private/files/b.png' }],
-    })
-    render(<SubmitStep task={fields({ status: 'returned', designer: DESIGNER })} pinned={pinned} move={move as never} onBack={vi.fn()} onDone={vi.fn()} />)
-    const group = screen.getByRole('group', { name: 'Ý góp ý lần 1 đã sửa' })
-    const [first, second] = within(group).getAllByRole('checkbox') as HTMLInputElement[]
-    expect([first!.checked, second!.checked]).toEqual([false, true])
-    await userEvent.click(within(group).getByRole('checkbox', { name: '1. ảnh 1 · Chữ lệch' }))
-    await userEvent.click(within(group).getByRole('checkbox', { name: '2. ảnh 2 · Màu nhạt' }))
-    await userEvent.type(screen.getByRole('textbox', { name: /^Link kết quả/ }), 'https://example.test/done-2')
-    await userEvent.click(screen.getByRole('button', { name: 'Gửi kết quả' }))
-    await waitFor(() => expect(runs.submit).toHaveBeenCalled())
-    expect(runs.submit.mock.calls.at(-1)?.[0].fixed_pins).toBe('["p1"]')
-  })
-
-  it('hands in the optional note with the round, trimmed, and none when it is left empty', async () => {
-    runs.submit.mockResolvedValue('submitted')
-    render(<SubmitStep task={fields({ status: 'in_progress', designer: DESIGNER })} move={move as never} onBack={vi.fn()} onDone={vi.fn()} />)
-    const note = screen.getByRole('textbox', { name: /^Ghi chú/ })
-    expect(screen.getByRole('textbox', { name: 'Ghi chú (không bắt buộc)' })).toBeTruthy()
-    await userEvent.type(screen.getByRole('textbox', { name: /^Link kết quả/ }), 'https://example.test/done-2')
-    await userEvent.type(note, '  Đã đổi màu theo ý chị  ')
-    await userEvent.click(screen.getByRole('button', { name: 'Gửi kết quả' }))
-    await waitFor(() => expect(runs.submit).toHaveBeenCalled())
-    expect(runs.submit.mock.calls.at(-1)?.[0]).toMatchObject({ result_links: 'https://example.test/done-2', note: 'Đã đổi màu theo ý chị' })
-    cleanup()
-    runs.submit.mockClear()
-    render(<SubmitStep task={fields({ status: 'in_progress', designer: DESIGNER })} move={move as never} onBack={vi.fn()} onDone={vi.fn()} />)
-    await userEvent.type(screen.getByRole('textbox', { name: /^Link kết quả/ }), 'https://example.test/done-3')
-    await userEvent.type(screen.getByRole('textbox', { name: /^Ghi chú/ }), '   ')
-    await userEvent.click(screen.getByRole('button', { name: 'Gửi kết quả' }))
-    await waitFor(() => expect(runs.submit).toHaveBeenCalled())
-    expect(runs.submit.mock.calls.at(-1)?.[0].note).toBeUndefined()
-  })
-
   it('takes images dropped or pasted on the round, checked as the picker checks them', async () => {
-    render(<SubmitStep task={fields({ status: 'in_progress', designer: DESIGNER })} move={vi.fn() as never} onBack={vi.fn()} onDone={vi.fn()} />)
-    const send = screen.getByRole('button', { name: 'Gửi kết quả' }) as HTMLButtonElement
+    render(<EditResultStep task={fields({ status: 'submitted', designer: DESIGNER })} round={round({ result_links: 'https://example.test/r1' })} move={vi.fn() as never} onBack={vi.fn()} onDone={vi.fn()} />)
+    const send = screen.getByRole('button', { name: 'Lưu' }) as HTMLButtonElement
     expect(screen.getByText('Kéo thả, chọn hoặc dán ảnh (Ctrl+V), tối đa 10.')).toBeTruthy()
     const zone = document.querySelector('[data-dropzone]')!
     const art = new File(['a'], 'art.png', { type: 'image/png' })
@@ -578,11 +523,11 @@ describe('steps of the sheet', () => {
     // Pasted anywhere while the step is open, the image joins the dropped one.
     const shot = new File(['c'], 'shot.jpg', { type: 'image/jpeg' })
     fireEvent.paste(document.body, { clipboardData: { files: [shot] } })
-    expect(within(screen.getByRole('list', { name: 'Ảnh kết quả đã chọn' })).getAllByRole('listitem').map((row) => row.textContent)).toEqual(['art.pngBỏ', 'shot.jpgBỏ'])
+    expect(within(screen.getByRole('list', { name: 'Thêm ảnh đã chọn' })).getAllByRole('listitem').map((row) => row.textContent)).toEqual(['art.pngBỏ', 'shot.jpgBỏ'])
   })
 
   it('leaves text pasted into a field as text, even when the copy also carries a picture of it', () => {
-    render(<SubmitStep task={fields({ status: 'in_progress', designer: DESIGNER })} move={vi.fn() as never} onBack={vi.fn()} onDone={vi.fn()} />)
+    render(<EditResultStep task={fields({ status: 'submitted', designer: DESIGNER })} round={round({ result_links: 'https://example.test/r1' })} move={vi.fn() as never} onBack={vi.fn()} onDone={vi.fn()} />)
     const field = screen.getByRole('textbox', { name: /^Link kết quả/ })
     const cells = new File(['x'], 'cells.png', { type: 'image/png' })
     // Excel and Word put the text and a bitmap of it on the clipboard together.
@@ -608,10 +553,10 @@ describe('steps of the sheet', () => {
 
   it('shows each picked image with its preview, and drops one with "Bỏ" before it is sent', async () => {
     vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:preview'), revokeObjectURL: vi.fn() }))
-    render(<SubmitStep task={fields({ status: 'in_progress', designer: DESIGNER })} move={move as never} onBack={vi.fn()} onDone={vi.fn()} />)
-    const picker = screen.getByLabelText('Ảnh kết quả: Chọn ảnh')
+    render(<EditResultStep task={fields({ status: 'submitted', designer: DESIGNER })} round={round({ result_links: 'https://example.test/r1' })} move={move as never} onBack={vi.fn()} onDone={vi.fn()} />)
+    const picker = screen.getByLabelText('Thêm ảnh: Chọn ảnh')
     await userEvent.upload(picker, [new File(['a'], 'front.png', { type: 'image/png' }), new File(['b'], 'back.png', { type: 'image/png' })])
-    const picked = screen.getByRole('list', { name: 'Ảnh kết quả đã chọn' })
+    const picked = screen.getByRole('list', { name: 'Thêm ảnh đã chọn' })
     expect(within(picked).getAllByRole('listitem').map((row) => row.textContent)).toEqual(['front.pngBỏ', 'back.pngBỏ'])
     expect(picked.querySelector('img')?.getAttribute('src')).toBe('blob:preview')
     await userEvent.click(screen.getByRole('button', { name: 'Bỏ front.png' }))
@@ -621,20 +566,20 @@ describe('steps of the sheet', () => {
 
   it('counts the picked images beside its own picker button, which the browser would show as "no file chosen"', async () => {
     vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:preview'), revokeObjectURL: vi.fn() }))
-    render(<SubmitStep task={fields({ status: 'in_progress', designer: DESIGNER })} move={move as never} onBack={vi.fn()} onDone={vi.fn()} />)
+    render(<EditResultStep task={fields({ status: 'submitted', designer: DESIGNER })} round={round({ result_links: 'https://example.test/r1' })} move={move as never} onBack={vi.fn()} onDone={vi.fn()} />)
     expect(screen.queryByText(/Đã chọn/)).toBeNull()
-    await userEvent.upload(screen.getByLabelText('Ảnh kết quả: Chọn ảnh'), [new File(['a'], 'front.png', { type: 'image/png' }), new File(['b'], 'back.png', { type: 'image/png' })])
+    await userEvent.upload(screen.getByLabelText('Thêm ảnh: Chọn ảnh'), [new File(['a'], 'front.png', { type: 'image/png' }), new File(['b'], 'back.png', { type: 'image/png' })])
     expect(screen.getByText('Đã chọn 2/10 ảnh')).toBeTruthy()
     expect(screen.getByText('Chọn ảnh').tagName).toBe('LABEL')
     vi.unstubAllGlobals()
   })
 
-  describe('"Sửa kết quả" of the round waiting for a decision', () => {
+  describe('"Gửi file khác thay" of the round waiting for a decision', () => {
     const waiting = round({ round_no: 2, edits: 1, result_links: 'https://example.test/r2', result_files: '/private/files/front.png\n/private/files/back.png' })
     const task = fields({ status: 'submitted', designer: DESIGNER })
     const image = (name: string) => new File([name], name, { type: 'image/png' })
     const open = (onDone = vi.fn()) => {
-      render(<SubmitStep task={task} round={waiting} move={move as never} onBack={vi.fn()} onDone={onDone} />)
+      render(<EditResultStep task={task} round={waiting} move={move as never} onBack={vi.fn()} onDone={onDone} />)
       return onDone
     }
     beforeEach(() => {
@@ -648,11 +593,17 @@ describe('steps of the sheet', () => {
 
     it('opens with the round as it is and saves nothing until something changed', () => {
       open()
-      expect(screen.getByRole('heading', { name: 'Sửa kết quả' })).toBeTruthy()
+      expect(screen.getByRole('heading', { name: 'Gửi file khác thay' })).toBeTruthy()
       expect((screen.getByRole('textbox', { name: /^Link kết quả/ }) as HTMLTextAreaElement).value).toBe('https://example.test/r2')
       const images = screen.getByRole('list', { name: 'Ảnh kết quả lần 2' })
       expect(within(images).getAllByRole('listitem').map((row) => row.textContent)).toEqual(['front.pngThay', 'back.pngThay'])
       expect((screen.getByRole('button', { name: 'Lưu' }) as HTMLButtonElement).disabled).toBe(true)
+    })
+
+    it('leaves the mockups of the round alone, and says how many files fit beside them', async () => {
+      render(<EditResultStep task={task} round={{ ...waiting, mockups: Array.from({ length: 8 }, (_, at) => `/private/files/m${at}.png`) }} move={move as never} onBack={vi.fn()} onDone={vi.fn()} />)
+      expect(screen.getByText('Lần gửi này có 8 mockup, giữ nguyên, nên nhận tối đa 2 file.')).toBeTruthy()
+      expect(resultTakes(task, { ...waiting, mockups: ['/private/files/m.png'] }).max).toBe(7)
     })
 
     it('removes one image, puts a picked file in the place of another and adds one, against the edit the designer saw', async () => {
@@ -712,9 +663,9 @@ describe('steps of the sheet', () => {
 
     it('keeps the round it opened on when the sheet reads a newer edit meanwhile', async () => {
       const onDone = vi.fn()
-      const view = render(<SubmitStep task={task} round={waiting} move={move as never} onBack={vi.fn()} onDone={onDone} />)
+      const view = render(<EditResultStep task={task} round={waiting} move={move as never} onBack={vi.fn()} onDone={onDone} />)
       // Another tab edited the round: the sheet behind the step reads it again.
-      view.rerender(<SubmitStep task={task} round={{ ...waiting, edits: 2, result_files: '/private/files/other.png' }} move={move as never} onBack={vi.fn()} onDone={onDone} />)
+      view.rerender(<EditResultStep task={task} round={{ ...waiting, edits: 2, result_files: '/private/files/other.png' }} move={move as never} onBack={vi.fn()} onDone={onDone} />)
       expect(screen.getByRole('button', { name: 'Gỡ ảnh front.png' })).toBeTruthy()
       await userEvent.click(screen.getByRole('button', { name: 'Gỡ ảnh back.png' }))
       await userEvent.click(screen.getByRole('button', { name: 'Lưu' }))

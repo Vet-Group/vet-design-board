@@ -24,6 +24,8 @@ from vet_design_board.tests.design_board_testing import (
 	SELLER_A,
 	SELLER_B,
 	order_item,
+	picture,
+	private_upload,
 )
 from vet_design_board.tests.test_design_task_flow import DRAWER_2, LINK, SELLER_DRAWER, TaskCase
 
@@ -598,7 +600,7 @@ class TestQueue(BoardCase):
 		self.assertEqual(
 			self.cards(LEAD, {"assigned": "me"}), {status: [] for status in design_board.COLUMNS}
 		)
-		for wrong in (DRAWER, "you", 1):
+		for wrong in (DRAWER, "xyz", 1):
 			with self.subTest(assigned=wrong):
 				self.assertRaises(
 					frappe.ValidationError, self.as_user, DRAWER, design_board.board, {"assigned": wrong}
@@ -684,10 +686,55 @@ class TestQueue(BoardCase):
 		self.assertEqual(self.names_of(self.listed(DRAWER, queue, "queue desc")), whole)
 		first = self.as_user(DRAWER, design_board.rows, queue, 1, 2, "queue")
 		self.assertEqual(self.names_of(first["rows"]), whole[1:3])
-		self.assertEqual((first["total"], first["truncated"]), (len(whole), False))
-		with patch.object(design_board, "GRID_LEAN_MAX", 2):
-			cut = self.as_user(DRAWER, design_board.rows, queue, 0, 100, "queue")
-		self.assertEqual((len(cut["rows"]), cut["total"], cut["truncated"]), (2, len(whole), True))
+		self.assertEqual(first["total"], len(whole))
+
+	def test_the_queue_sort_reaches_every_row_past_what_the_grid_reads_into_memory(self):
+		now = now_datetime().replace(microsecond=0)
+		soon, later = now + timedelta(days=1), now + timedelta(days=2)
+		held = [self.todo, self.working, self.returned, self.handed_in, self.paused]
+		held += [self.new(designer=DRAWER)["task"] for _ in range(5)]
+		# In both parts tasks of one deadline and tasks with none, and a Lark row, which stands after its equals.
+		for name, status, deadline, lark in zip(
+			held,
+			(
+				"todo",
+				"in_progress",
+				"returned",
+				"submitted",
+				"paused",
+				"submitted",
+				"submitted",
+				"submitted",
+				"todo",
+				"todo",
+			),
+			(soon, soon, None, soon, None, later, None, None, later, soon),
+			(0, 0, 0, 0, 0, 0, 0, 0, 0, 1),
+			strict=True,
+		):
+			frappe.db.set_value(
+				TASK, name, {"designer": DRAWER, "status": status, "deadline": deadline, "is_legacy": lark}
+			)
+		queue = {"assigned": "me", "open": 1}
+		# The grid sorts the same tasks in memory: below its cap the two agree, whatever ties there are.
+		grid = self.names_of(self.as_user(DRAWER, design_board.grid, queue, sort="queue")["rows"])
+		self.assertTrue(set(held) <= set(grid))
+		with (
+			patch.object(design_board, "GRID_LEAN_MAX", 2),
+			patch.object(design_board, "_grid_lean", side_effect=AssertionError("read into memory")),
+		):
+			for length in (1, 3, 4, 100):
+				with self.subTest(length=length):
+					walked, totals = [], set()
+					while page := self.as_user(
+						DRAWER, design_board.rows, queue, len(walked), length, "queue"
+					):
+						totals.add(page["total"])
+						if not page["rows"]:
+							break
+						walked += self.names_of(page["rows"])
+					self.assertEqual(walked, grid)
+					self.assertEqual(totals, {len(grid)})
 
 	def test_the_queue_sort_is_for_a_designers_own_queue_and_reads_as_the_default_order_elsewhere(self):
 		frappe.db.set_value(TASK, self.todo, "deadline", now_datetime() + timedelta(days=2))
@@ -1276,7 +1323,7 @@ class TestPalette(BoardCase):
 				"label": self.sku(self.todo),
 				"group": "Task thiết kế",
 				"target": {"to": f"/design/board?task={self.todo}"},
-				"badge": {"text": "Chờ làm", "tone": "info"},
+				"badge": {"text": "Mới, chờ nhận", "tone": "info"},
 				"detail": f"Store ABC · Thiết kế · {CATEGORY_NAME}",
 			},
 		)
@@ -1305,7 +1352,7 @@ class TestPalette(BoardCase):
 				"label": f"Mở task mã {self.todo}",
 				"group": "Mã task",
 				"target": {"to": f"/design/board?task={self.todo}"},
-				"badge": {"text": "Chờ làm", "tone": "info"},
+				"badge": {"text": "Mới, chờ nhận", "tone": "info"},
 				"detail": f"{self.sku(self.todo)} · Store ABC · Thiết kế · {CATEGORY_NAME}",
 			},
 		)
@@ -1315,7 +1362,7 @@ class TestPalette(BoardCase):
 		rows = {row["id"]: row for row in self.palette(SELLER_A, "MUG-ABC")}
 		self.assertEqual(rows[legacy]["group"], "Lịch sử Lark")
 		self.assertEqual(rows[self.todo]["group"], "Task thiết kế")
-		self.assertEqual(rows[legacy]["badge"], {"text": "Chờ làm", "tone": "info"})
+		self.assertEqual(rows[legacy]["badge"], {"text": "Mới, chờ nhận", "tone": "info"})
 		self.assertEqual(rows[legacy]["target"], {"to": f"/design/board?task={legacy}"})
 
 	def test_a_group_is_cut_to_its_limit_in_the_order_of_the_skus(self):
@@ -1409,6 +1456,49 @@ class TestSheet(BoardCase):
 		frappe.db.set_value(TASK, task, "rounds_count", 1)
 		self.assertEqual(self.allowed(DRAWER, task)["unclaim"], "Đã gửi kết quả, không trả lại việc được.")
 		self.assertEqual(self.allowed(DRAWER, self.handed_in)["unclaim"], design_board.NOT_NOW)
+
+	def test_pause_and_resume_are_offered_to_whom_the_move_takes(self):
+		task = self.new(designer=DRAWER)["task"]
+		users = (DRAWER, DRAWER_2, SELLER_DRAWER, LEAD, SELLER_A)
+
+		def agrees(user, action, *args) -> bool:
+			offered = self.allowed(user, task)[action] is None
+			frappe.db.savepoint("offered")
+			try:
+				self.as_user(user, getattr(design_task, action), task, *args)
+				taken = True
+			except (frappe.PermissionError, frappe.ValidationError):
+				taken = False
+			frappe.db.rollback(save_point="offered")
+			self.assertEqual(offered, taken)
+			return taken
+
+		def all_of(action, *args) -> dict:
+			found = {}
+			for user in users:
+				with self.subTest(user=user, action=action, args=args):
+					found[user] = agrees(user, action, *args)
+			return found
+
+		managers = {SELLER_DRAWER: True, LEAD: True, SELLER_A: True}
+		self.assertEqual(all_of("pause", "todo", "x"), {DRAWER: True, DRAWER_2: False, **managers})
+		self.assertFalse(any(all_of("resume").values()))
+		self.as_user(DRAWER, design_task.pause, task, "todo", "x")
+		self.assertFalse(any(all_of("pause", "paused", "x").values()))
+		self.assertEqual(all_of("resume"), {DRAWER: True, DRAWER_2: False, **managers})
+		self.as_user(LEAD, design_task.resume, task)
+		self.as_user(LEAD, design_task.pause, task, "todo", "x")
+		self.assertEqual(all_of("resume"), {DRAWER: False, DRAWER_2: False, **managers})
+		self.assertEqual(self.allowed(DRAWER, task)["resume"], design_task.PAUSED_BY_ANOTHER)
+		self.as_user(LEAD, design_task.resume, task)
+		self.as_user(DRAWER, design_task.pause, task, "todo", "x")
+		# Rows as no move leaves them: no status to go back to, or nobody known to have paused.
+		for lost in (None, "done"):
+			frappe.db.set_value(TASK, task, "paused_from", lost)
+			self.assertFalse(any(all_of("resume").values()))
+		frappe.db.set_value(TASK, task, "paused_from", "todo")
+		frappe.db.delete(EVENT, {"parent": task, "event": "paused"})
+		self.assertEqual(all_of("resume"), {DRAWER: False, DRAWER_2: False, **managers})
 
 	def test_a_person_who_handed_in_the_round_may_not_decide_it(self):
 		task = self.new(designer=SELLER_DRAWER)["task"]
@@ -1584,3 +1674,116 @@ class TestCover(BoardCase):
 			(found,) = self.as_user(SELLER_A, design_board.task, task)["rounds"]
 		self.assertEqual((found["result_files"], found["previous_files"]), (None, url))
 		self.assertEqual(found["thumbs"], {url: f"https://thumb.example.test/{task_cover.thumb_key(digest)}"})
+
+
+class TestMockups(BoardCase):
+	"""The filter of the done tasks whose newest round shows the work on the product, and where the address of a mockup
+	is given: the round it was sent with, and the card of that filter."""
+
+	BASE = "https://thumb.example.test"
+
+	def shown(self, *mockups: str, task: str | None = None, seen: str = "in_progress") -> str:
+		"""A task handed in with a result and a mockup of each name of `mockups`."""
+		if not task:
+			task = self.new(designer=DRAWER)["task"]
+			self.as_user(DRAWER, design_task.claim, task, "todo")
+		files = [self.as_user(DRAWER, private_upload, picture(), f"{name}.png") for name in mockups]
+		self.as_user(
+			DRAWER,
+			design_task.submit,
+			task,
+			seen,
+			result_links=LINK,
+			mockups=[file.name for file in files],
+		)
+		return task
+
+	def approve(self, task: str, round_no: int = 1) -> str:
+		self.as_user(SELLER_A, design_task.approve, task, round_no)
+		return task
+
+	def rows(self, user=SELLER_A, **filters) -> dict:
+		return self.as_user(user, design_board.rows, {"mockup": 1, **filters}, 0, 100)
+
+	def test_only_a_done_task_whose_newest_round_has_a_mockup_is_listed(self):
+		done = self.approve(self.shown("first", "second"))
+		waiting = self.shown("waiting")
+		recalled = self.shown("recalled")
+		self.as_user(DRAWER, design_task.recall_submission, recalled, 1, 0)
+		withdrawn = self.approve(self.shown("withdrawn"))
+		self.as_user(SELLER_A, design_task.withdraw_approval, withdrawn, 1, "Nhầm bản")
+		older = self.shown("older")
+		self.as_user(SELLER_A, design_task.return_, older, 1, "Chữ mờ")
+		self.as_user(DRAWER, design_task.submit, older, "returned", result_links=LINK)
+		self.approve(older, 2)
+		twice = self.shown("one")
+		self.as_user(SELLER_A, design_task.return_, twice, 1, "Chữ mờ")
+		self.approve(self.shown("two", task=twice, seen="returned"), 2)
+		found = self.rows()
+		self.assertCountEqual([row.name for row in found["rows"]], [done, twice])
+		self.assertEqual(found["total"], 2)
+		self.assertEqual(self.as_user(SELLER_A, design_board.grid, {"mockup": 1})["total"], 2)
+		self.assertEqual(self.rows(SELLER_B), {"rows": [], "total": 0})
+		# Another filter narrows the list and never widens it.
+		for status in ("submitted", "in_progress", "returned", "active"):
+			with self.subTest(status=status):
+				self.assertEqual(self.rows(status=status), {"rows": [], "total": 0})
+		self.assertEqual(self.field(waiting, "has_mockup"), 1)
+
+	def test_the_card_shows_the_first_mockup_of_the_newest_round(self):
+		task = self.shown("old")
+		self.as_user(SELLER_A, design_task.return_, task, 1, "Chữ mờ")
+		self.approve(self.shown("first", "second", task=task, seen="returned"), 2)
+		url = frappe.get_doc(TASK, task).rounds[1].mockup_files.splitlines()[0]
+		digest = frappe.db.get_value("File", {"file_url": url, "attached_to_name": task}, "content_hash")
+		thumb = f"{self.BASE}/{task_cover.thumb_key(digest)}"
+		filters = {"mockup": 1}
+		with patch.object(thumbs, "public_base", return_value=self.BASE):
+			answers = {
+				"rows": self.rows()["rows"],
+				"by due": self.as_user(SELLER_A, design_board.rows, filters, 0, 100, "due asc")["rows"],
+				"grid": self.as_user(SELLER_A, design_board.grid, filters)["rows"],
+				"board": self.as_user(SELLER_A, design_board.board, filters)["columns"]["done"]["cards"],
+				"column": self.as_user(SELLER_A, design_board.column, "done", filters)["cards"],
+				"changed": list(
+					self.as_user(SELLER_A, design_board.changed, [task], filters)["cards"].values()
+				),
+			}
+			(plain,) = [
+				row
+				for row in self.as_user(SELLER_A, design_board.rows, None, 0, 100)["rows"]
+				if row.name == task
+			]
+		for at, cards in answers.items():
+			with self.subTest(at):
+				self.assertEqual(
+					[(c["name"], c["cover"], c["cover_full"]) for c in cards], [(task, thumb, url)]
+				)
+		self.assertEqual((plain["cover"], plain["cover_full"]), (None, None))
+		# No preview bucket: the file itself is still there to show.
+		with patch.object(thumbs, "public_base", return_value=None):
+			(row,) = self.rows()["rows"]
+		self.assertEqual((row["cover"], row["cover_full"]), (None, url))
+
+	def test_the_address_of_a_mockup_is_on_its_round_only(self):
+		task = self.shown("first", "second")
+		urls = frappe.get_doc(TASK, task).rounds[0].mockup_files.splitlines()
+
+		def assert_kept() -> None:
+			sheet = self.as_user(SELLER_A, design_board.task, task)
+			self.assertEqual(sheet["rounds"][0].pop("mockups"), urls)
+			lists = [
+				self.as_user(SELLER_A, design_board.rows, None, 0, 100),
+				self.as_user(SELLER_A, design_board.grid),
+				self.as_user(SELLER_A, design_board.board),
+			]
+			for at, answer in enumerate((sheet, *lists)):
+				text = json.dumps(answer, default=str)
+				with self.subTest(at=at):
+					self.assertNotIn("has_mockup", text)
+					self.assertFalse([url for url in urls if url in text])
+
+		with patch.object(thumbs, "public_base", return_value=self.BASE):
+			assert_kept()
+			self.as_user(DRAWER, design_task.recall_submission, task, 1, 0)
+			assert_kept()

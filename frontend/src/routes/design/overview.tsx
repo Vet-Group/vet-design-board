@@ -85,9 +85,13 @@ function matrix(cells: DesignOverviewCell[]): { people: PersonRow[]; stores: str
   return { people: sorted, stores: [...new Set(cells.map((cell) => cell.design_store ?? ''))] }
 }
 
+/** What a cell counts for a status, as the list its link opens holds it: "Cần sửa" also has the done tasks with a fix asked. */
+const countOf = (cell: DesignOverviewCell | undefined, count: DesignOverviewCount): number =>
+  cell ? cell[count] + (count === 'returned' ? (cell.fixing ?? 0) : 0) : 0
+
 const sum = (cells: Iterable<DesignOverviewCell | undefined>, count: DesignOverviewCount): number => {
   let total = 0
-  for (const cell of cells) total += cell?.[count] ?? 0
+  for (const cell of cells) total += countOf(cell, count)
   return total
 }
 
@@ -147,11 +151,11 @@ function OverviewScreen({ canBoard, canStats }: { canBoard: boolean; canStats: b
 
   // The list of the board under the same filters, narrowed to a store, a designer and the status counted. The board
   // has no month, so its done list would hold more than the done count of the month: that count opens nothing.
-  const boardPath = scope ? SCOPE_SETUP[scope].path : DESIGN_BOARD_PATH
+  const listOf: Record<string, string> = scope ? { view: 'list', kind: scope } : { view: 'list' }
   const boardLink = (store: string | null, designer: string | null, unassigned = false): string | null => {
     // The board has no filter for the tasks of no store, so their column opens nothing rather than every store.
     if (count === 'done' || store === '') return null
-    const query = new URLSearchParams({ view: 'list', ...(count === 'overdue' ? { due: 'overdue' } : { status: count }) })
+    const query = new URLSearchParams({ ...listOf, ...(count === 'overdue' ? { due: 'overdue' } : { status: count }) })
     const where = store ?? url.store
     if (where) query.set('store', where)
     if (designer) query.set('designer', designer)
@@ -160,15 +164,15 @@ function OverviewScreen({ canBoard, canStats }: { canBoard: boolean; canStats: b
     // The board shows both sources when none is named; the overview counts the board's own tasks unless told otherwise,
     // so the link names the source it counted.
     if (url.legacy !== 'all') query.set('legacy', url.legacy === '1' ? '1' : '0')
-    return `${boardPath}?${query.toString()}`
+    return `${DESIGN_BOARD_PATH}?${query.toString()}`
   }
 
   // A list of the board under the filters of the Creative Lead's figures: its own tasks, whatever the status or person.
   const leadLink = (extra: Record<string, string>): string => {
-    const query = new URLSearchParams({ view: 'list', ...extra, legacy: '0' })
+    const query = new URLSearchParams({ ...listOf, ...extra, legacy: '0' })
     if (url.store) query.set('store', url.store)
     if (type) query.set('type', type)
-    return `${boardPath}?${query.toString()}`
+    return `${DESIGN_BOARD_PATH}?${query.toString()}`
   }
 
   return (
@@ -341,9 +345,9 @@ function Matrix({
               {ordered.map((store) => (
                 <td key={store} className={cellClass}>
                   <Count
-                    value={person.cells.get(store)?.[count] ?? 0}
+                    value={countOf(person.cells.get(store), count)}
                     to={boardLink(store, person.designer, person.designer === null)}
-                    label={name(person.cells.get(store)?.[count] ?? 0, person.name, storeLabel(store))}
+                    label={name(countOf(person.cells.get(store), count), person.name, storeLabel(store))}
                   />
                 </td>
               ))}

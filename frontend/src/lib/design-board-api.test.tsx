@@ -3,10 +3,10 @@ import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { FrappeContext, useFrappeGetCall, useSWRConfig } from 'frappe-react-sdk'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { UiError } from '@vet/ui'
-import { board, card, row, sheet } from '../test-support/design-board-fixtures'
-import type { DesignBoardChanges, DesignBoardColumns, DesignColumnStatus } from '../types/design-board'
-import { boardKey, DESIGN_COLUMNS, designTaskPath, moveCard, patchBoard, useBoardPatch, MAX_UPLOAD_BYTES, UPLOADS_AT_ONCE, uploadImages, useDesignGrid, useDesignTask, useOptimisticMove, usePrefetchDesignTask } from './design-board-api'
+import { useQuery, type UiError } from '@vet/ui'
+import { board, card, options, row, sheet } from '../test-support/design-board-fixtures'
+import type { DesignBoardChanges, DesignBoardColumns, DesignColumnStatus, DesignOrderCategory, DesignTaskRow } from '../types/design-board'
+import { boardKey, claimEntry, DESIGN_COLUMNS, designTaskPath, taskShareLink, moveCard, patchBoard, useAssignDesignTask, useBoardPatch, useClaimDesignTask, useUnclaimDesignTask, MAX_UPLOAD_BYTES, UPLOADS_AT_ONCE, uploadImages, useDesignGrid, useDesignTask, useOptimisticMove, usePrefetchDesignTask } from './design-board-api'
 
 describe('moveCard', () => {
   const before = board([card({ name: 'DT-1' }), card({ name: 'DT-2', sku: 'MUG-ABC62' }), card({ name: 'DT-3', status: 'in_progress' })], { todo: 40 })
@@ -46,9 +46,10 @@ describe('moveCard', () => {
 })
 
 describe('designTaskPath', () => {
-  it('opens the sheet, and the decision when asked, as the notices link it', () => {
-    expect(designTaskPath('DT 1')).toBe('/design/board?task=DT%201')
-    expect(designTaskPath('DT-1', true)).toBe('/design/board?task=DT-1&decide=1')
+  it('is the page of the task, with the decision when asked, and is shared as the notices link it', () => {
+    expect(designTaskPath('a/b?c')).toBe('/design/task/a%2Fb%3Fc')
+    expect(designTaskPath('DT-1', true)).toBe('/design/task/DT-1?decide=1')
+    expect(taskShareLink('DT 1')).toBe('/design/board?task=DT%201')
   })
 })
 
@@ -629,8 +630,24 @@ describe('usePrefetchDesignTask', () => {
     const opened = renderHook(() => useDesignTask('DT-READ-AHEAD'), { wrapper })
     expect(opened.result.current.loading).toBe(false)
     expect(opened.result.current.data?.task.name).toBe(sheet().task.name)
-    // the sheet reads again a frame after it opens: left on its way, that read counts in the next test
+    // The sheet still reads again, a frame after it opened: left on its way, that read would be counted by the next test.
     await waitFor(() => expect(get).toHaveBeenCalledTimes(2))
+    opened.unmount()
+  })
+
+  it('reads a task once when the pointer passes again before the first read is answered', async () => {
+    let answer: (value: unknown) => void = () => {}
+    get.mockImplementation(() => new Promise((resolve) => (answer = resolve)))
+    const { result } = renderHook(() => usePrefetchDesignTask(), { wrapper })
+    act(() => {
+      result.current('DT-TWICE')
+      result.current('DT-TWICE')
+    })
+    act(() => result.current('DT-TWICE'))
+    expect(get.mock.calls).toEqual([[TASK, { name: 'DT-TWICE' }]])
+    await act(async () => answer({ message: sheet() }))
+    act(() => result.current('DT-TWICE'))
+    expect(get).toHaveBeenCalledTimes(1)
   })
 
   it('reads a task once in 30 seconds, and again after, and tries again after a read that failed', async () => {
@@ -666,5 +683,68 @@ describe('usePrefetchDesignTask', () => {
     const { result } = renderHook(() => usePrefetchDesignTask())
     await act(async () => result.current('DT-NO-CALL'))
     expect(get).not.toHaveBeenCalled()
+  })
+})
+
+describe('claimEntry', () => {
+  const CATEGORIES: DesignOrderCategory[] = [
+    { name: 'CAT-NAME', category_name: 'Đổi tên', points: 1, difficulty: null },
+    { name: 'CAT-PHOTO', category_name: 'Vẽ lại ảnh', points: 2, difficulty: null },
+  ]
+  const order = (extra: Partial<DesignTaskRow> = {}) => row({ work_type: 'order', category: null, category_name: null, claimable: true, ...extra })
+  const chosen = options({ order_categories: CATEGORIES })
+  it.each([
+    ['the options are not read yet', order(), null, { way: 'wait' }],
+    ['a video, whatever its category', row({ work_type: 'video', category: 'CAT-REEL' }), chosen, { way: 'direct' }],
+    ['a category the Lead locked', order({ category: 'CAT-OLD', category_locked: true }), chosen, { way: 'direct', category: 'CAT-OLD' }],
+    ['a category still offered', order({ category: 'CAT-NAME' }), chosen, { way: 'direct', category: 'CAT-NAME' }],
+    ['no category, with some to pick', order(), chosen, { way: 'step' }],
+    ['a category no longer offered, with others to pick', order({ category: 'CAT-OLD' }), chosen, { way: 'step' }],
+    ['a category no longer offered, with none to pick', order({ category: 'CAT-OLD' }), options({ order_categories: [] }), { way: 'direct' }],
+    ['no category, with none to pick', order(), options(), { way: 'direct' }],
+  ] as const)('%s', (_case, task, given, entry) => {
+    expect(claimEntry(task, given)).toEqual(entry)
+  })
+})
+
+describe('the numbers in the menu', () => {
+  const COUNTS = ['vet_design_board.screens.design_queue.menu_count', 'vet_design_board.screens.design_queue.claimable_count']
+  const get = vi.fn()
+  const post = vi.fn()
+  const wrapper = ({ children }: { children: ReactNode }) => <FrappeContext.Provider value={{ call: { get, post } } as never}>{children}</FrappeContext.Provider>
+  /** The menu as the shell reads it, beside the three moves that change who holds a task. */
+  const open = () =>
+    renderHook(
+      () => ({
+        mine: useQuery<number>(COUNTS[0]!, undefined).data,
+        waiting: useQuery<number>(COUNTS[1]!, undefined).data,
+        claim: useClaimDesignTask().run,
+        unclaim: useUnclaimDesignTask().run,
+        assign: useAssignDesignTask().run,
+      }),
+      { wrapper },
+    )
+
+  it('are read again once a task was claimed, given back or given to someone, and not after a refusal', async () => {
+    let held = 3
+    get.mockImplementation((method: string) => Promise.resolve({ message: method === COUNTS[0] ? held : 10 - held }))
+    post.mockResolvedValue({ message: 'in_progress' })
+    const { result } = open()
+    await waitFor(() => expect([result.current.mine, result.current.waiting]).toEqual([3, 7]))
+
+    held = 4
+    await act(() => result.current.claim({ task: 'DT-1', seen_status: 'todo' }))
+    await waitFor(() => expect([result.current.mine, result.current.waiting]).toEqual([4, 6]))
+    held = 3
+    await act(() => result.current.unclaim({ task: 'DT-1', seen_status: 'in_progress' }))
+    await waitFor(() => expect([result.current.mine, result.current.waiting]).toEqual([3, 7]))
+    held = 5
+    await act(() => result.current.assign({ task: 'DT-1', designer: 'an@example.com', seen_status: 'todo' }))
+    await waitFor(() => expect([result.current.mine, result.current.waiting]).toEqual([5, 5]))
+
+    const reads = get.mock.calls.length
+    post.mockRejectedValue({ httpStatus: 417 })
+    await act(() => result.current.claim({ task: 'DT-1', seen_status: 'todo' }).catch(() => undefined))
+    expect(get.mock.calls.length).toBe(reads)
   })
 })

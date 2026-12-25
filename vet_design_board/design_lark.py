@@ -258,7 +258,7 @@ def _missing_chats(store: str) -> list[str]:
 	) or (store, None, None)
 	if new_chat and return_chat:
 		return []
-	return [_("Store {0} chưa có đủ hai nhóm Lark (task mới, trả bài).").format(code)]
+	return [_("Store {0} chưa có đủ hai nhóm Lark (task mới, thiết kế đã gửi).").format(code)]
 
 
 def send(task: str, kind: str, round_no: int = 0) -> None:

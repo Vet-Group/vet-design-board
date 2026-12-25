@@ -34,6 +34,7 @@
   "points_status",
   "points_paid_elsewhere",
   "rounds_count",
+  "has_mockup",
   "events_count",
   "has_sales",
   "has_sales_at",
@@ -247,6 +248,15 @@
   },
   {
    "default": "0",
+   "description": "Whether the newest round came with a mockup. Written by each submit; only the board's filter reads it.",
+   "fieldname": "has_mockup",
+   "fieldtype": "Check",
+   "label": "Có mockup",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "default": "0",
    "fieldname": "events_count",
    "fieldtype": "Int",
    "hidden": 1,
@@ -316,6 +326,7 @@
    "label": "Dòng đơn",
    "options": "VET Order Line",
    "read_only": 1,
+   "search_index": 1,
    "set_only_once": 1
   },
   {
@@ -325,6 +336,7 @@
    "label": "Design của đơn",
    "options": "VET Design",
    "read_only": 1,
+   "search_index": 1,
    "set_only_once": 1
   },
   {
@@ -467,7 +479,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-25 00:45:00.000000",
+ "modified": "2026-12-25 01:00:00.000000",
  "modified_by": "Administrator",
  "module": "VET Design Board",
  "name": "VET Design Task",

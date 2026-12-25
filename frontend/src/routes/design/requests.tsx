@@ -1,5 +1,7 @@
+import { ArrowLeft } from "lucide-react";
 import { parseAsString, useQueryState } from "nuqs";
 import { useEffect, useId, useState } from "react";
+import { Link } from "react-router-dom";
 import {
   ActionToast,
   Badge,
@@ -115,8 +117,14 @@ function RequestsScreen() {
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
+      <Button variant="ghost" size="touch" className="-ml-3 -mb-3 self-start" asChild>
+        <Link to="/design/requests">
+          <ArrowLeft className="size-4" aria-hidden />
+          Yêu cầu thiết kế
+        </Link>
+      </Button>
       <PageHeader
-        title="Yêu cầu thiết kế"
+        title="Yêu cầu kiểu cũ"
         subtitle={work.data ? summary(work.data, session.user) || undefined : undefined}
       />
       <QueryState query={work} rows={5}>

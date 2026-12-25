@@ -1,122 +1,27 @@
 import { useState } from 'react'
 import {
   ChangeBlock,
-  FieldRow,
   ReasonField,
   Button,
   Field,
   Textarea,
   formatNumber,
-  formatServerDatetime,
   fromDatetimeLocal,
   parseServerDatetime,
 } from '@vet/ui'
 import { DeadlineField } from './deadline-picker'
-import { Pictures, RoundFileCheck, roundPictures, type Picture } from './design-round-images'
-import { ReferenceCompare } from './design-reference-compare'
-import { editSummary } from '../lib/design-round-edit'
-import { CategoryPicker, DesignerSelect, isPast, PAST_DEADLINE, Step, useRequiredReason, useStepRun, type StepDone, type TaskPrefill } from './design-task-dialogs'
-import { DESIGN_STATUS_LABEL, type MoveRunner, newRequestKey, skuLabel, useApproveDesignTask, useChangeDesignCategory, usePauseDesignTask, useReturnDesignTask, useReviseDesignTask, useVoidDesignSku, useVoidDesignTask, useWithdrawDesignApproval } from '../lib/design-board-api'
-import type { DesignBoardOptions, DesignTaskFields, DesignTaskRound } from '../types/design-board'
+import { BackWord, CategoryPicker, DesignerSelect, isPast, PAST_DEADLINE, Step, useRequiredReason, useStepRun, type StepDone, type TaskPrefill } from './design-task-dialogs'
+import { DESIGN_STATUS_LABEL, type MoveRunner, newRequestKey, skuLabel, useChangeDesignCategory, usePauseDesignTask, useReviseDesignTask, useVoidDesignSku, useVoidDesignTask, useWithdrawDesignApproval } from '../lib/design-board-api'
+import type { DesignBoardOptions, DesignTaskFields,  } from '../types/design-board'
 
 /** A person's name from the designers the board knows, else their user id. */
 export type NameOf = (user: string | null | undefined) => string
 
-/**
- * "Duyệt kết quả", in the order of a decision box (workspace rule 1): the change, then who handed in what and when,
- * then the note and the buttons. The note is needed only to send the work back ("Trả sửa"); the decision names the
- * round the person saw, so a newer round is never decided unseen.
- */
-export function DecisionStep({
-  task,
-  round,
-  references = [],
-  nameOf,
-  move,
-  onBack,
-  onDone,
-}: {
-  task: DesignTaskFields
-  round: DesignTaskRound
-  /** The images of the brief the round may be compared with ("So sánh với ảnh tham khảo"). */
-  references?: Picture[]
-  nameOf: NameOf
-  move: MoveRunner
-  onBack: () => void
-  onDone: StepDone
-}) {
-  const [note, setNote] = useState('')
-  const approve = useApproveDesignTask()
-  const giveBack = useReturnDesignTask()
-  const step = useStepRun(onDone)
-  const pictures = roundPictures(round)
-  // A pin stays when its image leaves the round ("Sửa kết quả"): only the pins of the images the round holds count.
-  const pinned = round.pins?.filter((pin) => pictures.some((picture) => picture.url === pin.file_url)).length ?? 0
-  const edited = editSummary(round)
-  return (
-    <Step
-      title="Duyệt kết quả"
-      error={step.error}
-      buttons={
-        <>
-          <Button onClick={onBack} disabled={step.busy}>
-            Quay lại
-          </Button>
-          <Button
-            disabled={note.trim() === '' || step.busy}
-            onClick={() =>
-              void step.run(async () => {
-                await move(task.name, 'returned', () => giveBack.run({ task: task.name, seen_round: round.round_no, seen_edits: round.edits, reason: note.trim() }))
-                return `Đã trả sửa ${skuLabel(task.sku)}`
-              })
-            }
-          >
-            Trả sửa
-          </Button>
-          <Button
-            variant="primary"
-            disabled={step.busy}
-            onClick={() =>
-              void step.run(async () => {
-                await move(task.name, 'done', () => approve.run({ task: task.name, seen_round: round.round_no, seen_edits: round.edits }))
-                return `Đã duyệt ${skuLabel(task.sku)}`
-              })
-            }
-          >
-            Duyệt
-          </Button>
-        </>
-      }
-    >
-      {pictures.length ? (
-        <div className="mx-auto flex w-full max-w-[560px] flex-col gap-1">
-          <Pictures size="large" pictures={pictures.slice(0, 1)} />
-          {pictures.length > 1 ? <p className="m-0 text-[12.5px] text-muted">Còn {formatNumber(pictures.length - 1)} ảnh khác trong mục Kết quả thiết kế.</p> : null}
-        </div>
-      ) : null}
-      <ReferenceCompare references={references} round={round} />
-      <ChangeBlock
-        title="Thay đổi"
-        fields={[{ field: 'status', label: 'Trạng thái', state: 'changed', before: DESIGN_STATUS_LABEL.submitted, value: DESIGN_STATUS_LABEL.done }]}
-      />
-      <div className="flex flex-col gap-1">
-        <FieldRow label="Kết quả">
-          Lần {formatNumber(round.round_no)} · {nameOf(round.designer)} · {formatServerDatetime(round.submitted_at)}
-        </FieldRow>
-        {edited ? <p className="m-0 text-[12.5px] text-muted">{edited}</p> : null}
-        {pinned ? <FieldRow label="Ghim trên ảnh">{formatNumber(pinned)}</FieldRow> : null}
-      </div>
-      <RoundFileCheck round={round} />
-      <Field label="Lý do trả sửa" hint={note.trim() === '' ? 'Gõ lý do để trả sửa.' : undefined}>
-        <Textarea rows={3} maxLength={500} value={note} onChange={(event) => setNote(event.target.value)} />
-      </Field>
-    </Step>
-  )
-}
-
 export type ReasonAction = 'pause' | 'void' | 'void_sku' | 'withdraw_approval'
 
-const REASON_TITLE: Record<ReasonAction, string> = { pause: 'Tạm ngưng', void: 'Huỷ task', void_sku: 'Huỷ SKU', withdraw_approval: 'Rút duyệt' }
+/** The most the server takes for the reason of a pause. */
+const PAUSE_LENGTH = 1000
+const REASON_TITLE: Record<ReasonAction, string> = { pause: 'Tạm ngưng việc này', void: 'Huỷ task', void_sku: 'Huỷ SKU', withdraw_approval: 'Rút duyệt' }
 
 /**
  * "Tạm ngưng", "Huỷ task" (before approval: the task and its number), "Huỷ SKU" (a done task keeps its points),
@@ -175,10 +80,10 @@ export function ReasonStep({
       buttons={
         <>
           <Button onClick={onBack} disabled={step.busy}>
-            Quay lại
+            <BackWord closes={action === 'void' || action === 'void_sku' ? 'Đóng' : undefined} />
           </Button>
           <Button variant={action === 'pause' ? 'primary' : 'danger'} disabled={step.busy} onClick={confirm}>
-            {step.busy ? 'Đang ghi…' : title}
+            {step.busy ? 'Đang ghi…' : action === 'pause' ? 'Tạm ngưng' : title}
           </Button>
         </>
       }
@@ -192,7 +97,16 @@ export function ReasonStep({
           <p className="m-0 text-[13px]">Task về Cần sửa, điểm lần duyệt này bị gỡ cho tới khi duyệt lại.</p>
         </>
       ) : null}
-      <ReasonField value={reason} onChange={setReason} label="Lý do" error={required.error} />
+      {action === 'pause' ? (
+        <>
+          <p className="m-0 text-[14px] text-fg-2">Việc rời khỏi hàng đang làm, hạn giữ nguyên.</p>
+          <Field label="Lý do" required error={required.error} hint={`${formatNumber(reason.length)}/${formatNumber(PAUSE_LENGTH)} ký tự`}>
+            <Textarea rows={3} maxLength={PAUSE_LENGTH} placeholder="Ví dụ: chờ khách gửi lại ảnh" value={reason} onChange={(event) => setReason(event.target.value)} />
+          </Field>
+        </>
+      ) : (
+        <ReasonField value={reason} onChange={setReason} label="Lý do" error={required.error} />
+      )}
       {action === 'void' ? (
         <label className="flex items-center gap-2 text-[13px] font-medium">
           <input type="checkbox" className="size-4 accent-accent" checked={replace} onChange={(event) => setReplace(event.target.checked)} />
@@ -207,7 +121,7 @@ export function ReasonStep({
 export function replacementOf(task: DesignTaskFields): TaskPrefill {
   return {
     work_type: task.work_type === 'video' ? 'video' : 'design',
-    design_store: task.design_store,
+    design_store: task.design_store ?? undefined,
     category: task.category ?? undefined,
     product: task.work_type === 'video' ? (task.product ?? undefined) : undefined,
     personalized: task.personalized,
@@ -249,7 +163,7 @@ export function ReviseStep({
       buttons={
         <>
           <Button onClick={onBack} disabled={step.busy}>
-            Quay lại
+            <BackWord />
           </Button>
           <Button
             variant="primary"
@@ -316,7 +230,7 @@ export function CategoryStep({ task, options, onBack, onDone }: { task: DesignTa
       buttons={
         <>
           <Button onClick={onBack} disabled={step.busy}>
-            Quay lại
+            <BackWord />
           </Button>
           <Button
             variant="primary"

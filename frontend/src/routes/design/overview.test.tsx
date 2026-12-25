@@ -135,6 +135,23 @@ describe('DesignOverview', () => {
     expect(screen.getByRole('button', { name: 'Quá hạn 1' })).toBeTruthy()
   })
 
+  it('counts under "Cần sửa" the done tasks with a fix asked too, as the list its link opens does', async () => {
+    state.overview = query({
+      month: '2026-12',
+      cells: [cell({ returned: 2, fixing: 1, done: 5 }), cell({ designer: OTHER_DESIGNER, designer_name: 'Designer Two', design_store: 'E2EOLD', fixing: 1, done: 1 })],
+    })
+    renderOverview('/design/overview?count=returned')
+    const cells = (name: string) => within(rowNamed(name)).getAllByRole('cell').map((td) => td.textContent)
+    expect(cells('Designer One')).toEqual(['3', '0', '3'])
+    // A fix is all this person has: the count still opens.
+    expect(cells('Designer Two')).toEqual(['0', '1', '1'])
+    expect(within(rowNamed('Designer Two')).getAllByRole('link')[0]?.getAttribute('href')).toBe(`/design/board?view=list&status=returned&store=E2EOLD&designer=${encodeURIComponent(OTHER_DESIGNER)}&legacy=0`)
+    expect(cells('Tổng')).toEqual(['3', '1', '4'])
+    expect(screen.getByRole('button', { name: 'Cần sửa 4' })).toBeTruthy()
+    // The done ones of the month stay as they are.
+    expect(screen.getByRole('button', { name: /^Xong .* 6$/ })).toBeTruthy()
+  })
+
   it('heads the tasks of no store, and opens a store cell of the unassigned row on the unassigned filter', () => {
     state.overview = query({ month: '2026-12', cells: [...CELLS, cell({ designer: null, designer_name: null, design_store: '', todo: 2 })] })
     renderOverview('/design/overview')
@@ -407,20 +424,16 @@ describe('DesignOverview', () => {
 
     it('opens the list of that screen from a count, and from the figures of the Lead', async () => {
       renderOverview('/design/overview?scope=order&store=E2EDS&type=video', LEAD)
-      expect(within(rowNamed('Designer One')).getAllByRole('link')[0]?.getAttribute('href')).toBe(`/design/orders?view=list&status=todo&store=E2EDS&designer=${encodeURIComponent(DESIGNER)}&legacy=0`)
-      expect(within(rowNamed('Tổng')).getAllByRole('link').at(-1)?.getAttribute('href')).toBe('/design/orders?view=list&status=todo&store=E2EDS&legacy=0')
+      expect(within(rowNamed('Designer One')).getAllByRole('link')[0]?.getAttribute('href')).toBe(`/design/board?view=list&kind=order&status=todo&store=E2EDS&designer=${encodeURIComponent(DESIGNER)}&legacy=0`)
+      expect(within(rowNamed('Tổng')).getAllByRole('link').at(-1)?.getAttribute('href')).toBe('/design/board?view=list&kind=order&status=todo&store=E2EDS&legacy=0')
       await userEvent.click(screen.getByRole('button', { name: 'Chỉ số' }))
       const waiting = await screen.findByText(/^Chờ duyệt lâu nhất · bây giờ$/)
-      expect(within(waiting.parentElement as HTMLElement).getByRole('link', { name: /^Chờ duyệt lâu nhất: / }).getAttribute('href')).toBe('/design/orders?view=list&status=submitted&legacy=0&store=E2EDS')
+      expect(within(waiting.parentElement as HTMLElement).getByRole('link', { name: /^Chờ duyệt lâu nhất: / }).getAttribute('href')).toBe('/design/board?view=list&kind=order&status=submitted&legacy=0&store=E2EDS')
     })
 
-    it.each([
-      ['templates', '/design/templates'],
-      ['video', '/design/video'],
-      ['internal', '/design/internal'],
-    ])('opens the %s screen on %s', (scope, path) => {
+    it.each(['templates', 'video', 'internal'])('opens the list of the kind %s on its counts', (scope) => {
       renderOverview(`/design/overview?scope=${scope}`)
-      expect(within(rowNamed('Tổng')).getAllByRole('link').at(-1)?.getAttribute('href')).toBe(`${path}?view=list&status=todo&legacy=0`)
+      expect(within(rowNamed('Tổng')).getAllByRole('link').at(-1)?.getAttribute('href')).toBe(`/design/board?view=list&kind=${scope}&status=todo&legacy=0`)
     })
 
     it('clears the screen with the other filters of an empty answer', async () => {
