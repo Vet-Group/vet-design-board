@@ -45,7 +45,8 @@ export interface DesignActionState {
 export interface DesignTaskCard {
   name: string
   sku: string | null
-  design_store: string
+  /** Null for a row taken over from Lark that names no store. */
+  design_store: string | null
   work_type: DesignWorkType
   category: string | null
   /** An unclaimed order task whose category the Creative Lead chose: the claim keeps it, so the card offers no list. */
@@ -76,6 +77,8 @@ export interface DesignTaskCard {
   is_legacy: 0 | 1
   /** An order task whose file Fulfillment asked to fix: the designer submits again. */
   fix_requested?: 0 | 1
+  /** The number of the order of an order task, for who may know it (`design_order.order_numbers`); null for the others and for any other task. */
+  order?: string | null
   category_name: string | null
   designer_name: string | null
   overdue: boolean
@@ -135,7 +138,12 @@ export interface DesignSkuSuggestion {
   theme: string | null
   status: DesignTaskStatus
   is_legacy: 0 | 1
+  /** As on a card: an order task done with a fix asked of it reads "Cần sửa". */
+  fix_requested?: 0 | 1
 }
+
+/** What `column` answers for the next cards of one column: its count, without those that are late. */
+export type DesignColumnPage = Pick<DesignBoardColumn, 'count' | 'cards'>
 
 export interface DesignBoardColumns {
   columns: Record<DesignColumnStatus, DesignBoardColumn>
@@ -148,6 +156,15 @@ export interface DesignBoardColumns {
 export interface DesignBoardChanges {
   columns: Record<DesignColumnStatus, Omit<DesignBoardColumn, 'cards'> & { names: string[] }>
   cards: Record<string, DesignTaskCard>
+}
+
+/** What stands around a designer's queue (`design_queue.summary`): each tab's count under the search, the rest of the whole queue. */
+export interface DesignQueueSummary {
+  counts: Record<'all' | 'active' | 'todo' | 'returned' | 'in_progress' | 'submitted' | 'paused', number>
+  overdue: number
+  due_today: number
+  /** The task to do next: the reader's own work under way, else one waiting to be claimed; null when there is neither. */
+  next: DesignTaskCard | null
 }
 
 export interface DesignTaskRows {
@@ -199,13 +216,14 @@ export interface DesignBoardFilters {
   design_store?: string
   designer?: string
   work_type?: DesignWorkType
-  status?: DesignTaskStatus
+  /** `active`: what a designer works on now, sent back or in progress (`design_board.ACTIVE`). */
+  status?: DesignTaskStatus | 'active'
   due?: 'overdue' | 'today' | 'week'
   mine?: 1
   /** Tasks with no designer yet. */
   unassigned?: 1
-  /** The tasks given to the person who reads (the server knows who); `me_or_none`: those and the tasks nobody holds yet. */
-  assigned?: 'me' | 'me_or_none'
+  /** The tasks given to the person who reads (the server knows who); `me_or_none`: those and the tasks nobody holds yet; `me_or_claimable`: those and the ones they may claim; `claimable`: only the latter. */
+  assigned?: 'me' | 'me_or_none' | 'me_or_claimable' | 'claimable'
   /** The tasks asked for by the person who reads. */
   asked?: 'me'
   /** Tasks that are not done or void. */
@@ -213,9 +231,13 @@ export interface DesignBoardFilters {
   /** Absent: every task, the board's own first; 0: the board's own tasks only; 1: only the rows taken over from Lark. */
   legacy?: 0 | 1
   q?: string
+  /** The start of a SKU, a whole task id or the whole number of an order: the search box of the lists. */
+  find?: string
   all_done?: 1
   /** Only the tasks with a picture on their card. */
   cover?: 1
+  /** Only the done tasks whose newest round has a mockup, which is then the picture of their card. */
+  mockup?: 1
   /** 1: high and urgent, 2: urgent only. */
   priority?: 1 | 2
   /** The urgent ones first in each column of the board. */
@@ -327,6 +349,8 @@ export interface DesignTaskRound {
   pins?: DesignPin[]
   /** Result image URL -> its small WebP preview; one not made yet fails to load and the original shows instead. */
   thumbs?: Record<string, string>
+  /** Private URLs of the pictures of the work on the product that came with the round; they are no result. */
+  mockups?: string[]
 }
 
 /** A note pinned on a point of one result image; `x` and `y` are fractions of its width and height. */
@@ -428,7 +452,7 @@ export interface DesignTaskFields {
   due_soon?: boolean
   sku: string | null
   sku_ref: string | null
-  design_store: string
+  design_store: string | null
   work_type: DesignWorkType
   category: string | null
   /** An order task's category the Creative Lead chose, which the claim and the submit keep (`design_order.category_locked`). */
@@ -451,6 +475,8 @@ export interface DesignTaskFields {
   first_designer: string | null
   requested_by: string | null
   requested_at: string | null
+  /** Server datetime of the approval, or of the hand-in that ended an order task. */
+  done_at?: string | null
   done_day: string | null
   points: number | null
   points_status: 'open' | 'locked' | null
@@ -459,9 +485,10 @@ export interface DesignTaskFields {
   has_sales: 0 | 1
   /** As on a card. */
   sales?: number
-  amazon_listing: AmazonListing | null
-  creative_ratio: CreativeRatio | null
-  video_review: VideoReview | null
+  /** The server's empty choice of these three is an empty text. */
+  amazon_listing: AmazonListing | '' | null
+  creative_ratio: CreativeRatio | '' | null
+  video_review: VideoReview | '' | null
   revision_of: string | null
   replaces: string | null
   void_reason: string | null
@@ -513,7 +540,8 @@ export interface DesignOrderSheet {
   colour: string | null
   size: string | null
   store: string | null
-  picture: string | null
+  /** The listing's picture on the sales channel: public, `scope` says whether it is of the variant or of the whole product. */
+  picture: { url: string; scope: string | null } | null
   /** The name of the order the item belongs to, and whether the person may open its page. */
   order?: string | null
   order_open?: boolean
@@ -583,7 +611,9 @@ export type DesignOverviewCell = Record<DesignOverviewCount, number> & {
   /** A user id, or for a design partner the key `designers` lists; none for tasks nobody holds. */
   designer: string | null
   designer_name: string | null
-  design_store: string
+  design_store: string | null
+  /** The done tasks with a fix asked of who holds them now; with `returned` they are "Cần sửa". Absent from an older server. */
+  fixing?: number
 }
 
 export interface DesignOverview {

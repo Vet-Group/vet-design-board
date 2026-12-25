@@ -1,14 +1,14 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { FrappeContext, useFrappeGetCall, useSWRConfig, type FrappeConfig } from 'frappe-react-sdk'
-import { toUiError, useMutation, useQuery, type Mutation, type Query, type UiError } from '@vet/ui'
+import { DEFAULT_PAGE_SIZE, queryKey as readKey, toUiError, useMutation, useQuery, type Mutation, type Query, type UiError } from '@vet/ui'
 import type {
   AmazonListing,
   CreativeRatio,
-  DesignBoardColumn,
   DesignBoardChanges,
   DesignBoardColumns,
   DesignBoardFilters,
   DesignBoardOptions,
+  DesignColumnPage,
   DesignColumnStatus,
   DesignerStats,
   DesignOrderTakeIn,
@@ -81,9 +81,11 @@ export const DESIGN_BOARD_METHOD = {
 
 export const DESIGN_BOARD_PATH = '/design/board'
 
-/** The board with the sheet of `task` open (`design_board_hooks.task_link`); `decide` opens the decision box too. */
-export const designTaskPath = (task: string, decide = false): string =>
-  `${DESIGN_BOARD_PATH}?task=${encodeURIComponent(task)}${decide ? '&decide=1' : ''}`
+/** The page of one task; `decide` opens the decision too. */
+export const designTaskPath = (task: string, decide = false): string => `/design/task/${encodeURIComponent(task)}${decide ? '?decide=1' : ''}`
+
+/** The address of a task for other people: the one the server sends (`design_board_hooks.task_link`), which leads to its page (`TaskLinkRedirect`). */
+export const taskShareLink = (task: string): string => `${DESIGN_BOARD_PATH}?task=${encodeURIComponent(task)}`
 
 /** The feature keys of the design board (`core/feature_access.py`). */
 export const DESIGN_FEATURE = {
@@ -162,7 +164,7 @@ export const DESIGN_EVENT_LABEL: Record<DesignTaskEventKind, string> = {
   imported: 'Nhập từ Lark',
   file_taken_in: 'File đã vào đơn',
   file_kept: 'File đã có sẵn, giữ nguyên',
-  file_linked: 'Đã gửi link file in',
+  file_linked: 'Đã gửi link Print file',
   fix_requested: 'Yêu cầu sửa file',
   fix_cancelled: 'Huỷ yêu cầu sửa file',
 }
@@ -254,8 +256,8 @@ export const VIDEO_REVIEW_LABEL: Record<VideoReview, string> = {
   not_run: 'Chưa chạy',
 }
 
-/** Rows a page of the list view holds (the server's default page). */
-export const DESIGN_ROWS_PAGE = 50
+/** Rows a page of a list of tasks holds, as every list of the Workspace. */
+export const DESIGN_ROWS_PAGE = DEFAULT_PAGE_SIZE
 /** The most cards a board read keeps in one column (the server's `SHOWN_MAX`): "Xem thêm" stops there. */
 export const DESIGN_SHOWN_MAX = 300
 
@@ -490,7 +492,7 @@ export function useDesignGrid(filters: DesignBoardFilters, sort: string, group: 
 }
 
 /** The next cards of one column ("Xem thêm"). */
-export const useDesignColumnPage = (): Mutation<{ status: DesignColumnStatus; filters: string; start: number }, DesignBoardColumn> =>
+export const useDesignColumnPage = (): Mutation<{ status: DesignColumnStatus; filters: string; start: number }, DesignColumnPage> =>
   useMutation(DESIGN_BOARD_METHOD.column)
 
 export const useDesignTask = (name: string | null): Query<DesignTaskSheet> => {
@@ -606,15 +608,33 @@ export interface BriefChanges {
 export const useCreateDesignTask = (): Mutation<CreateArgs, DesignTaskCreated> => useMutation(DESIGN_BOARD_METHOD.create)
 export const useUpdateDesignTask = (): Mutation<{ task: string; seen_status: string; changes: string }, DesignTaskStatus> =>
   useMutation(DESIGN_BOARD_METHOD.update)
-export const useAssignDesignTask = (): Mutation<{ task: string; designer: string; seen_status: string }, DesignTaskStatus> =>
-  useMutation(DESIGN_BOARD_METHOD.assign)
+/** The numbers beside "Việc thiết kế" and "Yêu cầu thiết kế" in the menu (`space-data.ts`): what the shell reads them under. */
+const MENU_COUNTS = ['menu_count', 'claimable_count'].map((name) => readKey(`vet_design_board.screens.design_queue.${name}`))
+
+/** A move that changes who holds a task: once the server made it, the numbers in the menu are read again. */
+function useHolderMove<A extends Record<string, unknown>, R>(method: string): Mutation<A, R> {
+  const { run: move, busy } = useMutation<A, R>(method)
+  const { mutate } = useSWRConfig()
+  const run = useCallback(
+    async (args: A) => {
+      const answer = await move(args)
+      MENU_COUNTS.forEach((key) => void mutate(key))
+      return answer
+    },
+    [move, mutate],
+  )
+  return { run, busy }
+}
+
+export const useAssignDesignTask = (): Mutation<{ task: string; designer: string; seen_status: string; seen_round?: number; priority?: DesignPriority; note?: string }, DesignTaskStatus> =>
+  useHolderMove(DESIGN_BOARD_METHOD.assign)
 export const useClaimDesignTask = (): Mutation<{ task: string; seen_status: string; category?: string }, DesignTaskStatus> =>
-  useMutation(DESIGN_BOARD_METHOD.claim)
+  useHolderMove(DESIGN_BOARD_METHOD.claim)
 export const useUnclaimDesignTask = (): Mutation<{ task: string; seen_status: string }, DesignTaskStatus> =>
-  useMutation(DESIGN_BOARD_METHOD.unclaim)
+  useHolderMove(DESIGN_BOARD_METHOD.unclaim)
 export const useSubmitDesignTask = (): Mutation<
   /** `fixed_pins`: a JSON list of the pins of the earlier round the designer ticked as fixed. */
-  { task: string; seen_status: string; result_links?: string; result_files?: string; note?: string; fixed_pins?: string; category?: string },
+  { task: string; seen_status: string; result_links?: string; result_files?: string; mockups?: string; note?: string; fixed_pins?: string; category?: string },
   DesignTaskStatus | { status: DesignTaskStatus; state: DesignOrderTakeIn }
 > => useMutation(DESIGN_BOARD_METHOD.submit)
 
@@ -679,8 +699,6 @@ export const useCancelDesignFix = (): Mutation<{ task: string; seen_status: stri
 /** A decision names the round the person saw and the edit of it (`seen_edits`): a round changed since is never decided unseen. */
 export const useApproveDesignTask = (): Mutation<{ task: string; seen_round: number; seen_edits: number }, DesignTaskStatus> =>
   useMutation(DESIGN_BOARD_METHOD.approve)
-export const useReturnDesignTask = (): Mutation<{ task: string; seen_round: number; seen_edits: number; reason: string }, DesignTaskStatus> =>
-  useMutation(DESIGN_BOARD_METHOD.return)
 export const usePauseDesignTask = (): Mutation<{ task: string; seen_status: string; reason: string }, DesignTaskStatus> =>
   useMutation(DESIGN_BOARD_METHOD.pause)
 export const useResumeDesignTask = (): Mutation<{ task: string }, DesignTaskStatus> => useMutation(DESIGN_BOARD_METHOD.resume)
@@ -724,13 +742,17 @@ export const useLockDesignPoints = (): Mutation<{ tasks: string }, { locked: str
  */
 export const MAX_UPLOAD_BYTES = 50 * 1024 * 1024
 
-function tooLarge(file: File): UiError {
+/** The heaviest mockup the server takes: it makes the small picture of it (`task_cover.MAX_BYTES`). */
+export const MAX_MOCKUP_BYTES = 40 * 1024 * 1024
+
+export function tooLarge(file: File, most = MAX_UPLOAD_BYTES): UiError {
   const size = (file.size / 1024 / 1024).toFixed(1).replace('.', ',')
+  const limit = most / 1024 / 1024
   return {
     kind: 'server',
     status: 413,
-    title: 'File quá 50 MB',
-    detail: `${file.name} nặng ${size} MB. Giảm dung lượng file xuống dưới 50 MB, hoặc gửi link file thay cho file.`,
+    title: `File quá ${limit} MB`,
+    detail: `${file.name} nặng ${size} MB. Giảm dung lượng file xuống dưới ${limit} MB${most === MAX_UPLOAD_BYTES ? ', hoặc gửi link file thay cho file' : ''}.`,
   }
 }
 
@@ -935,6 +957,23 @@ export const claimCategory = (task: { work_type: DesignWorkType; is_legacy: 0 | 
  * it go without one when there is none to pick, `design_order.category_needed`).
  */
 export const claimNeedsStep = (task: { work_type: DesignWorkType; is_legacy: 0 | 1; category: string | null }): boolean => isOrderTask(task) && !task.category
+
+/** How "Nhận việc" takes a task: not yet, at once with the category to send, or through the step that asks for one. */
+export type ClaimEntry = { way: 'wait' } | { way: 'direct'; category?: string } | { way: 'step' }
+
+/**
+ * The one place that decides how a designer's queue claims a task. `options` null: not read yet. An order task keeps the
+ * category the Creative Lead chose, or its own while that is still offered; one with none, or with one no longer in use (a
+ * claim taken back leaves it on the task), asks for another, and goes without when there is none to pick
+ * (`design_order.category_needed`).
+ */
+export function claimEntry(task: { work_type: DesignWorkType; is_legacy: 0 | 1; category: string | null; category_locked?: boolean }, options: Pick<DesignBoardOptions, 'order_categories'> | null): ClaimEntry {
+  if (!options) return { way: 'wait' }
+  if (!isOrderTask(task)) return { way: 'direct' }
+  const choices = options.order_categories ?? []
+  if (task.category && (task.category_locked || choices.some((choice) => choice.name === task.category))) return { way: 'direct', category: task.category }
+  return choices.length ? { way: 'step' } : { way: 'direct' }
+}
 
 export async function claimWithUndo({ task, sku, seen, move, claim, unclaim, category }: ClaimMoves): Promise<Undoable> {
   await move(task, 'in_progress', () => claim({ task, seen_status: seen, ...(category && { category }) }))

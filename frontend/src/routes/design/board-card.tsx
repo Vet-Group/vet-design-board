@@ -1,6 +1,8 @@
 import { ImageIcon, Lock, Maximize2 } from 'lucide-react'
 import { Fragment, lazy, memo, Suspense, useEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { briefShapeText, DueSoonBadge, lateDays, PriorityChip, SalesChip, STATUS_TONE } from '../../components/design-task-sheet'
+import { DueSoonBadge, lateDays, PriorityChip, SalesChip } from '../../components/task/banners'
+import { briefShapeText } from '../../components/task/order-facts'
+import { StatusTag } from '../../components/task-tags'
 import {
   Badge,
   Button,
@@ -158,8 +160,8 @@ function ClaimButton({
   )
 }
 
-export const storeLabel = (options: DesignBoardOptions | null, store: string): string =>
-  options?.stores.find((entry) => entry.name === store)?.label || store
+export const storeLabel = (options: DesignBoardOptions | null, store: string | null): string =>
+  options?.stores.find((entry) => entry.name === store)?.label || store || ''
 
 /** A done task with no fix asked of it: one with a fix asked is open work again, in "Cần sửa". */
 const finished = (card: DesignTaskCard) => columnOf(card) === 'done'
@@ -236,7 +238,7 @@ function CardChips({ card, status = false, reserve = false }: { card: DesignTask
   const { priority, wait, age } = chips
   return (
     <span className="mt-0.5 flex flex-wrap items-center gap-1 text-left text-[12.5px] tabular-nums">
-      {status ? <Badge tone={STATUS_TONE[columnOf(card)]}>{DESIGN_STATUS_LABEL[columnOf(card)]}</Badge> : null}
+      {status ? <StatusTag task={card} labels={DESIGN_STATUS_LABEL} /> : null}
       <PriorityChip priority={priority} />
       <DueChip card={card} />
       <DueSoonBadge task={card} />
@@ -434,7 +436,7 @@ function GalleryBody({ card }: { card: DesignTaskCard }) {
     <span className="flex min-w-0 flex-col gap-1 text-left text-[12.5px]">
       <SkuLine card={card} />
       <span className="flex min-w-0 items-center gap-1.5">
-        <Badge tone={STATUS_TONE[columnOf(card)]}>{DESIGN_STATUS_LABEL[columnOf(card)]}</Badge>
+        <StatusTag task={card} labels={DESIGN_STATUS_LABEL} />
         {tone && designer ? (
           <span style={{ color: tone.color, background: tone.background }} title={designer} className="grid size-5 flex-none place-items-center rounded-full text-[9.5px] font-semibold">
             <span aria-hidden>{nameInitials(designer)}</span>

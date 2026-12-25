@@ -190,6 +190,14 @@ class TestSelection(ReminderCase):
 		self.assertEqual(self.calls, [])
 		self.assertEqual(self.bells(), [])
 
+	def test_a_task_its_designer_paused_is_reminded_again_once_taken_up(self):
+		task = self.late()
+		self.as_user(DRAWER, design_task.pause, task, "todo", "Chờ ảnh")
+		self.assertNotIn(DRAWER, design_reminder.due_tasks(TUESDAY_14))
+		self.as_user(DRAWER, design_task.resume, task)
+		late = design_reminder.due_tasks(TUESDAY_14)[DRAWER][design_lark_card.OVERDUE]
+		self.assertEqual([row.name for row in late], [task])
+
 	def test_a_designer_with_nothing_due_gets_nothing(self):
 		self.late(deadline="2026-12-09 09:00:00")
 		self.late(designer=DRAWER_2, deadline=None)

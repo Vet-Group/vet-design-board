@@ -41,14 +41,15 @@ export const monthLabel = (yearMonth: string): string => `${yearMonth.slice(5, 7
 export const exportMonthUrl = (yearMonth: string): string =>
   `/api/method/${SCREEN}.export_month?year_month=${encodeURIComponent(yearMonth)}`
 
-export const useDesignPointsMonth = (yearMonth: string): Query<DesignPointsMonth> =>
-  useQuery(DESIGN_POINTS_METHOD.month, { year_month: yearMonth })
+export const useDesignPointsMonth = (yearMonth: string, enabled = true): Query<DesignPointsMonth> =>
+  useQuery(DESIGN_POINTS_METHOD.month, { year_month: yearMonth }, enabled)
 
 export const useDesignerMonth = (yearMonth: string, designer: string | null): Query<DesignerMonth> =>
   useQuery(DESIGN_POINTS_METHOD.designerMonth, designer ? { year_month: yearMonth, designer } : undefined, designer !== null)
 
 export const useSetMonthInputs = (): Mutation<MonthInputs, null> => useMutation(DESIGN_POINTS_METHOD.setInputs)
 
-export const useCloseMonth = (): Mutation<{ year_month: string }, DesignPointsMonth> => useMutation(DESIGN_POINTS_METHOD.close)
+/** Its answer is the month as the formulas give it, not the one the screen reads: read that again. */
+export const useCloseMonth = (): Mutation<{ year_month: string }, unknown> => useMutation(DESIGN_POINTS_METHOD.close)
 
 export const useReopenMonth = (): Mutation<{ year_month: string; reason: string }, null> => useMutation(DESIGN_POINTS_METHOD.reopen)

@@ -4,7 +4,8 @@ has in each store, by status. It replaces the Lark dashboards of design and of v
 `overview(month, work_type, design_store, legacy, scope)` counts, per designer and store, the tasks in each column of the board
 now (to do, in progress, waiting for approval, to revise, paused), the tasks done in `month` (by their approval day) and
 the tasks overdue as the board's `due = overdue` filter finds them (an order task done with a fix asked of it is overdue
-like an open one, while the columns count it by its status, done). Each count is a grouped `frappe.get_list`, so the
+like an open one, while the columns count it by its status, done). `fixing` counts those done tasks apart, for who holds
+them now: with `returned` it is the board's column "Cần sửa". Each count is a grouped `frappe.get_list`, so the
 DocPerms and the store register decide what is counted, as on the board; a void task counts nowhere. `legacy` is the
 source: 0 (the default) counts the board's own tasks, 1 only the rows taken over from Lark, `all` both. People come as on
 the board (`design_board._people`): a partner reads their names, never a user id.
@@ -37,6 +38,8 @@ from vet_design_board.screens import design_board
 
 OPEN = (flow.TODO, flow.IN_PROGRESS, flow.SUBMITTED, flow.RETURNED, flow.PAUSED)
 COUNTS = (*OPEN, flow.DONE, "overdue")
+# Beside the counts: the done tasks with a fix asked of who holds them now, whenever they were done.
+FIXING = "fixing"
 WORK_TYPES = ("design", "video")
 INVALID = "Bộ lọc không hợp lệ."
 STATS = "design.points.read"
@@ -128,7 +131,7 @@ def overview(
 				if count == flow.DONE
 				else row.designer
 			)
-			cell = cells.setdefault((who, row.design_store), dict.fromkeys(COUNTS, 0))
+			cell = cells.setdefault((who, row.design_store), dict.fromkeys((*COUNTS, FIXING), 0))
 			cell[count or row.status] += int(row.n)
 
 	add(_grouped([*where, ["status", "in", list(OPEN)]], by_status=True))
@@ -136,6 +139,7 @@ def overview(
 		_grouped([*where, ["status", "=", flow.DONE], ["done_day", "between", [first, last]]], owned=True),
 		flow.DONE,
 	)
+	add(_grouped([*where, ["status", "=", flow.DONE], ["fix_requested", "=", 1]]), FIXING)
 	late = [*where, *design_board.overdue_filters(now_datetime(), fixes=True)]
 	add(_grouped(free_filter.joined(late, "and")), "overdue")
 	rows = [

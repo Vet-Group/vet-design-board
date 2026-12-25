@@ -6,13 +6,16 @@
   how many Lark rows are (`late_lark`: they finish on Lark), and its first `PAGE` cards, or as many as `shown` names for
   it (a board read again keeps what "Xem thêm" loaded); a done card only for `DONE_DAYS` unless the filter `all_done` is on; a void task is in no column;
 - `column(status, filters, start)`: the next `PAGE` cards of one column;
-- `rows(filters, start, page_length, order_by)`: one page of the list view and its total;
+- `rows(filters, start, page_length, order_by)`: one page of the list view and its total; `due`, `work`,
+  `open_first`, `designer` and a designer's own `queue` order it by parts the database reads one after the other
+  (`_part_rows`), so its last page is always in reach;
 - `filter_totals(filters)`: how many tasks and how many points of done tasks the filters match, the board's own and the Lark rows apart;
 - `grid(filters, sort, group, key, start, page_length)`: the grid view, which sorts, groups and adds up in the server: a page of
   its rows (at most `GRID_MAX` an answer) and their total, or with no `page_length` the totals of the bar and the groups' headers;
 - `task(name)`: the sheet of one task: its fields (with `sales`), rounds with the pins on their images (`design_pins`),
   the comments on it (`design_comment`), history, related tasks, the files copied from Lark by column (`lark_board_attachments`), and each move with whether
   the person may take it now and why not;
+- `mockup(task)`: the first mockup of the newest round of a task as a picture, for the page of the order it is made for;
 - `palette(q)`: the Ctrl+K rows of the Workspace for a SKU start or a task id, in the board's tasks and the Lark history;
 - `suggest(field, filters)`: under the search box of the theme or of the SKU, what the typed text finds with the other
   filters of the board;
@@ -21,10 +24,11 @@
 
 Every read is `frappe.get_list`, so the DocPerms and the store register decide what is seen before any limit: a task of
 another store is counted nowhere and answers as one that does not exist. Filters: `design_store`, `designer`,
-`work_type`, `status`, `due` (`overdue`, `today`, `week`), `mine` (given to me or asked by me), `assigned` (`me`: given to me, as the session says who; `me_or_none`: given to me, or to nobody yet on the board's own tasks), `asked` (`me`: asked by me), `open` (not done and not
+`work_type`, `status` (or `active`: "Đang làm" and "Cần sửa" together), `due` (`overdue`, `today`, `week`), `mine` (given to me or asked by me), `assigned` (`me`: given to me, as the session says who; `me_or_none`: given to me, or to nobody yet on the board's own tasks; `me_or_claimable`: given to me, or to nobody yet and of a work type I may claim; `claimable`: only the latter, not started), `asked` (`me`: asked by me), `open` (not done and not
 void, but an order task done with a fix asked of it is open: with `assigned`, a designer's queue), `unassigned` (no designer yet), `legacy` (absent: every task, the board's own first in a column; 0: the board's own tasks; 1: only the
-rows taken over from Lark), `q` (start of the SKU),
-`all_done`, `cover` (1: only tasks with a picture), `priority` (1: high and urgent, 2: urgent only), `sort` (`priority`: the urgent ones first in each
+rows taken over from Lark), `q` (start of the SKU), `find` (start of the SKU, a whole task id, or the whole number of an order),
+`all_done`, `cover` (1: only tasks with a picture), `mockup` (1: only done tasks whose newest round has a mockup, which is then
+their picture), `priority` (1: high and urgent, 2: urgent only), `sort` (`priority`: the urgent ones first in each
 column), `from` and `to` (the day the task was asked for, both included), `done_from` and `done_to` (the day it was approved, both
 included: with one of them the done column is not cut to `DONE_DAYS`), `scope` (the screen the board is locked to: `templates`,
 `internal`, `video` or `order`, see `SCOPES`), `category`, `product`, `requested_by` (not for
@@ -33,17 +37,23 @@ a partner, who reads no requester), `theme` (a part of the theme) and `cond`, th
 `core.board_free_filter` only. Nothing here writes.
 """
 
+import io
 import json
 import re
 import unicodedata
 from datetime import date, timedelta
+from typing import NamedTuple
 from urllib.parse import quote
 
 import frappe
 from frappe import _
 from frappe.query_builder.functions import Count
 from frappe.utils import cint, flt, get_datetime, now_datetime
+from PIL import Image
 from vet_erp.contract import access, orders, screens, thumbs
+from vet_erp.contract import design as erp_design
+from vet_erp.contract.storage import StorageUnavailable
+from werkzeug.wrappers import Response
 
 from vet_design_board import design_order, design_points, design_requester, design_task, task_cover
 from vet_design_board.core import board_free_filter as free_filter
@@ -53,6 +63,7 @@ from vet_design_board.design_board_setup import (
 	CATEGORY,
 	COMMENT,
 	EVENT,
+	FULFILLMENT,
 	MONTH,
 	PIN,
 	PRODUCT,
@@ -119,8 +130,10 @@ FILTERS = frozenset(
 		"unassigned",
 		"legacy",
 		"q",
+		"find",
 		"all_done",
 		"cover",
+		"mockup",
 		"priority",
 		"sort",
 		"from",
@@ -155,6 +168,9 @@ CARD_FIELDS = [
 	"cover_thumb",
 	"cover_source",
 	"brief_shape",
+	# What the number of its order is asked by; neither leaves the server (`_cards`).
+	"order_line",
+	"placement",
 ]
 # The decisions of a round that sent its task back to the designer.
 RETURNS = ("returned", "withdrawn")
@@ -174,7 +190,22 @@ ROUND_FIELDS = (
 	"decided_at",
 	"return_reason",
 )
-SORTS = ("deadline", "requested_at", "done_day", "sku", "priority")
+SORTS = ("deadline", "requested_at", "done_day", "sku", "priority", "theme")
+# The orders of the list the database cannot give in one read (`_buckets`): by deadline with the tasks that have none last,
+# by what is to be done first, and the open tasks before the closed ones. `designer` is one of them too, by the names of the
+# designers, which stand in another table (`_designer_rows`).
+BUCKET_SORTS = ("due", "work", "open_first")
+WORK_RANK = (
+	flow.RETURNED,
+	flow.TODO,
+	flow.IN_PROGRESS,
+	flow.SUBMITTED,
+	flow.PAUSED,
+	flow.DONE,
+	flow.VOID,
+)
+# The `status` filter of what a designer works on now: "Đang làm" and "Cần sửa" (`flow.column_of`).
+ACTIVE = "active"
 # The key each move of `design_task` checks first, as its method does.
 FEATURE_OF = {
 	"claim": "design.task.work",
@@ -219,11 +250,11 @@ POINTS_LOCKED = "Điểm đã chốt."
 # match goes unseen; raise the scan if a store and category ever hold more than that in `DUPLICATE_DAYS`.
 DUPLICATE_DAYS, DUPLICATE_LIMIT, DUPLICATE_SCAN = 90, 5, 200
 # `palette`: the badge (text and Badge tone) of each status and the words of a task's second line, as the board says
-# them (`DESIGN_STATUS_LABEL`, `STATUS_TONE` and `DESIGN_WORK_TYPE_LABEL` in the frontend, which these must equal); the
+# them (the labels of `WORK_STATUS`, `STATUS_TONE` and `DESIGN_WORK_TYPE_LABEL` in the frontend, which these must equal); the
 # rows of each group, which a person narrows by typing more; the longest text read (a SKU is far shorter).
 PALETTE_STATUS = {
-	flow.TODO: ("Chờ làm", "info"),
-	flow.IN_PROGRESS: ("Đang thiết kế", "review"),
+	flow.TODO: ("Mới, chờ nhận", "info"),
+	flow.IN_PROGRESS: ("Đang làm", "review"),
 	flow.SUBMITTED: ("Chờ duyệt", "attention"),
 	flow.RETURNED: ("Cần sửa", "blocked"),
 	flow.DONE: ("Xong", "success"),
@@ -321,7 +352,11 @@ def _where(given: dict) -> tuple[list, list]:
 			# A partner reads no requester, so a link that names one (shared by staff) shows no task rather than an error.
 			value = "-"
 		if field == "status":
-			where += flow.column_filters(value)
+			where += (
+				[flow.or_fix_pending(["status", "in", [flow.RETURNED, flow.IN_PROGRESS]])]
+				if value == ACTIVE
+				else flow.column_filters(value)
+			)
 		else:
 			where.append([field, "=", value])
 	now = now_datetime()
@@ -339,6 +374,22 @@ def _where(given: dict) -> tuple[list, list]:
 		if not isinstance(q, str):
 			frappe.throw(_("Bộ lọc không hợp lệ."))
 		where.append(["sku", "like", _like_start(q.strip())])
+	find = given.get("find")
+	if find not in (None, ""):
+		if not isinstance(find, str):
+			frappe.throw(_("Bộ lọc không hợp lệ."))
+		text = find.strip()
+		if text:
+			# One group among the other filters: a task id finds its task only where the rest and the store scope let it. `q`
+			# stays the start of a SKU alone, as any ten letters read as an id.
+			by_sku = ["sku", "like", _like_start(text)]
+			ways = [by_sku]
+			if TASK_ID.fullmatch(text):
+				ways.append(["name", "=", text])
+			# The number of an order finds its tasks, for who may know it. A number has a digit: a word is not looked up.
+			if any(letter.isdigit() for letter in text) and (tasks := design_order.of_order_number(text)):
+				ways.append(["name", "in", tasks])
+			where.append(free_filter.joined(ways, "or") if len(ways) > 1 else by_sku)
 	theme = given.get("theme")
 	if theme not in (None, ""):
 		if not isinstance(theme, str):
@@ -372,16 +423,41 @@ def _where(given: dict) -> tuple[list, list]:
 		where.append(["designer", "is", "not set"])
 	if cint(given.get("cover")):
 		where.append(["cover_thumb", "is", "set"])
+	if cint(given.get("mockup")):
+		# Done, whatever the other filters say: a round taken back is nobody's picture.
+		where += [["has_mockup", "=", 1], ["status", "=", flow.DONE]]
 	opened = given.get("open")
 	if opened not in (None, ""):
 		if opened not in (0, 1, "0", "1"):
 			frappe.throw(_("Bộ lọc không hợp lệ."))
 		if cint(opened):
-			where.append(flow.or_fix_pending(["status", "not in", [flow.DONE, flow.VOID]]))
+			where.append(_open_where())
 	for key, field in (("assigned", "designer"), ("asked", "requested_by")):
 		person = given.get(key)
 		if person not in (None, ""):
 			# "me" is the one who reads: the filter never names a person, so nobody else's tasks can be asked for by it.
+			if person == "me_or_claimable" and field == "designer":
+				# What the reader may work on: what is given to them, and what nobody holds and they may claim
+				# (`flow.claim_problem`): a general design task waits for the Creative Lead.
+				open_queue = free_filter.joined(
+					[
+						[field, "in", [""]],
+						["is_legacy", "=", 0],
+						["work_type", "in", sorted(flow.OPEN_QUEUE)],
+					],
+					"and",
+				)
+				where.append(free_filter.joined([[field, "=", frappe.session.user], open_queue], "or"))
+				continue
+			if person == "claimable" and field == "designer":
+				# What nobody holds and the reader may claim, by the same rule.
+				where += [
+					[field, "is", "not set"],
+					["is_legacy", "=", 0],
+					["status", "=", flow.TODO],
+					["work_type", "in", sorted(flow.OPEN_QUEUE)],
+				]
+				continue
 			if person == "me_or_none" and field == "designer":
 				# A designer's open queue: what is given to them and what nobody holds yet (an order or video task to claim).
 				# A Lark row nobody holds is read-only and nobody can claim it, so only the board's own tasks count as unheld.
@@ -443,10 +519,9 @@ def _count(where: list, either: list) -> int:
 	return int(rows[0].total) if rows else 0
 
 
-def _counts(where: list, either: list, given: dict) -> dict[str, int]:
-	"""Per column (`flow.column_of`: a done order task with a fix asked stands in "Cần sửa"), the tasks each column holds
-	under the filters of the board (`_in_column`): one grouped read for every column, not a count each. "Xong" is cut to its
-	last days, so it is counted apart when it is cut (and then without any fix asked)."""
+def _by_column(where: list, either: list) -> dict[str, int]:
+	"""How many of the tasks the filters match stand in each column (`flow.column_of`), every one of them counted: one
+	grouped read. A column with none is not in the answer."""
 	rows = frappe.get_list(
 		TASK,
 		filters=_flat(where),
@@ -459,6 +534,14 @@ def _counts(where: list, either: list, given: dict) -> dict[str, int]:
 	for row in rows:
 		column = flow.column_of(row.status, cint(row.fix_requested))
 		counts[column] = counts.get(column, 0) + int(row.total)
+	return counts
+
+
+def _counts(where: list, either: list, given: dict) -> dict[str, int]:
+	"""Per column (`flow.column_of`: a done order task with a fix asked stands in "Cần sửa"), the tasks each column holds
+	under the filters of the board (`_in_column`): one grouped read for every column, not a count each. "Xong" is cut to its
+	last days, so it is counted apart when it is cut (and then without any fix asked)."""
+	counts = _by_column(where, either)
 	cut = _in_column(flow.DONE, given)
 	if any(one[0] == "done_day" for one in cut) and counts.get(flow.DONE):
 		counts[flow.DONE] = _count(where + cut, either)
@@ -561,13 +644,19 @@ def _category_names(rows: list) -> dict[str, str]:
 def _cards(rows: list) -> list[dict]:
 	"""Rows with the category's name, the names of the people, whether the task is late, whether an order task is due
 	within hours (`due_soon`, `flow.is_due_soon`), the shape of its customer's brief (`brief_shape`), whether the reader
-	may claim it (`claimable`, `flow.claim_problem`), how many orders hold its SKU (`sales`) and the cover: the public
+	may claim it (`claimable`, `flow.claim_problem`), the number of the order of an order task (`order`, None for who may not
+	know it), how many orders hold its SKU (`sales`) and the cover: the public
 	URL of its preview (`cover`) and the private URL of the image it was made from (`cover_full`), never the object key.
 	Fills `rows` in place and returns the same list (`board` relies on it)."""
 	categories = _category_names(rows)
 	now = now_datetime()
 	base = thumbs.public_base() if any(row.get("cover_thumb") for row in rows) else None
+	numbers = design_order.order_numbers(rows)
 	for row in rows:
+		# The item itself stays here: the browser gets the number of its order, for who may know it.
+		row.pop("order_line", None)
+		row.pop("placement", None)
+		row["order"] = numbers.get(row.name)
 		key, source = row.pop("cover_thumb", None), row.pop("cover_source", None)
 		row["cover"] = thumbs.url_for(base, key) if base and key else None
 		row["cover_full"] = source if row["cover"] else None
@@ -600,6 +689,44 @@ def _cards(rows: list) -> list[dict]:
 		row["last_edits"] = edits.get(row.name, 0)
 		row["returns"] = returns.get(row.name, 0)
 	return _people(_with_sales(rows))
+
+
+def _show_mockups(given: dict, rows: list) -> None:
+	"""With the filter `mockup`, the cover of each of the cards `rows` is the first mockup of its newest round: the public
+	URL of its thumbnail (`cover`) and the private URL of the file (`cover_full`), which a card shows until the thumbnail
+	is made. Read for the whole page at once."""
+	if not cint(given.get("mockup")) or not rows:
+		return
+	names = [row["name"] for row in rows]
+	first = {
+		(r.parent, r.round_no): (r.mockup_files or "").split("\n")[0]
+		for r in frappe.get_all(
+			ROUND,
+			filters={"parent": ["in", names], "parenttype": TASK, "mockup_files": ["is", "set"]},
+			fields=["parent", "round_no", "mockup_files"],
+			limit_page_length=0,
+		)
+	}
+	files = {
+		(f.attached_to_name, f.file_url): f.content_hash
+		for f in frappe.get_all(
+			"File",
+			filters={
+				"attached_to_doctype": TASK,
+				"attached_to_name": ["in", names],
+				"attached_to_field": design_task.MOCKUP,
+			},
+			fields=["attached_to_name", "file_url", "content_hash"],
+			limit_page_length=0,
+		)
+	}
+	base = thumbs.public_base()
+	for row in rows:
+		url = first.get((row["name"], cint(row["rounds_count"])))
+		there = (row["name"], url) in files
+		digest = files.get((row["name"], url))
+		row["cover"] = thumbs.url_for(base, task_cover.thumb_key(digest)) if base and digest else None
+		row["cover_full"] = url if there else None
 
 
 def _returns(names: list[str]) -> dict[str, int]:
@@ -805,7 +932,8 @@ def board(filters: dict | str | None = None, shown: dict | str | None = None) ->
 		}
 	# The cards of the six columns are made in one go (categories, people, sales, status times: one read each, not six);
 	# `_cards` fills the rows in place, so each column's list holds its cards.
-	_cards([row for entry in columns.values() for row in entry["cards"]])
+	cards = _cards([row for entry in columns.values() for row in entry["cards"]])
+	_show_mockups(given, cards)
 	return {"columns": columns}
 
 
@@ -864,7 +992,8 @@ def changed(
 		if fetch
 		else []
 	)
-	return {"columns": columns, "cards": {row.name: row for row in _cards(rows)}}
+	_show_mockups(given, _cards(rows))
+	return {"columns": columns, "cards": {row.name: row for row in rows}}
 
 
 def _names(raw) -> list[str]:
@@ -907,10 +1036,9 @@ def column(status: str, filters: dict | str | None = None, start: int = 0) -> di
 	where, either = _where(given)
 	here = where + _in_column(status, given)
 	start = max(cint(start), 0)
-	return {
-		"count": _count(here, either),
-		"cards": _page(here, either, status, start, _ranked(given), _mixed(given)),
-	}
+	cards = _page(here, either, status, start, _ranked(given), _mixed(given))
+	_show_mockups(given, cards)
+	return {"count": _count(here, either), "cards": cards}
 
 
 @frappe.whitelist(methods=["GET"])
@@ -922,12 +1050,27 @@ def rows(
 ) -> dict:
 	access.require(READ)
 	given = _parse(filters)
+	answer = _list(given, start, page_length, order_by)
+	_show_mockups(given, answer["rows"])
+	return answer
+
+
+def _list(given: dict, start: int, page_length: int, order_by: str) -> dict:
+	"""The page of `rows`, in the order asked for."""
 	where, either = _where(given)
 	page_length = min(max(cint(page_length), 1), screens.MAX_PAGE_SIZE)
 	if _queue_asked(order_by, given):
-		return _queue_rows(where, either, max(cint(start), 0), page_length)
+		return _bucket_rows(where, either, _queue_buckets(), max(cint(start), 0), page_length)
 	# The queue's order is for a designer's own queue only: anywhere else it reads as the default order.
-	sort = "deadline asc" if _queue_of(order_by) else screens.parse_sort(order_by, SORTS, "deadline asc")
+	sort = (
+		"deadline asc"
+		if _queue_of(order_by)
+		else screens.parse_sort(order_by, (*SORTS, *BUCKET_SORTS, "designer"), "deadline asc")
+	)
+	if sort.split()[0] == "designer":
+		return _designer_rows(where, either, sort.endswith("desc"), max(cint(start), 0), page_length)
+	if sort.split()[0] in BUCKET_SORTS:
+		return _bucket_rows(where, either, _buckets(sort), max(cint(start), 0), page_length)
 	# The bare default ("deadline", what the list sends with no sort chosen) is the board's order; a chosen sort is pure.
 	order = GRID_ORDER if order_by in ("", "deadline") or _queue_of(order_by) else f"{sort}, name asc"
 	found = frappe.get_list(
@@ -942,6 +1085,169 @@ def rows(
 	return {"rows": _cards(found), "total": _count(where, either)}
 
 
+class Bucket(NamedTuple):
+	"""A part of an ordered list: the tasks of some columns of the board (`flow.column_of`; None for every column), all of them
+	or only those with a deadline or without one (`dated`), in an order the database gives."""
+
+	columns: tuple[str, ...] | None
+	dated: bool | None
+	order: str
+
+	def filters(self) -> list:
+		dated = [] if self.dated is None else [["deadline", "is", "set" if self.dated else "not set"]]
+		if self.columns is None:
+			return dated
+		if self.columns == OPEN_COLUMNS:
+			return [_open_where(), *dated]
+		if self.columns == CLOSED_COLUMNS:
+			return [free_filter.joined([["status", "=", flow.VOID], _done_where()], "or"), *dated]
+		if self.columns == UNSENT_COLUMNS:
+			return [*flow.column_filters(flow.SUBMITTED, negate=True), *dated]
+		return [*flow.column_filters(*self.columns), *dated]
+
+
+OPEN_COLUMNS = tuple(one for one in WORK_RANK if one not in (flow.DONE, flow.VOID))
+CLOSED_COLUMNS = (flow.DONE, flow.VOID)
+# Every column but the one that waits for a decision (`_queue_buckets`).
+UNSENT_COLUMNS = tuple(one for one in WORK_RANK if one != flow.SUBMITTED)
+
+
+def _open_where() -> list:
+	"""The tasks still to be finished: not done and not void, or done with a fix asked."""
+	return flow.or_fix_pending(["status", "not in", list(CLOSED_COLUMNS)])
+
+
+def _done_where() -> list:
+	return free_filter.joined(flow.column_filters(flow.DONE), "and")
+
+
+def _buckets(sort: str) -> list[Bucket]:
+	"""The parts of the list in the order `sort` ("due asc", "work desc"). `due`: every task with a deadline by it, then
+	every task without one, in both directions. `work`: by `WORK_RANK` (`desc` turns the ranks around only), and in a rank
+	as `due asc`. `open_first` (one direction): the open tasks, the board's own before the Lark rows, by deadline and then
+	those without one; then the closed ones, the last done first. Every order ends with the name, so tasks of one deadline
+	keep one order from page to page."""
+	field, direction = sort.split()
+	if field == "due":
+		return [Bucket(None, True, f"deadline {direction}, name asc"), Bucket(None, False, "name asc")]
+	if field == "open_first":
+		return [
+			Bucket(OPEN_COLUMNS, True, "is_legacy asc, deadline asc, name asc"),
+			Bucket(OPEN_COLUMNS, False, "is_legacy asc, name asc"),
+			Bucket(CLOSED_COLUMNS, None, "done_day desc, name desc"),
+		]
+	ranks = WORK_RANK if direction == "asc" else WORK_RANK[::-1]
+	return [
+		Bucket((column,), dated, "deadline asc, name asc" if dated else "name asc")
+		for column in ranks
+		for dated in (True, False)
+	]
+
+
+def _queue_buckets() -> list[Bucket]:
+	"""The parts of a designer's queue (`board_grid.QUEUE`), in the order the grid gives it in memory: the tasks waiting for
+	review after the rest, each part by deadline with the tasks that have none last."""
+	return [
+		Bucket(
+			columns, dated, "deadline asc, is_legacy asc, name asc" if dated else "is_legacy asc, name asc"
+		)
+		for columns in (UNSENT_COLUMNS, (flow.SUBMITTED,))
+		for dated in (True, False)
+	]
+
+
+def _bucket_rows(where: list, either: list, buckets: list[Bucket], start: int, length: int) -> dict:
+	"""A page of the list whose order is that of `buckets`. Two grouped reads say how many tasks each part holds. The counts
+	are not `_counts`, which cuts "Xong"."""
+	every, undated = (_by_column(where + extra, either) for extra in ([], [["deadline", "is", "not set"]]))
+
+	def size(bucket: Bucket) -> int:
+		def held(counts: dict[str, int]) -> int:
+			if bucket.columns is None:
+				return sum(counts.values())
+			return sum(counts.get(column, 0) for column in bucket.columns)
+
+		if bucket.dated is None:
+			return held(every)
+		return held(every) - held(undated) if bucket.dated else held(undated)
+
+	parts = [Part(bucket.filters(), bucket.order, size(bucket)) for bucket in buckets]
+	return _part_rows(where, either, parts, start, length)
+
+
+def _designer_rows(where: list, either: list, descending: bool, start: int, length: int) -> dict:
+	"""A page of the list by the names of the designers as the reader reads them, each one's tasks by deadline, and the
+	tasks nobody holds last in both directions. One grouped read says how many tasks each designer has."""
+	held: dict[str, int] = {}
+	for row in frappe.get_list(
+		TASK,
+		filters=_flat(where),
+		or_filters=either,
+		fields=["designer", {"COUNT": "*", "as": "total"}],
+		group_by="designer",
+		limit_page_length=0,
+	):
+		held[row.designer or ""] = held.get(row.designer or "", 0) + int(row.total)
+	nobody = held.pop("", 0)
+	users = sorted(held)
+	shown = _people([{"designer": user} for user in users])
+	names = {
+		user: _fold(row["designer_name"] or row["designer"]) for user, row in zip(users, shown, strict=True)
+	}
+	order = "deadline asc, name asc"
+	parts = [
+		Part([["designer", "=", user]], order, held[user])
+		for user in sorted(users, key=lambda user: (names[user], user), reverse=descending)
+	]
+	if nobody:
+		parts.append(Part([["designer", "is", "not set"]], order, nobody))
+	return _part_rows(where, either, parts, start, length)
+
+
+class Part(NamedTuple):
+	"""A part of an ordered list: what narrows the list to it, its own order and how many tasks it holds."""
+
+	filters: list
+	order: str
+	holds: int
+
+
+def _part_rows(where: list, either: list, parts: list[Part], start: int, length: int) -> dict:
+	"""A page of the list made of `parts`, one after the other, read from the parts it falls in. Nothing is sorted in memory,
+	so no row is out of reach however many there are (the grid's own sorts cut at `GRID_LEAN_MAX`)."""
+	found, skip = [], start
+	for part in parts:
+		if skip >= part.holds:
+			skip -= part.holds
+			continue
+		found += _part_read(where, either, part.filters, part.order, skip, length - len(found))
+		skip = 0
+		if len(found) >= length:
+			break
+	return {"rows": _cards(found), "total": sum(part.holds for part in parts)}
+
+
+def _part_read(where: list, either: list, extra: list, order: str, start: int, length: int) -> list:
+	"""The tasks of one part of the list, as read (`_cards` makes the cards)."""
+	return frappe.get_list(
+		TASK,
+		filters=_flat(where + extra),
+		or_filters=either,
+		fields=ROW_FIELDS,
+		order_by=order,
+		limit_start=start,
+		limit_page_length=length,
+	)
+
+
+def _first_card(where: list, either: list, sort: str) -> dict | None:
+	"""The first row of the list in the order `sort`, or None: one row read from each part until one has any, nothing counted."""
+	for bucket in _buckets(sort):
+		if found := _part_read(where, either, bucket.filters(), bucket.order, 0, 1):
+			return _cards(found)[0]
+	return None
+
+
 def _queue_of(sort) -> bool:
 	"""Whether `sort` is the queue's order, in either direction."""
 	order = board_grid.parse_sort(sort)
@@ -951,20 +1257,6 @@ def _queue_of(sort) -> bool:
 def _queue_asked(sort, given: dict) -> bool:
 	"""Whether the queue's order is asked for and allowed: only with `assigned` (a designer's own queue)."""
 	return _queue_of(sort) and given.get("assigned") == "me"
-
-
-def _queue_rows(where: list, either: list, start: int, length: int) -> dict:
-	"""A page of the list in the order of a designer's queue (`board_grid.QUEUE`): by deadline, the tasks waiting for review
-	after the rest. The database cannot order by that, so it is the grid's read in memory: past `GRID_LEAN_MAX` rows the
-	order is of the first rows by deadline, `total` stays the true count and `truncated` says so."""
-	lean, truncated = _grid_lean(where, either, None, None)
-	names = [row.name for row in board_grid.ordered(lean, (board_grid.QUEUE, False))]
-	total = _count(where, either) if truncated else len(names)
-	return {
-		"rows": _cards(_grid_rows(names[start : start + length])),
-		"total": total,
-		"truncated": truncated,
-	}
 
 
 # The rows the grid view reads in one answer when it asks for no more, and the most it may ask for.
@@ -1070,7 +1362,9 @@ def grid(
 		if truncated and not group:
 			total = _count(where, either)
 	# The flags are worked out before `_cards` hides a requester from a design partner, on the names the moves compare.
-	return {"rows": _cards(_editable(found)), "total": total}
+	cards = _cards(_editable(found))
+	_show_mockups(given, cards)
+	return {"rows": cards, "total": total}
 
 
 # A read, light: the toolbar's total of the filters in force, in whichever view.
@@ -1327,7 +1621,8 @@ def suggest(field: str, filters: dict | str | None = None) -> list[dict]:
 			TASK,
 			filters=_flat(where),
 			or_filters=either,
-			fields=["name", "sku", "theme", "status", "is_legacy"],
+			# `fix_requested`: a done order task with a fix asked reads "Cần sửa" (`flow.column_of`).
+			fields=["name", "sku", "theme", "status", "fix_requested", "is_legacy"],
 			order_by="creation desc, name desc",
 			limit_page_length=SUGGEST,
 		)
@@ -1499,7 +1794,7 @@ def _actions(doc, facts: dict | None = None) -> dict:
 			return doc.status not in flow.MOVES["submit_order"][0] or (doc.status == flow.DONE) != bool(
 				cint(doc.fix_requested)
 			)
-		return action in flow.MOVES and doc.status not in flow.MOVES[action][0]
+		return action in flow.MOVES and not flow.may_move(action, doc.status, doc.paused_from)
 
 	last = doc.rounds[-1].designer if doc.rounds else None
 	sku = (
@@ -1508,6 +1803,7 @@ def _actions(doc, facts: dict | None = None) -> dict:
 		else None
 	)
 	sku_active = bool(sku) and sku.status == "active"
+	pause_right = design_task._pause_right(doc, user)
 	found = {}
 	for action, feature in FEATURE_OF.items():
 		reason = None
@@ -1518,6 +1814,12 @@ def _actions(doc, facts: dict | None = None) -> dict:
 		)
 		if order and action in design_order.REFUSED:
 			reason = design_order.NOT_FOR_ORDER
+		elif action in ("pause", "resume") and pause_right == "holder":
+			# The designer who holds the task, without the right to manage it.
+			if not_now(action):
+				reason = NOT_NOW
+			elif action == "resume" and design_task.paused_by(doc) != user:
+				reason = design_task.PAUSED_BY_ANOTHER
 		elif not via_fulfillment and not access.allows(feature, user):
 			reason = NO_RIGHT
 		elif not via_fulfillment and design_requester.not_theirs(feature, doc, user):
@@ -1527,8 +1829,6 @@ def _actions(doc, facts: dict | None = None) -> dict:
 		elif doc.is_legacy and not (action == "annotate" and doc.status == flow.DONE):
 			reason = READ_ONLY
 		elif not_now(action):
-			reason = NOT_NOW
-		elif action == "resume" and doc.paused_from not in flow.MOVES["pause"][0]:
 			reason = NOT_NOW
 		elif action == "claim" and (problem := flow.claim_problem(doc.work_type, doc.designer, user)):
 			reason = problem
@@ -1570,24 +1870,125 @@ LEAN_FIELDS = {
 }
 
 
+def _reads(doc) -> bool:
+	"""Whether the board lets the person read the task."""
+	return access.allows(READ) and frappe.has_permission(TASK, "read", doc=doc)
+
+
+def _reader(doc) -> tuple[bool, dict | None]:
+	"""How the person reads the sheet of `doc`: whether only as Fulfillment (`lean`), and the order item of an order task,
+	read live from vet_erp for who may see it (the brief is the customer's and is never stored on the task). A person the
+	board does not let read the task, with the Fulfillment feature and the line of an order task, is shown that task and
+	no other, with no more of it than they asked the board for; anyone else is refused."""
+	lean = not _reads(doc)
+	facts = design_order.line_facts(doc)
+	if lean and not design_order.holds(facts):
+		raise frappe.PermissionError
+	return lean, facts
+
+
+def _may_see_mockup(doc) -> bool:
+	"""Whether `_reader` would let the person in, asked without its lock: vet_erp locks the tasks of a design to show the
+	item of a line (`order_line_sheet`), and a page of an order opens one picture per line. `order_numbers_of_tasks`
+	answers for a line exactly when that sheet would, and locks nothing."""
+	if _reads(doc):
+		return True
+	if doc.work_type != design_order.ORDER or not doc.order_line or not access.allows(FULFILLMENT):
+		return False
+	pair = (doc.order_line, doc.placement)
+	return pair in erp_design.order_numbers_of_tasks([pair])
+
+
+@frappe.whitelist(methods=["GET"])
+def mockup(task: str) -> Response:
+	"""The first mockup of the newest round of `task` as a picture: its thumbnail, or the file itself while there is none.
+	The page of an order shows it by this address, so who may see it is asked at every opening, an unchanged picture
+	(304) included. Whatever is missing, the task, the right, the mockup or its bytes, is the same refusal; an older
+	round is never looked at."""
+	if not isinstance(task, str) or not frappe.db.exists(TASK, task):
+		raise frappe.PermissionError
+	doc = frappe.get_doc(TASK, task)
+	if not _may_see_mockup(doc):
+		raise frappe.PermissionError
+	files = frappe.db.get_value(
+		ROUND,
+		{"parent": doc.name, "parenttype": TASK, "round_no": cint(doc.rounds_count)},
+		design_task.MOCKUP,
+	)
+	url = (files or "").split("\n")[0]
+	# The File of the mockup itself: another File may share its URL, being an upload of the same bytes.
+	name = url.startswith(design_task.PRIVATE_FILES) and frappe.db.get_value(
+		"File",
+		{
+			"attached_to_doctype": TASK,
+			"attached_to_name": doc.name,
+			"attached_to_field": design_task.MOCKUP,
+			"file_url": url,
+			"is_private": 1,
+			"is_folder": 0,
+		},
+	)
+	if not name:
+		raise frappe.PermissionError
+	file = frappe.get_doc("File", name)
+	base = thumbs.public_base()
+	# The last read of the database is above: what follows may wait for the bucket.
+	digest = file.content_hash
+	tags = {kind: f"{digest}-{kind}" for kind in (task_cover.THUMB, "file")} if digest else {}
+	request = getattr(frappe.local, "request", None)
+	for tag in tags.values():
+		if request and request.if_none_match.contains_weak(tag):
+			return _picture(tag, status=304)
+	if (
+		base
+		and digest
+		and (small := task_cover.read_thumb(thumbs.url_for(base, task_cover.thumb_key(digest))))
+	):
+		return _picture(tags[task_cover.THUMB], small, task_cover.CONTENT_TYPE)
+	try:
+		content = file.get_content(encodings=[])
+		with Image.open(io.BytesIO(content), formats=design_task.MOCKUP_FORMATS) as image:
+			kind = design_task.MOCKUP_TYPES.get(image.format)
+	except (*task_cover.UNREADABLE, StorageUnavailable):
+		kind = None
+	if not kind:
+		raise frappe.PermissionError
+	return _picture(tags.get("file"), content, kind)
+
+
+def _picture(
+	tag: str | None, content: bytes | None = None, kind: str | None = None, status: int = 200
+) -> Response:
+	"""The answer of `mockup`: kept by the browser of the person only, which asks again before it shows it."""
+	answer = Response(content, status=status, content_type=kind)
+	if not kind:
+		answer.headers.pop("Content-Type", None)
+	answer.headers["Cache-Control"] = "private, no-cache"
+	answer.headers["X-Content-Type-Options"] = "nosniff"
+	answer.headers["Content-Disposition"] = "inline"
+	if tag:
+		answer.set_etag(tag)
+	return answer
+
+
 # A read, but the drag of a card reads it as a POST (`useMutation`), like `changed`.
 @frappe.whitelist(methods=["GET", "POST"])
 def task(name: str) -> dict:
 	if not isinstance(name, str) or not frappe.db.exists(TASK, name):
 		raise frappe.PermissionError
 	doc = frappe.get_doc(TASK, name)
-	reads = access.allows(READ) and frappe.has_permission(TASK, "read", doc=doc)
-	# The order item of an order task, read live from vet_erp for the person who may see it (the brief is the customer's
-	# and is never stored on the task).
-	facts = design_order.line_facts(doc)
-	# A person the board does not let read the task, with the Fulfillment feature and the line of an order task, is
-	# shown that task and no other, with no more of it than they asked the board for (`lean`).
-	lean = not reads
-	if lean and not design_order.holds(facts):
-		raise frappe.PermissionError
+	lean, facts = _reader(doc)
 	doc.apply_fieldlevel_read_permissions()
 	# The cover is the board card's (`_cards`): never its object key here.
-	hidden = ("rounds", "events", "cover_thumb", "cover_source", "order_key", "original_deadline")
+	hidden = (
+		"rounds",
+		"events",
+		"cover_thumb",
+		"cover_source",
+		"order_key",
+		"original_deadline",
+		"has_mockup",
+	)
 	fields = {k: v for k, v in doc.as_dict(no_default_fields=True).items() if k not in hidden}
 	fields["name"] = doc.name
 	fields["brief_shape"] = brief_shape(fields.get("brief_shape"))
@@ -1598,8 +1999,8 @@ def task(name: str) -> dict:
 		fields.update(LEAN_FIELDS)
 	else:
 		_with_sales([fields])
-	# Files on the task are the brief's images, the rounds' results and the files copied from Lark (by column); the
-	# brief's are the rest.
+	# Files on the task are the brief's images, the rounds' results and mockups, and the files copied from Lark (by
+	# column); the brief's are the rest.
 	results = {url for r in doc.rounds for url in (r.result_files or "").split("\n")}
 	attached = frappe.get_all(
 		"File",
@@ -1618,7 +2019,7 @@ def task(name: str) -> dict:
 			for f in attached
 			if f.file_url
 			and f.file_url not in results
-			and f.attached_to_field not in (*LARK_LABELS, design_task.REMOVED_RESULT)
+			and f.attached_to_field not in (*LARK_LABELS, design_task.REMOVED_RESULT, design_task.MOCKUP)
 		],
 		"lark_files": [
 			{"field": field, "label": label, "files": lark[field]}
@@ -1647,8 +2048,13 @@ def task(name: str) -> dict:
 	}
 
 
+def _mockups(row) -> list[str]:
+	"""The private URLs of the mockups of a round, in the order they were sent."""
+	return (row.mockup_files or "").splitlines()
+
+
 def _lean_rounds(doc) -> list[dict]:
-	"""The rounds of the task as its file: who handed it in, when, and the files; no decision, check or pin."""
+	"""The rounds of the task as its file: who handed it in, when, the files and the mockups; no decision, check or pin."""
 	return _people(
 		[
 			{
@@ -1657,6 +2063,7 @@ def _lean_rounds(doc) -> list[dict]:
 					k: r.get(k)
 					for k in ("round_no", "designer", "submitted_at", "result_files", "edits", "edited_at")
 				},
+				"mockups": _mockups(r),
 				"pins": [],
 				"thumbs": {},
 			}
@@ -1669,7 +2076,12 @@ def _rounds(doc) -> list[dict]:
 	"""The rounds of the task, each with its pins (`design_pins`) in the order they were added; `mine` is a pin of the
 	person. The task's read was checked, which is what the store register asks of a pin."""
 	rounds = [
-		{**{k: r.get(k) for k in ROUND_FIELDS}, "file_check": _file_check(r.file_check)} for r in doc.rounds
+		{
+			**{k: r.get(k) for k in ROUND_FIELDS},
+			"file_check": _file_check(r.file_check),
+			"mockups": _mockups(r),
+		}
+		for r in doc.rounds
 	]
 	pins = frappe.get_all(
 		PIN,
@@ -1743,12 +2155,12 @@ def _thumbs(doc) -> dict[str, str]:
 	files = frappe.get_all(
 		"File",
 		filters={"attached_to_doctype": TASK, "attached_to_name": doc.name, "file_url": ["in", urls]},
-		fields=["file_url", "content_hash"],
+		fields=["file_url", "content_hash", "attached_to_field"],
 	)
 	return {
 		f.file_url: thumbs.url_for(base, task_cover.thumb_key(f.content_hash))
 		for f in files
-		if f.content_hash
+		if f.content_hash and f.attached_to_field != design_task.MOCKUP
 	}
 
 

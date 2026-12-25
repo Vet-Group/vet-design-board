@@ -36,7 +36,7 @@ import {
   NotFound,
 } from '@vet/ui'
 import { MonthPicker } from '../../components/date-picker'
-import { DESIGN_FEATURE, designTaskPath, useDesignBoardOptions } from '../../lib/design-board-api'
+import { DESIGN_FEATURE, useDesignBoardOptions } from '../../lib/design-board-api'
 import {
   TIER_LABEL,
   YEAR_MONTH,
@@ -50,11 +50,16 @@ import {
   useReopenMonth,
   useSetMonthInputs,
 } from '../../lib/design-points-api'
+import { MiniPace } from './pace-bar'
+import { DesignerPage } from './points-designer'
+import { paceOf } from './points-month'
+import { Fact, Fold, WorkTables } from './points-parts'
 import type { DesignPointsMonth, DesignPointsRow, DesignerMonth, UnscoredRequest } from '../../types/design-points'
 
 const TOAST_MS = 6000
 const EMPTY = 'Chưa có điểm trong tháng này.'
 
+type Track = (row: DesignPointsRow) => Parameters<typeof MiniPace>[0]
 type NameOf = (user: string | null | undefined) => string
 
 /** A number of the table, right-aligned in even figures so the columns compare. */
@@ -67,9 +72,23 @@ const Manual = () => (
   </Badge>
 )
 
-function columns(nameOf: NameOf, onEdit: ((row: DesignPointsRow) => void) | null): ColumnDef<DesignPointsRow>[] {
+function columns(nameOf: NameOf, track: Track, onEdit: ((row: DesignPointsRow) => void) | null): ColumnDef<DesignPointsRow>[] {
   const out: ColumnDef<DesignPointsRow>[] = [
-    { id: 'designer', header: 'Designer', cell: ({ row }) => <span className="block min-w-[180px] [overflow-wrap:anywhere]">{nameOf(row.original.designer)}</span> },
+    { id: 'designer', header: 'Designer', cell: ({ row }) => <span className="block min-w-[120px] font-sans text-[14px] font-semibold [overflow-wrap:anywhere]">{nameOf(row.original.designer)}</span> },
+    { id: 'points', header: 'Điểm đạt', cell: ({ row }) => <span className="block text-[15px] font-semibold tabular-nums">{formatNumber(row.original.points)}</span> },
+    {
+      id: 'required_points',
+      header: 'So với điểm yêu cầu',
+      cell: ({ row }) => (
+        <span className="grid w-[190px] grid-cols-[minmax(0,1fr)_auto] items-center gap-2.5">
+          {row.original.required_points > 0 ? <MiniPace {...track(row.original)} /> : <span />}
+          <span className="whitespace-nowrap tabular-nums">
+            {formatNumber(row.original.required_points)}
+            {row.original.override_required ? <Manual /> : null}
+          </span>
+        </span>
+      ),
+    },
     {
       id: 'workdays',
       header: 'Ngày công',
@@ -81,17 +100,6 @@ function columns(nameOf: NameOf, onEdit: ((row: DesignPointsRow) => void) | null
       ),
     },
     { id: 'leave_days', header: 'Ngày nghỉ', cell: ({ row }) => <Num>{formatNumber(row.original.leave_days)}</Num> },
-    {
-      id: 'required_points',
-      header: 'Điểm yêu cầu',
-      cell: ({ row }) => (
-        <Num>
-          {formatNumber(row.original.required_points)}
-          {row.original.override_required ? <Manual /> : null}
-        </Num>
-      ),
-    },
-    { id: 'points', header: 'Điểm đạt', cell: ({ row }) => <Num>{formatNumber(row.original.points)}</Num> },
     { id: 'excess', header: 'Điểm dư', cell: ({ row }) => <Num>{formatNumber(row.original.excess)}</Num> },
     { id: 'ratio', header: '% vượt', cell: ({ row }) => <Num>{formatPercent(row.original.ratio * 100)}</Num> },
     { id: 'tier', header: 'Bậc thưởng', cell: ({ row }) => <span className="whitespace-nowrap">{TIER_LABEL[row.original.tier]}</span> },
@@ -113,16 +121,38 @@ function columns(nameOf: NameOf, onEdit: ((row: DesignPointsRow) => void) | null
 }
 
 /** A designer's row as a phone card. */
-function RowCard({ row, nameOf }: { row: DesignPointsRow; nameOf: NameOf }) {
+function RowCard({ row, nameOf, track }: { row: DesignPointsRow; nameOf: NameOf; track: Track }) {
   return (
-    <span className="flex min-w-0 flex-col gap-0.5 text-left text-[13px]">
-      <span className="font-semibold text-fg [overflow-wrap:anywhere]">{nameOf(row.designer)}</span>
-      <span className="text-muted tabular-nums">
-        Điểm đạt {formatNumber(row.points)} / {formatNumber(row.required_points)} · {TIER_LABEL[row.tier]}
+    <span className="grid min-w-0 gap-1.5 text-left text-[13px]">
+      <span className="flex items-baseline justify-between gap-3">
+        <span className="font-semibold text-fg [overflow-wrap:anywhere]">{nameOf(row.designer)}</span>
+        <span className="whitespace-nowrap tabular-nums text-muted">
+          <span className="text-[16px] font-semibold text-fg">{formatNumber(row.points)}</span> / {formatNumber(row.required_points)}
+        </span>
       </span>
-      <span className="tabular-nums">Thưởng (đ) {formatNumber(row.bonus_amount)}</span>
+      {row.required_points > 0 ? (
+        <span className="block py-1">
+          <MiniPace {...track(row)} />
+        </span>
+      ) : null}
+      <span className="flex flex-wrap gap-x-3 text-muted tabular-nums">
+        <span>Ngày công {formatNumber(row.workdays)}</span>
+        <span className="text-fg">{TIER_LABEL[row.tier]}</span>
+        <span>Thưởng {formatNumber(row.bonus_amount)} đ</span>
+      </span>
     </span>
   )
+}
+
+/** The first line under the title: how many keep up, and whether the month is closed. */
+function monthWords(page: DesignPointsMonth, month: string, everyone: boolean, nameOf: NameOf): string {
+  const name = `Tháng ${Number(month.slice(5))}`
+  if (page.status === 'closed') return page.closed_at ? `Đã chốt ${formatServerDatetime(page.closed_at)}, ${nameOf(page.closed_by)}.` : `${name} đã chốt.`
+  const rows = page.rows.filter((row) => row.required_points > 0)
+  if (!everyone || !rows.length) return `${name} chưa chốt.`
+  const running = rows.some((row) => paceOf(month, row).due !== null)
+  const kept = rows.filter((row) => row.points >= (paceOf(month, row).due ?? row.required_points)).length
+  return `${formatNumber(kept)} trong ${formatNumber(rows.length)} người ${running ? 'theo kịp nhịp cần' : 'đủ điểm'}. ${name} chưa chốt.`
 }
 
 export function DesignPoints() {
@@ -163,13 +193,20 @@ function PointsScreen({ everyone, readsBoard }: { everyone: boolean; readsBoard:
   const label = monthLabel(month)
   const can = page?.can
   const open = page?.rows.find((row) => row.designer === url.designer) ?? null
+  const own = everyone ? null : (page?.rows[0] ?? null)
+  const rows = page ? [...page.rows].sort((a, b) => b.points - a.points) : []
+  const most = Math.max(1, ...rows.map((row) => Math.max(row.required_points * 1.15, row.points)))
+  const track: Track = (row) => ({ label: `Điểm của ${nameOf(row.designer)}`, points: row.points, need: row.required_points, due: paceOf(month, row).due, most })
+  const running = rows.some((row) => paceOf(month, row).due !== null)
 
   return (
-    <div className="flex min-w-0 flex-col gap-4">
+    <div className="flex min-w-0 flex-col gap-4 [&>:first-child]:mb-0">
       <PageHeader
         title="Điểm thiết kế"
+        subtitle={page && !query.error ? monthWords(page, month, everyone, nameOf) : '\u00a0'}
         actions={
           <>
+            <MonthPicker aria-label="Tháng" className="w-[170px]" value={month} onChange={(next) => void setUrl({ month: next, designer: null })} />
             {can?.export ? (
               <Button asChild>
                 <a href={exportMonthUrl(month)} download>
@@ -186,14 +223,6 @@ function PointsScreen({ everyone, readsBoard }: { everyone: boolean; readsBoard:
           </>
         }
       />
-      <div className="flex flex-wrap items-center gap-3">
-        <MonthPicker aria-label="Tháng" className="w-[170px]" value={month} onChange={(next) => void setUrl({ month: next, designer: null })} />
-        {page ? (
-          <span className="text-[13px] text-muted">
-            {page.status === 'closed' && page.closed_at ? `Đã chốt ${formatServerDatetime(page.closed_at)} · ${nameOf(page.closed_by)}` : 'Chưa chốt'}
-          </span>
-        ) : null}
-      </div>
       {page?.unscored_requests && !query.error ? <UnscoredRequests count={page.unscored_requests} rows={page.unscored_rows ?? []} /> : null}
       {query.error ? (
         <div className="flex flex-col items-start gap-2">
@@ -203,17 +232,20 @@ function PointsScreen({ everyone, readsBoard }: { everyone: boolean; readsBoard:
       ) : !page ? (
         <LoadingRows rows={6} />
       ) : page.rows.length === 0 ? (
-        <p className="m-0 rounded-card border border-divider p-4 text-[13px] text-muted">{EMPTY}</p>
+        <p className="m-0 rounded-card border border-line bg-surface px-6 py-12 text-center text-[14px] text-muted">{EMPTY}</p>
+      ) : own ? (
+        <DesignerPage month={month} row={own} linksBoard={readsBoard} />
       ) : (
         <>
           <div className="flex items-start gap-4">
             <div className="min-w-0 flex-1">
               <DataTable<DesignPointsRow>
                 label={`Điểm thiết kế ${label}`}
-                columns={columns(nameOf, can?.set_inputs && !phone ? setEditing : null)}
-                rows={page.rows}
+                columns={columns(nameOf, track, can?.set_inputs && !phone ? setEditing : null)}
+                rows={rows}
                 total={page.rows.length}
                 page={1}
+                pager={false}
                 pageSize={page.rows.length}
                 onPageChange={() => undefined}
                 getRowId={(row) => row.designer}
@@ -221,9 +253,10 @@ function PointsScreen({ everyone, readsBoard }: { everyone: boolean; readsBoard:
                 openRow={url.designer}
                 onOpenRow={(designer) => void setUrl({ designer })}
                 openOnRowClick
-                renderCard={(row) => <RowCard row={row} nameOf={nameOf} />}
+                renderCard={(row) => <RowCard row={row} nameOf={nameOf} track={track} />}
                 empty={EMPTY}
               />
+              <p className="m-0 mt-2 text-[13px] text-muted">Vạch đậm: đủ điểm tháng.{running ? ' Vạch đỏ: nhịp cần tới hết hôm qua.' : ''}</p>
             </div>
             <DetailPanel open={open !== null} title={open ? nameOf(open.designer) : 'Designer'} onClose={() => void setUrl({ designer: null })}>
               {open ? (
@@ -282,20 +315,11 @@ function PointsScreen({ everyone, readsBoard }: { everyone: boolean; readsBoard:
   )
 }
 
-function Fact({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="flex gap-2 text-[13px]">
-      <dt className="w-40 flex-none text-muted">{label}</dt>
-      <dd className="m-0 min-w-0 tabular-nums">{children}</dd>
-    </div>
-  )
-}
-
 function LeaderBlock({ leader, nameOf }: { leader: NonNullable<DesignPointsMonth['leader']>; nameOf: NameOf }) {
   return (
-    <section aria-label="Trưởng nhóm" className="flex flex-col gap-2 rounded-card border border-divider p-4">
+    <section aria-label="Trưởng nhóm" className="flex flex-col gap-2 rounded-card border border-line bg-surface p-4">
       <h2 className="m-0 text-[14px] font-semibold">
-        Trưởng nhóm <span className="font-normal text-muted">· {nameOf(leader.leader)}</span>
+        Trưởng nhóm <span className="font-normal text-muted">{nameOf(leader.leader)}</span>
       </h2>
       <dl className="m-0 flex flex-col gap-1.5">
         <Fact label="Tổng điểm dư team">{formatNumber(leader.team_excess)}</Fact>
@@ -306,20 +330,10 @@ function LeaderBlock({ leader, nameOf }: { leader: NonNullable<DesignPointsMonth
   )
 }
 
-/** A part of the page that opens on a press (a native disclosure): its title alone until then. */
-function Fold({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <details>
-      <summary className="cursor-pointer text-[13px] font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-fg mobile:min-h-11 mobile:content-center">{title}</summary>
-      <div className="pt-1.5">{children}</div>
-    </details>
-  )
-}
-
 /** The accepted requests of the month that score nothing for want of a design type, whoever drew them: for who manages the points. */
 function UnscoredRequests({ count, rows }: { count: number; rows: UnscoredRequest[] }) {
   return (
-    <div className="rounded-card border border-divider p-4">
+    <div className="rounded-card border border-warn-line bg-warn-bg px-4 py-3 mobile:py-1">
       <Fold title={`Yêu cầu theo đơn chưa có loại thiết kế (${formatNumber(count)})`}>
         <ul className="m-0 flex list-none flex-col gap-1 p-0 text-[13px]">
           {rows.map((request) => (
@@ -336,17 +350,6 @@ function UnscoredRequests({ count, rows }: { count: number; rows: UnscoredReques
     </div>
   )
 }
-
-function Block({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section aria-label={title} className="flex flex-col gap-1.5">
-      <h3 className="m-0 text-[13px] font-semibold">{title}</h3>
-      {children}
-    </section>
-  )
-}
-
-const cellClass = 'border-b border-divider px-2 py-1.5 text-left font-normal'
 
 /** A designer's month in the side panel: the points per day, the work they come from and how often it passed. */
 function DesignerPanel({
@@ -375,64 +378,7 @@ function DesignerPanel({
   )
 }
 
-type WorkRow = { key: string; code: string; task: string | null; category: string | null; points: number; day: string; rounds: number | null }
-
-/** The work one list counts, with its own points subtotal. An order-bound request has a design code, no board task and no submissions. */
-function WorkTable({ title, rows, linksBoard, bound }: { title: string; rows: WorkRow[]; linksBoard: boolean; bound: boolean }) {
-  return (
-    <Block title={title}>
-      {rows.length === 0 ? (
-        <p className="m-0 text-[13px] text-muted">—</p>
-      ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-[13px]">
-            <thead className="text-muted">
-              <tr>
-                <th className={cellClass}>{bound ? 'Mã thiết kế' : 'SKU'}</th>
-                <th className={cellClass}>Loại thiết kế</th>
-                <th className={`${cellClass} text-right`}>Điểm</th>
-                <th className={cellClass}>Ngày xong</th>
-                {bound ? null : <th className={`${cellClass} text-right`}>Lần gửi</th>}
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((item) => (
-                <tr key={item.key}>
-                  <td className="border-b border-divider px-2 py-1.5 font-mono [word-break:break-all]">
-                    {!bound && item.task && linksBoard ? (
-                      <Link to={designTaskPath(item.task)} className="underline">
-                        {item.code}
-                      </Link>
-                    ) : (
-                      item.code
-                    )}
-                  </td>
-                  <td className="border-b border-divider px-2 py-1.5 [overflow-wrap:anywhere]">{item.category ?? '—'}</td>
-                  <td className="border-b border-divider px-2 py-1.5 text-right tabular-nums">{formatNumber(item.points)}</td>
-                  <td className="whitespace-nowrap border-b border-divider px-2 py-1.5 tabular-nums">{formatDate(item.day)}</td>
-                  {bound ? null : <td className="border-b border-divider px-2 py-1.5 text-right tabular-nums">{item.rounds ?? '—'}</td>}
-                </tr>
-              ))}
-            </tbody>
-            <tfoot>
-              <tr className="font-semibold">
-                <th scope="row" className="px-2 py-1.5 text-left font-semibold" colSpan={2}>
-                  Tổng điểm
-                </th>
-                <td className="px-2 py-1.5 text-right tabular-nums">{formatNumber(rows.reduce((sum, item) => sum + item.points, 0))}</td>
-                <td colSpan={bound ? 1 : 2} />
-              </tr>
-            </tfoot>
-          </table>
-        </div>
-      )}
-    </Block>
-  )
-}
-
 function DesignerDetail({ data, linksBoard }: { data: DesignerMonth; linksBoard: boolean }) {
-  const tasks = data.tasks.map((task) => ({ key: task.name, code: task.sku, task: task.name, category: task.category_name, points: task.points, day: task.day, rounds: task.rounds || null }))
-  const requests = data.requests.map((request) => ({ key: request.name, code: request.design, task: null, category: request.category_name, points: request.points, day: request.day, rounds: null }))
   return (
     <>
       <Fold title="Điểm theo ngày">
@@ -448,8 +394,7 @@ function DesignerDetail({ data, linksBoard }: { data: DesignerMonth; linksBoard:
           </dl>
         )}
       </Fold>
-      <WorkTable title="Task thiết kế" rows={tasks} linksBoard={linksBoard} bound={false} />
-      <WorkTable title="Yêu cầu theo đơn" rows={requests} linksBoard={linksBoard} bound />
+      <WorkTables data={data} linksBoard={linksBoard} />
       <Fold title="Chất lượng duyệt">
         <dl className="m-0 flex flex-col gap-1">
           <Fact label="Duyệt lần đầu">{formatNumber(data.quality.first)}</Fact>
@@ -500,7 +445,7 @@ function InputsDialog({ month, row, name, onClose, onDone }: { month: string; ro
   )
   return (
     <Dialog open onOpenChange={(next) => (!next && !save.busy ? onClose() : undefined)}>
-      <DialogContent title={`Nhập tay ${monthLabel(month)} · ${name}`}>
+      <DialogContent title={`Nhập tay ${monthLabel(month)}, ${name}`}>
         <DialogBody>
           {error ? <ErrorNotice error={error} /> : null}
           <div className="grid grid-cols-3 gap-2 mobile:grid-cols-1">

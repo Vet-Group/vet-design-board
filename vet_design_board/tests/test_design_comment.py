@@ -288,6 +288,13 @@ class TestSubmitNote(CommentCase):
 		self.submit(task, "returned", note="Lần hai")
 		self.assertEqual([(row.round_no, row.body) for row in self.rows(task)][-1], (2, "Lần hai"))
 
+	def test_a_text_that_grows_as_it_is_cleaned_is_measured_as_typed(self):
+		text = "x" * (design_comment.MAX_BODY - 3) + "S<M"
+		task = self.new(designer=DRAWER)["task"]
+		self.comment(SELLER_A, task, text)
+		self.assertEqual([len(row.body) for row in self.rows(task)], [design_comment.MAX_BODY + 1])
+		self.assertRaises(REFUSED, self.comment, SELLER_A, task, "x" + text)
+
 	def test_no_note_or_a_blank_one_adds_no_comment(self):
 		task = self.new(designer=DRAWER)["task"]
 		self.as_user(DRAWER, design_task.claim, task, "todo")

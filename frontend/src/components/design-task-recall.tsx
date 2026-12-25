@@ -1,11 +1,11 @@
 import { Box, Button } from '@vet/ui'
-import { Step, useStepRun, type StepDone } from './design-task-dialogs'
+import { BackWord, Step, useStepRun, type StepDone } from './design-task-dialogs'
 import { type MoveRunner, skuLabel, useRecallSubmission } from '../lib/design-board-api'
 import type { DesignTaskFields, DesignTaskRound } from '../types/design-board'
 
 /**
- * "Rút kết quả về làm" for the designer of the round waiting for a decision: it asks before the round is taken back,
- * since nobody can decide it once recalled; the task is in progress again and the next "Gửi kết quả" is a new round.
+ * "Rút về làm tiếp" for the designer of the round waiting for a decision: it asks before the round is taken back,
+ * since nobody can decide it once recalled; the task is in progress again and the next hand-in is a new round.
  * Bound to the round and the edit of it the designer saw.
  */
 export function RecallStep({ task, round, move, onBack, onDone }: { task: DesignTaskFields; round: DesignTaskRound; move: MoveRunner; onBack: () => void; onDone: StepDone }) {
@@ -13,12 +13,12 @@ export function RecallStep({ task, round, move, onBack, onDone }: { task: Design
   const step = useStepRun(onDone)
   return (
     <Step
-      title="Rút kết quả về làm tiếp?"
+      title="Rút về làm tiếp?"
       error={step.error}
       buttons={
         <>
           <Button onClick={onBack} disabled={step.busy}>
-            Quay lại
+            <BackWord />
           </Button>
           <Button
             variant="primary"
@@ -30,7 +30,7 @@ export function RecallStep({ task, round, move, onBack, onDone }: { task: Design
               })
             }
           >
-            {step.busy ? 'Đang ghi…' : 'Rút kết quả về làm'}
+            {step.busy ? 'Đang ghi…' : 'Rút về làm tiếp'}
           </Button>
         </>
       }

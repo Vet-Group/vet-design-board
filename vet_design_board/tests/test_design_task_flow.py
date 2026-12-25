@@ -13,12 +13,13 @@ from frappe.tests import IntegrationTestCase
 from frappe.utils import getdate, now_datetime
 from PIL import Image
 from pypdf import PdfWriter
-from vet_erp.contract import access, testing
+from vet_erp.contract import access, testing, thumbs
 from vet_erp.contract.testing import on_another_connection
 
-from vet_design_board import design_sku, design_task
+from vet_design_board import design_comment, design_sku, design_task, file_check, task_cover
 from vet_design_board.design_board_setup import (
 	CATEGORY,
+	COMMENT,
 	COUNTER,
 	EVENT,
 	IMPORT_FLAG,
@@ -41,6 +42,10 @@ from vet_design_board.tests.design_board_testing import (
 	SELLER_A,
 	SELLER_B,
 	DesignBoardCase,
+	not_mockups,
+	phone_jpeg,
+	picture,
+	private_upload,
 )
 
 SELLER_DRAWER, DRAWER_2 = (testing.email(f"desboard-{n}") for n in ("seller-drawer", "drawer-2"))
@@ -629,11 +634,229 @@ class TestBriefAndNotes(TaskCase):
 		self.assertEqual(frappe.get_doc(TASK, task).rounds[0].result_files, image.file_url)
 
 
+class TestPausingAsTheDesigner(TaskCase):
+	"""The designer who holds a task puts it aside and takes it up again, and gains no other move by it."""
+
+	def held(self, status: str = "in_progress", **values) -> str:
+		if status == "returned":
+			task = self.submitted(**values)
+			self.as_user(SELLER_A, design_task.return_, task, 1, "Chữ nhỏ")
+			return task
+		task = self.new(designer=DRAWER, **values)["task"]
+		if status == "in_progress":
+			self.as_user(DRAWER, design_task.claim, task, "todo")
+		return task
+
+	def test_the_holder_pauses_from_each_status_work_waits_in_and_takes_it_up_again(self):
+		for status in ("todo", "in_progress", "returned"):
+			with self.subTest(status=status):
+				task = self.held(status, deadline="2026-12-30 10:00:00")
+				self.assertEqual(self.as_user(DRAWER, design_task.pause, task, status, " Chờ ảnh "), "paused")
+				doc = frappe.get_doc(TASK, task)
+				self.assertEqual((doc.paused_from, str(doc.deadline)), (status, "2026-12-30 10:00:00"))
+				last = doc.events[-1]
+				self.assertEqual((last.event, last.by_user, last.note), ("paused", DRAWER, "Chờ ảnh"))
+				self.assertEqual(self.as_user(DRAWER, design_task.resume, task), status)
+				self.assertIsNone(self.field(task, "paused_from"))
+
+	def test_the_holder_says_why(self):
+		task = self.held()
+		for reason in (None, "", "  \n", "x" * 1001):
+			with self.subTest(reason=reason and len(reason)), self.assertRaises(frappe.ValidationError):
+				self.as_user(DRAWER, design_task.pause, task, "in_progress", reason or "")
+		self.assertEqual(self.field(task, "status"), "in_progress")
+
+	def test_a_task_that_is_not_theirs_answers_like_one_that_does_not_exist(self):
+		self.store("XYZ", CHANNEL_B)
+		legacy = self.legacy_task()
+		frappe.db.set_value(TASK, legacy, "designer", DRAWER)
+		cases = {
+			"of another designer": (DRAWER_2, self.held()),
+			"of nobody": (DRAWER, self.new()["task"]),
+			"of a store they do not see": (
+				SELLER_DRAWER,
+				self.new(user=LEAD_SELLER, design_store="XYZ")["task"],
+			),
+			"from Lark": (DRAWER, legacy),
+			"not there": (DRAWER, "no-such-task"),
+			"no name": (DRAWER, None),
+		}
+		for case, (user, task) in cases.items():
+			for call, args in ((design_task.pause, ("todo", "x")), (design_task.resume, ())):
+				with self.subTest(case=case, call=call.__name__), self.assertRaises(frappe.PermissionError):
+					# Past the types of the arguments, which refuse a name that is no text before this.
+					self.as_user(user, getattr(call, "__wrapped__", call), task, *args)
+
+	def test_who_paused_decides_whether_the_designer_takes_it_up_again(self):
+		task = self.held()
+		self.as_user(DRAWER, design_task.pause, task, "in_progress", "Chờ ảnh")
+		# A change of the brief meanwhile is no pause of its own.
+		self.as_user(LEAD, design_task.update, task, "paused", {"theme": "Mèo"})
+		self.assertEqual(self.as_user(DRAWER, design_task.resume, task), "in_progress")
+		self.as_user(LEAD, design_task.pause, task, "in_progress", "Đơn gấp trước")
+		with self.assertRaisesRegex(frappe.ValidationError, "Nhờ người quản lý mở lại"):
+			self.as_user(DRAWER, design_task.resume, task)
+		self.assertEqual(self.as_user(LEAD, design_task.resume, task), "in_progress")
+
+	def test_a_paused_task_given_to_another_is_taken_up_by_who_manages_it_only(self):
+		task = self.held()
+		self.as_user(DRAWER, design_task.pause, task, "in_progress", "Chờ ảnh")
+		self.as_user(LEAD, design_task.assign, task, DRAWER_2, "paused")
+		self.assertRaises(frappe.PermissionError, self.as_user, DRAWER, design_task.resume, task)
+		with self.assertRaisesRegex(frappe.ValidationError, "Nhờ người quản lý mở lại"):
+			self.as_user(DRAWER_2, design_task.resume, task)
+		self.assertEqual(self.as_user(LEAD, design_task.resume, task), "in_progress")
+
+	def test_the_holder_gains_no_other_move_of_a_manager(self):
+		task = self.held()
+		for call, args in (
+			(design_task.assign, (DRAWER_2, "in_progress")),
+			(design_task.update, ("in_progress", {"theme": "x"})),
+			(design_task.void, ("in_progress", "x")),
+			(design_task.annotate, ("creative_ratio", "original")),
+			(design_task.cancel_fix, ("done",)),
+		):
+			with self.subTest(call=call.__name__):
+				self.assertRaises(frappe.PermissionError, self.as_user, DRAWER, call, task, *args)
+
+	def test_a_task_given_away_at_that_moment_is_not_paused(self):
+		task = self.held()
+		self.as_user(LEAD, design_task.assign, task, DRAWER_2, "in_progress")
+		self.assertRaises(
+			frappe.PermissionError, self.as_user, DRAWER, design_task.pause, task, "in_progress", "x"
+		)
+		real = design_task._reason
+
+		def given_back_meanwhile(*args):
+			design_task.write(
+				task, ("in_progress",), "in_progress", event={"event": "assigned"}, designer=DRAWER
+			)
+			return real(*args)
+
+		with (
+			patch.object(design_task, "_reason", side_effect=given_back_meanwhile),
+			self.assertRaisesRegex(frappe.ValidationError, "đổi trạng thái"),
+		):
+			self.as_user(DRAWER_2, design_task.pause, task, "in_progress", "x")
+		self.assertEqual(self.field(task, "status"), "in_progress")
+
+
+class TestAssigningWhatWasSeen(TaskCase):
+	"""`assign` with the round the person saw, and with a priority and a note that go with it or not at all."""
+
+	def state(self, task: str) -> tuple:
+		row = frappe.db.get_value(TASK, task, ["designer", "priority", "events_count"])
+		return (*row, frappe.db.count(COMMENT, {"task": task}))
+
+	def assign(self, task: str, designer=DRAWER_2, seen="in_progress", user=LEAD, **more):
+		return self.as_user(user, design_task.assign, task, designer, seen, **more)
+
+	def working(self) -> str:
+		task = self.new(designer=DRAWER)["task"]
+		self.as_user(DRAWER, design_task.claim, task, "todo")
+		return task
+
+	def test_a_task_handed_in_and_taken_back_meanwhile_is_not_given_on(self):
+		task = self.working()
+		self.as_user(DRAWER, design_task.submit, task, "in_progress", LINK)
+		self.as_user(DRAWER, design_task.recall_submission, task, 1, 0)
+		status, designer = self.field(task, "status"), self.field(task, "designer")
+		before = self.state(task)
+		self.assertEqual(designer, DRAWER)
+		for to in (DRAWER_2, DRAWER):  # also when it would change nothing
+			with self.subTest(to=to), self.assertRaisesRegex(frappe.ValidationError, "đổi trạng thái"):
+				self.assign(task, to, status, seen_round=0)
+		self.assertEqual(self.state(task), before)
+		self.assertEqual(self.assign(task, seen=status, seen_round=1), status)
+		self.assertEqual(self.field(task, "designer"), DRAWER_2)
+
+	def test_the_write_itself_holds_the_round(self):
+		task = self.working()
+		real = design_task._designer
+
+		def one_more_round(*args):
+			frappe.db.set_value(TASK, task, "rounds_count", 1)
+			return real(*args)
+
+		with (
+			patch.object(design_task, "_designer", side_effect=one_more_round),
+			self.assertRaisesRegex(frappe.ValidationError, "đổi trạng thái"),
+		):
+			self.assign(task, seen_round=0)
+		self.assertEqual(self.field(task, "designer"), DRAWER)
+
+	def test_a_round_that_is_no_number_is_refused(self):
+		task = self.working()
+		for seen in ("x", [0], True, 1.5):
+			with self.subTest(seen=seen), self.assertRaises((frappe.ValidationError, frappe.FrappeTypeError)):
+				self.assign(task, seen_round=seen)
+		self.assertEqual(self.field(task, "designer"), DRAWER)
+
+	def test_a_priority_and_a_note_go_with_the_task_in_one_step(self):
+		task = self.working()
+		events = self.field(task, "events_count")
+		self.assign(task, seen_round=0, priority=2, note=" Gấp, khách đang chờ ")
+		self.assertEqual(self.state(task), (DRAWER_2, 2, events + 1, 1))
+		self.assertEqual(
+			frappe.get_doc(TASK, task).events[-1].note,
+			f"designer: {DRAWER} → {DRAWER_2}, priority: 0 → 2",
+		)
+		self.assertEqual(frappe.db.get_value(COMMENT, {"task": task}, "body"), "Gấp, khách đang chờ")
+		told = frappe.get_all(
+			"Notification Log",
+			filters={"for_user": DRAWER_2, "document_name": task},
+			pluck="subject",
+			order_by="creation asc, name asc",
+		)
+		self.assertCountEqual([words.split(":")[0] for words in told], ["Được giao việc", "Bình luận mới"])
+
+	def test_a_note_that_grows_as_it_is_cleaned_is_measured_as_typed(self):
+		task = self.working()
+		self.assign(task, note="x" * (design_comment.MAX_BODY - 3) + "S<M")
+		body = frappe.db.get_value(COMMENT, {"task": task}, "body")
+		self.assertEqual(len(body), design_comment.MAX_BODY + 1)
+
+	def test_an_empty_note_and_the_same_priority_write_nothing_more(self):
+		task = self.working()
+		self.assign(task, priority=0, note="  ")
+		self.assertEqual(frappe.get_doc(TASK, task).events[-1].note, f"designer: {DRAWER} → {DRAWER_2}")
+		self.assertEqual(frappe.db.count(COMMENT, {"task": task}), 0)
+
+	def test_nothing_is_written_when_one_part_is_refused(self):
+		task = self.working()
+		before = self.state(task)
+		# SELLER_DRAWER manages the tasks of the store as a Seller and did not ask for this one.
+		cases = (
+			({"priority": 9}, LEAD, frappe.ValidationError),
+			({"note": "x" * (design_comment.MAX_BODY + 1)}, LEAD, frappe.ValidationError),
+			({"priority": 1, "note": "Gấp", "seen_round": 3}, LEAD, frappe.ValidationError),
+			({"priority": 1, "note": "Gấp"}, SELLER_DRAWER, frappe.PermissionError),
+		)
+		for more, user, refused in cases:
+			with self.subTest(more=list(more), user=user), self.assertRaises(refused):
+				self.assign(task, user=user, **more)
+			self.assertEqual(self.state(task), before)
+		with (
+			patch.object(design_comment, "PER_MINUTE", 0),
+			self.assertRaisesRegex(frappe.ValidationError, "quá nhanh"),
+		):
+			self.assign(task, note="Gấp")
+		self.assertEqual(self.state(task), before)
+
+	def test_the_designer_who_holds_it_already_gets_neither(self):
+		task = self.working()
+		before = self.state(task)
+		self.assertEqual(self.assign(task, DRAWER, priority=2, note="Gấp"), "in_progress")
+		self.assertEqual(self.state(task), before)
+
+
 class TestLegacyAndWrites(TaskCase):
 	def test_a_legacy_row_takes_no_move_but_notes_once_done(self):
 		legacy = self.legacy_task()
 		for user, call, args in (
 			(DRAWER, design_task.claim, ("todo",)),
+			# On purpose: who manages the task hears that it is only read, while the designer who holds it is answered as
+			# for a task that is not theirs (`TestPausingAsTheDesigner`).
 			(SELLER_A, design_task.pause, ("todo", "x")),
 			(SELLER_A, design_task.void, ("todo", "x")),
 			(LEAD, design_task.assign, (DRAWER, "todo")),
@@ -672,12 +895,200 @@ class TestLegacyAndWrites(TaskCase):
 			).insert(ignore_permissions=True)
 
 
+class TestMockups(TaskCase):
+	"""Pictures of the work on the product, sent beside the result of a round."""
+
+	def setUp(self):
+		super().setUp()
+		self.task = self.new(designer=DRAWER)["task"]
+		self.as_user(DRAWER, design_task.claim, self.task, "todo")
+
+	def mockups(self, count: int) -> list[str]:
+		return [self.as_user(DRAWER, private_upload, picture()).name for _ in range(count)]
+
+	def submit(self, results: int = 1, **kwargs):
+		files = [self.as_user(DRAWER, private_upload, picture(), "result.png").name for _ in range(results)]
+		return self.as_user(
+			DRAWER, design_task.submit, self.task, "in_progress", result_files=files, **kwargs
+		)
+
+	def assert_not_sent(self) -> None:
+		self.assertEqual(
+			(self.field(self.task, "status"), self.field(self.task, "rounds_count")), ("in_progress", 0)
+		)
+		self.assertEqual(frappe.db.count("File", {"attached_to_name": self.task}), 0)
+
+	def test_a_round_takes_nine_mockups_and_ten_files_in_all(self):
+		many = self.mockups(design_task.MAX_FILES)
+		for results, count, said in ((1, 10, "tối đa 9 mockup"), (2, 9, "tính cả mockup")):
+			with self.subTest(results=results), self.assertRaisesRegex(frappe.ValidationError, said):
+				self.submit(results, mockups=many[:count])
+			self.assert_not_sent()
+		self.assertEqual(self.submit(1, mockups=many[:9]), "submitted")
+		round_ = frappe.get_doc(TASK, self.task).rounds[0]
+		self.assertEqual(len(round_.mockup_files.splitlines()), 9)
+		self.assertEqual(len(round_.result_files.splitlines()), 1)
+		self.assertEqual(self.field(self.task, "has_mockup"), 1)
+		self.assertEqual(
+			frappe.db.count("File", {"attached_to_name": self.task, "attached_to_field": design_task.MOCKUP}),
+			9,
+		)
+
+	def test_a_mockup_goes_with_a_link_and_never_alone(self):
+		(mockup,) = self.mockups(1)
+		with self.assertRaisesRegex(frappe.ValidationError, "ít nhất một link"):
+			self.submit(0, mockups=[mockup])
+		self.assert_not_sent()
+		self.assertEqual(self.submit(0, result_links=LINK, mockups=[mockup]), "submitted")
+
+	def test_a_mockup_is_judged_by_its_bytes(self):
+		for reason, (data, name) in not_mockups().items():
+			file = self.as_user(DRAWER, private_upload, data, name)
+			with self.subTest(reason), self.assertRaisesRegex(frappe.ValidationError, "Mockup phải là"):
+				self.submit(mockups=[file.name])
+			self.assert_not_sent()
+		(mockup,) = self.mockups(1)
+		with (
+			patch.object(task_cover, "MAX_PIXELS", 8 * 8 - 1),
+			self.assertRaisesRegex(frappe.ValidationError, "quá lớn"),
+		):
+			self.submit(mockups=[mockup])
+		self.assert_not_sent()
+		for kind, name in (("JPEG", "a.jpg"), ("WEBP", "b.webp")):
+			file = self.as_user(DRAWER, private_upload, picture(kind), name)
+			self.assertEqual(
+				self.as_user(DRAWER, design_task._mockups, [file.name], 1), [(file.name, file.file_url)]
+			)
+
+	def test_a_mockup_too_heavy_for_a_preview_is_refused(self):
+		file = self.as_user(DRAWER, private_upload, picture())
+		size = len(file.get_content(encodings=[]))
+		with patch.object(task_cover, "MAX_BYTES", size - 1):
+			with (
+				patch.object(type(file), "get_content", side_effect=AssertionError("read")),
+				self.assertRaisesRegex(frappe.ValidationError, "quá lớn"),
+			):
+				self.submit(0, result_links=LINK, mockups=[file.name])
+			self.assert_not_sent()
+			# The size of the File says less than its bytes.
+			frappe.db.set_value("File", file.name, "file_size", 1)
+			with self.assertRaisesRegex(frappe.ValidationError, "quá lớn"):
+				self.submit(0, result_links=LINK, mockups=[file.name])
+			self.assert_not_sent()
+		with patch.object(task_cover, "MAX_BYTES", size):
+			self.assertEqual(self.submit(0, result_links=LINK, mockups=[file.name]), "submitted")
+
+	def test_an_upload_changed_since_it_was_checked_is_refused_and_nothing_stays(self):
+		"""Another request makes the File public, or gives it another URL, between the check and the attaching."""
+		real = design_task._attach
+		for role in ("result", "mockup"):
+			for change in ({"is_private": 0}, {"file_url": "/private/files/other.png"}):
+				files = [self.as_user(DRAWER, private_upload, picture()) for _ in range(2)]
+				moved = files[0] if role == "result" else files[1]
+
+				def attach(*args, moved=moved, change=change):
+					frappe.db.set_value("File", moved.name, change)
+					real(*args)
+
+				# The request that is refused is rolled back whole, so nothing of it may be committed before.
+				frappe.db.savepoint("request")
+				with (
+					self.subTest(role=role, change=change),
+					patch.object(frappe.db, "commit", side_effect=AssertionError("committed")),
+					patch.object(design_task, "_attach", side_effect=attach),
+					self.assertRaisesRegex(frappe.ValidationError, "Tải ảnh lên trước"),
+				):
+					self.as_user(
+						DRAWER,
+						design_task.submit,
+						self.task,
+						"in_progress",
+						result_files=[files[0].name],
+						mockups=[files[1].name],
+					)
+				frappe.db.rollback(save_point="request")
+				self.assert_not_sent()
+				self.assertEqual(frappe.db.count("VET Design Task Round", {"parent": self.task}), 0)
+
+	def test_two_uploads_of_one_picture_are_not_result_and_mockup(self):
+		data = picture()
+		one, other = (self.as_user(DRAWER, private_upload, data) for _ in range(2))
+		self.assertNotEqual(one.name, other.name)
+		self.assertEqual(one.file_url, other.file_url)
+		with self.assertRaisesRegex(frappe.ValidationError, "không vừa là"):
+			self.as_user(
+				DRAWER,
+				design_task.submit,
+				self.task,
+				"in_progress",
+				result_files=[one.name],
+				mockups=[other.name],
+			)
+		self.assert_not_sent()
+
+	def test_a_mockup_of_an_earlier_round_never_answers_for_a_result(self):
+		data = picture()
+		mockup, result = (
+			self.as_user(DRAWER, private_upload, data, name) for name in ("mockup.png", "result.png")
+		)
+		self.submit(mockups=[mockup.name])
+		self.as_user(DRAWER, design_task.recall_submission, self.task, 1, 0)
+		self.as_user(DRAWER, design_task.submit, self.task, "in_progress", result_files=[result.name])
+		self.assertEqual(result.file_url, mockup.file_url)
+		# Whichever File the database gives first.
+		for first, last in ((mockup, result), (result, mockup)):
+			frappe.db.set_value("File", first.name, "creation", "2026-01-01")
+			frappe.db.set_value("File", last.name, "creation", "2026-01-02")
+			with self.subTest(first=first.file_name):
+				self.assertEqual(task_cover._source(self.task).name, result.name)
+				(facts,) = file_check._facts(self.task, result.file_url)
+				self.assertEqual(facts["file"], "result.png")
+		frappe.db.delete("File", {"name": result.name})
+		self.assertIsNone(task_cover.pick(self.task))
+		(facts,) = file_check._facts(self.task, result.file_url)
+		self.assertEqual(facts["warnings"], [file_check.UNREADABLE_IMAGE])
+
+	def test_a_phone_picture_with_a_second_one_inside_is_a_mockup(self):
+		data = phone_jpeg()
+		self.assertEqual(Image.open(io.BytesIO(data)).format, "MPO")
+		file = self.as_user(DRAWER, private_upload, data, "phone.jpg")
+		self.assertEqual(self.submit(mockups=[file.name]), "submitted")
+		made = {}
+		with (
+			patch.object(thumbs, "enabled", return_value=True),
+			patch.object(thumbs, "put", side_effect=lambda key, body, kind: made.update({key: (body, kind)})),
+		):
+			task_cover.make_thumbs(self.task, [file.file_url])
+		((key, (body, kind)),) = made.items()
+		self.assertEqual((key, kind), (task_cover.thumb_key(file.content_hash), "image/webp"))
+		small = Image.open(io.BytesIO(body))
+		self.assertEqual((small.format, small.size), ("WEBP", (256, 171)))
+		# The first of its two pictures.
+		first = Image.open(io.BytesIO(data)).convert("RGB").getpixel((300, 200))
+		self.assertTrue(
+			all(abs(a - b) < 12 for a, b in zip(small.convert("RGB").getpixel((128, 85)), first, strict=True))
+		)
+
+	def test_the_thumbnails_of_the_results_and_of_the_mockups_are_made(self):
+		with patch.object(task_cover, "queue_thumbs") as queued:
+			self.submit(mockups=self.mockups(2))
+		round_ = frappe.get_doc(TASK, self.task).rounds[0]
+		queued.assert_called_once_with(
+			self.task, [*round_.result_files.splitlines(), *round_.mockup_files.splitlines()]
+		)
+
+
 class TestTasksAcrossConnections(IntegrationTestCase):
 	"""What two connections see needs committed rows: each test commits a store and its tasks, and the class removes
 	them at the end. The rounds are handed in by a designer name that needs no user, and Administrator decides."""
 
 	stores: ClassVar[list[str]] = []
 	DESIGNER = "race-designer@example.test"
+
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		testing.make_user(DRAWER, ("VET Designer",))
 
 	def setUp(self):
 		super().setUp()
@@ -739,6 +1150,42 @@ class TestTasksAcrossConnections(IntegrationTestCase):
 		self.assertEqual(doc.status, "done")
 		self.assertEqual([r.decision for r in doc.rounds], ["approved"])
 		self.assertEqual([e.idx for e in doc.events], list(range(1, doc.events_count + 1)))
+
+	def test_a_note_that_fails_after_the_move_takes_the_move_back(self):
+		task = design_task._insert(
+			{"work_type": "design", "design_store": self.code, "sku": f"MUG-{self.code}8", "product": "MUG"},
+			"created",
+		).name
+		frappe.db.commit()  # nosemgrep
+
+		def written() -> dict:
+			row = frappe.db.get_value(TASK, task, ["designer", "priority", "status", "events_count"])
+			told = frappe.db.count("Notification Log", {"document_name": task})
+			events = frappe.db.count(EVENT, {"parent": task})
+			return {
+				"row": list(row),
+				"told": told,
+				"events": events,
+				"notes": frappe.db.count(COMMENT, {"task": task}),
+			}
+
+		before, moved = written(), []
+
+		def fail(*_args):
+			moved.append((written(), len(frappe.db.after_commit)))
+			raise RuntimeError("the note is not written")
+
+		jobs = len(frappe.db.after_commit)
+		with patch.object(design_comment, "write", side_effect=fail), self.assertRaises(RuntimeError):
+			design_task.assign(task, DRAWER, "todo", seen_round=0, priority=2, note="Gấp")
+		# The move and its notice were there by then, and another connection never saw them.
+		self.assertEqual(moved[0][0]["row"][:2], [DRAWER, 2])
+		self.assertGreater(moved[0][0]["told"], before["told"])
+		self.assertGreater(moved[0][1], jobs)
+		self.assertEqual(on_another_connection(written), {"result": before})
+		frappe.db.rollback()  # what a request does with an error
+		self.assertEqual(written(), before)
+		self.assertEqual(len(frappe.db.after_commit), 0)
 
 	def test_two_tasks_move_at_once_without_waiting(self):
 		first, second = self.tasks

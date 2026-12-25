@@ -39,6 +39,22 @@ into its own build, so there is one React and one router. What this repository b
 space's id, label, icon, order, screens with the feature keys that show them, and the Ctrl+K read method
 `vet_design_board.screens.design_board.palette`. `vet_erp` lists the spaces of the installed apps from those files.
 
+The screens, under `/workspace` (`src/space-data.ts` says who sees which, `src/space.tsx` holds the routes):
+
+| Screen | Path |
+|---|---|
+| Việc thiết kế: the designer's own tasks by deadline | `/design/queue` |
+| Yêu cầu thiết kế: tasks to claim | `/design/requests`; the requests of before: `/design/requests/old` |
+| A task: the versions beside each other, the hand-in, the decision | `/design/task/<name>` |
+| Bảng thiết kế: every task, as a list, as pictures or as a grid | `/design/board` |
+| Thư viện thiết kế: finished designs, as printed or on the product | `/design/library` |
+| Điểm thiết kế | `/design/points` |
+| Tải việc của nhóm | `/design/team` |
+| Tổng quan thiết kế, Danh mục thiết kế | `/design/overview`, `/design/catalog` |
+
+Links sent earlier keep working: `/design/board?task=<name>` leads to the page of the task, and `/design/templates`,
+`/design/video`, `/design/orders` and `/design/internal` to the board of that kind (`src/space.test.tsx`).
+
 - No `package.json` at the root, so `bench build` runs no yarn build here; the frontend is a folder of its own.
 - The shared UI package `@vet/ui` (components, the colour rule for ESLint, the tokens) comes from the `Vet-Group/vet-ui`
   repository: `frontend/package.json` lists its release tarball, and `frontend/.npmrc` allows that one remote

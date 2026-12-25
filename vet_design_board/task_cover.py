@@ -17,10 +17,11 @@ bucket (`thumbs`, secret `r2_thumbs`), so the board shows a picture without load
 - Queued (`queue`) when the Lark copy attaches a file to a task (`lark_board_attachments`; a customer photo too, so a
   cover made from a copy of it before it arrived is replaced) and when `design_task.submit` attaches the results of a
   round; only the latter tells the open boards the card changed.
-- `make_thumbs(task, urls)`: the small preview (`THUMB_SIDE`) of each result image of a round, so the sheet's thumbnails
+- `make_thumbs(task, urls)`: the small preview (`THUMB_SIDE`) of each result image and mockup of a round, so the sheet's thumbnails
   do not load the original. Its key is `thumb_key` of the File's `content_hash` (the MD5 of its bytes, so the sheet
   names it without reading the bytes); a customer's photo, an image too large or one that cannot be read gets none,
   and the sheet falls back to the original. Queued (`queue_thumbs`) by `design_task.submit`.
+- `read_thumb(url)`: one thumbnail as bytes, for a picture the server hands on itself (`design_board.mockup`).
 - `backfill(limit)` refreshes every task that has an image a cover may come from or a cover; `enqueue_backfill()` runs
   it on the long queue (`docs/runbooks/design-board.md`).
 """
@@ -28,9 +29,11 @@ bucket (`thumbs`, secret `r2_thumbs`), so the board shows a picture without load
 import hashlib
 import io
 import os
+import time
 import warnings
 
 import frappe
+import requests
 from PIL import Image, ImageOps, UnidentifiedImageError
 from redis.exceptions import RedisError
 from vet_erp.contract import thumbs
@@ -47,6 +50,8 @@ CUSTOMER_FIELD = "lark_customer_photo"
 MAX_BYTES = 40 * 1024 * 1024
 SIDE = 640
 THUMB_SIDE, THUMB = 256, "thumb"
+# What the server reads of a thumbnail it hands on itself, and how long it waits for it.
+READ_BYTES, READ_SECONDS = 1024 * 1024, 3
 QUALITY = 72
 SIZE, VERSION, CONTENT_TYPE = "cover", "1", "image/webp"
 BACKFILL_SECONDS = 6 * 3600
@@ -85,7 +90,11 @@ def _source(task: str) -> frappe._dict | None:
 	files = [
 		f
 		for f in attached
-		if _is_image(f.file_url) and (f.file_size or 0) <= MAX_BYTES and _stem(f.file_url) not in customer
+		if _is_image(f.file_url)
+		and (f.file_size or 0) <= MAX_BYTES
+		and _stem(f.file_url) not in customer
+		# A mockup of another round may hold the bytes of a result, and so its URL: it never answers for it.
+		and f.attached_to_field != design_task.MOCKUP
 	]
 	by_url = {f.file_url: f for f in files}
 	rounds = frappe.get_all(
@@ -235,6 +244,23 @@ def queue(task: str, tell: bool = False) -> None:
 def thumb_key(content_hash: str) -> str:
 	"""The object key of the thumbnail of a File by its `content_hash`."""
 	return thumbs.object_key(content_hash, THUMB, VERSION, CONTENT_TYPE)
+
+
+def read_thumb(url: str) -> bytes | None:
+	"""The thumbnail at `url`, None when it is not made yet, the bucket does not answer in time, or what it answers is no
+	WebP of a thumbnail's size: the caller shows the original."""
+	body, until = b"", time.monotonic() + READ_SECONDS
+	try:
+		with requests.get(url, timeout=READ_SECONDS, stream=True, allow_redirects=False) as answer:
+			if answer.status_code != 200:
+				return None
+			for part in answer.iter_content(64 * 1024):
+				body += part
+				if len(body) > READ_BYTES or time.monotonic() > until:
+					return None
+	except requests.RequestException:
+		return None
+	return body if body[:4] == b"RIFF" and body[8:12] == b"WEBP" else None
 
 
 def make_thumbs(task: str, urls: list[str]) -> None:

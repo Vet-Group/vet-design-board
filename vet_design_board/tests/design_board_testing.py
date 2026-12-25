@@ -2,8 +2,12 @@
 one store, a designer, the creative lead, HR, someone outside the board), the product `MUG` and a category worth two
 points. Every test runs inside a savepoint that is rolled back after it, so each one starts from the same stores."""
 
+import io
+import os
+
 import frappe
 from frappe.tests import IntegrationTestCase
+from PIL import Image
 from vet_erp.contract import testing
 
 from vet_design_board import design_task
@@ -40,6 +44,39 @@ def __getattr__(name: str) -> str:
 
 
 CATEGORY_NAME = "Mug thường"
+
+
+def picture(kind: str = "PNG", size: tuple[int, int] = (8, 8)) -> bytes:
+	"""An image of its own bytes each time: Frappe gives two uploads of the same bytes one URL."""
+	out = io.BytesIO()
+	Image.new("RGB", size, tuple(os.urandom(3))).save(out, kind)
+	return out.getvalue()
+
+
+def phone_jpeg() -> bytes:
+	"""A JPEG that holds a second picture, as a phone writes one with a gain map: Pillow names it MPO."""
+	out = io.BytesIO()
+	first, second = (Image.new("RGB", (600, 400), tuple(os.urandom(3))) for _ in range(2))
+	first.save(out, "MPO", save_all=True, append_images=[second])
+	return out.getvalue()
+
+
+def private_upload(data: bytes, name: str = "mockup.png", **values):
+	"""A File of the session user with `data`, private and attached to nothing unless `values` say otherwise."""
+	return frappe.get_doc(
+		{"doctype": "File", "file_name": name, "content": data, "is_private": 1, **values}
+	).insert(ignore_permissions=True)
+
+
+def not_mockups() -> dict[str, tuple[bytes, str]]:
+	"""Uploads whose name says a picture a mockup may be and whose bytes say otherwise, by what is wrong."""
+	return {
+		"text": (b"not a picture " + os.urandom(4).hex().encode(), "mockup.png"),
+		"GIF": (picture("GIF"), "mockup.png"),
+		"BMP": (picture("BMP"), "mockup.png"),
+		"TIFF": (picture("TIFF"), "mockup.png"),
+		"PNG named JPG": (picture("PNG"), "mockup.jpg"),
+	}
 
 
 def channel_store(code: str) -> None:
@@ -86,7 +123,8 @@ class DesignBoardCase(IntegrationTestCase):
 			("DRAWER", ("VET Designer",)),
 			("LEAD", (CREATIVE_LEAD,)),
 			# Asks for designs as a Seller (which holds `design.task.create` and `design.task.decide`, in the stores of its
-			# grants below) and hears of submissions as a Creative Lead: the Lead role alone holds neither feature.
+			# grants below) and hears of submissions as a Creative Lead. Whether the Lead role alone holds the two
+			# features is vet_erp's to say, and no test here rests on it.
 			("LEAD_SELLER", ("VET Seller", CREATIVE_LEAD)),
 			("HR_USER", (HR,)),
 			("OUTSIDER", ("VET Finance",)),
@@ -217,6 +255,6 @@ def seed_e2e(run_as, channel_stores: tuple[str, str]) -> dict:
 	run_as("seller", design_task.approve, tasks["done"], 1)
 	tasks["paused"] = new()
 	run_as("seller", design_task.pause, tasks["paused"], "todo", "Chờ khách xác nhận")
-	# The Creative Lead no longer creates tasks, and no persona of the suite asks in the other store.
+	# No persona of the suite asks in the other store.
 	tasks["other"] = new(None, E2E_STORES["other_store"])
 	return {"design_board": {**E2E_STORES, "tasks": tasks}}

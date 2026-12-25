@@ -20,13 +20,29 @@ from vet_design_board import (
 	design_task,
 	design_task_notice,
 	design_withdraw,
+	task_cover,
 )
 from vet_design_board.core import board_free_filter as free_filter
 from vet_design_board.core import design_lark_card
-from vet_design_board.design_board_setup import CATEGORY, CREATIVE_LEAD, PRODUCT, SETTINGS, SKU, STORE, TASK
+from vet_design_board.design_board_setup import (
+	CATEGORY,
+	COMMENT,
+	CREATIVE_LEAD,
+	PRODUCT,
+	SETTINGS,
+	SKU,
+	STORE,
+	TASK,
+)
 from vet_design_board.screens import design_board, design_overview
 from vet_design_board.screens import design_points as points_screen
-from vet_design_board.tests.design_board_testing import channel_store
+from vet_design_board.tests.design_board_testing import (
+	channel_store,
+	not_mockups,
+	picture,
+	private_upload,
+)
+from vet_design_board.tests.test_design_task_flow import file_bytes
 
 DRAWER, APPROVER, OUTSIDER, DESIGN = (
 	testing.DRAWER,
@@ -913,6 +929,7 @@ class TestWatching(OrderTaskCase):
 			before,
 		)
 		self.assertEqual({row["task"] for row in rows}, {done, open_})
+		self.assertEqual(design_order.of_designs([(DESIGN, "front"), (DESIGN, "back")], lock=False), rows)
 		by_task = {row["task"]: row for row in rows}
 		self.assertEqual(
 			(by_task[done]["status"], by_task[done]["designer"], by_task[done]["rounds"]), ("done", DRAWER, 1)
@@ -1148,6 +1165,54 @@ class TestOrderTaskUx(OrderTaskCase):
 		self.assertEqual(self.by_link(task, smb, "preview-2.png")["state"], "link")
 		self.assertEqual(design_order.of_designs([(DESIGN, "front")])[0]["result_link"], smb)
 
+	def test_a_pause_reaches_fulfillment_at_the_item_without_its_reason(self):
+		task = self.claimed()
+		self.as_user(DRAWER, design_task.pause, task, "in_progress", "Khách đổi tên")
+		told = frappe.get_all(
+			"Notification Log",
+			filters={"for_user": APPROVER, "document_type": "VET Order Line", "document_name": self.line},
+			fields=["subject", "email_content"],
+		)
+		paused = [row for row in told if "tạm ngưng" in row.subject]
+		self.assertEqual(len(paused), 1)
+		self.assertNotIn("Khách đổi tên", str(told))
+
+	def test_an_order_asked_to_be_fixed_is_not_paused_and_a_second_fix_is_not_given_on_unseen(self):
+		testing.make_user(CREATIVE, (CREATIVE_LEAD,))
+		task = self.claimed()
+		self.hand_in(task)
+		self.as_user(APPROVER, design_order.request_fix, DESIGN, "front", "Cạnh bị cắt")
+		with self.assertRaises(frappe.ValidationError):
+			self.as_user(DRAWER, design_task.pause, task, "done", "x")
+		seen = self.row(task).rounds_count
+		self.hand_in(task, self.master(pixel=(1, 2, 3, 255)))
+		self.as_user(APPROVER, design_order.request_fix, DESIGN, "front", "Vẫn bị cắt")
+		assign = (CREATIVE, design_task.assign, task, DESIGNER_B, "done")
+		with self.assertRaisesRegex(frappe.ValidationError, "đổi trạng thái"):
+			self.as_user(*assign, seen_round=seen)
+		self.assertEqual(self.row(task).designer, DRAWER)
+
+		def written() -> tuple:
+			row = self.row(task)
+			told = frappe.db.count("Notification Log", {"document_name": task})
+			return (
+				row.designer,
+				row.priority,
+				row.events_count,
+				frappe.db.count(COMMENT, {"task": task}),
+				told,
+			)
+
+		# A done task keeps its priority, on this way as on that of its own; and then nothing else goes with it either.
+		before = written()
+		with self.assertRaisesRegex(frappe.ValidationError, "đổi trạng thái"):
+			self.as_user(CREATIVE, design_task.set_priority, task, 2)
+		with self.assertRaisesRegex(frappe.ValidationError, "đổi trạng thái"):
+			self.as_user(*assign, seen_round=seen + 1, priority=2, note="Gấp")
+		self.assertEqual(written(), before)
+		self.as_user(*assign, seen_round=seen + 1, priority=0)
+		self.assertEqual(self.row(task).designer, DESIGNER_B)
+
 	def test_the_requester_hears_that_the_link_is_ready(self):
 		self.by_link(self.claimed())
 		told = frappe.get_all(
@@ -1176,3 +1241,171 @@ class TestOrderTaskUx(OrderTaskCase):
 		frappe.db.set_value(CATEGORY, self.harder, "design_kind", " Trả đơn ")
 		task = self.open()["task"]
 		self.assertEqual(self.as_user(DRAWER, design_task.claim, task, "todo", self.harder), "in_progress")
+
+
+class TestMockup(OrderTaskCase):
+	"""One picture of the work on the product beside the print file: it stays on the round and never enters the order."""
+
+	def mockup(self, user=DRAWER, data: bytes | None = None, name: str = "mockup.png", **values):
+		return self.as_user(user, private_upload, data or picture(), name, **values)
+
+	def assert_nothing_written(self, task: str, *files) -> None:
+		self.assertEqual((self.row(task).status, self.events(task)), ("in_progress", ["created", "claimed"]))
+		self.assertEqual(frappe.db.count("VET Design Task Round", {"parent": task}), 0)
+		for file in files:
+			self.assertFalse(frappe.db.get_value("File", file.name, "attached_to_name"))
+
+	def test_the_print_file_goes_into_the_order_and_the_mockup_stays_on_the_round(self):
+		task, mockup = self.claimed(), self.mockup()
+		with patch.object(
+			design_order.erp_design,
+			"take_in_board_file",
+			wraps=design_order.erp_design.take_in_board_file,
+		) as taken:
+			self.assertEqual(self.hand_in(task, mockups=[mockup.name])["state"], "taken_in")
+		self.assertEqual(taken.call_count, 1)
+		self.assertNotIn(mockup.name, taken.call_args.args)
+		round_ = frappe.get_doc(TASK, task).rounds[0]
+		self.assertEqual(round_.mockup_files, mockup.file_url)
+		self.assertNotIn(mockup.file_url, round_.result_files)
+		self.assertEqual(
+			frappe.db.get_value("File", mockup.name, ["attached_to_name", "attached_to_field"]),
+			(task, design_task.MOCKUP),
+		)
+		self.assertEqual(frappe.db.count("VET Artwork", {"parent": DESIGN}), 1)
+
+	def test_what_is_no_mockup_of_an_order_task_is_refused_and_nothing_is_written(self):
+		task = self.claimed()
+		free = [self.mockup(), self.mockup()]
+		public = self.mockup(is_private=0)
+		taken = self.mockup(attached_to_doctype="User", attached_to_name=DRAWER)
+		for reason, names in {
+			"two": [file.name for file in free],
+			"PDF": [self.mockup(data=file_bytes("mockup.pdf"), name="mockup.pdf").name],
+			"of another person": [self.mockup(user=DESIGNER_B).name],
+			"public": [public.name],
+			"attached": [taken.name],
+		}.items():
+			with self.subTest(reason), self.assertRaises(frappe.ValidationError):
+				self.hand_in(task, mockups=names)
+			self.assert_nothing_written(task, *free)
+		both = self.board_file(self.master(), "front.png", DRAWER)
+		with self.assertRaisesRegex(frappe.ValidationError, "không vừa là"):
+			self.as_user(
+				DRAWER,
+				design_task.submit,
+				task,
+				"in_progress",
+				result_files=[both.name],
+				mockups=[both.name],
+			)
+		with self.assertRaisesRegex(frappe.ValidationError, "ít nhất|đúng một file"):
+			self.as_user(DRAWER, design_task.submit, task, "in_progress", mockups=[free[0].name])
+		self.assert_nothing_written(task, both, *free)
+
+	def test_a_mockup_is_judged_by_its_bytes(self):
+		task = self.claimed()
+		for reason, (data, name) in not_mockups().items():
+			file = self.mockup(data=data, name=name)
+			with self.subTest(reason), self.assertRaisesRegex(frappe.ValidationError, "Mockup phải là"):
+				self.hand_in(task, mockups=[file.name])
+			self.assert_nothing_written(task, file)
+		file = self.mockup()
+		with (
+			patch.object(task_cover, "MAX_PIXELS", 8 * 8 - 1),
+			self.assertRaisesRegex(frappe.ValidationError, "quá lớn"),
+		):
+			self.hand_in(task, mockups=[file.name])
+		self.assert_nothing_written(task, file)
+
+	def test_a_print_file_vet_erp_refuses_leaves_both_uploads_free(self):
+		task, mockup = self.claimed(), self.mockup()
+		wrong = self.board_file(GIF, "front.png", DRAWER)
+		with self.assertRaisesRegex(frappe.ValidationError, "not the PNG or JPG"):
+			self.as_user(
+				DRAWER,
+				design_task.submit,
+				task,
+				"in_progress",
+				result_files=[wrong.name],
+				mockups=[mockup.name],
+			)
+		self.assert_nothing_written(task, wrong, mockup)
+		self.assertEqual(self.hand_in(task, mockups=[mockup.name])["state"], "taken_in")
+
+	def test_of_two_requests_with_one_upload_the_second_is_refused(self):
+		task, mockup = self.claimed(), self.mockup()
+		# Both read the upload while it was free.
+		first, second = (
+			self.as_user(DRAWER, design_task._mockups, [mockup.name], 1),
+			self.as_user(DRAWER, design_task._mockups, [mockup.name], 1),
+		)
+		self.as_user(DRAWER, design_task._attach, task, first, design_task.MOCKUP)
+		with self.assertRaisesRegex(frappe.ValidationError, "Tải ảnh lên trước"):
+			self.as_user(DRAWER, design_task._attach, task, second, design_task.MOCKUP)
+
+	def test_an_upload_changed_since_it_was_checked_is_refused_and_nothing_is_written(self):
+		"""Another request makes the File public, or gives it another URL, between the check and the attaching."""
+		task = self.claimed()
+		real = design_task._attach
+		for role in ("print file", "mockup"):
+			for change in ({"is_private": 0}, {"file_url": "/private/files/other.png"}):
+				file, mockup = self.board_file(self.master(), "front.png", DRAWER), self.mockup()
+				moved = file if role == "print file" else mockup
+
+				def attach(*args, moved=moved, change=change):
+					frappe.db.set_value("File", moved.name, change)
+					real(*args)
+
+				with (
+					self.subTest(role=role, change=change),
+					patch.object(design_task, "_attach", side_effect=attach),
+					self.assertRaisesRegex(frappe.ValidationError, "Tải ảnh lên trước"),
+				):
+					self.as_user(
+						DRAWER,
+						design_task.submit,
+						task,
+						"in_progress",
+						result_files=[file.name],
+						mockups=[mockup.name],
+					)
+				self.assert_nothing_written(task, file, mockup)
+				self.assertFalse(frappe.db.exists("VET Artwork", {"parent": DESIGN}))
+
+	def test_two_uploads_of_one_picture_are_not_print_file_and_mockup(self):
+		task, data = self.claimed(), self.master()
+		file, mockup = self.board_file(data, "front.png", DRAWER), self.mockup(data=data, name="front.png")
+		self.assertNotEqual(file.name, mockup.name)
+		self.assertEqual(file.file_url, mockup.file_url)
+		with self.assertRaisesRegex(frappe.ValidationError, "không vừa là"):
+			self.as_user(
+				DRAWER,
+				design_task.submit,
+				task,
+				"in_progress",
+				result_files=[file.name],
+				mockups=[mockup.name],
+			)
+		self.assert_nothing_written(task, file, mockup)
+
+	def test_vet_erp_is_told_where_the_mockup_of_the_newest_round_is_read(self):
+		task = self.claimed()
+
+		def told() -> tuple[dict, int]:
+			with patch.object(frappe.db, "sql", wraps=frappe.db.sql) as asked:
+				(row,) = design_order.of_designs([(DESIGN, "front")])
+			return row, asked.call_count
+
+		before, reads = told()
+		self.assertNotIn("mockup", before)
+		self.hand_in(task, mockups=[self.mockup().name])
+		row, asked = told()
+		self.assertEqual(
+			row["mockup"], f"/api/method/vet_design_board.screens.design_board.mockup?task={task}"
+		)
+		self.assertEqual(asked, reads)
+		self.assertNotIn("mockup", design_order.of_lines([self.line])[0])
+		self.as_user(APPROVER, design_order.request_fix, DESIGN, "front", "Fix")
+		self.hand_in(task, data=self.master(pixel=(10, 20, 30, 255)))
+		self.assertNotIn("mockup", told()[0])

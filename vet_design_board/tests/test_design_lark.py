@@ -99,7 +99,8 @@ class TestQueue(LarkCase):
 		frappe.db.set_value(STORE, "ABC", "return_chat_id", None)
 		self.assertEqual(self.queued(lambda: self.new()), [])
 		self.assertIn(
-			"Lark: Store ABC chưa có đủ hai nhóm Lark (task mới, trả bài).", design_board_setup.missing()
+			"Lark: Store ABC chưa có đủ hai nhóm Lark (task mới, thiết kế đã gửi).",
+			design_board_setup.missing(),
 		)
 
 	def test_a_create_and_each_submission_queue_one_card_and_decisions_none(self):
@@ -152,7 +153,7 @@ class TestQueue(LarkCase):
 		]
 		self.assertEqual(
 			[card["header"]["title"]["content"] for card in cards],
-			["Task thiết kế mới", "Đã trả bài, chờ Seller duyệt"],
+			["Task thiết kế mới", "Đã gửi thiết kế, chờ Seller duyệt"],
 		)
 		self.assertIn("Lần: 1", lines(cards[1]))
 		self.assertEqual(self.errors, [], task)

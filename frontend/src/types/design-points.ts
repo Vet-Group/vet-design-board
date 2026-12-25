@@ -61,7 +61,7 @@ export interface DesignPointsMonth {
 
 export interface DesignerMonthTask {
   name: string
-  sku: string
+  sku: string | null
   work_type: string
   category: string | null
   category_name: string | null

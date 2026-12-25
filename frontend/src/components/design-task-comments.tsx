@@ -1,30 +1,19 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { ErrorNotice, Button, Textarea, type UiError, formatAge, formatServerDatetime } from '@vet/ui'
+import { useRef, useState, type KeyboardEvent } from 'react'
+import { Button, ErrorNotice, Textarea, type UiError } from '@vet/ui'
 import { useAddDesignComment } from '../lib/design-board-api'
-import type { DesignTaskComment } from '../types/design-board'
 
 /** The longest comment the server keeps (`design_comment.MAX_BODY`). */
 export const MAX_COMMENT = 2000
 
-/** "5 phút trước", and "Vừa xong" under a minute. */
-const ago = (since: string): string => {
-  const age = formatAge(since)
-  return age === '0 phút' ? 'Vừa xong' : `${age} trước`
-}
-
-// The round a comment was written in; none before the first hand-in, where "not handed in" read as a reminder to hand in.
-const roundText = (round: number): string => (round > 0 ? ` · Lần ${round}` : '')
-
 /**
- * The comments of a task, oldest first, as text only, and the box to write one: sent with the button or Ctrl/Cmd+Enter,
- * and kept as typed when the server refuses it. A task taken over from Lark (`closed`) only shows what is there.
+ * The box to write a comment, sent with the button or Ctrl/Cmd+Enter and kept as typed when the server refuses it. `to`: who
+ * it writes to, as the words of the box. The page has a main action of its own, so the button is a plain one.
  */
-export function TaskComments({ task, comments, closed, onAdded }: { task: string; comments: DesignTaskComment[]; closed: boolean; onAdded: (message: string) => void }) {
+export function CommentForm({ task, onAdded, to }: { task: string; onAdded: (message: string) => void; to: string }) {
   const [text, setText] = useState('')
   const [failure, setFailure] = useState<UiError | null>(null)
   const sending = useRef(false)
   const box = useRef<HTMLTextAreaElement>(null)
-  const list = useRef<HTMLDivElement>(null)
   const add = useAddDesignComment()
   const ready = text.trim() !== ''
 
@@ -35,7 +24,7 @@ export function TaskComments({ task, comments, closed, onAdded }: { task: string
     try {
       await add.run({ name: task, body: text.trim() })
       setText('')
-      onAdded('Đã thêm bình luận')
+      onAdded('Đã gửi lời nhắn')
       box.current?.focus()
     } catch (error) {
       setFailure(error as UiError)
@@ -43,10 +32,6 @@ export function TaskComments({ task, comments, closed, onAdded }: { task: string
       sending.current = false
     }
   }
-  // The newest comment is the last: a long list opens at it, and a new one scrolls into view.
-  useEffect(() => {
-    if (list.current) list.current.scrollTop = list.current.scrollHeight
-  }, [comments.length])
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey) || event.nativeEvent.isComposing) return
     event.preventDefault()
@@ -54,48 +39,20 @@ export function TaskComments({ task, comments, closed, onAdded }: { task: string
   }
 
   return (
-    <>
-      {/* The list scrolls inside its panel, so the box under it stays in sight however many comments there are. */}
-      <div ref={list} className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain">
-        {comments.length ? (
-          <ol aria-label="Các bình luận" className="m-0 flex list-none flex-col divide-y divide-divider p-0">
-            {comments.map((comment) => (
-              <li key={comment.name} className="flex flex-col gap-0.5 py-2.5 first:pt-0 last:pb-0">
-                <p className="m-0 text-[12.5px] text-muted">
-                  <span className="font-medium text-fg">{comment.author_name}</span> · <time title={formatServerDatetime(comment.creation)}>{ago(comment.creation)}</time>{roundText(comment.round_no)}
-                </p>
-                <p className="m-0 whitespace-pre-wrap text-[13px] [overflow-wrap:anywhere]">{comment.body}</p>
-              </li>
-            ))}
-          </ol>
-        ) : (
-          <p className="m-0 text-[13px] text-muted">Chưa có bình luận nào.</p>
-        )}
+    <form
+      className="flex shrink-0 flex-col gap-2"
+      onSubmit={(event) => {
+        event.preventDefault()
+        void send()
+      }}
+    >
+      {failure ? <ErrorNotice error={failure} /> : null}
+      <Textarea ref={box} rows={2} aria-label={to} placeholder={to} className="min-h-[60px]" maxLength={MAX_COMMENT} value={text} onChange={(event) => setText(event.target.value)} onKeyDown={onKeyDown} />
+      <div className="flex justify-end">
+        <Button type="submit" size="sm" className="mobile:h-11" title="Ctrl + Enter" disabled={!ready || add.busy}>
+          {add.busy ? 'Đang gửi…' : 'Gửi lời nhắn'}
+        </Button>
       </div>
-      {closed ? (
-        <p className="m-0 text-[12.5px] text-muted">Task nhập từ Lark chỉ để xem, không thêm bình luận được.</p>
-      ) : (
-        <form
-          className="flex shrink-0 flex-col gap-2"
-          onSubmit={(event) => {
-            event.preventDefault()
-            void send()
-          }}
-        >
-          {failure ? <ErrorNotice error={failure} /> : null}
-          <label className="flex flex-col gap-1 text-[13px] font-medium">
-            Viết bình luận
-            <Textarea ref={box} rows={2} maxLength={MAX_COMMENT} value={text} onChange={(event) => setText(event.target.value)} onKeyDown={onKeyDown} />
-          </label>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-[12.5px] text-muted">Ctrl + Enter để gửi</span>
-            {/* Half-opacity red still reads as active on the dark theme: the button stays neutral until it can send. */}
-            <Button type="submit" size="sm" className="mobile:h-11" variant={ready ? 'primary' : 'secondary'} disabled={!ready || add.busy}>
-              {add.busy ? 'Đang gửi…' : 'Gửi'}
-            </Button>
-          </div>
-        </form>
-      )}
-    </>
+    </form>
   )
 }
