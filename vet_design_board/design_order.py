@@ -37,6 +37,7 @@ from frappe import _
 from frappe.utils import cint, now_datetime
 from vet_erp.contract import access
 from vet_erp.contract import design as erp_design
+from vet_erp.contract.ops import log_error_without_locals, traceback_without_message
 
 from vet_design_board import design_board_hooks, design_task, design_task_notice
 from vet_design_board.core import design_order as rules
@@ -367,7 +368,8 @@ def order_facts(rows: list) -> dict[str, dict]:
 	by the name of the task: `order`, the number, and `picture`, the store's picture of the listing the item was sold from
 	(`{"url", "scope"}`), never one a customer uploaded; None for an item without. vet_erp answers for the whole page in one
 	call, by the rule it shows the item itself by (`line_facts`): a task whose order the session user may not know is left
-	out."""
+	out. When vet_erp fails, every task is left out and the lists still open, with one Error Log a request; a refusal
+	(`PermissionError`) stays one."""
 	pairs = {
 		row["name"]: (row["order_line"], row["placement"])
 		for row in rows
@@ -375,8 +377,23 @@ def order_facts(rows: list) -> dict[str, dict]:
 	}
 	if not pairs:
 		return {}
-	facts = erp_design.order_facts_of_tasks(sorted(set(pairs.values())))
-	return {name: facts[pair] for name, pair in pairs.items() if pair in facts}
+	said = len(frappe.local.message_log)
+	try:
+		facts = erp_design.order_facts_of_tasks(sorted(set(pairs.values())))
+		return {name: facts[pair] for name, pair in pairs.items() if pair in facts}
+	except frappe.PermissionError:
+		raise
+	except Exception as error:  # the number and the picture are extras of a card: no list is lost for them
+		del frappe.local.message_log[said:]  # nor does the person read what vet_erp said of it
+		if not frappe.flags.design_order_facts_failed:
+			frappe.flags.design_order_facts_failed = True
+			# Deferred: a list is read by a GET, whose transaction is rolled back.
+			log_error_without_locals(
+				"Design board: order facts not read",
+				trace=traceback_without_message(error),
+				defer_insert=True,
+			)
+		return {}
 
 
 def of_order_number(number: str) -> list[str]:

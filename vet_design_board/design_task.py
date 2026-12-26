@@ -186,6 +186,14 @@ def set_brief_picture(name: str, version: str | None) -> None:
 	frappe.db.set_value(TASK, name, "brief_picture_version", version, update_modified=False)
 
 
+def withhold_brief_picture(name: str) -> None:
+	"""Keep that task `name` had a File marked as the customer's photo (`brief_image`): its card shows no picture of its brief
+	from now on, the mark taken away again or not. Not a move, as `set_cover`."""
+	frappe.db.set_value(
+		TASK, name, {"brief_picture_withheld": 1, "brief_picture_version": None}, update_modified=False
+	)
+
+
 def _add_row(name: str, child: str, values: dict) -> None:
 	"""Insert a round or an event of the task at the index its counter just reached."""
 	field, counter = CHILD[child]

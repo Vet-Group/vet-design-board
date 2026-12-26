@@ -140,6 +140,61 @@ class TestOrderNumbers(NumbersCase):
 			self.assertGreater(sum(bool(column["cards"]) for column in columns.values()), 1)
 			self.assertEqual(calls.call_count, 2)
 
+	def test_the_lists_open_without_the_facts_when_vet_erp_fails(self):
+		self.claim()
+
+		secret = "the order of a person"
+
+		def fail(_pairs):
+			frappe.msgprint("what vet_erp says of it")
+			raise KeyError(secret)
+
+		pages = {
+			"rows": lambda: self.rows(DRAWER).values(),
+			"grid": lambda: self.as_user(DRAWER, design_board.grid, {"scope": "order"})["rows"],
+			"board": lambda: self.as_user(DRAWER, design_board.board, {"scope": "order"})["columns"][
+				"in_progress"
+			]["cards"],
+			"changed": lambda: self.as_user(DRAWER, design_board.changed, [self.task])["cards"].values(),
+			"next": lambda: [self.as_user(DRAWER, design_queue.summary)["next"]],
+		}
+		frappe.db.set_value(
+			ORDER_LINE,
+			self.line,
+			"channel_image_url",
+			"https://cdn.shopify.com/s/files/1/0001/products/mug.png",
+		)
+		self.addCleanup(frappe.flags.pop, "design_order_facts_failed", None)
+		said = len(frappe.local.message_log)
+		with (
+			patch.object(erp_design, "order_facts_of_tasks", side_effect=fail),
+			patch.object(frappe, "log_error") as logged,
+		):
+			for at, page in pages.items():
+				with self.subTest(page=at):
+					card = next(card for card in page() if card["name"] == self.task)
+					self.assertEqual((card["order"], card["cover"], card["cover_full"]), (None, None, None))
+			# One for the whole request, kept apart from its transaction, and without what the error says.
+			logged.assert_called_once()
+			self.assertTrue(logged.call_args.kwargs["defer_insert"])
+			self.assertIn("KeyError", logged.call_args.kwargs["message"])
+			self.assertNotIn(secret, str(logged.call_args))
+			frappe.flags.pop("design_order_facts_failed")  # the next request
+			self.rows(DRAWER)
+			self.assertEqual(logged.call_count, 2)
+		self.assertEqual(len(frappe.local.message_log), said)
+		self.assertEqual(self.rows(DRAWER)[self.task]["order"], self.number)
+
+	def test_a_refusal_of_vet_erp_stays_a_refusal(self):
+		self.claim()
+		with (
+			patch.object(erp_design, "order_facts_of_tasks", side_effect=frappe.PermissionError),
+			patch.object(frappe, "log_error") as logged,
+			self.assertRaises(frappe.PermissionError),
+		):
+			self.rows(DRAWER)
+		logged.assert_not_called()
+
 	def test_a_word_is_no_number_of_an_order(self):
 		with patch.object(erp_design, "tasks_of_order_number", return_value=[]) as asked:
 			self.rows(DRAWER, find="mug")

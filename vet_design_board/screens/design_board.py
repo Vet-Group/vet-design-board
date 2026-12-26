@@ -664,7 +664,7 @@ def _cards(rows: list) -> list[dict]:
 	know it), how many orders hold its SKU (`sales`) and the cover: the public
 	URL of its preview (`cover`) and the private URL of the image it was made from (`cover_full`), never the object key.
 	A task with no cover shows a reference picture of its brief, small, by an address of this site (`brief_picture`; `cover_full`
-	stays None), but not to a partner, who may not call it (`vet_contract.PARTNER_METHODS`). An order task with no cover shows
+	stays None) while it may still be shown (`brief_image.current`), but not to a partner, who may not call it (`vet_contract.PARTNER_METHODS`). An order task with no cover shows
 	the store's picture of the listing in the same way, by its public address, to who may know the order.
 	Fills `rows` in place and returns the same list (`board` relies on it)."""
 	categories = _category_names(rows)
@@ -672,6 +672,8 @@ def _cards(rows: list) -> list[dict]:
 	base = thumbs.public_base() if any(row.get("cover_thumb") for row in rows) else None
 	facts = design_order.order_facts(rows)
 	partner = access.is_partner(frappe.session.user)
+	pictured = [row.name for row in rows if row.get("brief_picture_version") and not row.get("cover_thumb")]
+	briefs = set() if partner else brief_image.current(pictured)
 	for row in rows:
 		# The item itself stays here: the browser gets the number of its order, for who may know it.
 		row.pop("order_line", None)
@@ -684,7 +686,7 @@ def _cards(rows: list) -> list[dict]:
 		version = row.pop("brief_picture_version", None)
 		if not key and not partner:
 			# No task has both: `brief_image` makes no copy for an order task.
-			if version:
+			if version and row.name in briefs:
 				row["cover"] = f"{BRIEF_PICTURE}{quote(row.name)}&v={version}"
 			elif known.get("picture"):
 				row["cover"] = known["picture"]["url"]
@@ -2035,6 +2037,7 @@ def task(name: str) -> dict:
 		"cover_thumb",
 		"cover_source",
 		"brief_picture_version",
+		"brief_picture_withheld",
 		"order_key",
 		"original_deadline",
 		"has_mockup",

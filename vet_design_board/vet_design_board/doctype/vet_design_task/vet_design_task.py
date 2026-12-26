@@ -17,6 +17,15 @@ class VETDesignTask(Document):
 		if self.is_legacy:
 			refuse_unless(IMPORT_FLAG)
 
+	def add_comment(self, comment_type="Comment", text=None, comment_email=None, comment_by=None):
+		"""Frappe tells the task here of each File attached to it, once the File is there, and of each taken off, while it is
+		still there: when one is marked as the customer's photo, the task keeps that (`brief_image`)."""
+		if comment_type in ("Attachment", "Attachment Removed"):
+			from vet_design_board import brief_image
+
+			brief_image.withhold_if_marked(self.name)
+		return super().add_comment(comment_type, text, comment_email, comment_by)
+
 	def on_trash(self):
 		refuse_delete()
 
