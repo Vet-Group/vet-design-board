@@ -62,6 +62,8 @@ const URL_STATE = {
   page: parseAsInteger.withDefault(1),
 }
 const addressOf = createSerializer(URL_STATE)
+// Every hook of this screen watches every key, also to read one: nuqs 2.10.3 lets a hook forget a key it does not watch
+// while React has not drawn the new address, and the list reads the old filters again (47ng/nuqs#1677, fix unreleased).
 
 const VIEWS = [
   { key: 'all', label: 'Tất cả', on: {} },
@@ -83,7 +85,7 @@ const NO_STORES: DesignStoreOption[] = []
  */
 export function DesignLookup() {
   const boot = useBoot()
-  const [{ view, kind }] = useQueryStates({ view: URL_STATE.view, kind: URL_STATE.kind })
+  const [{ view, kind }] = useQueryStates(URL_STATE)
   const keepKind = useKindOfSavedView()
   if (!boot.data) return boot.error ? <ErrorNotice error={boot.error} /> : boot.offline ? <OfflineNotice onRetry={boot.reload} /> : <LoadingRows rows={6} />
   if (!hasFeature(boot.data, DESIGN_FEATURE.read)) return <NotFound />
@@ -103,7 +105,7 @@ export function DesignLookup() {
 function useKindOfSavedView() {
   const location = useLocation()
   const navigation = useNavigationType()
-  const [{ kind }, setUrl] = useQueryStates({ kind: URL_STATE.kind })
+  const [{ kind }, setUrl] = useQueryStates(URL_STATE)
   const picked = useRef<string | null>(null)
   const before = useRef(location)
   useEffect(() => {
