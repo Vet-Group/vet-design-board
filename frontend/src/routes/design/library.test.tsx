@@ -27,7 +27,7 @@ vi.mock('../../lib/design-board-api', async (original) => ({
   useDesignTask: (name: string | null) => query(name ? sheet({ task: fields({ name, sku: 'MUG-1', theme: 'Mug ngày cưới', status: 'done', done_day: '2026-12-18', done_at: '2026-12-18 11:20:00' }), rounds: state.rounds }) : null),
 }))
 
-const LIBRARY = { status: 'done', cover: 1, legacy: 0 }
+const LIBRARY = { status: 'done', cover: 2, legacy: 0 }
 const NAS = '\\\\nas\\design\\mug-1'
 
 function TaskPage() {

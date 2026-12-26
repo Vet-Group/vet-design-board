@@ -28,6 +28,7 @@ ORDER_LINE = "VET Order Line"
 FULFILLMENT = "fulfillment.design_task"
 PIN = "VET Design Pin"
 COMMENT = "VET Design Task Comment"
+BRIEF = "VET Design Brief Picture"
 CREATIVE_LEAD, HR = "VET Creative Lead", "VET HR"
 
 # A service-only DocType saves only while its flag is up; Desk, REST and scripts are refused.
@@ -35,6 +36,7 @@ COUNTER_WRITE, SKU_WRITE = "in_design_counter_write", "in_design_sku_write"
 TASK_WRITE = "in_design_task_write"
 PIN_WRITE = "in_design_pin_write"
 COMMENT_WRITE = "in_design_comment_write"
+BRIEF_WRITE = "in_design_brief_write"
 MONTH_WRITE = "in_design_month_write"
 # A month of the points: `YYYY-MM`, so that months sort as text.
 YEAR_MONTH = re.compile(r"\d{4}-(0[1-9]|1[0-2])")

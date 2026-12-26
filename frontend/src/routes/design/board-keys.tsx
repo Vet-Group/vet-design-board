@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 're
 import { roundPictures, type Picture, type Review } from '../../components/design-round-images'
 import { Button, Kbd, Popover, PopoverContent, PopoverTrigger, type UiError } from '@vet/ui'
 import { claimCategory, claimNeedsStep, claimWithUndo, type MoveRunner, type UndoMove, skuLabel, useApproveDesignTask, useClaimDesignTask, useDesignTaskRead, useUnclaimDesignTask } from '../../lib/design-board-api'
+import { BRIEF_PICTURE_LABEL, briefPicture } from '../../lib/task-look'
 import type { DesignTaskCard, DesignTaskRound, DesignTaskSheet } from '../../types/design-board'
 
 const DesignLightbox = lazy(() => import('../../components/design-lightbox'))
@@ -82,12 +83,14 @@ export function boardKey(event: KeyPress, focused: DesignTaskCard | null, mayDec
 
 export const errorText = (error: UiError): string => error.detail || error.title
 
-/** What the quick look of a card shows: the pictures of its last round, else its cover, else the pictures of its brief. */
+/** What the quick look of a card shows: the pictures of its last round, else its cover, else the picture of the brief on its card, else those of its sheet. */
 function lookPictures(card: DesignTaskCard, sheet: DesignTaskSheet): Picture[] {
   const last = sheet.rounds.at(-1)
   const pictures = last ? roundPictures(last) : []
   if (pictures.length) return pictures
   if (card.cover_full) return [{ url: card.cover_full, label: skuLabel(card.sku) }]
+  const brief = briefPicture(card)
+  if (brief) return [{ url: brief, label: BRIEF_PICTURE_LABEL }]
   return sheet.reference_files.map((url, index) => ({ url, label: `Ảnh tham khảo ${index + 1}` }))
 }
 

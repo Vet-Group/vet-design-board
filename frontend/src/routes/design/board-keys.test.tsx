@@ -216,6 +216,18 @@ describe('the keys of the board', () => {
     expect(new URLSearchParams(window.location.search).get('task')).toBeNull()
   })
 
+  it('shows the small picture of the brief a card has, named as a reference and not as a design', async () => {
+    const small = '/api/method/picture?task=DT-0001'
+    state.board = query(board([card({ name: 'DT-0001', sku: 'MUG-ABC61', cover: small, cover_full: null })]))
+    readRun.mockResolvedValue(sheet({ reference_files: ['/private/files/a.png'], rounds: [] }))
+    renderBoard()
+    cardButton('MUG-ABC61').focus()
+    await userEvent.keyboard(' ')
+    const look = within(await screen.findByRole('dialog'))
+    expect((await look.findByRole('img', { name: 'Ảnh tham khảo' })).getAttribute('src')).toBe(small)
+    expect(look.queryByRole('img', { name: /MUG-ABC61/ })).toBeNull()
+  })
+
   it('lets a Creative Lead approve the round of the quick look from the lightbox', async () => {
     readRun.mockResolvedValue(reviewSheet())
     approveRun.mockResolvedValue('done')

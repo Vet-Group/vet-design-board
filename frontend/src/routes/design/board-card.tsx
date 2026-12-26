@@ -18,6 +18,7 @@ import {
   personColours,
 } from '@vet/ui'
 import { columnOf, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, isOrderTask, skuLabel, usePrefetchDesignTask } from '../../lib/design-board-api'
+import { BRIEF_PICTURE_LABEL, briefPicture } from '../../lib/task-look'
 import type { DesignBoardOptions, DesignTaskCard, DesignTaskStatus } from '../../types/design-board'
 
 const loadLightbox = () => import('../../components/design-lightbox')
@@ -532,7 +533,8 @@ export const BoardCard = memo(function BoardCard({
   const [failed, setFailed] = useState<string | null>(null)
   const compact = density === 'compact'
   const slim = Boolean(card.is_legacy) && !gallery
-  const full = card.cover && card.cover !== failed ? card.cover_full : null
+  const brief = briefPicture(card)
+  const full = card.cover && card.cover !== failed ? card.cover_full ?? brief : null
   // The server says who may claim the card (`claimable`): a general design task waits for the Creative Lead to give it out.
   const claimable = Boolean(onClaim) && card.status === 'todo' && Boolean(card.claimable)
   const cover = <Cover key={card.cover ?? ''} card={card} compact={compact} frame={gallery} onFail={() => setFailed(card.cover)} />
@@ -637,7 +639,7 @@ export const BoardCard = memo(function BoardCard({
       ) : null}
       {looking && full ? (
         <Suspense fallback={null}>
-          <DesignLightbox pictures={[{ url: full, label: skuLabel(card.sku) }]} index={0} onClose={() => setLooking(false)} />
+          <DesignLightbox pictures={[{ url: full, label: brief ? BRIEF_PICTURE_LABEL : skuLabel(card.sku) }]} index={0} onClose={() => setLooking(false)} />
         </Suspense>
       ) : null}
     </div>

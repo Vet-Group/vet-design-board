@@ -2,7 +2,7 @@ import { ExternalLink } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { Button, Dialog, DialogBody, DialogContent, DialogFooter, ZoomThumb } from '@vet/ui'
 import { designTaskPath, useDesignTask } from '../lib/design-board-api'
-import { taskTitle } from '../lib/task-look'
+import { BRIEF_PICTURE_LABEL, briefPicture, taskTitle } from '../lib/task-look'
 import type { DesignStoreOption, DesignTaskRow } from '../types/design-board'
 import { FactList } from './fact-list'
 import { Due, KindTag, StatusTag } from './task-tags'
@@ -22,13 +22,14 @@ export function TaskPeek({ task, stores, state, onClose }: { task: DesignTaskRow
             <ZoomThumb
               url={task.cover_full ?? task.cover}
               preview={task.cover ?? undefined}
-              alt={`Ảnh ${taskTitle(task)}`}
-              title={taskTitle(task)}
+              alt={briefPicture(task) ? `${BRIEF_PICTURE_LABEL} của ${taskTitle(task)}` : `Ảnh ${taskTitle(task)}`}
+              title={briefPicture(task) ? BRIEF_PICTURE_LABEL : taskTitle(task)}
               missing="Chưa có ảnh"
               className="h-[220px] w-full mobile:h-[180px]"
             />
             <FactList
               rows={[
+                briefPicture(task) ? ['Ảnh', 'Tham khảo, không phải thiết kế'] : null,
                 task.is_legacy ? ['Nguồn', 'Lịch sử Lark, chỉ xem'] : null,
                 ['Trạng thái', <StatusTag key="status" task={task} />],
                 ['Loại', <KindTag key="kind" task={task} stores={stores} />],
