@@ -664,24 +664,30 @@ def _cards(rows: list) -> list[dict]:
 	know it), how many orders hold its SKU (`sales`) and the cover: the public
 	URL of its preview (`cover`) and the private URL of the image it was made from (`cover_full`), never the object key.
 	A task with no cover shows a reference picture of its brief, small, by an address of this site (`brief_picture`; `cover_full`
-	stays None), but not to a partner, who may not call it (`vet_contract.PARTNER_METHODS`).
+	stays None), but not to a partner, who may not call it (`vet_contract.PARTNER_METHODS`). An order task with no cover shows
+	the store's picture of the listing in the same way, by its public address, to who may know the order.
 	Fills `rows` in place and returns the same list (`board` relies on it)."""
 	categories = _category_names(rows)
 	now = now_datetime()
 	base = thumbs.public_base() if any(row.get("cover_thumb") for row in rows) else None
-	numbers = design_order.order_numbers(rows)
+	facts = design_order.order_facts(rows)
 	partner = access.is_partner(frappe.session.user)
 	for row in rows:
 		# The item itself stays here: the browser gets the number of its order, for who may know it.
 		row.pop("order_line", None)
 		row.pop("placement", None)
-		row["order"] = numbers.get(row.name)
+		known = facts.get(row.name) or {}
+		row["order"] = known.get("order")
 		key, source = row.pop("cover_thumb", None), row.pop("cover_source", None)
 		row["cover"] = thumbs.url_for(base, key) if base and key else None
 		row["cover_full"] = source if row["cover"] else None
 		version = row.pop("brief_picture_version", None)
-		if version and not key and not partner:
-			row["cover"] = f"{BRIEF_PICTURE}{quote(row.name)}&v={version}"
+		if not key and not partner:
+			# No task has both: `brief_image` makes no copy for an order task.
+			if version:
+				row["cover"] = f"{BRIEF_PICTURE}{quote(row.name)}&v={version}"
+			elif known.get("picture"):
+				row["cover"] = known["picture"]["url"]
 		row["category_name"] = categories.get(row.category)
 		deadline = get_datetime(row.deadline) if row.deadline else None
 		row["overdue"] = flow.is_overdue(

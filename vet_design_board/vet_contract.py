@@ -19,7 +19,7 @@ from vet_design_board.design_board_hooks import (
 from vet_design_board.old_paths import OLD_PATHS
 
 # The lowest version of the vet_erp contract this app needs.
-CONTRACT = "1.27"
+CONTRACT = "1.32"
 
 _BOARD = "vet_design_board.screens.design_board."
 _TASK = "vet_design_board.design_task."

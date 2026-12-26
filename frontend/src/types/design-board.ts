@@ -77,7 +77,7 @@ export interface DesignTaskCard {
   is_legacy: 0 | 1
   /** An order task whose file Fulfillment asked to fix: the designer submits again. */
   fix_requested?: 0 | 1
-  /** The number of the order of an order task, for who may know it (`design_order.order_numbers`); null for the others and for any other task. */
+  /** The number of the order of an order task, for who may know it (`design_order.order_facts`); null for the others and for any other task. */
   order?: string | null
   category_name: string | null
   designer_name: string | null
@@ -88,9 +88,9 @@ export interface DesignTaskCard {
   due_soon?: boolean
   /** The shape of an order task's customer brief, without its values; null for any other task or an older one. */
   brief_shape?: DesignBriefShape | null
-  /** The card's small picture: the public preview of the design (`task_cover`), or, while there is none, the address of this site that shows a reference picture of the brief to who may read the task (`brief_image`); null: the card shows its placeholder. */
+  /** The card's small picture: the public preview of the design (`task_cover`), or, while there is none, the address of this site that shows a reference picture of the brief to who may read the task (`brief_image`), or for an order task the public address of the store's picture of the listing; null: the card shows its placeholder. */
   cover: string | null
-  /** Private URL of the image the preview was made from, for the quick look; null when the card has no cover, or shows a picture of the brief (`briefPicture`). */
+  /** Private URL of the image the preview was made from, for the quick look; null when the card has no cover, or shows a reference picture: of the brief, or of the listing (`briefPicture`). */
   cover_full: string | null
 }
 

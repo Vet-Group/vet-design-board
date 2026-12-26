@@ -207,6 +207,21 @@ describe('BoardCard', () => {
     expect(screen.queryByText(/Quá hạn|Lần 2/)).toBeNull()
   })
 
+  it('shows the listing picture of an order task as a reference, in the card and in the quick look, and the placeholder when it fails', async () => {
+    const listing = 'https://cdn.shopify.com/s/files/1/0001/products/mug.png?width=500'
+    const order = { work_type: 'order', cover: listing, cover_full: null } as const
+    const { container } = renderCard(order, 'compact')
+    const img = container.querySelector('img') as HTMLImageElement
+    expect([img.getAttribute('src'), img.getAttribute('referrerpolicy')]).toEqual([listing, 'no-referrer'])
+    await userEvent.click(screen.getByRole('button', { name: /^Xem nhanh/ }))
+    expect((await screen.findByRole('img', { name: 'Ảnh tham khảo' })).getAttribute('src')).toBe(listing)
+    cleanup()
+    const failed = renderCard(order, 'compact')
+    fireEvent.error(failed.container.querySelector('img') as HTMLImageElement)
+    expect(failed.container.querySelector('img')).toBeNull()
+    expect(screen.queryByRole('button', { name: /^Xem nhanh/ })).toBeNull()
+  })
+
   it.each([
     ['loaded', fireEvent.load],
     ['failed', fireEvent.error],

@@ -1,4 +1,5 @@
-"""The number of the order beside an order task on the lists, and in their search box: who may know it is vet_erp's to say,
+"""The number of the order beside an order task on the lists, the picture of its listing on a card without a design yet, and
+the number in their search box: who may know it is vet_erp's to say,
 by the rule it shows the item of the task by; and a list waits for nobody who is working on a task."""
 
 import threading
@@ -6,11 +7,11 @@ from unittest.mock import patch
 
 import frappe
 from vet_erp.contract import design as erp_design
-from vet_erp.contract import testing
+from vet_erp.contract import testing, thumbs
 from vet_erp.contract.testing import PARTNER_ROLE
 
 from vet_design_board import design_order, design_task, vet_contract
-from vet_design_board.design_board_setup import CREATIVE_LEAD, STORE, TASK
+from vet_design_board.design_board_setup import CREATIVE_LEAD, ORDER_LINE, STORE, TASK
 from vet_design_board.screens import design_board, design_queue
 from vet_design_board.tests.test_design_order import APPROVER, DESIGN, DESIGNER_B, DRAWER, OrderTaskCase
 
@@ -128,12 +129,16 @@ class TestOrderNumbers(NumbersCase):
 	def test_a_page_asks_once_and_a_page_with_no_order_task_does_not_ask(self):
 		self.claim()
 		self.open(placement="back")
-		asked = patch.object(erp_design, "order_numbers_of_tasks", wraps=erp_design.order_numbers_of_tasks)
+		asked = patch.object(erp_design, "order_facts_of_tasks", wraps=erp_design.order_facts_of_tasks)
 		with asked as calls:
 			self.assertEqual(len(self.rows(DRAWER)), 2)
-			self.assertEqual(calls.call_count, 1)
+			calls.assert_called_once_with([(self.line, "back"), (self.line, "front")])
 			self.as_user(DRAWER, design_board.rows, {"scope": "video"})
 			self.assertEqual(calls.call_count, 1)
+			# The columns of the board are one page too.
+			columns = self.as_user(DRAWER, design_board.board, {"scope": "order"})["columns"]
+			self.assertGreater(sum(bool(column["cards"]) for column in columns.values()), 1)
+			self.assertEqual(calls.call_count, 2)
 
 	def test_a_word_is_no_number_of_an_order(self):
 		with patch.object(erp_design, "tasks_of_order_number", return_value=[]) as asked:
@@ -141,6 +146,67 @@ class TestOrderNumbers(NumbersCase):
 			asked.assert_not_called()
 			self.rows(DRAWER, find="#1001")
 			asked.assert_called_once_with("#1001")
+
+
+class TestTheListingPicture(NumbersCase):
+	"""The card of an order task without a design yet."""
+
+	LISTING = "https://cdn.shopify.com/s/files/1/0001/products/mug.png"
+	BASE = "https://thumb.example.test"
+
+	def setUp(self):
+		super().setUp()
+		self.listing(self.LISTING)
+		for name, value in (("enabled", True), ("public_base", self.BASE)):
+			patcher = patch.object(thumbs, name, return_value=value)
+			patcher.start()
+			self.addCleanup(patcher.stop)
+
+	def listing(self, url: str | None) -> None:
+		frappe.db.set_value(
+			ORDER_LINE, self.line, {"channel_image_url": url, "channel_image_scope": "variant"}
+		)
+
+	def cover(self, user=DRAWER) -> tuple:
+		row = self.rows(user)[self.task]
+		return row["cover"], row["cover_full"]
+
+	def test_every_list_shows_it_until_there_is_a_design(self):
+		self.claim()
+		pages = {
+			"rows": self.rows(DRAWER).values(),
+			"grid": self.as_user(DRAWER, design_board.grid, {"scope": "order"})["rows"],
+			"board": self.as_user(DRAWER, design_board.board, {"scope": "order"})["columns"]["in_progress"][
+				"cards"
+			],
+			"changed": self.as_user(DRAWER, design_board.changed, [self.task])["cards"].values(),
+			"next": [self.as_user(DRAWER, design_queue.summary)["next"]],
+		}
+		for at, rows in pages.items():
+			with self.subTest(page=at):
+				row = next(row for row in rows if row["name"] == self.task)
+				self.assertTrue(row["cover"].startswith(self.LISTING))
+				self.assertIsNone(row["cover_full"])
+		design_task.set_cover(self.task, "/private/files/result.png", "site/abc/cover/1.webp")
+		design = (f"{self.BASE}/site/abc/cover/1.webp", "/private/files/result.png")
+		self.assertEqual(self.cover(), design)
+		design_task.set_cover(self.task, None, None)
+		self.assertTrue(self.cover()[0].startswith(self.LISTING))
+
+	def test_an_order_without_one_keeps_the_placeholder_and_its_number(self):
+		# What is no address of the store's listings is none: a customer's file is never on a card.
+		for url in (None, "", "/private/files/customer.png", "https://elsewhere.example.test/customer.png"):
+			with self.subTest(url=url):
+				self.listing(url)
+				self.assertEqual(self.cover(), (None, None))
+				self.assertEqual(self.rows(DRAWER)[self.task]["order"], self.number)
+
+	def test_who_may_not_know_the_order_sees_no_picture_of_it(self):
+		self.outside(DRAWER, DESIGNER_B)
+		self.assertEqual(self.cover(), (None, None))
+		self.claim()
+		self.assertTrue(self.cover()[0].startswith(self.LISTING))
+		self.assertEqual(self.cover(DESIGNER_B), (None, None))
 
 
 class TestPausedBeforeTheClaim(NumbersCase):

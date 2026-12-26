@@ -339,7 +339,7 @@ def of_designs(pairs, lock: bool = True) -> list[dict]:
 
 def of_lines(lines) -> list[dict]:
 	"""Every order task made from one of the order items `lines`, the void ones left out: what vet_erp tells by who may know
-	the order of a task on a list (`order_numbers`, `of_order_number`). One plain read, unlike `of_designs`: a list does
+	the order of a task on a list (`order_facts`, `of_order_number`). One plain read, unlike `of_designs`: a list does
 	not wait for a task someone is working on, and nothing is decided here that a stale row could make wrong."""
 	wanted = sorted(set(lines))
 	if not wanted:
@@ -362,10 +362,12 @@ def of_lines(lines) -> list[dict]:
 	]
 
 
-def order_numbers(rows: list) -> dict[str, str]:
-	"""The number of the order of each order task among `rows` (with `name`, `work_type`, `order_line`, `placement`) that the
-	session user may know, by the name of the task: vet_erp answers for the whole page in one call, by the rule it shows
-	the item itself by (`line_facts`)."""
+def order_facts(rows: list) -> dict[str, dict]:
+	"""What the card of each order task among `rows` (with `name`, `work_type`, `order_line`, `placement`) shows of its order,
+	by the name of the task: `order`, the number, and `picture`, the store's picture of the listing the item was sold from
+	(`{"url", "scope"}`), never one a customer uploaded; None for an item without. vet_erp answers for the whole page in one
+	call, by the rule it shows the item itself by (`line_facts`): a task whose order the session user may not know is left
+	out."""
 	pairs = {
 		row["name"]: (row["order_line"], row["placement"])
 		for row in rows
@@ -373,8 +375,8 @@ def order_numbers(rows: list) -> dict[str, str]:
 	}
 	if not pairs:
 		return {}
-	numbers = erp_design.order_numbers_of_tasks(sorted(set(pairs.values())))
-	return {name: numbers[pair] for name, pair in pairs.items() if pair in numbers}
+	facts = erp_design.order_facts_of_tasks(sorted(set(pairs.values())))
+	return {name: facts[pair] for name, pair in pairs.items() if pair in facts}
 
 
 def of_order_number(number: str) -> list[str]:
