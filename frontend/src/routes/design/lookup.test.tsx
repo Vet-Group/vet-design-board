@@ -218,6 +218,24 @@ describe('the lookup list', () => {
     expect(param('view')).toBe('gallery')
   })
 
+  it('keeps the filters of the view left behind gone when more views are chosen before the screen drew the address', async () => {
+    open('/design/board?due=overdue&unassigned=1', { features: LEAD })
+    const write = window.history.replaceState.bind(window.history)
+    // React draws a new address in a transition. The two clicks here come before it did, as on a busy machine.
+    const spy = vi.spyOn(window.history, 'replaceState').mockImplementationOnce((...args) => {
+      write(...args)
+      queueMicrotask(() => {
+        view('Thiết kế công ty').click()
+        queueMicrotask(() => view('Tất cả').click())
+      })
+    })
+    const before = state.asked.length
+    await userEvent.click(view('Video'))
+    await waitFor(() => expect([view('Tất cả').getAttribute('aria-pressed'), param('kind')]).toEqual(['true', null]))
+    spy.mockRestore()
+    expect(state.asked.slice(before).map((asked) => asked.filters).filter((filters) => filters.due || filters.unassigned)).toEqual([])
+  })
+
   it('keeps the filters of "Trễ, chưa giao" from the list to the pictures and the grid', async () => {
     open('/design/board?due=overdue&unassigned=1', { features: LEAD })
     await userEvent.click(screen.getByRole('button', { name: 'Ảnh' }))
