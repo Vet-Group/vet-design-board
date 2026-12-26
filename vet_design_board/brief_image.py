@@ -60,14 +60,17 @@ IN_PLAY = """(select name from `tabVET Design Brief Picture` where name > %(afte
 
 def sources(tasks) -> dict[str, frappe._dict]:
 	"""By task, the File of the reference picture a card of it shows, the oldest that may be; a task that shows none is left
-	out. One read, whatever their number."""
+	out. Beside it what the copy of the task was made from (`held_file`, `held_hash`), None without one. One read, whatever
+	their number."""
 	if not tasks:
 		return {}
 	# A result two edits took out of its round is in none of its lists: it is its designer's, not of who wrote the brief.
 	rows = frappe.db.sql(
-		"""select t.name as task, f.name, f.file_url, f.file_size, f.content_hash
+		"""select t.name as task, f.name, f.file_url, f.file_size, f.content_hash,
+			b.source_file as held_file, b.source_hash as held_hash
 		from `tabVET Design Task` t
 		inner join `tabFile` f on f.attached_to_doctype = %(task)s and f.attached_to_name = t.name
+		left join `tabVET Design Brief Picture` b on b.name = t.name
 		where t.name in %(names)s and t.work_type in %(types)s and t.is_legacy = 0 and t.personalized = 0
 			and t.brief_picture_withheld = 0
 			and not exists (select 1 from `tabVET Design SKU` s where s.name = t.sku_ref and s.personalized = 1)
@@ -97,9 +100,14 @@ def sources(tasks) -> dict[str, frappe._dict]:
 
 
 def shown(versions: dict[str, str | None]) -> dict[str, frappe._dict]:
-	"""Of the tasks of `versions`, each with its `brief_picture_version`, those whose copy may be shown: the File `sources`
-	names is the one it was made from. By task, that File."""
-	return {task: found for task, found in sources(versions).items() if _version(found) == versions.get(task)}
+	"""Of the tasks of `versions`, each with its `brief_picture_version`, those whose copy may be shown: it is there,
+	and both it and the version are of the File `sources` names. By task, that File."""
+	return {
+		task: found
+		for task, found in sources(versions).items()
+		if (found.held_file, found.held_hash or "") == _made_from(found)
+		and _version(found) == versions.get(task)
+	}
 
 
 def withhold(tasks) -> set[str]:
@@ -147,7 +155,7 @@ def _held(tasks) -> dict[str, tuple[str, str]]:
 
 
 def copy_of(doc) -> frappe._dict | None:
-	"""The File of the picture a card of the task shows, None when there is none or its copy is not of it. The copy itself is
+	"""The File of the picture a card of the task shows, None when there is none or its copy is not of it. The content is
 	not read: most openings only ask whether it changed."""
 	return shown({doc.name: doc.brief_picture_version}).get(doc.name)
 

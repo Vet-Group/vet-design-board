@@ -687,7 +687,7 @@ class TestAddress(BriefCase):
 			asked = [str(call.args[0]) for call in sql.call_args_list]
 			return ["`content`" in query for query in asked if f"tab{BRIEF}" in query]
 
-		self.assertEqual((columns(tag), columns(None)), ([], [True]))
+		self.assertEqual((columns(tag), columns(None)), ([False], [False, True]))
 
 	def test_the_address_changes_with_the_picture_and_the_task_alone_decides(self):
 		task, url = self.briefed()
@@ -733,9 +733,30 @@ class TestAddress(BriefCase):
 		self.assert_refused(self.new()["task"])
 		self.assert_refused(self.briefed(made=False)[0])
 		task, _url = self.briefed()
-		self.assertEqual(self.get(task).status_code, 200)
+		answer = self.get(task)
+		self.assertEqual(answer.status_code, 200)
+		tag = answer.headers["ETag"]
+
+		def assert_nothing_is_shown() -> None:
+			self.assertTrue(self.field(task, "brief_picture_version"))
+			self.assertIsNone(self.card(task)["cover"])
+			self.assert_refused(task)
+			self.assert_refused(task, seen=tag)
+
+		# A copy made from another File, or from other bytes of this one, and then no copy at all.
+		made_from = frappe.db.get_value(BRIEF, task, ["source_file", "source_hash"], as_dict=True)
+		for values in ({"source_file": "another"}, {"source_hash": "0" * 32}):
+			with self.subTest(**values):
+				frappe.db.set_value(BRIEF, task, values)
+				assert_nothing_is_shown()
+				frappe.db.set_value(BRIEF, task, made_from)
+				self.assertEqual(self.get(task, seen=tag).status_code, 304)
 		frappe.db.delete(BRIEF, {"name": task})
-		self.assert_refused(task)
+		assert_nothing_is_shown()
+		# The next run makes it again.
+		brief_image.backfill()
+		self.assertIn("brief_picture", self.card(task)["cover"])
+		self.assertEqual(self.get(task).status_code, 200)
 
 	def test_who_asked_for_the_task_and_lost_it_gets_nothing(self):
 		file = self.upload((20, 21, 22))
