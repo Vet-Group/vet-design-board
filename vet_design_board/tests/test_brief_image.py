@@ -97,7 +97,7 @@ class BriefCase(TaskCase):
 		)
 
 	def source(self, task: str) -> str | None:
-		found = brief_image.source(frappe.get_doc(TASK, task))
+		found = brief_image.sources([task]).get(task)
 		return found.file_url if found else None
 
 	def card(self, task: str, user=SELLER_A) -> dict:
@@ -217,6 +217,130 @@ class TestWhichPicture(BriefCase):
 		brief_image.backfill()
 		frappe.db.set_value("File", photo.name, "attached_to_field", None)
 		self.assert_withheld(task)
+
+	def test_the_open_boards_are_told_of_a_copy_that_is_withheld(self):
+		task = self.briefed()[0]
+		plain = self.briefed((30, 31, 32), made=False)[0]
+		with patch.object(design_task_notice, "tell_board") as told:
+			photo = self.mark(task)
+			told.assert_called_once_with(task)
+			frappe.delete_doc("File", photo.name, ignore_permissions=True)
+			brief_image.make(task, tell=True)
+			self.mark(plain)  # no card showed it
+			told.assert_called_once()
+		# After the commit, as every event of the board.
+		task = self.briefed((33, 34, 35))[0]
+		with patch.object(frappe, "publish_realtime") as published:
+			self.mark(task)
+		events = [c for c in published.call_args_list if c.args[1:] == ({"task": task},)]
+		self.assertIn(SELLER_A, [c.kwargs["user"] for c in events])
+		self.assertTrue(all(c.kwargs["after_commit"] for c in events))
+
+	def test_the_backfill_keeps_the_marks_from_before_whether_there_is_a_copy_or_not(self):
+		tasks = [self.briefed((40 + i, 1, 1), made=i % 2 == 0)[0] for i in range(5)]
+		photos = [self.mark(task, (40 + i, 1, 1)) for i, task in enumerate(tasks)]
+		# As after the migrate: the marks are there and no task keeps them.
+		frappe.db.set_value(TASK, {"name": ["in", tasks]}, "brief_picture_withheld", 0)
+		with (
+			patch.object(brief_image, "BATCH", 2),
+			patch.object(brief_image, "withhold", wraps=brief_image.withhold) as kept,
+		):
+			brief_image.backfill()
+			batches = [call.args[0] for call in kept.call_args_list]
+			self.assertLessEqual(max(map(len, batches)), 2)
+			self.assertLessEqual(set(tasks), {name for names in batches for name in names})
+			kept.reset_mock()
+			brief_image.backfill()
+			kept.assert_not_called()
+		for photo in photos:
+			# Taken off by a way that tells the task nothing.
+			frappe.db.delete("File", {"name": photo.name})
+		for task in tasks:
+			self.assert_withheld(task)
+
+	def test_a_result_with_the_bytes_of_the_reference_is_a_result_for_everybody(self):
+		task, url = self.briefed()
+		result = self.upload((20, 21, 22), DRAWER)
+		self.assertEqual(result.file_url, url)
+		self.submit(task, result_files=[result.name])
+		self.assertIsNone(self.source(task))
+		self.assertIsNone(self.card(task)["cover"])
+		self.assert_refused(task)
+		self.assertGreaterEqual(brief_image.backfill()["cleared"], 1)
+		self.assertIsNone(self.held(task))
+		# The next picture of the brief takes its place, by the backfill too.
+		other = self.upload((21, 21, 22))
+		frappe.db.set_value("File", other.name, {"attached_to_doctype": TASK, "attached_to_name": task})
+		brief_image.backfill()
+		self.assertEqual(self.held(task).source_file, other.name)
+		self.assertIn("brief_picture", self.card(task)["cover"])
+		self.assertEqual(self.get(task).status_code, 200)
+
+	def test_the_job_the_list_the_address_and_the_backfill_give_the_same_answer(self):
+		def value(**values):
+			return lambda task: frappe.db.set_value(TASK, task, values)
+
+		def sku(task):
+			frappe.db.set_value(SKU, self.field(task, "sku_ref"), "personalized", 1)
+
+		def unmarked(task):
+			frappe.delete_doc("File", self.mark(task).name, ignore_permissions=True)
+
+		def removed(task):
+			file = frappe.db.get_value("File", {"attached_to_name": task})
+			frappe.delete_doc("File", file, ignore_permissions=True)
+
+		def shared(task):
+			self.submit(task, result_files=[self.upload((20, 21, 22), DRAWER).name])
+
+		def covered(task):
+			design_task.set_cover(task, "/private/files/r.png", "site/abc/cover/1.webp")
+
+		cases = {
+			"a design": (lambda task: None, True),
+			"another kind": (value(work_type="video"), True),
+			"an order": (value(work_type="order"), False),
+			"personalized": (value(personalized=1), False),
+			"a personalized SKU": (sku, False),
+			"legacy": (value(is_legacy=1), False),
+			"marked": (self.mark, False),
+			"mark removed": (unmarked, False),
+			"source removed": (removed, False),
+			"shared URL": (shared, False),
+			"a cover": (covered, True),
+		}
+
+		def answers(task) -> dict:
+			"""What the list and the address say, each asked as a person does."""
+			cover = self.card(task)["cover"] or ""
+			try:
+				address = self.get(task).status_code == 200
+			except frappe.PermissionError:
+				address = False
+			return {"list": "brief_picture" in cover, "address": address}
+
+		for case, (change, expected) in cases.items():
+			for made in (True, False):
+				with self.subTest(case, made=made):
+					task = self.briefed(made=made)[0]
+					change(task)
+					self.assertIn(task, frappe.get_all(TASK, pluck="name"))
+					# A cover wins on the list alone: the copy is kept for when the cover goes.
+					told = {"list": expected and case != "a cover", "address": expected}
+					if made:
+						self.assertEqual(answers(task), told)
+					with patch.object(brief_image, "make", wraps=brief_image.make) as run:
+						brief_image.backfill()
+					ran = task in [call.args[0] for call in run.call_args_list]
+					self.assertEqual(self.held(task) is not None, expected)
+					self.assertEqual(answers(task), told)
+					# The job agrees with what the backfill left, and left alone what was right.
+					self.assertEqual(brief_image.make(task), "unchanged")
+					if made and expected:
+						self.assertFalse(ran)
+					if case == "a cover":
+						design_task.set_cover(task, None, None)
+						self.assertTrue(answers(task)["list"])
 
 	def test_another_file_or_a_comment_withholds_nothing(self):
 		task, url = self.briefed()
@@ -492,12 +616,12 @@ class TestCopy(BriefCase):
 			self.assertEqual(down, tasks[:3])
 			with (
 				patch.object(brief_image, "make", wraps=real) as made,
-				patch.object(brief_image, "_without", wraps=brief_image._without) as asked,
+				patch.object(brief_image, "sources", wraps=brief_image.sources) as asked,
 			):
 				counts = brief_image.backfill()
 			self.assertEqual([call.args[0] for call in made.call_args_list], tasks[3:])
 			self.assertEqual((counts["checked"], counts["made"]), (2, 2))
-			self.assertEqual([call.args[0] for call in asked.call_args_list], ["", tasks[4]])
+			self.assertLessEqual(max(len(call.args[0]) for call in asked.call_args_list), 2)
 			# Copies no longer wanted are found across batches too, and the good ones are left alone.
 			for task in (tasks[0], tasks[4]):
 				frappe.db.set_value(TASK, task, "personalized", 1)
@@ -563,7 +687,7 @@ class TestAddress(BriefCase):
 			asked = [str(call.args[0]) for call in sql.call_args_list]
 			return ["`content`" in query for query in asked if f"tab{BRIEF}" in query]
 
-		self.assertEqual((columns(tag), columns(None)), ([False], [False, True]))
+		self.assertEqual((columns(tag), columns(None)), ([], [True]))
 
 	def test_the_address_changes_with_the_picture_and_the_task_alone_decides(self):
 		task, url = self.briefed()

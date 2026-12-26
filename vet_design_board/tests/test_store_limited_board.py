@@ -17,6 +17,7 @@ from vet_erp.contract.testing import STORE_A, STORE_B
 from vet_erp.contract.testing import STORE_TAG as TAG
 from vet_erp.contract.testing import store_bound_row as row
 
+from vet_design_board import brief_image
 from vet_design_board.screens import design_board
 
 _DTASK = {"task": "@dtask"}
@@ -214,7 +215,8 @@ class BoardMatrixCase(testing.MatrixCase):
 					content=base64.b64encode(store.encode()).decode(),
 				),
 			)
-			frappe.db.set_value("VET Design Task", task, "brief_picture_version", "1")
+			version = brief_image._version(frappe._dict(name=file, content_hash=key))
+			frappe.db.set_value("VET Design Task", task, "brief_picture_version", version)
 			cls.facts[store]["design_sku"] = design_sku
 		cls.facts[testing.MISSING_STORE]["design_sku"] = f"MUG-{TAG}-missing"
 		frappe.db.commit()

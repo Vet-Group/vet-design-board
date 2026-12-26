@@ -23,7 +23,7 @@ class VETDesignTask(Document):
 		if comment_type in ("Attachment", "Attachment Removed"):
 			from vet_design_board import brief_image
 
-			brief_image.withhold_if_marked(self.name)
+			brief_image.withhold([self.name])
 		return super().add_comment(comment_type, text, comment_email, comment_by)
 
 	def on_trash(self):

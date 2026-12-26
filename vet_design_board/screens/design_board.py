@@ -664,16 +664,21 @@ def _cards(rows: list) -> list[dict]:
 	know it), how many orders hold its SKU (`sales`) and the cover: the public
 	URL of its preview (`cover`) and the private URL of the image it was made from (`cover_full`), never the object key.
 	A task with no cover shows a reference picture of its brief, small, by an address of this site (`brief_picture`; `cover_full`
-	stays None) while it may still be shown (`brief_image.current`), but not to a partner, who may not call it (`vet_contract.PARTNER_METHODS`). An order task with no cover shows
-	the store's picture of the listing in the same way, by its public address, to who may know the order.
+	stays None) while it may still be shown (`brief_image.shown`), but not to a
+	partner, who may not call it (`vet_contract.PARTNER_METHODS`). An order task with no cover shows the store's picture of the listing in the same way, by its public address, to who may know the order.
 	Fills `rows` in place and returns the same list (`board` relies on it)."""
 	categories = _category_names(rows)
 	now = now_datetime()
 	base = thumbs.public_base() if any(row.get("cover_thumb") for row in rows) else None
 	facts = design_order.order_facts(rows)
 	partner = access.is_partner(frappe.session.user)
-	pictured = [row.name for row in rows if row.get("brief_picture_version") and not row.get("cover_thumb")]
-	briefs = set() if partner else brief_image.current(pictured)
+	briefs = brief_image.shown(
+		{
+			row.name: row.brief_picture_version
+			for row in rows
+			if not partner and row.get("brief_picture_version") and not row.get("cover_thumb")
+		}
+	)
 	for row in rows:
 		# The item itself stays here: the browser gets the number of its order, for who may know it.
 		row.pop("order_line", None)
@@ -1997,7 +2002,7 @@ def brief_picture(task: str, v: str | None = None) -> Response:
 	copy = brief_image.copy_of(doc) if _reads(doc) else None
 	if not copy:
 		raise frappe.PermissionError
-	tag = f"{copy.source_hash}-brief" if copy.source_hash else None
+	tag = f"{copy.content_hash}-brief" if copy.content_hash else None
 	request = getattr(frappe.local, "request", None)
 	if tag and request and request.if_none_match.contains_weak(tag):
 		return _picture(tag, status=304)
