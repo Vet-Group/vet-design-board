@@ -359,7 +359,8 @@ describe('DesignCatalog', () => {
     await userEvent.click(within(dialog).getByLabelText('Đang dùng'))
     await userEvent.click(within(dialog).getByRole('button', { name: 'Lưu' }))
     expect(saveProduct.mock.calls.at(-1)?.[0]).toMatchObject({ name: 'MUG' })
-    expect(sentValues(saveProduct)).toEqual({ label: 'Mug sứ', product_line: 'MUG-LINE', for_video: 0, active: 0 })
+    // only what the person changed: a name somebody else saved since this form was opened stays
+    expect(sentValues(saveProduct)).toEqual({ active: 0 })
   })
 
   it('lets Fulfillment give a category a new code, made with its label and product line', async () => {
