@@ -19,9 +19,9 @@ OWN = {"channel_store": None, "partner": 0, "internal": 1}
 		(PARTNER | {"internal": 1}, "other", False, False),
 		(OWN, "shop", False, True),
 		(OWN, "shop", True, False),
-		(None, "shop", False, True),
+		# The task has no store, nobody entered its channel store, or the store is gone: nobody knows whose it is.
+		(None, "shop", False, False),
 		(None, "shop", True, False),
-		# Nobody entered its channel store, or the store of the task is gone: nobody knows whose it is.
 		(SHOP | {"channel_store": None}, "shop", False, False),
 		({}, "shop", False, False),
 	],

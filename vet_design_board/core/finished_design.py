@@ -13,10 +13,11 @@ def of_store(owner: dict | None, store: str, partners: bool) -> bool:
 	design store of the task (`channel_store`, `partner`, `internal`), None for a task without one, and empty for one that
 	is not there any more; `partners` says that `store` is a partner's.
 
-	A task of the same channel store may. One of our internal design store, or without a store, may at our own stores and
-	never at a partner's. Any other one is of another store: also one whose channel store nobody entered."""
-	if owner is None:
-		return not partners
+	A task of the same channel store may. One of our internal design store may at our own stores and never at a partner's.
+	Any other one is of another store, or nobody knows whose it is: also one without a store, and one whose channel store
+	nobody entered."""
+	if not owner:
+		return False
 	if (owner.get("channel_store") or "").casefold() == store:
 		return True
 	return bool(owner.get("internal")) and not owner.get("partner") and not partners

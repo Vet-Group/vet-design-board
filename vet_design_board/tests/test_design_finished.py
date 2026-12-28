@@ -209,15 +209,24 @@ class TestFinishedDesign(TaskCase):
 		)
 		self.assertEqual(design_finished.of_items([(LARK, None), (LARK, "")]), [])
 
-	def test_a_task_of_our_own_store_or_of_none_is_for_our_stores_and_not_for_a_partner(self):
+	def test_a_task_of_our_own_store_is_for_our_stores_and_not_for_a_partner(self):
 		task = self.from_lark(link=LINK)
 		self.store("PAR", CHANNEL_B, partner=1)
 		channel_store("FIN-INTERNAL")  # an internal store has a channel store of its own
 		self.store("OWN", "FIN-INTERNAL", internal=1)
-		for owner in ("OWN", None):
-			with self.subTest(owner):
-				self.change(task, design_store=owner)
-				self.assertEqual(self.one(LARK)["task"], task)
+		self.change(task, design_store="OWN")
+		self.assertEqual(self.one(LARK)["task"], task)
+		self.assertEqual(self.told(LARK, store=CHANNEL_B), [])
+
+	def test_a_task_without_a_store_is_told_nowhere(self):
+		"""It may be a partner's: nobody knows whose it is, finished or under way."""
+		task = self.from_lark(link=LINK)
+		self.store("PAR", CHANNEL_B, partner=1)
+		self.change(task, design_store=None)
+		for status in ("done", "in_progress"):
+			with self.subTest(status):
+				self.change(task, status=status)
+				self.assertEqual(self.told(LARK), [])
 				self.assertEqual(self.told(LARK, store=CHANNEL_B), [])
 
 	def test_a_task_of_a_partner_is_for_the_partner_alone(self):

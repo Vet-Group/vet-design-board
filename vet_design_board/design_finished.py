@@ -12,7 +12,8 @@ of such a task neither the name nor a File is told. Left out:
 - a video, and an order task (`design_order.of_designs` is asked for that one);
 - a personalized design, and any task with a customer's photo from Lark: its result may show the customer;
 - a task of another store than the item's (`core.finished_design.of_store`): a SKU typed into an order by hand may be one
-  of another store or of a partner. The answer then lacks the item, as it does without any finished design.
+  of another store or of a partner. So is a task without a store: nobody knows whose it is. The answer then lacks the
+  item, as it does without any finished design.
 
 The File of a result is mostly a small picture to look at, so its links are told beside it (the owner's word of 28/12).
 
