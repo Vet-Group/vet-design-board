@@ -62,7 +62,8 @@ class TestFinishedDesign(TaskCase):
 			task, None
 		)  # a File of the task that is in no round, as one of the brief
 		row = self.one(sku.lower())
-		self.assertEqual(set(row), {"sku", "store", "task", "finished_at", "files", "links"})
+		self.assertEqual(set(row), {"sku", "store", "task", "finished_at", "files", "links", "under_way"})
+		self.assertIsNone(row["under_way"])
 		self.assertEqual(
 			(row["sku"], row["store"], row["task"], row["files"], row["links"]),
 			(sku.lower(), CHANNEL_A, task, [upload.name], []),
@@ -100,17 +101,51 @@ class TestFinishedDesign(TaskCase):
 		self.change(old, legacy_data=None)
 		self.assertEqual(self.told(LARK), [])
 
-	def test_nothing_of_an_open_void_personalized_or_video_task(self):
+	def test_a_design_under_way_is_told_by_its_state_and_since_when_alone(self):
+		task = self.from_lark(link=LINK)
+		self.attach(task, "lark_result")
+		since = add_days(now_datetime().replace(microsecond=0), -5)
+		for status, paused in (("in_progress", 0), ("submitted", 0), ("returned", 0), ("paused", 1)):
+			with self.subTest(status):
+				self.change(task, status=status, started_at=since)
+				self.assertEqual(
+					self.one(LARK),
+					{
+						"sku": LARK,
+						"store": CHANNEL_A,
+						"task": None,
+						"finished_at": None,
+						"files": [],
+						"links": [],
+						"under_way": {"paused": bool(paused), "since": since},
+					},
+				)
+		self.change(task, started_at=None, requested_at=add_days(since, -1))
+		self.assertEqual(self.one(LARK)["under_way"]["since"], add_days(since, -1))
+		self.assertEqual(self.told(LARK, store=CHANNEL_B), [])
+
+	def test_one_at_work_comes_before_one_that_is_paused_and_beside_the_finished_one(self):
+		done = self.from_lark(link=LINK)
+		paused, at_work = self.legacy_task("paused"), self.legacy_task("in_progress")
+		self.change(paused, started_at=now_datetime())
+		self.change(at_work, started_at=add_days(now_datetime(), -30))
+		row = self.one(LARK)
+		self.assertEqual((row["task"], row["links"], row["under_way"]["paused"]), (done, [LINK], False))
+		self.change(at_work, status="void")
+		self.assertTrue(self.one(LARK)["under_way"]["paused"])
+
+	def test_nothing_of_a_void_personalized_or_video_task_nor_of_one_nobody_started(self):
 		task = self.from_lark(link=LINK)
 		self.assertEqual(len(self.told(LARK)), 1)
 		for values in (
-			*(
-				{"status": status}
-				for status in ("todo", "in_progress", "submitted", "returned", "paused", "void")
-			),
+			{"status": "todo"},
+			{"status": "void"},
 			{"personalized": 1},
 			{"work_type": "video"},
 			{"work_type": "order"},
+			{"status": "in_progress", "personalized": 1},
+			{"status": "in_progress", "work_type": "video"},
+			{"status": "in_progress", "work_type": "order"},
 		):
 			with self.subTest(values):
 				before = {key: self.field(task, key) for key in values}
