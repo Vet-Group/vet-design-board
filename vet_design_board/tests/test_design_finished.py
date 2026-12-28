@@ -218,6 +218,20 @@ class TestFinishedDesign(TaskCase):
 		self.assertEqual(self.one(LARK)["task"], task)
 		self.assertEqual(self.told(LARK, store=CHANNEL_B), [])
 
+	def test_an_internal_task_is_not_told_at_a_channel_store_no_design_store_names(self):
+		"""It may be a partner's whose channel store nobody entered on its design store."""
+		task = self.from_lark(link=LINK)
+		channel_store("FIN-INTERNAL")
+		self.store("OWN", "FIN-INTERNAL", internal=1)
+		self.store("PAR", None, partner=1)
+		self.change(task, design_store="OWN")
+		for status in ("done", "in_progress"):
+			with self.subTest(status):
+				self.change(task, status=status)
+				self.assertEqual(self.told(LARK, store=CHANNEL_B), [])
+				self.assertEqual(len(self.told(LARK, store="FIN-INTERNAL")), 1)
+				self.assertEqual(len(self.told(LARK)), 1)
+
 	def test_a_task_without_a_store_is_told_nowhere(self):
 		"""It may be a partner's: nobody knows whose it is, finished or under way."""
 		task = self.from_lark(link=LINK)
@@ -238,6 +252,11 @@ class TestFinishedDesign(TaskCase):
 		self.assertEqual(row["task"], task)
 
 	def test_a_store_without_its_channel_store_is_no_store_of_the_item(self):
-		self.store("LON", None)
-		self.change(self.from_lark(link=LINK), design_store="LON")
-		self.assertEqual(self.told(LARK), [])
+		task = self.from_lark(link=LINK)
+		for code, partner in (("LON", 0), ("LOP", 1)):
+			self.store(code, None, partner=partner)
+			for status in ("done", "in_progress"):
+				with self.subTest(partner=partner, status=status):
+					self.change(task, design_store=code, status=status)
+					for store in (CHANNEL_A, CHANNEL_B):
+						self.assertEqual(self.told(LARK, store=store), [])

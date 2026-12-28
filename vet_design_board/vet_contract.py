@@ -18,7 +18,7 @@ from vet_design_board.design_board_hooks import (
 from vet_design_board.old_paths import OLD_PATHS
 
 # The lowest version of the vet_erp contract this app needs.
-CONTRACT = "1.27"
+CONTRACT = "1.42"
 
 _BOARD = "vet_design_board.screens.design_board."
 _TASK = "vet_design_board.design_task."
@@ -308,3 +308,5 @@ ORDER_DESIGN_TASKS = ("vet_design_board.design_order.of_designs",)
 ORDER_DESIGN_FIX = ("vet_design_board.design_order.request_fix",)
 # The same tasks by the order items they were made from, read without a lock: what order number a list may show.
 ORDER_DESIGN_LINE_TASKS = ("vet_design_board.design_order.of_lines",)
+# The result of a finished design by SKU and channel store, for an order item that lacks its print file (only reads).
+ORDER_DESIGN_FINISHED = ("vet_design_board.design_finished.of_items",)

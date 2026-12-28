@@ -43,3 +43,16 @@ def test_no_brief_person_points_or_customer_is_read():
 		"comment",
 	):
 		assert word not in code().lower(), word
+
+
+def test_the_contract_registers_the_read_for_the_version_that_knows_it():
+	tree = ast.parse((Path(__file__).resolve().parents[2] / "vet_contract.py").read_text(encoding="utf-8"))
+	found = {
+		node.targets[0].id: ast.literal_eval(node.value)
+		for node in tree.body
+		if isinstance(node, ast.Assign)
+		and isinstance(node.targets[0], ast.Name)
+		and node.targets[0].id in ("CONTRACT", "ORDER_DESIGN_FINISHED")
+	}
+	assert found["ORDER_DESIGN_FINISHED"] == ("vet_design_board.design_finished.of_items",)
+	assert tuple(map(int, found["CONTRACT"].split("."))) >= (1, 42)
