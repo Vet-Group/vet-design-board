@@ -547,6 +547,8 @@ export interface DesignOrderSheet {
   order?: string | null
   order_open?: boolean
   print_specs: DesignPrintSpec[]
+  /** vet_erp keeps the file of a Customize item until Fulfillment approves it; absent on a vet_erp that puts it in use. */
+  waits_for_approval?: boolean
   brief: { name: string; value: string; hidden?: boolean }[]
 }
 

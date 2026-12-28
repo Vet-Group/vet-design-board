@@ -211,6 +211,16 @@ describe('the page of an order task', () => {
     await waitFor(() => expect(runs.submit).toHaveBeenCalledWith({ task: 'DT-0001', seen_status: 'in_progress', result_links: undefined, result_files: JSON.stringify(['FILE-front.png']), note: undefined, category: 'CAT-WRAP', fixed_pins: undefined }))
   })
 
+  it('says before the hand-in that the file of a Customize item waits for Fulfillment', async () => {
+    renderPage(orderSheet({ order: { ...ORDER, waits_for_approval: true }, task: orderTask({ status: 'in_progress', category: 'CAT-WRAP' }), actions: actions(['submit'], REFUSED, NOT_NOW) }))
+    await userEvent.upload(zone(), png())
+    expect(await screen.findByText(/Gửi xong file chờ Fulfillment duyệt\./)).toBeTruthy()
+    await userEvent.click(sendButton())
+    const question = await screen.findByRole('dialog', { name: 'Gửi vào đơn SO-0042?' })
+    expect(within(question).getByText('File sẽ chờ Fulfillment so với chữ của khách rồi duyệt.')).toBeTruthy()
+    expect(screen.queryByText(/không ai duyệt lại/)).toBeNull()
+  })
+
   it('shows the mockup in the question, says where it goes, and sends it beside the Print file', async () => {
     renderPage(orderSheet({ task: orderTask({ status: 'in_progress', category: 'CAT-WRAP' }), actions: actions(['submit'], REFUSED, NOT_NOW) }))
     runs.submit.mockResolvedValue({ status: 'done', state: 'taken_in' })

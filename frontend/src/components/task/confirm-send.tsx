@@ -5,8 +5,12 @@ import { FactList } from '../fact-list'
 import { BriefLine } from './brief'
 import type { FreshFile } from './fresh-files'
 
+/** Where the file of an order goes when it is not a link: into the order, or to Fulfillment first. */
+const goesTo = (waits: boolean | undefined) =>
+  waits ? 'File sẽ chờ Fulfillment so với chữ của khách rồi duyệt.' : 'File vào thẳng đơn và đi in, không ai duyệt lại.'
+
 /**
- * Asked before a print file goes into the order, where nobody looks at it again: the file beside what the customer wrote,
+ * Asked before a print file goes into the order, where nobody looks at it again but for a Customize item: the file beside what the customer wrote,
  * and where it goes. With `link` the file itself is on the NAS and only its picture is here.
  */
 export function ConfirmSend({ order, entry, soft, link, mockup, category, note, action, onBack, onSend }: {
@@ -30,7 +34,7 @@ export function ConfirmSend({ order, entry, soft, link, mockup, category, note, 
       <DialogContent title={`${action}?`} size="wide">
         <DialogBody>
           <div className="grid gap-3.5">
-            <p className="m-0 text-[14px] text-fg-2">{link ? 'Fulfillment lấy file từ link NAS rồi đi in, không ai duyệt lại.' : 'File vào thẳng đơn và đi in, không ai duyệt lại.'}</p>
+            <p className="m-0 text-[14px] text-fg-2">{link ? 'Fulfillment lấy file từ link NAS rồi đi in, không ai duyệt lại.' : goesTo(order?.waits_for_approval)}</p>
             <div className="grid grid-cols-2 items-start gap-4 mobile:grid-cols-1">
               <Sent entry={entry} alt={link ? 'Ảnh xem trước sắp gửi' : 'Print file sắp gửi'} />
               {mockup ? <Sent entry={mockup} name="Mockup" alt="Mockup sắp gửi" /> : null}

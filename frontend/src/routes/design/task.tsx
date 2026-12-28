@@ -402,7 +402,7 @@ function TaskBody({
       }}
       refusal={refusal}
       slots={{ zone: zoneSlot, note: noteSlot, button: buttonSlot }}
-      next={isOrderTask(task) ? 'Gửi xong là file vào thẳng đơn, không ai duyệt lại.' : `Gửi xong ${requester} sẽ duyệt.`}
+      next={isOrderTask(task) ? (data.order?.waits_for_approval ? 'Gửi xong file chờ Fulfillment duyệt.' : 'Gửi xong là file vào thẳng đơn, không ai duyệt lại.') : `Gửi xong ${requester} sẽ duyệt.`}
       quiet={step !== null || creating !== null}
       focused={asked === 'submit'}
       unsentRef={unsentRef}
