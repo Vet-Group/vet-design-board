@@ -973,6 +973,7 @@ export function EditBriefStep({ task, options, onBack, onDone }: { task: DesignT
 /** What the toast of an order task's submit says for what vet_erp did with the file. */
 const TAKE_IN_SAID: Record<DesignOrderTakeIn, (sku: string) => string> = {
   taken_in: (sku) => `Đã gửi Print file ${sku}, file đã vào đơn`,
+  waits: () => 'Đã gửi file, chờ Fulfillment duyệt',
   duplicate: (sku) => `Đã gửi Print file ${sku}: file này giống file đang dùng trong đơn, đơn không đổi`,
   kept_existing: (sku) => `Đã gửi Print file ${sku}: đơn đang dùng một file khác nên file này chưa được thay vào`,
   link: (sku) => `Đã gửi link Print file ${sku}`,

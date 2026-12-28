@@ -106,6 +106,7 @@ STATUS_EVENTS = (
 	"fix_requested",
 	"fix_cancelled",
 	"file_taken_in",
+	"file_waits",
 	"file_linked",
 	"file_kept",
 	# The designer took the round back: in progress again (`design_task.recall_submission`).

@@ -299,6 +299,9 @@ msgstr "Đã gửi link file in"
 msgid "file_taken_in"
 msgstr "File đã vào đơn"
 
+msgid "file_waits"
+msgstr "Đã gửi file, chờ Fulfillment duyệt"
+
 msgid "fix_cancelled"
 msgstr "Huỷ yêu cầu sửa file"
 

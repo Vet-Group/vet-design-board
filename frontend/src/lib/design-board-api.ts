@@ -163,6 +163,7 @@ export const DESIGN_EVENT_LABEL: Record<DesignTaskEventKind, string> = {
   withdrawn: 'Rút yêu cầu',
   imported: 'Nhập từ Lark',
   file_taken_in: 'File đã vào đơn',
+  file_waits: 'Đã gửi file, chờ Fulfillment duyệt',
   file_kept: 'File đã có sẵn, giữ nguyên',
   file_linked: 'Đã gửi link Print file',
   fix_requested: 'Yêu cầu sửa file',
@@ -196,8 +197,8 @@ const NOTE_FIELD_LABEL: Record<string, string> = {
 }
 
 /** The moves whose note the server writes from field keys and raw values ("priority: 0 → 1", "quantity: 1 → 2, reference_links"). */
-const KEYED_NOTES = new Set<DesignTaskEventKind>(['updated', 'prioritized', 'assigned', 'claimed', 'annotated', 'imported', 'file_taken_in', 'file_kept', 'file_linked'])
-const NAMED_CATEGORY = new Set<DesignTaskEventKind>(['claimed', 'file_taken_in', 'file_kept', 'file_linked'])
+const KEYED_NOTES = new Set<DesignTaskEventKind>(['updated', 'prioritized', 'assigned', 'claimed', 'annotated', 'imported', 'file_taken_in', 'file_waits', 'file_kept', 'file_linked'])
+const NAMED_CATEGORY = new Set<DesignTaskEventKind>(['claimed', 'file_taken_in', 'file_waits', 'file_kept', 'file_linked'])
 
 /**
  * The note of a history line in words: a keyed note names each field by its label and each value by its words, a
