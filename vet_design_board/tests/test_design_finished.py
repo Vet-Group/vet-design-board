@@ -9,7 +9,14 @@ from frappe.utils import add_days, now_datetime
 
 from vet_design_board import design_finished, design_task, task_cover
 from vet_design_board.design_board_setup import SKU, TASK
-from vet_design_board.tests.design_board_testing import CHANNEL_A, CHANNEL_B, DRAWER, SELLER_A, picture
+from vet_design_board.tests.design_board_testing import (
+	CHANNEL_A,
+	CHANNEL_B,
+	DRAWER,
+	SELLER_A,
+	channel_store,
+	picture,
+)
 from vet_design_board.tests.test_design_task_flow import LINK, TaskCase
 
 LARK = "MUG-ABC-L1"
@@ -205,7 +212,8 @@ class TestFinishedDesign(TaskCase):
 	def test_a_task_of_our_own_store_or_of_none_is_for_our_stores_and_not_for_a_partner(self):
 		task = self.from_lark(link=LINK)
 		self.store("PAR", CHANNEL_B, partner=1)
-		self.store("OWN", None, internal=1)
+		channel_store("FIN-INTERNAL")  # an internal store has a channel store of its own
+		self.store("OWN", "FIN-INTERNAL", internal=1)
 		for owner in ("OWN", None):
 			with self.subTest(owner):
 				self.change(task, design_store=owner)
