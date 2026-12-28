@@ -1,6 +1,5 @@
 """The result of a finished design by its SKU, for an order item that lacks its print file: vet_erp may show it to a person
-who works on that item and may not read the board. `vet_contract.py` does not name it yet, so nothing calls it today: the
-registration comes once a release of vet_erp knows it (contract 1.42).
+who works on that item and may not read the board (`ORDER_DESIGN_FINISHED` of `vet_contract.py`).
 
 It is no way into the board. Nothing here is whitelisted: vet_erp checked the item, its store and that it is stopped for
 its file, and says who opens a File (it logs that). The answer names the task, when it was finished, the Files of its result
