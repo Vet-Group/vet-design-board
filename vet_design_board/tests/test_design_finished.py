@@ -54,7 +54,7 @@ class TestFinishedDesign(TaskCase):
 		self.as_user(SELLER_A, design_task.approve, task, 1)
 		return task, self.field(task, "sku")
 
-	def test_the_files_of_the_approved_round_and_no_link_beside_them(self):
+	def test_the_files_and_links_of_the_approved_round(self):
 		brief = self.as_user(SELLER_A, self.private_file, picture())
 		upload = self.as_user(DRAWER, self.private_file, picture())
 		task, sku = self.handed_in(result_files=[upload.name], result_links=f"file in: {LINK}")
@@ -66,28 +66,24 @@ class TestFinishedDesign(TaskCase):
 		self.assertIsNone(row["under_way"])
 		self.assertEqual(
 			(row["sku"], row["store"], row["task"], row["files"], row["links"]),
-			(sku.lower(), CHANNEL_A, task, [upload.name], []),
+			(sku.lower(), CHANNEL_A, task, [upload.name], [LINK]),
 		)
 		self.assertEqual(row["finished_at"], self.field(task, "done_at"))
 		self.assertNotIn(brief.name, row["files"])
 		self.assertNotIn(design_task_file.name, row["files"])
 
-	def test_a_link_is_told_only_of_a_task_without_a_file(self):
+	def test_a_result_that_is_only_a_link(self):
 		_task, sku = self.handed_in(result_links=f"file in: {LINK}")
 		self.assertEqual((self.one(sku)["files"], self.one(sku)["links"]), ([], [LINK]))
-		upload = self.as_user(DRAWER, self.private_file, picture())
-		_task, sku = self.handed_in(result_files=[upload.name], result_links=LINK)
-		frappe.db.delete("File", {"name": upload.name})
-		self.assertEqual(self.told(sku), [])  # its file is gone: the link beside it stays untold
 
-	def test_a_task_of_lark_gives_its_result_column_else_its_result_link(self):
+	def test_a_task_of_lark_gives_its_result_column_and_its_result_link(self):
 		task = self.from_lark(link=f"Drive {LINK}")
 		self.assertEqual((self.one(LARK)["files"], self.one(LARK)["links"]), ([], [LINK]))
 		result = self.attach(task, "lark_result")
 		for field in ("lark_original", "lark_reference", "lark_result_video", design_task.MOCKUP, None):
 			self.attach(task, field)
 		row = self.one(LARK)
-		self.assertEqual((row["task"], row["files"], row["links"]), (task, [result.name], []))
+		self.assertEqual((row["task"], row["files"], row["links"]), (task, [result.name], [LINK]))
 		self.assertEqual(str(row["finished_at"])[:10], str(self.field(task, "done_day")))
 
 	def test_the_latest_with_a_result_is_told_and_one_without_is_not(self):

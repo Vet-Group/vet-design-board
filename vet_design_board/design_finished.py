@@ -14,7 +14,7 @@ of such a task neither the name nor a File is told. Left out:
 - a task of another store than the item's (`core.finished_design.of_store`): a SKU typed into an order by hand may be one
   of another store or of a partner. The answer then lacks the item, as it does without any finished design.
 
-A link of the result is told only when the task has no file: a link to a folder may show more than the result.
+The File of a result is mostly a small picture to look at, so its links are told beside it (the owner's word of 28/12).
 
 The match is by SKU, so the design may be older than what the item needs: whoever shows it says of when it is.
 """
@@ -92,11 +92,10 @@ def of_items(items) -> list[dict]:
 		if task.name in approved:
 			urls, text = approved[task.name]
 			shown = [file.name for file in files.get(task.name, []) if file.file_url in urls]
-			text = None if urls else text  # also when its File is gone
 		else:
 			text = finished_design.lark_result(task.legacy_data)
 			shown = [file.name for file in files.get(task.name, []) if file.attached_to_field == LARK_RESULT]
-		links = [] if shown else finished_design.links_of(text)
+		links = finished_design.links_of(text)
 		if not shown and not links:
 			continue
 		for store in told:
