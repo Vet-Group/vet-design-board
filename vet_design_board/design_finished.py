@@ -70,7 +70,7 @@ def of_items(items) -> list[dict]:
 			STORE, fields=["name", "channel_store", "partner", "internal"], limit_page_length=0
 		)
 	}
-	partners = {(row.channel_store or "").casefold() for row in stores.values() if row.partner}
+	ours = finished_design.our_channel_stores(list(stores.values()))
 	names = [task.name for task in tasks if task.status == "done"]
 	approved, files = (_approved_rounds(names), _files(names)) if names else ({}, {})
 	found: dict[tuple[str, str], dict] = {}
@@ -82,7 +82,7 @@ def of_items(items) -> list[dict]:
 			store
 			for store in wanted.get(key, ())
 			if (key, store) not in (found if task.status == "done" else under_way)
-			and finished_design.of_store(owner, store, store in partners)
+			and finished_design.of_store(owner, store, store in ours)
 		]
 		if not told:
 			continue
