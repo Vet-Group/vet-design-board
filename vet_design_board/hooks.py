@@ -49,6 +49,7 @@ permission_query_conditions = {
 	"VET Design Task Event": "vet_erp.vet_governance.store_bound.query_conditions",
 	"VET Design Pin": "vet_erp.vet_governance.store_bound.query_conditions",
 	"VET Design Task Comment": "vet_erp.vet_governance.store_bound.query_conditions",
+	"VET Design Brief Picture": "vet_erp.vet_governance.store_bound.query_conditions",
 }
 has_permission = {
 	"VET Design Store": "vet_erp.vet_governance.store_bound.has_permission",
@@ -59,4 +60,5 @@ has_permission = {
 	"VET Design Task Event": "vet_erp.vet_governance.store_bound.has_permission",
 	"VET Design Pin": "vet_erp.vet_governance.store_bound.has_permission",
 	"VET Design Task Comment": "vet_erp.vet_governance.store_bound.has_permission",
+	"VET Design Brief Picture": "vet_erp.vet_governance.store_bound.has_permission",
 }

@@ -65,6 +65,8 @@
   "legacy_data",
   "cover_source",
   "cover_thumb",
+  "brief_picture_version",
+  "brief_picture_withheld",
   "rounds",
   "events"
  ],
@@ -465,6 +467,25 @@
    "read_only": 1
   },
   {
+   "description": "The version of the small copy of a reference picture the card shows while the task has no cover (`brief_image`, VET Design Brief Picture); empty when there is none.",
+   "fieldname": "brief_picture_version",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Thẻ có ảnh tham khảo",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "description": "Set for good once a File of the task was marked as the customer's photo: its card never shows a picture of its brief (`brief_image`).",
+   "fieldname": "brief_picture_withheld",
+   "fieldtype": "Check",
+   "hidden": 1,
+   "label": "Không dùng ảnh tham khảo làm ảnh thẻ",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
    "fieldname": "rounds",
    "fieldtype": "Table",
    "label": "Các lần nộp",
@@ -479,7 +500,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-25 01:00:00.000000",
+ "modified": "2026-12-25 03:00:00.000000",
  "modified_by": "Administrator",
  "module": "VET Design Board",
  "name": "VET Design Task",

@@ -22,6 +22,7 @@ OWN_GATE_ENDPOINTS = {
 			"suggest",
 			"task",
 			"mockup",
+			"brief_picture",
 		)
 	),
 	# The duplicate brief warning: the people who may create a task (`design.task.create`), then the store scope.
@@ -57,10 +58,11 @@ OWN_GATE_ENDPOINTS = {
 }
 OWN_GATE_MARKERS = ("require_reader(", "access.require(", "_require_reader(")
 # The gate of an order task for a Fulfillment person who reads its line, beside the board's own read: for the sheet of that
-# task and its mockup only.
+# task and its mockup only. The picture of a brief asks for the board's own read of its task, and nothing else.
 FULFILLMENT_GATE = {
 	("design_board.py", "task"): "_reader(doc)",
 	("design_board.py", "mockup"): "_may_see_mockup(doc)",
+	("design_board.py", "brief_picture"): "brief_image.copy_of(doc) if _reads(doc) else None",
 }
 
 

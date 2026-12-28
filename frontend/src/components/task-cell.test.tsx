@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it } from 'vitest'
 import { card, options } from '../test-support/design-board-fixtures'
@@ -43,6 +43,29 @@ describe('TaskPicture', () => {
     rerender(<TaskPicture task={card()} />)
     expect(screen.queryByRole('img', { name: /Ảnh/ })).toBeNull()
     expect((container.firstElementChild as HTMLElement).className).toContain('size-10')
+  })
+
+  it('leaves the frame when the picture fails to load, and shows the next one of the task', () => {
+    const { container, rerender } = render(<TaskPicture task={card({ cover: '/api/method/refused?task=DT-0001' })} />)
+    fireEvent.error(screen.getByRole('img', { name: 'Ảnh Mug wrap' }))
+    expect(container.querySelector('img')).toBeNull()
+    expect((container.firstElementChild as HTMLElement).className).toContain('size-10')
+    rerender(<TaskPicture task={card({ cover: 'https://thumb.example.test/1.webp' })} />)
+    expect(container.querySelector('img')).toBeTruthy()
+  })
+})
+
+describe('the picture of a brief that was replaced', () => {
+  const at = (version: string) => card({ cover: `/api/method/brief_picture?task=DT-0001&v=${version}` })
+
+  it.each([
+    ['loaded', fireEvent.load],
+    ['failed', fireEvent.error],
+  ])('is asked for again by the mounted row after the first one %s', (_name, first) => {
+    const { container, rerender } = render(<TaskPicture task={at('a1')} />)
+    first(container.querySelector('img') as HTMLImageElement)
+    rerender(<TaskPicture task={at('b2')} />)
+    expect(container.querySelector('img')?.getAttribute('src')).toBe(at('b2').cover)
   })
 })
 

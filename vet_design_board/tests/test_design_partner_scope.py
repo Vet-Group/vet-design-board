@@ -5,10 +5,13 @@ import json
 from unittest.mock import patch
 
 import frappe
+from frappe.auth import validate_auth
 from vet_erp.contract import access, testing
 from vet_erp.contract.testing import PARTNER_ROLE
+from werkzeug.test import EnvironBuilder
+from werkzeug.wrappers import Request
 
-from vet_design_board import design_pins, design_sku, design_task, design_withdraw
+from vet_design_board import brief_image, design_pins, design_sku, design_task, design_withdraw, task_cover
 from vet_design_board.design_board_setup import PIN, SKU, STORE, TASK
 from vet_design_board.design_lark import NO_NAME
 from vet_design_board.screens import design_board
@@ -19,7 +22,8 @@ from vet_design_board.tests.design_board_testing import (
 	channel_store,
 	order_item,
 )
-from vet_design_board.tests.test_design_task_flow import DRAWER_2, LINK, TaskCase
+from vet_design_board.tests.test_design_task_flow import DRAWER_2, LINK, TaskCase, file_bytes
+from vet_design_board.vet_contract import PARTNER_METHODS
 
 PARTNER_A, PARTNER_B, PARTNER_NONE, PARTNER_TWO = (
 	testing.email(f"desboard-{n}") for n in ("partner-a", "partner-b", "partner-none", "partner-two")
@@ -71,6 +75,44 @@ class TestPartnerScope(TaskCase):
 		self.assertEqual(offered & STORES, {"PTA"})
 		for code in ("PTB", "ABC", "NOCH"):
 			self.assertFalse(self.as_user(PARTNER_A, frappe.has_permission, STORE, "read", code), code)
+
+	def test_a_partners_card_names_no_picture_of_a_brief_which_it_may_not_call_for(self):
+		file = self.as_user(PARTNER_A, self.private_file, file_bytes("brief.png"))
+		task = self.new(user=PARTNER_A, design_store="PTA", reference_files=[file.name])["task"]
+		with patch.object(task_cover, "_commit"):
+			self.assertEqual(brief_image.make(task), "made")
+		cards = {
+			user: next(row for row in self.as_user(user, design_board.rows)["rows"] if row.name == task)
+			for user in (PARTNER_A, "Administrator")
+		}
+		self.assertIn("brief_picture", cards["Administrator"]["cover"])
+		self.assertEqual((cards[PARTNER_A]["cover"], cards[PARTNER_A]["cover_full"]), (None, None))
+		self.assertEqual(self.as_user(PARTNER_A, design_board.rows, {"cover": 1})["total"], 0)
+		self.assertNotIn("vet_design_board.screens.design_board.brief_picture", PARTNER_METHODS)
+		for user in (PARTNER_B, PARTNER_NONE):
+			with self.subTest(user=user), self.assertRaises(frappe.PermissionError):
+				self.as_user(user, design_board.brief_picture, task)
+
+	def test_a_partner_of_the_store_is_stopped_at_the_request_for_a_picture_of_a_brief(self):
+		file = self.as_user(PARTNER_A, self.private_file, file_bytes("brief.png"))
+		task = self.new(user=PARTNER_A, design_store="PTA", reference_files=[file.name])["task"]
+		with patch.object(task_cover, "_commit"):
+			self.assertEqual(brief_image.make(task), "made")
+
+		def ask(user: str, method: str) -> None:
+			"""What Frappe does with a request of a signed-in person before it runs the method."""
+			path = f"/api/method/vet_design_board.screens.design_board.{method}"
+			environ = EnvironBuilder(path=path, query_string={"task": task}).get_environ()
+			with patch.object(frappe.local, "request", Request(environ), create=True):
+				self.as_user(user, validate_auth)
+
+		with self.assertRaises(frappe.PermissionError):
+			ask(PARTNER_A, "brief_picture")
+		# The controls: the partner passes with a method of its own, and somebody else with this one; and it is the request
+		# that is refused, for this partner may read the task.
+		ask(PARTNER_A, "rows")
+		ask(SELLER_A, "brief_picture")
+		self.assertEqual(self.as_user(PARTNER_A, design_board.brief_picture, task).status_code, 200)
 
 	def test_a_partner_counts_the_late_tasks_of_its_stores_only(self):
 		for name in (self.theirs, self.vets):

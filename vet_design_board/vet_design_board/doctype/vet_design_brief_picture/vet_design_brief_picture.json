@@ -1,0 +1,66 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "autoname": "field:task",
+ "creation": "2026-12-24 16:00:00.000000",
+ "description": "The small copy of the reference picture the card of a design task shows. Written only by vet_design_board.brief_image; no role reads it.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "task",
+  "source_file",
+  "source_hash",
+  "content"
+ ],
+ "fields": [
+  {
+   "fieldname": "task",
+   "fieldtype": "Link",
+   "label": "Task",
+   "options": "VET Design Task",
+   "read_only": 1,
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "description": "The name of the File the copy was made from. No link: the File may be deleted.",
+   "fieldname": "source_file",
+   "fieldtype": "Data",
+   "label": "File gốc",
+   "read_only": 1
+  },
+  {
+   "description": "The content_hash of that File when the copy was made.",
+   "fieldname": "source_hash",
+   "fieldtype": "Data",
+   "label": "Mã nội dung của file gốc",
+   "read_only": 1
+  },
+  {
+   "description": "The WebP as base64 text; empty for a File that is no picture the server can decode, so that it is not read again.",
+   "fieldname": "content",
+   "fieldtype": "Long Text",
+   "hidden": 1,
+   "label": "Ảnh nhỏ",
+   "read_only": 1
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-24 16:30:00.000000",
+ "modified_by": "Administrator",
+ "module": "VET Design Board",
+ "name": "VET Design Brief Picture",
+ "naming_rule": "By fieldname",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "read": 1,
+   "role": "Administrator"
+  }
+ ],
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
+}
