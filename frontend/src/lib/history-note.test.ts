@@ -43,6 +43,7 @@ describe('the category of an order task in its history', () => {
   it('is named on a claim or a hand-in, and only titled on another move', () => {
     const nameOf = (user: string) => user
     expect(historyNote('claimed', 'category:  → Đổi tên', nameOf)).toBe('Loại thiết kế: — → Đổi tên')
+    expect(historyNote('file_waits', 'category: Đổi tên → Ghép ảnh', nameOf)).toBe('Loại thiết kế: Đổi tên → Ghép ảnh')
     expect(historyNote('file_linked', 'category: Đổi tên → Ghép ảnh', nameOf)).toBe('Loại thiết kế: Đổi tên → Ghép ảnh')
     expect(historyNote('updated', 'category: CAT-1 → CAT-2', nameOf)).toBe('Loại thiết kế')
   })

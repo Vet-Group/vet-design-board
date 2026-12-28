@@ -402,7 +402,7 @@ function TaskBody({
       }}
       refusal={refusal}
       slots={{ zone: zoneSlot, note: noteSlot, button: buttonSlot }}
-      next={isOrderTask(task) ? 'Gửi xong là file vào thẳng đơn, không ai duyệt lại.' : `Gửi xong ${requester} sẽ duyệt.`}
+      next={isOrderTask(task) ? (data.order?.waits_for_approval ? 'Gửi xong file chờ Fulfillment duyệt.' : 'Gửi xong là file vào thẳng đơn, không ai duyệt lại.') : `Gửi xong ${requester} sẽ duyệt.`}
       quiet={step !== null || creating !== null}
       focused={asked === 'submit'}
       unsentRef={unsentRef}
@@ -575,10 +575,11 @@ function footText({ task, actions, order, events, rounds }: SheetData, { mine, r
     return mine ? `Đã gửi, đang chờ ${requester} duyệt.` : `Đang chờ ${requester} duyệt.`
   }
   if (status === 'done') {
-    // The file may also have been sent as a link, or left beside one the order had already.
-    const delivered = events.findLast((event) => ['file_taken_in', 'file_kept', 'file_linked'].includes(event.event))
+    // The file may also wait for Fulfillment, have been sent as a link, or be left beside one the order had already.
+    const delivered = events.findLast((event) => ['file_taken_in', 'file_waits', 'file_kept', 'file_linked'].includes(event.event))
     const points = task.points === null ? '' : `, ${formatNumber(task.points)} điểm`
     if (delivered?.event === 'file_taken_in') return `File đã vào đơn${order?.order ? ` ${order.order}` : ''}${points}.`
+    if (delivered?.event === 'file_waits') return `Đã gửi file, chờ Fulfillment duyệt${points}.`
     return `Đã xong${task.done_at ? ` ${shortDue(task.done_at)}` : ''}${points}.`
   }
   if (!task.designer) return isOrderTask(task) || actions.claim.allowed ? 'Chưa có người nhận.' : actions.assign.allowed ? 'Chưa có người làm.' : 'Việc này chờ Creative Lead giao người.'

@@ -137,6 +137,15 @@ describe('the page of an order task', () => {
     expect(screen.queryByText('Zebulon')).toBeNull()
   })
 
+  it.each([
+    ['file_waits', 'Đã gửi file, chờ Fulfillment duyệt, 2 điểm.'],
+    ['file_taken_in', 'File đã vào đơn SO-0042, 2 điểm.'],
+  ] as const)('says where the file of a finished task is: %s', (event, text) => {
+    const events = [{ idx: 1, event, by_user: DESIGNER, at: '2026-12-02 09:00:00', note: null }]
+    renderPage(orderSheet({ task: orderTask({ status: 'done', points: 2, rounds_count: 1 }), rounds: [round()], events, actions: actions([], REFUSED, NOT_NOW) }))
+    expect(screen.getByText(text)).toBeTruthy()
+  })
+
   it('has no decision of a seller: nothing to approve, return, revise or add a SKU to', () => {
     renderPage(orderSheet({ task: orderTask({ status: 'done', done_day: '2026-12-15', rounds_count: 1 }), rounds: [round()], actions: actions([], REFUSED, NOT_NOW) }))
     expect(buttons().filter((name) => /duyệt|sửa thêm|SKU/i.test(name ?? ''))).toEqual([])
@@ -202,6 +211,16 @@ describe('the page of an order task', () => {
     await waitFor(() => expect(runs.submit).toHaveBeenCalledWith({ task: 'DT-0001', seen_status: 'in_progress', result_links: undefined, result_files: JSON.stringify(['FILE-front.png']), note: undefined, category: 'CAT-WRAP', fixed_pins: undefined }))
   })
 
+  it('says before the hand-in that the file of a Customize item waits for Fulfillment', async () => {
+    renderPage(orderSheet({ order: { ...ORDER, waits_for_approval: true }, task: orderTask({ status: 'in_progress', category: 'CAT-WRAP' }), actions: actions(['submit'], REFUSED, NOT_NOW) }))
+    await userEvent.upload(zone(), png())
+    expect(await screen.findByText(/Gửi xong file chờ Fulfillment duyệt\./)).toBeTruthy()
+    await userEvent.click(sendButton())
+    const question = await screen.findByRole('dialog', { name: 'Gửi vào đơn SO-0042?' })
+    expect(within(question).getByText('File sẽ chờ Fulfillment so với chữ của khách rồi duyệt.')).toBeTruthy()
+    expect(screen.queryByText(/không ai duyệt lại/)).toBeNull()
+  })
+
   it('shows the mockup in the question, says where it goes, and sends it beside the Print file', async () => {
     renderPage(orderSheet({ task: orderTask({ status: 'in_progress', category: 'CAT-WRAP' }), actions: actions(['submit'], REFUSED, NOT_NOW) }))
     runs.submit.mockResolvedValue({ status: 'done', state: 'taken_in' })
@@ -243,6 +262,7 @@ describe('the submit of an order task', () => {
 
   it.each([
     ['taken_in', 'Đã gửi vào đơn SO-0042.'],
+    ['waits', 'Đã gửi file, chờ Fulfillment duyệt'],
     ['duplicate', 'Đã gửi Print file TEE-ABC61: file này giống file đang dùng trong đơn, đơn không đổi'],
     ['kept_existing', 'Đã gửi Print file TEE-ABC61: đơn đang dùng một file khác nên file này chưa được thay vào'],
   ])('says what the order did with the file: %s', async (state, text) => {

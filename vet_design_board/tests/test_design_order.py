@@ -260,6 +260,30 @@ class TestSubmitting(OrderTaskCase):
 		self.assertEqual(artwork.checksum, hashlib.sha256(data).hexdigest())
 		self.assertEqual(self.events(task)[-1], "file_taken_in")
 
+	def answered(self, answer: dict) -> tuple[str, dict]:
+		"""A hand-in that vet_erp answers with `answer`."""
+		task = self.claimed()
+		with patch.object(design_order.erp_design, "take_in_board_file", return_value=answer):
+			return task, self.hand_in(task)
+
+	def bells_of_the_file(self) -> list[str]:
+		told = frappe.get_all(
+			"Notification Log", filters={"for_user": APPROVER, "document_name": self.line}, pluck="subject"
+		)
+		return [subject for subject in told if not subject.startswith("Đã nhận việc")]
+
+	def test_a_customize_file_waits_for_fulfillment_and_the_board_rings_nobody(self):
+		task, answer = self.answered({"state": "taken_in", "in_use": False, "published": False})
+		self.assertEqual(answer, {"status": "done", "state": "waits"})
+		self.assertEqual((self.row(task).status, self.events(task)[-1]), ("done", "file_waits"))
+		self.assertEqual(self.bells_of_the_file(), [])
+
+	def test_an_erp_that_does_not_say_whether_the_file_is_in_use_keeps_the_words_of_before(self):
+		task, answer = self.answered({"state": "taken_in", "published": True})
+		self.assertEqual(answer, {"status": "done", "state": "taken_in"})
+		self.assertEqual(self.events(task)[-1], "file_taken_in")
+		self.assertEqual(self.bells_of_the_file(), [f"File đã vào đơn: {DESIGN}"])
+
 	def test_a_file_that_a_person_put_in_use_is_kept_and_the_task_is_still_done(self):
 		self.send(self.master(), user=testing.DUAL)
 		task = self.claimed()

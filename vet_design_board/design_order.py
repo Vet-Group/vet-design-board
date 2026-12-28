@@ -69,9 +69,10 @@ NOT_ORDER_CATEGORY = "Loại thiết kế này không dùng cho task trả đơn
 CATEGORY_CHOSEN = "Creative Lead đã chọn loại thiết kế cho task này, tải lại để xem."
 PREVIEW_TYPES = frozenset({"image/png", "image/jpeg", "image/webp"})
 # The event of the history for what became of the file of a submit.
-EVENT_OF = {"taken_in": "file_taken_in", "link": "file_linked"}
+EVENT_OF = {"taken_in": "file_taken_in", "waits": "file_waits", "link": "file_linked"}
 SAME_FILE = "File này giống hệt file đang dùng trong đơn, hãy gửi file đã sửa."
-# What the bell of the requester says for each answer of `take_in_board_file` (`design_task_notice.TOLD`).
+# What the bell of the requester says for each answer of `take_in_board_file` (`design_task_notice.TOLD`). A file that waits
+# for approval rings nobody here: vet_erp tells the person who approves it.
 BELL_OF = {
 	"taken_in": "submit_order",
 	"duplicate": "submit_order_same",
@@ -445,8 +446,8 @@ def submit_order(
 	in, or a preview image with one link to the file on the NAS, which leaves the order as it is. Then the task is done
 	(and paid by its category, the first time; `category` may change it until then). `mockups` is at most one image of the
 	work on the product: it stays on the round, vet_erp never takes it in. Any refusal rolls every write of
-	the submit back. Answers the status and what became of the file (`taken_in`, `duplicate`, `kept_existing` or
-	`link`)."""
+	the submit back. Answers the status and what became of the file (`taken_in`, `waits` for the approval
+	of Fulfillment on a Customize item, `duplicate`, `kept_existing` or `link`)."""
 	from vet_design_board import design_comment, file_check, task_cover
 
 	user = frappe.session.user
@@ -505,6 +506,9 @@ def submit_order(
 				doc.order_line, doc.order_design, doc.placement, file, doc.name
 			)
 			state = taken.get("state")
+			# A vet_erp that does not say whether the file is in use puts it in use.
+			if state == "taken_in" and taken.get("in_use") is False:
+				state = "waits"
 		if fix and state == "duplicate":
 			frappe.throw(_(SAME_FILE))  # the same bytes do not answer the fix that was asked
 		moved = design_task.write(
@@ -530,7 +534,8 @@ def submit_order(
 	task_cover.queue(doc.name, tell=True)  # the UPDATE of `_attach` runs no File event
 	task_cover.queue_thumbs(doc.name, [url, *(mockup for _name, mockup in shown)])
 	file_check.queue(doc.name)
-	design_task_notice.after_move(doc.name, BELL_OF.get(state, "submit_order_kept"))
+	if state != "waits":
+		design_task_notice.after_move(doc.name, BELL_OF.get(state, "submit_order_kept"))
 	return {"status": flow.DONE, "state": state}
 
 

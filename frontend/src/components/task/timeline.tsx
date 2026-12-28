@@ -38,6 +38,7 @@ const TONE: Partial<Record<DesignTaskEventKind, string>> = {
   submitted: 'bg-success-dot',
   approved: 'bg-success-dot',
   file_taken_in: 'bg-success-dot',
+  file_waits: 'bg-success-dot',
   file_kept: 'bg-success-dot',
   file_linked: 'bg-success-dot',
   returned: 'bg-critical',
