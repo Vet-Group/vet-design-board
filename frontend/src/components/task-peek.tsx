@@ -33,7 +33,7 @@ export function TaskPeek({ task, stores, state, onClose }: { task: DesignTaskRow
                 ['Trạng thái', <StatusTag key="status" task={task} />],
                 ['Loại', <KindTag key="kind" task={task} stores={stores} />],
                 ['Store', stores.find((store) => store.name === task.design_store)?.label || task.design_store || '—'],
-                ['SKU', task.sku ? <span key="sku" className="font-mono text-[12.5px]">{task.sku}</span> : '—'],
+                ['SKU', task.sku ? <span key="sku" className="font-mono text-sm">{task.sku}</span> : '—'],
                 ['Designer', task.designer_name || task.designer || 'Chưa giao'],
                 ['Hạn', <Due key="due" task={task} className="flex flex-wrap items-baseline gap-x-2" />],
               ]}

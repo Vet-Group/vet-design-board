@@ -235,7 +235,7 @@ function MoreButton({ loads, loading, busy, halted, shown, total, onMore }: { lo
   }, [loads, busy, halted])
   return (
     <div ref={ref} data-more className="flex flex-col gap-1">
-      <p className="m-0 px-0.5 text-center text-[12.5px] text-muted tabular-nums">
+      <p className="m-0 px-0.5 text-center text-sm text-secondary tabular-nums">
         Đang hiện {formatNumber(shown)}/{formatNumber(total)}
       </p>
       {/* Not `disabled` while busy: a disabled button drops the keyboard's focus. */}
@@ -370,7 +370,7 @@ function Board({
   const footRow = 2 + (laneList ?? []).reduce((rows, lane) => rows + (shut.has(lane.key) ? 1 : 2), 0)
   const emptyColumn = (
     // A dashed frame says the column is empty, not still loading, and shows where a dragged card lands.
-    <p className="m-0 rounded-control border border-dashed border-line px-2 py-3 text-center text-[12.5px] text-muted mobile:border-0 mobile:px-0.5 mobile:text-left">
+    <p className="m-0 rounded-control border border-dashed border-line px-2 py-3 text-center text-sm text-secondary mobile:border-0 mobile:px-0.5 mobile:text-left">
       Chưa có task
     </p>
   )
@@ -382,14 +382,14 @@ function Board({
           {formatNumber(column.count)}
         </Badge>
         <span className="[writing-mode:vertical-rl]">{DESIGN_STATUS_LABEL[column.status]}</span>
-        {column.late ? <span className="text-[11.5px] font-medium text-danger-strong [writing-mode:vertical-rl]">{formatNumber(column.late)} quá hạn</span> : null}
+        {column.late ? <Badge tone="danger" className="[writing-mode:vertical-rl]">{formatNumber(column.late)} quá hạn</Badge> : null}
       </>
     )
     return (
-      <h2 className="m-0 w-full text-[13px] font-semibold">
+      <h2 className="m-0 w-full text-sm font-semibold">
         {bare(column) || forced(column.status) ? (
           // Nothing in it to open, or folded by the filter: a label, not a button (one that took the focus would drop it as the column opens).
-          <span className="flex w-full flex-col items-center gap-2 py-1 text-muted">{inside}</span>
+          <span className="flex w-full flex-col items-center gap-2 py-1 text-secondary">{inside}</span>
         ) : (
           <button
             type="button"
@@ -407,7 +407,7 @@ function Board({
   }
   // A folded column's head over the lanes: its count and the button that opens it, short enough to keep the head row as high as the others.
   const stripHead = (column: ColumnView) => (
-    <h2 className="m-0 flex flex-col items-center gap-1 text-[13px] font-semibold">
+    <h2 className="m-0 flex flex-col items-center gap-1 text-sm font-semibold">
       <Badge tone={STATUS_TONE[column.status]} className="font-mono tabular-nums">
         {formatNumber(column.count)}
       </Badge>
@@ -422,7 +422,7 @@ function Board({
           aria-label={`Mở cột ${DESIGN_STATUS_LABEL[column.status]}${column.late ? `, ${formatNumber(column.late)} quá hạn` : ''}`}
           title={`Mở cột ${DESIGN_STATUS_LABEL[column.status]}`}
           onClick={() => fold(column.status)}
-          className="inline-flex size-6 items-center justify-center rounded-control text-muted hover:bg-selected hover:text-fg"
+          className="inline-flex size-6 items-center justify-center rounded-control text-secondary hover:bg-selected hover:text-heading"
         >
           <ChevronsRight className="size-4" aria-hidden />
         </button>
@@ -430,7 +430,7 @@ function Board({
     </h2>
   )
   const heading = (column: ColumnView) => (
-    <h2 className="sticky top-0 z-[2] m-0 flex flex-wrap items-baseline justify-between gap-x-1 bg-inherit px-0.5 text-[13px] font-semibold mobile:hidden">
+    <h2 className="sticky top-0 z-[2] m-0 flex flex-wrap items-baseline justify-between gap-x-1 bg-inherit px-0.5 text-sm font-semibold mobile:hidden">
       {/* Zero basis: a long label wraps inside its own box, never pushing the count and fold button to a row of their own. */}
       <span className="flex-1">{DESIGN_STATUS_LABEL[column.status]}</span>
       <span className="flex flex-none items-center gap-1">
@@ -445,7 +445,7 @@ function Board({
             aria-label={`Thu gọn cột ${DESIGN_STATUS_LABEL[column.status]}`}
             title={`Thu gọn cột ${DESIGN_STATUS_LABEL[column.status]}`}
             onClick={() => fold(column.status)}
-            className="inline-flex size-6 items-center justify-center rounded-control text-muted hover:bg-selected hover:text-fg"
+            className="inline-flex size-6 items-center justify-center rounded-control text-secondary hover:bg-selected hover:text-heading"
           >
             <ChevronsLeft className="size-4" aria-hidden />
           </button>
@@ -453,11 +453,11 @@ function Board({
       </span>
       {/* On its own row under the label, so a narrow column keeps its label on one line. */}
       {column.late || column.late_lark ? (
-        <span className="basis-full text-[12px]">
-          {column.late ? <span className="font-medium text-danger-strong">{formatNumber(column.late)} quá hạn</span> : null}
-          {column.late && column.late_lark ? <span className="text-muted"> · </span> : null}
+        <span className="basis-full text-xs">
+          {column.late ? <Badge tone="danger">{formatNumber(column.late)} quá hạn</Badge> : null}
+          {column.late && column.late_lark ? <span className="text-secondary"> · </span> : null}
           {/* Muted: a Lark row is finished on Lark, so it is not the board's work to chase. */}
-          {column.late_lark ? <span className="text-muted">{formatNumber(column.late_lark)} task Lark quá hạn</span> : null}
+          {column.late_lark ? <span className="text-secondary">{formatNumber(column.late_lark)} task Lark quá hạn</span> : null}
         </span>
       ) : null}
     </h2>
@@ -482,8 +482,8 @@ function Board({
         {own.length ? cardItems(own) : null}
         {lark.length ? (
         <div className="flex flex-col gap-2">
-          <div className="text-[12.5px] font-semibold">
-            <button type="button" aria-expanded={open} aria-controls={open ? id : undefined} title={open ? 'Gập nhóm task Lark' : 'Mở nhóm task Lark'} onClick={() => onToggleLark(status)} className="inline-flex min-h-8 w-full items-center gap-1.5 rounded-control px-1 text-muted hover:bg-selected mobile:min-h-11">
+          <div className="text-sm font-semibold">
+            <button type="button" aria-expanded={open} aria-controls={open ? id : undefined} title={open ? 'Gập nhóm task Lark' : 'Mở nhóm task Lark'} onClick={() => onToggleLark(status)} className="inline-flex min-h-8 w-full items-center gap-1.5 rounded-control px-1 text-secondary hover:bg-selected mobile:min-h-11">
               <ChevronDown aria-hidden className={cn('size-4 flex-none transition-transform duration-150 ease-out', !open && '-rotate-90')} />
               <span className="tabular-nums">
                 Lark · {formatNumber(lark.length)}
@@ -501,7 +501,7 @@ function Board({
     <>
       {column.cards.length >= DESIGN_SHOWN_MAX && column.cards.length < column.count ? (
         // A read again keeps at most this many cards a column: more would vanish at the next read.
-        <p className="m-0 px-0.5 text-[12.5px] text-muted">Đang hiện {formatNumber(column.cards.length)} task đầu. Lọc thêm để thấy các task còn lại.</p>
+        <p className="m-0 px-0.5 text-sm text-secondary">Đang hiện {formatNumber(column.cards.length)} task đầu. Lọc thêm để thấy các task còn lại.</p>
       ) : column.cards.length < column.count ? (
         // One column loads at a time: each page is merged into the board the last one left.
         <MoreButton
@@ -545,12 +545,12 @@ function Board({
             className={tabClass(tab === column.status)}
           >
             {DESIGN_STATUS_LABEL[column.status]}
-            <span className="font-mono text-[11.5px]">{formatNumber(column.count)}</span>
-            {column.late ? <span className="whitespace-nowrap text-[11.5px] font-medium text-danger-strong">· {formatNumber(column.late)} quá hạn</span> : null}
+            <span className="font-mono text-xs">{formatNumber(column.count)}</span>
+            {column.late ? <span className="whitespace-nowrap text-xs font-medium text-danger-strong">· {formatNumber(column.late)} quá hạn</span> : null}
           </button>
         ))}
       </div>
-      {laneList ? <p className="m-0 text-[12.5px] text-muted">{LANES_HINT}</p> : null}
+      {laneList ? <p className="m-0 text-sm text-secondary">{LANES_HINT}</p> : null}
       {/* As high as the screen on a computer: the columns scroll inside it, and the lanes as one grid, sideways too. */}
       <div ref={fit} data-board-fit={phone ? undefined : true} className={cn('min-w-0', !phone && (laneList ? 'overflow-auto overscroll-contain' : 'overflow-x-auto overflow-y-hidden overscroll-x-contain'))}>
       {laneList ? (
@@ -693,10 +693,10 @@ function listColumns(options: DesignBoardOptions | null, onOpen: (name: string) 
               onError={(event) => {
                 event.currentTarget.hidden = true
               }}
-              className="size-10 flex-none rounded-[6px] border border-divider bg-app object-contain"
+              className="size-10 flex-none rounded-md border border-divider bg-app object-contain"
             />
           ) : null}
-          <button type="button" data-task={row.original.name} onClick={() => onOpen(row.original.name)} className={cn('min-w-0 text-left text-[13px] font-semibold', row.original.sku ? 'font-mono [overflow-wrap:anywhere]' : 'text-muted')}>
+          <button type="button" data-task={row.original.name} onClick={() => onOpen(row.original.name)} className={cn('min-w-0 text-left text-sm font-semibold', row.original.sku ? 'font-mono [overflow-wrap:anywhere]' : 'text-muted')}>
             {row.original.sku ? <SkuText sku={row.original.sku} /> : skuLabel(row.original.sku)}
           </button>
         </ListCoverPreview>
@@ -709,7 +709,7 @@ function listColumns(options: DesignBoardOptions | null, onOpen: (name: string) 
       id: 'designer',
       header: 'Designer',
       enableSorting: false,
-      cell: ({ row }) => (row.original.designer ? row.original.designer_name || row.original.designer : <span className="text-muted">Chưa giao</span>),
+      cell: ({ row }) => (row.original.designer ? row.original.designer_name || row.original.designer : <span className="text-secondary">Chưa giao</span>),
     },
     {
       id: 'status',
@@ -1254,8 +1254,8 @@ function BoardScreen({ scope, gridOnly, mayCreate: mayAsk, mayManage, mayWork, m
       onPick={(row) => open(row.name)}
       renderRow={(row) => (
         <>
-          <span className="shrink-0 font-mono text-[12.5px] font-medium">{row.sku}</span>
-          <span className="min-w-0 flex-1 truncate text-muted">{row.theme ?? ''}</span>
+          <span className="shrink-0 font-mono text-sm font-medium">{row.sku}</span>
+          <span className="min-w-0 flex-1 truncate text-secondary">{row.theme ?? ''}</span>
           {row.is_legacy ? <Badge tone="neutral">Lark</Badge> : null}
           <StatusTag task={row} labels={DESIGN_STATUS_LABEL} />
         </>
@@ -1312,7 +1312,7 @@ function BoardScreen({ scope, gridOnly, mayCreate: mayAsk, mayManage, mayWork, m
       renderRow={(row) => (
         <>
           <span className="min-w-0 flex-1 truncate">{row.theme}</span>
-          <span className="shrink-0 font-mono text-[11.5px] text-muted tabular-nums">{formatNumber(row.count)} task</span>
+          <span className="shrink-0 font-mono text-xs text-secondary tabular-nums">{formatNumber(row.count)} task</span>
         </>
       )}
     />
@@ -1423,7 +1423,7 @@ function BoardScreen({ scope, gridOnly, mayCreate: mayAsk, mayManage, mayWork, m
           Quá {formatNumber(DESIGN_GRID_SORT_LIMIT)} task thì hàng đợi chỉ xếp {formatNumber(DESIGN_GRID_SORT_LIMIT)} task đầu theo hạn. Lọc thêm để thấy hết.
         </Notice>
       ) : null}
-      {list && !rows.error && covers ? <p className="m-0 text-[12.5px] text-muted">Phạm vi: {covers}</p> : null}
+      {list && !rows.error && covers ? <p className="m-0 text-sm text-muted">Phạm vi: {covers}</p> : null}
       {list ? (
         rows.error ? (
           <Retry error={rows.error} onRetry={rows.reload} onClear={mayClear ? clearBelow : undefined} />
@@ -1495,7 +1495,7 @@ function BoardScreen({ scope, gridOnly, mayCreate: mayAsk, mayManage, mayWork, m
       ) : !columns ? (
         <BoardSkeleton />
       ) : boardEmpty ? (
-        <div className="rounded-card border border-line p-4 text-[13.5px] text-fg-2">{empty}</div>
+        <div className="rounded-card border border-line p-4 text-sm text-fg">{empty}</div>
       ) : (
         // Another filter is being read: the cards of the last one stay, dimmed, until the new ones arrive (not for a page of
         // "Xem thêm": its button says it is loading).

@@ -83,7 +83,7 @@ export interface FilterBarProps {
 
 /** Store or designer: one found by typing, dark on its border once it is set. */
 function Picker({ label, all, options, value, onChange }: { label: string; all: string; options: ComboOption[]; value: string; onChange: (value: string) => void }) {
-  return <Combobox aria-label={label} options={[{ value: '', label: all }, ...options]} value={value} onChange={onChange} className={cn('w-[140px] min-[1440px]:w-[180px] mobile:w-full', value && 'border-fg font-medium')} />
+  return <Combobox aria-label={label} options={[{ value: '', label: all }, ...options]} value={value} onChange={onChange} className={cn('w-[140px] min-[1440px]:w-[180px] mobile:w-full', value && 'border-heading font-medium')} />
 }
 
 function ViewMenu({ items }: { items: DisplayItem[] }) {
@@ -166,7 +166,7 @@ export function FilterBar(props: FilterBarProps) {
   )
   const label = count ? `Lọc (${count})` : 'Lọc'
   const trigger = (
-    <Button id={FILTER_BUTTON} size="sm" aria-keyshortcuts="F" className={cn('mobile:h-11', count > 0 && 'border-fg')}>
+    <Button id={FILTER_BUTTON} size="sm" aria-keyshortcuts="F" className={cn('mobile:h-11', count > 0 && 'border-heading')}>
       <SlidersHorizontal className="size-4" aria-hidden />
       {label}
     </Button>
@@ -209,7 +209,7 @@ export function FilterBar(props: FilterBarProps) {
         <div role="group" aria-label="Bộ lọc đang bật" className="flex min-w-0 flex-wrap items-center gap-2">
           {chips.map((chip, index) => (
             <span key={chip.key} className="contents">
-              {index === firstCondition && (free?.rows.length ?? 0) > 1 ? <span className="text-[12.5px] text-muted">{free?.match === 'all' ? 'Tất cả điều kiện:' : 'Bất kỳ điều kiện:'}</span> : null}
+              {index === firstCondition && (free?.rows.length ?? 0) > 1 ? <span className="text-sm text-secondary">{free?.match === 'all' ? 'Tất cả điều kiện:' : 'Bất kỳ điều kiện:'}</span> : null}
               <FilterChip id={chip.key} text={chip.text} drop="Bỏ lọc" onDrop={() => dropChip(index, chip.clear)} />
             </span>
           ))}

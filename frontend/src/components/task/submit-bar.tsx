@@ -28,7 +28,7 @@ export function SubmitBar({ note, over, children }: { note: ReactNode; over?: Re
       {note === null ? null : (
         <div role="region" aria-label="Thao tác với task" className="border-t border-line bg-surface">
           <div className="flex min-h-16 items-center justify-between gap-4 px-(--task-bar-side) py-2.5 mobile:grid mobile:grid-cols-1 mobile:gap-2">
-            <p className="m-0 text-[13.5px] text-fg-2">{note}</p>
+            <p className="m-0 text-sm text-fg-2">{note}</p>
             <div className="flex min-w-0 flex-wrap items-center justify-end gap-2 empty:hidden">{children}</div>
           </div>
         </div>

@@ -136,7 +136,7 @@ function QueueScreen() {
 
 /** What waits for the designer, and how much of it is late or due today: the tasks handed in or paused are not in these numbers. */
 function FirstSentence({ summary }: { summary: ReturnType<typeof useQueueSummary> }) {
-  const line = 'm-0 min-h-[21px] text-[14px] leading-[21px] text-fg-2'
+  const line = 'm-0 min-h-[21px] text-base leading-[21px] text-fg-2'
   if (!summary.data) {
     if (!summary.error && !summary.offline) return <Skeleton className="h-[21px] w-80 max-w-full" />
     return (
@@ -215,12 +215,12 @@ function QueueTile({ task, stores, now, context, faint }: { task: DesignTaskCard
       <span className="relative grid aspect-square w-full place-items-center overflow-hidden rounded-card border border-line bg-surface transition-colors group-hover:border-line-control">
         <TilePicture task={task} />
       </span>
-      <span className="mt-2 line-clamp-2 text-[14px] font-semibold leading-snug [overflow-wrap:anywhere] group-hover:underline">{title}</span>
-      <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px]">
+      <span className="mt-2 line-clamp-2 text-base font-semibold leading-snug [overflow-wrap:anywhere] group-hover:underline">{title}</span>
+      <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
         <StatusTag task={task} labels={OWN_STATUS_LABEL} />
         <span className={cn('tabular-nums', due.look)}>{due.text}</span>
       </span>
-      <span title={note} className="mt-1 block truncate text-[13px] text-muted">
+      <span title={note} className="mt-1 block truncate text-sm text-muted">
         {note}
       </span>
     </Link>
@@ -271,18 +271,18 @@ function NextTask({ task, stores, now, context }: { task: DesignTaskCard; stores
           <StatusTag task={task} labels={OWN_STATUS_LABEL} />
           <KindTag task={task} stores={stores} />
         </span>
-        <h2 title={taskTitle(task)} className="m-0 mb-1 mt-1.5 line-clamp-2 text-[26px] font-bold leading-tight tracking-tight [overflow-wrap:anywhere] [text-wrap:balance] mobile:text-[20px]">
+        <h2 title={taskTitle(task)} className="m-0 mb-1 mt-1.5 line-clamp-2 text-page font-bold leading-tight tracking-tight [overflow-wrap:anywhere] [text-wrap:balance] mobile:text-xl">
           {taskTitle(task)}
         </h2>
-        <p className="m-0 max-w-[60ch] text-[16px] text-fg-2 mobile:text-[15px]">{whyNext(task, now)}</p>
+        <p className="m-0 max-w-[60ch] text-[16px] text-fg-2 mobile:text-md">{whyNext(task, now)}</p>
         <div className="mt-2.5 h-[78px]">
           {said ? (
             <blockquote className="m-0 max-w-[58ch] rounded-control bg-selected px-3 py-2">
-              <span className="block text-[13px] leading-5 text-muted">
+              <span className="block text-sm leading-5 text-muted">
                 {said.who}
                 {pins.length ? `, còn ${formatNumber(pins.length)} chỗ phải sửa` : ''}
               </span>
-              <span title={said.text} className="line-clamp-2 text-[14px] leading-[21px] [overflow-wrap:anywhere]">
+              <span title={said.text} className="line-clamp-2 text-base leading-[21px] [overflow-wrap:anywhere]">
                 {said.text}
               </span>
             </blockquote>
@@ -294,7 +294,7 @@ function NextTask({ task, stores, now, context }: { task: DesignTaskCard; stores
               {OPEN_LABEL[workStatusOf(task)] ?? 'Mở việc này'}
             </Link>
           </Button>
-          <span className="text-[14px] text-muted">{storeLabel(task, stores)}</span>
+          <span className="text-base text-muted">{storeLabel(task, stores)}</span>
         </div>
       </div>
     </section>
@@ -304,7 +304,7 @@ function NextTask({ task, stores, now, context }: { task: DesignTaskCard; stores
 /** The picture whole in a frame of one size; the box around the picture itself is what the pins are measured on. */
 function NextPicture({ task, pins }: { task: DesignTaskCard; pins: readonly DesignPin[] }) {
   return (
-    <div className="relative grid h-[260px] w-full place-items-center overflow-hidden rounded-control bg-app mobile:h-[168px]">
+    <div className="relative grid h-65 w-full place-items-center overflow-hidden rounded-control bg-app mobile:h-[168px]">
       <TilePicture task={task} />
       <PinnedOver pins={pins} src={task.cover} />
     </div>
@@ -322,7 +322,7 @@ function PinnedOver({ pins, src }: { pins: readonly DesignPin[]; src: string | n
           <span
             key={pin.name}
             style={{ left: `${pin.x * 100}%`, top: `${pin.y * 100}%` }}
-            className="absolute grid size-6 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border-2 border-on-accent bg-accent text-[12px] font-semibold text-on-accent"
+            className="absolute grid size-6 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border-2 border-on-accent bg-accent text-xs font-semibold text-on-accent"
           >
             {index + 1}
           </span>
@@ -338,7 +338,7 @@ function NoWork({ others }: { others: number }) {
   return (
     <section aria-label="Hết việc" className="mt-5 grid justify-items-center gap-2 rounded-card border border-line bg-surface px-4 py-10 text-center">
       <h2 className="m-0 text-[18px] font-semibold">{others ? 'Bạn đã làm hết việc' : 'Chưa có việc nào giao cho bạn'}</h2>
-      <p className="m-0 max-w-[76ch] text-[14px] text-fg-2">
+      <p className="m-0 max-w-[76ch] text-base text-fg-2">
         {others ? `${formatNumber(others)} việc còn lại đang chờ người khác. ` : 'Việc của bạn sẽ nằm ở đây, xếp theo hạn. '}
         {free ? `${formatNumber(free)} yêu cầu đang chờ người nhận.` : ''}
       </p>

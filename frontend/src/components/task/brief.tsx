@@ -12,7 +12,7 @@ export function Block({ title, aside, children }: { title: string; aside?: React
     <section aria-label={title} className="flex flex-col gap-1 border-t border-divider pt-3.5 [&>[data-tone]]:grid-cols-[120px_minmax(0,1fr)]">
       {/* The head of a block reads above its field labels: the main text colour, not the muted one of a label. */}
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
-        <h3 className="m-0 text-[13.5px] font-semibold text-fg">{title}</h3>
+        <h3 className="m-0 text-sm font-semibold text-fg">{title}</h3>
         {aside}
       </div>
       {children}
@@ -23,8 +23,8 @@ export function Block({ title, aside, children }: { title: string; aside?: React
 /** Why a block's fields cannot be changed now, once for all of them, beside its title. */
 export function LockLine({ reason }: { reason: string }) {
   return (
-    <p className="m-0 inline-flex min-w-0 items-start gap-1 text-[12.5px] text-muted">
-      <Lock aria-hidden className="mt-[3px] size-3 shrink-0" />
+    <p className="m-0 inline-flex min-w-0 items-start gap-1 text-sm text-muted">
+      <Lock aria-hidden className="mt-1 size-3 shrink-0" />
       <span className="min-w-0">{reason}</span>
     </p>
   )
@@ -102,7 +102,7 @@ export function NasPath({ path }: { path: string }) {
   const [copied, setCopied] = useState(false)
   return (
     <span className="flex flex-wrap items-center gap-2">
-      <span className="font-mono text-[12.5px] [overflow-wrap:anywhere]">{path}</span>
+      <span className="font-mono text-sm [overflow-wrap:anywhere]">{path}</span>
       <Button
         size="sm"
         variant="ghost"
@@ -136,16 +136,16 @@ export function BriefLine({ name, value }: { name: string; value: string }) {
   return (
     <li className="flex items-start justify-between gap-2.5 py-2 first:pt-0 last:pb-0">
       <div className="min-w-0">
-        <div className="text-[13px] leading-5 text-muted">{name}</div>
+        <div className="text-sm leading-5 text-muted">{name}</div>
         {photo ? (
           <span className="mt-0.5 flex flex-wrap items-center gap-2.5">
             {SHOWN_PHOTO.test(url) ? <img src={url} alt={`Ảnh khách: ${name}`} loading="lazy" referrerPolicy="no-referrer" className="max-h-24 w-fit max-w-full rounded-control border border-line object-contain" /> : null}
-            <a {...downloadLink(url)} referrerPolicy="no-referrer" className="inline-flex items-center text-[13px] font-medium underline mobile:min-h-11">
+            <a {...downloadLink(url)} referrerPolicy="no-referrer" className="inline-flex items-center text-sm font-medium underline mobile:min-h-11">
               Tải ảnh
             </a>
           </span>
         ) : (
-          <b className="block whitespace-pre-wrap text-[15px] font-semibold leading-[22px] [overflow-wrap:anywhere]">{value}</b>
+          <b className="block whitespace-pre-wrap text-md font-semibold leading-[22px] [overflow-wrap:anywhere]">{value}</b>
         )}
       </div>
       <Button

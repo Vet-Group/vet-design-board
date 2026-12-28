@@ -44,7 +44,7 @@ export function KindTag({ task, stores }: { task: Pick<DesignTaskCard, 'work_typ
 
 /** A row taken over from Lark, which only reads. */
 export const LarkTag = () => (
-  <Badge tone="line" className="shrink-0 px-1.5 text-[11px] text-muted">
+  <Badge tone="line" className="shrink-0 px-1.5 text-xs text-muted">
     Lark
   </Badge>
 )
@@ -74,8 +74,8 @@ export function Due({ task, now, big = false, className }: { task: DueTask; now?
   const colour = task.overdue ? 'text-danger-strong' : task.due_soon ? 'text-warn' : null
   return (
     <span className={cn('inline-grid whitespace-nowrap', big && 'justify-items-end', className)}>
-      <span className={cn(colour, colour && 'font-semibold', big && 'text-[20px] font-semibold leading-[26px]')}>{shortDue(task.deadline, now)}</span>
-      <span className={cn(big ? 'text-[13px]' : 'text-[12.5px]', colour ?? 'text-muted')}>{noteOf(task, now)}</span>
+      <span className={cn(colour, colour && 'font-semibold', big && 'text-xl font-semibold leading-[26px]')}>{shortDue(task.deadline, now)}</span>
+      <span className={cn(big ? 'text-sm' : 'text-sm', colour ?? 'text-muted')}>{noteOf(task, now)}</span>
     </span>
   )
 }

@@ -94,12 +94,12 @@ export function ReasonStep({
             title="Thay đổi"
             fields={[{ field: 'status', label: 'Trạng thái', state: 'changed', before: DESIGN_STATUS_LABEL.done, value: DESIGN_STATUS_LABEL.returned }]}
           />
-          <p className="m-0 text-[13px]">Task về Cần sửa, điểm lần duyệt này bị gỡ cho tới khi duyệt lại.</p>
+          <p className="m-0 text-sm">Task về Cần sửa, điểm lần duyệt này bị gỡ cho tới khi duyệt lại.</p>
         </>
       ) : null}
       {action === 'pause' ? (
         <>
-          <p className="m-0 text-[14px] text-fg-2">Việc rời khỏi hàng đang làm, hạn giữ nguyên.</p>
+          <p className="m-0 text-base text-fg-2">Việc rời khỏi hàng đang làm, hạn giữ nguyên.</p>
           <Field label="Lý do" required error={required.error} hint={`${formatNumber(reason.length)}/${formatNumber(PAUSE_LENGTH)} ký tự`}>
             <Textarea rows={3} maxLength={PAUSE_LENGTH} placeholder="Ví dụ: chờ khách gửi lại ảnh" value={reason} onChange={(event) => setReason(event.target.value)} />
           </Field>
@@ -108,7 +108,7 @@ export function ReasonStep({
         <ReasonField value={reason} onChange={setReason} label="Lý do" error={required.error} />
       )}
       {action === 'void' ? (
-        <label className="flex items-center gap-2 text-[13px] font-medium">
+        <label className="flex items-center gap-2 text-sm font-medium">
           <input type="checkbox" className="size-4 accent-accent" checked={replace} onChange={(event) => setReplace(event.target.checked)} />
           Tạo task mới với số mới
         </label>

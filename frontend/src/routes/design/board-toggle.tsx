@@ -9,8 +9,8 @@ export function Toggle({ pressed, onChange, keys, children }: { pressed: boolean
       aria-keyshortcuts={keys}
       onClick={() => onChange(!pressed)}
       className={cn(
-        'inline-flex min-h-9 shrink-0 items-center rounded-pill border px-3 text-[13px] transition-colors mobile:min-h-11',
-        pressed ? 'border-ink bg-ink font-medium text-on-ink' : 'border-line bg-surface text-fg hover:bg-selected',
+        'inline-flex min-h-9 shrink-0 items-center rounded-pill border px-3 text-sm transition-colors mobile:min-h-11',
+        pressed ? 'border-navy-100 bg-navy-100 font-semibold text-heading' : 'border-line bg-surface text-heading hover:bg-selected',
       )}
     >
       {children}

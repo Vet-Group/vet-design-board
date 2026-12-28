@@ -32,7 +32,7 @@ export function Segmented<K extends string>({
           title={off ?? (Icon && textClassName ? text : undefined)}
           onClick={() => (off ? undefined : onChange(key))}
           className={cn(
-            'inline-flex flex-auto items-center justify-center gap-1.5 whitespace-nowrap rounded-[6px] border px-2.5 text-[13px] font-medium',
+            'inline-flex flex-auto items-center justify-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 text-sm font-medium',
             key === value
               ? strong
                 ? 'border-transparent bg-ink text-on-ink'

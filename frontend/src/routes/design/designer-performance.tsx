@@ -31,8 +31,8 @@ export function Missing() {
 function SortHead({ label, active, direction, onSort, first }: { label: string; active: boolean; direction: 'asc' | 'desc'; onSort: () => void; first?: boolean }) {
   const Icon = !active ? ArrowUpDown : direction === 'asc' ? ArrowUp : ArrowDown
   return (
-    <th scope="col" aria-sort={active ? (direction === 'asc' ? 'ascending' : 'descending') : undefined} className={`${first ? firstClass : cellClass} min-w-[72px] font-medium text-muted`}>
-      <button type="button" onClick={onSort} className={`inline-flex min-h-9 items-center gap-1 font-medium hover:text-fg mobile:min-h-11 ${first ? '' : 'justify-end text-right'}`}>
+    <th scope="col" aria-sort={active ? (direction === 'asc' ? 'ascending' : 'descending') : undefined} className={`${first ? firstClass : cellClass} min-w-[72px] font-medium text-secondary`}>
+      <button type="button" onClick={onSort} className={`inline-flex min-h-9 items-center gap-1 font-medium hover:text-heading mobile:min-h-11 ${first ? '' : 'justify-end text-right'}`}>
         {label}
         <Icon className={`size-3.5 shrink-0 ${active ? '' : 'opacity-60'}`} aria-hidden />
       </button>
@@ -69,7 +69,7 @@ export function DesignerPerformance({ rows, caption }: { rows: DesignerStatsRow[
         Chi tiết vòng sửa
       </Button>
       <div className="overflow-x-auto rounded-card border border-divider">
-        <table className="w-full border-collapse text-[13px] tabular-nums">
+        <table className="w-full border-collapse text-sm tabular-nums">
           <caption className="sr-only">{caption}</caption>
           <thead>
             <tr>

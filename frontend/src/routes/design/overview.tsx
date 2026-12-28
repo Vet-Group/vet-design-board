@@ -97,7 +97,7 @@ const sum = (cells: Iterable<DesignOverviewCell | undefined>, count: DesignOverv
 
 /** A count that opens the list of the board on those tasks, or a plain number when there is nothing to open. */
 function Count({ value, to, label }: { value: number; to: string | null; label: string }) {
-  if (value === 0) return <span className="text-muted">0</span>
+  if (value === 0) return <span className="text-secondary">0</span>
   return to ? (
     <Link to={to} aria-label={label} className="font-medium underline">
       {formatNumber(value)}
@@ -287,7 +287,7 @@ function OverviewScreen({ canBoard, canStats }: { canBoard: boolean; canStats: b
 
 function EmptyNotice({ text, filtered, onClear }: { text: string; filtered: boolean; onClear: () => void }) {
   return (
-    <div className="flex flex-col items-start gap-2 rounded-card border border-line p-4 text-[13.5px] text-fg-2">
+    <div className="flex flex-col items-start gap-2 rounded-card border border-line p-4 text-sm text-fg">
       {text}
       {filtered ? (
         <Button size="sm" className="mobile:h-11" onClick={onClear}>
@@ -323,9 +323,9 @@ function Matrix({
   )
   return (
     <div className="overflow-x-auto rounded-card border border-divider">
-      <table className="w-full border-collapse text-[13px] tabular-nums">
+      <table className="w-full border-collapse text-sm tabular-nums">
         <caption className="sr-only">{caption}</caption>
-        <thead className="text-muted">
+        <thead className="text-secondary">
           <tr>
             <th scope="col" className={`${firstClass} font-medium`}>
               Designer

@@ -10,7 +10,7 @@ type Stores = readonly Pick<DesignStoreOption, 'name' | 'label' | 'internal'>[]
 
 /** The picture of a task, or a grey frame of the same size, so a row keeps its height. */
 export function TaskPicture({ task, className }: { task: Pick<DesignTaskCard, 'cover' | 'theme' | 'category_name' | 'sku'>; className?: string }) {
-  const frame = cn('size-10 shrink-0 rounded-[6px] bg-app', className)
+  const frame = cn('size-10 shrink-0 rounded-md bg-app', className)
   return task.cover ? (
     <img src={task.cover} alt={`Ảnh ${taskTitle(task)}`} loading="lazy" referrerPolicy="no-referrer" className={cn('block object-cover', frame)} />
   ) : (
@@ -24,7 +24,7 @@ export function TaskPicture({ task, className }: { task: Pick<DesignTaskCard, 'c
 function OrderNumber({ order }: { order?: string | null }) {
   return order ? (
     <>
-      , đơn <span className="font-mono text-[12.5px]">{order}</span>
+      , đơn <span className="font-mono text-sm">{order}</span>
     </>
   ) : null
 }
@@ -34,7 +34,7 @@ export function TaskSub({ task, stores }: { task: DesignTaskCard; stores: Stores
   const store = storeLabel(task, stores)
   return (
     <>
-      <span className="font-mono text-[12.5px]">{task.name}</span>
+      <span className="font-mono text-sm">{task.name}</span>
       {store ? `, ${store}` : null}
       <OrderNumber order={task.order} />
     </>
@@ -43,7 +43,7 @@ export function TaskSub({ task, stores }: { task: DesignTaskCard; stores: Stores
 
 /** The quiet line where the store has a place of its own: the SKU and the order number, or the code of a task with neither. */
 export const TaskCodes = ({ task }: { task: Pick<DesignTaskCard, 'name' | 'sku' | 'order'> }) => (
-  <span className="font-mono text-[12.5px]">{[task.sku, task.order].filter(Boolean).join(', ') || task.name}</span>
+  <span className="font-mono text-sm">{[task.sku, task.order].filter(Boolean).join(', ') || task.name}</span>
 )
 
 /**
@@ -68,7 +68,7 @@ export function TaskCell({ task, stores, href, state, picture, sub }: { task: De
           )}
           {task.is_legacy ? <LarkTag /> : null}
         </div>
-        <div className="truncate text-[12.5px] text-muted">{sub ?? <TaskSub task={task} stores={stores} />}</div>
+        <div className="truncate text-sm text-muted">{sub ?? <TaskSub task={task} stores={stores} />}</div>
       </div>
     </div>
   )
@@ -84,7 +84,7 @@ export function CardBody({ task, stores, title, sub }: { task: DesignTaskCard; s
           <div className="font-semibold leading-snug [overflow-wrap:anywhere]">
             {title ?? taskTitle(task)} {task.is_legacy ? <LarkTag /> : null}
           </div>
-          <div className="text-[12.5px] text-muted [overflow-wrap:anywhere]">{sub ?? <TaskSub task={task} stores={stores} />}</div>
+          <div className="text-sm text-muted [overflow-wrap:anywhere]">{sub ?? <TaskSub task={task} stores={stores} />}</div>
         </div>
       </div>
       <div className="flex items-center justify-between gap-2">
