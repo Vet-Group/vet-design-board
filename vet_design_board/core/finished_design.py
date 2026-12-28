@@ -1,4 +1,4 @@
-"""The links to a result inside what a designer or Lark wrote beside it. Pure."""
+"""The links to a result inside what a designer or Lark wrote beside it, and whose store a finished design is of. Pure."""
 
 import json
 import re
@@ -6,6 +6,20 @@ from urllib.parse import urlsplit
 
 MAX_LINKS = 5
 LINK = re.compile(r"https?://[^\s<>\"']+", re.IGNORECASE)
+
+
+def of_store(owner: dict | None, store: str, partners: bool) -> bool:
+	"""Whether a finished task may be told at an order item of the channel store `store` (in lower case). `owner` is the
+	design store of the task (`channel_store`, `partner`, `internal`), None for a task without one, and empty for one that
+	is not there any more; `partners` says that `store` is a partner's.
+
+	A task of the same channel store may. One of our internal design store, or without a store, may at our own stores and
+	never at a partner's. Any other one is of another store: also one whose channel store nobody entered."""
+	if owner is None:
+		return not partners
+	if (owner.get("channel_store") or "").casefold() == store:
+		return True
+	return bool(owner.get("internal")) and not owner.get("partner") and not partners
 
 
 def links_of(text: str | None) -> list[str]:
