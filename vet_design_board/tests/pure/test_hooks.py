@@ -22,4 +22,5 @@ def test_no_event_of_the_board_runs_inside_the_save_of_another_apps_record():
 
 
 def test_vet_erps_guard_knows_every_doctype_of_the_board():
-	assert _script("check_guards").BOARD_DOCTYPES == _script("child_app_hooks").own_doctypes(APP)
+	# vet_erp is released first, so its guard may name a DocType that is still to come here.
+	assert _script("child_app_hooks").own_doctypes(APP) - _script("check_guards").BOARD_DOCTYPES == set()
