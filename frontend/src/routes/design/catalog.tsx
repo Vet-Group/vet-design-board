@@ -783,8 +783,13 @@ function ProductDialog({
   const submit = async () => {
     setError(null)
     try {
-      const values = { ...(row ? {} : { product_code: code.trim() }), label, product_line: line, for_video: video ? 1 : 0, active: active ? 1 : 0 }
-      await save.run({ values: JSON.stringify(values), ...(row ? { name: row.name } : {}) })
+      const values = { label, product_line: line, for_video: video ? 1 : 0, active: active ? 1 : 0 }
+      // an existing product: send only what was changed here, so what somebody else saved meanwhile stays
+      const opened: typeof values | null = row ? { label: row.label ?? '', product_line: row.product_line ?? '', for_video: row.for_video === 1 ? 1 : 0, active: row.active === 1 ? 1 : 0 } : null
+      const sent = opened
+        ? Object.fromEntries(Object.entries(values).filter(([field, value]) => value !== opened[field as keyof typeof values]))
+        : { product_code: code.trim(), ...values }
+      await save.run({ values: JSON.stringify(sent), ...(row ? { name: row.name } : {}) })
       onDone(`Đã lưu sản phẩm ${row?.name ?? code.trim()}`)
     } catch (failure) {
       setError(failure as UiError)
