@@ -650,10 +650,10 @@ class TestPausingAsTheDesigner(TaskCase):
 	def test_the_holder_pauses_from_each_status_work_waits_in_and_takes_it_up_again(self):
 		for status in ("todo", "in_progress", "returned"):
 			with self.subTest(status=status):
-				task = self.held(status, deadline="2026-12-30 10:00:00")
+				task = self.held(status, deadline="2099-12-30 10:00:00")
 				self.assertEqual(self.as_user(DRAWER, design_task.pause, task, status, " Chờ ảnh "), "paused")
 				doc = frappe.get_doc(TASK, task)
-				self.assertEqual((doc.paused_from, str(doc.deadline)), (status, "2026-12-30 10:00:00"))
+				self.assertEqual((doc.paused_from, str(doc.deadline)), (status, "2099-12-30 10:00:00"))
 				last = doc.events[-1]
 				self.assertEqual((last.event, last.by_user, last.note), ("paused", DRAWER, "Chờ ảnh"))
 				self.assertEqual(self.as_user(DRAWER, design_task.resume, task), status)
