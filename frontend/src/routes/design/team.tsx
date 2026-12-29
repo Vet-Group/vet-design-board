@@ -277,7 +277,7 @@ function Person({ load, hot, onMove }: { load: PersonLoad; hot: boolean; onMove:
       <span className="text-sm text-muted">{load.todo ? `${formatNumber(load.todo)} việc phải làm` : load.held.waiting.length ? 'Không có việc phải làm' : 'Chưa có việc nào'}</span>
       {hot ? <Badge tone="critical">Quá tải</Badge> : null}
       {hot || load.gone ? (
-        <Button size="sm" className="mt-1.5 whitespace-nowrap mobile:h-11" aria-label={`${load.gone ? 'Giao lại' : 'Chuyển bớt'} việc của ${load.name}`} onClick={onMove}>
+        <Button size="sm" className="mt-1.5 mobile:h-11" aria-label={`${load.gone ? 'Giao lại' : 'Chuyển bớt'} việc của ${load.name}`} onClick={onMove}>
           <UserPlus className="size-4" aria-hidden />
           {load.gone ? 'Giao lại' : 'Chuyển bớt'}
         </Button>

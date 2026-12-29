@@ -1,5 +1,5 @@
 import { Search } from 'lucide-react'
-import { Button, cn, formatNumber, SearchBox } from '@vet/ui'
+import { Button, cn, formatNumber, SearchBox, chipClass } from '@vet/ui'
 import type { WholeList } from '../lib/design-queue-api'
 
 /** Groups a person picks out of a time axis, each with how many tasks it holds; on a phone they scroll in a row of their own. */
@@ -18,10 +18,7 @@ export function FilterChips<T extends string>({ label, value, chips, onChange }:
             type="button"
             aria-pressed={on}
             onClick={() => onChange(chip.key)}
-            className={cn(
-              'inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-3 text-sm font-medium transition-colors mobile:h-11 mobile:px-3.5',
-              on ? 'border-ink bg-ink text-on-ink' : 'border-line bg-surface text-fg hover:border-line-control',
-            )}
+            className={chipClass(on)}
           >
             {chip.label}
             {chip.count === undefined ? null : <span className={cn('tabular-nums', on ? 'opacity-80' : 'text-muted')}>{formatNumber(chip.count)}</span>}

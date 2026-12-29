@@ -150,7 +150,7 @@ export function BriefLine({ name, value }: { name: string; value: string }) {
       </div>
       <Button
         size="sm"
-        className="shrink-0 mobile:h-11"
+        className="mobile:h-11"
         aria-label={`Chép ${name}`}
         onClick={() =>
           void navigator.clipboard.writeText(value).then(

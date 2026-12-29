@@ -103,7 +103,7 @@ function Detail({ month, row, pace, detail, linksBoard }: { month: string; row: 
               {picked ? `${formatNumber(shown.length)} thiết kế, ${formatNumber(total)} điểm` : null}
             </Head>
             {picked ? (
-              <Button size="sm" className="shrink-0 mobile:h-11" onClick={() => setPicked(null)}>
+              <Button size="sm" className="mobile:h-11" onClick={() => setPicked(null)}>
                 Xem cả tháng
               </Button>
             ) : null}
