@@ -41,7 +41,7 @@ export const pinMarks = (round: Round | undefined, picture: Picture | undefined,
 
 /** The look of a pin's number: a drop whose corner points at the spot. */
 export const PIN_NUMBER = 'grid size-[26px] shrink-0 place-items-center rounded-[50%_50%_50%_3px] border-2 text-sm font-semibold shadow-raised'
-export const pinTone = (fixed: boolean) => (fixed ? 'border-surface bg-success text-surface' : 'border-on-accent bg-accent text-on-accent')
+export const pinTone = (fixed: boolean) => (fixed ? 'border-surface bg-success text-on-ink' : 'border-on-accent bg-accent text-on-accent')
 
 /** The spot of a pin: a button of the size of a finger around its number. */
 const SPOT =
