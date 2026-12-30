@@ -264,7 +264,7 @@ function DeadlineEditor({ row, onCommit, onCancel, label, children }: EditorProp
             <Button size="sm" variant="ghost" className="ml-auto mobile:h-11" onClick={() => onCancel('here')}>
               Hủy
             </Button>
-            <Button type="submit" size="sm" variant="primary" className="mobile:h-11" disabled={!ready}>
+            <Button type="submit" size="sm" variant="lead" className="mobile:h-11" disabled={!ready}>
               Lưu
             </Button>
           </div>

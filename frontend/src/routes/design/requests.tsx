@@ -312,7 +312,7 @@ function RequestRow({
         {onClaim && card.status === "Open" ? (
           <Button
             size="touch"
-            variant="primary"
+            variant="secondary"
             disabled={busy}
             onClick={() => onClaim(card)}
           >

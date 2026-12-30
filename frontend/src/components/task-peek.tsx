@@ -45,7 +45,7 @@ export function TaskPeek({ task, stores, state, onClose }: { task: DesignTaskRow
             </Button>
             {task.is_legacy ? (
               link ? (
-                <Button size="touch" variant="primary" asChild>
+                <Button size="touch" variant="lead" asChild>
                   <a href={link} target="_blank" rel="noreferrer noopener">
                     Mở trên Lark
                     <ExternalLink className="size-4" aria-hidden />
@@ -53,7 +53,7 @@ export function TaskPeek({ task, stores, state, onClose }: { task: DesignTaskRow
                 </Button>
               ) : null
             ) : (
-              <Button size="touch" variant="primary" asChild>
+              <Button size="touch" variant="lead" asChild>
                 <Link to={designTaskPath(task.name)} state={state}>
                   Mở trang task
                 </Link>

@@ -252,7 +252,7 @@ export function ConditionBuilder({ cond, options, partner, onApply }: { cond: Fr
           <Button size="sm" variant="ghost" className="mobile:h-11" onClick={() => onApply(null)}>
             Xoá
           </Button>
-          <Button size="sm" variant="primary" className="mobile:h-11" disabled={!complete || !fits} onClick={() => onApply(rows.length ? next : null)}>
+          <Button size="sm" variant="lead" className="mobile:h-11" disabled={!complete || !fits} onClick={() => onApply(rows.length ? next : null)}>
             Áp dụng
           </Button>
         </div>

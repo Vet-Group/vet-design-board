@@ -243,7 +243,7 @@ export function FilterBar(props: FilterBarProps) {
                   </Button>
                 ) : null}
                 <DialogClose asChild>
-                  <Button id="board-filter-done" size="lg" variant="primary">
+                  <Button id="board-filter-done" size="lg" variant="lead">
                     Xong
                   </Button>
                 </DialogClose>

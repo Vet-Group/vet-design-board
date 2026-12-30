@@ -289,7 +289,7 @@ function NextTask({ task, stores, now, context }: { task: DesignTaskCard; stores
           ) : null}
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
-          <Button variant="primary" size="lg" className="mobile:w-full" asChild>
+          <Button variant="lead" size="lg" className="mobile:w-full" asChild>
             <Link to={designTaskPath(task.name)} state={context}>
               {OPEN_LABEL[workStatusOf(task)] ?? 'Mở việc này'}
             </Link>
@@ -343,7 +343,7 @@ function NoWork({ others }: { others: number }) {
         {free ? `${formatNumber(free)} yêu cầu đang chờ người nhận.` : ''}
       </p>
       {free ? (
-        <Button variant="primary" size="lg" className="mt-2" asChild>
+        <Button variant="lead" size="lg" className="mt-2" asChild>
           <Link to={REQUESTS_PATH}>Xem yêu cầu đang chờ</Link>
         </Button>
       ) : null}

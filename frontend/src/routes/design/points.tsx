@@ -466,7 +466,7 @@ function InputsDialog({ month, row, name, onClose, onDone }: { month: string; ro
           <Button disabled={save.busy} onClick={onClose}>
             Huỷ
           </Button>
-          <Button variant="primary" disabled={!ready || save.busy} onClick={() => void submit()}>
+          <Button variant="lead" disabled={!ready || save.busy} onClick={() => void submit()}>
             {save.busy ? 'Đang lưu…' : 'Lưu'}
           </Button>
         </DialogFooter>

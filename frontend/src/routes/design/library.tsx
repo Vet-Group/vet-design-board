@@ -310,7 +310,7 @@ function DesignPopup({
         </Button>
         {/* Several files each have a button of their own above: a browser drops all but one of the downloads a page starts at once. */}
         {only ? (
-          <Button size="touch" variant={path ? undefined : 'primary'} asChild>
+          <Button size="touch" variant={path ? undefined : 'secondary'} asChild>
             <a {...downloadLink(only.url)}>
               <Download className="size-4" aria-hidden />
               Tải file
@@ -318,7 +318,7 @@ function DesignPopup({
           </Button>
         ) : null}
         {path ? (
-          <Button size="touch" variant="primary" onClick={() => copy(path)}>
+          <Button size="touch" variant="lead" onClick={() => copy(path)}>
             <Copy className="size-4" aria-hidden />
             {said ? 'Đã chép' : 'Chép đường dẫn NAS'}
           </Button>

@@ -937,7 +937,7 @@ export function EditBriefStep({ task, options, onBack, onDone }: { task: DesignT
           <Button onClick={onBack} disabled={step.busy}>
             <BackWord />
           </Button>
-          <Button variant="primary" disabled={!ready} aria-keyshortcuts="Control+Enter Meta+Enter" title="Ctrl+Enter" onClick={save}>
+          <Button variant="lead" disabled={!ready} aria-keyshortcuts="Control+Enter Meta+Enter" title="Ctrl+Enter" onClick={save}>
             {step.busy ? 'Đang lưu…' : 'Lưu'}
           </Button>
         </>
@@ -1225,7 +1225,7 @@ export function EditResultStep({ task, round: opened, dropped, move, onBack, onD
           <Button onClick={onBack} disabled={step.busy}>
             <BackWord />
           </Button>
-          <Button variant="primary" disabled={!ready || step.busy} onClick={send}>
+          <Button variant="lead" disabled={!ready || step.busy} onClick={send}>
             {step.busy ? 'Đang lưu…' : 'Lưu'}
           </Button>
         </>
@@ -1319,7 +1319,7 @@ export function OrderClaimStep({ popup = false, begins = false, task, options, m
             {popup ? 'Huỷ' : <BackWord />}
           </Button>
           <Button
-            variant="primary"
+            variant="lead"
             disabled={(some && !category) || step.busy}
             onClick={() =>
               void step.run(async () => {
@@ -1357,7 +1357,7 @@ export function AssignStep({ task, options, onBack, onDone }: { task: DesignTask
             <BackWord />
           </Button>
           <Button
-            variant="primary"
+            variant="lead"
             disabled={!designer || designer === task.designer || step.busy}
             aria-describedby={nobody ? why : undefined}
             onClick={() =>
@@ -1433,7 +1433,7 @@ export function AnnotateStep({ task, onBack, onDone }: { task: DesignTaskFields;
           <Button onClick={onBack} disabled={step.busy}>
             <BackWord />
           </Button>
-          <Button variant="primary" disabled={fields.length === 0 || step.busy} onClick={save}>
+          <Button variant="lead" disabled={fields.length === 0 || step.busy} onClick={save}>
             {step.busy ? 'Đang lưu…' : 'Lưu'}
           </Button>
         </>

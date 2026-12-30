@@ -260,7 +260,7 @@ function CatalogScreen() {
               ))}
             </div>
             {mayWrite && !stores ? (
-              <Button variant="primary" size="touch" disabled={!options.data} onClick={() => (products ? setProduct('new') : setCategory('new'))}>
+              <Button variant="lead" size="touch" disabled={!options.data} onClick={() => (products ? setProduct('new') : setCategory('new'))}>
                 <Plus className="size-4" aria-hidden />
                 {products ? 'Thêm sản phẩm' : 'Thêm loại'}
               </Button>
@@ -352,7 +352,7 @@ function CatalogScreen() {
           {options.error ? <ErrorNotice error={options.error} /> : null}
           {can.products ? (
             <BulkBar selected={chosen.length} total={chosen.length} allMatching={false} onSelectAllMatching={() => undefined} onClear={() => setSelected(new Set())}>
-              <Button variant="primary" onClick={() => setCodeOf(chosen)}>
+              <Button variant="secondary" onClick={() => setCodeOf(chosen)}>
                 {`Đổi mã cho ${formatNumber(chosen.length)} loại`}
               </Button>
             </BulkBar>
@@ -512,7 +512,7 @@ function StoreChannelDialog({ row, channels, canUnlink, onClose, onDone }: { row
           <Button disabled={save.busy} onClick={onClose}>
             Huỷ
           </Button>
-          <Button variant="primary" disabled={channel === (row.channel_store ?? '') || save.busy} onClick={() => void submit()}>
+          <Button variant="lead" disabled={channel === (row.channel_store ?? '') || save.busy} onClick={() => void submit()}>
             {save.busy ? 'Đang lưu…' : 'Lưu'}
           </Button>
         </DialogFooter>
@@ -664,7 +664,7 @@ function CategoryDialog({
             {readOnly ? 'Đóng' : 'Huỷ'}
           </Button>
           {readOnly ? null : (
-            <Button variant="primary" disabled={!ready || busy} onClick={() => void submit()}>
+            <Button variant="lead" disabled={!ready || busy} onClick={() => void submit()}>
               {busy ? 'Đang lưu…' : 'Lưu'}
             </Button>
           )}
@@ -836,7 +836,7 @@ function ProductDialog({
           <Button disabled={save.busy} onClick={onClose}>
             Huỷ
           </Button>
-          <Button variant="primary" disabled={code.trim() === '' || save.busy} onClick={() => void submit()}>
+          <Button variant="lead" disabled={code.trim() === '' || save.busy} onClick={() => void submit()}>
             {save.busy ? 'Đang lưu…' : 'Lưu'}
           </Button>
         </DialogFooter>
@@ -946,7 +946,7 @@ function ProductCodeDialog({
           <Button disabled={run.busy} onClick={onClose}>
             Huỷ
           </Button>
-          <Button variant="primary" disabled={typed === '' || off || run.busy} onClick={() => void submit()}>
+          <Button variant="lead" disabled={typed === '' || off || run.busy} onClick={() => void submit()}>
             {run.busy ? 'Đang lưu…' : 'Lưu'}
           </Button>
         </DialogFooter>

@@ -1180,7 +1180,7 @@ function BoardScreen({ scope, gridOnly, mayCreate: mayAsk, mayManage, mayWork, m
       <span className="flex flex-col items-start gap-2">
         {offer === 'create' ? emptyText : queueOn && offer === 'all' ? (presetId === 'queue' ? OPEN_EMPTY : QUEUE_EMPTY) : offer === 'cover' && !filtered ? NO_PICTURE : NO_MATCH}
         {offer === 'create' ? (
-          <Button size="sm" variant="primary" className="mobile:h-11" aria-keyshortcuts="N" onClick={() => create()}>
+          <Button size="sm" variant="lead" className="mobile:h-11" aria-keyshortcuts="N" onClick={() => create()}>
             Tạo task
           </Button>
         ) : offer === 'all' ? (
@@ -1328,7 +1328,7 @@ function BoardScreen({ scope, gridOnly, mayCreate: mayAsk, mayManage, mayWork, m
   const covers = countScope(url, free, reviewPreset || queueOn)
   // On a phone it is the 44px "+" beside the SKU search, not a button of the header's row.
   const createButton = mayCreate && offered !== 'create' ? (
-    <Button variant="primary" size="touch" aria-keyshortcuts="N" disabled={!options.data} onClick={() => create()} className="mobile:w-11 mobile:px-0">
+    <Button variant="lead" size="touch" aria-keyshortcuts="N" disabled={!options.data} onClick={() => create()} className="mobile:w-11 mobile:px-0">
       <Plus className="size-4" aria-hidden />
       <span className="mobile:sr-only">Tạo task</span>
     </Button>

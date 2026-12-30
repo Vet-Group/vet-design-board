@@ -492,7 +492,7 @@ function FiltersForm({ picks, onApply, onClear }: { picks: PickFilter[]; onApply
           Xoá lọc
         </Button>
         {/* Only what was changed here: a filter of the address with no control stays. */}
-        <Button size="touch" variant="primary" onClick={() => onApply(Object.assign({}, ...picks.filter((pick) => draft[pick.key] !== undefined).map((pick) => pick.patch(draft[pick.key] ?? ''))) as LookupPatch)}>
+        <Button size="touch" variant="lead" onClick={() => onApply(Object.assign({}, ...picks.filter((pick) => draft[pick.key] !== undefined).map((pick) => pick.patch(draft[pick.key] ?? ''))) as LookupPatch)}>
           Áp dụng
         </Button>
       </DialogFooter>

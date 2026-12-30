@@ -133,7 +133,7 @@ export function GiveDialog({ task, state, matrix, complete, onClose }: Common & 
               Mở task
             </Link>
           </Button>
-          <Button size="touch" variant="primary" disabled={!chosen} onClick={give}>
+          <Button size="touch" variant="lead" disabled={!chosen} onClick={give}>
             Giao
           </Button>
         </DialogFooter>
@@ -200,7 +200,7 @@ export function MoveDialog({ load, matrix, complete, now, onClose }: Common & { 
           <Button size="touch" onClick={onClose}>
             Huỷ
           </Button>
-          <Button size="touch" variant="primary" disabled={!chosen || !moving.length || tooMany} onClick={move}>
+          <Button size="touch" variant="lead" disabled={!chosen || !moving.length || tooMany} onClick={move}>
             {moving.length ? `Chuyển ${formatNumber(moving.length)} việc` : 'Chuyển việc'}
           </Button>
         </DialogFooter>

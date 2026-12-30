@@ -233,7 +233,7 @@ export function CategoryStep({ task, options, onBack, onDone }: { task: DesignTa
             <BackWord />
           </Button>
           <Button
-            variant="primary"
+            variant="lead"
             disabled={!after || category === task.category || (done && reason.trim() === '') || step.busy}
             onClick={() =>
               void step.run(async () => {
