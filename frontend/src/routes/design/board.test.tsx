@@ -867,7 +867,7 @@ describe('DesignBoard columns and cards', () => {
     renderBoard('/design/board')
     const todo = await screen.findByRole('region', { name: /^Chờ làm/ })
     expect(within(todo).getByText('1 quá hạn').className).toContain('text-danger')
-    expect(within(todo).getByText('2 task Lark quá hạn').className).toContain('text-muted')
+    expect(within(todo).getByText('2 task Lark quá hạn').className).toContain('text-secondary')
   })
 
   it('offers the themes the typed text finds under the theme box, and a pick filters on the whole theme', async () => {

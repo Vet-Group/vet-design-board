@@ -100,7 +100,7 @@ export const mockupPictures = (round: DesignTaskRound): Picture[] =>
 export function Pictures({ pictures, size = 'small', review }: { pictures: Picture[]; size?: 'small' | 'medium' | 'large'; review?: Review }) {
   const [shown, setShown] = useState<number | null>(null)
   const large = size === 'large'
-  if (!pictures.length) return large ? <p className="m-0 text-[12.5px] text-muted">Lần này không có ảnh.</p> : null
+  if (!pictures.length) return large ? <p className="m-0 text-sm text-secondary">Lần này không có ảnh.</p> : null
   return (
     <div className={large ? 'flex flex-col gap-2' : cn('flex flex-wrap gap-2', size === 'medium' && 'gap-3 mobile:grid mobile:grid-cols-2')}>
       {pictures.map((picture, index) =>
@@ -113,11 +113,11 @@ export function Pictures({ pictures, size = 'small', review }: { pictures: Pictu
               aria-label={`Xem lớn: ${picture.label}`}
               title="Bấm để xem lớn"
               onClick={() => setShown(index)}
-              className={cn('relative block aspect-square w-full cursor-zoom-in overflow-hidden rounded-[8px] border border-line p-0 hover:border-line-strong', CHECKER)}
+              className={cn('relative block aspect-square w-full cursor-zoom-in overflow-hidden rounded-md border border-line p-0 hover:border-line-strong', CHECKER)}
             >
               <img src={picture.url} alt={picture.label} loading="lazy" decoding="async" referrerPolicy="no-referrer" className={FIT_IMAGE} />
             </button>
-            {picture.size ? <span className="text-center text-[12.5px] text-muted">{picture.size}</span> : null}
+            {picture.size ? <span className="text-center text-sm text-muted">{picture.size}</span> : null}
           </div>
         ) : (
           <Thumb key={picture.url} small label={picture.label} url={picture.url} preview={picture.preview} missing="" onOpen={() => setShown(index)} />
@@ -137,15 +137,15 @@ function MediumTile({ picture, onOpen }: { picture: Picture; onOpen: () => void 
   const name = fileLabel(picture.name ?? picture.label)
   return (
     <figure className={cn('m-0 flex w-36 flex-none flex-col gap-1 animate-fade-in mobile:w-auto', picture.mark === 'removed' && 'opacity-60 grayscale')}>
-      <ZoomThumb url={picture.url} preview={picture.preview} alt={picture.label} title={picture.label} missing="" onOpen={onOpen} className={cn('size-36 rounded-[8px] mobile:aspect-square mobile:size-auto mobile:w-full', CHECKER)} />
-      <figcaption className="flex min-w-0 items-center justify-between gap-1 text-[12px] text-muted">
+      <ZoomThumb url={picture.url} preview={picture.preview} alt={picture.label} title={picture.label} missing="" onOpen={onOpen} className={cn('size-36 rounded-md mobile:aspect-square mobile:size-auto mobile:w-full', CHECKER)} />
+      <figcaption className="flex min-w-0 items-center justify-between gap-1 text-xs text-secondary">
         {picture.mark ? <Badge tone={picture.mark === 'added' ? 'info' : 'neutral'}>{picture.mark === 'added' ? 'Mới' : 'Đã gỡ'}</Badge> : null}
         <span className="mr-auto truncate" title={name.full}>
           {name.short}
         </span>
         <a
           {...downloadLink(picture.url)}
-          className="grid size-8 shrink-0 place-items-center rounded-control text-fg-2 hover:bg-selected mobile:size-11"
+          className="grid size-8 shrink-0 place-items-center rounded-control text-fg hover:bg-selected mobile:size-11"
           aria-label={`Tải ${name.full}`}
           title={`Tải ${name.full}`}
         >
@@ -170,7 +170,7 @@ const WARNING_LABEL: Record<DesignFileWarning, (check: DesignFileCheck) => strin
 export function RoundFileCheck({ round, unnamed = false }: { round: DesignTaskRound; unnamed?: boolean }) {
   if (!round.file_check?.length) return null
   return (
-    <ul aria-label={`Kiểm tra ảnh lần ${round.round_no}`} className="m-0 flex list-none flex-col gap-1 p-0 text-[12.5px] text-muted">
+    <ul aria-label={`Kiểm tra ảnh lần ${round.round_no}`} className="m-0 flex list-none flex-col gap-1 p-0 text-sm text-secondary">
       {round.file_check.map((check, index) => (
         <li key={index} className="flex flex-wrap items-center gap-1.5">
           <span>

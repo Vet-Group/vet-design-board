@@ -216,18 +216,18 @@ export type BoardDrag = ReturnType<typeof useBoardDrag>
 export function renderDragPreview(container: HTMLElement, card: DesignTaskCard, source: HTMLElement) {
   const tag = document.createElement('div')
   tag.className =
-    'flex max-w-[260px] items-center gap-2 rounded-card border border-line-strong bg-surface p-1.5 pr-3 text-[13px] font-semibold text-fg shadow-raised'
+    'flex max-w-[260px] items-center gap-2 rounded-card border border-line-strong bg-surface p-1.5 pr-3 text-sm font-semibold text-heading shadow-raised'
   const picture = source.querySelector('img')
   if (picture?.complete && picture.naturalWidth) {
     const copy = picture.cloneNode() as HTMLImageElement
     // Drawn now, not lazily: the browser takes its picture of the tag as the drag starts.
     copy.removeAttribute('loading')
     copy.decoding = 'sync'
-    copy.className = 'size-9 flex-none rounded-[6px] object-cover'
+    copy.className = 'size-9 flex-none rounded-md object-cover'
     tag.append(copy)
   }
   const label = document.createElement('span')
-  label.className = cn('min-w-0 truncate', card.sku ? 'font-mono' : 'text-muted')
+  label.className = cn('min-w-0 truncate', card.sku ? 'font-mono' : 'text-secondary')
   label.textContent = skuLabel(card.sku)
   tag.append(label)
   container.append(tag)
@@ -313,7 +313,7 @@ export function DropColumn({
       {state && !state.allowed ? (
         <p
           className={cn(
-            'absolute inset-x-1.5 z-10 m-0 rounded-control border border-line bg-surface px-2 py-1.5 text-[12px] text-muted shadow-pop',
+            'absolute inset-x-1.5 z-10 m-0 rounded-control border border-line bg-surface px-2 py-1.5 text-xs text-secondary shadow-pop',
             // A folded column is too narrow to read it; the reason is still said when the card is let go.
             lane === undefined ? 'top-9' : 'top-1.5',
             '[[data-collapsed]_&]:hidden',

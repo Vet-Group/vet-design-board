@@ -179,7 +179,7 @@ export function SubmitPanel({
       <div className="grid grid-cols-2 items-start gap-x-3.5 gap-y-3 mobile:grid-cols-1">
         <div className="grid min-w-0 grid-cols-1 gap-3">
           <div ref={rows} className="min-w-0">
-            <h3 className="m-0 mb-2 text-[14px] font-semibold">{byLink || video ? 'Ảnh xem trước' : order ? 'Print file' : 'File thiết kế'}</h3>
+            <h3 className="m-0 mb-2 text-base font-semibold">{byLink || video ? 'Ảnh xem trước' : order ? 'Print file' : 'File thiết kế'}</h3>
             <FileRows
               picker={picker}
               name={name}

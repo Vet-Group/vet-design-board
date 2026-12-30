@@ -87,7 +87,7 @@ export function ListCoverPreview({ cover, children }: { cover: string | null; ch
                   setFailed(cover)
                   hide()
                 }}
-                className="block aspect-[4/3] w-full rounded-[6px] bg-app object-contain"
+                className="block aspect-[4/3] w-full rounded-md bg-app object-contain"
               />
             </span>,
             document.body,

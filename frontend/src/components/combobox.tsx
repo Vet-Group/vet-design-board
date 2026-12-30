@@ -36,7 +36,7 @@ function Marked({ text, query }: { text: string; query: string }) {
   return (
     <>
       {text.slice(0, at)}
-      <mark className="rounded-[3px] bg-accent-soft text-inherit">{text.slice(at, at + word.length)}</mark>
+      <mark className="rounded-sm bg-accent-soft text-inherit">{text.slice(at, at + word.length)}</mark>
       {text.slice(at + word.length)}
     </>
   )
@@ -62,7 +62,7 @@ export function PickerField({
   const id = useId()
   const note = error || hint ? `${id}-note` : undefined
   return (
-    <div className={cn('flex min-w-0 flex-col gap-1 text-[13px]', className)}>
+    <div className={cn('flex min-w-0 flex-col gap-1 text-sm', className)}>
       {group ? (
         <span id={`${id}-label`} className="font-medium">
           {label}
@@ -74,12 +74,12 @@ export function PickerField({
       )}
       {children({ id, 'aria-labelledby': `${id}-label`, 'aria-describedby': note, 'aria-invalid': error ? true : undefined })}
       {error ? (
-        <span id={note} className="text-[12.5px] text-danger-strong">
+        <span id={note} className="text-sm text-danger-strong">
           {error}
         </span>
       ) : null}
       {!error && hint ? (
-        <span id={note} className="text-[12.5px] text-muted">
+        <span id={note} className="text-sm text-secondary">
           {hint}
         </span>
       ) : null}
@@ -211,12 +211,12 @@ export function Combobox({
               <>
                 {selected.leading}
                 <span className="min-w-0 truncate">{selected.label}</span>
-                {selected.detail ? <span className="min-w-0 shrink-[2] truncate text-[12.5px] text-muted">{selected.detail}</span> : null}
+                {selected.detail ? <span className="min-w-0 shrink-[2] truncate text-sm text-secondary">{selected.detail}</span> : null}
               </>
             ) : (
-              <span className="truncate text-muted">{placeholder}</span>
+              <span className="truncate text-secondary">{placeholder}</span>
             )}
-            <ChevronDown aria-hidden className="pointer-events-none absolute right-2.5 top-1/2 size-4 -translate-y-1/2 text-muted" />
+            <ChevronDown aria-hidden className="pointer-events-none absolute right-2.5 top-1/2 size-4 -translate-y-1/2 text-secondary" />
           </button>
         </PopoverTrigger>
       </div>
@@ -230,7 +230,7 @@ export function Combobox({
         }}
       >
         <div className="relative border-b border-divider p-1.5">
-          <Search aria-hidden className="pointer-events-none absolute left-4 top-1/2 size-4 -translate-y-1/2 text-muted" />
+          <Search aria-hidden className="pointer-events-none absolute left-4 top-1/2 size-4 -translate-y-1/2 text-secondary" />
           <input
             ref={input}
             type="text"
@@ -250,7 +250,7 @@ export function Combobox({
             autoComplete="off"
             spellCheck={false}
             placeholder="Gõ để tìm"
-            className="h-8 w-full rounded-control bg-app pl-8 pr-2 text-[13.5px] text-fg placeholder:text-muted focus-visible:outline-fg mobile:h-10 mobile:text-base"
+            className="h-8 w-full rounded-control bg-app pl-8 pr-2 text-sm leading-6 text-heading placeholder:text-secondary focus-visible:outline-heading mobile:h-10 mobile:text-input-touch"
           />
         </div>
         {shown.length ? (
@@ -267,7 +267,7 @@ export function Combobox({
             {sections.map(({ heading, items }) => (
               <div key={heading} role={heading ? 'group' : 'presentation'} aria-label={heading || undefined}>
                 {heading ? (
-                  <div aria-hidden className="px-2 pb-1 pt-2 text-[11.5px] font-semibold uppercase tracking-wide text-muted">
+                  <div aria-hidden className="px-2 pb-1 pt-2 text-xs font-semibold text-secondary">
                     {heading}
                   </div>
                 ) : null}
@@ -281,7 +281,7 @@ export function Combobox({
                     onMouseMove={() => (index === active ? undefined : setActive(index))}
                     onClick={() => take(option)}
                     className={cn(
-                      'flex min-h-9 cursor-pointer items-center gap-2 rounded-control px-2 py-1.5 text-[13.5px] mobile:min-h-11',
+                      'flex min-h-9 cursor-pointer items-center gap-2 rounded-control px-2 py-1.5 text-sm mobile:min-h-11',
                       index === active && 'bg-selected',
                     )}
                   >
@@ -291,19 +291,19 @@ export function Combobox({
                         <Marked text={option.label} query={query} />
                       </span>
                       {option.detail ? (
-                        <span className="block text-[12.5px] text-muted [overflow-wrap:anywhere]">
+                        <span className="block text-sm text-secondary [overflow-wrap:anywhere]">
                           <Marked text={option.detail} query={query} />
                         </span>
                       ) : null}
                     </span>
-                    {option.value === value ? <Check aria-hidden className="size-4 shrink-0 text-fg" /> : null}
+                    {option.value === value ? <Check aria-hidden className="size-4 shrink-0 text-heading" /> : null}
                   </div>
                 ))}
               </div>
             ))}
           </div>
         ) : (
-          <p role="status" className="m-0 px-3 py-4 text-center text-[13px] text-muted">
+          <p role="status" className="m-0 px-3 py-4 text-center text-sm text-secondary">
             {emptyText}
           </p>
         )}

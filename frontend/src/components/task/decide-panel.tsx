@@ -11,7 +11,7 @@ const NEEDS_REASON = 'Ghi lời dặn hoặc đánh dấu một chỗ trên hìn
 /** The reason sent with pins and no words of its own: the server takes no return without one. */
 export const pinnedReason = (count: number): string => `Xem ${count} chỗ đã ghim`
 
-const ROW = 'grid grid-cols-[26px_minmax(0,1fr)_auto] items-center gap-2.5 rounded-control px-2 py-1 text-[14px]'
+const ROW = 'grid grid-cols-[26px_minmax(0,1fr)_auto] items-center gap-2.5 rounded-control px-2 py-1 text-base'
 const WORDS = 'Chỗ này cần sửa gì'
 /** A field that takes the focus stops above the foot of the page, with the line of its error; the browser alone leaves it behind the foot. */
 const CLEAR = {
@@ -63,7 +63,7 @@ export function DecidePanel({
     <section aria-label="Quyết định của bạn" className="grid gap-3">
       {title ? (
         <div>
-          <h3 className="m-0 text-[14px] font-semibold">{title}</h3>
+          <h3 className="m-0 text-base font-semibold">{title}</h3>
           {count ? (
             <ol aria-label="Chỗ cần sửa" className="m-0 mt-1.5 grid list-none gap-1 p-0">
               {pins.map((pin, index) => (
@@ -104,7 +104,7 @@ export function DecidePanel({
                   />
                   <Remove n={count} off={false} onPress={pinning.drop} />
                   {pinning.refused ? (
-                    <p id={errorId} role="alert" className="col-start-2 col-end-4 m-0 text-[13px] text-danger-strong">
+                    <p id={errorId} role="alert" className="col-start-2 col-end-4 m-0 text-sm text-danger-strong">
                       {pinning.refused}
                     </p>
                   ) : null}
