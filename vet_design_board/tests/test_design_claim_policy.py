@@ -242,8 +242,16 @@ class TestUnclaimedOrders(OrderTaskCase):
 		with writing(TASK_WRITE):
 			twin.insert(ignore_permissions=True)
 		self.age(twin.name, 5)
+		write = frappe.cache.set
+
+		def claims_fail(*args, **kwargs):
+			# Only the claim: the permission check of vet_erp writes a 60-second cache of its own, which may expire here.
+			if kwargs.get("nx"):
+				raise RedisError("down")
+			return write(*args, **kwargs)
+
 		with (
-			patch.object(frappe.cache, "set", side_effect=RedisError("down")),
+			patch.object(frappe.cache, "set", side_effect=claims_fail),
 			patch.object(design_reminder, "log_error_without_locals") as logged,
 		):
 			design_reminder.unclaimed_orders(TUESDAY_10)
