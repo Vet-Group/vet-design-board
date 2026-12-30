@@ -136,7 +136,7 @@ export function SuggestSearch<T>({
       />
       {/* Rendered only while open: the keys of the board keep quiet while any list box is on the page. */}
       {open ? (
-        <ul id={listId} role="listbox" aria-label={label} className="animate-fade-in absolute inset-x-0 top-full z-40 mt-1 max-h-[320px] min-w-[280px] overflow-y-auto rounded-card border border-line bg-surface p-1 text-fg shadow-pop">
+        <ul id={listId} role="listbox" aria-label={label} className="animate-fade-in absolute inset-x-0 top-full z-40 mt-1 max-h-80 min-w-[280px] overflow-y-auto rounded-card border border-line bg-surface p-1 text-heading shadow-pop">
           {rows.map((row, index) => (
             <li
               key={rowKey(row)}
@@ -147,7 +147,7 @@ export function SuggestSearch<T>({
               onMouseDown={(event) => event.preventDefault()}
               onMouseEnter={() => setActive(index)}
               onClick={() => pick(row)}
-              className={cn('flex min-h-9 cursor-pointer items-center gap-2 rounded-control px-2.5 py-1.5 text-[13px] mobile:min-h-11', index === current && 'bg-selected')}
+              className={cn('flex min-h-9 cursor-pointer items-center gap-2 rounded-control px-2.5 py-1.5 text-sm mobile:min-h-11', index === current && 'bg-selected')}
             >
               {renderRow(row)}
             </li>

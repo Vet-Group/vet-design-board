@@ -98,7 +98,7 @@ export function ActionBar({
               {Icon ? <Icon aria-hidden className={state.allowed ? 'size-4' : 'size-3'} /> : null}
               {label(entry)}
             </Button>
-            {state.allowed ? null : <span className="text-[12.5px] text-muted">{state.reason}</span>}
+            {state.allowed ? null : <span className="text-sm text-muted">{state.reason}</span>}
           </span>
         )
       })}

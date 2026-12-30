@@ -40,7 +40,7 @@ export function TilePicture({ task, className }: { task: Pick<DesignTaskCard, 'c
   return shown ? (
     <img src={shown} alt={`Ảnh ${taskTitle(task)}`} loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(shown)} className={cn('absolute inset-0 size-full object-contain', className)} />
   ) : (
-    <span className="grid justify-items-center gap-1.5 text-[12.5px] text-muted">
+    <span className="grid justify-items-center gap-1.5 text-sm text-muted">
       <ImageOff className="size-5" aria-hidden />
       Chưa có ảnh
     </span>
@@ -76,9 +76,9 @@ export function TaskTile({
         <div className={frame}>{picture}</div>
       )}
       <div className="mt-2 flex grow flex-col gap-0.5">
-        <div className="line-clamp-2 text-[14px] font-semibold leading-snug [overflow-wrap:anywhere] group-hover:underline">{title}</div>
-        <div className="truncate text-[13px] text-muted">{sub}</div>
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] has-[button]:grow has-[button]:content-between">{foot}</div>
+        <div className="line-clamp-2 text-base font-semibold leading-snug [overflow-wrap:anywhere] group-hover:underline">{title}</div>
+        <div className="truncate text-sm text-muted">{sub}</div>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm has-[button]:grow has-[button]:content-between">{foot}</div>
       </div>
     </li>
   )

@@ -25,7 +25,7 @@ export function ToastBar({ toast, onClose }: { toast: BarToast | null; onClose: 
       className="pointer-events-none fixed inset-x-0 bottom-6 z-40 flex justify-end px-4 mobile:bottom-[calc(var(--vet-tabbar-h)+env(safe-area-inset-bottom)+12px)] mobile:justify-center"
     >
       {toast ? (
-        <div key={toast.id} className="animate-fade-in pointer-events-auto flex min-w-0 max-w-[min(560px,100%)] flex-wrap items-center gap-3 rounded-control bg-ink px-3.5 py-2.5 text-[13px] text-on-ink shadow-pop">
+        <div key={toast.id} className="animate-fade-in pointer-events-auto flex min-w-0 max-w-[min(560px,100%)] flex-wrap items-center gap-3 rounded-control bg-ink px-3.5 py-2.5 text-sm text-on-ink shadow-pop">
           <p className="m-0 min-w-0 flex-auto break-words">{toast.text}</p>
           <span className="flex shrink-0 items-center gap-2">
             {toast.actions?.map(({ label, run }) => (

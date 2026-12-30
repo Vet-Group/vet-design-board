@@ -42,10 +42,10 @@ export function DesignerPage({ month, row, linksBoard }: { month: string; row: D
       <section aria-label="Điểm của tháng" className={CARD}>
         <p className="m-0 text-[40px] font-semibold leading-none tracking-tight tabular-nums mobile:text-[34px]">
           {formatNumber(row.points)}
-          <span className="text-[20px] font-normal tracking-normal text-muted mobile:text-[17px]">{need > 0 ? ` / ${formatNumber(need)} điểm ${name}` : ` điểm ${name}`}</span>
+          <span className="text-xl font-normal tracking-normal text-muted mobile:text-[17px]">{need > 0 ? ` / ${formatNumber(need)} điểm ${name}` : ` điểm ${name}`}</span>
         </p>
         <p className="m-0 mt-2 text-[16px] text-pretty">{paceWords(row, pace)}</p>
-        <p className="m-0 text-[14px] text-muted">{bonusWords(row)}</p>
+        <p className="m-0 text-base text-muted">{bonusWords(row)}</p>
         {need > 0 ? <PaceBar label={`Điểm ${name}`} points={row.points} need={need} due={pace.due} most={Math.max(need * 1.08, row.points)} /> : null}
       </section>
       <Detail key={month} month={month} row={row} pace={pace} detail={detail} linksBoard={linksBoard} />
@@ -74,8 +74,8 @@ function Detail({ month, row, pace, detail, linksBoard }: { month: string; row: 
   if (!counted.length)
     return (
       <section className={`${CARD} px-6 py-12 text-center`}>
-        <p className="m-0 text-[15px] font-semibold">Chưa có điểm nào trong tháng này</p>
-        <p className="m-0 mt-1 text-[14px] text-muted">
+        <p className="m-0 text-md font-semibold">Chưa có điểm nào trong tháng này</p>
+        <p className="m-0 mt-1 text-base text-muted">
           Điểm vào ngày thiết kế xong.
           {row.required_points > 0 ? ` Tháng ${Number(month.slice(5))} cần ${formatNumber(row.required_points)} điểm cho ${formatNumber(row.workdays)} ngày công.` : null}
         </p>
@@ -103,7 +103,7 @@ function Detail({ month, row, pace, detail, linksBoard }: { month: string; row: 
               {picked ? `${formatNumber(shown.length)} thiết kế, ${formatNumber(total)} điểm` : null}
             </Head>
             {picked ? (
-              <Button size="sm" className="shrink-0 mobile:h-11" onClick={() => setPicked(null)}>
+              <Button size="sm" className="mobile:h-11" onClick={() => setPicked(null)}>
                 Xem cả tháng
               </Button>
             ) : null}
@@ -116,26 +116,26 @@ function Detail({ month, row, pace, detail, linksBoard }: { month: string; row: 
         </section>
         <section aria-labelledby="points-from" className={CARD}>
           <Head id="points-from" title="Điểm đến từ đâu" />
-          <ul className="m-0 grid list-none gap-3 p-0 text-[14px]">
+          <ul className="m-0 grid list-none gap-3 p-0 text-base">
             {sums.map((sum) => (
               <li key={sum.name}>
                 <span className="flex justify-between gap-2">
                   <span className="min-w-0 [overflow-wrap:anywhere]">{sum.name}</span>
                   <span className="font-semibold tabular-nums">{formatNumber(sum.points)}</span>
                 </span>
-                <span aria-hidden className="my-1 block h-1.5 rounded-[3px] bg-ink" style={{ width: `${sums[0]!.points > 0 ? (sum.points / sums[0]!.points) * 100 : 0}%` }} />
-                <span className="text-[13px] text-muted">
+                <span aria-hidden className="my-1 block h-1.5 rounded-sm bg-ink" style={{ width: `${sums[0]!.points > 0 ? (sum.points / sums[0]!.points) * 100 : 0}%` }} />
+                <span className="text-sm text-muted">
                   {formatNumber(sum.count)} thiết kế{sum.each === null ? '' : `, mỗi cái ${formatNumber(sum.each)} điểm`}
                 </span>
               </li>
             ))}
           </ul>
           {all ? (
-            <div className="mt-3.5 border-t border-divider pt-3 text-[14px]">
+            <div className="mt-3.5 border-t border-divider pt-3 text-base">
               <p className="m-0 font-semibold">
                 {formatNumber(first)} trong {formatNumber(all)} task xong ngay lần gửi đầu
               </p>
-              <p className="m-0 text-[13px] text-muted">
+              <p className="m-0 text-sm text-muted">
                 {formatNumber(few)} task gửi 2-3 lần, {formatNumber(many)} task trên 3 lần.
               </p>
             </div>
@@ -159,7 +159,7 @@ function Head({ id, title, children }: { id: string; title: string; children?: R
       <h2 id={id} className="m-0 text-[16px] font-semibold">
         {title}
       </h2>
-      {children ? <span className="text-[13px] text-muted">{children}</span> : null}
+      {children ? <span className="text-sm text-muted">{children}</span> : null}
     </div>
   )
 }

@@ -245,14 +245,14 @@ export function ConditionBuilder({ cond, options, partner, onApply }: { cond: Fr
         </div>
         <div className="flex items-center gap-2">
           {complete && !fits ? (
-            <span role="status" className="text-[12.5px] text-danger-strong">
+            <span role="status" className="text-sm text-danger-strong">
               Bộ lọc quá dài, bớt điều kiện hoặc rút gọn giá trị
             </span>
           ) : null}
           <Button size="sm" variant="ghost" className="mobile:h-11" onClick={() => onApply(null)}>
             Xoá
           </Button>
-          <Button size="sm" variant="primary" className="mobile:h-11" disabled={!complete || !fits} onClick={() => onApply(rows.length ? next : null)}>
+          <Button size="sm" variant="lead" className="mobile:h-11" disabled={!complete || !fits} onClick={() => onApply(rows.length ? next : null)}>
             Áp dụng
           </Button>
         </div>
@@ -276,7 +276,7 @@ export function FilterChip({ id, text, drop, onDrop }: { id?: string; text: stri
     [id, text],
   )
   return (
-    <span ref={chip} data-chip={id} className="inline-flex min-h-8 min-w-0 items-center gap-1 rounded-pill border border-line bg-surface pl-3 pr-1 text-[13px] mobile:min-h-11">
+    <span ref={chip} data-chip={id} className="inline-flex min-h-8 min-w-0 items-center gap-1 rounded-pill border border-line bg-surface pl-3 pr-1 text-sm mobile:min-h-11">
       <span className="truncate">{text}</span>
       <button
         type="button"
@@ -288,7 +288,7 @@ export function FilterChip({ id, text, drop, onDrop }: { id?: string; text: stri
           if (chip.current) stop.current = chipExit(chip.current, onDrop)
           else onDrop()
         }}
-        className="inline-flex size-6 shrink-0 items-center justify-center rounded-pill text-muted hover:bg-selected hover:text-fg mobile:-my-2.5 mobile:size-11"
+        className="inline-flex size-6 shrink-0 items-center justify-center rounded-pill text-secondary hover:bg-selected hover:text-heading mobile:-my-2.5 mobile:size-11"
       >
         <X className="size-3.5" aria-hidden />
       </button>

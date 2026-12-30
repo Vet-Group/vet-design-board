@@ -51,7 +51,7 @@ const FREE = { unassigned: 1, open: 1, legacy: 0 } as const satisfies DesignBoar
 
 const NO_STORES: DesignStoreOption[] = []
 const CARD = 'min-w-0 rounded-card border border-line bg-surface'
-const NOTHING = 'm-0 px-4 py-6 text-center text-[14px] text-muted'
+const NOTHING = 'm-0 px-4 py-6 text-center text-base text-muted'
 
 /** Tải việc của nhóm (`/design/team`), for the Creative Lead: who holds what by when, what waits for a decision, and what nobody does yet. */
 export function DesignTeam() {
@@ -109,7 +109,7 @@ function TeamScreen({ mayCreate }: { mayCreate: boolean }) {
           }
         />
       </div>
-      <p className="m-0 mb-4 min-h-[21px] text-[14px] text-muted [text-wrap:pretty]">
+      <p className="m-0 mb-4 min-h-[21px] text-base text-muted [text-wrap:pretty]">
         {hot && rest ? (
           <>
             <b className="font-semibold text-danger-strong">{hot.name} đang quá tải so với nhóm</b>
@@ -119,7 +119,7 @@ function TeamScreen({ mayCreate }: { mayCreate: boolean }) {
         {rest}
       </p>
       {failed.length ? (
-        <div role="alert" className="mb-4 flex flex-wrap items-center gap-3 rounded-card border border-warn-line bg-warn-bg px-4 py-2.5 text-[14px]">
+        <div role="alert" className="mb-4 flex flex-wrap items-center gap-3 rounded-card border border-warn-line bg-warn-bg px-4 py-2.5 text-base">
           Chưa đọc hết việc của nhóm, nên chưa so được ai nặng ai nhẹ.
           <Button size="touch" onClick={() => failed.forEach((list) => (list.complete ? list.reload() : list.resume()))}>
             Thử lại
@@ -176,7 +176,7 @@ function Head({ id, title, children }: { id: string; title: string; children?: R
       <h2 id={id} className="m-0 text-[16px] font-semibold">
         {title}
       </h2>
-      {children ? <span className="text-[13px] text-muted">{children}</span> : null}
+      {children ? <span className="text-sm text-muted">{children}</span> : null}
     </div>
   )
 }
@@ -209,13 +209,13 @@ function Matrix({ phone, ...props }: MatrixProps & { phone: boolean }) {
       <ul role="list" aria-label={LABEL} className="m-0 list-none divide-y divide-divider border-t border-divider p-0">
         {matrix.map((load, index) => (
           <li key={load.designer} className="grid gap-2.5 px-4 py-3">
-            {index === gone ? <p className="m-0 text-[13px] font-semibold text-muted">Người đã nghỉ</p> : null}
+            {index === gone ? <p className="m-0 text-sm font-semibold text-muted">Người đã nghỉ</p> : null}
             {person(load)}
             {columns
               .filter((column) => load.held[column].length)
               .map((column) => (
                 <div key={column} className="grid grid-cols-[92px_minmax(0,1fr)] items-start gap-2">
-                  <span className={cn('pt-2.5 text-[13px]', column === 'late' ? 'font-semibold text-danger-strong' : 'text-muted')}>{columnWords(column, now).title}</span>
+                  <span className={cn('pt-2.5 text-sm', column === 'late' ? 'font-semibold text-danger-strong' : 'text-muted')}>{columnWords(column, now).title}</span>
                   {cell(load, column)}
                 </div>
               ))}
@@ -224,9 +224,9 @@ function Matrix({ phone, ...props }: MatrixProps & { phone: boolean }) {
       </ul>
     )
   return (
-    <table aria-label={LABEL} className="w-full table-fixed border-collapse text-left text-[14px]">
+    <table aria-label={LABEL} className="w-full table-fixed border-collapse text-left text-base">
       <thead>
-        <tr className="align-top text-[13px]">
+        <tr className="align-top text-sm">
           <th scope="col" className="w-[156px] border-y border-divider px-4 py-2 font-normal text-muted">
             Designer
           </th>
@@ -246,7 +246,7 @@ function Matrix({ phone, ...props }: MatrixProps & { phone: boolean }) {
           <Fragment key={load.designer}>
             {index === gone ? (
               <tr>
-                <th scope="rowgroup" colSpan={columns.length + 1} className="border-b border-divider bg-app px-4 py-1.5 text-[13px] font-semibold text-muted">
+                <th scope="rowgroup" colSpan={columns.length + 1} className="border-b border-divider bg-app px-4 py-1.5 text-sm font-semibold text-muted">
                   Người đã nghỉ
                 </th>
               </tr>
@@ -274,10 +274,10 @@ function Person({ load, hot, onMove }: { load: PersonLoad; hot: boolean; onMove:
       <Link to={boardOf(load.designer)} title="Xem việc trên Bảng thiết kế" className="max-w-full font-semibold text-fg [overflow-wrap:anywhere] hover:text-fg hover:underline">
         {load.name}
       </Link>
-      <span className="text-[13px] text-muted">{load.todo ? `${formatNumber(load.todo)} việc phải làm` : load.held.waiting.length ? 'Không có việc phải làm' : 'Chưa có việc nào'}</span>
+      <span className="text-sm text-muted">{load.todo ? `${formatNumber(load.todo)} việc phải làm` : load.held.waiting.length ? 'Không có việc phải làm' : 'Chưa có việc nào'}</span>
       {hot ? <Badge tone="critical">Quá tải</Badge> : null}
       {hot || load.gone ? (
-        <Button size="sm" className="mt-1.5 whitespace-nowrap mobile:h-11" aria-label={`${load.gone ? 'Giao lại' : 'Chuyển bớt'} việc của ${load.name}`} onClick={onMove}>
+        <Button size="sm" className="mt-1.5 mobile:h-11" aria-label={`${load.gone ? 'Giao lại' : 'Chuyển bớt'} việc của ${load.name}`} onClick={onMove}>
           <UserPlus className="size-4" aria-hidden />
           {load.gone ? 'Giao lại' : 'Chuyển bớt'}
         </Button>
@@ -302,7 +302,7 @@ function Cell({ load, column, now, context, onGive }: { load: PersonLoad; column
           <Link
             to={boardOf(load.designer)}
             aria-label={`Xem thêm ${formatNumber(more)} việc của ${load.name}`}
-            className="grid h-11 min-w-11 place-items-center rounded-[6px] border border-line bg-surface px-1 text-[13px] font-semibold tabular-nums text-fg hover:border-line-control"
+            className="grid h-11 min-w-11 place-items-center rounded-md border border-line bg-surface px-1 text-sm font-semibold tabular-nums text-fg hover:border-line-control"
           >
             +{formatNumber(more)}
           </Link>
@@ -312,7 +312,7 @@ function Cell({ load, column, now, context, onGive }: { load: PersonLoad; column
   )
 }
 
-const PRESS = 'relative block rounded-[6px] border-0 bg-transparent p-0 transition-opacity hover:opacity-80'
+const PRESS = 'relative block rounded-md border-0 bg-transparent p-0 transition-opacity hover:opacity-80'
 
 /** One task a designer holds: a press gives it to another, or opens it when it was handed in and waits for a decision. */
 function HeldTask({ task, now, context, onGive }: { task: DesignTaskRow } & Pick<MatrixProps, 'now' | 'context' | 'onGive'>) {
@@ -446,11 +446,11 @@ function SubmittedRow({ task, context }: { task: DesignTaskRow; context: ListCon
         <span title={title} className="block truncate font-semibold">
           {title}
         </span>
-        <span className="block text-[13px] text-muted [overflow-wrap:anywhere]">
+        <span className="block text-sm text-muted [overflow-wrap:anywhere]">
           {task.designer_name || task.designer || 'Designer'} gửi V{formatNumber(task.rounds_count)}
           {to ? ` cho ${to}` : ''}
         </span>
-        <span className="block text-[13px] tabular-nums text-muted">{late ? lateDoing(late) : task.deadline ? `Hạn ${shortDue(task.deadline)}` : 'Chưa có hạn'}</span>
+        <span className="block text-sm tabular-nums text-muted">{late ? lateDoing(late) : task.deadline ? `Hạn ${shortDue(task.deadline)}` : 'Chưa có hạn'}</span>
       </span>
       <Button size="sm" className="mobile:h-11" asChild>
         <Link to={designTaskPath(task.name, true)} state={context} aria-label={`Mở ${title} để duyệt`}>

@@ -22,7 +22,7 @@ export function BriefPanel({ data, options, requester }: { data: SheetData; opti
   return (
     <>
       <Panel title={isOrderTask(task) ? 'Khách ghi' : requester ? `${requester} yêu cầu` : 'Yêu cầu'}>
-        <div className="grid gap-3 text-[14px] leading-[21px]">
+        <div className="grid gap-3 text-base leading-[21px]">
           <Request data={data} />
           {task.reference_links ? (
             <Part label="Link tham khảo">
@@ -77,8 +77,8 @@ function Request({ data }: { data: SheetData }) {
 
 function Part({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="text-[13.5px]">
-      <div className="mb-1 text-[13px] text-muted">{label}</div>
+    <div className="text-sm">
+      <div className="mb-1 text-sm text-muted">{label}</div>
       {children}
     </div>
   )
@@ -93,11 +93,11 @@ function PrintSize({ specs }: { specs: readonly DesignPrintSpec[] }) {
         return (
           <span key={spec.offering} className="block tabular-nums">
             {size ?? more ?? 'Không ghi cỡ'}
-            {size && more ? <span className="block text-[12.5px] text-muted">{more}</span> : null}
+            {size && more ? <span className="block text-sm text-muted">{more}</span> : null}
           </span>
         )
       })}
-      <Link to="/catalog-lookup" target="_blank" rel="noreferrer" className={`${LINK} mt-0.5 inline-flex items-center gap-1 text-[12.5px] mobile:min-h-11`}>
+      <Link to="/catalog-lookup" target="_blank" rel="noreferrer" className={`${LINK} mt-0.5 inline-flex items-center gap-1 text-sm mobile:min-h-11`}>
         Khuôn in
         <ExternalLink className="size-3.5" aria-hidden />
       </Link>
@@ -112,7 +112,7 @@ function facts({ task, order }: SheetData, options: DesignBoardOptions | null): 
   const lark = larkData(task.legacy_data)
   const product = [order?.variant, order?.colour, order?.size].filter(Boolean).join(', ') || task.product
   const sku = order?.sku || task.sku
-  const mono = (text: string) => <span className="font-mono text-[12.5px] [overflow-wrap:anywhere]">{text}</span>
+  const mono = (text: string) => <span className="font-mono text-sm [overflow-wrap:anywhere]">{text}</span>
   return [
     product ? ['Sản phẩm', product] : null,
     order?.blank_variant ? ['Blank', order.blank_variant] : null,

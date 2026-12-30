@@ -36,10 +36,10 @@ const dayMonth = (day: string): string => `${day.slice(8, 10)}/${day.slice(5, 7)
 function Kpi({ label, period, title, to, sub, value, children }: { label: string; period: string; title?: string; to?: string | null; sub?: string | null; value?: string; children: ReactNode }) {
   return (
     <div title={title} className="flex min-w-0 flex-col gap-1 rounded-card border border-line p-4">
-      <span className="text-[12.5px] text-muted">
+      <span className="text-sm text-muted">
         {label} · {period}
       </span>
-      <span className="text-[24px] font-semibold tabular-nums leading-tight">
+      <span data-figure-value="" className="tabular-nums">
         {to ? (
           <Link to={to} aria-label={`${label}: ${value ?? ''}`} className="inline-flex min-h-9 items-center underline mobile:min-h-11">
             {children}
@@ -48,7 +48,7 @@ function Kpi({ label, period, title, to, sub, value, children }: { label: string
           children
         )}
       </span>
-      {sub ? <span className="text-[12.5px] text-fg-2">{sub}</span> : null}
+      {sub ? <span className="text-sm text-fg">{sub}</span> : null}
     </div>
   )
 }
@@ -56,8 +56,8 @@ function Kpi({ label, period, title, to, sub, value, children }: { label: string
 function Block({ title, period, className, children }: { title: string; period: string; className?: string; children: ReactNode }) {
   return (
     <section className={`flex min-w-0 flex-col gap-3 rounded-card border border-line p-4 ${className ?? ''}`}>
-      <h2 className="text-[13.5px] font-semibold">
-        {title} <span className="font-normal text-muted">· {period}</span>
+      <h2 className="text-sm font-semibold">
+        {title} <span className="font-normal text-secondary">· {period}</span>
       </h2>
       {children}
     </section>
@@ -66,7 +66,7 @@ function Block({ title, period, className, children }: { title: string; period: 
 
 function Empty({ text, filtered = false, onClear }: { text: string; filtered?: boolean; onClear?: () => void }) {
   return (
-    <div className="flex flex-col items-start gap-2 text-[13.5px] text-fg-2">
+    <div className="flex flex-col items-start gap-2 text-sm text-fg">
       {text}
       {filtered && onClear ? (
         <Button size="sm" className="mobile:h-11" onClick={onClear}>
@@ -122,7 +122,7 @@ function Rates({
           }}
         />
       </div>
-      {rows.length > PLACES ? <span className="text-[12.5px] text-muted">và {formatNumber(rows.length - PLACES)} {noun} khác</span> : null}
+      {rows.length > PLACES ? <span className="text-sm text-muted">và {formatNumber(rows.length - PLACES)} {noun} khác</span> : null}
     </>
   )
 }
