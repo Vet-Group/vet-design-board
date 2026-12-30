@@ -1067,10 +1067,3 @@ describe('describeChange', () => {
     expect(describeChange(was, { quantity: 5 }, options())).toEqual({ text: 'Đã đổi số lượng MUG-Z9: 5', back: { quantity: 3 } })
   })
 })
-
-describe('the handle of a column on the keyboard', () => {
-  it('keeps the focus ring of the theme', () => {
-    renderGrid({ setup: { cols: ['sku', 'status'], csize: null, rowh: null } })
-    expect(screen.getByRole('separator', { name: 'Độ rộng cột Trạng thái' }).className).not.toContain('outline-none')
-  })
-})

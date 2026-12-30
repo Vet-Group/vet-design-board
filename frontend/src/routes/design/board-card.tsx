@@ -135,8 +135,8 @@ function ClaimButton({
     // Closed as a category is picked, so a refused claim does not leave it open over the card.
     <Popover open={open && !claiming} onOpenChange={setOpen}>
       <PopoverTrigger asChild>{button}</PopoverTrigger>
-      <PopoverContent align="end" aria-label={`Chọn loại thiết kế ${skuLabel(card.sku)}`} className="w-72 p-1 text-sm">
-        <p className="px-2 py-1 text-sm text-secondary">Chọn loại thiết kế để nhận việc</p>
+      <PopoverContent align="end" aria-label={`Chọn loại thiết kế ${skuLabel(card.sku)}`} className="w-72 p-1 text-[13px]">
+        <p className="px-2 py-1 text-[12.5px] text-muted">Chọn loại thiết kế để nhận việc</p>
         <ul className="flex flex-col">
           {categories.map((category) => (
             <li key={category.name}>
@@ -150,7 +150,7 @@ function ClaimButton({
                 }}
               >
                 <span>{category.category_name}</span>
-                <span className="tabular-nums text-secondary">{formatNumber(category.points)} điểm</span>
+                <span className="tabular-nums text-muted">{formatNumber(category.points)} điểm</span>
               </button>
             </li>
           ))}
@@ -224,7 +224,7 @@ function chipsOf(card: DesignTaskCard, status: boolean) {
  * wraps to a line before it, never under it, at any width of the card.
  */
 function ClaimGap() {
-  return <span aria-hidden className="ml-auto h-8 w-[6.5rem] flex-none mobile:h-11" />
+  return <span aria-hidden className="ml-auto h-[30px] w-[6.5rem] flex-none mobile:h-11" />
 }
 
 /**
@@ -237,7 +237,7 @@ function CardChips({ card, status = false, reserve = false }: { card: DesignTask
   if (!chips) return null
   const { priority, wait, age } = chips
   return (
-    <span className="mt-0.5 flex flex-wrap items-center gap-1 text-left text-sm tabular-nums">
+    <span className="mt-0.5 flex flex-wrap items-center gap-1 text-left text-[12.5px] tabular-nums">
       {status ? <StatusTag task={card} labels={DESIGN_STATUS_LABEL} /> : null}
       <PriorityChip priority={priority} />
       <DueChip card={card} />
@@ -252,13 +252,13 @@ function CardChips({ card, status = false, reserve = false }: { card: DesignTask
       <SalesChip task={card} />
       {card.fix_requested ? <Badge tone="warn">Cần sửa file</Badge> : null}
       {card.is_legacy ? (
-        <Badge tone="line" className="gap-1 px-1.5 text-xs text-secondary" title={larkReadOnly(card)}>
+        <Badge tone="line" className="gap-1 px-1.5 text-[11px] text-muted" title={larkReadOnly(card)}>
           <Lock aria-hidden className="size-2.5" />
           Lark
         </Badge>
       ) : null}
       {/* Before the claim, what the customer asked for in shape only: the values are read on the sheet. */}
-      {card.status === 'todo' && briefShapeText(card.brief_shape) ? <span className="basis-full text-xs text-secondary">{briefShapeText(card.brief_shape)}</span> : null}
+      {card.status === 'todo' && briefShapeText(card.brief_shape) ? <span className="basis-full text-[12px] text-muted">{briefShapeText(card.brief_shape)}</span> : null}
       {reserve ? <ClaimGap /> : null}
     </span>
   )
@@ -282,7 +282,7 @@ export function SkuText({ sku }: { sku: string }) {
 /** The SKU, whole: the code a designer reads and searches by wraps at its hyphens rather than end in an ellipsis. */
 function SkuLine({ card, className }: { card: DesignTaskCard; className?: string }) {
   return (
-    <span className={cn('text-sm font-semibold [overflow-wrap:anywhere]', card.sku ? 'font-mono text-heading' : 'text-secondary', className)}>
+    <span className={cn('text-[13px] font-semibold [overflow-wrap:anywhere]', card.sku ? 'font-mono text-fg' : 'text-muted', className)}>
       {card.sku ? <SkuText sku={card.sku} /> : skuLabel(card.sku)}
     </span>
   )
@@ -322,10 +322,10 @@ export function CardBody({
   const where = [storeLabel(options, card.design_store), card.work_type === 'design' ? null : DESIGN_WORK_TYPE_LABEL[card.work_type]].filter(Boolean).join(' · ')
   const kind = [card.category_name, card.theme].filter(Boolean).join(' · ')
   return (
-    <span className={cn('flex min-w-0 flex-col text-left text-sm', compact ? 'gap-0.5' : 'gap-1')}>
+    <span className={cn('flex min-w-0 flex-col text-left text-[12.5px]', compact ? 'gap-0.5' : 'gap-1')}>
       {sku ? <SkuLine card={card} /> : null}
       {where ? (
-        <span className={cn('text-secondary', compact ? 'truncate' : 'line-clamp-2 [overflow-wrap:anywhere]')} title={where}>
+        <span className={cn('text-muted', compact ? 'truncate' : 'line-clamp-2 [overflow-wrap:anywhere]')} title={where}>
           {where}
         </span>
       ) : null}
@@ -341,7 +341,7 @@ export function CardBody({
         </span>
       ) : null}
       {!compact && card.theme ? (
-        <span className="line-clamp-2 font-medium text-heading [overflow-wrap:anywhere]" title={card.theme}>
+        <span className="line-clamp-2 font-medium text-fg [overflow-wrap:anywhere]" title={card.theme}>
           {card.theme}
         </span>
       ) : null}
@@ -350,7 +350,7 @@ export function CardBody({
           <span
             aria-hidden
             style={{ color: tone.color, background: tone.background }}
-            className="grid size-5 flex-none place-items-center rounded-full text-xs font-semibold"
+            className="grid size-5 flex-none place-items-center rounded-full text-[9.5px] font-semibold"
           >
             {nameInitials(designer)}
           </span>
@@ -360,7 +360,7 @@ export function CardBody({
           {designerRow ? <ClaimGap /> : null}
         </span>
       ) : (
-        <span className={cn('text-label text-secondary', designerRow && 'flex items-center')}>
+        <span className={cn('text-muted', designerRow && 'flex items-center')}>
           Chưa giao
           {designerRow ? <ClaimGap /> : null}
         </span>
@@ -387,8 +387,8 @@ function Cover({ card, compact, frame, onFail }: { card: DesignTaskCard; compact
     <span
       aria-hidden
       className={cn(
-        'relative grid flex-none place-items-center overflow-hidden bg-app text-secondary',
-        compact ? 'size-12 rounded-md' : 'aspect-[4/3] w-full',
+        'relative grid flex-none place-items-center overflow-hidden bg-app text-muted',
+        compact ? 'size-12 rounded-[8px]' : 'aspect-[4/3] w-full',
         // A picture on its way: the frame pulses, so it reads as loading rather than as a card without one.
         picture && shown === 'loading' && 'animate-pulse',
       )}
@@ -397,7 +397,7 @@ function Cover({ card, compact, frame, onFail }: { card: DesignTaskCard; compact
         // A tile of the gallery keeps the frame of a picture, so the grid stays even: the sign and the SKU's start in it.
         <span className="grid place-items-center gap-1">
           <ImageIcon className="size-6" />
-          {prefix ? <span className="max-w-full truncate px-1 font-mono text-xs font-semibold">{prefix}</span> : null}
+          {prefix ? <span className="max-w-full truncate px-1 font-mono text-[12px] font-semibold">{prefix}</span> : null}
         </span>
       ) : (
         <ImageIcon className="size-4" />
@@ -433,18 +433,18 @@ function GalleryBody({ card }: { card: DesignTaskCard }) {
   const designer = card.designer_name || card.designer
   const tone = card.designer ? personColours(card.designer) : null
   return (
-    <span className="flex min-w-0 flex-col gap-1 text-left text-sm">
+    <span className="flex min-w-0 flex-col gap-1 text-left text-[12.5px]">
       <SkuLine card={card} />
       <span className="flex min-w-0 items-center gap-1.5">
         <StatusTag task={card} labels={DESIGN_STATUS_LABEL} />
         {tone && designer ? (
-          <span style={{ color: tone.color, background: tone.background }} title={designer} className="grid size-5 flex-none place-items-center rounded-full text-xs font-semibold">
+          <span style={{ color: tone.color, background: tone.background }} title={designer} className="grid size-5 flex-none place-items-center rounded-full text-[9.5px] font-semibold">
             <span aria-hidden>{nameInitials(designer)}</span>
             <span className="sr-only">{designer}</span>
           </span>
         ) : null}
         {card.is_legacy ? (
-          <span className="inline-flex items-center gap-1 text-xs text-secondary" title={larkReadOnly(card)}>
+          <span className="inline-flex items-center gap-1 text-[11px] text-muted" title={larkReadOnly(card)}>
             <Lock aria-hidden className="size-2.5" />
             Lark
           </span>
@@ -462,9 +462,9 @@ function SlimBody({ card, options, room }: { card: DesignTaskCard; options: Desi
   const designer = card.designer_name || card.designer
   const where = [storeLabel(options, card.design_store), card.work_type === 'design' ? null : DESIGN_WORK_TYPE_LABEL[card.work_type]].filter(Boolean)
   return (
-    <span className={cn('flex min-w-0 flex-col text-left text-sm leading-4', room && 'pr-8 mobile:pr-11')} title={[skuLabel(card.sku), ...where, designer, larkReadOnly(card)].filter(Boolean).join(' · ')}>
+    <span className={cn('flex min-w-0 flex-col text-left text-[12.5px] leading-4', room && 'pr-8 mobile:pr-11')} title={[skuLabel(card.sku), ...where, designer, larkReadOnly(card)].filter(Boolean).join(' · ')}>
       <SkuLine card={card} className="truncate leading-4" />
-      <span className="truncate text-secondary">
+      <span className="truncate text-muted">
         {[
           ...where,
           designer ? (
@@ -609,7 +609,7 @@ export const BoardCard = memo(function BoardCard({
             if (event.pointerType === 'mouse') warmQuickLook(full)
           }}
           className={cn(
-            'absolute grid place-items-center rounded-control border border-line bg-surface/90 text-heading shadow-card transition-opacity duration-150 ease-out hover:bg-selected',
+            'absolute grid place-items-center rounded-control border border-line bg-surface/90 text-fg shadow-card transition-opacity duration-150 ease-out hover:bg-selected',
             // With a mouse it shows on the card's hover or its own focus, so it does not sit on the corner of every picture;
             // a touch screen has no hover, so it stays.
             '[@media(hover:hover)]:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100',

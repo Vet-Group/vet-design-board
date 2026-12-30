@@ -157,7 +157,7 @@ function LibraryScreen({ mayLookup }: { mayLookup: boolean }) {
         </Select>
       </div>
       {options.error ? <ErrorNotice error={options.error} /> : null}
-      <div className="min-h-130">
+      <div className="min-h-[520px]">
         {!rows.data ? (
           rows.error || rows.offline ? (
             <QueryState query={rows}>{() => null}</QueryState>
@@ -187,7 +187,7 @@ function LibraryScreen({ mayLookup }: { mayLookup: boolean }) {
           </>
         ) : (
           <section aria-label={LABEL} className="grid justify-items-center gap-3 rounded-card border border-line bg-surface px-4 py-10 text-center">
-            <p className="m-0 text-base font-medium text-fg">{filtered ? 'Không có thiết kế nào khớp bộ lọc' : url.show ? 'Chưa có mockup nào.' : 'Chưa có thiết kế nào xong'}</p>
+            <p className="m-0 text-[14px] font-medium text-fg">{filtered ? 'Không có thiết kế nào khớp bộ lọc' : url.show ? 'Chưa có mockup nào.' : 'Chưa có thiết kế nào xong'}</p>
             {filtered ? <Button onClick={() => void setUrl({ q: null, store: null, product: null, page: null })}>Xoá lọc</Button> : null}
           </section>
         )}
@@ -268,7 +268,7 @@ function DesignPopup({
         <QueryState query={task || !sheet.data ? sheet : { ...sheet, data: null, loading: true }} rows={5}>
           {({ task: read }) => (
             <div className="grid grid-cols-[minmax(0,1fr)_300px] items-start gap-5 mobile:grid-cols-1">
-              {drawn.length ? <Pictures pictures={drawn} size={drawn.length === 1 ? 'large' : 'medium'} /> : <p className="m-0 grid min-h-40 place-items-center rounded-card border border-line text-base text-muted">Chưa có ảnh để xem</p>}
+              {drawn.length ? <Pictures pictures={drawn} size={drawn.length === 1 ? 'large' : 'medium'} /> : <p className="m-0 grid min-h-40 place-items-center rounded-card border border-line text-[14px] text-muted">Chưa có ảnh để xem</p>}
               <div className="grid min-w-0 gap-3.5">
               {mocked.length ? <Segmented<Look> strong label="Xem thiết kế" className="justify-self-start" value={onMockup ? 'mockup' : 'print'} onChange={setLook} options={LOOKS} /> : null}
               <FactList
@@ -301,7 +301,7 @@ function DesignPopup({
             </Button>
           </div>
         ) : null}
-        {said === false ? <span role="status" className="text-sm text-danger-strong">Trình duyệt không cho chép. Chọn đường dẫn ở trên rồi chép tay.</span> : null}
+        {said === false ? <span role="status" className="text-[13px] text-danger-strong">Trình duyệt không cho chép. Chọn đường dẫn ở trên rồi chép tay.</span> : null}
         <Button size="touch" asChild>
           <Link to={designTaskPath(name)} state={context}>
             <ExternalLink className="size-4" aria-hidden />
@@ -310,7 +310,7 @@ function DesignPopup({
         </Button>
         {/* Several files each have a button of their own above: a browser drops all but one of the downloads a page starts at once. */}
         {only ? (
-          <Button size="touch" variant={path ? undefined : 'secondary'} asChild>
+          <Button size="touch" variant={path ? undefined : 'primary'} asChild>
             <a {...downloadLink(only.url)}>
               <Download className="size-4" aria-hidden />
               Tải file
@@ -318,7 +318,7 @@ function DesignPopup({
           </Button>
         ) : null}
         {path ? (
-          <Button size="touch" variant="lead" onClick={() => copy(path)}>
+          <Button size="touch" variant="primary" onClick={() => copy(path)}>
             <Copy className="size-4" aria-hidden />
             {said ? 'Đã chép' : 'Chép đường dẫn NAS'}
           </Button>
@@ -339,7 +339,7 @@ function Files({ files }: { files: ReturnType<typeof roundPictures> }) {
               {isDrawn(file) || videoType(file.url) ? <Download className="size-3.5 shrink-0" aria-hidden /> : <FileText className="size-3.5 shrink-0" aria-hidden />}
               <span className="truncate">{name.short}</span>
             </a>
-            {file.size ? <span className="text-sm text-muted">{file.size}</span> : null}
+            {file.size ? <span className="text-[12.5px] text-muted">{file.size}</span> : null}
           </li>
         )
       })}

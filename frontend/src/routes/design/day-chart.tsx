@@ -50,10 +50,10 @@ export function DayChart({
 
   return (
     <>
-      <ul aria-label="Chú thích" className="m-0 mb-3 flex list-none flex-wrap gap-x-4 gap-y-1 p-0 text-sm text-fg-2">
+      <ul aria-label="Chú thích" className="m-0 mb-3 flex list-none flex-wrap gap-x-4 gap-y-1 p-0 text-[13px] text-fg-2">
         {parts.map((part) => (
           <li key={part} className="flex items-center gap-1.5">
-            <i aria-hidden className={cn('size-3 rounded-sm', LOOK[part])} />
+            <i aria-hidden className={cn('size-3 rounded-[3px]', LOOK[part])} />
             {PART_LABEL[part]}
           </li>
         ))}
@@ -67,7 +67,7 @@ export function DayChart({
       <div className="grid gap-x-[3px] mobile:gap-x-px" style={columns}>
         {days.map(({ day, need, points, counted: held }) => {
           const line = need ? <span aria-hidden className="pointer-events-none absolute -inset-x-[2px] border-t-2 border-dashed border-muted mobile:-inset-x-px" style={{ bottom: need * scale }} /> : null
-          const box = 'relative flex w-full flex-col-reverse justify-start gap-0.5 rounded-md p-0'
+          const box = 'relative flex w-full flex-col-reverse justify-start gap-0.5 rounded-[6px] p-0'
           return held.length ? (
             <button
               key={day}
@@ -80,7 +80,7 @@ export function DayChart({
               style={{ height: HEIGHT }}
             >
               {held.map((one) =>
-                one.points > 0 ? <i key={one.key} aria-hidden className={cn('mx-auto block w-full max-w-7 shrink-0 rounded-sm', LOOK[one.part])} style={{ height: Math.max(2, one.points * scale - GAP) }} /> : null,
+                one.points > 0 ? <i key={one.key} aria-hidden className={cn('mx-auto block w-full max-w-7 shrink-0 rounded-[3px]', LOOK[one.part])} style={{ height: Math.max(2, one.points * scale - GAP) }} /> : null,
               )}
               {line}
             </button>
@@ -91,7 +91,7 @@ export function DayChart({
           )
         })}
       </div>
-      <div aria-hidden className="mt-1.5 grid gap-x-[3px] text-center text-sm tabular-nums text-muted mobile:gap-x-px mobile:text-xs" style={columns}>
+      <div aria-hidden className="mt-1.5 grid gap-x-[3px] text-center text-[12.5px] tabular-nums text-muted mobile:gap-x-px mobile:text-[11px]" style={columns}>
         {days.map(({ day }, index) => (
           <span key={day} className={cn('whitespace-nowrap rounded-[4px] mobile:justify-self-center', day === today ? 'bg-accent font-semibold text-on-accent mobile:px-0.5' : index % 5 ? 'mobile:invisible' : null)}>
             {index + 1}

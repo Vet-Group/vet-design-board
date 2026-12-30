@@ -15,8 +15,8 @@ export interface Ticks {
 export function SentBack({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section aria-label={title}>
-      <h3 className="m-0 mb-2 text-base font-semibold">{title}</h3>
-      <div role="alert" className="flex items-start gap-2.5 rounded-control bg-critical-bg px-3.5 py-2.5 text-base">
+      <h3 className="m-0 mb-2 text-[14px] font-semibold">{title}</h3>
+      <div role="alert" className="flex items-start gap-2.5 rounded-control bg-critical-bg px-3.5 py-2.5 text-[14px]">
         <RotateCcw className="mt-0.5 size-4 shrink-0 text-critical" aria-hidden />
         <p className="m-0 min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">{children}</p>
       </div>
@@ -52,17 +52,17 @@ export function FixList({
   const near = pins.some((pin) => pin.name === zoomed)
   return (
     <section aria-label={title}>
-      <div className="mb-1.5 flex min-h-8 flex-wrap items-center gap-x-2.5 gap-y-1 mobile:min-h-11">
-        <h3 className="m-0 text-base font-semibold">{title}</h3>
+      <div className="mb-1.5 flex min-h-[30px] flex-wrap items-center gap-x-2.5 gap-y-1 mobile:min-h-11">
+        <h3 className="m-0 text-[14px] font-semibold">{title}</h3>
         {near ? (
           <Button size="sm" className="mobile:h-11" onClick={onUnzoom}>
             Thu nhỏ lại
           </Button>
         ) : onZoom ? (
-          <span className="text-sm text-muted">Bấm một dòng để phóng to đúng chỗ đó.</span>
+          <span className="text-[13px] text-muted">Bấm một dòng để phóng to đúng chỗ đó.</span>
         ) : null}
       </div>
-      {reason ? <p className="m-0 mb-1.5 whitespace-pre-wrap text-base text-fg-2 [overflow-wrap:anywhere]">{reason}</p> : null}
+      {reason ? <p className="m-0 mb-1.5 whitespace-pre-wrap text-[14px] text-fg-2 [overflow-wrap:anywhere]">{reason}</p> : null}
       <ol className="m-0 grid list-none gap-1 p-0">
         {pins.map((pin, index) => {
           const fixed = ticks ? ticks.fixed.includes(pin.name) : Boolean(pin.resolved_at)
@@ -79,7 +79,7 @@ export function FixList({
               key={pin.name}
               id={pinItemId(round, pin)}
               tabIndex={-1}
-              className={cn('grid grid-cols-[26px_minmax(0,1fr)_auto] items-center gap-2.5 rounded-control px-2 py-[9px] text-base', pin.name === zoomed && 'bg-selected')}
+              className={cn('grid grid-cols-[26px_minmax(0,1fr)_auto] items-center gap-2.5 rounded-control px-2 py-[9px] text-[14px]', pin.name === zoomed && 'bg-selected')}
             >
               <span aria-hidden className={cn(PIN_NUMBER, pinTone(fixed))}>
                 {index + 1}
@@ -107,9 +107,9 @@ export function FixList({
                   <span className="sr-only">chỗ {index + 1}</span>
                 </Button>
               ) : fixed ? (
-                <span className="text-sm text-muted">đã sửa</span>
+                <span className="text-[13px] text-muted">đã sửa</span>
               ) : answered ? (
-                <span className="text-sm font-medium text-warn">chưa sửa</span>
+                <span className="text-[13px] font-medium text-warn">chưa sửa</span>
               ) : null}
             </li>
           )

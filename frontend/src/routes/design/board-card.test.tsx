@@ -202,7 +202,7 @@ describe('BoardCard', () => {
     expect(screen.getByText('BP').getAttribute('aria-hidden')).toBe('true')
     // The words of the avatar are for a screen reader; the store, the theme, the type and the other chips are not on the tile.
     expect(screen.getByText('Trần Thị Bích Phượng').className).toContain('sr-only')
-    expect(screen.getByText('Lark').className).toContain('text-xs')
+    expect(screen.getByText('Lark').className).toContain('text-[11px]')
     expect(screen.queryByText('Demo design store')).toBeNull()
     expect(screen.queryByText(/Quá hạn|Lần 2/)).toBeNull()
   })
@@ -524,7 +524,7 @@ describe('BoardCard claim button', () => {
   it('is 30px high on a desk and the touch size of the Workspace on a phone, over the gap at the foot of the card', () => {
     renderClaimable()
     const className = (claimButton() as HTMLElement).className
-    expect(className).toContain('h-8')
+    expect(className).toContain('h-[30px]')
     expect(className).toContain('mobile:h-11')
     // Inside the card's 1px border and its padding (10px; 8px compact), so the button's edge meets the text's.
     expect(className).toContain('bottom-[11px]')

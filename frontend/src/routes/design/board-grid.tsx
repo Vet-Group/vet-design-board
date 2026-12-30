@@ -3,7 +3,7 @@ import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual'
 import { ArrowDown, ArrowUp, ArrowUpDown, Barcode, Calendar, ChevronDown, ChevronRight, CircleChevronDown, CircleDot, Columns3, Flag, Hash, ListTree, Maximize2, Package, Pencil, Rows3, Store, TrendingUp, Type, User, type LucideIcon } from 'lucide-react'
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { Badge, Button, Checkbox, DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger, MOBILE_QUERY, Popover, PopoverContent, PopoverTrigger, Skeleton, cn, formatDate, formatNumber, formatServerDatetime, personColours, useMediaQuery, type UiError } from '@vet/ui'
+import { Badge, Button, Checkbox, DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger, MOBILE_QUERY, Popover, PopoverContent, PopoverTrigger, Skeleton, cn, formatDate, formatNumber, formatServerDatetime, personColours, storeTone, useMediaQuery, type UiError } from '@vet/ui'
 import { PriorityChip, SalesChip } from '../../components/task/banners'
 import { StatusTag } from '../../components/task-tags'
 import { columnOf, DESIGN_COLUMNS, DESIGN_GRID_SORT_LIMIT, DESIGN_PRIORITY_LABEL, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, skuLabel, type DesignGrid } from '../../lib/design-board-api'
@@ -170,7 +170,7 @@ function groupOf(by: GridGroup, found: DesignGridGroup, options: DesignBoardOpti
     case 'designer': {
       // Nobody's tasks first: they are the ones waiting for someone.
       const label = key ? found.label || key : 'Chưa giao'
-      return { key, label, rank: key ? 1 : 0, head: key ? <Person user={key} name={label} /> : <span className="text-label text-secondary">{label}</span> }
+      return { key, label, rank: key ? 1 : 0, head: key ? <Person user={key} name={label} /> : <span className="text-muted">{label}</span> }
     }
     case 'design_store': {
       const label = key ? storeLabel(options, key) : 'Không có store'
@@ -196,7 +196,7 @@ function Person({ user, name }: { user: string; name: string }) {
   return (
     // A block, not an inline box: an inline one is as wide as the whole name, which then spills into the next cell.
     <span className="flex min-w-0 max-w-full items-center gap-1.5">
-      <span aria-hidden className="grid size-5 flex-none place-items-center rounded-full text-xs font-semibold" style={{ color, background }}>
+      <span aria-hidden className="grid size-5 flex-none place-items-center rounded-full text-[10px] font-semibold" style={{ color, background }}>
         {nameInitials(name)}
       </span>
       <span className="truncate">{name}</span>
@@ -204,7 +204,7 @@ function Person({ user, name }: { user: string; name: string }) {
   )
 }
 
-const DASH = <span className="text-secondary">—</span>
+const DASH = <span className="text-muted">—</span>
 // A missing value sorts last whichever way the column is sorted.
 const orNothing = <T,>(value: T | null | undefined): T | undefined => (value === null || value === '' ? undefined : value)
 
@@ -268,11 +268,11 @@ function gridColumns(options: DesignBoardOptions | null, withSales: boolean, lin
                 event.currentTarget.hidden = true
               }}
               style={{ width: cover, height: cover }}
-              className="flex-none rounded-md border border-divider bg-app object-contain"
+              className="flex-none rounded-[6px] border border-divider bg-app object-contain"
             />
           ) : null}
           {/* The cell takes the keyboard's focus (Enter or Space opens the task); the button is for the pointer. */}
-          <button type="button" tabIndex={-1} data-task={row.original.name} onClick={() => onOpen(row.original.name)} className={cn('min-w-0 text-left text-sm font-semibold', row.original.sku ? 'font-mono [overflow-wrap:anywhere]' : 'text-secondary')}>
+          <button type="button" tabIndex={-1} data-task={row.original.name} onClick={() => onOpen(row.original.name)} className={cn('min-w-0 text-left text-[13px] font-semibold', row.original.sku ? 'font-mono [overflow-wrap:anywhere]' : 'text-muted')}>
             {row.original.sku ? <SkuText sku={row.original.sku} /> : skuLabel(row.original.sku)}
           </button>
         </ListCoverPreview>
@@ -292,7 +292,7 @@ function gridColumns(options: DesignBoardOptions | null, withSales: boolean, lin
       size: 140,
       accessorFn: (row) => orNothing(row.designer_name || row.designer),
       sortUndefined: 'last',
-      cell: ({ row }) => (row.original.designer ? <Person user={row.original.designer} name={row.original.designer_name || row.original.designer} /> : <span className="text-label text-secondary">Chưa giao</span>),
+      cell: ({ row }) => (row.original.designer ? <Person user={row.original.designer} name={row.original.designer_name || row.original.designer} /> : <span className="text-muted">Chưa giao</span>),
     },
     {
       id: 'deadline',
@@ -323,11 +323,12 @@ function gridColumns(options: DesignBoardOptions | null, withSales: boolean, lin
       size: 130,
       accessorFn: (row) => orNothing(row.design_store && storeLabel(options, row.design_store)),
       sortUndefined: 'last',
-      // A store reads as a light navy tag, as the stores do everywhere else.
+      // A store reads as a tag in its own colour, as the stores do everywhere else.
       cell: ({ row }) =>
         row.original.design_store ? (
           <span
-            className="inline-block max-w-full truncate rounded-pill bg-navy-100 px-2 py-px align-top text-xs font-medium text-heading"
+            style={{ color: `var(--vet-store-${storeTone(row.original.design_store)})`, background: `var(--vet-store-${storeTone(row.original.design_store)}-bg)` }}
+            className="inline-block max-w-full truncate rounded-pill px-2 py-px align-top text-[12px] font-medium"
           >
             {storeLabel(options, row.original.design_store)}
           </span>
@@ -476,7 +477,7 @@ interface GridRowProps {
   act: CellActions
 }
 
-const EDIT_MARK = 'pointer-events-none absolute right-1.5 top-2 size-3.5 text-secondary group-hover/cell:text-fg group-focus/cell:text-fg'
+const EDIT_MARK = 'pointer-events-none absolute right-1.5 top-2 size-3.5 text-muted group-hover/cell:text-fg-2 group-focus/cell:text-fg-2'
 
 /** One row. Memoised: a move of the focus or of the editor draws the rows it concerns, not the thousand others. */
 const GridRow = memo(function GridRow({ row, itemKey, number, index, at, measure, stopCol, options, editing, phone, editor, busy, act }: GridRowProps) {
@@ -493,7 +494,7 @@ const GridRow = memo(function GridRow({ row, itemKey, number, index, at, measure
       // The margin keeps a row that comes into view clear of the pinned header and footer.
       className={cn('group scroll-my-10', phone && 'cursor-pointer')}
     >
-      <td role="gridcell" className={cn('sticky left-0 z-[1] border-b border-r border-divider px-2 py-1.5 text-right align-top text-xs tabular-nums text-muted', tint)}>
+      <td role="gridcell" className={cn('sticky left-0 z-[1] border-b border-r border-divider px-2 py-1.5 text-right align-top text-[12px] tabular-nums text-muted', tint)}>
         <span className="group-focus-within:invisible group-hover:invisible">{formatNumber(number)}</span>
         {/* Where a Lark Base grid has "Expand Details": always there for the keyboard, seen on the row's hover and focus. */}
         <button
@@ -532,7 +533,7 @@ const GridRow = memo(function GridRow({ row, itemKey, number, index, at, measure
             onClick={can && isPicked(field) && !opened ? (event) => ownClick(event) && act.edit(row.id, field, null) : undefined}
             onDoubleClick={can && !isPicked(field) && !opened ? (event) => ownClick(event) && act.edit(row.id, field, null) : undefined}
             className={cn(
-              'group/cell border-b border-r border-divider px-2 py-1.5 align-top text-sm outline-none last:border-r-0 focus:outline-2 focus:-outline-offset-2 focus:outline-accent',
+              'group/cell border-b border-r border-divider px-2 py-1.5 align-top text-[13px] outline-none last:border-r-0 focus:outline-2 focus:-outline-offset-2 focus:outline-accent',
               tint,
               END.has(id) && 'text-right',
               id === 'sku' ? 'sticky z-[1]' : 'relative',
@@ -1023,16 +1024,16 @@ export function BoardGrid({
         drawn.push(
           <tr key={item.key} ref={virtual.measureElement} data-index={place.index} data-key={item.key} aria-rowindex={item.at}>
             <th scope="row" colSpan={visible.length + 1} className="border-b border-divider bg-app p-0 text-left font-normal">
-              <button type="button" aria-expanded={!folded} onClick={() => toggle(item.entry)} className="sticky left-0 flex items-center gap-2 px-2 py-1.5 text-sm">
+              <button type="button" aria-expanded={!folded} onClick={() => toggle(item.entry)} className="sticky left-0 flex items-center gap-2 px-2 py-1.5 text-[13px]">
                 {folded ? <ChevronRight aria-hidden className="size-4" /> : <ChevronDown aria-hidden className="size-4" />}
                 {item.entry.head}
-                <span aria-hidden className="tabular-nums text-secondary">
+                <span aria-hidden className="tabular-nums text-muted">
                   {formatNumber(item.entry.count)}
                 </span>
                 <span className="sr-only">, {formatNumber(item.entry.count)} task</span>
                 {item.entry.points > 0 ? (
                   <>
-                    <span aria-hidden className="tabular-nums text-secondary">
+                    <span aria-hidden className="tabular-nums text-muted">
                       · {formatNumber(item.entry.points)} điểm
                     </span>
                     <span className="sr-only">, {formatNumber(item.entry.points)} điểm đã xong</span>
@@ -1096,7 +1097,7 @@ export function BoardGrid({
           </Button>
         ) : null}
       </div>
-      <div ref={scroller} onScroll={() => setTip(null)} className="max-h-[calc(100dvh-240px)] min-h-60 overflow-auto rounded-card border border-divider bg-surface">
+      <div ref={scroller} onScroll={() => setTip(null)} className="max-h-[calc(100dvh-240px)] min-h-[240px] overflow-auto rounded-card border border-divider bg-surface">
         <table
           ref={tableRef}
           role="grid"
@@ -1114,7 +1115,7 @@ export function BoardGrid({
           </colgroup>
           <thead>
             <tr aria-rowindex={1}>
-              <th scope="col" className="sticky left-0 top-0 z-[3] border-b border-r border-divider bg-app px-2 py-2 text-right text-xs font-medium text-secondary">
+              <th scope="col" className="sticky left-0 top-0 z-[3] border-b border-r border-divider bg-app px-2 py-2 text-right text-[12px] font-medium text-muted">
                 <span aria-hidden>#</span>
                 <span className="sr-only">Số thứ tự</span>
               </th>
@@ -1127,12 +1128,12 @@ export function BoardGrid({
                     key={header.id}
                     scope="col"
                     aria-sort={sort === 'asc' ? 'ascending' : sort === 'desc' ? 'descending' : undefined}
-                    className={cn('sticky top-0 border-b border-r border-divider bg-app px-2 py-2 text-left text-sm font-medium last:border-r-0', header.column.id === 'sku' ? 'z-[3]' : 'z-[2]', END.has(header.column.id) && 'text-right')}
+                    className={cn('sticky top-0 border-b border-r border-divider bg-app px-2 py-2 text-left text-[12.5px] font-medium last:border-r-0', header.column.id === 'sku' ? 'z-[3]' : 'z-[2]', END.has(header.column.id) && 'text-right')}
                     style={pinned(header.column.id)}
                   >
                     <button type="button" onClick={header.column.getToggleSortingHandler()} className={cn('inline-flex max-w-full items-center gap-1', END.has(header.column.id) && 'flex-row-reverse')}>
                       {/* The icon stays before the name, also where a number column lays its header out from the right. */}
-                      {Kind ? <Kind aria-hidden className={cn('size-3.5 flex-none text-secondary', END.has(header.column.id) && 'order-1')} /> : null}
+                      {Kind ? <Kind aria-hidden className={cn('size-3.5 flex-none text-muted', END.has(header.column.id) && 'order-1')} /> : null}
                       <span className="truncate">{label}</span>
                       {sort === 'asc' ? <ArrowUp aria-hidden className="size-3.5 flex-none" /> : sort === 'desc' ? <ArrowDown aria-hidden className="size-3.5 flex-none" /> : null}
                     </button>
@@ -1155,7 +1156,7 @@ export function BoardGrid({
                       onTouchStart={header.getResizeHandler()}
                       onDoubleClick={() => header.column.resetSize()}
                       style={header.column.getIsResizing() ? { transform: `translateX(${resizing.deltaOffset ?? 0}px)` } : undefined}
-                      className={cn('absolute -right-1 top-0 z-[1] h-full w-2 cursor-col-resize touch-none select-none hover:bg-line-strong focus-visible:bg-accent focus-visible:-outline-offset-2', header.column.getIsResizing() && 'bg-accent')}
+                      className={cn('absolute -right-1 top-0 z-[1] h-full w-2 cursor-col-resize touch-none select-none hover:bg-line-strong focus-visible:bg-accent focus-visible:outline-none', header.column.getIsResizing() && 'bg-accent')}
                     />
                   </th>
                 )
@@ -1172,7 +1173,7 @@ export function BoardGrid({
                 return (
                   <td
                     key={column.id}
-                    className={cn('sticky bottom-0 border-r border-t border-divider bg-app px-2 py-1.5 text-sm tabular-nums text-secondary last:border-r-0', column.id === 'sku' ? 'z-[3] font-medium text-ink' : 'z-[2]', END.has(column.id) && 'text-right')}
+                    className={cn('sticky bottom-0 border-r border-t border-divider bg-app px-2 py-1.5 text-[12.5px] tabular-nums text-muted last:border-r-0', column.id === 'sku' ? 'z-[3] font-medium text-ink' : 'z-[2]', END.has(column.id) && 'text-right')}
                     style={pinned(column.id)}
                   >
                     {/* The server adds the rounds and the points up over every task; the orders, over the rows it read. */}
@@ -1192,7 +1193,7 @@ export function BoardGrid({
         </table>
       </div>
       {totals.truncated && totals.groups ? (
-        <p className="m-0 text-sm text-muted">
+        <p className="m-0 text-[12.5px] text-muted">
           Mỗi nhóm chỉ đếm và cộng điểm trên {formatNumber(DESIGN_GRID_SORT_LIMIT)} task đầu (task trên bảng trước, rồi theo hạn); hàng Tổng cộng lượt gửi{pointsAbove ? '' : ' và điểm'} trên mọi task.
         </p>
       ) : null}
@@ -1202,7 +1203,7 @@ export function BoardGrid({
               aria-hidden
               data-grid-tip
               style={{ left: tip.left, top: tip.top }}
-              className={cn('pointer-events-none fixed z-50 max-w-[280px] rounded-control bg-ink px-2 py-1 text-sm text-on-ink shadow-md', tip.above && '-translate-y-full')}
+              className={cn('pointer-events-none fixed z-50 max-w-[280px] rounded-control bg-ink px-2 py-1 text-[12.5px] text-on-ink shadow-md', tip.above && '-translate-y-full')}
             >
               {tip.text}
             </div>,
@@ -1254,9 +1255,9 @@ function GridMore({ columns, shown, total, loading, error, itemKey, index, measu
   }
   return (
     <tr ref={measure} data-index={index} data-key={itemKey}>
-      <td ref={ref} colSpan={columns} className="border-b border-divider px-2 py-1.5 text-sm">
+      <td ref={ref} colSpan={columns} className="border-b border-divider px-2 py-1.5 text-[12.5px]">
         <span className="sticky left-2 inline-flex items-center gap-3">
-          <span role="status" className="tabular-nums text-secondary">
+          <span role="status" className="tabular-nums text-muted">
             Đang hiện {formatNumber(shown)}/{formatNumber(total)}
           </span>
           {/* Not `disabled` while loading: a disabled button drops the keyboard's focus. */}
@@ -1337,7 +1338,7 @@ function ColumnsMenu({ table, prefs, onChange }: { table: Table<DesignTaskRow>; 
             return (
               <li key={id} className="flex items-center gap-2 rounded-control px-1.5 py-1 hover:bg-app">
                 <Checkbox id={box} checked={column.getIsVisible()} onCheckedChange={(on) => onChange({ hidden: on === true ? prefs.hidden.filter((entry) => entry !== id) : [...prefs.hidden, id] })} />
-                <label htmlFor={box} className="flex-1 text-sm">
+                <label htmlFor={box} className="flex-1 text-[13px]">
                   {label}
                 </label>
                 <Button size="sm" variant="ghost" className="size-7 px-0" aria-label={`Đưa ${label} lên`} disabled={index === 0} onClick={() => move(id, -1)}>

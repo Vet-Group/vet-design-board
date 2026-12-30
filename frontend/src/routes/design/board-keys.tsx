@@ -343,7 +343,7 @@ export function ShortcutHint({ open, onOpenChange, mayDecide, mayCreate, maySele
         </Button>
       </PopoverTrigger>
       <PopoverContent align="end" aria-label="Phím tắt của bảng" className="p-3">
-        <dl className="m-0 grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-1.5 text-sm">
+        <dl className="m-0 grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-1.5 text-[13px]">
           {SHORTCUTS.filter((entry) => (mayDecide || !entry.lead) && (mayCreate || !entry.create) && (maySelect || !entry.select)).map((entry) => (
             <div key={entry.text} className="contents">
               <dt className="flex gap-1">

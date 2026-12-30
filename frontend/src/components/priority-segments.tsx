@@ -5,7 +5,7 @@ import type { DesignPriority } from '../types/design-board'
 
 /** The tones the cards of the board give to a high and an urgent task (`PriorityChip`), on the chosen segment. */
 const CHOSEN: Record<DesignPriority, string> = {
-  0: 'has-[:checked]:border-heading has-[:checked]:bg-surface has-[:checked]:text-heading',
+  0: 'has-[:checked]:border-fg has-[:checked]:bg-surface has-[:checked]:text-fg',
   1: 'has-[:checked]:border-attention-dot has-[:checked]:bg-attention-bg has-[:checked]:text-attention',
   2: 'has-[:checked]:border-critical-line has-[:checked]:bg-critical-bg has-[:checked]:text-critical',
 }
@@ -22,8 +22,8 @@ export function PrioritySegments({ value, onChange, labelledBy }: { value: Desig
         <label
           key={level}
           className={cn(
-            'flex min-w-0 cursor-pointer items-center justify-center rounded-md border border-transparent px-1.5 text-sm text-fg transition-colors hover:text-heading',
-            'has-[:checked]:font-semibold has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-heading',
+            'flex min-w-0 cursor-pointer items-center justify-center rounded-[6px] border border-transparent px-1.5 text-[13px] text-fg-2 transition-colors hover:text-fg',
+            'has-[:checked]:font-semibold has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-fg',
             CHOSEN[level],
           )}
         >

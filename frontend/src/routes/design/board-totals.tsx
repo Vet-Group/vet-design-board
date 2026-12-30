@@ -56,7 +56,7 @@ export function FilterTotals({ totals, loading = false, error = null, quiet = fa
   if (!sources.length) return null
   return (
     // `quiet` is the copy of the line that shows while the panel is open: the line behind it is the one that speaks.
-    <div role={quiet ? undefined : 'status'} aria-hidden={quiet || undefined} aria-atomic={quiet ? undefined : true} aria-busy={loading || undefined} className={`flex min-w-0 flex-wrap items-center gap-x-4 gap-y-0.5 text-sm tabular-nums text-secondary transition-opacity duration-150 ${loading ? 'opacity-50' : ''}`}>
+    <div role={quiet ? undefined : 'status'} aria-hidden={quiet || undefined} aria-atomic={quiet ? undefined : true} aria-busy={loading || undefined} className={`flex min-w-0 flex-wrap items-center gap-x-4 gap-y-0.5 text-[12.5px] tabular-nums text-muted transition-opacity duration-150 ${loading ? 'opacity-50' : ''}`}>
       {quiet ? null : <span className="sr-only">{spoken}</span>}
       {drawn.map((entry) => (
         <Source key={entry.label} label={entry.label} total={entry.total} tasksBelow={single && entry.total !== totals.lark_unmapped} />

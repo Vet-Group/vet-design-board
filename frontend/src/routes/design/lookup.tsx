@@ -192,7 +192,7 @@ function LookupScreen({ mayCreate: mayAsk, mayGrid }: { mayCreate: boolean; mayG
 
   const empty = (
     <div className="grid justify-items-center gap-3 px-4 py-10 text-center">
-      <p className="m-0 text-base font-medium text-fg">{tags.length ? 'Không có task nào khớp bộ lọc' : 'Chưa có task nào'}</p>
+      <p className="m-0 text-[14px] font-medium text-fg">{tags.length ? 'Không có task nào khớp bộ lọc' : 'Chưa có task nào'}</p>
       {tags.length ? <Button onClick={clearAll}>Xoá lọc</Button> : null}
     </div>
   )
@@ -239,7 +239,7 @@ function LookupScreen({ mayCreate: mayAsk, mayGrid }: { mayCreate: boolean; mayG
         )}
       </div>
       {/* The same height with and without a filter: the list under it never moves. */}
-      <div className="my-1.5 flex min-h-11 items-center justify-between gap-3 text-sm text-muted mobile:flex-wrap mobile:gap-y-1">
+      <div className="my-1.5 flex min-h-11 items-center justify-between gap-3 text-[13px] text-muted mobile:flex-wrap mobile:gap-y-1">
         <div className="flex min-w-0 items-center gap-2 overflow-x-auto whitespace-nowrap [scrollbar-width:none]">
           {tags.length ? (
             <>
@@ -419,7 +419,7 @@ function lookupColumns(stores: readonly DesignStoreOption[], context: ListContex
           state={context}
           sub={<TaskCodes task={task} />}
           picture={
-            <button type="button" aria-label={`Xem nhanh ${taskTitle(task)}`} title="Xem nhanh" onClick={() => onPeek(task)} className="shrink-0 cursor-zoom-in rounded-md border-0 bg-transparent p-0">
+            <button type="button" aria-label={`Xem nhanh ${taskTitle(task)}`} title="Xem nhanh" onClick={() => onPeek(task)} className="shrink-0 cursor-zoom-in rounded-[6px] border-0 bg-transparent p-0">
               <TaskPicture task={task} className="size-12" />
             </button>
           }
@@ -492,7 +492,7 @@ function FiltersForm({ picks, onApply, onClear }: { picks: PickFilter[]; onApply
           Xoá lọc
         </Button>
         {/* Only what was changed here: a filter of the address with no control stays. */}
-        <Button size="touch" variant="lead" onClick={() => onApply(Object.assign({}, ...picks.filter((pick) => draft[pick.key] !== undefined).map((pick) => pick.patch(draft[pick.key] ?? ''))) as LookupPatch)}>
+        <Button size="touch" variant="primary" onClick={() => onApply(Object.assign({}, ...picks.filter((pick) => draft[pick.key] !== undefined).map((pick) => pick.patch(draft[pick.key] ?? ''))) as LookupPatch)}>
           Áp dụng
         </Button>
       </DialogFooter>

@@ -114,11 +114,11 @@ export function TimeField({ id, value, onChange, onValidityChange, children }: {
           onKeyDown={onKey}
           className={cn(controlClass, 'h-8 w-[84px] text-center tabular-nums mobile:h-11 aria-[invalid=true]:border-danger')}
         />
-        <span className="whitespace-nowrap text-sm text-secondary">giờ VN</span>
+        <span className="whitespace-nowrap text-[12.5px] text-muted">giờ VN</span>
         {children}
       </div>
       {bad ? (
-        <span id={`${id}-error`} role="alert" className="text-sm text-danger-strong">
+        <span id={`${id}-error`} role="alert" className="text-[12.5px] text-danger-strong">
           Giờ từ 00:00 đến 23:59
         </span>
       ) : null}

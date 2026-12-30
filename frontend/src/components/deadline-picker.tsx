@@ -142,7 +142,7 @@ export function DeadlinePicker({ value, onChange, disabled = false, onTimeValidi
           initialTime={lastTime}
           onTimeValidityChange={validity}
           footer={
-            <Button size="sm" variant="lead" className="ml-auto mobile:h-11" disabled={!timeValid} onClick={() => setOpen(false)}>
+            <Button size="sm" variant="primary" className="ml-auto mobile:h-11" disabled={!timeValid} onClick={() => setOpen(false)}>
               Xong
             </Button>
           }

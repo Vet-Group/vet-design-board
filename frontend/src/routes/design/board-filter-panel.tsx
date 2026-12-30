@@ -16,7 +16,7 @@ export function Section({ title, children }: { title: string; children: ReactNod
   const id = useId()
   return (
     <section role="group" aria-labelledby={id} className="flex min-w-0 flex-col gap-2">
-      <h3 id={id} className="m-0 text-sm font-medium text-secondary">
+      <h3 id={id} className="m-0 text-[12.5px] font-medium text-muted">
         {title}
       </h3>
       <div className="grid min-w-0 grid-cols-2 gap-x-3 gap-y-3 mobile:grid-cols-1">{children}</div>
@@ -29,7 +29,7 @@ function Field({ label, wide, children }: { label: string; wide?: boolean; child
   const id = useId()
   return (
     <div className={`flex min-w-0 flex-col gap-1 ${wide ? 'col-span-2 mobile:col-span-1' : ''}`}>
-      <span id={id} className="text-sm">
+      <span id={id} className="text-[13px]">
         {label}
       </span>
       {children({ 'aria-labelledby': id })}
@@ -66,7 +66,7 @@ function Choice<T extends string>({ label, choices, value, all, onChange }: { la
 function Pick({ label, all, choices, value, onChange }: { label: string; all: string; choices: ComboOption[]; value: string | null; onChange: (next: string | null) => void }) {
   return (
     <Field label={label}>
-      {(aria) => <Combobox {...aria} options={[{ value: '', label: all }, ...choices]} value={value ?? ''} onChange={(next) => onChange(next || null)} className={value ? 'w-full border-heading font-medium' : 'w-full'} />}
+      {(aria) => <Combobox {...aria} options={[{ value: '', label: all }, ...choices]} value={value ?? ''} onChange={(next) => onChange(next || null)} className={value ? 'w-full border-fg font-medium' : 'w-full'} />}
     </Field>
   )
 }

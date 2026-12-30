@@ -310,7 +310,7 @@ function FirstSentence({ waiting, failed, summary }: { waiting: number | null; f
   if (waiting === null) return failed ? null : <Skeleton className="h-[21px] w-80 max-w-full" />
   const holding = summary ? summary.counts.todo + summary.counts.in_progress + summary.counts.returned : null
   return (
-    <p className="m-0 min-h-[21px] text-base leading-[21px] text-fg-2">
+    <p className="m-0 min-h-[21px] text-[14px] leading-[21px] text-fg-2">
       {waiting ? `${formatNumber(waiting)} yêu cầu chờ người nhận. ` : null}
       {holding === null ? null : holding ? `Bạn đang giữ ${formatNumber(holding)} việc` : 'Bạn chưa giữ việc nào.'}
       {holding && summary?.overdue ? (
@@ -360,7 +360,7 @@ function ClaimCard({
       <span className={cn('relative grid h-[134px] place-items-center overflow-hidden rounded-control bg-app transition-opacity duration-150 motion-reduce:transition-none', lost && 'opacity-45')}>
         <TilePicture task={task} />
       </span>
-      <div className="flex min-w-0 flex-col items-start gap-0.5 text-sm leading-5">
+      <div className="flex min-w-0 flex-col items-start gap-0.5 text-[13px] leading-5">
         <h3 title={title} className="m-0 line-clamp-2 text-[14.5px] font-semibold leading-snug [overflow-wrap:anywhere]">
           <Link to={designTaskPath(task.name)} state={context} tabIndex={skip} className="text-fg after:absolute after:inset-0 after:rounded-card hover:text-fg">
             {title}
