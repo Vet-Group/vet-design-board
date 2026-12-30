@@ -112,9 +112,7 @@ deploy together, in one image:
 - `rehearsal.py` counts the board's rows and the records that point at them, before and after (`snapshot`,
   `compare`). `.github/rehearsal.sh` rehearses the move and its rollback on a test site (with `vet_erp` at
   `.github/erp-before-ref` before the move); CI no longer runs it, as the move runs in production since erp v0.6.51.
-  A rehearsal on a copy of a real site is run by hand, never on production
-  or the preview bench. The staging drills (downtime of a code-only deploy, the real `remove-from-installed-apps`
-  rollback) are written in the same runbook and run by the owner's deploy window.
+  A rehearsal on a copy of a real site is run by hand on a test bench, never on production.
 
 ## Rules for changes
 
