@@ -124,7 +124,7 @@ function Pick({ picker, label, multiple = false, off = picker.busy, onPick }: { 
 
 const Left = ({ text }: { text: string | null }) =>
   text ? (
-    <p role="status" className="m-0 text-[13px] text-warn">
+    <p role="status" className="m-0 text-sm text-warn">
       {text}
     </p>
   ) : null
@@ -148,7 +148,7 @@ export function DropFrame({ picker, name, title, lines, wanted }: { picker: File
         picker.add(Array.from(event.dataTransfer.files))
       }}
       className={cn(
-        'grid size-full place-items-center rounded-[10px] border-2 border-dashed bg-selected px-6 text-center transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring',
+        'grid size-full place-items-center rounded-icon border-2 border-dashed bg-selected px-6 text-center transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring',
         over ? 'border-ink' : wanted ? 'border-danger' : 'border-line-control hover:border-ink',
         picker.busy ? 'cursor-not-allowed opacity-60' : 'cursor-pointer',
       )}
@@ -157,12 +157,12 @@ export function DropFrame({ picker, name, title, lines, wanted }: { picker: File
         <CloudUpload className="size-[34px] text-icon" strokeWidth={1.5} aria-hidden />
         <b className="text-[17px] font-semibold">{title}</b>
         {lines.map((line) => (
-          <span key={line} className="text-balance text-[14px] text-muted">
+          <span key={line} className="text-balance text-base text-muted">
             {line}
           </span>
         ))}
         {wanted ? (
-          <span role="alert" className="text-[13px] font-medium text-danger-strong">
+          <span role="alert" className="text-sm font-medium text-danger-strong">
             {wanted}
           </span>
         ) : null}
@@ -216,15 +216,15 @@ export function FileRows({
             const sent = progress?.[index]
             return (
               <li key={url || index} className="grid min-w-0 grid-cols-1 gap-1.5">
-                <div className="relative flex min-w-0 items-center gap-2.5 overflow-hidden rounded-[10px] border border-line p-[7px]">
-                  <span className={cn('grid size-[46px] shrink-0 place-items-center overflow-hidden rounded-[6px]', file.type.startsWith('image/') ? CHECKER : 'bg-app')}>
+                <div className="relative flex min-w-0 items-center gap-2.5 overflow-hidden rounded-icon border border-line p-[7px]">
+                  <span className={cn('grid size-[46px] shrink-0 place-items-center overflow-hidden rounded-md', file.type.startsWith('image/') ? CHECKER : 'bg-app')}>
                     {file.type.startsWith('image/') ? <img src={url} alt="" decoding="async" className="size-full object-cover" /> : <FileText className="size-5 text-icon" aria-hidden />}
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[14px] font-medium" title={file.name}>
+                    <span className="block truncate text-base font-medium" title={file.name}>
                       {file.name}
                     </span>
-                    <span className="flex flex-wrap items-center gap-x-2 text-[13px] text-muted">
+                    <span className="flex flex-wrap items-center gap-x-2 text-sm text-muted">
                       <span className="tabular-nums">{sent === undefined ? megabytes(file.size) : `Đang gửi ${Math.round(sent * 100)}%`}</span>
                       {picker.busy ? null : (
                         <>
@@ -232,7 +232,7 @@ export function FileRows({
                             Đổi file
                             <Pick picker={picker} label={`Đổi ${file.name}`} onPick={(by) => picker.replace(file, by)} />
                           </label>
-                          <button type="button" aria-label={`Bỏ ${file.name}`} className={cn(LINK, 'border-0 bg-transparent p-0 text-[13px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring mobile:py-2')} onClick={() => picker.remove(file)}>
+                          <button type="button" aria-label={`Bỏ ${file.name}`} className={cn(LINK, 'border-0 bg-transparent p-0 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring mobile:py-2')} onClick={() => picker.remove(file)}>
                             Bỏ
                           </button>
                         </>
@@ -251,7 +251,7 @@ export function FileRows({
                   ) : null}
                 </div>
                 {!checksOf ? null : (
-                <ul aria-label={`Kiểm tra ${file.name}`} className="m-0 flex list-none flex-wrap gap-x-3.5 gap-y-1 p-0 text-[13px]">
+                <ul aria-label={`Kiểm tra ${file.name}`} className="m-0 flex list-none flex-wrap gap-x-3.5 gap-y-1 p-0 text-sm">
                   {(checks ?? [{ level: 'info' as const, text: 'Đang đọc file' }]).map(({ level, text }) => {
                     const Sign = SIGN[level]
                     return (
@@ -263,7 +263,7 @@ export function FileRows({
                   })}
                 </ul>
                 )}
-                {checks?.some((check) => check.soft) ? <p className="m-0 rounded-control bg-warn-bg px-3 py-2 text-[13px] text-warn">File này in ra có thể bị mờ. Vẫn gửi được, nhưng nên xuất lại đúng cỡ.</p> : null}
+                {checks?.some((check) => check.soft) ? <p className="m-0 rounded-control bg-warn-bg px-3 py-2 text-sm text-warn">File này in ra có thể bị mờ. Vẫn gửi được, nhưng nên xuất lại đúng cỡ.</p> : null}
               </li>
             )
           })}
@@ -271,8 +271,8 @@ export function FileRows({
       ) : typeof empty !== 'string' ? (
         empty
       ) : (
-        <div className="flex min-w-0 items-center gap-2.5 rounded-[10px] border border-dashed border-line p-[7px] text-[14px] text-muted">
-          <span className="grid size-[46px] shrink-0 place-items-center rounded-[6px] bg-app">
+        <div className="flex min-w-0 items-center gap-2.5 rounded-icon border border-dashed border-line p-[7px] text-base text-muted">
+          <span className="grid size-[46px] shrink-0 place-items-center rounded-md bg-app">
             <FileText className="size-[18px] text-icon" aria-hidden />
           </span>
           {empty}
@@ -300,11 +300,11 @@ export function PickRow({ picker, name, icon: Icon, children }: { picker: FilePi
     <>
       <label
         className={cn(
-          'flex min-w-0 items-center gap-2.5 rounded-[10px] border border-dashed border-line-control p-[7px] text-[14px] transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring',
+          'flex min-w-0 items-center gap-2.5 rounded-icon border border-dashed border-line-control p-[7px] text-base transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring',
           off ? 'cursor-not-allowed opacity-60' : 'cursor-pointer hover:border-ink',
         )}
       >
-        <span className="grid size-[46px] shrink-0 place-items-center rounded-[6px] bg-app">
+        <span className="grid size-[46px] shrink-0 place-items-center rounded-md bg-app">
           <Icon className="size-[18px] text-icon" aria-hidden />
         </span>
         {children}

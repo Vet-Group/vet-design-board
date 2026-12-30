@@ -26,7 +26,6 @@ import {
   isFutureLocal,
   parseServerDatetime,
   personColours,
-  storeTone,
   toDatetimeLocal,
   useDebounced,
 } from '@vet/ui'
@@ -95,7 +94,7 @@ export function Step({
   }, [])
   return (
     <section ref={frame} aria-label={plain ? undefined : title} className={cn('flex flex-col gap-3', !plain && 'rounded-card border border-line p-3')} onKeyDown={onSubmitKey ? (event) => submitKey(event, onSubmitKey) : undefined}>
-      {plain ? null : <h3 className="m-0 text-[14px] font-semibold">{title}</h3>}
+      {plain ? null : <h3 className="m-0 text-base font-semibold">{title}</h3>}
       {error ? <ErrorNotice error={error} written={written} /> : null}
       {children}
       <div className="flex flex-wrap justify-end gap-2">{buttons}</div>
@@ -190,7 +189,7 @@ function Section({ title, wide = false, children }: { title: string; wide?: bool
   const heading = useId()
   return (
     <div role="group" aria-labelledby={heading} className="flex flex-col gap-2.5">
-      <h4 id={heading} className="m-0 border-b border-divider pb-1 text-[12.5px] font-semibold text-fg-2">{title}</h4>
+      <h4 id={heading} className="m-0 border-b border-divider pb-1 text-sm font-semibold text-fg">{title}</h4>
       <div className={cn('grid gap-3', wide ? 'grid-cols-2 mobile:grid-cols-1' : 'grid-cols-1')}>{children}</div>
     </div>
   )
@@ -237,7 +236,7 @@ export function CategoryPicker({
 function Avatar({ name, label }: { name: string; label: string }) {
   const tone = personColours(name)
   return (
-    <span aria-hidden style={{ color: tone.color, background: tone.background }} className="grid size-5 flex-none place-items-center rounded-full text-[9.5px] font-semibold">
+    <span aria-hidden style={{ color: tone.color, background: tone.background }} className="grid size-5 flex-none place-items-center rounded-full text-xs font-semibold">
       {initials(label)}
     </span>
   )
@@ -300,9 +299,9 @@ function PickedImage({ file, progress, onRemove }: { file: File; progress?: numb
   }, [file, picture])
   const percent = progress === undefined ? null : Math.round(progress * 100)
   return (
-    <li className="flex items-center gap-2 text-[13px]">
-      <span className="grid size-10 shrink-0 place-items-center overflow-hidden rounded-[8px] border border-line bg-app">
-        {picture ? <img ref={image} alt="" width={40} height={40} decoding="async" className="size-full object-cover" /> : <span className="text-[11px] font-medium text-muted">PDF</span>}
+    <li className="flex items-center gap-2 text-sm">
+      <span className="grid size-10 shrink-0 place-items-center overflow-hidden rounded-md border border-line bg-app">
+        {picture ? <img ref={image} alt="" width={40} height={40} decoding="async" className="size-full object-cover" /> : <span className="text-xs font-medium text-secondary">PDF</span>}
       </span>
       <span className="flex min-w-0 flex-1 flex-col gap-1">
         <span className="truncate" title={file.name}>
@@ -447,8 +446,8 @@ export function ImagesField({
         >
           {/* A button of its own rather than the browser's, whose "no file chosen" stays after a pick: the input is
               emptied so the same file may be picked again after "Bỏ", and the picked images are listed below. */}
-          <span className="flex flex-wrap items-center gap-2 text-[13px]">
-            <label className="inline-flex cursor-pointer items-center rounded-control border border-line bg-surface px-2.5 py-1.5 text-fg hover:bg-selected has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50 has-[:disabled]:hover:bg-surface has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-fg">
+          <span className="flex flex-wrap items-center gap-2 text-sm">
+            <label className="inline-flex cursor-pointer items-center rounded-control border border-line bg-surface px-2.5 py-1.5 text-heading hover:bg-selected has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50 has-[:disabled]:hover:bg-surface has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-heading">
               Chọn {noun}
               <input
                 type="file"
@@ -465,7 +464,7 @@ export function ImagesField({
                 className="sr-only"
               />
             </label>
-            <span className="text-muted">{files.length ? `Đã chọn ${files.length}/${max} ${noun}` : ''}</span>
+            <span className="text-secondary">{files.length ? `Đã chọn ${files.length}/${max} ${noun}` : ''}</span>
           </span>
         </span>
       </Field>
@@ -550,8 +549,8 @@ function SkuReuse({
       <Field label="Dùng lại mã thiết kế" hint={store ? 'Gõ đầu SKU cùng store và cùng loại việc' : 'Chọn store trước'}>
         <Input value={typed} disabled={!store} onChange={(event) => onTyped(event.target.value)} className="font-mono" autoComplete="off" spellCheck={false} ref={input} />
       </Field>
-      {found.error ? <p className="m-0 text-[12.5px] text-danger-strong">{found.error.detail ?? found.error.title}</p> : null}
-      {query && found.data && fit.length === 0 ? <p className="m-0 text-[12.5px] text-muted">Không có SKU khớp.</p> : null}
+      {found.error ? <p className="m-0 text-sm text-danger-strong">{found.error.detail ?? found.error.title}</p> : null}
+      {query && found.data && fit.length === 0 ? <p className="m-0 text-sm text-secondary">Không có SKU khớp.</p> : null}
       {fit.length ? (
         <div role="radiogroup" aria-label="SKU dùng lại mã thiết kế" className="flex max-h-48 flex-col gap-1.5 overflow-y-auto">
           {fit.map((sku) => (
@@ -681,7 +680,6 @@ function CreateForm({ options, prefill, onClose, onCreated, onOpenTask }: { opti
     value: entry.name,
     label: entry.label || entry.name,
     detail: entry.label && entry.label !== entry.name ? entry.name : undefined,
-    leading: <span aria-hidden style={{ background: `var(--vet-store-${storeTone(entry.name)})` }} className="size-2.5 flex-none rounded-full" />,
   }))
 
   const send = (root?: HTMLElement) => {
@@ -699,7 +697,7 @@ function CreateForm({ options, prefill, onClose, onCreated, onOpenTask }: { opti
         ) : null}
         <Section title="Việc cần làm" wide>
           <fieldset className={cn('m-0 flex min-w-0 flex-col gap-1.5 border-0 p-0', FULL)} disabled={Boolean(fixed)}>
-            <legend className="mb-1.5 p-0 text-[13px] font-medium">Loại việc</legend>
+            <legend className="mb-1.5 p-0 text-sm font-medium">Loại việc</legend>
             <div className="grid grid-cols-2 gap-2">
               {(['design', 'video'] as const).map((type) => (
                 <Option
@@ -761,7 +759,7 @@ function CreateForm({ options, prefill, onClose, onCreated, onOpenTask }: { opti
             // Shown once a design type names it: the type's picker already says which product goes with it.
             <FieldRow label="Sản phẩm">{chosen.product}</FieldRow>
           ) : null}
-          <label className="flex min-h-9 items-center gap-2 self-end text-[13px] font-medium mobile:min-h-11">
+          <label className="flex min-h-9 items-center gap-2 self-end text-sm font-medium mobile:min-h-11">
             <input type="checkbox" className="size-4 accent-accent" checked={personalized} onChange={(event) => setPersonalized(event.target.checked)} />
             Cá nhân hoá
           </label>
@@ -779,7 +777,7 @@ function CreateForm({ options, prefill, onClose, onCreated, onOpenTask }: { opti
                   <ChevronDown className="size-3.5" aria-hidden />
                 </Button>
                 {/* Said beside it, not only in a tooltip: a disabled button tells why it is (workspace rules, part 3). */}
-                {store ? null : <span className="text-[12.5px] text-muted">Chọn store trước</span>}
+                {store ? null : <span className="text-sm text-secondary">Chọn store trước</span>}
               </span>
             )}
           </div>
@@ -808,7 +806,7 @@ function CreateForm({ options, prefill, onClose, onCreated, onOpenTask }: { opti
         />
       </DialogBody>
       <DialogFooter>
-        {missing.length ? <p className="m-0 mr-auto self-center text-[13px] text-muted">Còn thiếu: {missing.map(([, words]) => words).join(', ')}</p> : null}
+        {missing.length ? <p className="m-0 mr-auto self-center text-sm text-secondary">Còn thiếu: {missing.map(([, words]) => words).join(', ')}</p> : null}
         <Button onClick={onClose} disabled={busy}>
           Huỷ
         </Button>
@@ -939,7 +937,7 @@ export function EditBriefStep({ task, options, onBack, onDone }: { task: DesignT
           <Button onClick={onBack} disabled={step.busy}>
             <BackWord />
           </Button>
-          <Button variant="primary" disabled={!ready} aria-keyshortcuts="Control+Enter Meta+Enter" title="Ctrl+Enter" onClick={save}>
+          <Button variant="lead" disabled={!ready} aria-keyshortcuts="Control+Enter Meta+Enter" title="Ctrl+Enter" onClick={save}>
             {step.busy ? 'Đang lưu…' : 'Lưu'}
           </Button>
         </>
@@ -1151,7 +1149,7 @@ function SlotThumb({ slot }: { slot: Slot }) {
     return () => URL.revokeObjectURL(made)
   }, [slot.file])
   return (
-    <span className="grid size-12 shrink-0 place-items-center overflow-hidden rounded-[8px] border border-line bg-app">
+    <span className="grid size-12 shrink-0 place-items-center overflow-hidden rounded-md border border-line bg-app">
       <img ref={image} src={slot.file ? undefined : slot.url} alt="" width={48} height={48} decoding="async" referrerPolicy="no-referrer" className="size-full object-cover" />
     </span>
   )
@@ -1227,7 +1225,7 @@ export function EditResultStep({ task, round: opened, dropped, move, onBack, onD
           <Button onClick={onBack} disabled={step.busy}>
             <BackWord />
           </Button>
-          <Button variant="primary" disabled={!ready || step.busy} onClick={send}>
+          <Button variant="lead" disabled={!ready || step.busy} onClick={send}>
             {step.busy ? 'Đang lưu…' : 'Lưu'}
           </Button>
         </>
@@ -1243,19 +1241,19 @@ export function EditResultStep({ task, round: opened, dropped, move, onBack, onD
             return (
               <li
                 key={slot.key}
-                className={cn('flex items-center gap-2 text-[13px] animate-fade-in transition-[opacity,transform] duration-150', slot.leaving && 'pointer-events-none scale-95 opacity-0')}
+                className={cn('flex items-center gap-2 text-sm animate-fade-in transition-[opacity,transform] duration-150', slot.leaving && 'pointer-events-none scale-95 opacity-0')}
               >
                 <SlotThumb slot={slot} />
                 <span className="flex min-w-0 flex-1 flex-col">
                   <span className="truncate" title={name}>
                     {name}
                   </span>
-                  {slot.file ? <span className="text-[12px] text-muted">Thay cho {fileName(slot.url)}</span> : null}
+                  {slot.file ? <span className="text-xs text-secondary">Thay cho {fileName(slot.url)}</span> : null}
                   {slot.file && progress ? (
                     <progress max={100} value={Math.round((progress[swapped.indexOf(slot)] ?? 0) * 100)} aria-label={`Đang tải ${name}`} className="h-1.5 w-full accent-accent" />
                   ) : null}
                 </span>
-                <label className="inline-flex h-8 cursor-pointer items-center rounded-control border border-line bg-surface px-2.5 text-fg hover:bg-selected has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50 has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-fg mobile:h-11">
+                <label className="inline-flex h-8 cursor-pointer items-center rounded-control border border-line bg-surface px-2.5 text-heading hover:bg-selected has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50 has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-heading mobile:h-11">
                   Thay
                   <input
                     type="file"
@@ -1285,7 +1283,7 @@ export function EditResultStep({ task, round: opened, dropped, move, onBack, onD
       ) : null}
       <div ref={addZone}>
         <ImagesField label="Thêm ảnh" files={added} onChange={setAdded} progress={progress && progress.slice(swapped.length)} max={Math.max(0, MAX_IMAGES - shown - kept.length)} seed={dropped} />
-        {shown ? <p className="m-0 mt-1.5 text-[13px] text-muted">{`Lần gửi này có ${shown} mockup, giữ nguyên, nên nhận tối đa ${MAX_IMAGES - shown} file.`}</p> : null}
+        {shown ? <p className="m-0 mt-1.5 text-sm text-muted">{`Lần gửi này có ${shown} mockup, giữ nguyên, nên nhận tối đa ${MAX_IMAGES - shown} file.`}</p> : null}
       </div>
       <Field label="Ghi chú (không bắt buộc)" hint="Hiện thành bình luận.">
         <Textarea rows={3} maxLength={MAX_NOTE} value={note} onChange={(event) => setNote(event.target.value)} />
@@ -1321,7 +1319,7 @@ export function OrderClaimStep({ popup = false, begins = false, task, options, m
             {popup ? 'Huỷ' : <BackWord />}
           </Button>
           <Button
-            variant="primary"
+            variant="lead"
             disabled={(some && !category) || step.busy}
             onClick={() =>
               void step.run(async () => {
@@ -1359,7 +1357,7 @@ export function AssignStep({ task, options, onBack, onDone }: { task: DesignTask
             <BackWord />
           </Button>
           <Button
-            variant="primary"
+            variant="lead"
             disabled={!designer || designer === task.designer || step.busy}
             aria-describedby={nobody ? why : undefined}
             onClick={() =>
@@ -1435,13 +1433,13 @@ export function AnnotateStep({ task, onBack, onDone }: { task: DesignTaskFields;
           <Button onClick={onBack} disabled={step.busy}>
             <BackWord />
           </Button>
-          <Button variant="primary" disabled={fields.length === 0 || step.busy} onClick={save}>
+          <Button variant="lead" disabled={fields.length === 0 || step.busy} onClick={save}>
             {step.busy ? 'Đang lưu…' : 'Lưu'}
           </Button>
         </>
       }
     >
-      <label className="flex items-center gap-2 text-[13px] font-medium">
+      <label className="flex items-center gap-2 text-sm font-medium">
         <input
           type="checkbox"
           className="size-4 accent-accent"

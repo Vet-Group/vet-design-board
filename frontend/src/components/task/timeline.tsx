@@ -120,18 +120,18 @@ const FIRST = 4
 export function Timeline(said: Said) {
   const [all, setAll] = useState(false)
   const items = timelineItems(said)
-  if (!items.length) return <p className="m-0 text-[13.5px] text-muted">Chưa có trao đổi nào.</p>
+  if (!items.length) return <p className="m-0 text-sm text-muted">Chưa có trao đổi nào.</p>
   const shown = all ? items : items.slice(0, FIRST)
   return (
     <>
       <ol aria-label="Trao đổi và lịch sử" className="m-0 list-none p-0">
         {shown.map((item, index) => (
-          <li key={item.key} className="relative pb-3 pl-[18px] text-[13.5px] leading-5 last:pb-0">
-            <span aria-hidden className={cn('absolute left-[3px] top-[7px] size-[7px] rounded-full', item.tone ?? 'bg-line-strong')} />
+          <li key={item.key} className="relative pb-3 pl-[18px] text-sm leading-5 last:pb-0">
+            <span aria-hidden className={cn('absolute left-[3px] top-[7px] size-2 rounded-full', item.tone ?? 'bg-line-strong')} />
             {index < shown.length - 1 ? <span aria-hidden className="absolute -bottom-1 left-1.5 top-[17px] w-px bg-line" /> : null}
             <span className="whitespace-pre-wrap [overflow-wrap:anywhere]">{item.says}</span>
             {item.at ? (
-              <time title={formatServerDatetime(item.at)} className="block text-[12.5px] tabular-nums text-muted">
+              <time title={formatServerDatetime(item.at)} className="block text-sm tabular-nums text-muted">
                 {shortDue(item.at)}
               </time>
             ) : null}
@@ -142,7 +142,7 @@ export function Timeline(said: Said) {
         <button
           type="button"
           onClick={() => setAll(true)}
-          className="mt-2.5 cursor-pointer border-0 bg-transparent p-0 text-[13px] font-medium text-fg underline decoration-line-strong underline-offset-2 hover:decoration-ink mobile:min-h-11"
+          className="mt-2.5 cursor-pointer border-0 bg-transparent p-0 text-sm font-medium text-fg underline decoration-line-strong underline-offset-2 hover:decoration-ink mobile:min-h-11"
         >
           Xem cả {items.length} mục
         </button>

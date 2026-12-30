@@ -74,8 +74,8 @@ const Manual = () => (
 
 function columns(nameOf: NameOf, track: Track, onEdit: ((row: DesignPointsRow) => void) | null): ColumnDef<DesignPointsRow>[] {
   const out: ColumnDef<DesignPointsRow>[] = [
-    { id: 'designer', header: 'Designer', cell: ({ row }) => <span className="block min-w-[120px] font-sans text-[14px] font-semibold [overflow-wrap:anywhere]">{nameOf(row.original.designer)}</span> },
-    { id: 'points', header: 'Điểm đạt', cell: ({ row }) => <span className="block text-[15px] font-semibold tabular-nums">{formatNumber(row.original.points)}</span> },
+    { id: 'designer', header: 'Designer', cell: ({ row }) => <span className="block min-w-[120px] font-sans text-base font-semibold [overflow-wrap:anywhere]">{nameOf(row.original.designer)}</span> },
+    { id: 'points', header: 'Điểm đạt', cell: ({ row }) => <span className="block text-md font-semibold tabular-nums">{formatNumber(row.original.points)}</span> },
     {
       id: 'required_points',
       header: 'So với điểm yêu cầu',
@@ -123,7 +123,7 @@ function columns(nameOf: NameOf, track: Track, onEdit: ((row: DesignPointsRow) =
 /** A designer's row as a phone card. */
 function RowCard({ row, nameOf, track }: { row: DesignPointsRow; nameOf: NameOf; track: Track }) {
   return (
-    <span className="grid min-w-0 gap-1.5 text-left text-[13px]">
+    <span className="grid min-w-0 gap-1.5 text-left text-sm">
       <span className="flex items-baseline justify-between gap-3">
         <span className="font-semibold text-fg [overflow-wrap:anywhere]">{nameOf(row.designer)}</span>
         <span className="whitespace-nowrap tabular-nums text-muted">
@@ -232,7 +232,7 @@ function PointsScreen({ everyone, readsBoard }: { everyone: boolean; readsBoard:
       ) : !page ? (
         <LoadingRows rows={6} />
       ) : page.rows.length === 0 ? (
-        <p className="m-0 rounded-card border border-line bg-surface px-6 py-12 text-center text-[14px] text-muted">{EMPTY}</p>
+        <p className="m-0 rounded-card border border-line bg-surface px-6 py-12 text-center text-base text-muted">{EMPTY}</p>
       ) : own ? (
         <DesignerPage month={month} row={own} linksBoard={readsBoard} />
       ) : (
@@ -256,7 +256,7 @@ function PointsScreen({ everyone, readsBoard }: { everyone: boolean; readsBoard:
                 renderCard={(row) => <RowCard row={row} nameOf={nameOf} track={track} />}
                 empty={EMPTY}
               />
-              <p className="m-0 mt-2 text-[13px] text-muted">Vạch đậm: đủ điểm tháng.{running ? ' Vạch đỏ: nhịp cần tới hết hôm qua.' : ''}</p>
+              <p className="m-0 mt-2 text-sm text-muted">Vạch đậm: đủ điểm tháng.{running ? ' Vạch đỏ: nhịp cần tới hết hôm qua.' : ''}</p>
             </div>
             <DetailPanel open={open !== null} title={open ? nameOf(open.designer) : 'Designer'} onClose={() => void setUrl({ designer: null })}>
               {open ? (
@@ -318,7 +318,7 @@ function PointsScreen({ everyone, readsBoard }: { everyone: boolean; readsBoard:
 function LeaderBlock({ leader, nameOf }: { leader: NonNullable<DesignPointsMonth['leader']>; nameOf: NameOf }) {
   return (
     <section aria-label="Trưởng nhóm" className="flex flex-col gap-2 rounded-card border border-line bg-surface p-4">
-      <h2 className="m-0 text-[14px] font-semibold">
+      <h2 className="m-0 text-base font-semibold">
         Trưởng nhóm <span className="font-normal text-muted">{nameOf(leader.leader)}</span>
       </h2>
       <dl className="m-0 flex flex-col gap-1.5">
@@ -335,7 +335,7 @@ function UnscoredRequests({ count, rows }: { count: number; rows: UnscoredReques
   return (
     <div className="rounded-card border border-warn-line bg-warn-bg px-4 py-3 mobile:py-1">
       <Fold title={`Yêu cầu theo đơn chưa có loại thiết kế (${formatNumber(count)})`}>
-        <ul className="m-0 flex list-none flex-col gap-1 p-0 text-[13px]">
+        <ul className="m-0 flex list-none flex-col gap-1 p-0 text-sm">
           {rows.map((request) => (
             <li key={request.name} className="flex flex-wrap gap-x-2">
               <Link to={orderLink(request.order, { design_request: request.name })} className="font-mono underline [word-break:break-all]">
@@ -383,7 +383,7 @@ function DesignerDetail({ data, linksBoard }: { data: DesignerMonth; linksBoard:
     <>
       <Fold title="Điểm theo ngày">
         {data.days.length === 0 ? (
-          <p className="m-0 text-[13px] text-muted">—</p>
+          <p className="m-0 text-sm text-secondary">—</p>
         ) : (
           <dl className="m-0 flex flex-col gap-1">
             {data.days.map((day) => (
@@ -438,7 +438,7 @@ function InputsDialog({ month, row, name, onClose, onDone }: { month: string; ro
     }
   }
   const box = (label: string, checked: boolean, onChange: (value: boolean) => void) => (
-    <label className="flex items-center gap-2 text-[13px]">
+    <label className="flex items-center gap-2 text-sm">
       <input type="checkbox" className="size-4 accent-accent" checked={checked} onChange={(event) => onChange(event.target.checked)} />
       {label}
     </label>
@@ -466,7 +466,7 @@ function InputsDialog({ month, row, name, onClose, onDone }: { month: string; ro
           <Button disabled={save.busy} onClick={onClose}>
             Huỷ
           </Button>
-          <Button variant="primary" disabled={!ready || save.busy} onClick={() => void submit()}>
+          <Button variant="lead" disabled={!ready || save.busy} onClick={() => void submit()}>
             {save.busy ? 'Đang lưu…' : 'Lưu'}
           </Button>
         </DialogFooter>

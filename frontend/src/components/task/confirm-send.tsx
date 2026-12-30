@@ -34,14 +34,14 @@ export function ConfirmSend({ order, entry, soft, link, mockup, category, note, 
       <DialogContent title={`${action}?`} size="wide">
         <DialogBody>
           <div className="grid gap-3.5">
-            <p className="m-0 text-[14px] text-fg-2">{link ? 'Fulfillment lấy file từ link NAS rồi đi in, không ai duyệt lại.' : goesTo(order?.waits_for_approval)}</p>
+            <p className="m-0 text-base text-fg-2">{link ? 'Fulfillment lấy file từ link NAS rồi đi in, không ai duyệt lại.' : goesTo(order?.waits_for_approval)}</p>
             <div className="grid grid-cols-2 items-start gap-4 mobile:grid-cols-1">
               <Sent entry={entry} alt={link ? 'Ảnh xem trước sắp gửi' : 'Print file sắp gửi'} />
               {mockup ? <Sent entry={mockup} name="Mockup" alt="Mockup sắp gửi" /> : null}
               <div className={cn('grid min-w-0 content-start gap-3', mockup && 'col-span-2 mobile:col-span-1')}>
                 {lines.length ? (
                   <div>
-                    <h3 className="m-0 mb-1.5 text-[14px] font-semibold">Khách ghi</h3>
+                    <h3 className="m-0 mb-1.5 text-base font-semibold">Khách ghi</h3>
                     <ul className="m-0 list-none divide-y divide-divider p-0">
                       {lines.map((line) => (
                         <BriefLine key={line.name} name={line.name} value={line.value} />
@@ -52,10 +52,10 @@ export function ConfirmSend({ order, entry, soft, link, mockup, category, note, 
                 <FactList rows={[order?.order ? ['Đơn', order.order] : null, category ? ['Loại', category] : null, link ? ['Link NAS', <span className="[overflow-wrap:anywhere]">{link}</span>] : null, note ? ['Ghi chú', <span className="whitespace-pre-wrap [overflow-wrap:anywhere]">{note}</span>] : null]} />
               </div>
             </div>
-            {mockup ? <p className="m-0 text-[14px] text-fg-2">Fulfillment thấy mockup trên dòng đơn. Mockup không phải Print file.</p> : null}
-            {lines.length ? <p className="m-0 text-[14px] font-medium">Soát lại đúng từng chữ khách ghi.</p> : null}
+            {mockup ? <p className="m-0 text-base text-fg-2">Fulfillment thấy mockup trên dòng đơn. Mockup không phải Print file.</p> : null}
+            {lines.length ? <p className="m-0 text-base font-medium">Soát lại đúng từng chữ khách ghi.</p> : null}
             {soft ? (
-              <p className="m-0 flex items-start gap-2 rounded-control bg-warn-bg px-3 py-2 text-[13.5px] text-warn">
+              <p className="m-0 flex items-start gap-2 rounded-control bg-warn-bg px-3 py-2 text-sm text-warn">
                 <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
                 File nhỏ hơn cỡ in, có thể bị mờ.
               </p>
@@ -80,10 +80,10 @@ function Sent({ entry, name, alt }: { entry: FreshFile; name?: string; alt: stri
   const drawn = entry.file.type.startsWith('image/')
   return (
     <div className="grid min-w-0 gap-1.5">
-      <span className={cn('relative grid h-[300px] place-items-center overflow-hidden rounded-[10px] border border-line mobile:h-[220px]', drawn ? CHECKER : 'bg-app')}>
+      <span className={cn('relative grid h-[300px] place-items-center overflow-hidden rounded-icon border border-line mobile:h-[220px]', drawn ? CHECKER : 'bg-app')}>
         {drawn ? <img src={entry.url} alt={alt} decoding="async" className="absolute inset-0 size-full object-contain" /> : <FileText className="size-10 text-icon" strokeWidth={1.5} aria-hidden />}
       </span>
-      <span className="truncate text-[13px] text-muted" title={entry.file.name}>
+      <span className="truncate text-sm text-muted" title={entry.file.name}>
         {name ? `${name}: ` : ''}
         {entry.file.name}
       </span>

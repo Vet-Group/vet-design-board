@@ -266,7 +266,7 @@ function Strip({ onEscape, onHold, className, children }: { onEscape?: () => voi
       onMouseLeave={() => onHold?.(false)}
       onFocus={() => onHold?.(true)}
       onBlur={() => onHold?.(false)}
-      className={cn('animate-fade-in pointer-events-auto flex min-h-11 min-w-0 max-w-[min(520px,100%)] items-center gap-3 rounded-control bg-ink px-3.5 py-2 text-[13px] text-on-ink shadow-pop', className)}
+      className={cn('animate-fade-in pointer-events-auto flex min-h-11 min-w-0 max-w-[min(520px,100%)] items-center gap-3 rounded-control bg-ink px-3.5 py-2 text-sm text-on-ink shadow-pop', className)}
     >
       {children}
     </div>

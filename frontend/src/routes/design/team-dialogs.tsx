@@ -30,7 +30,7 @@ function Squares({ load }: { load: PersonLoad }) {
   return (
     <span aria-hidden className="flex shrink-0 gap-0.5">
       {all.slice(0, SQUARES).map((square, index) => (
-        <i key={index} className={cn('h-4 w-2.5 rounded-[2px]', SQUARE[square])} />
+        <i key={index} className={cn('h-4 w-2.5 rounded-sm', SQUARE[square])} />
       ))}
     </span>
   )
@@ -42,7 +42,7 @@ function People({ team, value, holder, lightest, onChange }: { team: readonly Pe
   const best = lightest ? team.find((load) => load.designer !== holder) : undefined
   return (
     <fieldset className="m-0 min-w-0 border-0 p-0">
-      <legend className="mb-1.5 p-0 text-[13px] font-semibold">Giao cho</legend>
+      <legend className="mb-1.5 p-0 text-sm font-semibold">Giao cho</legend>
       <div className="grid gap-1.5">
         {team.map((load) => {
           const holds = load.designer === holder
@@ -58,19 +58,19 @@ function People({ team, value, holder, lightest, onChange }: { team: readonly Pe
               <span className="min-w-0">
                 <span className="flex flex-wrap items-baseline gap-x-2">
                   <span className="font-semibold [overflow-wrap:anywhere]">{load.name}</span>
-                  {holds ? <span className="text-[13px] text-muted">đang giữ</span> : load === best ? <span className="text-[13px] font-semibold text-success">nhẹ nhất lúc này</span> : null}
+                  {holds ? <span className="text-sm text-muted">đang giữ</span> : load === best ? <span className="text-sm font-semibold text-success">nhẹ nhất lúc này</span> : null}
                 </span>
-                <span className="block text-[13px] text-muted">{loadText(load)}</span>
+                <span className="block text-sm text-muted">{loadText(load)}</span>
               </span>
               <Squares load={load} />
             </label>
           )
         })}
       </div>
-      <p aria-hidden className="m-0 mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[13px] text-muted">
+      <p aria-hidden className="m-0 mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted">
         {([['late', 'trễ'], ['today', 'hôm nay'], ['rest', 'về sau']] as const).map(([square, words]) => (
           <span key={square} className="flex items-center gap-1.5">
-            <i className={cn('h-3 w-2.5 rounded-[2px]', SQUARE[square])} />
+            <i className={cn('h-3 w-2.5 rounded-sm', SQUARE[square])} />
             {words}
           </span>
         ))}
@@ -133,7 +133,7 @@ export function GiveDialog({ task, state, matrix, complete, onClose }: Common & 
               Mở task
             </Link>
           </Button>
-          <Button size="touch" variant="primary" disabled={!chosen} onClick={give}>
+          <Button size="touch" variant="lead" disabled={!chosen} onClick={give}>
             Giao
           </Button>
         </DialogFooter>
@@ -165,7 +165,7 @@ export function MoveDialog({ load, matrix, complete, now, onClose }: Common & { 
         <DialogBody className="grid gap-4">
           <fieldset className="m-0 min-w-0 border-0 p-0">
             <legend className="sr-only">Việc cần chuyển</legend>
-            <label className="flex min-h-9 cursor-pointer items-center gap-3 border-b border-divider pb-1.5 text-[13px] text-muted mobile:min-h-11">
+            <label className="flex min-h-9 cursor-pointer items-center gap-3 border-b border-divider pb-1.5 text-sm text-muted mobile:min-h-11">
               <input type="checkbox" className="size-4 accent-ink" checked={all} onChange={() => setPicked(all ? new Set() : new Set(tasks.map((task) => task.name)))} />
               Chọn cả {formatNumber(tasks.length)} việc
             </label>
@@ -179,7 +179,7 @@ export function MoveDialog({ load, matrix, complete, now, onClose }: Common & { 
                       <TaskPicture task={task} className="size-11" />
                       <span className="min-w-0">
                         <span className="block font-semibold [overflow-wrap:anywhere]">{taskTitle(task)}</span>
-                        <span className={cn('block text-[13px] tabular-nums', late ? 'font-semibold text-danger-strong' : task.due_soon ? 'font-semibold text-warn' : 'text-muted')}>
+                        <span className={cn('block text-sm tabular-nums', late ? 'font-semibold text-danger-strong' : task.due_soon ? 'font-semibold text-warn' : 'text-muted')}>
                           {task.status === 'paused' ? 'Đã tạm ngưng' : task.deadline ? `${shortDue(task.deadline, now)}, ${dueNote(task.deadline, now)}` : 'Chưa có hạn'}
                         </span>
                       </span>
@@ -193,14 +193,14 @@ export function MoveDialog({ load, matrix, complete, now, onClose }: Common & { 
         </DialogBody>
         <DialogFooter>
           {tooMany ? (
-            <p role="alert" className="m-0 mr-auto text-[13px] text-danger-strong">
+            <p role="alert" className="m-0 mr-auto text-sm text-danger-strong">
               Chuyển tối đa {MAX_MEMBERS} việc một lần.
             </p>
           ) : null}
           <Button size="touch" onClick={onClose}>
             Huỷ
           </Button>
-          <Button size="touch" variant="primary" disabled={!chosen || !moving.length || tooMany} onClick={move}>
+          <Button size="touch" variant="lead" disabled={!chosen || !moving.length || tooMany} onClick={move}>
             {moving.length ? `Chuyển ${formatNumber(moving.length)} việc` : 'Chuyển việc'}
           </Button>
         </DialogFooter>

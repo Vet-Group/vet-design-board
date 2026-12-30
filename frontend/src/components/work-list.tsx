@@ -1,5 +1,5 @@
 import { Search } from 'lucide-react'
-import { Button, cn, formatNumber, SearchBox } from '@vet/ui'
+import { Button, cn, formatNumber, SearchBox, chipClass } from '@vet/ui'
 import type { WholeList } from '../lib/design-queue-api'
 
 /** Groups a person picks out of a time axis, each with how many tasks it holds; on a phone they scroll in a row of their own. */
@@ -18,10 +18,7 @@ export function FilterChips<T extends string>({ label, value, chips, onChange }:
             type="button"
             aria-pressed={on}
             onClick={() => onChange(chip.key)}
-            className={cn(
-              'inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-3 text-[13px] font-medium transition-colors mobile:h-11 mobile:px-3.5',
-              on ? 'border-ink bg-ink text-on-ink' : 'border-line bg-surface text-fg hover:border-line-control',
-            )}
+            className={chipClass(on)}
           >
             {chip.label}
             {chip.count === undefined ? null : <span className={cn('tabular-nums', on ? 'opacity-80' : 'text-muted')}>{formatNumber(chip.count)}</span>}
@@ -49,7 +46,7 @@ export function ListSearch({ label, value, onSearch, list, found }: { label: str
       <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-icon" aria-hidden />
       <SearchBox value={value} onSearch={onSearch} label={label} placeholder="Tìm số đơn, SKU, tên" />
       {/* In the gap under the box, so nothing moves when it speaks. */}
-      <p role="status" className="absolute right-0 top-full m-0 whitespace-nowrap text-[12.5px] leading-5 text-muted">
+      <p role="status" className="absolute right-0 top-full m-0 whitespace-nowrap text-sm leading-5 text-muted">
         {found !== null && list.rows ? searchNote(list, found) : null}
       </p>
     </div>
@@ -64,7 +61,7 @@ export function ListEnd({ list }: { list: WholeList }) {
   const far = `${formatNumber(list.rows?.length ?? 0)}/${formatNumber(list.total)}`
   if (list.failed)
     return (
-      <div role="alert" className="ml-[158px] flex flex-wrap items-center gap-3 py-3 text-[14px] text-fg-2 mobile:ml-0">
+      <div role="alert" className="ml-[158px] flex flex-wrap items-center gap-3 py-3 text-base text-fg-2 mobile:ml-0">
         {list.complete ? 'Danh sách có thể đã cũ.' : `Chưa tải hết (${far}).`}
         <Button size="touch" onClick={list.complete ? list.reload : list.resume}>
           {list.complete ? 'Tải lại danh sách' : 'Tải nốt danh sách'}
@@ -72,7 +69,7 @@ export function ListEnd({ list }: { list: WholeList }) {
       </div>
     )
   return list.complete ? null : (
-    <p role="status" className="m-0 ml-[158px] py-3 text-[14px] text-muted mobile:ml-0">
+    <p role="status" className="m-0 ml-[158px] py-3 text-base text-muted mobile:ml-0">
       Đang tải thêm ({far})
     </p>
   )

@@ -21,7 +21,7 @@ export function PriorityStep({ task, onBack, onDone }: { task: DesignTaskFields;
             <BackWord />
           </Button>
           <Button
-            variant="primary"
+            variant="lead"
             disabled={priority === task.priority || step.busy}
             onClick={() =>
               void step.run(async () => {

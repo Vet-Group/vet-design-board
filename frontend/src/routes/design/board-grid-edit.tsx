@@ -150,7 +150,7 @@ export function CellEditor(props: EditorProps) {
       options={choices}
       value={value}
       placeholder={field === 'designer' ? 'Chưa giao' : 'Chọn'}
-      className="h-7 text-[13px] mobile:h-7"
+      className="h-7 text-sm mobile:h-7"
       onChange={(next) => onCommit(field === 'priority' ? { priority: Number(next) as DesignPriority } : field === 'designer' ? { designer: next } : { category: next }, 'here')}
       onOpenChange={(open) => !open && onCancel('here')}
     />
@@ -160,7 +160,7 @@ export function CellEditor(props: EditorProps) {
 function Avatar({ user, name }: { user: string; name: string }) {
   const { color, background } = personColours(user)
   return (
-    <span aria-hidden className="grid size-5 flex-none place-items-center rounded-full text-[10px] font-semibold" style={{ color, background }}>
+    <span aria-hidden className="grid size-5 flex-none place-items-center rounded-full text-xs font-semibold" style={{ color, background }}>
       {nameInitials(name)}
     </span>
   )
@@ -211,9 +211,9 @@ function TypedEditor({ field, row, seed, onCommit, onCancel, label }: EditorProp
         onChange={(event) => setDraft(event.target.value)}
         onKeyDown={onKey}
         onBlur={() => end('away')}
-        className="h-7 w-full min-w-0 rounded-control border border-fg bg-surface px-1.5 text-[13px] text-fg outline-none aria-[invalid=true]:border-danger"
+        className="h-7 w-full min-w-0 rounded-control border border-heading bg-surface px-1.5 text-sm text-heading outline-none aria-[invalid=true]:border-danger"
       />
-      {valid ? null : <span className="text-[12px] text-danger-strong">Từ 1 đến {MAX_QUANTITY.toLocaleString('vi-VN')}</span>}
+      {valid ? null : <span className="text-xs text-danger-strong">Từ 1 đến {MAX_QUANTITY.toLocaleString('vi-VN')}</span>}
     </span>
   )
 }
@@ -246,7 +246,7 @@ function DeadlineEditor({ row, onCommit, onCancel, label, children }: EditorProp
               setCleared(false)
             }}
           />
-          {bad ? <p className="m-0 px-3 pb-2 text-[12.5px] text-danger-strong">{PAST_DEADLINE}</p> : null}
+          {bad ? <p className="m-0 px-3 pb-2 text-sm text-danger-strong">{PAST_DEADLINE}</p> : null}
           <div className="flex items-center gap-2 border-t border-divider px-3 py-2.5">
             {was !== '' && !cleared ? (
               <Button
@@ -264,7 +264,7 @@ function DeadlineEditor({ row, onCommit, onCancel, label, children }: EditorProp
             <Button size="sm" variant="ghost" className="ml-auto mobile:h-11" onClick={() => onCancel('here')}>
               Hủy
             </Button>
-            <Button type="submit" size="sm" variant="primary" className="mobile:h-11" disabled={!ready}>
+            <Button type="submit" size="sm" variant="lead" className="mobile:h-11" disabled={!ready}>
               Lưu
             </Button>
           </div>

@@ -260,7 +260,7 @@ function CatalogScreen() {
               ))}
             </div>
             {mayWrite && !stores ? (
-              <Button variant="primary" size="touch" disabled={!options.data} onClick={() => (products ? setProduct('new') : setCategory('new'))}>
+              <Button variant="lead" size="touch" disabled={!options.data} onClick={() => (products ? setProduct('new') : setCategory('new'))}>
                 <Plus className="size-4" aria-hidden />
                 {products ? 'Thêm sản phẩm' : 'Thêm loại'}
               </Button>
@@ -293,9 +293,9 @@ function CatalogScreen() {
                   density={density}
                   pager={false}
                   renderCard={(row) => (
-                    <span className="flex min-w-0 flex-col gap-0.5 text-left text-[13px]">
+                    <span className="flex min-w-0 flex-col gap-0.5 text-left text-sm">
                       <span className="font-mono font-semibold">{row.name}</span>
-                      <span className="text-muted">{[row.label, row.product_line, row.for_video ? 'Video' : null].filter(Boolean).join(' · ') || '—'}</span>
+                      <span className="text-secondary">{[row.label, row.product_line, row.for_video ? 'Video' : null].filter(Boolean).join(' · ') || '—'}</span>
                       <ActiveBadge active={row.active} />
                     </span>
                   )}
@@ -352,7 +352,7 @@ function CatalogScreen() {
           {options.error ? <ErrorNotice error={options.error} /> : null}
           {can.products ? (
             <BulkBar selected={chosen.length} total={chosen.length} allMatching={false} onSelectAllMatching={() => undefined} onClear={() => setSelected(new Set())}>
-              <Button variant="primary" onClick={() => setCodeOf(chosen)}>
+              <Button variant="secondary" onClick={() => setCodeOf(chosen)}>
                 {`Đổi mã cho ${formatNumber(chosen.length)} loại`}
               </Button>
             </BulkBar>
@@ -391,9 +391,9 @@ function CatalogScreen() {
               }}
               openOnRowClick
               renderCard={(row) => (
-                <span className="flex min-w-0 flex-col gap-0.5 text-left text-[13px]">
+                <span className="flex min-w-0 flex-col gap-0.5 text-left text-sm">
                   <span className="font-semibold [overflow-wrap:anywhere]">{row.category_name}</span>
-                  <span className="text-muted">{[row.product, row.group_name].filter(Boolean).join(' · ') || '—'}</span>
+                  <span className="text-secondary">{[row.product, row.group_name].filter(Boolean).join(' · ') || '—'}</span>
                   <span className="flex items-center gap-2 tabular-nums">
                     {formatNumber(row.points)} điểm <ActiveBadge active={row.active} />
                   </span>
@@ -450,11 +450,11 @@ function StoreTab({ query, canEdit, density, onEdit }: { query: Query<DesignStor
           density={density}
           pager={false}
           renderCard={(row) => (
-            <span className="flex min-w-0 flex-col gap-0.5 text-left text-[13px]">
+            <span className="flex min-w-0 flex-col gap-0.5 text-left text-sm">
               <span className="font-semibold [overflow-wrap:anywhere]">
                 <span className="font-mono">{row.store_code}</span> · {row.label}
               </span>
-              <span className="text-muted">{[STORE_STATUS[row.status], row.partner ? 'Đối tác' : row.internal ? 'Nội bộ' : null].filter(Boolean).join(' · ')}</span>
+              <span className="text-secondary">{[STORE_STATUS[row.status], row.partner ? 'Đối tác' : row.internal ? 'Nội bộ' : null].filter(Boolean).join(' · ')}</span>
               <span className="self-start">
                 <ChannelCell row={row} channels={data.channel_stores} />
               </span>
@@ -512,7 +512,7 @@ function StoreChannelDialog({ row, channels, canUnlink, onClose, onDone }: { row
           <Button disabled={save.busy} onClick={onClose}>
             Huỷ
           </Button>
-          <Button variant="primary" disabled={channel === (row.channel_store ?? '') || save.busy} onClick={() => void submit()}>
+          <Button variant="lead" disabled={channel === (row.channel_store ?? '') || save.busy} onClick={() => void submit()}>
             {save.busy ? 'Đang lưu…' : 'Lưu'}
           </Button>
         </DialogFooter>
@@ -628,7 +628,7 @@ function CategoryDialog({
             </Field>
             {impact.data ? <PointsImpact waiting={impact.data.waiting} history={impact.data.history} /> : null}
             {impact.data && impact.data.done > 0 && (productChanges || turnsOff) ? (
-              <p role="alert" className="col-span-2 m-0 rounded-control border border-line bg-selected p-3 text-[13px] mobile:col-span-1">
+              <p role="alert" className="col-span-2 m-0 rounded-control border border-line bg-selected p-3 text-sm mobile:col-span-1">
                 {`${formatNumber(impact.data.done)} task đã duyệt dùng loại này. ${
                   turnsOff ? 'Tắt loại' : 'Đổi sản phẩm'
                 } thì các task đó không sửa lại được nữa: task sửa lại cần loại đang dùng và cùng sản phẩm với SKU.`}
@@ -648,7 +648,7 @@ function CategoryDialog({
             </Field>
             <PictureField current={row?.image ?? null} picture={picture} drop={dropPicture} onPick={setPicture} onDrop={setDropPicture} />
             <RefsField refs={refs} onChange={setRefs} />
-            <label className="col-span-2 flex items-center gap-2 text-[13px] mobile:col-span-1">
+            <label className="col-span-2 flex items-center gap-2 text-sm mobile:col-span-1">
               <input type="checkbox" className="size-4 accent-accent" checked={active} onChange={(event) => setActive(event.target.checked)} />
               Đang dùng
             </label>
@@ -664,7 +664,7 @@ function CategoryDialog({
             {readOnly ? 'Đóng' : 'Huỷ'}
           </Button>
           {readOnly ? null : (
-            <Button variant="primary" disabled={!ready || busy} onClick={() => void submit()}>
+            <Button variant="lead" disabled={!ready || busy} onClick={() => void submit()}>
               {busy ? 'Đang lưu…' : 'Lưu'}
             </Button>
           )}
@@ -677,7 +677,7 @@ function CategoryDialog({
 /** Before a change of the points: the open tasks that will copy the new value at approval, and the changes before. */
 function PointsImpact({ waiting, history }: { waiting: number; history: { at: string; by: string; old: number; new: number }[] }) {
   return (
-    <section aria-label="Ảnh hưởng của điểm mới" className="col-span-2 flex flex-col gap-1 rounded-control border border-line p-3 text-[13px] mobile:col-span-1">
+    <section aria-label="Ảnh hưởng của điểm mới" className="col-span-2 flex flex-col gap-1 rounded-control border border-line p-3 text-sm mobile:col-span-1">
       <p className="m-0">
         {waiting === 0
           ? 'Không có task đang mở nào thuộc loại này.'
@@ -686,7 +686,7 @@ function PointsImpact({ waiting, history }: { waiting: number; history: { at: st
       {history.length > 0 ? (
         <>
           <p className="m-0 font-medium">Lịch sử đổi điểm</p>
-          <ul className="m-0 flex list-none flex-col gap-0.5 p-0 text-muted">
+          <ul className="m-0 flex list-none flex-col gap-0.5 p-0 text-secondary">
             {history.map((change) => (
               <li key={`${change.at}-${change.new}`} className="tabular-nums">
                 {formatServerDatetime(change.at)} · {change.by}: {formatNumber(change.old)} → {formatNumber(change.new)}
@@ -728,11 +728,11 @@ function PictureField({
           type="file"
           accept="image/jpeg,image/png,image/gif,image/webp"
           onChange={(event) => onPick(event.target.files?.[0] ?? null)}
-          className="text-[13px] file:mr-2 file:rounded-control file:border file:border-line file:bg-surface file:px-2.5 file:py-1.5 file:text-fg"
+          className="text-sm file:mr-2 file:rounded-control file:border file:border-line file:bg-surface file:px-2.5 file:py-1.5 file:text-heading"
         />
       </Field>
       {current ? (
-        <label className="flex items-center gap-2 self-center text-[13px]">
+        <label className="flex items-center gap-2 self-center text-sm">
           <input type="checkbox" className="size-4 accent-accent" checked={drop} onChange={(event) => onDrop(event.target.checked)} />
           Bỏ ảnh
         </label>
@@ -745,7 +745,7 @@ function RefsField({ refs, onChange }: { refs: DesignSupplierRef[]; onChange: (r
   const change = (index: number, patch: Partial<DesignSupplierRef>) => onChange(refs.map((ref, at) => (at === index ? { ...ref, ...patch } : ref)))
   return (
     <fieldset className="col-span-2 m-0 flex min-w-0 flex-col gap-2 border-0 p-0 mobile:col-span-1">
-      <legend className="mb-1 text-[13px] font-medium">Mã của nhà cung cấp</legend>
+      <legend className="mb-1 text-sm font-medium">Mã của nhà cung cấp</legend>
       {refs.map((ref, index) => (
         <div key={index} className="flex min-w-0 items-center gap-2">
           <Input aria-label={`Nhà cung cấp dòng ${index + 1}`} placeholder="Nhà cung cấp" maxLength={140} value={ref.supplier} onChange={(event) => change(index, { supplier: event.target.value })} />
@@ -796,7 +796,7 @@ function ProductDialog({
     }
   }
   const box = (text: string, checked: boolean, onChange: (value: boolean) => void, disabled = false) => (
-    <label className="flex items-center gap-2 text-[13px]">
+    <label className="flex items-center gap-2 text-sm">
       <input type="checkbox" className="size-4 accent-accent" checked={checked} disabled={disabled} onChange={(event) => onChange(event.target.checked)} />
       {text}
     </label>
@@ -826,7 +826,7 @@ function ProductDialog({
           {row?.active === 0 ? (
             <span className="flex flex-col gap-1">
               {box('Đang dùng', false, setActive, true)}
-              <span className="text-[12.5px] text-muted">Mã đã tắt không bật lại được.</span>
+              <span className="text-sm text-secondary">Mã đã tắt không bật lại được.</span>
             </span>
           ) : (
             box('Đang dùng', active, setActive)
@@ -836,7 +836,7 @@ function ProductDialog({
           <Button disabled={save.busy} onClick={onClose}>
             Huỷ
           </Button>
-          <Button variant="primary" disabled={code.trim() === '' || save.busy} onClick={() => void submit()}>
+          <Button variant="lead" disabled={code.trim() === '' || save.busy} onClick={() => void submit()}>
             {save.busy ? 'Đang lưu…' : 'Lưu'}
           </Button>
         </DialogFooter>
@@ -894,11 +894,11 @@ function ProductCodeDialog({
       <DialogContent title={one ? `Mã sản phẩm của ${one.category_name}` : `Đổi mã cho ${formatNumber(rows.length)} loại`}>
         <DialogBody>
           {error ? <ErrorNotice error={error} /> : null}
-          <ul aria-label="Loại thiết kế" className="m-0 flex max-h-40 list-none flex-col gap-1 overflow-y-auto p-0 text-[13px]">
+          <ul aria-label="Loại thiết kế" className="m-0 flex max-h-40 list-none flex-col gap-1 overflow-y-auto p-0 text-sm">
             {rows.map((row) => (
               <li key={row.name} className="grid grid-cols-[minmax(0,1fr)_auto] gap-3">
                 <span className="[overflow-wrap:anywhere]">{row.category_name}</span>
-                <span className="font-mono text-muted">{row.product ?? '—'}</span>
+                <span className="font-mono text-secondary">{row.product ?? '—'}</span>
               </li>
             ))}
           </ul>
@@ -946,7 +946,7 @@ function ProductCodeDialog({
           <Button disabled={run.busy} onClick={onClose}>
             Huỷ
           </Button>
-          <Button variant="primary" disabled={typed === '' || off || run.busy} onClick={() => void submit()}>
+          <Button variant="lead" disabled={typed === '' || off || run.busy} onClick={() => void submit()}>
             {run.busy ? 'Đang lưu…' : 'Lưu'}
           </Button>
         </DialogFooter>
