@@ -64,7 +64,7 @@ const focusStop = (event: Event) => {
 export const calendarContent = {
   ref: enter,
   style: POPOVER_ORIGIN,
-  className: 'max-h-[var(--radix-popover-content-available-height)] w-[304px] mobile:w-[334px] overflow-y-auto overscroll-contain text-sm',
+  className: 'max-h-[var(--radix-popover-content-available-height)] w-[304px] mobile:w-[334px] overflow-y-auto overscroll-contain text-[13px]',
   onOpenAutoFocus: focusStop,
   onWheel: (event: { stopPropagation: () => void }) => event.stopPropagation(),
   onTouchMove: (event: { stopPropagation: () => void }) => event.stopPropagation(),
@@ -108,10 +108,10 @@ export function PickerButton({ text, placeholder, onClear, clearLabel = 'Bỏ', 
           {...aria}
           aria-labelledby={[labelledby, label ? labelId : '', valueId].filter(Boolean).join(' ')}
         >
-          <span id={valueId} className={cn('min-w-0 truncate tabular-nums', !text && 'text-secondary')}>
+          <span id={valueId} className={cn('min-w-0 truncate tabular-nums', !text && 'text-muted')}>
             {text || placeholder}
           </span>
-          {text ? null : <CalendarDays aria-hidden className="pointer-events-none absolute right-2.5 top-1/2 size-4 -translate-y-1/2 text-secondary" />}
+          {text ? null : <CalendarDays aria-hidden className="pointer-events-none absolute right-2.5 top-1/2 size-4 -translate-y-1/2 text-muted" />}
         </button>
       </PopoverTrigger>
       {label ? (
@@ -129,7 +129,7 @@ export function PickerButton({ text, placeholder, onClear, clearLabel = 'Bỏ', 
             // The button goes with the value: the focus must not fall to the page.
             trigger.current?.focus()
           }}
-          className="absolute right-2 top-1/2 grid size-6 -translate-y-1/2 place-items-center rounded-control text-secondary transition-colors hover:bg-selected hover:text-heading mobile:right-0 mobile:size-11"
+          className="absolute right-2 top-1/2 grid size-6 -translate-y-1/2 place-items-center rounded-control text-muted transition-colors hover:bg-selected hover:text-fg mobile:right-0 mobile:size-11"
         >
           <X aria-hidden className="size-3.5" />
         </button>
@@ -138,7 +138,7 @@ export function PickerButton({ text, placeholder, onClear, clearLabel = 'Bỏ', 
   )
 }
 
-const cell = 'rounded-control tabular-nums transition-colors active:bg-accent-soft disabled:cursor-not-allowed disabled:text-secondary disabled:opacity-40 disabled:hover:bg-transparent'
+const cell = 'rounded-control tabular-nums transition-colors active:bg-accent-soft disabled:cursor-not-allowed disabled:text-muted disabled:opacity-40 disabled:hover:bg-transparent'
 
 /**
  * One month of days, weeks from Monday. `value` is the chosen day (or ""), `min` the first day that can be picked (any
@@ -203,7 +203,7 @@ export function DayCalendar({ value, onPick, min, today }: { value: string; onPi
       </div>
       <div ref={grid} role="group" aria-label={monthText(month)} className="grid grid-cols-7 gap-y-0.5 text-center">
         {WEEKDAYS.map((weekday) => (
-          <span key={weekday} aria-hidden className="py-1 text-xs font-medium text-secondary">
+          <span key={weekday} aria-hidden className="py-1 text-[11.5px] font-medium text-muted">
             {weekday}
           </span>
         ))}

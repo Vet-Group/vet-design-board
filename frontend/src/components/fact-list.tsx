@@ -9,7 +9,7 @@ export type Fact = readonly [label: string, value: ReactNode]
  */
 export function FactList({ rows, plain = false, className }: { rows: readonly (Fact | null)[]; plain?: boolean; className?: string }) {
   return (
-    <div className={cn('text-sm', className)}>
+    <div className={cn('text-[13.5px]', className)}>
       {rows
         .filter((row) => row !== null)
         .map(([label, value]) => (

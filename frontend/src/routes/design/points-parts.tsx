@@ -7,7 +7,7 @@ import { points2 } from './points-month'
 
 export function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="flex gap-2 text-sm">
+    <div className="flex gap-2 text-[13px]">
       <dt className="w-40 flex-none text-muted">{label}</dt>
       <dd className="m-0 min-w-0 tabular-nums">{children}</dd>
     </div>
@@ -18,7 +18,7 @@ export function Fact({ label, children }: { label: string; children: ReactNode }
 export function Fold({ title, children }: { title: string; children: ReactNode }) {
   return (
     <details>
-      <summary className="cursor-pointer text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-fg mobile:min-h-11 mobile:content-center">{title}</summary>
+      <summary className="cursor-pointer text-[13px] font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-fg mobile:min-h-11 mobile:content-center">{title}</summary>
       <div className="pt-1.5">{children}</div>
     </details>
   )
@@ -27,7 +27,7 @@ export function Fold({ title, children }: { title: string; children: ReactNode }
 function Block({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section aria-label={title} className="flex flex-col gap-1.5">
-      <h3 className="m-0 text-sm font-semibold">{title}</h3>
+      <h3 className="m-0 text-[13px] font-semibold">{title}</h3>
       {children}
     </section>
   )
@@ -42,10 +42,10 @@ function WorkTable({ title, rows, linksBoard, bound }: { title: string; rows: Wo
   return (
     <Block title={title}>
       {rows.length === 0 ? (
-        <p className="m-0 text-sm text-muted">—</p>
+        <p className="m-0 text-[13px] text-muted">—</p>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-sm">
+          <table className="w-full border-collapse text-[13px]">
             <thead className="text-muted">
               <tr>
                 <th className={cellClass}>{bound ? 'Mã thiết kế' : 'SKU'}</th>

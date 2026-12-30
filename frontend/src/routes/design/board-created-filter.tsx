@@ -124,7 +124,7 @@ function MonthStrip({ from, to, today, onPick }: { from: string; to: string; tod
       <Button size="icon" variant="ghost" className="mobile:size-11" aria-label="Năm trước" onClick={() => setYear(year - 1)}>
         <ChevronLeft className="size-4" aria-hidden />
       </Button>
-      <span className="w-10 text-center text-sm font-semibold tabular-nums">{year}</span>
+      <span className="w-10 text-center text-[13px] font-semibold tabular-nums">{year}</span>
       <Button size="icon" variant="ghost" className="mobile:size-11" aria-label="Năm sau" disabled={year >= thisYear} onClick={() => setYear(year + 1)}>
         <ChevronRight className="size-4" aria-hidden />
       </Button>
@@ -154,8 +154,8 @@ function MonthStrip({ from, to, today, onPick }: { from: string; to: string; tod
               onFocus={() => setStop(month)}
               onClick={() => onPick(range)}
               className={cn(
-                'h-8 rounded-control text-sm transition-colors mobile:h-11',
-                on ? 'bg-selected font-semibold text-heading' : 'text-secondary hover:bg-selected hover:text-heading',
+                'h-8 rounded-control text-[12.5px] transition-colors mobile:h-11',
+                on ? 'bg-selected font-semibold text-fg' : 'text-muted hover:bg-selected hover:text-fg',
                 'disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent',
               )}
             >
@@ -249,11 +249,11 @@ export function CreatedDaysFilter({
     </>
   )
   const trigger = (
-    <Button id={DATE_BUTTON} size="sm" aria-keyshortcuts="D" aria-label={set ? `${name}: ${label}` : name} title={name} className={cn('mobile:h-11 min-w-0 mobile:flex-1 mobile:justify-start', set && 'border-heading')}>
+    <Button id={DATE_BUTTON} size="sm" aria-keyshortcuts="D" aria-label={set ? `${name}: ${label}` : name} title={name} className={cn('mobile:h-11 min-w-0 mobile:flex-1 mobile:justify-start', set && 'border-fg')}>
       <CalendarDays className="size-4" aria-hidden />
       {set ? (
         <span className="flex min-w-0 items-baseline gap-1">
-          <span className="text-secondary">{name}:</span>
+          <span className="text-muted">{name}:</span>
           <span ref={text} className="truncate font-medium">
             {label}
           </span>
@@ -261,7 +261,7 @@ export function CreatedDaysFilter({
       ) : (
         <span className="truncate">{label}</span>
       )}
-      <ChevronDown className="size-4 text-secondary" aria-hidden />
+      <ChevronDown className="size-4 text-muted" aria-hidden />
     </Button>
   )
   return (

@@ -28,7 +28,7 @@ function Track({ bar, className, children }: { bar: Bar; className: string; chil
 /** The points of a row against what its month asks for: a dark mark for the whole month, a red one for the pace. */
 export function MiniPace(bar: Bar) {
   return (
-    <Track bar={bar} className="h-2 w-full rounded-sm">
+    <Track bar={bar} className="h-2 w-full rounded-[2px]">
       {bar.due === null ? null : <i aria-hidden className="absolute -inset-y-1 w-0.5 -translate-x-1/2 bg-danger-strong" style={{ left: share(bar.due, bar.most) }} />}
       <i aria-hidden className="absolute -inset-y-1 w-0.5 -translate-x-1/2 bg-fg" style={{ left: share(bar.need, bar.most) }} />
     </Track>
@@ -42,7 +42,7 @@ function Mark({ at, most, above = false, className, children }: { at: number; mo
     <span aria-hidden className={cn('absolute -inset-y-1.5 w-0.5 -translate-x-1/2', className)} style={{ left: share(at, most) }}>
       <span
         className={cn(
-          'absolute whitespace-nowrap text-sm leading-4 text-fg',
+          'absolute whitespace-nowrap text-[13px] leading-4 text-fg',
           above ? 'bottom-full mb-1' : 'top-full mt-1',
           part < 0.15 ? 'left-0' : part > 0.8 ? 'right-0' : 'left-1/2 -translate-x-1/2',
         )}

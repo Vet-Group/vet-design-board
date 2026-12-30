@@ -172,7 +172,7 @@ export default function DesignLightbox({
                     top: `${pin.y * 100}%`,
                     transform: `translate(-50%, -50%) scale(${offset === 0 ? 1 / (zoom ?? 1) : 1})`,
                   }}
-                  className="pointer-events-none absolute flex size-6 items-center justify-center rounded-full border-2 border-surface bg-accent text-xs font-semibold text-on-accent shadow-sm"
+                  className="pointer-events-none absolute flex size-6 items-center justify-center rounded-full border-2 border-surface bg-accent text-[12px] font-semibold text-on-accent shadow"
                 >
                   <span aria-hidden>{pin.n}</span>
                   <span className="sr-only">{`Ghim ${pin.n}: ${pin.note}`}</span>

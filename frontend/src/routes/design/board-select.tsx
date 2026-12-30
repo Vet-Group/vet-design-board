@@ -151,7 +151,7 @@ export function BulkBar({ selection, designers, onSay, onDone }: { selection: Bo
         className="pointer-events-none fixed inset-x-0 bottom-6 z-30 flex justify-center px-4 mobile:bottom-[calc(var(--vet-tabbar-h)+env(safe-area-inset-bottom))] mobile:px-0"
       >
         <div className="pointer-events-auto flex min-w-0 flex-wrap items-center gap-2 rounded-card border border-line bg-surface p-2 shadow-pop mobile:w-full mobile:rounded-b-none mobile:border-x-0 mobile:border-b-0">
-          <span className="px-1 text-sm font-medium">{running ?? `${picked.length} task đã chọn`}</span>
+          <span className="px-1 text-[13px] font-medium">{running ?? `${picked.length} task đã chọn`}</span>
           <div className="w-44 mobile:min-w-0 mobile:flex-1">
             <Combobox aria-label="Giao cho…" options={options} value="" onChange={(designer) => void give(designer)} placeholder="Giao cho…" emptyText="Không có designer khớp." disabled={busy} />
           </div>

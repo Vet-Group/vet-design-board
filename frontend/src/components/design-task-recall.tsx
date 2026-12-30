@@ -21,7 +21,7 @@ export function RecallStep({ task, round, move, onBack, onDone }: { task: Design
             <BackWord />
           </Button>
           <Button
-            variant="danger"
+            variant="primary"
             disabled={step.busy}
             onClick={() =>
               void step.run(async () => {

@@ -52,7 +52,7 @@ describe('renderDragPreview', () => {
     const picture = tag.querySelector('img') as HTMLImageElement
     expect(picture.getAttribute('src')).toBe('https://thumb.example.test/cover.webp')
     // Sized for the tag, not left at the card's full-size, faded-in classes.
-    expect(picture.className).toBe('size-9 flex-none rounded-md object-cover')
+    expect(picture.className).toBe('size-9 flex-none rounded-[6px] object-cover')
     expect(tag.textContent).toBe('MUG-ABC61')
   })
 
@@ -62,7 +62,7 @@ describe('renderDragPreview', () => {
     expect(container.querySelector('img')).toBeNull()
     const label = container.querySelector('span') as HTMLElement
     expect(label.textContent).toBe('Chưa có SKU')
-    expect(label.className).toContain('text-secondary')
+    expect(label.className).toContain('text-muted')
   })
 })
 

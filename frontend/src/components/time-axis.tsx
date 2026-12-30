@@ -72,7 +72,7 @@ export function AxisSection<T extends { name: string }>({ title, day, look = 'pl
         <h2 id={id} className={cn('m-0 text-[16px] font-semibold leading-snug', late && 'text-danger-strong')}>
           {title}
         </h2>
-        <p className="m-0 text-sm text-muted">{day ? `${day}, ${tasks(count)}` : tasks(count)}</p>
+        <p className="m-0 text-[13px] text-muted">{day ? `${day}, ${tasks(count)}` : tasks(count)}</p>
       </div>
       <div className="grid min-w-0 content-start gap-[18px] pb-5 pl-5.5 pt-3 mobile:gap-3.5 mobile:pb-1 mobile:pl-0 mobile:pt-1.5">
         {lead}
@@ -88,7 +88,7 @@ export function AxisSection<T extends { name: string }>({ title, day, look = 'pl
             })}
           </ul>
         ) : null}
-        {!count && empty ? <p className="m-0 py-1 text-base text-muted">{empty}</p> : null}
+        {!count && empty ? <p className="m-0 py-1 text-[14px] text-muted">{empty}</p> : null}
         {rest > 0 ? (
           <Button size="touch" className="justify-self-start mobile:justify-self-stretch" onClick={() => setAll(true)}>
             Xem thêm {tasks(rest)}
@@ -135,7 +135,7 @@ export function TimeAxis<T extends { name: string; deadline: string | null }>({ 
   return (
     <div className="grid grid-cols-1">
       {sectionOf('late')}
-      <p className="relative z-[1] m-0 ml-15 flex h-5.5 items-center text-xs font-semibold after:h-0.5 after:flex-1 after:bg-accent mobile:ml-0 mobile:mt-3.5">
+      <p className="relative z-[1] m-0 ml-15 flex h-5.5 items-center text-[12px] font-semibold after:h-0.5 after:flex-1 after:bg-accent mobile:ml-0 mobile:mt-3.5">
         <span className="whitespace-nowrap rounded-full bg-accent px-2.5 py-px text-on-accent">Bây giờ {formatClock(now)}</span>
       </p>
       {GROUPS.slice(1).map(sectionOf)}

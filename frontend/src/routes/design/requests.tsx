@@ -43,11 +43,11 @@ const DAY_MS = 24 * HOUR_MS;
 
 const TONE: Record<
   DesignRequestStatus,
-  "warn" | "review" | "success" | "neutral" | "blocked"
+  "info" | "review" | "attention" | "success" | "neutral" | "blocked"
 > = {
-  Open: "neutral",
+  Open: "info",
   Claimed: "review",
-  Submitted: "warn",
+  Submitted: "attention",
   Accepted: "success",
   Returned: "blocked",
   Cancelled: "neutral",
@@ -175,7 +175,7 @@ function Lists({
 }) {
   if (data.to_design.length + data.mine.length === 0) {
     return (
-      <p className="m-0 rounded-card border border-divider p-4 text-sm text-secondary">
+      <p className="m-0 rounded-card border border-divider p-4 text-[13px] text-muted">
         Chưa có yêu cầu nào.
       </p>
     );
@@ -218,9 +218,9 @@ function Section({
 }) {
   return (
     <section aria-label={title} className="flex flex-col gap-2">
-      <h2 className="m-0 text-base font-semibold">
+      <h2 className="m-0 text-[14px] font-semibold">
         {title}{" "}
-        <span className="font-normal text-secondary tabular-nums">
+        <span className="font-normal text-muted tabular-nums">
           {formatNumber(cards.length)}
         </span>
       </h2>
@@ -274,7 +274,7 @@ function RequestRow({
       >
         <span
           aria-hidden
-          className="block size-12 flex-none overflow-hidden rounded-md border border-line bg-app"
+          className="block size-12 flex-none overflow-hidden rounded-[6px] border border-line bg-app"
         >
           {card.picture ? (
             <img
@@ -286,12 +286,12 @@ function RequestRow({
             />
           ) : null}
         </span>
-        <span className="flex min-w-0 flex-1 flex-col gap-0.5 text-sm">
-          <span className="text-sm font-medium [overflow-wrap:anywhere]">
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5 text-[12.5px]">
+          <span className="text-[13.5px] font-medium [overflow-wrap:anywhere]">
             {card.design} · {card.placement}
           </span>
           <span id={detail} className="contents">
-            <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-secondary">
+            <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-muted">
               {card.store ? (
                 <Badge tone="line">{store(card.store)}</Badge>
               ) : null}
@@ -299,7 +299,7 @@ function RequestRow({
                 {item || "Không có thông tin mặt hàng"}
               </span>
             </span>
-            <span className="flex flex-wrap gap-x-1.5 text-secondary">
+            <span className="flex flex-wrap gap-x-1.5 text-muted">
               <span>{REASON_LABEL[card.reason]}</span>
               {age ? <span>· {age} trước</span> : null}
               {designer ? <span>· {designer}</span> : null}
@@ -312,7 +312,7 @@ function RequestRow({
         {onClaim && card.status === "Open" ? (
           <Button
             size="touch"
-            variant="secondary"
+            variant="primary"
             disabled={busy}
             onClick={() => onClaim(card)}
           >

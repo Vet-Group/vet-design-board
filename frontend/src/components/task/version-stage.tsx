@@ -36,7 +36,7 @@ function roundNote(round: Round, order: boolean, nameOf: NameOf): string {
 function Quiet({ title, children }: { title: string; children?: ReactNode }) {
   return (
     <div className={cn(FRAME, SIDE_HEIGHT)}>
-      <div className="grid justify-items-center gap-1 px-6 text-center text-base text-muted">
+      <div className="grid justify-items-center gap-1 px-6 text-center text-[14px] text-muted">
         <b className="text-[17px] font-semibold text-fg">{title}</b>
         {children}
       </div>
@@ -214,9 +214,9 @@ export function WorkStage({
   ) : null
   const title = (name: string, note: string, choice: ReactNode = null) => (
     <>
-      <h2 className="m-0 shrink-0 text-md font-semibold">{name}</h2>
+      <h2 className="m-0 shrink-0 text-[15px] font-semibold">{name}</h2>
       {choice}
-      <span className="min-w-0 flex-1 basis-0 truncate text-sm text-muted" title={note || undefined}>
+      <span className="min-w-0 flex-1 basis-0 truncate text-[13px] text-muted" title={note || undefined}>
         {note}
       </span>
     </>
@@ -233,9 +233,9 @@ export function WorkStage({
       ) : (
         <div className="mb-2 grid grid-cols-2 gap-3.5">
           <div className="flex min-h-9 min-w-0 items-center gap-2">
-            <h2 className="m-0 shrink-0 text-md font-semibold">Trước</h2>
+            <h2 className="m-0 shrink-0 text-[15px] font-semibold">Trước</h2>
             {chooser}
-            <span className="min-w-0 flex-1 basis-0 truncate text-sm text-muted" title={beforeNote}>
+            <span className="min-w-0 flex-1 basis-0 truncate text-[13px] text-muted" title={beforeNote}>
               {beforeNote}
             </span>
           </div>
@@ -347,7 +347,7 @@ const Side = ({ innerRef, children }: { innerRef?: RefObject<HTMLDivElement | nu
 
 const SaveLink = ({ picture }: { picture: Picture | undefined }) =>
   picture ? (
-    <a {...downloadLink(picture.url)} className="inline-flex min-w-0 max-w-full items-center gap-1.5 self-start text-sm font-medium text-fg underline decoration-line-strong underline-offset-2 mobile:min-h-11">
+    <a {...downloadLink(picture.url)} className="inline-flex min-w-0 max-w-full items-center gap-1.5 self-start text-[13px] font-medium text-fg underline decoration-line-strong underline-offset-2 mobile:min-h-11">
       <Download className="size-4 shrink-0" aria-hidden />
       <span className="truncate">Tải {fileLabel(picture.name ?? fileName(picture.url)).short}</span>
       {picture.mark === 'added' ? <Badge tone="info">Mới</Badge> : null}
@@ -358,7 +358,7 @@ const SaveLink = ({ picture }: { picture: Picture | undefined }) =>
 function VersionFacts({ round, latest, told, picture }: { round: Round; latest: boolean; /** What was said of it stands under the stage. */ told: boolean; picture: Picture | undefined }) {
   const sentBack = round.decision === 'returned' || round.decision === 'withdrawn'
   return (
-    <div className="flex min-w-0 flex-col gap-2 text-sm empty:hidden">
+    <div className="flex min-w-0 flex-col gap-2 text-[13px] empty:hidden">
       <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 empty:hidden">
       <SaveLink picture={picture} />
       {picture && round.file_check?.length === 1 ? <RoundFileCheck unnamed round={round} /> : null}

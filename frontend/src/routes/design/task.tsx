@@ -126,7 +126,7 @@ function TaskScreen({ name, rights }: { name: string; rights: Rights }) {
         // The server answers a name it does not know as it answers a task out of the person's stores.
         <section className="rounded-card border border-line bg-surface">
           <div className="grid justify-items-center gap-3 px-4 py-10 text-center">
-            <h1 className="m-0 text-base font-medium text-fg">Không có task này</h1>
+            <h1 className="m-0 text-[14px] font-medium text-fg">Không có task này</h1>
             {board ? (
               <Button asChild>
                 <Link to={back}>Về {FROM[from].back}</Link>
@@ -196,16 +196,16 @@ function Neighbours({ context, task, onOpen, onSay }: { context: ListContext; ta
     return () => document.removeEventListener('keydown', onKey)
   }, [])
   return (
-    <span className="flex items-center gap-2 text-sm text-muted">
+    <span className="flex items-center gap-2 text-[13px] text-muted">
       {at < 0 ? null : (
         <span className="mr-0.5 tabular-nums">
           Việc {formatNumber((context.start ?? 0) + at + 1)}/{formatNumber(context.total ?? context.names.length)}
         </span>
       )}
-      <Button size="icon" className="h-8 w-[38px] mobile:size-11" aria-label="Việc trước" title="Phím K" disabled={off(-1)} onClick={() => void go(-1)}>
+      <Button size="icon" className="h-[30px] w-[38px] mobile:size-11" aria-label="Việc trước" title="Phím K" disabled={off(-1)} onClick={() => void go(-1)}>
         <ChevronLeft className="size-4" aria-hidden />
       </Button>
-      <Button size="icon" className="h-8 w-[38px] mobile:size-11" aria-label="Việc sau" title="Phím J" disabled={off(1)} onClick={() => void go(1)}>
+      <Button size="icon" className="h-[30px] w-[38px] mobile:size-11" aria-label="Việc sau" title="Phím J" disabled={off(1)} onClick={() => void go(1)}>
         <ChevronRight className="size-4" aria-hidden />
       </Button>
     </span>
@@ -430,8 +430,8 @@ function TaskBody({
     <>
       <header className="mb-3.5 mt-0.5 flex items-start justify-between gap-4 mobile:gap-3">
         <div className="min-w-0">
-          <h1 className="m-0 text-page font-bold leading-tight tracking-[-0.015em] [overflow-wrap:anywhere] mobile:text-xl">{title}</h1>
-          <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-sm text-muted">
+          <h1 className="m-0 text-[26px] font-bold leading-tight tracking-[-0.015em] [overflow-wrap:anywhere] mobile:text-[22px]">{title}</h1>
+          <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-[13px] text-muted">
             <StatusTag task={task} labels={lateKind ? { ...WORK_STATUS_LABEL, submitted: DOING[lateKind] } : undefined} />
             {task.priority > 0 ? <b className={cn('font-semibold', task.priority > 1 ? 'text-danger-strong' : 'text-fg')}>Ưu tiên {DESIGN_PRIORITY_LABEL[task.priority].toLowerCase()}</b> : null}
             <KindTag task={task} stores={stores} />

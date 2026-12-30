@@ -8,7 +8,7 @@ import { PICTURE } from '../design-task-lark-files'
 import type { Round } from './rounds'
 
 /** The frame of a picture. Its height is the same whatever it holds, so another version never moves what is under it. */
-export const FRAME = 'relative grid h-(--frame-h) min-w-0 place-items-center overflow-hidden rounded-icon border border-line bg-app'
+export const FRAME = 'relative grid h-(--frame-h) min-w-0 place-items-center overflow-hidden rounded-[10px] border border-line bg-app'
 /** The height of the two frames side by side, and of the one where they overlap, which has its slider under it. */
 export const SIDE_HEIGHT = '[--frame-h:clamp(320px,calc(100dvh-510px),620px)] mobile:[--frame-h:330px]'
 const OVER_HEIGHT = '[--frame-h:clamp(320px,calc(100dvh-550px),620px)] mobile:[--frame-h:360px]'
@@ -40,8 +40,8 @@ export const pinMarks = (round: Round | undefined, picture: Picture | undefined,
   (round?.pins ?? []).map((pin, index) => ({ pin, n: index + 1, ...(fixed ? { fixed: fixed.includes(pin.name) } : {}) })).filter(({ pin }) => pin.file_url === picture?.url)
 
 /** The look of a pin's number: a drop whose corner points at the spot. */
-export const PIN_NUMBER = 'grid size-[26px] shrink-0 place-items-center rounded-[50%_50%_50%_3px] border-2 text-sm font-semibold shadow-raised'
-export const pinTone = (fixed: boolean) => (fixed ? 'border-surface bg-success text-on-ink' : 'border-on-accent bg-accent text-on-accent')
+export const PIN_NUMBER = 'grid size-[26px] shrink-0 place-items-center rounded-[50%_50%_50%_3px] border-2 text-[13px] font-semibold shadow-raised'
+export const pinTone = (fixed: boolean) => (fixed ? 'border-surface bg-success text-surface' : 'border-on-accent bg-accent text-on-accent')
 
 /** The spot of a pin: a button of the size of a finger around its number. */
 const SPOT =
@@ -177,7 +177,7 @@ export function PictureStrip({ pictures, at, onAt, label }: { pictures: Picture[
           aria-label={entry.label}
           aria-pressed={index === at}
           onClick={() => onAt(index)}
-          className={cn('grid size-12 shrink-0 place-items-center overflow-hidden rounded-md border-2 bg-app p-0 text-xs text-muted', index === at ? 'border-ink' : 'border-line hover:border-line-strong')}
+          className={cn('grid size-12 shrink-0 place-items-center overflow-hidden rounded-[6px] border-2 bg-app p-0 text-[11px] text-muted', index === at ? 'border-ink' : 'border-line hover:border-line-strong')}
         >
           {!isDrawn(entry) ? index + 1 : <img src={entry.preview ?? entry.url} alt="" loading="lazy" referrerPolicy="no-referrer" className="size-full object-cover" />}
         </button>
@@ -217,7 +217,7 @@ export function SideFrame({
   return (
     <div ref={frame} className={cn(FRAME, 'scroll-mb-24 scroll-mt-20')}>
       {!picture ? (
-        <p className="m-0 px-4 text-center text-sm text-muted">{source.round?.result_links ? 'Bản này gửi bằng link, xem bên dưới.' : 'Bản này không có ảnh.'}</p>
+        <p className="m-0 px-4 text-center text-[13.5px] text-muted">{source.round?.result_links ? 'Bản này gửi bằng link, xem bên dưới.' : 'Bản này không có ảnh.'}</p>
       ) : isDrawn(picture) ? (
         <Drawn key={picture.url} picture={picture} at={at}>
           {placing ? <PlacePin url={picture.url} pinning={placing} /> : null}
@@ -226,7 +226,7 @@ export function SideFrame({
       ) : video ? (
         <video src={picture.url} controls playsInline preload="metadata" aria-label={picture.label} className={ROOM} />
       ) : (
-        <span className="flex max-w-full flex-col items-center gap-2 px-4 text-sm">
+        <span className="flex max-w-full flex-col items-center gap-2 px-4 text-[13.5px]">
           <FileText className="size-9 text-icon" strokeWidth={1.5} aria-hidden />
           <span className="max-w-full truncate">{fileLabel(picture.name ?? fileName(picture.url)).short}</span>
         </span>
@@ -278,7 +278,7 @@ export function OverlayStage({ before, after, beforeNote }: { before: Picture; a
         onKeyDown={onKeyDown}
         className="mt-2.5 block h-6 w-full accent-accent mobile:h-11"
       />
-      <div className="flex justify-between gap-3 text-sm text-muted">
+      <div className="flex justify-between gap-3 text-[13px] text-muted">
         <span className="min-w-0 truncate">Trước, {beforeNote}</span>
         <span className="shrink-0">Sau</span>
       </div>
