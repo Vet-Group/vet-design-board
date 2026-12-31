@@ -7,6 +7,7 @@
  "engine": "InnoDB",
  "field_order": [
   "points_per_workday",
+  "points_per_saturday",
   "max_leave_days",
   "tier_min",
   "tier1_max",
@@ -29,10 +30,18 @@
  ],
  "fields": [
   {
-   "default": "7",
+   "default": "7.5",
    "fieldname": "points_per_workday",
    "fieldtype": "Float",
    "label": "Điểm mỗi ngày công",
+   "non_negative": 1
+  },
+  {
+   "default": "4",
+   "description": "What a Saturday owes; it is worked in the morning only.",
+   "fieldname": "points_per_saturday",
+   "fieldtype": "Float",
+   "label": "Điểm mỗi thứ Bảy",
    "non_negative": 1
   },
   {
@@ -162,7 +171,7 @@
  "index_web_pages_for_search": 0,
  "issingle": 1,
  "links": [],
- "modified": "2026-12-05 18:00:00.000000",
+ "modified": "2026-12-31 15:00:00.000000",
  "modified_by": "Administrator",
  "module": "VET Design Board",
  "name": "VET Design Board Settings",

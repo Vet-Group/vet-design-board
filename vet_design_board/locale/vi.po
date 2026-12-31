@@ -125,6 +125,9 @@ msgstr "Khoá mà trang gửi kèm yêu cầu tạo task: yêu cầu gửi lại
 msgid "The links of the round just before its latest edit."
 msgstr "Các link của vòng ngay trước lần sửa gần nhất."
 
+msgid "What a Saturday owes; it is worked in the morning only."
+msgstr "Điểm phải đạt của một thứ Bảy, chỉ làm buổi sáng."
+
 msgid "The lowest ratio of excess to required points that earns a bonus."
 msgstr "Tỷ lệ thấp nhất giữa điểm vượt và điểm yêu cầu để được thưởng."
 
