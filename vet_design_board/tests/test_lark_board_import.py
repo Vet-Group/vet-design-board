@@ -562,9 +562,43 @@ class TestReimport(ImportCase):
 		self.assertNotIn("store_changed", summary["conflict_counts"])
 		self.assertIsNone(task_of("recFakeA001").design_store)
 
-	def test_a_sku_voided_on_erp_is_never_given_back(self):
+	def test_a_sku_the_import_voided_is_active_again_when_lark_puts_it_back(self):
+		first = task_of("recFakeA003").sku_ref
 		self.apply(SECOND)  # recFakeA003 moved to MUG-ABC62-DB and MUG-ABC62-DA was voided
+		second = task_of("recFakeA003").sku_ref
 		self.apply(self.dump_copy(dumped_at="2026-07-21T10:00:00+07:00"))  # and Lark moved it back
+		self.assertNotIn("sku_taken", [c["kind"] for c in self.report_data()["conflicts"]])
+		task = task_of("recFakeA003")
+		self.assertEqual((task.sku, task.sku_ref), ("MUG-ABC62-DA", first))
+		fields = ["status", "void_reason", "voided_by", "voided_at"]
+		self.assertEqual(frappe.db.get_value(SKU, first, fields), ("active", None, None, None))
+		self.assertEqual(frappe.db.get_value(SKU, second, "status"), "void")
+
+	def test_a_sku_emptied_and_refilled_on_lark_is_active_again(self):
+		before = task_of("recFakeA003")
+		copy = self.dump_copy()
+		records = copy / "records" / f"{DESIGN_A}.jsonl"
+		lines = [json.loads(line) for line in records.read_text(encoding="utf-8").splitlines()]
+		for record in lines:
+			if record["record_id"] == "recFakeA003":
+				record["fields"]["Mã SKU sản phẩm"] = None  # its category was cleared
+		records.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in lines), encoding="utf-8")
+		self.apply(copy)
+		emptied = task_of("recFakeA003")
+		self.assertEqual((emptied.sku, emptied.sku_ref), (None, None))
+		self.assertEqual(frappe.db.get_value(SKU, before.sku_ref, "status"), "void")
+		self.assertNotIn("sku_taken", self.apply(self.dump_copy())["conflict_counts"])  # and picked again
+		back = task_of("recFakeA003")
+		self.assertEqual((back.sku, back.sku_ref), (before.sku, before.sku_ref))
+		self.assertEqual(frappe.db.get_value(SKU, back.sku_ref, "status"), "active")
+		log = {"action": "design_sku_restored", "target": f"{SKU}/{back.sku_ref}"}
+		self.assertEqual(frappe.db.count("VET Sensitive Action Log", log), 1)
+
+	def test_a_sku_a_person_voided_is_never_given_back(self):
+		first = task_of("recFakeA003").sku_ref
+		self.apply(SECOND)
+		frappe.db.set_value(SKU, first, "void_reason", "Voided by hand")
+		self.apply(self.dump_copy(dumped_at="2026-07-21T10:00:00+07:00"))
 		back = {c["legacy_key"] for c in self.report_data()["conflicts"] if c["kind"] == "sku_taken"}
 		self.assertIn(f"{DESIGN_A}:recFakeA003", back)
 		self.assertEqual(task_of("recFakeA003").sku, "MUG-ABC62-DB")

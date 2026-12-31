@@ -9,6 +9,7 @@ The counter of a store only moves together with a registry row (`VET Design SKU`
   with no store) is skipped like a held number. A skip is an incident and is logged without the SKU.
 - `sibling` gives a second product the design code of an existing SKU; the counter does not move.
 - `void` keeps the row and its number: the number is never given again.
+- `restore` is the Lark import's: a SKU it voided itself is active again when Lark puts it back.
 - `raise_floor` is the Lark import's: it raises the floor and the time of the dump it came from, never lowers them.
 
 Frappe's naming series is not used: deleting the last document gives its number back.
@@ -167,6 +168,17 @@ def void(sku_name: str, reason: str) -> None:
 	with writing(SKU_WRITE):
 		doc.save(ignore_permissions=True)
 	log_sensitive_action("design_sku_voided", f"{SKU}/{doc.name}", reason)
+
+
+def restore(sku_name: str, reason: str) -> None:
+	"""Take back a void. The caller has checked who voided the SKU and why."""
+	doc = frappe.get_doc(SKU, sku_name, for_update=True)
+	if doc.status != "void":
+		return
+	doc.update({"status": "active", "void_reason": None, "voided_by": None, "voided_at": None})
+	with writing(SKU_WRITE):
+		doc.save(ignore_permissions=True)
+	log_sensitive_action("design_sku_restored", f"{SKU}/{doc.name}", reason)
 
 
 def raise_floor(design_store: str, floor: int, dumped_at) -> bool:
