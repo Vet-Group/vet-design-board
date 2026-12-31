@@ -6,7 +6,7 @@ import pytest
 
 from vet_design_board.core import design_points as dp
 
-P = dp.Params()
+P = dp.Params(points_per_workday=7)  # what a workday owed when Lark paid these examples
 
 
 def test_task_points_count_a_quantity_below_one_as_one():
@@ -57,6 +57,21 @@ def test_required_points():
 	assert dp.required(P, 24, 3, override_workdays=20, override_required="100") == 100
 	assert dp.required(P, 24, 3, override_required=0) == 0  # a hand-set 0 is kept, not read as "not set"
 	assert dp.required(P, 24, 0, override_workdays=0) == 0
+
+
+def test_a_half_saturday_owes_its_own_points():
+	now = dp.Params()
+	assert (dp.workdays(2026, 12), dp.half_saturdays(2026, 12)) == (25, 4)
+	# 23 days from Monday to Friday at 7.5 and 4 Saturdays at 4; a leave day takes 7.5 off.
+	assert dp.required(now, 25, 0, half_saturdays=4) == Decimal("188.5")
+	assert dp.required(now, 25, 1, half_saturdays=4) == Decimal("181")
+	assert dp.required(now, dp.workdays(2027, 1), 0, half_saturdays=dp.half_saturdays(2027, 1)) == Decimal(
+		"177.5"
+	)
+	assert dp.half_saturdays(2026, 10) == 0  # a Saturday was a full day
+	# Workdays set by hand all owe the points of a workday.
+	assert dp.required(now, 25, 0, half_saturdays=4, override_workdays=10) == 75
+	assert dp.required(now, 25, 0, half_saturdays=4, override_workdays=0) == 0
 
 
 def test_amounts_round_half_up_to_the_dong():

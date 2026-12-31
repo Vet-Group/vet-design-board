@@ -13,22 +13,25 @@ describe('daysOf', () => {
 })
 
 describe('paceOf', () => {
-  const row = { required_points: 175, workdays: 25 }
+  // 23 weekdays at 7.5 and 4 Saturdays at 4.
+  const row = { required_points: 188.5, workdays: 25, override_workdays: 0 }
   // Late in the evening of the 23rd in UTC it is the 24th in Vietnam.
   const now = new Date('2026-12-23T18:00:00Z')
 
   it('asks for the workdays before today, and leaves today among the days to go', () => {
-    expect(paceOf('2026-12', row, now)).toEqual({ perDay: 7, due: 129.5, daysLeft: 6.5 })
+    expect(paceOf('2026-12', row, now)).toEqual({ perDay: expect.closeTo(7.5), due: 139.5, daysLeft: 6.5 })
+    const saturday = daysOf('2026-12').find(({ day }) => day === '2026-12-05')!
+    expect(paceOf('2026-12', row, now).perDay * saturday.share).toBeCloseTo(4)
   })
 
   it('has no pace in another month, nor where nothing is required', () => {
     expect(paceOf('2026-11', row, now).due).toBeNull()
-    expect(paceOf('2026-12', { required_points: 0, workdays: 25 }, now)).toEqual({ perDay: 0, due: null, daysLeft: 0 })
-    expect(paceOf('2026-12', { required_points: 175, workdays: 0 }, now).perDay).toBe(0)
+    expect(paceOf('2026-12', { ...row, required_points: 0 }, now)).toEqual({ perDay: 0, due: null, daysLeft: 0 })
+    expect(paceOf('2026-12', { ...row, workdays: 0 }, now).perDay).toBe(0)
   })
 
   it('never asks for more than the month does, whatever workdays were set by hand', () => {
-    expect(paceOf('2026-12', { required_points: 70, workdays: 10 }, now).due).toBe(70)
+    expect(paceOf('2026-12', { required_points: 75, workdays: 10, override_workdays: 1 }, now)).toEqual({ perDay: 7.5, due: 75, daysLeft: 6.5 })
   })
 })
 

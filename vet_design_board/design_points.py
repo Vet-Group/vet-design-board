@@ -81,6 +81,7 @@ def params(settings: Document | None = None) -> core.Params:
 	s = settings or frappe.get_single(SETTINGS)
 	return core.Params(
 		points_per_workday=_dec(s.points_per_workday),
+		points_per_saturday=_dec(s.points_per_saturday),
 		max_leave_days=_dec(s.max_leave_days),
 		tier_min=_dec(s.tier_min),
 		tier1_max=_dec(s.tier1_max),
@@ -170,6 +171,7 @@ def compute_month(year_month: str, *, lock: bool = False) -> dict:
 	listed = {row.user: row for row in settings.designers}
 	inputs = {row.designer: row for row in doc.designers} if doc else {}
 	base = core.workdays(first.year, first.month)
+	half_saturdays = core.half_saturdays(first.year, first.month)
 	rows, team_excess = [], Decimal(0)
 	# A designer switched off in the settings is not scored even with points, like the team leader's own tasks.
 	off = {user for user, row in listed.items() if not row.active}
@@ -179,7 +181,14 @@ def compute_month(year_month: str, *, lock: bool = False) -> dict:
 		workdays = _dec(given.workdays) if given.override_workdays else None
 		owed_by_hand = _dec(given.required_points) if given.override_required else None
 		leave = _dec(given.leave_days)
-		owed = core.required(p, base, leave, override_workdays=workdays, override_required=owed_by_hand)
+		owed = core.required(
+			p,
+			base,
+			leave,
+			half_saturdays=half_saturdays,
+			override_workdays=workdays,
+			override_required=owed_by_hand,
+		)
 		points = totals.get(who, Decimal(0))
 		bonus = core.bonus(p, points, owed)
 		outsourced = cint(listed[who].outsourced) if who in listed else 0

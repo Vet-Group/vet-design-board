@@ -33,6 +33,7 @@ from vet_design_board.design_board_setup import (
 	TASK_WRITE,
 	writing,
 )
+from vet_design_board.patches import raise_points_per_workday
 from vet_design_board.tests.design_board_testing import DRAWER, LEAD, SELLER_A
 from vet_design_board.tests.test_design_task_flow import TaskCase
 
@@ -118,6 +119,7 @@ class PointsCase(TaskCase):
 	def setUp(self):
 		super().setUp()
 		self.premium = frappe.db.get_value(CATEGORY, {"category_name": PREMIUM})
+		self.settings(points_per_workday=7)  # the examples are months Lark paid at 7
 
 	def settings(self, **values):
 		doc = frappe.get_single(SETTINGS)
@@ -185,6 +187,20 @@ class TestMonth(PointsCase):
 			(rows[DESIGNER_B]["ratio"], rows[DESIGNER_B]["tier"], rows[DESIGNER_B]["bonus_amount"]),
 			(Decimal("0.15"), "tier1", 1143450),
 		)
+
+	def test_january_2027_owes_7_5_points_a_weekday_and_4_a_saturday(self):
+		self.settings(points_per_workday=7, points_per_saturday=0)
+		raise_points_per_workday.execute()
+		design_points.set_inputs("2027-01", DESIGNER_B, leave_days=1)
+		rows = self.rows("2027-01")
+		self.assertEqual(rows[DESIGNER_A]["required_points"], Decimal("177.5"))  # 21 x 7.5 + 5 x 4
+		self.assertEqual(rows[DESIGNER_B]["required_points"], Decimal(170))
+
+	def test_the_patch_keeps_numbers_set_by_hand(self):
+		self.settings(points_per_workday=8, points_per_saturday=5)
+		raise_points_per_workday.execute()
+		doc = frappe.get_single(SETTINGS)
+		self.assertEqual((doc.points_per_workday, doc.points_per_saturday), (8, 5))
 
 	def test_a_day_of_three_items_of_a_third_of_a_point_counts_one(self):
 		for _ in range(3):

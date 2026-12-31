@@ -33,7 +33,7 @@ export function DayChart({
   counted: readonly Counted[]
   /** The points of each day as the server adds them up. */
   totals: readonly { day: string; points: number }[]
-  /** What a whole workday asks for; 0 draws no line. */
+  /** What a weekday asks for; 0 draws no line. */
   perDay: number
   picked: string | null
   onPick: (day: string | null) => void
@@ -42,7 +42,7 @@ export function DayChart({
   const total = new Map(totals.map(({ day, points }) => [day, points]))
   const byDay = new Map<string, Counted[]>()
   for (const one of counted) byDay.set(one.day, [...(byDay.get(one.day) ?? []), one])
-  const days = daysOf(month).map(({ day, work }) => ({ day, need: perDay * work, points: total.get(day) ?? 0, counted: byDay.get(day) ?? [] }))
+  const days = daysOf(month).map(({ day, share }) => ({ day, need: perDay * share, points: total.get(day) ?? 0, counted: byDay.get(day) ?? [] }))
   const top = Math.max(perDay * 1.25, 1, ...days.map((day) => day.points))
   const scale = HEIGHT / top
   const parts = PARTS.filter((part) => counted.some((one) => one.part === part))
@@ -60,7 +60,7 @@ export function DayChart({
         {perDay ? (
           <li className="flex items-center gap-1.5">
             <i aria-hidden className="w-4 border-t-2 border-dashed border-muted" />
-            {formatNumber(points2(perDay))} điểm cần mỗi ngày công
+            {formatNumber(points2(perDay))} điểm cần mỗi ngày thứ 2 đến thứ 6
           </li>
         ) : null}
       </ul>

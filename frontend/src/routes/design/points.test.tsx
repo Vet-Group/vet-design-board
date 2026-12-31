@@ -434,7 +434,7 @@ describe('the page of a designer', () => {
     expect(screen.queryByRole('meter')).toBeNull()
     expect(screen.getByText('Tháng này không có mức điểm phải đạt.')).toBeTruthy()
     expect(document.body.textContent).not.toMatch(/NaN|Infinity/)
-    expect(screen.queryByText(/điểm cần mỗi ngày công/)).toBeNull()
+    expect(screen.queryByText(/điểm cần mỗi ngày/)).toBeNull()
   })
 
   it('says what an empty month needs', () => {
@@ -498,14 +498,14 @@ describe('the page of a designer', () => {
 describe('paceWords', () => {
   const now = new Date('2026-12-24T03:00:00Z')
   const words = (points: number) => {
-    const row = pointsRow({ points, required_points: 175, workdays: 25 })
+    const row = pointsRow({ points, required_points: 188.5, workdays: 25 })
     return paceWords(row, paceOf('2026-12', row, now))
   }
   it('says how far ahead, or what each day left still needs', () => {
     expect(daysOf('2026-12')).toHaveLength(31)
-    expect(words(141.5)).toBe('Đang nhanh hơn nhịp cần 12 điểm. Còn 33,5 điểm cho 6,5 ngày công, tính cả hôm nay.')
-    expect(words(129.5)).toBe('Đang đúng nhịp cần. Còn 45,5 điểm cho 6,5 ngày công, tính cả hôm nay.')
-    expect(words(117.5)).toBe('Cần thêm 8,85 điểm mỗi ngày công còn lại. Còn 57,5 điểm cho 6,5 ngày công, tính cả hôm nay.')
-    expect(words(175)).toBe('Đã đủ điểm tháng.')
+    expect(words(151.5)).toBe('Đang nhanh hơn nhịp cần 12 điểm. Còn 37 điểm cho 6,5 ngày công, tính cả hôm nay.')
+    expect(words(139.5)).toBe('Đang đúng nhịp cần. Còn 49 điểm cho 6,5 ngày công, tính cả hôm nay.')
+    expect(words(127.5)).toBe('Cần thêm 9,38 điểm mỗi ngày công còn lại. Còn 61 điểm cho 6,5 ngày công, tính cả hôm nay.')
+    expect(words(188.5)).toBe('Đã đủ điểm tháng.')
   })
 })
