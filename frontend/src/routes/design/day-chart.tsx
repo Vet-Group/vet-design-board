@@ -60,7 +60,7 @@ export function DayChart({
         {perDay ? (
           <li className="flex items-center gap-1.5">
             <i aria-hidden className="w-4 border-t-2 border-dashed border-muted" />
-            {formatNumber(points2(perDay))} điểm cần mỗi ngày thứ 2 đến thứ 6
+            {formatNumber(points2(perDay))} điểm cần mỗi ngày {month < '2026-12' ? 'công' : 'thứ 2 đến thứ 6'}
           </li>
         ) : null}
       </ul>
