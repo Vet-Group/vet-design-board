@@ -574,6 +574,26 @@ class TestReimport(ImportCase):
 		self.assertEqual(frappe.db.get_value(SKU, first, fields), ("active", None, None, None))
 		self.assertEqual(frappe.db.get_value(SKU, second, "status"), "void")
 
+	def test_a_sku_emptied_and_refilled_on_lark_is_active_again(self):
+		before = task_of("recFakeA003")
+		copy = self.dump_copy()
+		records = copy / "records" / f"{DESIGN_A}.jsonl"
+		lines = [json.loads(line) for line in records.read_text(encoding="utf-8").splitlines()]
+		for record in lines:
+			if record["record_id"] == "recFakeA003":
+				record["fields"]["Mã SKU sản phẩm"] = None  # its category was cleared
+		records.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in lines), encoding="utf-8")
+		self.apply(copy)
+		emptied = task_of("recFakeA003")
+		self.assertEqual((emptied.sku, emptied.sku_ref), (None, None))
+		self.assertEqual(frappe.db.get_value(SKU, before.sku_ref, "status"), "void")
+		self.assertNotIn("sku_taken", self.apply(self.dump_copy())["conflict_counts"])  # and picked again
+		back = task_of("recFakeA003")
+		self.assertEqual((back.sku, back.sku_ref), (before.sku, before.sku_ref))
+		self.assertEqual(frappe.db.get_value(SKU, back.sku_ref, "status"), "active")
+		log = {"action": "design_sku_restored", "target": f"{SKU}/{back.sku_ref}"}
+		self.assertEqual(frappe.db.count("VET Sensitive Action Log", log), 1)
+
 	def test_a_sku_a_person_voided_is_never_given_back(self):
 		first = task_of("recFakeA003").sku_ref
 		self.apply(SECOND)
