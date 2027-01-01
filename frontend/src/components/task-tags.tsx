@@ -1,7 +1,7 @@
 import { RotateCcw } from 'lucide-react'
 import { Badge, cn, formatNumber } from '@vet/ui'
 import { dueNote, shortDue } from '../lib/due'
-import { kindOf, WORK_KIND_LABEL, WORK_STATUS, WORK_STATUS_LABEL, workStatusOf, type WorkKind } from '../lib/task-look'
+import { kindOf, WORK_KIND_LABEL, WORK_STATUS, WORK_STATUS_LABEL, workStatusOf } from '../lib/task-look'
 import type { DesignStoreOption, DesignTaskCard, DesignTaskStatus } from '../types/design-board'
 
 /** What the tone of a status cannot say: a new task stands out, a fix has an edge, a void one is struck out. */
