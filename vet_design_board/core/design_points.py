@@ -2,8 +2,9 @@
 
 A done task is worth its category's points times its quantity (at least 1), counted on the day it was approved; a
 day's points are rounded to 0.01. A designer owes `points_per_workday` for each workday of the month (days that are not
-Sundays, a Saturday counting half from November 2026) less their leave, at most `max_leave_days` of it; either number
-can be set by hand for one designer. The points
+Sundays, a Saturday counting half from November 2026) less their leave, at most `max_leave_days` of it; a half Saturday
+owes `points_per_saturday` instead of half a workday's points. Either number can be set by hand for one designer; workdays
+set by hand all owe `points_per_workday`, since nobody said which of them are Saturdays. The points
 above that are the excess; its ratio to the required points picks a tier, and a tier's rate times its multiplier pays
 each excess point, rounded to the dong. The team leader is paid on the excess of the team.
 
@@ -28,7 +29,8 @@ Number = int | str | Decimal
 
 @dataclass(frozen=True)
 class Params:
-	points_per_workday: Number = 7
+	points_per_workday: Number = Decimal("7.5")
+	points_per_saturday: Number = 4  # a Saturday that counts half a workday
 	max_leave_days: Number = 2
 	tier_min: Number = Decimal("0.10")
 	tier1_max: Number = Decimal("0.15")
@@ -83,11 +85,13 @@ def saturdays(year: int, month: int) -> int:
 HALF_SATURDAYS_FROM = (2026, 11)
 
 
+def half_saturdays(year: int, month: int) -> int:
+	return saturdays(year, month) if (year, month) >= HALF_SATURDAYS_FROM else 0
+
+
 def workdays(year: int, month: int) -> Decimal:
 	days = Decimal(calendar.monthrange(year, month)[1] - sundays(year, month))
-	if (year, month) >= HALF_SATURDAYS_FROM:
-		days -= Decimal(saturdays(year, month)) / 2
-	return days
+	return days - Decimal(half_saturdays(year, month)) / 2
 
 
 def required(
@@ -95,17 +99,23 @@ def required(
 	workdays: Number,
 	leave_days: Number,
 	*,
+	half_saturdays: int = 0,
 	override_workdays: Number | None = None,
 	override_required: Number | None = None,
 ) -> Decimal:
-	"""The points a designer owes in a month; a hand-set number of required points or workdays wins.
+	"""The points a designer owes in a month; a hand-set number of required points or workdays wins. `half_saturdays` are
+	the Saturdays that `workdays` counts as half a day.
 
 	`override_*` are the hand-set values themselves, None when nobody set one: 0 is a real override. A caller that keeps
 	a check box beside the value passes the value when the box is ticked and None otherwise, never the box."""
 	if override_required is not None:
 		return dec(override_required)
+	per_day = dec(params.points_per_workday)
 	days = dec(override_workdays if override_workdays is not None else workdays)
-	return (days - min(dec(leave_days), dec(params.max_leave_days))) * dec(params.points_per_workday)
+	owed = (days - min(dec(leave_days), dec(params.max_leave_days))) * per_day
+	if override_workdays is None:
+		owed += (dec(params.points_per_saturday) - per_day / 2) * half_saturdays
+	return owed
 
 
 def bonus(params: Params, month_points: Number, required: Number) -> Bonus:

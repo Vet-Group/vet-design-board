@@ -270,7 +270,8 @@ function CardChips({ card, status = false, reserve = false }: { card: DesignTask
  * separator gets a break point; `[overflow-wrap:anywhere]` on the caller still breaks a single part wider than its box.
  */
 export function SkuText({ sku }: { sku: string }) {
-  const parts = sku.split(/(?<=[-/_.])/u)
+  // No lookbehind: Safari before 16.4 refuses it.
+  const parts = sku.match(/[^-/_.]*[-/_.]|[^-/_.]+/gu) ?? [sku]
   return parts.map((part, index) => (
     <Fragment key={index}>
       {part}

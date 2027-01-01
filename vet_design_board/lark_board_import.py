@@ -25,7 +25,8 @@ written as read-only legacy rows, with a JSON report.
 - A task is matched by `legacy_key`: a new one is inserted with its `imported` event; a known one whose points are
   still open and whose Lark values changed is refreshed through `design_task.write` (a field annotated in the ERP is
   kept, and `has_sales` is only ever raised); one whose SKU changed is repointed to a legacy registry row of the new SKU (`sku_changed`), voiding the old
-  row when no other task holds it. A known task with no designer or requester gets the one an account was found for
+  row when no other task holds it; a SKU this import voided is active again when Lark puts it back (a cleared and
+  retyped category empties and refills it), one voided by a person stays void. A known task with no designer or requester gets the one an account was found for
   since (`people`), whatever its points. A known task with no store gets the first one Lark names while its points are
   open; one whose store then changes is a `store_changed` conflict. A row `core.conflicts` names is skipped and reported, and its number still
   raises the floor. A second run on the same dump changes nothing.
@@ -86,6 +87,7 @@ PEOPLE = ("designer", "requested_by")
 # the ERP is never overwritten.
 BRIEF = ("request_text", "reference_links", "note")
 SKU_CHANGED = "SKU changed in Lark"
+SKU_BACK = "SKU is back in Lark"
 STALE_DAYS = 14
 ROW = "lark_import_row"
 # What a row's write reports when it wrote.
@@ -347,8 +349,7 @@ def _known(ctx: frappe._dict) -> None:
 	):
 		ctx.annotated.setdefault(parent, set()).add((note or "").split(":", 1)[0])
 	ctx.skus = {
-		core.sku_key(s.sku): s
-		for s in frappe.get_all(SKU, fields=["name", "sku", "origin", "status", "first_task"])
+		core.sku_key(s.sku): s for s in frappe.get_all(SKU, fields=["name", "sku", "origin", "first_task"])
 	}
 	lark_code = {s.name: code for code, s in ctx.stores.items()}
 	ctx.registry = {
@@ -396,10 +397,18 @@ def _product(ctx: frappe._dict, row: dict) -> str | None:
 
 def _sku_ref(ctx: frappe._dict, key: str) -> str | None:
 	"""The legacy registry row of a SKU key, made from the oldest record of its group when missing; None when the key
-	belongs to a SKU the ERP gave."""
+	belongs to a SKU the ERP gave or a person voided."""
 	held = ctx.skus.get(key)
 	if held:
-		return held.name if held.origin == "legacy" and held.status != "void" else None
+		if held.origin != "legacy":
+			return None
+		# Read here: this run may have voided it since `_read`.
+		status, reason = frappe.db.get_value(SKU, held.name, ["status", "void_reason"])
+		if status == "void":
+			if reason != SKU_CHANGED:
+				return None
+			design_sku.restore(held.name, SKU_BACK)
+		return held.name
 	group = ctx.groups[key]
 	first = group[0]
 	code, seq = first["store_code"], first["seq"]
@@ -421,9 +430,7 @@ def _sku_ref(ctx: frappe._dict, key: str) -> str | None:
 				"legacy_records": len(group),
 			}
 		).insert(ignore_permissions=True)
-	ctx.skus[key] = frappe._dict(
-		name=doc.name, sku=doc.sku, origin="legacy", status="active", first_task=None
-	)
+	ctx.skus[key] = frappe._dict(name=doc.name, sku=doc.sku, origin="legacy", first_task=None)
 	ctx.report["sku"]["registry_created"] += 1
 	return doc.name
 
