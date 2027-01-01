@@ -7,7 +7,6 @@ export type Look = 'list' | 'gallery' | 'grid'
 export function LookSwitch({ value, mayGrid, onChange }: { value: Look; mayGrid: boolean; onChange: (look: Look) => void }) {
   return (
     <Segmented<Look>
-      strong
       label="Cách xem"
       value={value}
       onChange={onChange}
