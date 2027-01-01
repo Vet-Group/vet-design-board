@@ -11,9 +11,15 @@ import {
   formatNumber,
   percentOf,
   type Query,
+  Tray,
 } from '@vet/ui'
 import type { LeadStats } from '../../types/design-board'
 import { Missing } from './designer-performance'
+
+const GRAINS = [
+  { key: 'day', label: 'Ngày' },
+  { key: 'week', label: 'Tuần' },
+] as const
 
 /** Under this many decided rounds a return rate says little: it is shown dimmed and says so. */
 const FEW = 5
@@ -193,14 +199,7 @@ export function LeadStatsView({
                     <Empty text={EMPTY_DONE} filtered={filtered && !noReview} onClear={onClear} />
                   ) : (
                     <>
-                      <div role="group" aria-label="Xem theo" className="flex gap-1">
-                        <Button size="sm" className="mobile:h-11" variant={grain === 'day' ? 'ink' : 'secondary'} aria-pressed={grain === 'day'} onClick={() => setGrain('day')}>
-                          Ngày
-                        </Button>
-                        <Button size="sm" className="mobile:h-11" variant={grain === 'week' ? 'ink' : 'secondary'} aria-pressed={grain === 'week'} onClick={() => setGrain('week')}>
-                          Tuần
-                        </Button>
-                      </div>
+                      <Tray label="Xem theo" options={GRAINS} value={grain} onChange={setGrain} />
                       {grain === 'day' ? (
                         <ColumnChart
                           dense

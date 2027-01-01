@@ -182,12 +182,11 @@ export function WorkStage({
   const chooser =
     before && befores.length > 1 ? (
       <div className="min-w-0 overflow-x-auto">
-        <Segmented strong label="Trước" value={before.key} onChange={setLeftKey} options={befores} className="max-w-none" />
+        <Segmented label="Trước" value={before.key} onChange={setLeftKey} options={befores} className="max-w-none" />
       </div>
     ) : null
   const compared = (
     <Segmented
-      strong
       label="Cách so"
       value={mode}
       onChange={setMode}
@@ -201,7 +200,6 @@ export function WorkStage({
   )
   const looks = mocked.length ? (
     <Segmented
-      strong
       label="Xem trên Sau"
       value={onMockup ? 'mockup' : 'print'}
       onChange={setLook}

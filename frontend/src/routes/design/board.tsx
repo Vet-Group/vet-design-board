@@ -16,6 +16,8 @@ import {
   Skeleton,
   tabBarClass,
   tabClass,
+  trayClass,
+  trayItemClass,
   useSession,
   cn,
   useDensity,
@@ -1344,7 +1346,7 @@ function BoardScreen({ scope, gridOnly, mayCreate: mayAsk, mayManage, mayWork, m
             {gridOnly ? (
               <LookSwitch mayGrid value="grid" onChange={(look) => (look === 'grid' ? undefined : go({ view: look === 'list' ? null : look, group: null, sort: null, cols: null, csize: null, rowh: null, page: null }))} />
             ) : (
-            <div role="group" aria-label="Cách xem" className="flex gap-1">
+            <div role="group" aria-label="Cách xem" className={trayClass}>
               {(
                 [
                   { view: 'board', label: 'Bảng', Icon: Columns3 },
@@ -1357,18 +1359,17 @@ function BoardScreen({ scope, gridOnly, mayCreate: mayAsk, mayManage, mayWork, m
                 .filter((entry) => phone || entry.view !== 'list')
                 .map((entry) => (
                 // On a phone each view is its sign alone, 44px square, so the three fit the bar beside the other actions.
-                <Button
+                <button
                   key={entry.label}
-                  size="sm"
-                  className="mobile:size-11 mobile:px-0"
-                  variant={(view ?? 'board') === entry.view ? 'ink' : 'secondary'}
+                  type="button"
+                  className={trayItemClass(false, 'mobile:size-11 mobile:px-0')}
                   aria-pressed={(view ?? 'board') === entry.view}
                   // The grid's setup belongs to the grid: other views keep it out of their address, so a saved view of theirs stays current.
                   onClick={() => go({ view: entry.view, page: 1, ...(entry.view === 'grid' ? {} : { cols: null, csize: null, rowh: null }) })}
                 >
                   <entry.Icon className="hidden size-4 mobile:block" aria-hidden />
                   <span className="mobile:sr-only">{entry.label}</span>
-                </Button>
+                </button>
               ))}
             </div>
             )}

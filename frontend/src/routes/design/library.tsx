@@ -124,7 +124,7 @@ function LibraryScreen({ mayLookup }: { mayLookup: boolean }) {
         subtitle={rows.data && (total || filtered) ? `${formatNumber(total)} thiết kế ${url.show ? 'có mockup' : 'đã xong'}${filtered ? ' khớp bộ lọc' : ''}, mới nhất trước.` : '\u00a0'}
         actions={
           <>
-            <Segmented<Look> strong label="Xem" value={url.show ?? 'print'} onChange={(look) => void setUrl({ show: look === 'mockup' ? look : null, page: null })} options={LOOKS} />
+            <Segmented<Look> label="Xem" value={url.show ?? 'print'} onChange={(look) => void setUrl({ show: look === 'mockup' ? look : null, page: null })} options={LOOKS} />
             {mayLookup ? (
               <Button size="touch" asChild>
                 <Link to="/catalog-lookup">
@@ -270,7 +270,7 @@ function DesignPopup({
             <div className="grid grid-cols-[minmax(0,1fr)_300px] items-start gap-5 mobile:grid-cols-1">
               {drawn.length ? <Pictures pictures={drawn} size={drawn.length === 1 ? 'large' : 'medium'} /> : <p className="m-0 grid min-h-40 place-items-center rounded-card border border-line text-base text-muted">Chưa có ảnh để xem</p>}
               <div className="grid min-w-0 gap-3.5">
-              {mocked.length ? <Segmented<Look> strong label="Xem thiết kế" className="justify-self-start" value={onMockup ? 'mockup' : 'print'} onChange={setLook} options={LOOKS} /> : null}
+              {mocked.length ? <Segmented<Look> label="Xem thiết kế" className="justify-self-start" value={onMockup ? 'mockup' : 'print'} onChange={setLook} options={LOOKS} /> : null}
               <FactList
                 rows={[
                   ['Sản phẩm', productOf(read.product) || '—'],

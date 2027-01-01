@@ -25,21 +25,9 @@ export function StatusTag({ task, labels = WORK_STATUS_LABEL }: { task: { status
   )
 }
 
-/** Kinds are an outline in a store colour of the tokens, so a kind never reads as a status. */
-const KIND_LOOK: Record<WorkKind, string> = {
-  order: 'text-(color:--vet-store-11)',
-  templates: 'text-(color:--vet-store-9)',
-  video: 'text-(color:--vet-store-2)',
-  internal: 'text-(color:--vet-store-4)',
-}
-
+/** A kind is a plain word, so it never reads as a status. */
 export function KindTag({ task, stores }: { task: Pick<DesignTaskCard, 'work_type' | 'design_store'>; stores: readonly Pick<DesignStoreOption, 'name' | 'internal'>[] }) {
-  const kind = kindOf(task, stores)
-  return (
-    <Badge tone="line" className={cn('border-[color-mix(in_srgb,currentColor_45%,transparent)]', KIND_LOOK[kind])}>
-      {WORK_KIND_LABEL[kind]}
-    </Badge>
-  )
+  return <span className="whitespace-nowrap text-sm text-secondary">{WORK_KIND_LABEL[kindOf(task, stores)]}</span>
 }
 
 /** A row taken over from Lark, which only reads. */

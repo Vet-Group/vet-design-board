@@ -25,6 +25,7 @@ import {
   Textarea,
   useSession,
   useDensity,
+  Tray,
   type UiError,
   type Query,
   type Density,
@@ -61,9 +62,9 @@ const urlParsers = {
 }
 
 const TABS = [
-  { tab: null, label: 'Loại thiết kế' },
-  { tab: 'products', label: 'Sản phẩm' },
-  { tab: 'stores', label: 'Store thiết kế' },
+  { key: 'categories', label: 'Loại thiết kế' },
+  { key: 'products', label: 'Sản phẩm' },
+  { key: 'stores', label: 'Store thiết kế' },
 ] as const
 
 const ActiveBadge = ({ active }: { active: 0 | 1 }) => (active ? <Badge tone="success">Đang dùng</Badge> : <Badge tone="neutral">Đã tắt</Badge>)
@@ -252,13 +253,12 @@ function CatalogScreen() {
         title="Danh mục thiết kế"
         actions={
           <>
-            <div role="group" aria-label="Danh mục" className="flex gap-1">
-              {TABS.filter((entry) => entry.tab !== 'stores' || mayStores).map((entry) => (
-                <Button key={entry.label} size="sm" variant={url.tab === entry.tab ? 'ink' : 'secondary'} aria-pressed={url.tab === entry.tab} onClick={() => void setUrl({ tab: entry.tab, page: 1 })}>
-                  {entry.label}
-                </Button>
-              ))}
-            </div>
+            <Tray
+              label="Danh mục"
+              options={TABS.filter((entry) => entry.key !== 'stores' || mayStores)}
+              value={url.tab ?? 'categories'}
+              onChange={(tab) => void setUrl({ tab: tab === 'categories' ? null : tab, page: 1 })}
+            />
             {mayWrite && !stores ? (
               <Button variant="lead" size="touch" disabled={!options.data} onClick={() => (products ? setProduct('new') : setCategory('new'))}>
                 <Plus className="size-4" aria-hidden />

@@ -8,7 +8,7 @@ const HEIGHT = 190
 const GAP = 2
 
 /**
- * The colours of `KindTag`. Two of them look alike to some eyes, so a video is hatched too, and a request, which is no task of
+ * A colour for each kind of work. Two of them look alike to some eyes, so a video is hatched too, and a request, which is no task of
  * the board, is hollow.
  */
 const LOOK: Record<Part, string> = {
