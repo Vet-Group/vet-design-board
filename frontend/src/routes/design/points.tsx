@@ -4,36 +4,37 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import {
   ActionToast,
-  type Toast,
-  DataTable,
-  DetailPanel,
-  ErrorNotice,
-  PageHeader,
-  LoadingRows,
-  OfflineNotice,
-  QueryState,
-  ReasonDialog,
   Badge,
   Button,
+  DataTable,
+  DetailPanel,
   Dialog,
   DialogBody,
   DialogContent,
   DialogFooter,
+  ErrorNotice,
   Field,
-  Input,
-  useSession,
-  useDensity,
-  type UiError,
   formatDate,
   formatNumber,
   formatPercent,
   formatServerDatetime,
-  todayInVietnam,
-  useBoot,
+  Input,
+  LoadingRows,
   MOBILE_QUERY,
-  useMediaQuery,
-  orderLink,
   NotFound,
+  OfflineNotice,
+  orderLink,
+  PageHeader,
+  QueryState,
+  ReasonDialog,
+  Tick,
+  type Toast,
+  todayInVietnam,
+  type UiError,
+  useBoot,
+  useDensity,
+  useMediaQuery,
+  useSession,
 } from '@vet/ui'
 import { MonthPicker } from '../../components/date-picker'
 import { DESIGN_FEATURE, useDesignBoardOptions } from '../../lib/design-board-api'
@@ -127,7 +128,7 @@ function RowCard({ row, nameOf, track }: { row: DesignPointsRow; nameOf: NameOf;
       <span className="flex items-baseline justify-between gap-3">
         <span className="font-semibold text-fg [overflow-wrap:anywhere]">{nameOf(row.designer)}</span>
         <span className="whitespace-nowrap tabular-nums text-muted">
-          <span className="text-[16px] font-semibold text-fg">{formatNumber(row.points)}</span> / {formatNumber(row.required_points)}
+          <span className="text-md font-semibold text-fg">{formatNumber(row.points)}</span> / {formatNumber(row.required_points)}
         </span>
       </span>
       {row.required_points > 0 ? (
@@ -439,7 +440,7 @@ function InputsDialog({ month, row, name, onClose, onDone }: { month: string; ro
   }
   const box = (label: string, checked: boolean, onChange: (value: boolean) => void) => (
     <label className="flex items-center gap-2 text-sm">
-      <input type="checkbox" checked={checked} onChange={(event) => onChange(event.target.checked)} />
+      <Tick checked={checked} onChange={(event) => onChange(event.target.checked)} />
       {label}
     </label>
   )

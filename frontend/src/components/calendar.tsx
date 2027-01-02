@@ -1,6 +1,6 @@
 import { CalendarDays, ChevronLeft, ChevronRight, X } from 'lucide-react'
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type RefCallback } from 'react'
-import { addDays, Button, cn, controlClass, PopoverTrigger } from '@vet/ui'
+import { addDays, Button, cn, controlClass, PopoverTrigger, Press } from '@vet/ui'
 import { POPOVER_ORIGIN, popoverEnter } from '../routes/design/board-motion'
 
 /*
@@ -212,9 +212,8 @@ export function DayCalendar({ value, onPick, min, today }: { value: string; onPi
           entry === null ? (
             <span key={`lead-${index}`} aria-hidden />
           ) : (
-            <button
+            <Press
               key={entry}
-              type="button"
               data-day={entry}
               data-stop={entry === stop ? '' : undefined}
               aria-label={spoken(entry)}
@@ -232,7 +231,7 @@ export function DayCalendar({ value, onPick, min, today }: { value: string; onPi
               )}
             >
               {Number(entry.slice(8, 10))}
-            </button>
+            </Press>
           ),
         )}
       </div>
@@ -289,9 +288,8 @@ export function MonthGrid({ value, onPick, today }: { value: string; onPick: (mo
         {Array.from({ length: 12 }, (_, index) => {
           const month = key(index + 1)
           return (
-            <button
+            <Press
               key={month}
-              type="button"
               data-month={month}
               data-stop={month === stop ? '' : undefined}
               aria-label={`Tháng ${index + 1} năm ${year}`}
@@ -308,7 +306,7 @@ export function MonthGrid({ value, onPick, today }: { value: string; onPick: (mo
               )}
             >
               Tháng {index + 1}
-            </button>
+            </Press>
           )
         })}
       </div>

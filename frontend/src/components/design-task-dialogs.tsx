@@ -5,28 +5,29 @@ import { DeadlineField } from './deadline-picker'
 import { DuplicateNotice } from './design-duplicate-notice'
 import { PrioritySegments } from './priority-segments'
 import {
-  ErrorNotice,
-  Notice,
-  FieldRow,
   Button,
+  cn,
   Dialog,
   DialogBody,
   DialogContent,
   DialogFooter,
+  ErrorNotice,
   Field,
-  Input,
-  Select,
-  Textarea,
-  Option,
-  cn,
-  type UiError,
+  FieldRow,
   formatNumber,
   fromDatetimeLocal,
   initials,
+  Input,
   isFutureLocal,
+  Notice,
+  Option,
   parseServerDatetime,
   personColours,
+  Select,
+  Textarea,
+  Tick,
   toDatetimeLocal,
+  type UiError,
   useDebounced,
 } from '@vet/ui'
 import { fileName } from './design-round-images'
@@ -93,7 +94,7 @@ export function Step({
     frame.current?.querySelector<HTMLElement>('input, select, textarea, button')?.focus()
   }, [])
   return (
-    <section ref={frame} aria-label={plain ? undefined : title} className={cn('flex flex-col gap-3', !plain && 'rounded-card border border-line p-3')} onKeyDown={onSubmitKey ? (event) => submitKey(event, onSubmitKey) : undefined}>
+    <section ref={frame} aria-label={plain ? undefined : title} className={cn('flex flex-col gap-3', !plain && 'vet-inset p-3')} onKeyDown={onSubmitKey ? (event) => submitKey(event, onSubmitKey) : undefined}>
       {plain ? null : <h3 className="m-0 text-base font-semibold">{title}</h3>}
       {error ? <ErrorNotice error={error} written={written} /> : null}
       {children}
@@ -300,7 +301,7 @@ function PickedImage({ file, progress, onRemove }: { file: File; progress?: numb
   const percent = progress === undefined ? null : Math.round(progress * 100)
   return (
     <li className="flex items-center gap-2 text-sm">
-      <span className="grid size-10 shrink-0 place-items-center overflow-hidden rounded-md border border-line bg-app">
+      <span className="vet-picture grid size-10 shrink-0 place-items-center overflow-hidden bg-app">
         {picture ? <img ref={image} alt="" width={40} height={40} decoding="async" className="size-full object-cover" /> : <span className="text-xs font-medium text-secondary">PDF</span>}
       </span>
       <span className="flex min-w-0 flex-1 flex-col gap-1">
@@ -760,7 +761,7 @@ function CreateForm({ options, prefill, onClose, onCreated, onOpenTask }: { opti
             <FieldRow label="Sản phẩm">{chosen.product}</FieldRow>
           ) : null}
           <label className="flex min-h-9 items-center gap-2 self-end text-sm font-medium mobile:min-h-11">
-            <input type="checkbox" checked={personalized} onChange={(event) => setPersonalized(event.target.checked)} />
+            <Tick checked={personalized} onChange={(event) => setPersonalized(event.target.checked)} />
             Cá nhân hoá
           </label>
           <div className={FULL}>
@@ -1149,7 +1150,7 @@ function SlotThumb({ slot }: { slot: Slot }) {
     return () => URL.revokeObjectURL(made)
   }, [slot.file])
   return (
-    <span className="grid size-12 shrink-0 place-items-center overflow-hidden rounded-md border border-line bg-app">
+    <span className="vet-picture grid size-12 shrink-0 place-items-center overflow-hidden bg-app">
       <img ref={image} src={slot.file ? undefined : slot.url} alt="" width={48} height={48} decoding="async" referrerPolicy="no-referrer" className="size-full object-cover" />
     </span>
   )
@@ -1442,8 +1443,7 @@ export function AnnotateStep({ task, onBack, onDone }: { task: DesignTaskFields;
       }
     >
       <label className="flex items-center gap-2 text-sm font-medium">
-        <input
-          type="checkbox"
+        <Tick
           checked={notes.has_sales === 1}
           onChange={(event) => setNotes({ ...notes, has_sales: event.target.checked ? 1 : 0 })}
         />

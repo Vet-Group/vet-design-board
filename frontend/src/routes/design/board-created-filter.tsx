@@ -1,8 +1,12 @@
 import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
+  addDays,
   Button,
+  cn,
   DateRangePicker,
+  type DayRange,
+  type DayRangePreset,
   Dialog,
   DialogContent,
   DialogTrigger,
@@ -10,12 +14,9 @@ import {
   Popover,
   PopoverContent,
   PopoverTrigger,
-  addDays,
-  cn,
+  Press,
   todayInVietnam,
   useMediaQuery,
-  type DayRange,
-  type DayRangePreset,
 } from '@vet/ui'
 import { POPOVER_ORIGIN, popoverEnter, slideLabel } from './board-motion'
 import type { DesignBoardScope } from '../../types/design-board'
@@ -144,9 +145,8 @@ function MonthStrip({ from, to, today, onPick }: { from: string; to: string; tod
           const range = { from: start, to: start.slice(0, 7) === today.slice(0, 7) ? today : lastOfMonth(start) }
           const on = from === range.from && to === range.to
           return (
-            <button
+            <Press
               key={month}
-              type="button"
               aria-label={`Tháng ${month} năm ${year}`}
               aria-pressed={on}
               disabled={!enabled(month)}
@@ -160,7 +160,7 @@ function MonthStrip({ from, to, today, onPick }: { from: string; to: string; tod
               )}
             >
               T{month}
-            </button>
+            </Press>
           )
         })}
       </div>

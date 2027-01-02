@@ -665,7 +665,7 @@ function TaskSkeleton(): ReactNode {
       <Skeleton className="mb-2 h-8 w-2/5" />
       <Skeleton className="mb-3.5 h-6 w-1/3" />
       <div className={BODY}>
-        {['h-[480px]', 'h-[480px]'].map((height, index) => (
+        {['h-120', 'h-120'].map((height, index) => (
           <Skeleton key={index} className={cn('rounded-card', height)} />
         ))}
       </div>

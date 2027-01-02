@@ -14,11 +14,13 @@ import {
   NotFound,
   OfflineNotice,
   PageHeader,
+  Press,
   QueryState,
   SCREEN_GAP_MS,
+  Table,
+  type Toast,
   useBoot,
   useMediaQuery,
-  type Toast,
 } from '@vet/ui'
 import { CreateTaskDialog } from '../../components/design-task-dialogs'
 import { TaskPicture } from '../../components/task-cell'
@@ -109,7 +111,7 @@ function TeamScreen({ mayCreate }: { mayCreate: boolean }) {
           }
         />
       </div>
-      <p className="m-0 mb-4 min-h-[21px] text-base text-muted [text-wrap:pretty]">
+      <p className="m-0 mb-4 min-h-5.25 text-base text-muted [text-wrap:pretty]">
         {hot && rest ? (
           <>
             <b className="font-semibold text-danger-strong">{hot.name} đang quá tải so với nhóm</b>
@@ -224,7 +226,7 @@ function Matrix({ phone, ...props }: MatrixProps & { phone: boolean }) {
       </ul>
     )
   return (
-    <table aria-label={LABEL} className="w-full table-fixed border-collapse text-left text-base">
+    <Table aria-label={LABEL} className="table-fixed text-left text-base">
       <thead>
         <tr className="align-top text-sm">
           <th scope="col" className="w-[156px] border-y border-divider px-4 py-2 font-normal text-muted">
@@ -264,7 +266,7 @@ function Matrix({ phone, ...props }: MatrixProps & { phone: boolean }) {
           </Fragment>
         ))}
       </tbody>
-    </table>
+    </Table>
   )
 }
 
@@ -302,7 +304,7 @@ function Cell({ load, column, now, context, onGive }: { load: PersonLoad; column
           <Link
             to={boardOf(load.designer)}
             aria-label={`Xem thêm ${formatNumber(more)} việc của ${load.name}`}
-            className="grid h-11 min-w-11 place-items-center rounded-md border border-line bg-surface px-1 text-sm font-semibold tabular-nums text-fg hover:border-line-control"
+            className="vet-inset grid h-11 min-w-11 place-items-center px-1 text-sm font-semibold tabular-nums text-fg hover:border-line-control"
           >
             +{formatNumber(more)}
           </Link>
@@ -334,9 +336,9 @@ function HeldTask({ task, now, context, onGive }: { task: DesignTaskRow } & Pick
       </Link>
     )
   return (
-    <button type="button" aria-label={`Đổi người làm ${words}`} title={words} onClick={() => onGive(task)} className={PRESS}>
+    <Press aria-label={`Đổi người làm ${words}`} title={words} onClick={() => onGive(task)} className={PRESS}>
       {picture}
-    </button>
+    </Press>
   )
 }
 

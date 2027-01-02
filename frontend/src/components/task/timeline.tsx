@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { cn, formatServerDatetime } from '@vet/ui'
+import { cn, formatServerDatetime, Press } from '@vet/ui'
 import { DESIGN_EVENT_LABEL, historyNote } from '../../lib/design-board-api'
 import { shortDue } from '../../lib/due'
 import type { DesignTaskComment, DesignTaskEvent, DesignTaskEventKind, DesignTaskRound } from '../../types/design-board'
@@ -126,7 +126,7 @@ export function Timeline(said: Said) {
     <>
       <ol aria-label="Trao đổi và lịch sử" className="m-0 list-none p-0">
         {shown.map((item, index) => (
-          <li key={item.key} className="relative pb-3 pl-[18px] text-sm leading-5 last:pb-0">
+          <li key={item.key} className="relative pb-3 pl-4.5 text-sm leading-5 last:pb-0">
             <span aria-hidden className={cn('absolute left-[3px] top-[7px] size-2 rounded-full', item.tone ?? 'bg-line-strong')} />
             {index < shown.length - 1 ? <span aria-hidden className="absolute -bottom-1 left-1.5 top-[17px] w-px bg-line" /> : null}
             <span className="whitespace-pre-wrap [overflow-wrap:anywhere]">{item.says}</span>
@@ -139,13 +139,12 @@ export function Timeline(said: Said) {
         ))}
       </ol>
       {items.length > shown.length ? (
-        <button
-          type="button"
+        <Press
           onClick={() => setAll(true)}
           className="mt-2.5 cursor-pointer border-0 bg-transparent p-0 text-sm font-medium text-fg underline decoration-line-strong underline-offset-2 hover:decoration-ink mobile:min-h-11"
         >
           Xem cả {items.length} mục
-        </button>
+        </Press>
       ) : null}
     </>
   )

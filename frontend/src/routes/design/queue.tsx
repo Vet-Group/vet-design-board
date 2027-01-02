@@ -136,9 +136,9 @@ function QueueScreen() {
 
 /** What waits for the designer, and how much of it is late or due today: the tasks handed in or paused are not in these numbers. */
 function FirstSentence({ summary }: { summary: ReturnType<typeof useQueueSummary> }) {
-  const line = 'm-0 min-h-[21px] text-base leading-[21px] text-fg-2'
+  const line = 'm-0 min-h-5.25 text-base leading-5.25 text-fg-2'
   if (!summary.data) {
-    if (!summary.error && !summary.offline) return <Skeleton className="h-[21px] w-80 max-w-full" />
+    if (!summary.error && !summary.offline) return <Skeleton className="h-5.25 w-80 max-w-full" />
     return (
       <p role="alert" className={cn(line, 'flex flex-wrap items-center gap-x-3 gap-y-1')}>
         {summary.offline ? 'Đang mất mạng, chưa đếm được việc.' : 'Chưa đếm được việc của bạn.'}
@@ -274,15 +274,15 @@ function NextTask({ task, stores, now, context }: { task: DesignTaskCard; stores
         <h2 title={taskTitle(task)} className="m-0 mb-1 mt-1.5 line-clamp-2 [overflow-wrap:anywhere] [text-wrap:balance]">
           {taskTitle(task)}
         </h2>
-        <p className="m-0 max-w-[60ch] text-[16px] text-fg-2 mobile:text-md">{whyNext(task, now)}</p>
-        <div className="mt-2.5 h-[78px]">
+        <p className="m-0 max-w-[60ch] text-md text-fg-2 mobile:text-md">{whyNext(task, now)}</p>
+        <div className="mt-2.5 h-19.5">
           {said ? (
             <blockquote className="m-0 max-w-[58ch] rounded-control bg-selected px-3 py-2">
               <span className="block text-sm leading-5 text-muted">
                 {said.who}
                 {pins.length ? `, còn ${formatNumber(pins.length)} chỗ phải sửa` : ''}
               </span>
-              <span title={said.text} className="line-clamp-2 text-base leading-[21px] [overflow-wrap:anywhere]">
+              <span title={said.text} className="line-clamp-2 text-base leading-5.25 [overflow-wrap:anywhere]">
                 {said.text}
               </span>
             </blockquote>
@@ -304,7 +304,7 @@ function NextTask({ task, stores, now, context }: { task: DesignTaskCard; stores
 /** The picture whole in a frame of one size; the box around the picture itself is what the pins are measured on. */
 function NextPicture({ task, pins }: { task: DesignTaskCard; pins: readonly DesignPin[] }) {
   return (
-    <div className="relative grid h-65 w-full place-items-center overflow-hidden rounded-control bg-app mobile:h-[168px]">
+    <div className="relative grid h-65 w-full place-items-center overflow-hidden rounded-control bg-app mobile:h-42">
       <TilePicture task={task} />
       <PinnedOver pins={pins} src={task.cover} />
     </div>
@@ -317,7 +317,7 @@ function PinnedOver({ pins, src }: { pins: readonly DesignPin[]; src: string | n
     // A copy of the picture nobody sees gives the pins a box of its very shape, inside the same frame.
     <span aria-hidden className="absolute inset-0 grid place-items-center">
       <span className="relative inline-grid max-h-full max-w-full">
-        <img src={src} alt="" referrerPolicy="no-referrer" className="invisible block max-h-[260px] max-w-full mobile:max-h-[168px]" />
+        <img src={src} alt="" referrerPolicy="no-referrer" className="invisible block max-h-65 max-w-full mobile:max-h-42" />
         {pins.map((pin, index) => (
           <span
             key={pin.name}
@@ -354,8 +354,8 @@ function NoWork({ others }: { others: number }) {
 /** The axis before its first page: the large card and tiles of their sizes. */
 function AxisSkeleton() {
   return (
-    <div role="status" aria-label="Đang tải việc" className="grid gap-5 pl-[158px] pt-3 mobile:pl-0">
-      <Skeleton className="h-[290px] w-full rounded-card mobile:h-[424px]" />
+    <div role="status" aria-label="Đang tải việc" className="grid gap-5 pl-39.5 pt-3 mobile:pl-0">
+      <Skeleton className="h-72.5 w-full rounded-card mobile:h-106" />
       <div className="grid grid-cols-[repeat(auto-fill,minmax(164px,1fr))] gap-3.5 mobile:grid-cols-2">
         {Array.from({ length: 6 }, (_, index) => (
           <div key={index} className="grid gap-2">

@@ -7,18 +7,19 @@ import {
   Badge,
   Button,
   ErrorNotice,
+  formatNumber,
   LoadingRows,
   NotFound,
   OfflineNotice,
   PageHeader,
-  QueryState,
-  formatNumber,
   parseServerDatetime,
+  Press,
+  QueryState,
+  type Toast,
+  type UiError,
   useBoot,
   useDisplayStore,
   useSession,
-  type Toast,
-  type UiError,
 } from "@vet/ui";
 import {
   DESIGN_FEATURE,
@@ -265,8 +266,7 @@ function RequestRow({
   const detail = useId();
   return (
     <div className="flex flex-wrap items-center gap-2 vet-card p-2">
-      <button
-        type="button"
+      <Press
         aria-label={`Mở yêu cầu ${card.design} · ${card.placement}`}
         aria-describedby={detail}
         onClick={() => onOpen(card.name)}
@@ -274,7 +274,7 @@ function RequestRow({
       >
         <span
           aria-hidden
-          className="block size-12 flex-none overflow-hidden rounded-md border border-line bg-app"
+          className="vet-picture block size-12 flex-none overflow-hidden bg-app"
         >
           {card.picture ? (
             <img
@@ -306,7 +306,7 @@ function RequestRow({
             </span>
           </span>
         </span>
-      </button>
+      </Press>
       <span className="flex flex-none items-center gap-2 pl-1">
         <Badge tone={TONE[card.status]}>{STATUS_LABEL[card.status]}</Badge>
         {onClaim && card.status === "Open" ? (

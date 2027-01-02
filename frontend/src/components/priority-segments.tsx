@@ -1,5 +1,5 @@
 import { useId } from 'react'
-import { cn } from '@vet/ui'
+import { cn, Tick } from '@vet/ui'
 import { DESIGN_PRIORITIES, DESIGN_PRIORITY_LABEL } from '../lib/design-board-api'
 import type { DesignPriority } from '../types/design-board'
 
@@ -17,7 +17,7 @@ const CHOSEN: Record<DesignPriority, string> = {
 export function PrioritySegments({ value, onChange, labelledBy }: { value: DesignPriority; onChange: (priority: DesignPriority) => void; labelledBy: string }) {
   const name = useId()
   return (
-    <div role="radiogroup" aria-labelledby={labelledBy} className="grid h-9 grid-cols-3 gap-0.5 rounded-control border border-line bg-app p-0.5 mobile:h-11">
+    <div role="radiogroup" aria-labelledby={labelledBy} className="grid h-9 grid-cols-3 gap-0.5 rounded-control bg-app p-0.5 mobile:h-11">
       {DESIGN_PRIORITIES.map((level) => (
         <label
           key={level}
@@ -27,7 +27,7 @@ export function PrioritySegments({ value, onChange, labelledBy }: { value: Desig
             CHOSEN[level],
           )}
         >
-          <input type="radio" name={name} value={level} checked={value === level} onChange={() => onChange(level)} className="sr-only" />
+          <Tick type="radio" name={name} value={level} checked={value === level} onChange={() => onChange(level)} className="sr-only" />
           <span className="truncate">{DESIGN_PRIORITY_LABEL[level]}</span>
         </label>
       ))}

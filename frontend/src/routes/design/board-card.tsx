@@ -7,15 +7,16 @@ import {
   Badge,
   Button,
   cn,
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
   formatClock,
   formatNumber,
   formatServerDatetime,
   parseServerDatetime,
-  todayInVietnam,
   personColours,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+  Press,
+  todayInVietnam,
 } from '@vet/ui'
 import { columnOf, DESIGN_STATUS_LABEL, DESIGN_WORK_TYPE_LABEL, isOrderTask, skuLabel, usePrefetchDesignTask } from '../../lib/design-board-api'
 import type { DesignBoardOptions, DesignTaskCard, DesignTaskStatus } from '../../types/design-board'
@@ -140,8 +141,7 @@ function ClaimButton({
         <ul className="flex flex-col">
           {categories.map((category) => (
             <li key={category.name}>
-              <button
-                type="button"
+              <Press
                 disabled={claiming}
                 className="flex min-h-9 w-full items-center justify-between gap-2 rounded-control px-2 py-1.5 text-left hover:bg-app focus-visible:bg-app disabled:opacity-50"
                 onClick={() => {
@@ -151,7 +151,7 @@ function ClaimButton({
               >
                 <span>{category.category_name}</span>
                 <span className="tabular-nums text-secondary">{formatNumber(category.points)} điểm</span>
-              </button>
+              </Press>
             </li>
           ))}
         </ul>
@@ -545,8 +545,7 @@ export const BoardCard = memo(function BoardCard({
   }
   return (
     <div className={cn('group relative transition-[translate] duration-150 ease-out hover:-translate-y-px', gallery && 'h-full')}>
-      <button
-        type="button"
+      <Press
         data-task={card.name}
         data-density={density}
         onClick={(event) => {
@@ -563,7 +562,7 @@ export const BoardCard = memo(function BoardCard({
         onKeyUp={onSpace}
         aria-keyshortcuts={[full && 'Space', onSelect && 'X'].filter(Boolean).join(' ') || undefined}
         className={cn(
-          'flex w-full flex-col overflow-hidden rounded-card border border-line bg-surface text-left hover:border-line-strong group-hover:shadow-raised data-selected:border-ink data-selected:bg-selected data-selected:ring-2 data-selected:ring-ink data-selected:hover:border-ink',
+          'flex w-full flex-col overflow-hidden vet-card text-left group-hover:shadow-raised data-selected:ring-2 data-selected:ring-ink data-selected:[background:var(--vet-bg-selected)]',
           (compact || slim) && 'gap-1 p-2',
           gallery && 'h-full',
         )}
@@ -599,10 +598,9 @@ export const BoardCard = memo(function BoardCard({
             </span>
           </>
         )}
-      </button>
+      </Press>
       {full ? (
-        <button
-          type="button"
+        <Press
           aria-label={`Xem nhanh ảnh ${skuLabel(card.sku)}`}
           title="Xem nhanh (phím cách)"
           onClick={() => setLooking(true)}
@@ -610,7 +608,7 @@ export const BoardCard = memo(function BoardCard({
             if (event.pointerType === 'mouse') warmQuickLook(full)
           }}
           className={cn(
-            'absolute grid place-items-center rounded-control border border-line bg-surface/90 text-heading shadow-card transition-opacity duration-150 ease-out hover:bg-selected',
+            'absolute grid place-items-center vet-picture bg-surface/90 text-heading shadow-card transition-opacity duration-150 ease-out hover:bg-selected',
             // With a mouse it shows on the card's hover or its own focus, so it does not sit on the corner of every picture;
             // a touch screen has no hover, so it stays.
             '[@media(hover:hover)]:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100',
@@ -619,7 +617,7 @@ export const BoardCard = memo(function BoardCard({
           )}
         >
           <Maximize2 className="size-3.5" aria-hidden />
-        </button>
+        </Press>
       ) : null}
       {claimable ? (
         // A sibling of the card's button, not inside it: a button never holds a button. Pending, it stays focusable

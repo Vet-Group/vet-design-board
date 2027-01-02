@@ -1,6 +1,6 @@
 import { ArrowDown, ArrowUp, ArrowUpDown } from 'lucide-react'
 import { useState } from 'react'
-import { Button, formatNumber } from '@vet/ui'
+import { Button, formatNumber, Press, Table } from '@vet/ui'
 import type { DesignerStatsRow } from '../../types/design-board'
 
 type SortKey = 'name' | 'done' | 'on_time_rate' | 'avg_revisions' | 'avg_lead_days'
@@ -32,10 +32,10 @@ function SortHead({ label, active, direction, onSort, first }: { label: string; 
   const Icon = !active ? ArrowUpDown : direction === 'asc' ? ArrowUp : ArrowDown
   return (
     <th scope="col" aria-sort={active ? (direction === 'asc' ? 'ascending' : 'descending') : undefined} className={`${first ? firstClass : cellClass} min-w-[72px] font-medium text-secondary`}>
-      <button type="button" onClick={onSort} className={`inline-flex min-h-9 items-center gap-1 font-medium hover:text-heading mobile:min-h-11 ${first ? '' : 'justify-end text-right'}`}>
+      <Press onClick={onSort} className={`inline-flex min-h-9 items-center gap-1 font-medium hover:text-heading mobile:min-h-11 ${first ? '' : 'justify-end text-right'}`}>
         {label}
         <Icon className={`size-3.5 shrink-0 ${active ? '' : 'opacity-60'}`} aria-hidden />
-      </button>
+      </Press>
     </th>
   )
 }
@@ -69,7 +69,7 @@ export function DesignerPerformance({ rows, caption }: { rows: DesignerStatsRow[
         Chi tiết vòng sửa
       </Button>
       <div className="overflow-x-auto vet-card">
-        <table className="w-full border-collapse text-sm tabular-nums">
+        <Table className="text-sm tabular-nums">
           <caption className="sr-only">{caption}</caption>
           <thead>
             <tr>
@@ -100,7 +100,7 @@ export function DesignerPerformance({ rows, caption }: { rows: DesignerStatsRow[
               </tr>
             ))}
           </tbody>
-        </table>
+        </Table>
       </div>
     </div>
   )

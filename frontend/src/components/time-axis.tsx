@@ -74,7 +74,7 @@ export function AxisSection<T extends { name: string }>({ title, day, look = 'pl
         </h2>
         <p className="m-0 text-sm text-muted">{day ? `${day}, ${tasks(count)}` : tasks(count)}</p>
       </div>
-      <div className="grid min-w-0 content-start gap-[18px] pb-5 pl-5.5 pt-3 mobile:gap-3.5 mobile:pb-1 mobile:pl-0 mobile:pt-1.5">
+      <div className="grid min-w-0 content-start gap-4.5 pb-5 pl-5.5 pt-3 mobile:gap-3.5 mobile:pb-1 mobile:pl-0 mobile:pt-1.5">
         {lead}
         {shown.length ? (
           <ul role="list" className={cn('m-0 grid list-none p-0', columns)}>

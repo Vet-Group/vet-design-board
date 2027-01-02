@@ -4,9 +4,9 @@ import { Skeleton } from '@vet/ui'
 export function ListSkeleton() {
   return (
     <div role="status" aria-label="Đang tải" className="overflow-hidden vet-card">
-      <div className="h-[35px] border-b border-line bg-selected mobile:hidden" />
+      <div className="h-8.75 border-b border-line bg-selected mobile:hidden" />
       {Array.from({ length: 8 }, (_, index) => (
-        <div key={index} className="flex h-[53px] items-center gap-3 border-b border-divider px-3.5 last:border-b-0 mobile:h-[127px]">
+        <div key={index} className="flex h-13.25 items-center gap-3 border-b border-divider px-3.5 last:border-b-0 mobile:h-31.75">
           <Skeleton className="size-10 shrink-0 mobile:size-13" />
           <Skeleton className="h-4 w-2/5" />
           <Skeleton className="ml-auto h-4 w-1/4" />

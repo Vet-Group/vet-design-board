@@ -1,4 +1,4 @@
-import { cn, formatNumber, todayInVietnam } from '@vet/ui'
+import { cn, formatNumber, Press, Table, todayInVietnam } from '@vet/ui'
 import { dayLabel } from '../../lib/due'
 import { daysOf, PART_LABEL, PARTS, points2, type Counted, type Part } from './points-month'
 
@@ -64,14 +64,13 @@ export function DayChart({
           </li>
         ) : null}
       </ul>
-      <div className="grid gap-x-[3px] mobile:gap-x-px" style={columns}>
+      <div className="grid gap-x-0.75 mobile:gap-x-px" style={columns}>
         {days.map(({ day, need, points, counted: held }) => {
           const line = need ? <span aria-hidden className="pointer-events-none absolute -inset-x-[2px] border-t-2 border-dashed border-muted mobile:-inset-x-px" style={{ bottom: need * scale }} /> : null
           const box = 'relative flex w-full flex-col-reverse justify-start gap-0.5 rounded-md p-0'
           return held.length ? (
-            <button
+            <Press
               key={day}
-              type="button"
               aria-pressed={picked === day}
               aria-label={nameOf(day, held, points)}
               title={`${dayLabel(day)}: ${formatNumber(points)} điểm`}
@@ -83,7 +82,7 @@ export function DayChart({
                 one.points > 0 ? <i key={one.key} aria-hidden className={cn('mx-auto block w-full max-w-7 shrink-0 rounded-sm', LOOK[one.part])} style={{ height: Math.max(2, one.points * scale - GAP) }} /> : null,
               )}
               {line}
-            </button>
+            </Press>
           ) : (
             <span key={day} className={box} style={{ height: HEIGHT }}>
               {line}
@@ -91,16 +90,16 @@ export function DayChart({
           )
         })}
       </div>
-      <div aria-hidden className="mt-1.5 grid gap-x-[3px] text-center text-sm tabular-nums text-muted mobile:gap-x-px mobile:text-xs" style={columns}>
+      <div aria-hidden className="mt-1.5 grid gap-x-0.75 text-center text-sm tabular-nums text-muted mobile:gap-x-px mobile:text-xs" style={columns}>
         {days.map(({ day }, index) => (
-          <span key={day} className={cn('whitespace-nowrap rounded-[4px] mobile:justify-self-center', day === today ? 'bg-accent font-semibold text-on-accent mobile:px-0.5' : index % 5 ? 'mobile:invisible' : null)}>
+          <span key={day} className={cn('whitespace-nowrap rounded-mark mobile:justify-self-center', day === today ? 'bg-accent font-semibold text-on-accent mobile:px-0.5' : index % 5 ? 'mobile:invisible' : null)}>
             {index + 1}
           </span>
         ))}
       </div>
       {/* Hidden by a box of its own: a table does not get narrower than its words, so hiding the table itself widens the page. */}
       <div className="sr-only">
-        <table>
+        <Table>
           <caption>Điểm từng ngày</caption>
           <thead>
             <tr>
@@ -128,7 +127,7 @@ export function DayChart({
                 </tr>
               ))}
           </tbody>
-        </table>
+        </Table>
       </div>
     </>
   )

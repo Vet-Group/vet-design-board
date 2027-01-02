@@ -2,18 +2,19 @@ import { parseAsString, parseAsStringLiteral, useQueryStates } from 'nuqs'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import {
-  ErrorNotice,
-  PageHeader,
-  LoadingRows,
-  OfflineNotice,
-  QueryState,
   Button,
-  hasFeature,
+  ErrorNotice,
   formatNumber,
-  todayInVietnam,
-  useBoot,
+  hasFeature,
+  LoadingRows,
   NotFound,
+  OfflineNotice,
+  PageHeader,
+  QueryState,
+  Table,
+  todayInVietnam,
   Tray,
+  useBoot,
 } from '@vet/ui'
 import {
   DESIGN_BOARD_PATH,
@@ -323,7 +324,7 @@ function Matrix({
   )
   return (
     <div className="overflow-x-auto vet-card">
-      <table className="w-full border-collapse text-sm tabular-nums">
+      <Table className="text-sm tabular-nums">
         <caption className="sr-only">{caption}</caption>
         <thead className="text-secondary">
           <tr>
@@ -380,7 +381,7 @@ function Matrix({
             </td>
           </tr>
         </tfoot>
-      </table>
+      </Table>
     </div>
   )
 }

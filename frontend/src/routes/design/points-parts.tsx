@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { formatDate, formatNumber } from '@vet/ui'
+import { formatDate, formatNumber, Table } from '@vet/ui'
 import { designTaskPath, skuLabel } from '../../lib/design-board-api'
 import type { DesignerMonth } from '../../types/design-points'
 import { points2 } from './points-month'
@@ -45,7 +45,7 @@ function WorkTable({ title, rows, linksBoard, bound }: { title: string; rows: Wo
         <p className="m-0 text-sm text-muted">—</p>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-sm">
+          <Table className="text-sm">
             <thead className="text-muted">
               <tr>
                 <th className={cellClass}>{bound ? 'Mã thiết kế' : 'SKU'}</th>
@@ -83,7 +83,7 @@ function WorkTable({ title, rows, linksBoard, bound }: { title: string; rows: Wo
                 <td colSpan={bound ? 1 : 2} />
               </tr>
             </tfoot>
-          </table>
+          </Table>
         </div>
       )}
     </Block>

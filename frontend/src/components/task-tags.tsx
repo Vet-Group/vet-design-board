@@ -60,7 +60,7 @@ export function Due({ task, now, big = false, className }: { task: DueTask; now?
   const colour = task.overdue ? 'text-danger-strong' : task.due_soon ? 'text-warn' : null
   return (
     <span className={cn('inline-grid whitespace-nowrap', big && 'justify-items-end', className)}>
-      <span className={cn(colour, colour && 'font-semibold', big && 'text-xl font-semibold leading-[26px]')}>{shortDue(task.deadline, now)}</span>
+      <span className={cn(colour, colour && 'font-semibold', big && 'text-xl font-semibold leading-6.5')}>{shortDue(task.deadline, now)}</span>
       <span className={cn(big ? 'text-sm' : 'text-sm', colour ?? 'text-muted')}>{noteOf(task, now)}</span>
     </span>
   )

@@ -1,6 +1,6 @@
 import { useId, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Button, cn, Dialog, DialogBody, DialogContent, DialogFooter, Field, formatNumber, Select, Textarea } from '@vet/ui'
+import { Button, cn, Dialog, DialogBody, DialogContent, DialogFooter, Field, formatNumber, Select, Textarea, Tick } from '@vet/ui'
 import { TaskPicture } from '../../components/task-cell'
 import { DESIGN_BOARD_METHOD, DESIGN_PRIORITIES, DESIGN_PRIORITY_LABEL, designTaskPath, skuLabel } from '../../lib/design-board-api'
 import { dueNote, shortDue } from '../../lib/due'
@@ -51,7 +51,7 @@ function People({ team, value, holder, lightest, onChange }: { team: readonly Pe
               key={load.designer}
               className="vet-option grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 px-3 py-2 has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-ring"
             >
-              <input type="radio" name={name} value={load.designer} checked={value === load.designer} disabled={holds} onChange={() => onChange(load.designer)} />
+              <Tick type="radio" name={name} value={load.designer} checked={value === load.designer} disabled={holds} onChange={() => onChange(load.designer)} />
               <span className="min-w-0">
                 <span className="flex flex-wrap items-baseline gap-x-2">
                   <span className="font-semibold [overflow-wrap:anywhere]">{load.name}</span>
@@ -163,7 +163,7 @@ export function MoveDialog({ load, matrix, complete, now, onClose }: Common & { 
           <fieldset className="m-0 min-w-0 border-0 p-0">
             <legend className="sr-only">Việc cần chuyển</legend>
             <label className="flex min-h-9 cursor-pointer items-center gap-3 border-b border-divider pb-1.5 text-sm text-muted mobile:min-h-11">
-              <input type="checkbox" checked={all} onChange={() => setPicked(all ? new Set() : new Set(tasks.map((task) => task.name)))} />
+              <Tick checked={all} onChange={() => setPicked(all ? new Set() : new Set(tasks.map((task) => task.name)))} />
               Chọn cả {formatNumber(tasks.length)} việc
             </label>
             <ul role="list" className="m-0 list-none divide-y divide-divider p-0">
@@ -172,7 +172,7 @@ export function MoveDialog({ load, matrix, complete, now, onClose }: Common & { 
                 return (
                   <li key={task.name}>
                     <label className="flex cursor-pointer items-center gap-3 py-2 hover:bg-app">
-                      <input type="checkbox" checked={picked.has(task.name)} onChange={() => toggle(task.name)} />
+                      <Tick checked={picked.has(task.name)} onChange={() => toggle(task.name)} />
                       <TaskPicture task={task} className="size-11" />
                       <span className="min-w-0">
                         <span className="block font-semibold [overflow-wrap:anywhere]">{taskTitle(task)}</span>

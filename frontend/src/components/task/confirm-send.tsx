@@ -80,7 +80,7 @@ function Sent({ entry, name, alt }: { entry: FreshFile; name?: string; alt: stri
   const drawn = entry.file.type.startsWith('image/')
   return (
     <div className="grid min-w-0 gap-1.5">
-      <span className={cn('relative grid h-[300px] place-items-center overflow-hidden rounded-icon border border-line mobile:h-[220px]', drawn ? CHECKER : 'bg-app')}>
+      <span className={cn('vet-picture relative grid h-75 place-items-center overflow-hidden mobile:h-55', drawn ? CHECKER : 'bg-app')}>
         {drawn ? <img src={entry.url} alt={alt} decoding="async" className="absolute inset-0 size-full object-contain" /> : <FileText className="size-10 text-icon" strokeWidth={1.5} aria-hidden />}
       </span>
       <span className="truncate text-sm text-muted" title={entry.file.name}>

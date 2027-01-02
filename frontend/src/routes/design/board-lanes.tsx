@@ -1,6 +1,6 @@
 import { ChevronDown } from 'lucide-react'
 import type { CSSProperties } from 'react'
-import { cn, formatNumber } from '@vet/ui'
+import { cn, formatNumber, Press } from '@vet/ui'
 import { DESIGN_STATUS_LABEL } from '../../lib/design-board-api'
 import { laneKey } from './board-drag'
 import type { DesignBoardOptions, DesignColumnStatus, DesignTaskCard } from '../../types/design-board'
@@ -47,10 +47,10 @@ export function groupLanes(columns: { status: DesignColumnStatus; cards: DesignT
 export function LaneHeader({ lane, open, controls, onToggle, style }: { lane: Lane; open: boolean; controls?: string; onToggle: () => void; style?: CSSProperties }) {
   return (
     <h3 style={style} className="m-0 flex min-w-0 items-center gap-3">
-      <button type="button" aria-expanded={open} aria-controls={controls} onClick={onToggle} className="inline-flex min-h-8 min-w-0 items-center gap-1.5 rounded-control px-1 hover:bg-selected">
+      <Press aria-expanded={open} aria-controls={controls} onClick={onToggle} className="inline-flex min-h-8 min-w-0 items-center gap-1.5 rounded-control px-1 hover:bg-selected">
         <ChevronDown aria-hidden className={cn('size-4 flex-none transition-transform duration-150 ease-out', !open && '-rotate-90')} />
         <span className="truncate">{lane.label}</span>
-      </button>
+      </Press>
       <span className="flex-none font-normal tabular-nums text-secondary">{formatNumber(lane.total)} task</span>
       <span className="flex-none font-normal tabular-nums text-secondary">
         {DESIGN_STATUS_LABEL.in_progress}: {formatNumber(lane.inProgress)}

@@ -37,7 +37,7 @@ function Quiet({ title, children }: { title: string; children?: ReactNode }) {
   return (
     <div className={cn(FRAME, SIDE_HEIGHT)}>
       <div className="grid justify-items-center gap-1 px-6 text-center text-base text-muted">
-        <b className="text-[17px] font-semibold text-fg">{title}</b>
+        <b className="text-lg font-semibold text-fg">{title}</b>
         {children}
       </div>
     </div>

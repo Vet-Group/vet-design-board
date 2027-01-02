@@ -47,7 +47,7 @@ export function CommentForm({ task, onAdded, to }: { task: string; onAdded: (mes
       }}
     >
       {failure ? <ErrorNotice error={failure} /> : null}
-      <Textarea ref={box} rows={2} aria-label={to} placeholder={to} className="min-h-[60px]" maxLength={MAX_COMMENT} value={text} onChange={(event) => setText(event.target.value)} onKeyDown={onKeyDown} />
+      <Textarea ref={box} rows={2} aria-label={to} placeholder={to} className="min-h-15" maxLength={MAX_COMMENT} value={text} onChange={(event) => setText(event.target.value)} onKeyDown={onKeyDown} />
       <div className="flex justify-end">
         <Button type="submit" size="sm" className="mobile:h-11" title="Ctrl + Enter" disabled={!ready || add.busy}>
           {add.busy ? 'Đang gửi…' : 'Gửi lời nhắn'}
