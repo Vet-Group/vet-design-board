@@ -447,23 +447,25 @@ export function ImagesField({
           {/* A button of its own rather than the browser's, whose "no file chosen" stays after a pick: the input is
               emptied so the same file may be picked again after "Bỏ", and the picked images are listed below. */}
           <span className="flex flex-wrap items-center gap-2 text-sm">
-            <label className="inline-flex cursor-pointer items-center rounded-control border border-line bg-surface px-2.5 py-1.5 text-heading hover:bg-selected has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50 has-[:disabled]:hover:bg-surface has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-heading">
-              Chọn {noun}
-              <input
-                type="file"
-                accept={types ? types.join(',') : 'image/*'}
-                multiple={max > 1}
-                // The drop zone sits between the label and the input, so the field's label is not tied to it; the
-                // name also holds the button's own words, for whoever names it by what it shows.
-                aria-label={`${label}: Chọn ${noun}`}
-                disabled={sending || files.length >= max}
-                onChange={(event) => {
-                  add(Array.from(event.target.files ?? []))
-                  event.target.value = ''
-                }}
-                className="sr-only"
-              />
-            </label>
+            <Button asChild size="sm">
+              <label className="cursor-pointer has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50 has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-heading">
+                Chọn {noun}
+                <input
+                  type="file"
+                  accept={types ? types.join(',') : 'image/*'}
+                  multiple={max > 1}
+                  // The drop zone sits between the label and the input, so the field's label is not tied to it; the
+                  // name also holds the button's own words, for whoever names it by what it shows.
+                  aria-label={`${label}: Chọn ${noun}`}
+                  disabled={sending || files.length >= max}
+                  onChange={(event) => {
+                    add(Array.from(event.target.files ?? []))
+                    event.target.value = ''
+                  }}
+                  className="sr-only"
+                />
+              </label>
+            </Button>
             <span className="text-secondary">{files.length ? `Đã chọn ${files.length}/${max} ${noun}` : ''}</span>
           </span>
         </span>
@@ -702,8 +704,6 @@ function CreateForm({ options, prefill, onClose, onCreated, onOpenTask }: { opti
               {(['design', 'video'] as const).map((type) => (
                 <Option
                   key={type}
-                  // A chosen kind of work in the neutral ink, not the accent red, which reads as an error here.
-                  className="has-[:checked]:border-ink has-[:checked]:bg-selected [&_input]:accent-ink"
                   name="work_type"
                   label={DESIGN_WORK_TYPE_LABEL[type]}
                   checked={workType === type}
@@ -760,7 +760,7 @@ function CreateForm({ options, prefill, onClose, onCreated, onOpenTask }: { opti
             <FieldRow label="Sản phẩm">{chosen.product}</FieldRow>
           ) : null}
           <label className="flex min-h-9 items-center gap-2 self-end text-sm font-medium mobile:min-h-11">
-            <input type="checkbox" className="size-4 accent-accent" checked={personalized} onChange={(event) => setPersonalized(event.target.checked)} />
+            <input type="checkbox" checked={personalized} onChange={(event) => setPersonalized(event.target.checked)} />
             Cá nhân hoá
           </label>
           <div className={FULL}>
@@ -1253,21 +1253,23 @@ export function EditResultStep({ task, round: opened, dropped, move, onBack, onD
                     <progress max={100} value={Math.round((progress[swapped.indexOf(slot)] ?? 0) * 100)} aria-label={`Đang tải ${name}`} className="h-1.5 w-full accent-accent" />
                   ) : null}
                 </span>
-                <label className="inline-flex h-8 cursor-pointer items-center rounded-control border border-line bg-surface px-2.5 text-heading hover:bg-selected has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50 has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-heading mobile:h-11">
-                  Thay
-                  <input
-                    type="file"
-                    accept="image/*"
-                    aria-label={`Thay ảnh ${name}`}
-                    disabled={sending || slot.leaving}
-                    onChange={(event) => {
-                      const file = event.target.files?.[0]
-                      event.target.value = ''
-                      if (file?.type.startsWith('image/')) replace(slot.key, file)
-                    }}
-                    className="sr-only"
-                  />
-                </label>
+                <Button asChild size="sm">
+                  <label className="cursor-pointer has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50 has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-heading">
+                    Thay
+                    <input
+                      type="file"
+                      accept="image/*"
+                      aria-label={`Thay ảnh ${name}`}
+                      disabled={sending || slot.leaving}
+                      onChange={(event) => {
+                        const file = event.target.files?.[0]
+                        event.target.value = ''
+                        if (file?.type.startsWith('image/')) replace(slot.key, file)
+                      }}
+                      className="sr-only"
+                    />
+                  </label>
+                </Button>
                 <Button
                   data-remove={slot.key}
                   size="sm"
@@ -1442,7 +1444,6 @@ export function AnnotateStep({ task, onBack, onDone }: { task: DesignTaskFields;
       <label className="flex items-center gap-2 text-sm font-medium">
         <input
           type="checkbox"
-          className="size-4 accent-accent"
           checked={notes.has_sales === 1}
           onChange={(event) => setNotes({ ...notes, has_sales: event.target.checked ? 1 : 0 })}
         />

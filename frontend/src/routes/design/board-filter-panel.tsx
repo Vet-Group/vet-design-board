@@ -66,7 +66,7 @@ function Choice<T extends string>({ label, choices, value, all, onChange }: { la
 function Pick({ label, all, choices, value, onChange }: { label: string; all: string; choices: ComboOption[]; value: string | null; onChange: (next: string | null) => void }) {
   return (
     <Field label={label}>
-      {(aria) => <Combobox {...aria} options={[{ value: '', label: all }, ...choices]} value={value ?? ''} onChange={(next) => onChange(next || null)} className={value ? 'w-full border-heading font-medium' : 'w-full'} />}
+      {(aria) => <Combobox {...aria} options={[{ value: '', label: all }, ...choices]} value={value ?? ''} onChange={(next) => onChange(next || null)} className={value ? 'w-full font-medium' : 'w-full'} />}
     </Field>
   )
 }

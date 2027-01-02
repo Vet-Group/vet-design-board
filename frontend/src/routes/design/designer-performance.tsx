@@ -68,7 +68,7 @@ export function DesignerPerformance({ rows, caption }: { rows: DesignerStatsRow[
       <Button size="sm" className="self-end mobile:h-11" aria-pressed={detail} onClick={toggleDetail}>
         Chi tiết vòng sửa
       </Button>
-      <div className="overflow-x-auto rounded-card border border-divider">
+      <div className="overflow-x-auto vet-card">
         <table className="w-full border-collapse text-sm tabular-nums">
           <caption className="sr-only">{caption}</caption>
           <thead>

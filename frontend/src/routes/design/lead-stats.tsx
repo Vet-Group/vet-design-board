@@ -41,7 +41,7 @@ const dayMonth = (day: string): string => `${day.slice(8, 10)}/${day.slice(5, 7)
 
 function Kpi({ label, period, title, to, sub, value, children }: { label: string; period: string; title?: string; to?: string | null; sub?: string | null; value?: string; children: ReactNode }) {
   return (
-    <div title={title} className="flex min-w-0 flex-col gap-1 rounded-card border border-line p-4">
+    <div title={title} className="flex min-w-0 flex-col gap-1 vet-card p-4">
       <span className="text-sm text-muted">
         {label} · {period}
       </span>
@@ -61,8 +61,8 @@ function Kpi({ label, period, title, to, sub, value, children }: { label: string
 
 function Block({ title, period, className, children }: { title: string; period: string; className?: string; children: ReactNode }) {
   return (
-    <section className={`flex min-w-0 flex-col gap-3 rounded-card border border-line p-4 ${className ?? ''}`}>
-      <h2 className="text-sm font-semibold">
+    <section className={`flex min-w-0 flex-col gap-3 vet-card p-4 ${className ?? ''}`}>
+      <h2>
         {title} <span className="font-normal text-secondary">· {period}</span>
       </h2>
       {children}

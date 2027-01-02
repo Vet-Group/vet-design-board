@@ -33,9 +33,9 @@ export function ToastBar({ toast, onClose }: { toast: BarToast | null; onClose: 
                 {label}
               </Button>
             ))}
-            <button type="button" title="Đóng" aria-label="Đóng thông báo" onClick={() => onClose(toast.id)} className="grid size-8 shrink-0 place-items-center rounded-control opacity-80 hover:opacity-100 mobile:size-11">
+            <Button size="icon" variant="ghost" title="Đóng" aria-label="Đóng thông báo" onClick={() => onClose(toast.id)} className="size-8">
               <X className="size-4" aria-hidden />
-            </button>
+            </Button>
           </span>
         </div>
       ) : null}

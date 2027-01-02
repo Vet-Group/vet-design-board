@@ -12,7 +12,7 @@ export function Block({ title, aside, children }: { title: string; aside?: React
     <section aria-label={title} className="flex flex-col gap-1 border-t border-divider pt-3.5 [&>[data-tone]]:grid-cols-[120px_minmax(0,1fr)]">
       {/* The head of a block reads above its field labels: the main text colour, not the muted one of a label. */}
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
-        <h3 className="m-0 text-sm font-semibold text-fg">{title}</h3>
+        <h3 className="m-0 text-fg">{title}</h3>
         {aside}
       </div>
       {children}

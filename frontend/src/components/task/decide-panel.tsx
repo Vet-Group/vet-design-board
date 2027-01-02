@@ -63,7 +63,7 @@ export function DecidePanel({
     <section aria-label="Quyết định của bạn" className="grid gap-3">
       {title ? (
         <div>
-          <h3 className="m-0 text-base font-semibold">{title}</h3>
+          <h3 className="m-0">{title}</h3>
           {count ? (
             <ol aria-label="Chỗ cần sửa" className="m-0 mt-1.5 grid list-none gap-1 p-0">
               {pins.map((pin, index) => (

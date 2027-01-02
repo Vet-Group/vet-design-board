@@ -120,8 +120,9 @@ export function PickerButton({ text, placeholder, onClear, clearLabel = 'Bỏ', 
         </span>
       ) : null}
       {clearable ? (
-        <button
-          type="button"
+        <Button
+          size="icon"
+          variant="ghost"
           aria-label={clearLabel}
           title={clearLabel}
           onClick={() => {
@@ -129,10 +130,10 @@ export function PickerButton({ text, placeholder, onClear, clearLabel = 'Bỏ', 
             // The button goes with the value: the focus must not fall to the page.
             trigger.current?.focus()
           }}
-          className="absolute right-2 top-1/2 grid size-6 -translate-y-1/2 place-items-center rounded-control text-secondary hover:bg-selected hover:text-heading mobile:right-0 mobile:size-11"
+          className="absolute right-2 top-1/2 size-6 -translate-y-1/2 mobile:right-0"
         >
           <X aria-hidden className="size-3.5" />
-        </button>
+        </Button>
       ) : null}
     </div>
   )

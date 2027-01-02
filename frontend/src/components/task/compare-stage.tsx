@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { FileText, ZoomIn } from 'lucide-react'
-import { CHECKER, cn, fileLabel } from '@vet/ui'
+import { Button, CHECKER, cn, fileLabel } from '@vet/ui'
 import type { DesignPin } from '../../types/design-board'
 import { fileName, videoType, type Picture } from '../design-round-images'
 import type { Pinning } from '../design-round-pins'
@@ -232,15 +232,15 @@ export function SideFrame({
         </span>
       )}
       {picture && isDrawn(picture) ? (
-        <button
-          type="button"
+        <Button
+          size="icon"
           aria-label={`Xem lớn: ${picture.label}`}
           title="Xem ảnh lớn"
           onClick={onLarge}
-          className="absolute bottom-2 right-2 grid size-[34px] place-items-center rounded-control border border-line bg-surface text-fg hover:border-line-strong mobile:size-11"
+          className="absolute bottom-2 right-2 size-[34px]"
         >
           <ZoomIn className="size-4" aria-hidden />
-        </button>
+        </Button>
       ) : null}
     </div>
   )

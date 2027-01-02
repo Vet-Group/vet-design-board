@@ -39,18 +39,19 @@ export function TaskToast({ message, onClose }: { message: TaskMessage | null; o
                 {button.label}
               </Button>
             ))}
-            <button
-              type="button"
+            <Button
+              size="icon"
+              variant="ghost"
               title="Đóng"
               aria-label="Đóng thông báo"
               onClick={() => {
                 setHeld(false)
                 onClose()
               }}
-              className="grid size-8 shrink-0 place-items-center rounded-control opacity-80 hover:opacity-100 mobile:size-11"
+              className="size-8"
             >
               <X className="size-4" aria-hidden />
-            </button>
+            </Button>
           </span>
         </div>
       ) : null}

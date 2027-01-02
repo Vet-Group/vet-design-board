@@ -69,7 +69,7 @@ export function AxisSection<T extends { name: string }>({ title, day, look = 'pl
           look === 'dashed' && 'border-dashed',
         )}
       >
-        <h2 id={id} className={cn('m-0 text-[16px] font-semibold leading-snug', late && 'text-danger-strong')}>
+        <h2 id={id} className={cn('m-0', late && 'text-danger-strong')}>
           {title}
         </h2>
         <p className="m-0 text-sm text-muted">{day ? `${day}, ${tasks(count)}` : tasks(count)}</p>

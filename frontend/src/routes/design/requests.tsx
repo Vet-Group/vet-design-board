@@ -175,7 +175,7 @@ function Lists({
 }) {
   if (data.to_design.length + data.mine.length === 0) {
     return (
-      <p className="m-0 rounded-card border border-divider p-4 text-sm text-secondary">
+      <p className="m-0 vet-card p-4 text-sm text-secondary">
         Chưa có yêu cầu nào.
       </p>
     );
@@ -218,7 +218,7 @@ function Section({
 }) {
   return (
     <section aria-label={title} className="flex flex-col gap-2">
-      <h2 className="m-0 text-base font-semibold">
+      <h2 className="m-0">
         {title}{" "}
         <span className="font-normal text-secondary tabular-nums">
           {formatNumber(cards.length)}
@@ -264,7 +264,7 @@ function RequestRow({
   const item = [card.sku, card.variant].filter(Boolean).join(" · ");
   const detail = useId();
   return (
-    <div className="flex flex-wrap items-center gap-2 rounded-card border border-line bg-surface p-2 hover:border-line-strong">
+    <div className="flex flex-wrap items-center gap-2 vet-card p-2">
       <button
         type="button"
         aria-label={`Mở yêu cầu ${card.design} · ${card.placement}`}

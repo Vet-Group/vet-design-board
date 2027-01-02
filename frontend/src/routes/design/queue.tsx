@@ -212,7 +212,7 @@ function QueueTile({ task, stores, now, context, faint }: { task: DesignTaskCard
   const note = tileNote(task, stores)
   return (
     <Link to={designTaskPath(task.name)} state={context} title={title} tabIndex={faint ? -1 : undefined} className="group block rounded-card text-fg hover:text-fg hover:no-underline">
-      <span className="relative grid aspect-square w-full place-items-center overflow-hidden rounded-card border border-line bg-surface group-hover:border-line-control">
+      <span className="relative grid aspect-square w-full place-items-center overflow-hidden vet-card">
         <TilePicture task={task} />
       </span>
       <span className="mt-2 line-clamp-2 text-base font-semibold leading-snug [overflow-wrap:anywhere] group-hover:underline">{title}</span>
@@ -264,14 +264,14 @@ function NextTask({ task, stores, now, context }: { task: DesignTaskCard; stores
   const said = data ? lastWords(data) : null
   const pins = pinsOn(task, data)
   return (
-    <section aria-label="Việc làm tiếp" className="grid grid-cols-[216px_minmax(0,1fr)] items-center gap-5.5 rounded-card border border-line bg-surface p-3.5 mobile:grid-cols-1 mobile:gap-3">
+    <section aria-label="Việc làm tiếp" className="grid grid-cols-[216px_minmax(0,1fr)] items-center gap-5.5 vet-card p-3.5 mobile:grid-cols-1 mobile:gap-3">
       <NextPicture task={task} pins={pins} />
       <div className="min-w-0">
         <span className="flex flex-wrap gap-1.5">
           <StatusTag task={task} labels={OWN_STATUS_LABEL} />
           <KindTag task={task} stores={stores} />
         </span>
-        <h2 title={taskTitle(task)} className="m-0 mb-1 mt-1.5 line-clamp-2 text-page font-bold leading-tight tracking-tight [overflow-wrap:anywhere] [text-wrap:balance] mobile:text-xl">
+        <h2 title={taskTitle(task)} className="m-0 mb-1 mt-1.5 line-clamp-2 [overflow-wrap:anywhere] [text-wrap:balance]">
           {taskTitle(task)}
         </h2>
         <p className="m-0 max-w-[60ch] text-[16px] text-fg-2 mobile:text-md">{whyNext(task, now)}</p>
@@ -336,8 +336,8 @@ function PinnedOver({ pins, src }: { pins: readonly DesignPin[]; src: string | n
 function NoWork({ others }: { others: number }) {
   const free = useClaimableCount().data ?? 0
   return (
-    <section aria-label="Hết việc" className="mt-5 grid justify-items-center gap-2 rounded-card border border-line bg-surface px-4 py-10 text-center">
-      <h2 className="m-0 text-[18px] font-semibold">{others ? 'Bạn đã làm hết việc' : 'Chưa có việc nào giao cho bạn'}</h2>
+    <section aria-label="Hết việc" className="mt-5 grid justify-items-center gap-2 vet-card px-4 py-10 text-center">
+      <h2 className="m-0">{others ? 'Bạn đã làm hết việc' : 'Chưa có việc nào giao cho bạn'}</h2>
       <p className="m-0 max-w-[76ch] text-base text-fg-2">
         {others ? `${formatNumber(others)} việc còn lại đang chờ người khác. ` : 'Việc của bạn sẽ nằm ở đây, xếp theo hạn. '}
         {free ? `${formatNumber(free)} yêu cầu đang chờ người nhận.` : ''}
