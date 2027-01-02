@@ -456,7 +456,7 @@ function lookupColumns(stores: readonly DesignStoreOption[], context: ListContex
 
 function PickSelect({ pick, empty, onPick, value = pick.value, className, ...aria }: { pick: PickFilter; empty: string; value?: string; onPick: (value: string) => void; className?: string; 'aria-label'?: string }) {
   return (
-    <Select {...aria} value={value} onChange={(event) => onPick(event.target.value)} className={cn('pr-1', value && 'border-ink font-medium', className)}>
+    <Select {...aria} value={value} onChange={(event) => onPick(event.target.value)} className={cn(value && 'border-ink font-medium', className)}>
       <option value="">{empty}</option>
       {pick.options.map((option) => (
         <option key={option.value} value={option.value}>
