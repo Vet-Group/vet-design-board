@@ -67,30 +67,6 @@ export interface DesignCategoryFilters {
   active?: 0 | 1
 }
 
-/** The fields `save_category` takes; only those given change. */
-export interface DesignCategoryValues {
-  category_name?: string
-  design_kind?: string
-  product?: string
-  group_name?: string
-  difficulty?: string
-  points?: number
-  avg_time?: string
-  rules?: string
-  /** Empty removes the picture. */
-  image?: string
-  active?: 0 | 1
-  supplier_refs?: DesignSupplierRef[]
-}
-
-export interface DesignProductValues {
-  product_code?: string
-  label?: string
-  for_video?: 0 | 1
-  active?: 0 | 1
-  product_line?: string
-}
-
 /** What `set_product_code` did: the code the categories took, whether it was made, and the codes no category uses now. */
 export interface DesignProductCodeResult {
   product: string

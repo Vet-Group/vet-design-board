@@ -280,10 +280,8 @@ export function Combobox({
                     onMouseDown={(event) => event.preventDefault()}
                     onMouseMove={() => (index === active ? undefined : setActive(index))}
                     onClick={() => take(option)}
-                    className={cn(
-                      'flex min-h-9 cursor-pointer items-center gap-2 rounded-control px-2 py-1.5 text-sm mobile:min-h-11',
-                      index === active && 'bg-selected',
-                    )}
+                    data-highlighted={index === active ? '' : undefined}
+                    className="vet-float-row flex min-h-9 cursor-pointer items-center gap-2 px-2 py-1.5 text-sm mobile:min-h-11"
                   >
                     {option.leading}
                     <span className="min-w-0 flex-1">
