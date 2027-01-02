@@ -88,7 +88,7 @@ export function CardBody({ task, stores, title, sub }: { task: DesignTaskCard; s
         </div>
       </div>
       <div className="flex items-center justify-between gap-2">
-        <span className="flex flex-wrap gap-1.5">
+        <span className="flex flex-wrap items-center gap-1.5">
           <StatusTag task={task} />
           <KindTag task={task} stores={stores} />
         </span>

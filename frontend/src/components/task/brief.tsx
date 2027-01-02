@@ -31,7 +31,7 @@ export function LockLine({ reason }: { reason: string }) {
 }
 
 /** The edge a field has while a person may change it: the surface of a field with a pencil, which a locked value never has. */
-const EDITABLE_FIELD = 'rounded-control border border-line-strong bg-surface'
+const EDITABLE_FIELD = 'rounded-control border border-transparent bg-app'
 
 /**
  * A value of the sheet as the person may treat it now. `onEdit`: the value on the surface of a field, with a pencil button
