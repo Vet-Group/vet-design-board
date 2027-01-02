@@ -68,7 +68,7 @@ const TABS = [
   { key: 'stores', label: 'Store thiết kế' },
 ] as const
 
-const ActiveBadge = ({ active }: { active: 0 | 1 }) => (active ? <Badge tone="success">Đang dùng</Badge> : <Badge tone="neutral">Đã tắt</Badge>)
+const ActiveBadge = ({ active }: { active: 0 | 1 }) => (active ? <Badge tone="success" className="justify-self-start self-start">Đang dùng</Badge> : <Badge tone="neutral" className="justify-self-start self-start">Đã tắt</Badge>)
 const Num = ({ children }: { children: ReactNode }) => <span className="block text-right tabular-nums">{children}</span>
 
 function categoryColumns(onEdit: ((row: DesignCategoryRow) => void) | null, onCode: ((row: DesignCategoryRow) => void) | null): ColumnDef<DesignCategoryRow>[] {

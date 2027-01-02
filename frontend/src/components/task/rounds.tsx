@@ -45,7 +45,7 @@ export function RelatedBlock({ data, onOpenTask }: { data: SheetData; onOpenTask
         <FieldRow key={label} label={label}>
           <span className="flex flex-wrap gap-1.5">
             {links.map((link) => (
-              <Button key={link.name} size="sm" variant="ghost" className="font-mono mobile:h-11" onClick={() => onOpenTask(link.name)}>
+              <Button key={link.name} size="sm" variant="ghost" className="font-mono mobile:h-auto mobile:min-h-11 mobile:whitespace-normal mobile:text-left [overflow-wrap:anywhere]" onClick={() => onOpenTask(link.name)}>
                 {skuLabel(link.sku)} · {DESIGN_STATUS_LABEL[link.status]}
               </Button>
             ))}
