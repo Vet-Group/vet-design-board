@@ -287,7 +287,7 @@ function OverviewScreen({ canBoard, canStats }: { canBoard: boolean; canStats: b
 
 function EmptyNotice({ text, filtered, onClear }: { text: string; filtered: boolean; onClear: () => void }) {
   return (
-    <div className="flex flex-col items-start gap-2 rounded-card border border-line p-4 text-sm text-fg">
+    <div className="flex flex-col items-start gap-2 vet-card p-4 text-sm text-fg">
       {text}
       {filtered ? (
         <Button size="sm" className="mobile:h-11" onClick={onClear}>
@@ -322,7 +322,7 @@ function Matrix({
     </th>
   )
   return (
-    <div className="overflow-x-auto rounded-card border border-divider">
+    <div className="overflow-x-auto vet-card">
       <table className="w-full border-collapse text-sm tabular-nums">
         <caption className="sr-only">{caption}</caption>
         <thead className="text-secondary">

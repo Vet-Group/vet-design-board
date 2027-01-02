@@ -34,7 +34,7 @@ export function MockupField({
   useFocusKept(mockups.files.length, () => field.current?.querySelector<HTMLElement>('input[type="file"]'))
   return (
     <div ref={field} className="min-w-0">
-      <h3 className="m-0 mb-2 text-base font-semibold">
+      <h3 className="m-0 mb-2">
         {order ? 'Mockup' : 'Mockup và ảnh khác'} <span className="font-normal text-muted">không bắt buộc</span>
       </h3>
       <FileRows

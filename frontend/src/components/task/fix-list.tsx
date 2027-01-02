@@ -15,7 +15,7 @@ export interface Ticks {
 export function SentBack({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section aria-label={title}>
-      <h3 className="m-0 mb-2 text-base font-semibold">{title}</h3>
+      <h3 className="m-0 mb-2">{title}</h3>
       <div role="alert" className="flex items-start gap-2.5 rounded-control bg-critical-bg px-3.5 py-2.5 text-base">
         <RotateCcw className="mt-0.5 size-4 shrink-0 text-critical" aria-hidden />
         <p className="m-0 min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">{children}</p>
@@ -53,7 +53,7 @@ export function FixList({
   return (
     <section aria-label={title}>
       <div className="mb-1.5 flex min-h-8 flex-wrap items-center gap-x-2.5 gap-y-1 mobile:min-h-11">
-        <h3 className="m-0 text-base font-semibold">{title}</h3>
+        <h3 className="m-0">{title}</h3>
         {near ? (
           <Button size="sm" className="mobile:h-11" onClick={onUnzoom}>
             Thu nhỏ lại

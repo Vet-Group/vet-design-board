@@ -14,7 +14,7 @@ import { categorySums, countedOf, daysOf, paceOf, points2, type Counted, type Pa
 
 /** How many of the last ones show before a day is picked. */
 const RECENT = 8
-const CARD = 'rounded-card border border-line bg-surface p-4'
+const CARD = 'vet-card p-4'
 
 /** How the month goes, in words. */
 export function paceWords(row: DesignPointsRow, { due, daysLeft }: Pace): string {
@@ -156,7 +156,7 @@ function Detail({ month, row, pace, detail, linksBoard }: { month: string; row: 
 function Head({ id, title, children }: { id: string; title: string; children?: ReactNode }) {
   return (
     <div className="mb-3 flex flex-wrap items-baseline gap-x-2.5">
-      <h2 id={id} className="m-0 text-[16px] font-semibold">
+      <h2 id={id} className="m-0">
         {title}
       </h2>
       {children ? <span className="text-sm text-muted">{children}</span> : null}

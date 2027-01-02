@@ -186,7 +186,7 @@ function LibraryScreen({ mayLookup }: { mayLookup: boolean }) {
             </div>
           </>
         ) : (
-          <section aria-label={LABEL} className="grid justify-items-center gap-3 rounded-card border border-line bg-surface px-4 py-10 text-center">
+          <section aria-label={LABEL} className="grid justify-items-center gap-3 vet-card px-4 py-10 text-center">
             <p className="m-0 text-base font-medium text-fg">{filtered ? 'Không có thiết kế nào khớp bộ lọc' : url.show ? 'Chưa có mockup nào.' : 'Chưa có thiết kế nào xong'}</p>
             {filtered ? <Button onClick={() => void setUrl({ q: null, store: null, product: null, page: null })}>Xoá lọc</Button> : null}
           </section>

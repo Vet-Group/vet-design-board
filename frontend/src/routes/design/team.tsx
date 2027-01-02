@@ -50,7 +50,7 @@ const SUBMITTED = { status: 'submitted', legacy: 0 } as const satisfies DesignBo
 const FREE = { unassigned: 1, open: 1, legacy: 0 } as const satisfies DesignBoardFilters
 
 const NO_STORES: DesignStoreOption[] = []
-const CARD = 'min-w-0 rounded-card border border-line bg-surface'
+const CARD = 'min-w-0 vet-card'
 const NOTHING = 'm-0 px-4 py-6 text-center text-base text-muted'
 
 /** Tải việc của nhóm (`/design/team`), for the Creative Lead: who holds what by when, what waits for a decision, and what nobody does yet. */
@@ -119,7 +119,7 @@ function TeamScreen({ mayCreate }: { mayCreate: boolean }) {
         {rest}
       </p>
       {failed.length ? (
-        <div role="alert" className="mb-4 flex flex-wrap items-center gap-3 rounded-card border border-warn-line bg-warn-bg px-4 py-2.5 text-base">
+        <div role="alert" className="mb-4 flex flex-wrap items-center gap-3 vet-card [background:var(--vet-warning-bg)] px-4 py-2.5 text-base">
           Chưa đọc hết việc của nhóm, nên chưa so được ai nặng ai nhẹ.
           <Button size="touch" onClick={() => failed.forEach((list) => (list.complete ? list.reload() : list.resume()))}>
             Thử lại
@@ -173,7 +173,7 @@ const Waiting = ({ list }: { list: WholeList }) => (list.first.error || list.fir
 function Head({ id, title, children }: { id: string; title: string; children?: ReactNode }) {
   return (
     <div className="flex flex-wrap items-baseline gap-x-2.5 px-4 pb-2.5 pt-3.5">
-      <h2 id={id} className="m-0 text-[16px] font-semibold">
+      <h2 id={id} className="m-0">
         {title}
       </h2>
       {children ? <span className="text-sm text-muted">{children}</span> : null}

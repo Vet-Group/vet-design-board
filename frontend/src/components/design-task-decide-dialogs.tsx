@@ -109,7 +109,7 @@ export function ReasonStep({
       )}
       {action === 'void' ? (
         <label className="flex items-center gap-2 text-sm font-medium">
-          <input type="checkbox" className="size-4 accent-accent" checked={replace} onChange={(event) => setReplace(event.target.checked)} />
+          <input type="checkbox" checked={replace} onChange={(event) => setReplace(event.target.checked)} />
           Tạo task mới với số mới
         </label>
       ) : null}

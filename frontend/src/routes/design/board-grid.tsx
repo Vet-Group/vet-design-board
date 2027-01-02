@@ -1096,7 +1096,7 @@ export function BoardGrid({
           </Button>
         ) : null}
       </div>
-      <div ref={scroller} onScroll={() => setTip(null)} className="max-h-[calc(100dvh-240px)] min-h-60 overflow-auto rounded-card border border-divider bg-surface">
+      <div ref={scroller} onScroll={() => setTip(null)} className="max-h-[calc(100dvh-240px)] min-h-60 overflow-auto vet-card">
         <table
           ref={tableRef}
           role="grid"

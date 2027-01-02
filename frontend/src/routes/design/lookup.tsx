@@ -321,7 +321,7 @@ function LookupScreen({ mayCreate: mayAsk, mayGrid }: { mayCreate: boolean; mayG
               </div>
             </>
           ) : (
-            <section aria-label={LABEL} className="rounded-card border border-line bg-surface">
+            <section aria-label={LABEL} className="vet-card">
               {empty}
             </section>
           )

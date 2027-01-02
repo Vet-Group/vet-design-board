@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { Button, cn, controlClass } from '@vet/ui'
+import { Button, Input } from '@vet/ui'
 
 /** The times people ask for most: the start of the day, noon and the end of the working day, on one row of the popover. */
 const SLOTS = ['09:00', '12:00', '17:00', '18:00']
@@ -85,7 +85,7 @@ export function TimeField({ id, value, onChange, onValidityChange, children }: {
         <label htmlFor={id} className="font-medium">
           Giờ
         </label>
-        <input
+        <Input
           id={id}
           type="text"
           inputMode="numeric"
@@ -112,7 +112,7 @@ export function TimeField({ id, value, onChange, onValidityChange, children }: {
           onFocus={() => { accepted.current = value }}
           onBlur={settle}
           onKeyDown={onKey}
-          className={cn(controlClass, 'h-8 w-[84px] text-center tabular-nums mobile:h-11 aria-[invalid=true]:border-danger')}
+          className="h-8 w-[84px] text-center tabular-nums"
         />
         <span className="whitespace-nowrap text-sm text-secondary">giờ VN</span>
         {children}

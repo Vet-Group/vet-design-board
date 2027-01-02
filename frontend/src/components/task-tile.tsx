@@ -64,7 +64,7 @@ export function TaskTile({
   foot: ReactNode
   onPicture?: () => void
 }) {
-  const frame = cn('relative grid w-full place-items-center overflow-hidden rounded-card border border-line bg-surface p-0 text-faint group-hover:border-line-control', frameOf(tall))
+  const frame = cn('relative grid w-full place-items-center overflow-hidden vet-card p-0 text-faint', frameOf(tall))
   const picture = <TilePicture task={task} />
   return (
     <li className="group relative flex min-w-0 flex-col">

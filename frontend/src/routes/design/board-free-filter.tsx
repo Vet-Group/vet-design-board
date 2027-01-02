@@ -278,8 +278,9 @@ export function FilterChip({ id, text, drop, onDrop }: { id?: string; text: stri
   return (
     <span ref={chip} data-chip={id} className="inline-flex min-h-8 min-w-0 items-center gap-1 rounded-pill border border-line bg-surface pl-3 pr-1 text-sm mobile:min-h-11">
       <span className="truncate">{text}</span>
-      <button
-        type="button"
+      <Button
+        size="icon"
+        variant="ghost"
         aria-label={`${drop}: ${text}`}
         title={drop}
         onClick={() => {
@@ -288,10 +289,10 @@ export function FilterChip({ id, text, drop, onDrop }: { id?: string; text: stri
           if (chip.current) stop.current = chipExit(chip.current, onDrop)
           else onDrop()
         }}
-        className="inline-flex size-6 shrink-0 items-center justify-center rounded-pill text-secondary hover:bg-selected hover:text-heading mobile:-my-2.5 mobile:size-11"
+        className="size-6 mobile:-my-2.5"
       >
         <X className="size-3.5" aria-hidden />
-      </button>
+      </Button>
     </span>
   )
 }

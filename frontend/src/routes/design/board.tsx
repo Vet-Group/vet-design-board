@@ -388,7 +388,7 @@ function Board({
       </>
     )
     return (
-      <h2 className="m-0 w-full text-sm font-semibold">
+      <h2 className="m-0 w-full">
         {bare(column) || forced(column.status) ? (
           // Nothing in it to open, or folded by the filter: a label, not a button (one that took the focus would drop it as the column opens).
           <span className="flex w-full flex-col items-center gap-2 py-1 text-secondary">{inside}</span>
@@ -409,7 +409,7 @@ function Board({
   }
   // A folded column's head over the lanes: its count and the button that opens it, short enough to keep the head row as high as the others.
   const stripHead = (column: ColumnView) => (
-    <h2 className="m-0 flex flex-col items-center gap-1 text-sm font-semibold">
+    <h2 className="m-0 flex flex-col items-center gap-1">
       <Badge tone={STATUS_TONE[column.status]} className="font-mono tabular-nums">
         {formatNumber(column.count)}
       </Badge>
@@ -417,22 +417,23 @@ function Board({
         // Folded by the filter, not by the person: nothing to open, and the choice they saved is left as it was.
         <span className="sr-only">{DESIGN_STATUS_LABEL[column.status]}</span>
       ) : (
-        <button
-          type="button"
+        <Button
+          size="icon"
+          variant="ghost"
           id={`design-fold-${column.status}`}
           aria-expanded={false}
           aria-label={`Mở cột ${DESIGN_STATUS_LABEL[column.status]}${column.late ? `, ${formatNumber(column.late)} quá hạn` : ''}`}
           title={`Mở cột ${DESIGN_STATUS_LABEL[column.status]}`}
           onClick={() => fold(column.status)}
-          className="inline-flex size-6 items-center justify-center rounded-control text-secondary hover:bg-selected hover:text-heading"
+          className="size-6"
         >
           <ChevronsRight className="size-4" aria-hidden />
-        </button>
+        </Button>
       )}
     </h2>
   )
   const heading = (column: ColumnView) => (
-    <h2 className="sticky top-0 z-[2] m-0 flex flex-wrap items-baseline justify-between gap-x-1 bg-inherit px-0.5 text-sm font-semibold mobile:hidden">
+    <h2 className="sticky top-0 z-[2] m-0 flex flex-wrap items-baseline justify-between gap-x-1 bg-inherit px-0.5 mobile:hidden">
       {/* Zero basis: a long label wraps inside its own box, never pushing the count and fold button to a row of their own. */}
       <span className="flex-1">{DESIGN_STATUS_LABEL[column.status]}</span>
       <span className="flex flex-none items-center gap-1">
@@ -440,17 +441,18 @@ function Board({
           {formatNumber(column.count)}
         </Badge>
         {phone ? null : (
-          <button
-            type="button"
+          <Button
+            size="icon"
+            variant="ghost"
             id={`design-fold-${column.status}`}
             aria-expanded
             aria-label={`Thu gọn cột ${DESIGN_STATUS_LABEL[column.status]}`}
             title={`Thu gọn cột ${DESIGN_STATUS_LABEL[column.status]}`}
             onClick={() => fold(column.status)}
-            className="inline-flex size-6 items-center justify-center rounded-control text-secondary hover:bg-selected hover:text-heading"
+            className="size-6"
           >
             <ChevronsLeft className="size-4" aria-hidden />
-          </button>
+          </Button>
         )}
       </span>
       {/* On its own row under the label, so a narrow column keeps its label on one line. */}
@@ -1496,7 +1498,7 @@ function BoardScreen({ scope, gridOnly, mayCreate: mayAsk, mayManage, mayWork, m
       ) : !columns ? (
         <BoardSkeleton />
       ) : boardEmpty ? (
-        <div className="rounded-card border border-line p-4 text-sm text-fg">{empty}</div>
+        <div className="vet-card p-4 text-sm text-fg">{empty}</div>
       ) : (
         // Another filter is being read: the cards of the last one stay, dimmed, until the new ones arrive (not for a page of
         // "Xem thêm": its button says it is loading).

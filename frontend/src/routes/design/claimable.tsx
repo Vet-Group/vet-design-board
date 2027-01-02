@@ -222,7 +222,7 @@ function ClaimableScreen() {
       </div>
       <FirstSentence waiting={list.rows ? waiting : null} failed={Boolean(list.first.error || list.first.offline)} summary={summary.data} />
       {nothing ? (
-        <p className="m-0 mt-5 rounded-card border border-line bg-surface px-4 py-12 text-center text-[16px] font-semibold">Không còn việc nào chờ nhận.</p>
+        <p className="m-0 mt-5 vet-card px-4 py-12 text-center text-[16px] font-semibold">Không còn việc nào chờ nhận.</p>
       ) : (
         <>
           <div className="mt-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
@@ -353,15 +353,15 @@ function ClaimCard({
   return (
     <article
       className={cn(
-        'relative grid h-full grid-cols-[112px_minmax(0,1fr)] gap-3 rounded-card border border-line p-2.5 focus-within:border-line-control hover:border-line-control',
-        lost ? 'bg-selected' : 'bg-surface',
+        'relative grid h-full grid-cols-[112px_minmax(0,1fr)] gap-3 vet-card p-2.5',
+        lost && '[background:var(--vet-bg-selected)]',
       )}
     >
       <span className={cn('relative grid h-[134px] place-items-center overflow-hidden rounded-control bg-app transition-opacity duration-150 motion-reduce:transition-none', lost && 'opacity-45')}>
         <TilePicture task={task} />
       </span>
       <div className="flex min-w-0 flex-col items-start gap-0.5 text-sm leading-5">
-        <h3 title={title} className="m-0 line-clamp-2 text-[14.5px] font-semibold leading-snug [overflow-wrap:anywhere]">
+        <h3 title={title} className="m-0 line-clamp-2 [overflow-wrap:anywhere]">
           <Link to={designTaskPath(task.name)} state={context} tabIndex={skip} className="text-fg after:absolute after:inset-0 after:rounded-card hover:text-fg">
             {title}
           </Link>

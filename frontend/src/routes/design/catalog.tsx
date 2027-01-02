@@ -649,7 +649,7 @@ function CategoryDialog({
             <PictureField current={row?.image ?? null} picture={picture} drop={dropPicture} onPick={setPicture} onDrop={setDropPicture} />
             <RefsField refs={refs} onChange={setRefs} />
             <label className="col-span-2 flex items-center gap-2 text-sm mobile:col-span-1">
-              <input type="checkbox" className="size-4 accent-accent" checked={active} onChange={(event) => setActive(event.target.checked)} />
+              <input type="checkbox" checked={active} onChange={(event) => setActive(event.target.checked)} />
               Đang dùng
             </label>
           </fieldset>
@@ -724,16 +724,16 @@ function PictureField({
     <div className="col-span-2 flex flex-wrap items-start gap-3 mobile:col-span-1">
       {current && !drop && !picture ? <img src={current} alt="Ảnh hiện tại" className="size-20 rounded-control border border-line object-cover" /> : null}
       <Field label="Ảnh" hint={picture ? picture.name : 'JPG, PNG, GIF hoặc WEBP'} className="min-w-0 flex-1">
-        <input
+        <Input
           type="file"
           accept="image/jpeg,image/png,image/gif,image/webp"
           onChange={(event) => onPick(event.target.files?.[0] ?? null)}
-          className="text-sm file:mr-2 file:rounded-control file:border file:border-line file:bg-surface file:px-2.5 file:py-1.5 file:text-heading"
+          className="py-1.5"
         />
       </Field>
       {current ? (
         <label className="flex items-center gap-2 self-center text-sm">
-          <input type="checkbox" className="size-4 accent-accent" checked={drop} onChange={(event) => onDrop(event.target.checked)} />
+          <input type="checkbox" checked={drop} onChange={(event) => onDrop(event.target.checked)} />
           Bỏ ảnh
         </label>
       ) : null}
@@ -797,7 +797,7 @@ function ProductDialog({
   }
   const box = (text: string, checked: boolean, onChange: (value: boolean) => void, disabled = false) => (
     <label className="flex items-center gap-2 text-sm">
-      <input type="checkbox" className="size-4 accent-accent" checked={checked} disabled={disabled} onChange={(event) => onChange(event.target.checked)} />
+      <input type="checkbox" checked={checked} disabled={disabled} onChange={(event) => onChange(event.target.checked)} />
       {text}
     </label>
   )
