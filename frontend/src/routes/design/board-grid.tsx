@@ -238,7 +238,7 @@ function gridColumns(options: DesignBoardOptions | null, withSales: boolean, lin
   const sales: ColumnDef<DesignTaskRow> = {
     id: 'sales',
     header: 'Sales',
-    size: 90,
+    size: 112,
     accessorFn: (row) => row.sales ?? 0,
     sortDescFirst: true,
     cell: ({ row }) => (row.original.sales ? <SalesChip task={row.original} /> : DASH),
@@ -278,7 +278,7 @@ function gridColumns(options: DesignBoardOptions | null, withSales: boolean, lin
         </ListCoverPreview>
       ),
     },
-    { id: 'theme', header: 'Chủ đề', size: 160, accessorFn: (row) => orNothing(row.theme), sortUndefined: 'last', cell: ({ row }) => text(row.original.theme) },
+    { id: 'theme', header: 'Chủ đề', size: 148, accessorFn: (row) => orNothing(row.theme), sortUndefined: 'last', cell: ({ row }) => text(row.original.theme) },
     {
       id: 'status',
       header: 'Trạng thái',
@@ -297,7 +297,7 @@ function gridColumns(options: DesignBoardOptions | null, withSales: boolean, lin
     {
       id: 'deadline',
       header: 'Hạn',
-      size: 140,
+      size: 156,
       accessorFn: (row) => orNothing(row.deadline),
       sortUndefined: 'last',
       cell: ({ row }) =>
@@ -312,7 +312,7 @@ function gridColumns(options: DesignBoardOptions | null, withSales: boolean, lin
     {
       id: 'priority',
       header: 'Ưu tiên',
-      size: 110,
+      size: 136,
       accessorFn: (row) => row.priority,
       sortDescFirst: true,
       cell: ({ row }) => (row.original.priority ? <PriorityChip priority={row.original.priority} /> : DASH),
