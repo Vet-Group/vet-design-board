@@ -264,7 +264,7 @@ function RequestRow({
   const item = [card.sku, card.variant].filter(Boolean).join(" · ");
   const detail = useId();
   return (
-    <div className="flex flex-wrap items-center gap-2 rounded-card border border-line bg-surface p-2 transition-[border-color] duration-150 ease-out hover:border-line-strong">
+    <div className="flex flex-wrap items-center gap-2 rounded-card border border-line bg-surface p-2 hover:border-line-strong">
       <button
         type="button"
         aria-label={`Mở yêu cầu ${card.design} · ${card.placement}`}

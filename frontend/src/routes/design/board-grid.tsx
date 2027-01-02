@@ -1202,7 +1202,7 @@ export function BoardGrid({
               aria-hidden
               data-grid-tip
               style={{ left: tip.left, top: tip.top }}
-              className={cn('pointer-events-none fixed z-50 max-w-[280px] rounded-control bg-ink px-2 py-1 text-sm text-on-ink shadow-md', tip.above && '-translate-y-full')}
+              className={cn('vet-tip z-50', tip.above && '-translate-y-full')}
             >
               {tip.text}
             </div>,

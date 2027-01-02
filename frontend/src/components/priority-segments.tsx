@@ -22,7 +22,7 @@ export function PrioritySegments({ value, onChange, labelledBy }: { value: Desig
         <label
           key={level}
           className={cn(
-            'flex min-w-0 cursor-pointer items-center justify-center rounded-md border border-transparent px-1.5 text-sm text-fg transition-colors hover:text-heading',
+            'flex min-w-0 cursor-pointer items-center justify-center rounded-md border border-transparent px-1.5 text-sm text-fg hover:text-heading',
             'has-[:checked]:font-semibold has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-heading',
             CHOSEN[level],
           )}

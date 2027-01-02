@@ -76,7 +76,7 @@ export function DayChart({
               aria-label={nameOf(day, held, points)}
               title={`${dayLabel(day)}: ${formatNumber(points)} điểm`}
               onClick={() => onPick(picked === day ? null : day)}
-              className={cn(box, 'border-0 bg-transparent transition-colors hover:bg-app', picked === day && 'bg-selected outline outline-2 outline-ink')}
+              className={cn(box, 'border-0 bg-transparent hover:bg-app', picked === day && 'bg-selected outline outline-2 outline-ink')}
               style={{ height: HEIGHT }}
             >
               {held.map((one) =>

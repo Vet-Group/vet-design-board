@@ -563,7 +563,7 @@ export const BoardCard = memo(function BoardCard({
         onKeyUp={onSpace}
         aria-keyshortcuts={[full && 'Space', onSelect && 'X'].filter(Boolean).join(' ') || undefined}
         className={cn(
-          'flex w-full flex-col overflow-hidden rounded-card border border-line bg-surface text-left transition-[box-shadow,border-color] duration-150 ease-out hover:border-line-strong group-hover:shadow-raised data-selected:border-ink data-selected:bg-selected data-selected:ring-2 data-selected:ring-ink data-selected:hover:border-ink',
+          'flex w-full flex-col overflow-hidden rounded-card border border-line bg-surface text-left hover:border-line-strong group-hover:shadow-raised data-selected:border-ink data-selected:bg-selected data-selected:ring-2 data-selected:ring-ink data-selected:hover:border-ink',
           (compact || slim) && 'gap-1 p-2',
           gallery && 'h-full',
         )}

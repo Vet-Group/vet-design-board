@@ -125,14 +125,14 @@ describe('CreateTaskDialog', () => {
     // A red mark a screen reader skips: the field keeps its name and says it is required.
     for (const name of ['Store', 'Loại thiết kế']) expect(within(dialog).getByRole('combobox', { name }).getAttribute('aria-required')).toBe('true')
     expect(within(dialog).getAllByText('*')).toHaveLength(2)
-    expect(createButton().className).not.toContain('bg-accent')
+    expect(createButton().className).not.toContain('btn-main')
     const theme = within(dialog).getByRole('textbox', { name: 'Chủ đề' })
     await userEvent.type(theme, 'Cats{Control>}{Enter}{/Control}')
     // Not ready yet: the keys create nothing and take the person to the first field still missing.
     expect(runs.create).not.toHaveBeenCalled()
     expect(document.activeElement).toBe(within(dialog).getByRole('combobox', { name: 'Loại thiết kế' }))
     await choose(dialog, 'Loại thiết kế', 'Mug wrap')
-    expect(createButton().className).toContain('bg-accent')
+    expect(createButton().className).toContain('btn-main')
     await userEvent.type(theme, '{Control>}{Enter}{/Control}')
     await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1))
     expect(runs.create).toHaveBeenCalledWith(expect.objectContaining({ category: 'CAT-WRAP', theme: 'Cats' }))

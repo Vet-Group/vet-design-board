@@ -353,7 +353,7 @@ function ClaimCard({
   return (
     <article
       className={cn(
-        'relative grid h-full grid-cols-[112px_minmax(0,1fr)] gap-3 rounded-card border border-line p-2.5 transition-colors focus-within:border-line-control hover:border-line-control',
+        'relative grid h-full grid-cols-[112px_minmax(0,1fr)] gap-3 rounded-card border border-line p-2.5 focus-within:border-line-control hover:border-line-control',
         lost ? 'bg-selected' : 'bg-surface',
       )}
     >

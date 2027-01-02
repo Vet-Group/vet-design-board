@@ -31,7 +31,7 @@ export function LockLine({ reason }: { reason: string }) {
 }
 
 /** The edge a field has while a person may change it: the surface of a field with a pencil, which a locked value never has. */
-const EDITABLE_FIELD = 'rounded-control border border-line-strong bg-surface transition-[border-color,background-color] duration-150 ease-out'
+const EDITABLE_FIELD = 'rounded-control border border-line-strong bg-surface'
 
 /**
  * A value of the sheet as the person may treat it now. `onEdit`: the value on the surface of a field, with a pencil button
@@ -50,7 +50,7 @@ export function Editable({ verb, onEdit, lock, speak = false, children }: { verb
           aria-label={verb}
           data-edit={verb}
           onClick={() => onEdit(verb)}
-          className="-my-1 grid size-6 shrink-0 cursor-pointer place-items-center rounded-control text-muted transition-colors duration-150 hover:text-fg group-hover/edit:text-fg focus-visible:outline focus-visible:outline-2 focus-visible:outline-fg mobile:size-11"
+          className="-my-1 grid size-6 shrink-0 cursor-pointer place-items-center rounded-control text-muted hover:text-fg group-hover/edit:text-fg focus-visible:outline focus-visible:outline-2 focus-visible:outline-fg mobile:size-11"
         >
           <Pencil aria-hidden className="size-3.5" />
         </button>

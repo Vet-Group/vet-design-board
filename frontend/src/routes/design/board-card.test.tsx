@@ -51,7 +51,7 @@ describe('BoardCard', () => {
   it('gives a pending fix due today the amber chip, and names its column "Cần sửa" on a gallery tile', () => {
     const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' })
     const view = renderCard({ work_type: 'order', status: 'done', fix_requested: 1, deadline: `${today} 23:59:00` })
-    expect(screen.getByText('Hạn hôm nay 23:59').className).toContain('text-warn')
+    expect(screen.getByText('Hạn hôm nay 23:59').dataset.tag).toBe('warn')
     view.unmount()
     render(<BoardCard card={card({ work_type: 'order', status: 'done', fix_requested: 1 })} options={options()} density="wide" onOpen={vi.fn()} gallery />)
     expect(screen.getByText('Cần sửa')).toBeTruthy()
@@ -310,13 +310,13 @@ describe('BoardCard', () => {
   it('tells the deadline apart: late in red, today in amber, a later day plain', () => {
     const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' })
     const late = renderCard({ deadline: '2026-11-01 10:00:00', overdue: true, status: 'in_progress' })
-    expect(screen.getByText(/^Quá hạn \d+ ngày$/).className).toContain('text-danger-strong')
+    expect(screen.getByText(/^Quá hạn \d+ ngày$/).dataset.tag).toBe('danger')
     late.unmount()
     const soon = renderCard({ deadline: `${today} 23:59:00`, status: 'in_progress' })
-    expect(screen.getByText('Hạn hôm nay 23:59').className).toContain('text-warn')
+    expect(screen.getByText('Hạn hôm nay 23:59').dataset.tag).toBe('warn')
     soon.unmount()
     renderCard({ deadline: '2099-12-24 17:00:00', rounds_count: 2 })
-    expect(screen.getByText('Hạn 24/12').className).toContain('text-neutral')
+    expect(screen.getByText('Hạn 24/12').dataset.tag).toBe('neutral')
     expect(screen.getByText('Lần 2')).toBeTruthy()
   })
 
@@ -333,7 +333,7 @@ describe('BoardCard', () => {
   it('marks a high or urgent task in words beside the deadline, and a normal task not at all', () => {
     const urgent = renderCard({ priority: 2, deadline: '2099-12-24 17:00:00' })
     const mark = screen.getByText('Ưu tiên khẩn')
-    expect(mark.className).toContain('text-critical')
+    expect(mark.dataset.tag).toBe('critical')
     // The mark comes first, before the deadline, and the card is still opened by its SKU.
     expect(mark.nextElementSibling?.textContent).toBe('Hạn 24/12')
     urgent.unmount()
@@ -411,12 +411,12 @@ describe('BoardCard wait chip', () => {
 
   it('says how long a task in review has waited, in the neutral tone within a day', () => {
     waitingSince(5)
-    expect(screen.getByText('chờ duyệt 5 giờ').className).toContain('text-neutral')
+    expect(screen.getByText('chờ duyệt 5 giờ').dataset.tag).toBe('neutral')
   })
 
   it('turns to the warning tone and counts days after a day', () => {
     waitingSince(50)
-    expect(screen.getByText('chờ duyệt 2 ngày').className).toContain('text-warn')
+    expect(screen.getByText('chờ duyệt 2 ngày').dataset.tag).toBe('warn')
   })
 
   it('shows no wait for a task that is not in review or has no hand-in time', () => {
@@ -567,7 +567,7 @@ describe('columnAge', () => {
   })
   it('shows on the card among its chips, amber from a week', () => {
     renderCard({ status: 'todo', requested_at: '2020-01-01 09:00:00' })
-    expect(screen.getByText(/^chờ nhận [\d.]+ ngày$/).className).toContain('text-warn')
+    expect(screen.getByText(/^chờ nhận [\d.]+ ngày$/).dataset.tag).toBe('warn')
   })
 })
 

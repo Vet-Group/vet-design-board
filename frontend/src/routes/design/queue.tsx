@@ -212,7 +212,7 @@ function QueueTile({ task, stores, now, context, faint }: { task: DesignTaskCard
   const note = tileNote(task, stores)
   return (
     <Link to={designTaskPath(task.name)} state={context} title={title} tabIndex={faint ? -1 : undefined} className="group block rounded-card text-fg hover:text-fg hover:no-underline">
-      <span className="relative grid aspect-square w-full place-items-center overflow-hidden rounded-card border border-line bg-surface transition-colors group-hover:border-line-control">
+      <span className="relative grid aspect-square w-full place-items-center overflow-hidden rounded-card border border-line bg-surface group-hover:border-line-control">
         <TilePicture task={task} />
       </span>
       <span className="mt-2 line-clamp-2 text-base font-semibold leading-snug [overflow-wrap:anywhere] group-hover:underline">{title}</span>

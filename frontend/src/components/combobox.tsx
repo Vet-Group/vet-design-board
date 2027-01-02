@@ -250,7 +250,7 @@ export function Combobox({
             autoComplete="off"
             spellCheck={false}
             placeholder="Gõ để tìm"
-            className="h-8 w-full rounded-control bg-app pl-8 pr-2 text-sm leading-6 text-heading placeholder:text-secondary focus-visible:outline-heading mobile:h-10 mobile:text-input-touch"
+            className="h-8 w-full rounded-control bg-app pl-8 pr-2 text-sm leading-6 text-heading placeholder:text-secondary focus-visible:outline-heading mobile:h-11 mobile:text-input-touch"
           />
         </div>
         {shown.length ? (

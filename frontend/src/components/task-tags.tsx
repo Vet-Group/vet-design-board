@@ -4,11 +4,9 @@ import { dueNote, shortDue } from '../lib/due'
 import { kindOf, WORK_KIND_LABEL, WORK_STATUS, WORK_STATUS_LABEL, workStatusOf } from '../lib/task-look'
 import type { DesignStoreOption, DesignTaskCard, DesignTaskStatus } from '../types/design-board'
 
-/** What the tone of a status cannot say: a new task stands out, a fix has an edge, a void one is struck out. */
+/** What the tone of a status cannot say: a void one is struck out. */
 const STATUS_LOOK: Partial<Record<DesignTaskStatus, string>> = {
-  todo: 'bg-info text-on-ink',
-  returned: 'border-critical-line font-semibold',
-  void: 'border-dashed border-line-strong text-muted line-through',
+  void: 'text-muted line-through',
 }
 
 /**

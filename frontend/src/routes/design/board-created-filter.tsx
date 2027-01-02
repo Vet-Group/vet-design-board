@@ -154,7 +154,7 @@ function MonthStrip({ from, to, today, onPick }: { from: string; to: string; tod
               onFocus={() => setStop(month)}
               onClick={() => onPick(range)}
               className={cn(
-                'h-8 rounded-control text-sm transition-colors mobile:h-11',
+                'h-8 rounded-control text-sm mobile:h-11',
                 on ? 'bg-selected font-semibold text-heading' : 'text-secondary hover:bg-selected hover:text-heading',
                 'disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent',
               )}

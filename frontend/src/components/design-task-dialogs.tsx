@@ -440,7 +440,7 @@ export function ImagesField({
             add(event.dataTransfer.files)
           }}
           className={cn(
-            'block rounded-control border border-dashed p-2 transition-colors',
+            'block rounded-control border border-dashed p-2',
             over ? 'border-line-strong bg-selected' : 'border-line',
           )}
         >

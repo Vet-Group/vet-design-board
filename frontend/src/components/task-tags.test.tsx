@@ -34,14 +34,13 @@ describe('StatusTag', () => {
     expect(screen.queryByText('Xong')).toBeNull()
   })
 
-  it('marks a task to fix with an icon, and strikes a void one out inside a dashed edge', () => {
+  it('marks a task to fix with an icon, and strikes a void one out', () => {
     render(<StatusTag task={{ status: 'returned' }} />)
     expect(screen.getByText('Cần sửa').querySelector('svg')).toBeTruthy()
     render(<StatusTag task={{ status: 'void' }} />)
     const gone = screen.getByText('Đã huỷ')
     expect(gone.querySelector('svg')).toBeNull()
     expect(gone.className).toContain('line-through')
-    expect(gone.className).toContain('border-dashed')
   })
 })
 

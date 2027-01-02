@@ -148,7 +148,7 @@ export function DropFrame({ picker, name, title, lines, wanted }: { picker: File
         picker.add(Array.from(event.dataTransfer.files))
       }}
       className={cn(
-        'grid size-full place-items-center rounded-icon border-2 border-dashed bg-selected px-6 text-center transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring',
+        'grid size-full place-items-center rounded-icon border-2 border-dashed bg-selected px-6 text-center has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring',
         over ? 'border-ink' : wanted ? 'border-danger' : 'border-line-control hover:border-ink',
         picker.busy ? 'cursor-not-allowed opacity-60' : 'cursor-pointer',
       )}
@@ -300,7 +300,7 @@ export function PickRow({ picker, name, icon: Icon, children }: { picker: FilePi
     <>
       <label
         className={cn(
-          'flex min-w-0 items-center gap-2.5 rounded-icon border border-dashed border-line-control p-[7px] text-base transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring',
+          'flex min-w-0 items-center gap-2.5 rounded-icon border border-dashed border-line-control p-[7px] text-base has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring',
           off ? 'cursor-not-allowed opacity-60' : 'cursor-pointer hover:border-ink',
         )}
       >
