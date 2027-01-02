@@ -238,7 +238,7 @@ function gridColumns(options: DesignBoardOptions | null, withSales: boolean, lin
   const sales: ColumnDef<DesignTaskRow> = {
     id: 'sales',
     header: 'Sales',
-    size: 112,
+    size: 136,
     accessorFn: (row) => row.sales ?? 0,
     sortDescFirst: true,
     cell: ({ row }) => (row.original.sales ? <SalesChip task={row.original} /> : DASH),
