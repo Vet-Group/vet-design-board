@@ -1,6 +1,6 @@
 import { lazy, Suspense, useState,  } from 'react'
 import { Download } from 'lucide-react'
-import { Thumb, ZoomThumb, Badge, cn, fileLabel, CHECKER, FIT_IMAGE } from '@vet/ui'
+import { Badge, CHECKER, cn, fileLabel, FIT_IMAGE, Press, Thumb, ZoomThumb } from '@vet/ui'
 import { sizeText } from '../lib/file-facts'
 import type { DesignFileCheck, DesignFileWarning, DesignTaskRound } from '../types/design-board'
 
@@ -108,15 +108,14 @@ export function Pictures({ pictures, size = 'small', review }: { pictures: Pictu
           <MediumTile key={picture.url} picture={picture} onOpen={() => setShown(index)} />
         ) : large ? (
           <div key={picture.url} className="flex flex-col gap-1">
-            <button
-              type="button"
+            <Press
               aria-label={`Xem lớn: ${picture.label}`}
               title="Bấm để xem lớn"
               onClick={() => setShown(index)}
-              className={cn('relative block aspect-square w-full cursor-zoom-in overflow-hidden rounded-md border border-line p-0 hover:border-line-strong', CHECKER)}
+              className={cn('vet-picture relative block aspect-square w-full cursor-zoom-in overflow-hidden p-0 hover:border-line-strong', CHECKER)}
             >
               <img src={picture.url} alt={picture.label} loading="lazy" decoding="async" referrerPolicy="no-referrer" className={FIT_IMAGE} />
-            </button>
+            </Press>
             {picture.size ? <span className="text-center text-sm text-muted">{picture.size}</span> : null}
           </div>
         ) : (
@@ -173,7 +172,7 @@ export function RoundFileCheck({ round, unnamed = false }: { round: DesignTaskRo
     <ul aria-label={`Kiểm tra ảnh lần ${round.round_no}`} className="m-0 flex list-none flex-col gap-1 p-0 text-sm text-secondary">
       {round.file_check.map((check, index) => (
         <li key={index} className="flex flex-wrap items-center gap-1.5">
-          <span>
+          <span className="min-w-0 wrap-anywhere">
             {[unnamed ? '' : check.file, check.width ? `${check.width}×${check.height} px` : '', check.dpi ? `${check.dpi} DPI` : '', check.transparent ? 'nền trong suốt' : '']
               .filter(Boolean)
               .join(' · ')}

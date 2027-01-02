@@ -14,7 +14,7 @@ import { categorySums, countedOf, daysOf, paceOf, points2, type Counted, type Pa
 
 /** How many of the last ones show before a day is picked. */
 const RECENT = 8
-const CARD = 'rounded-card border border-line bg-surface p-4'
+const CARD = 'vet-card p-4'
 
 /** How the month goes, in words. */
 export function paceWords(row: DesignPointsRow, { due, daysLeft }: Pace): string {
@@ -40,11 +40,11 @@ export function DesignerPage({ month, row, linksBoard }: { month: string; row: D
   return (
     <div className="grid min-w-0 grid-cols-1 gap-4">
       <section aria-label="Điểm của tháng" className={CARD}>
-        <p className="m-0 text-[40px] font-semibold leading-none tracking-tight tabular-nums mobile:text-[34px]">
+        <p className="m-0 text-metric font-semibold leading-none tracking-tight tabular-nums mobile:text-metric">
           {formatNumber(row.points)}
-          <span className="text-xl font-normal tracking-normal text-muted mobile:text-[17px]">{need > 0 ? ` / ${formatNumber(need)} điểm ${name}` : ` điểm ${name}`}</span>
+          <span className="text-xl font-normal tracking-normal text-muted mobile:text-lg">{need > 0 ? ` / ${formatNumber(need)} điểm ${name}` : ` điểm ${name}`}</span>
         </p>
-        <p className="m-0 mt-2 text-[16px] text-pretty">{paceWords(row, pace)}</p>
+        <p className="m-0 mt-2 text-md text-pretty">{paceWords(row, pace)}</p>
         <p className="m-0 text-base text-muted">{bonusWords(row)}</p>
         {need > 0 ? <PaceBar label={`Điểm ${name}`} points={row.points} need={need} due={pace.due} most={Math.max(need * 1.08, row.points)} /> : null}
       </section>
@@ -156,7 +156,7 @@ function Detail({ month, row, pace, detail, linksBoard }: { month: string; row: 
 function Head({ id, title, children }: { id: string; title: string; children?: ReactNode }) {
   return (
     <div className="mb-3 flex flex-wrap items-baseline gap-x-2.5">
-      <h2 id={id} className="m-0 text-[16px] font-semibold">
+      <h2 id={id} className="m-0">
         {title}
       </h2>
       {children ? <span className="text-sm text-muted">{children}</span> : null}

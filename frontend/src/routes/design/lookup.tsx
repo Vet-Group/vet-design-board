@@ -22,14 +22,15 @@ import {
   NotFound,
   OfflineNotice,
   PageHeader,
+  Press,
   SavedViewsMenu,
   SCREEN_GAP_MS,
   Select,
   TablePager,
+  type Toast,
   useBoot,
   useMediaQuery,
   useSession,
-  type Toast,
 } from '@vet/ui'
 import { CreateTaskDialog, type TaskPrefill } from '../../components/design-task-dialogs'
 import { ListSkeleton } from '../../components/list-skeleton'
@@ -256,7 +257,7 @@ function LookupScreen({ mayCreate: mayAsk, mayGrid }: { mayCreate: boolean; mayG
         </div>
       </div>
       {options.error ? <ErrorNotice error={options.error} /> : null}
-      <div aria-busy={rows.loading || undefined} className={cn('min-h-[640px] transition-opacity duration-150', rows.loading && rows.data && 'opacity-60')}>
+      <div aria-busy={rows.loading || undefined} className={cn('min-h-160 transition-opacity duration-150', rows.loading && rows.data && 'opacity-60')}>
         {rows.error ? (
           <div className="grid justify-items-start gap-2">
             <ErrorNotice error={rows.error} />
@@ -290,9 +291,9 @@ function LookupScreen({ mayCreate: mayAsk, mayGrid }: { mayCreate: boolean; mayG
                     tall={kind === 'video'}
                     title={
                       task.is_legacy ? (
-                        <button type="button" onClick={() => setPeek(task)} className={cn('border-0 bg-transparent p-0 text-left font-semibold text-fg', COVERS)}>
+                        <Press onClick={() => setPeek(task)} className={cn('border-0 bg-transparent p-0 text-left font-semibold text-fg', COVERS)}>
                           {taskTitle(task)}
-                        </button>
+                        </Press>
                       ) : (
                         <Link to={designTaskPath(task.name)} state={context} className={cn('text-fg hover:text-fg', COVERS)}>
                           {taskTitle(task)}
@@ -321,7 +322,7 @@ function LookupScreen({ mayCreate: mayAsk, mayGrid }: { mayCreate: boolean; mayG
               </div>
             </>
           ) : (
-            <section aria-label={LABEL} className="rounded-card border border-line bg-surface">
+            <section aria-label={LABEL} className="vet-card">
               {empty}
             </section>
           )
@@ -419,9 +420,9 @@ function lookupColumns(stores: readonly DesignStoreOption[], context: ListContex
           state={context}
           sub={<TaskCodes task={task} />}
           picture={
-            <button type="button" aria-label={`Xem nhanh ${taskTitle(task)}`} title="Xem nhanh" onClick={() => onPeek(task)} className="shrink-0 cursor-zoom-in rounded-md border-0 bg-transparent p-0">
+            <Press aria-label={`Xem nhanh ${taskTitle(task)}`} title="Xem nhanh" onClick={() => onPeek(task)} className="shrink-0 cursor-zoom-in rounded-md border-0 bg-transparent p-0">
               <TaskPicture task={task} className="size-12" />
-            </button>
+            </Press>
           }
         />
       ),
@@ -456,7 +457,7 @@ function lookupColumns(stores: readonly DesignStoreOption[], context: ListContex
 
 function PickSelect({ pick, empty, onPick, value = pick.value, className, ...aria }: { pick: PickFilter; empty: string; value?: string; onPick: (value: string) => void; className?: string; 'aria-label'?: string }) {
   return (
-    <Select {...aria} value={value} onChange={(event) => onPick(event.target.value)} className={cn('pr-1', value && 'border-ink font-medium', className)}>
+    <Select {...aria} value={value} onChange={(event) => onPick(event.target.value)} className={cn(value && 'border-ink font-medium', className)}>
       <option value="">{empty}</option>
       {pick.options.map((option) => (
         <option key={option.value} value={option.value}>

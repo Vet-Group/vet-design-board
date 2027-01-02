@@ -30,7 +30,7 @@ export function TaskToast({ message, onClose }: { message: TaskMessage | null; o
           onMouseLeave={() => setHeld(false)}
           onFocus={() => setHeld(true)}
           onBlur={() => setHeld(false)}
-          className={cn('animate-fade-in pointer-events-auto flex min-w-0 max-w-[min(520px,100%)] items-center gap-3 rounded-control bg-ink px-3.5 py-2.5 text-sm text-on-ink shadow-pop', message.buttons.length > 0 && 'flex-wrap')}
+          className={cn('vet-dark vet-rise pointer-events-auto flex min-w-0 max-w-[min(520px,100%)] items-center gap-3 px-3.5 py-2.5 text-sm', message.buttons.length > 0 && 'flex-wrap')}
         >
           <p className="m-0 min-w-0 flex-auto break-words">{message.text}</p>
           <span className="flex shrink-0 items-center gap-2">
@@ -39,18 +39,19 @@ export function TaskToast({ message, onClose }: { message: TaskMessage | null; o
                 {button.label}
               </Button>
             ))}
-            <button
-              type="button"
+            <Button
+              size="icon"
+              variant="ghost"
               title="Đóng"
               aria-label="Đóng thông báo"
               onClick={() => {
                 setHeld(false)
                 onClose()
               }}
-              className="grid size-8 shrink-0 place-items-center rounded-control opacity-80 hover:opacity-100 mobile:size-11"
+              className="size-8"
             >
               <X className="size-4" aria-hidden />
-            </button>
+            </Button>
           </span>
         </div>
       ) : null}

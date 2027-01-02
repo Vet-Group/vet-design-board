@@ -1,6 +1,6 @@
 import { Check, ChevronDown, Search } from 'lucide-react'
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { cn, controlClass, Popover, PopoverContent, PopoverTrigger } from '@vet/ui'
+import { cn, controlClass, Input, Popover, PopoverContent, PopoverTrigger } from '@vet/ui'
 
 /** One choice of a `Combobox`: the value it gives, the line people read, and what helps to tell it from the others. */
 export interface ComboOption {
@@ -231,7 +231,7 @@ export function Combobox({
       >
         <div className="relative border-b border-divider p-1.5">
           <Search aria-hidden className="pointer-events-none absolute left-4 top-1/2 size-4 -translate-y-1/2 text-secondary" />
-          <input
+          <Input
             ref={input}
             type="text"
             role="combobox"
@@ -250,7 +250,7 @@ export function Combobox({
             autoComplete="off"
             spellCheck={false}
             placeholder="Gõ để tìm"
-            className="h-8 w-full rounded-control bg-app pl-8 pr-2 text-sm leading-6 text-heading placeholder:text-secondary focus-visible:outline-heading mobile:h-10 mobile:text-input-touch"
+            className="h-8 pl-8 pr-2"
           />
         </div>
         {shown.length ? (
@@ -280,10 +280,8 @@ export function Combobox({
                     onMouseDown={(event) => event.preventDefault()}
                     onMouseMove={() => (index === active ? undefined : setActive(index))}
                     onClick={() => take(option)}
-                    className={cn(
-                      'flex min-h-9 cursor-pointer items-center gap-2 rounded-control px-2 py-1.5 text-sm mobile:min-h-11',
-                      index === active && 'bg-selected',
-                    )}
+                    data-highlighted={index === active ? '' : undefined}
+                    className="vet-float-row flex min-h-9 cursor-pointer items-center gap-2 px-2 py-1.5 text-sm mobile:min-h-11"
                   >
                     {option.leading}
                     <span className="min-w-0 flex-1">

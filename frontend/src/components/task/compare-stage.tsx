@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { FileText, ZoomIn } from 'lucide-react'
-import { CHECKER, cn, fileLabel } from '@vet/ui'
+import { Button, CHECKER, cn, fileLabel, Press } from '@vet/ui'
 import type { DesignPin } from '../../types/design-board'
 import { fileName, videoType, type Picture } from '../design-round-images'
 import type { Pinning } from '../design-round-pins'
@@ -8,7 +8,7 @@ import { PICTURE } from '../design-task-lark-files'
 import type { Round } from './rounds'
 
 /** The frame of a picture. Its height is the same whatever it holds, so another version never moves what is under it. */
-export const FRAME = 'relative grid h-(--frame-h) min-w-0 place-items-center overflow-hidden rounded-icon border border-line bg-app'
+export const FRAME = 'relative grid h-(--frame-h) min-w-0 place-items-center overflow-hidden vet-picture bg-app'
 /** The height of the two frames side by side, and of the one where they overlap, which has its slider under it. */
 export const SIDE_HEIGHT = '[--frame-h:clamp(320px,calc(100dvh-510px),620px)] mobile:[--frame-h:330px]'
 const OVER_HEIGHT = '[--frame-h:clamp(320px,calc(100dvh-550px),620px)] mobile:[--frame-h:360px]'
@@ -40,7 +40,7 @@ export const pinMarks = (round: Round | undefined, picture: Picture | undefined,
   (round?.pins ?? []).map((pin, index) => ({ pin, n: index + 1, ...(fixed ? { fixed: fixed.includes(pin.name) } : {}) })).filter(({ pin }) => pin.file_url === picture?.url)
 
 /** The look of a pin's number: a drop whose corner points at the spot. */
-export const PIN_NUMBER = 'grid size-[26px] shrink-0 place-items-center rounded-[50%_50%_50%_3px] border-2 text-sm font-semibold shadow-raised'
+export const PIN_NUMBER = 'grid size-6.5 shrink-0 place-items-center rounded-[50%_50%_50%_3px] border-2 text-sm font-semibold shadow-raised'
 export const pinTone = (fixed: boolean) => (fixed ? 'border-surface bg-success text-on-ink' : 'border-on-accent bg-accent text-on-accent')
 
 /** The spot of a pin: a button of the size of a finger around its number. */
@@ -52,9 +52,8 @@ function Pins({ marks, active, onPin, onRemove }: { marks: readonly PinMark[]; a
   return marks.map((mark) => {
     const { pin, n } = mark
     return (
-    <button
+    <Press
       key={pin.name}
-      type="button"
       aria-label={`Ghim ${n}: ${pin.note}`}
       style={{ left: `${pin.x * 100}%`, top: `${pin.y * 100}%` }}
       aria-pressed={active === pin.name}
@@ -71,7 +70,7 @@ function Pins({ marks, active, onPin, onRemove }: { marks: readonly PinMark[]; a
       >
         {n}
       </span>
-    </button>
+    </Press>
     )
   })
 }
@@ -107,17 +106,15 @@ function PlacePin({ url, pinning }: { url: string; pinning: Pinning }) {
   }
   return (
     <>
-      <button
+      <Press
         ref={picture}
-        type="button"
         aria-label="Bấm vào hình để đánh dấu chỗ cần sửa, Enter để đánh dấu ở giữa"
         onClick={place}
         className="absolute inset-0 cursor-crosshair border-0 bg-transparent p-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
       />
       {draft ? (
-        <button
+        <Press
           ref={marker}
-          type="button"
           aria-label={`Chỗ ${n} mới: phím mũi tên để dời, Enter để ghi cần sửa gì, Delete để bỏ`}
           style={{ left: `${draft.x * 100}%`, top: `${draft.y * 100}%` }}
           onKeyDown={move}
@@ -128,7 +125,7 @@ function PlacePin({ url, pinning }: { url: string; pinning: Pinning }) {
           <span aria-hidden className={cn(PIN_NUMBER, 'absolute -top-7 left-0.5', pinTone(false))}>
             {n}
           </span>
-        </button>
+        </Press>
       ) : null}
     </>
   )
@@ -171,16 +168,15 @@ export function PictureStrip({ pictures, at, onAt, label }: { pictures: Picture[
   return (
     <div role="group" aria-label={label} className="flex min-h-12 gap-2 overflow-x-auto">
       {pictures.map((entry, index) => (
-        <button
+        <Press
           key={entry.url}
-          type="button"
           aria-label={entry.label}
           aria-pressed={index === at}
           onClick={() => onAt(index)}
           className={cn('grid size-12 shrink-0 place-items-center overflow-hidden rounded-md border-2 bg-app p-0 text-xs text-muted', index === at ? 'border-ink' : 'border-line hover:border-line-strong')}
         >
           {!isDrawn(entry) ? index + 1 : <img src={entry.preview ?? entry.url} alt="" loading="lazy" referrerPolicy="no-referrer" className="size-full object-cover" />}
-        </button>
+        </Press>
       ))}
     </div>
   )
@@ -232,15 +228,15 @@ export function SideFrame({
         </span>
       )}
       {picture && isDrawn(picture) ? (
-        <button
-          type="button"
+        <Button
+          size="icon"
           aria-label={`Xem lớn: ${picture.label}`}
           title="Xem ảnh lớn"
           onClick={onLarge}
-          className="absolute bottom-2 right-2 grid size-[34px] place-items-center rounded-control border border-line bg-surface text-fg hover:border-line-strong mobile:size-11"
+          className="absolute bottom-2 right-2 size-8.5"
         >
           <ZoomIn className="size-4" aria-hidden />
-        </button>
+        </Button>
       ) : null}
     </div>
   )
@@ -267,6 +263,7 @@ export function OverlayStage({ before, after, beforeNote }: { before: Picture; a
         </div>
         <span aria-hidden className="pointer-events-none absolute inset-y-0 w-0.5 -translate-x-1/2 bg-accent" style={{ left: `${at}%` }} />
       </div>
+      {/* eslint-disable-next-line vet/no-raw-elements -- a slider between two pictures; the set has none */}
       <input
         type="range"
         min={0}

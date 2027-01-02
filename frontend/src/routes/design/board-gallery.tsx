@@ -82,7 +82,7 @@ export function BoardGallery({
       </div>
     )
   }
-  if (!rows.length) return <div className="rounded-card border border-line p-4 text-sm text-fg">{empty}</div>
+  if (!rows.length) return <div className="vet-card p-4 text-sm text-fg">{empty}</div>
   return (
     <section ref={top} aria-label="Ảnh task thiết kế" aria-busy={loading || undefined} className="grid min-w-0 gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">

@@ -7,18 +7,19 @@ import {
   Badge,
   Button,
   ErrorNotice,
+  formatNumber,
   LoadingRows,
   NotFound,
   OfflineNotice,
   PageHeader,
-  QueryState,
-  formatNumber,
   parseServerDatetime,
+  Press,
+  QueryState,
+  type Toast,
+  type UiError,
   useBoot,
   useDisplayStore,
   useSession,
-  type Toast,
-  type UiError,
 } from "@vet/ui";
 import {
   DESIGN_FEATURE,
@@ -175,7 +176,7 @@ function Lists({
 }) {
   if (data.to_design.length + data.mine.length === 0) {
     return (
-      <p className="m-0 rounded-card border border-divider p-4 text-sm text-secondary">
+      <p className="m-0 vet-card p-4 text-sm text-secondary">
         Chưa có yêu cầu nào.
       </p>
     );
@@ -218,7 +219,7 @@ function Section({
 }) {
   return (
     <section aria-label={title} className="flex flex-col gap-2">
-      <h2 className="m-0 text-base font-semibold">
+      <h2 className="m-0">
         {title}{" "}
         <span className="font-normal text-secondary tabular-nums">
           {formatNumber(cards.length)}
@@ -264,9 +265,8 @@ function RequestRow({
   const item = [card.sku, card.variant].filter(Boolean).join(" · ");
   const detail = useId();
   return (
-    <div className="flex flex-wrap items-center gap-2 rounded-card border border-line bg-surface p-2 transition-[border-color] duration-150 ease-out hover:border-line-strong">
-      <button
-        type="button"
+    <div className="flex flex-wrap items-center gap-2 vet-card p-2">
+      <Press
         aria-label={`Mở yêu cầu ${card.design} · ${card.placement}`}
         aria-describedby={detail}
         onClick={() => onOpen(card.name)}
@@ -274,7 +274,7 @@ function RequestRow({
       >
         <span
           aria-hidden
-          className="block size-12 flex-none overflow-hidden rounded-md border border-line bg-app"
+          className="vet-picture block size-12 flex-none overflow-hidden bg-app"
         >
           {card.picture ? (
             <img
@@ -306,7 +306,7 @@ function RequestRow({
             </span>
           </span>
         </span>
-      </button>
+      </Press>
       <span className="flex flex-none items-center gap-2 pl-1">
         <Badge tone={TONE[card.status]}>{STATUS_LABEL[card.status]}</Badge>
         {onClaim && card.status === "Open" ? (

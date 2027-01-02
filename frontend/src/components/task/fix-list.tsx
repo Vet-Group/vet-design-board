@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { Check, RotateCcw } from 'lucide-react'
-import { Button, cn } from '@vet/ui'
+import { Button, cn, Press } from '@vet/ui'
 import type { DesignTaskRound } from '../../types/design-board'
 import { pinItemId, pinPlace } from '../design-round-pins'
 import { PIN_NUMBER, pinTone, type PinMark } from './compare-stage'
@@ -15,7 +15,7 @@ export interface Ticks {
 export function SentBack({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section aria-label={title}>
-      <h3 className="m-0 mb-2 text-base font-semibold">{title}</h3>
+      <h3 className="m-0 mb-2">{title}</h3>
       <div role="alert" className="flex items-start gap-2.5 rounded-control bg-critical-bg px-3.5 py-2.5 text-base">
         <RotateCcw className="mt-0.5 size-4 shrink-0 text-critical" aria-hidden />
         <p className="m-0 min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">{children}</p>
@@ -53,7 +53,7 @@ export function FixList({
   return (
     <section aria-label={title}>
       <div className="mb-1.5 flex min-h-8 flex-wrap items-center gap-x-2.5 gap-y-1 mobile:min-h-11">
-        <h3 className="m-0 text-base font-semibold">{title}</h3>
+        <h3 className="m-0">{title}</h3>
         {near ? (
           <Button size="sm" className="mobile:h-11" onClick={onUnzoom}>
             Thu nhỏ lại
@@ -79,20 +79,19 @@ export function FixList({
               key={pin.name}
               id={pinItemId(round, pin)}
               tabIndex={-1}
-              className={cn('grid grid-cols-[26px_minmax(0,1fr)_auto] items-center gap-2.5 rounded-control px-2 py-[9px] text-base', pin.name === zoomed && 'bg-selected')}
+              className={cn('grid grid-cols-[26px_minmax(0,1fr)_auto] items-center gap-2.5 rounded-control px-2 py-2.25 text-base', pin.name === zoomed && 'bg-selected')}
             >
               <span aria-hidden className={cn(PIN_NUMBER, pinTone(fixed))}>
                 {index + 1}
               </span>
               {onZoom && place !== 'Ảnh đã gỡ' ? (
-                <button
-                  type="button"
+                <Press
                   aria-pressed={pin.name === zoomed}
                   onClick={() => onZoom({ pin, n: index + 1 })}
                   className="min-w-0 cursor-pointer whitespace-pre-wrap border-0 bg-transparent p-0 text-left leading-5 [overflow-wrap:anywhere] mobile:min-h-11"
                 >
                   {words}
-                </button>
+                </Press>
               ) : (
                 <span className="min-w-0 whitespace-pre-wrap leading-5 [overflow-wrap:anywhere]">{words}</span>
               )}

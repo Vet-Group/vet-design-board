@@ -74,7 +74,7 @@ export function ListCoverPreview({ cover, children }: { cover: string | null; ch
             <span
               aria-hidden
               style={{ left: at.left, top: at.top, width: WIDTH }}
-              className="pointer-events-none fixed z-40 overflow-hidden rounded-card border border-line bg-surface p-1 shadow-pop animate-fade-in"
+              className="pointer-events-none fixed z-40 overflow-hidden vet-float p-1"
             >
               <img
                 src={cover}

@@ -136,7 +136,7 @@ export function SuggestSearch<T>({
       />
       {/* Rendered only while open: the keys of the board keep quiet while any list box is on the page. */}
       {open ? (
-        <ul id={listId} role="listbox" aria-label={label} className="animate-fade-in absolute inset-x-0 top-full z-40 mt-1 max-h-80 min-w-[280px] overflow-y-auto rounded-card border border-line bg-surface p-1 text-heading shadow-pop">
+        <ul id={listId} role="listbox" aria-label={label} className="vet-float absolute inset-x-0 top-full z-40 mt-1 max-h-80 min-w-[280px] overflow-y-auto p-1">
           {rows.map((row, index) => (
             <li
               key={rowKey(row)}

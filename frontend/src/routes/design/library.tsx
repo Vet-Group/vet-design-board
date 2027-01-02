@@ -17,6 +17,7 @@ import {
   NotFound,
   OfflineNotice,
   PageHeader,
+  Press,
   QueryState,
   SCREEN_GAP_MS,
   Select,
@@ -124,7 +125,7 @@ function LibraryScreen({ mayLookup }: { mayLookup: boolean }) {
         subtitle={rows.data && (total || filtered) ? `${formatNumber(total)} thiết kế ${url.show ? 'có mockup' : 'đã xong'}${filtered ? ' khớp bộ lọc' : ''}, mới nhất trước.` : '\u00a0'}
         actions={
           <>
-            <Segmented<Look> strong label="Xem" value={url.show ?? 'print'} onChange={(look) => void setUrl({ show: look === 'mockup' ? look : null, page: null })} options={LOOKS} />
+            <Segmented<Look> label="Xem" value={url.show ?? 'print'} onChange={(look) => void setUrl({ show: look === 'mockup' ? look : null, page: null })} options={LOOKS} />
             {mayLookup ? (
               <Button size="touch" asChild>
                 <Link to="/catalog-lookup">
@@ -172,9 +173,9 @@ function LibraryScreen({ mayLookup }: { mayLookup: boolean }) {
                   key={task.name}
                   task={task}
                   title={
-                    <button type="button" onClick={() => open(task.name)} className="border-0 bg-transparent p-0 text-left font-semibold text-fg after:absolute after:inset-0">
+                    <Press onClick={() => open(task.name)} className="border-0 bg-transparent p-0 text-left font-semibold text-fg after:absolute after:inset-0">
                       {taskTitle(task)}
-                    </button>
+                    </Press>
                   }
                   sub={[productName(task.product), storeName(task.design_store)].filter(Boolean).join(', ')}
                   foot={task.done_day ? <span className="tabular-nums text-muted">Xong {shortDay(task.done_day)}</span> : null}
@@ -186,7 +187,7 @@ function LibraryScreen({ mayLookup }: { mayLookup: boolean }) {
             </div>
           </>
         ) : (
-          <section aria-label={LABEL} className="grid justify-items-center gap-3 rounded-card border border-line bg-surface px-4 py-10 text-center">
+          <section aria-label={LABEL} className="grid justify-items-center gap-3 vet-card px-4 py-10 text-center">
             <p className="m-0 text-base font-medium text-fg">{filtered ? 'Không có thiết kế nào khớp bộ lọc' : url.show ? 'Chưa có mockup nào.' : 'Chưa có thiết kế nào xong'}</p>
             {filtered ? <Button onClick={() => void setUrl({ q: null, store: null, product: null, page: null })}>Xoá lọc</Button> : null}
           </section>
@@ -268,9 +269,9 @@ function DesignPopup({
         <QueryState query={task || !sheet.data ? sheet : { ...sheet, data: null, loading: true }} rows={5}>
           {({ task: read }) => (
             <div className="grid grid-cols-[minmax(0,1fr)_300px] items-start gap-5 mobile:grid-cols-1">
-              {drawn.length ? <Pictures pictures={drawn} size={drawn.length === 1 ? 'large' : 'medium'} /> : <p className="m-0 grid min-h-40 place-items-center rounded-card border border-line text-base text-muted">Chưa có ảnh để xem</p>}
+              {drawn.length ? <Pictures pictures={drawn} size={drawn.length === 1 ? 'large' : 'medium'} /> : <p className="m-0 grid min-h-40 place-items-center vet-inset text-base text-muted">Chưa có ảnh để xem</p>}
               <div className="grid min-w-0 gap-3.5">
-              {mocked.length ? <Segmented<Look> strong label="Xem thiết kế" className="justify-self-start" value={onMockup ? 'mockup' : 'print'} onChange={setLook} options={LOOKS} /> : null}
+              {mocked.length ? <Segmented<Look> label="Xem thiết kế" className="justify-self-start" value={onMockup ? 'mockup' : 'print'} onChange={setLook} options={LOOKS} /> : null}
               <FactList
                 rows={[
                   ['Sản phẩm', productOf(read.product) || '—'],

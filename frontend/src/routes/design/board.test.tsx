@@ -866,7 +866,7 @@ describe('DesignBoard columns and cards', () => {
     state.board = query(board([card({ name: 'DT-1', deadline: yesterday, overdue: true }), card({ name: 'DT-2', sku: 'MUG-ABC-L1', deadline: yesterday, overdue: true, is_legacy: 1 }), card({ name: 'DT-3', sku: 'MUG-ABC-L2', deadline: yesterday, overdue: true, is_legacy: 1 })]))
     renderBoard('/design/board')
     const todo = await screen.findByRole('region', { name: /^Chờ làm/ })
-    expect(within(todo).getByText('1 quá hạn').className).toContain('text-danger')
+    expect(within(todo).getByText('1 quá hạn').dataset.tag).toBe('danger')
     expect(within(todo).getByText('2 task Lark quá hạn').className).toContain('text-secondary')
   })
 
@@ -971,7 +971,7 @@ describe('DesignBoard columns and cards', () => {
     vi.setSystemTime(new Date('2026-12-06T08:00:00+07:00').getTime() + 30 * 3_600_000)
     state.board = query(board([card({ status: 'submitted', last_submitted_at: '2026-12-06 08:00:00' })]))
     renderBoard('/design/board')
-    expect(within(column(/^Chờ duyệt/)).getByText('chờ duyệt 1 ngày').className).toContain('text-warn')
+    expect(within(column(/^Chờ duyệt/)).getByText('chờ duyệt 1 ngày').dataset.tag).toBe('warn')
     vi.useRealTimers()
   })
 
@@ -3028,9 +3028,8 @@ describe('DesignBoard lanes by designer', () => {
     renderBoard('/design/board?lanes=designer')
     expect(screen.getAllByText('Chưa có task')).toHaveLength(4)
     const empty = screen.getByRole('group', { name: 'Anna · Đang thiết kế' })
-    expect(empty.className).toContain('border-transparent')
-    expect(empty.className).toContain('bg-transparent')
-    expect(screen.getByRole('group', { name: 'Anna · Chờ làm' }).className).toContain('border-divider')
+    expect(empty.className).not.toContain('vet-card')
+    expect(screen.getByRole('group', { name: 'Anna · Chờ làm' }).className).toContain('vet-card')
   })
 
   it('keeps the head of a folded column short: its count and the button that opens it, no vertical label', () => {

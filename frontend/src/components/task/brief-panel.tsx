@@ -22,7 +22,7 @@ export function BriefPanel({ data, options, requester }: { data: SheetData; opti
   return (
     <>
       <Panel title={isOrderTask(task) ? 'Khách ghi' : requester ? `${requester} yêu cầu` : 'Yêu cầu'}>
-        <div className="grid gap-3 text-base leading-[21px]">
+        <div className="grid gap-3 text-base leading-5.25">
           <Request data={data} />
           {task.reference_links ? (
             <Part label="Link tham khảo">

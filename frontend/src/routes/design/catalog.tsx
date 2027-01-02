@@ -4,35 +4,37 @@ import { parseAsInteger, parseAsString, parseAsStringLiteral, useQueryStates } f
 import { useEffect, useState, type ReactNode } from 'react'
 import {
   ActionToast,
-  type Toast,
-  BulkBar,
-  DataTable,
-  ErrorNotice,
-  PageHeader,
-  LoadingRows,
-  OfflineNotice,
-  QueryState,
-  SearchBox,
   Badge,
+  BulkBar,
   Button,
+  DataTable,
+  type Density,
   Dialog,
   DialogBody,
   DialogContent,
   DialogFooter,
+  ErrorNotice,
   Field,
-  Input,
-  Select,
-  Textarea,
-  useSession,
-  useDensity,
-  type UiError,
-  type Query,
-  type Density,
-  hasFeature,
   formatNumber,
   formatServerDatetime,
-  useBoot,
+  hasFeature,
+  Input,
+  LoadingRows,
   NotFound,
+  OfflineNotice,
+  PageHeader,
+  type Query,
+  QueryState,
+  SearchBox,
+  Select,
+  Textarea,
+  Tick,
+  type Toast,
+  Tray,
+  type UiError,
+  useBoot,
+  useDensity,
+  useSession,
 } from '@vet/ui'
 import { Combobox } from '../../components/combobox'
 import { DESIGN_FEATURE, uploadPrivateImage } from '../../lib/design-board-api'
@@ -61,12 +63,12 @@ const urlParsers = {
 }
 
 const TABS = [
-  { tab: null, label: 'Loại thiết kế' },
-  { tab: 'products', label: 'Sản phẩm' },
-  { tab: 'stores', label: 'Store thiết kế' },
+  { key: 'categories', label: 'Loại thiết kế' },
+  { key: 'products', label: 'Sản phẩm' },
+  { key: 'stores', label: 'Store thiết kế' },
 ] as const
 
-const ActiveBadge = ({ active }: { active: 0 | 1 }) => (active ? <Badge tone="success">Đang dùng</Badge> : <Badge tone="neutral">Đã tắt</Badge>)
+const ActiveBadge = ({ active }: { active: 0 | 1 }) => (active ? <Badge tone="success" className="justify-self-start self-start">Đang dùng</Badge> : <Badge tone="neutral" className="justify-self-start self-start">Đã tắt</Badge>)
 const Num = ({ children }: { children: ReactNode }) => <span className="block text-right tabular-nums">{children}</span>
 
 function categoryColumns(onEdit: ((row: DesignCategoryRow) => void) | null, onCode: ((row: DesignCategoryRow) => void) | null): ColumnDef<DesignCategoryRow>[] {
@@ -252,13 +254,12 @@ function CatalogScreen() {
         title="Danh mục thiết kế"
         actions={
           <>
-            <div role="group" aria-label="Danh mục" className="flex gap-1">
-              {TABS.filter((entry) => entry.tab !== 'stores' || mayStores).map((entry) => (
-                <Button key={entry.label} size="sm" variant={url.tab === entry.tab ? 'ink' : 'secondary'} aria-pressed={url.tab === entry.tab} onClick={() => void setUrl({ tab: entry.tab, page: 1 })}>
-                  {entry.label}
-                </Button>
-              ))}
-            </div>
+            <Tray
+              label="Danh mục"
+              options={TABS.filter((entry) => entry.key !== 'stores' || mayStores)}
+              value={url.tab ?? 'categories'}
+              onChange={(tab) => void setUrl({ tab: tab === 'categories' ? null : tab, page: 1 })}
+            />
             {mayWrite && !stores ? (
               <Button variant="lead" size="touch" disabled={!options.data} onClick={() => (products ? setProduct('new') : setCategory('new'))}>
                 <Plus className="size-4" aria-hidden />
@@ -628,7 +629,7 @@ function CategoryDialog({
             </Field>
             {impact.data ? <PointsImpact waiting={impact.data.waiting} history={impact.data.history} /> : null}
             {impact.data && impact.data.done > 0 && (productChanges || turnsOff) ? (
-              <p role="alert" className="col-span-2 m-0 rounded-control border border-line bg-selected p-3 text-sm mobile:col-span-1">
+              <p role="alert" className="vet-inset col-span-2 m-0 bg-selected p-3 text-sm mobile:col-span-1">
                 {`${formatNumber(impact.data.done)} task đã duyệt dùng loại này. ${
                   turnsOff ? 'Tắt loại' : 'Đổi sản phẩm'
                 } thì các task đó không sửa lại được nữa: task sửa lại cần loại đang dùng và cùng sản phẩm với SKU.`}
@@ -649,7 +650,7 @@ function CategoryDialog({
             <PictureField current={row?.image ?? null} picture={picture} drop={dropPicture} onPick={setPicture} onDrop={setDropPicture} />
             <RefsField refs={refs} onChange={setRefs} />
             <label className="col-span-2 flex items-center gap-2 text-sm mobile:col-span-1">
-              <input type="checkbox" className="size-4 accent-accent" checked={active} onChange={(event) => setActive(event.target.checked)} />
+              <Tick checked={active} onChange={(event) => setActive(event.target.checked)} />
               Đang dùng
             </label>
           </fieldset>
@@ -677,7 +678,7 @@ function CategoryDialog({
 /** Before a change of the points: the open tasks that will copy the new value at approval, and the changes before. */
 function PointsImpact({ waiting, history }: { waiting: number; history: { at: string; by: string; old: number; new: number }[] }) {
   return (
-    <section aria-label="Ảnh hưởng của điểm mới" className="col-span-2 flex flex-col gap-1 rounded-control border border-line p-3 text-sm mobile:col-span-1">
+    <section aria-label="Ảnh hưởng của điểm mới" className="vet-inset col-span-2 flex flex-col gap-1 p-3 text-sm mobile:col-span-1">
       <p className="m-0">
         {waiting === 0
           ? 'Không có task đang mở nào thuộc loại này.'
@@ -722,18 +723,18 @@ function PictureField({
 }) {
   return (
     <div className="col-span-2 flex flex-wrap items-start gap-3 mobile:col-span-1">
-      {current && !drop && !picture ? <img src={current} alt="Ảnh hiện tại" className="size-20 rounded-control border border-line object-cover" /> : null}
+      {current && !drop && !picture ? <img src={current} alt="Ảnh hiện tại" className="vet-picture size-20 object-cover" /> : null}
       <Field label="Ảnh" hint={picture ? picture.name : 'JPG, PNG, GIF hoặc WEBP'} className="min-w-0 flex-1">
-        <input
+        <Input
           type="file"
           accept="image/jpeg,image/png,image/gif,image/webp"
           onChange={(event) => onPick(event.target.files?.[0] ?? null)}
-          className="text-sm file:mr-2 file:rounded-control file:border file:border-line file:bg-surface file:px-2.5 file:py-1.5 file:text-heading"
+          className="py-1.5"
         />
       </Field>
       {current ? (
         <label className="flex items-center gap-2 self-center text-sm">
-          <input type="checkbox" className="size-4 accent-accent" checked={drop} onChange={(event) => onDrop(event.target.checked)} />
+          <Tick checked={drop} onChange={(event) => onDrop(event.target.checked)} />
           Bỏ ảnh
         </label>
       ) : null}
@@ -797,7 +798,7 @@ function ProductDialog({
   }
   const box = (text: string, checked: boolean, onChange: (value: boolean) => void, disabled = false) => (
     <label className="flex items-center gap-2 text-sm">
-      <input type="checkbox" className="size-4 accent-accent" checked={checked} disabled={disabled} onChange={(event) => onChange(event.target.checked)} />
+      <Tick checked={checked} disabled={disabled} onChange={(event) => onChange(event.target.checked)} />
       {text}
     </label>
   )

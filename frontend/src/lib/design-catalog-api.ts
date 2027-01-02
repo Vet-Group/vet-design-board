@@ -15,8 +15,6 @@ export const DESIGN_CATALOG_METHOD = {
   setStoreChannel: `${SCREEN}.set_store_channel`,
 } as const
 
-export const DESIGN_CATALOG_PATH = '/design/catalog'
-
 /** Rows a page of the category list holds (the server's default page). */
 export const CATEGORY_PAGE = 50
 

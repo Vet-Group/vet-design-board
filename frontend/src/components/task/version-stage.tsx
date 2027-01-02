@@ -37,7 +37,7 @@ function Quiet({ title, children }: { title: string; children?: ReactNode }) {
   return (
     <div className={cn(FRAME, SIDE_HEIGHT)}>
       <div className="grid justify-items-center gap-1 px-6 text-center text-base text-muted">
-        <b className="text-[17px] font-semibold text-fg">{title}</b>
+        <b className="text-lg font-semibold text-fg">{title}</b>
         {children}
       </div>
     </div>
@@ -182,12 +182,11 @@ export function WorkStage({
   const chooser =
     before && befores.length > 1 ? (
       <div className="min-w-0 overflow-x-auto">
-        <Segmented strong label="Trước" value={before.key} onChange={setLeftKey} options={befores} className="max-w-none" />
+        <Segmented label="Trước" value={before.key} onChange={setLeftKey} options={befores} className="max-w-none" />
       </div>
     ) : null
   const compared = (
     <Segmented
-      strong
       label="Cách so"
       value={mode}
       onChange={setMode}
@@ -201,7 +200,6 @@ export function WorkStage({
   )
   const looks = mocked.length ? (
     <Segmented
-      strong
       label="Xem trên Sau"
       value={onMockup ? 'mockup' : 'print'}
       onChange={setLook}
@@ -214,7 +212,7 @@ export function WorkStage({
   ) : null
   const title = (name: string, note: string, choice: ReactNode = null) => (
     <>
-      <h2 className="m-0 shrink-0 text-md font-semibold">{name}</h2>
+      <h2 className="m-0 shrink-0">{name}</h2>
       {choice}
       <span className="min-w-0 flex-1 basis-0 truncate text-sm text-muted" title={note || undefined}>
         {note}
@@ -224,7 +222,7 @@ export function WorkStage({
   const heading = (name: string, note: string) => (phone ? <div className="flex min-w-0 items-baseline gap-2">{title(name, note)}</div> : null)
 
   return (
-    <section aria-label="Thiết kế" className="@container min-w-0 rounded-card border border-line bg-surface px-3.5 pb-3.5 pt-3">
+    <section aria-label="Thiết kế" className="@container min-w-0 vet-card px-3.5 pb-3.5 pt-3">
       {phone ? (
         <div className="mb-2.5 grid justify-items-start gap-2">
           {chooser}
@@ -233,7 +231,7 @@ export function WorkStage({
       ) : (
         <div className="mb-2 grid grid-cols-2 gap-3.5">
           <div className="flex min-h-9 min-w-0 items-center gap-2">
-            <h2 className="m-0 shrink-0 text-md font-semibold">Trước</h2>
+            <h2 className="m-0 shrink-0">Trước</h2>
             {chooser}
             <span className="min-w-0 flex-1 basis-0 truncate text-sm text-muted" title={beforeNote}>
               {beforeNote}

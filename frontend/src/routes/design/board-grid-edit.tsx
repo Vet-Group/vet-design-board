@@ -201,6 +201,7 @@ function TypedEditor({ field, row, seed, onCommit, onCancel, label }: EditorProp
   }
   return (
     <span className="grid gap-0.5">
+      {/* eslint-disable-next-line vet/no-raw-elements -- it stands in the cell it edits, 28px high, and must not move the row */}
       <input
         ref={input}
         aria-label={label}

@@ -124,7 +124,7 @@ function TaskScreen({ name, rights }: { name: string; rights: Rights }) {
       ) : null}
       {sheet.error?.kind === 'permission' && !sheet.data ? (
         // The server answers a name it does not know as it answers a task out of the person's stores.
-        <section className="rounded-card border border-line bg-surface">
+        <section className="vet-card">
           <div className="grid justify-items-center gap-3 px-4 py-10 text-center">
             <h1 className="m-0 text-base font-medium text-fg">Không có task này</h1>
             {board ? (
@@ -503,7 +503,7 @@ function TaskBody({
           {reviewed ? <ResultBlock data={data} onEdit={editable} /> : null}
           <RelatedBlock data={data} onOpenTask={(name) => onOpen(name)} />
         </WorkStage>
-        <div className="min-w-0 rounded-card border border-line bg-surface">
+        <div className="min-w-0 vet-card">
           <BriefPanel data={data} options={options} requester={task.requested_by ? nameOf(task.requested_by) : null} />
           <Panel title="Trao đổi">
             {legacy || !rights.board ? null : (
@@ -665,7 +665,7 @@ function TaskSkeleton(): ReactNode {
       <Skeleton className="mb-2 h-8 w-2/5" />
       <Skeleton className="mb-3.5 h-6 w-1/3" />
       <div className={BODY}>
-        {['h-[480px]', 'h-[480px]'].map((height, index) => (
+        {['h-120', 'h-120'].map((height, index) => (
           <Skeleton key={index} className={cn('rounded-card', height)} />
         ))}
       </div>

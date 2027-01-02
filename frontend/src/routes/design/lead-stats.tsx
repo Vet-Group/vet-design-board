@@ -11,9 +11,15 @@ import {
   formatNumber,
   percentOf,
   type Query,
+  Tray,
 } from '@vet/ui'
 import type { LeadStats } from '../../types/design-board'
 import { Missing } from './designer-performance'
+
+const GRAINS = [
+  { key: 'day', label: 'Ngày' },
+  { key: 'week', label: 'Tuần' },
+] as const
 
 /** Under this many decided rounds a return rate says little: it is shown dimmed and says so. */
 const FEW = 5
@@ -35,7 +41,7 @@ const dayMonth = (day: string): string => `${day.slice(8, 10)}/${day.slice(5, 7)
 
 function Kpi({ label, period, title, to, sub, value, children }: { label: string; period: string; title?: string; to?: string | null; sub?: string | null; value?: string; children: ReactNode }) {
   return (
-    <div title={title} className="flex min-w-0 flex-col gap-1 rounded-card border border-line p-4">
+    <div title={title} className="flex min-w-0 flex-col gap-1 vet-card p-4">
       <span className="text-sm text-muted">
         {label} · {period}
       </span>
@@ -55,8 +61,8 @@ function Kpi({ label, period, title, to, sub, value, children }: { label: string
 
 function Block({ title, period, className, children }: { title: string; period: string; className?: string; children: ReactNode }) {
   return (
-    <section className={`flex min-w-0 flex-col gap-3 rounded-card border border-line p-4 ${className ?? ''}`}>
-      <h2 className="text-sm font-semibold">
+    <section className={`flex min-w-0 flex-col gap-3 vet-card p-4 ${className ?? ''}`}>
+      <h2>
         {title} <span className="font-normal text-secondary">· {period}</span>
       </h2>
       {children}
@@ -193,14 +199,7 @@ export function LeadStatsView({
                     <Empty text={EMPTY_DONE} filtered={filtered && !noReview} onClear={onClear} />
                   ) : (
                     <>
-                      <div role="group" aria-label="Xem theo" className="flex gap-1">
-                        <Button size="sm" className="mobile:h-11" variant={grain === 'day' ? 'ink' : 'secondary'} aria-pressed={grain === 'day'} onClick={() => setGrain('day')}>
-                          Ngày
-                        </Button>
-                        <Button size="sm" className="mobile:h-11" variant={grain === 'week' ? 'ink' : 'secondary'} aria-pressed={grain === 'week'} onClick={() => setGrain('week')}>
-                          Tuần
-                        </Button>
-                      </div>
+                      <Tray label="Xem theo" options={GRAINS} value={grain} onChange={setGrain} />
                       {grain === 'day' ? (
                         <ColumnChart
                           dense

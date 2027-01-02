@@ -25,7 +25,7 @@ export function TaskPeek({ task, stores, state, onClose }: { task: DesignTaskRow
               alt={`Ảnh ${taskTitle(task)}`}
               title={taskTitle(task)}
               missing="Chưa có ảnh"
-              className="h-[220px] w-full mobile:h-[180px]"
+              className="h-55 w-full mobile:h-45"
             />
             <FactList
               rows={[

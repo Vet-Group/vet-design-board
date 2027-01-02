@@ -61,7 +61,7 @@ export function ListEnd({ list }: { list: WholeList }) {
   const far = `${formatNumber(list.rows?.length ?? 0)}/${formatNumber(list.total)}`
   if (list.failed)
     return (
-      <div role="alert" className="ml-[158px] flex flex-wrap items-center gap-3 py-3 text-base text-fg-2 mobile:ml-0">
+      <div role="alert" className="ml-39.5 flex flex-wrap items-center gap-3 py-3 text-base text-fg-2 mobile:ml-0">
         {list.complete ? 'Danh sách có thể đã cũ.' : `Chưa tải hết (${far}).`}
         <Button size="touch" onClick={list.complete ? list.reload : list.resume}>
           {list.complete ? 'Tải lại danh sách' : 'Tải nốt danh sách'}
@@ -69,7 +69,7 @@ export function ListEnd({ list }: { list: WholeList }) {
       </div>
     )
   return list.complete ? null : (
-    <p role="status" className="m-0 ml-[158px] py-3 text-base text-muted mobile:ml-0">
+    <p role="status" className="m-0 ml-39.5 py-3 text-base text-muted mobile:ml-0">
       Đang tải thêm ({far})
     </p>
   )

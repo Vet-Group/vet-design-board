@@ -1,14 +1,12 @@
 import { RotateCcw } from 'lucide-react'
 import { Badge, cn, formatNumber } from '@vet/ui'
 import { dueNote, shortDue } from '../lib/due'
-import { kindOf, WORK_KIND_LABEL, WORK_STATUS, WORK_STATUS_LABEL, workStatusOf, type WorkKind } from '../lib/task-look'
+import { kindOf, WORK_KIND_LABEL, WORK_STATUS, WORK_STATUS_LABEL, workStatusOf } from '../lib/task-look'
 import type { DesignStoreOption, DesignTaskCard, DesignTaskStatus } from '../types/design-board'
 
-/** What the tone of a status cannot say: a new task stands out, a fix has an edge, a void one is struck out. */
+/** What the tone of a status cannot say: a void one is struck out. */
 const STATUS_LOOK: Partial<Record<DesignTaskStatus, string>> = {
-  todo: 'bg-info text-on-ink',
-  returned: 'border-critical-line font-semibold',
-  void: 'border-dashed border-line-strong text-muted line-through',
+  void: 'text-muted line-through',
 }
 
 /**
@@ -25,21 +23,9 @@ export function StatusTag({ task, labels = WORK_STATUS_LABEL }: { task: { status
   )
 }
 
-/** Kinds are an outline in a store colour of the tokens, so a kind never reads as a status. */
-const KIND_LOOK: Record<WorkKind, string> = {
-  order: 'text-(color:--vet-store-11)',
-  templates: 'text-(color:--vet-store-9)',
-  video: 'text-(color:--vet-store-2)',
-  internal: 'text-(color:--vet-store-4)',
-}
-
+/** A kind is a plain word, so it never reads as a status. */
 export function KindTag({ task, stores }: { task: Pick<DesignTaskCard, 'work_type' | 'design_store'>; stores: readonly Pick<DesignStoreOption, 'name' | 'internal'>[] }) {
-  const kind = kindOf(task, stores)
-  return (
-    <Badge tone="line" className={cn('border-[color-mix(in_srgb,currentColor_45%,transparent)]', KIND_LOOK[kind])}>
-      {WORK_KIND_LABEL[kind]}
-    </Badge>
-  )
+  return <span className="whitespace-nowrap text-sm text-secondary">{WORK_KIND_LABEL[kindOf(task, stores)]}</span>
 }
 
 /** A row taken over from Lark, which only reads. */
@@ -74,7 +60,7 @@ export function Due({ task, now, big = false, className }: { task: DueTask; now?
   const colour = task.overdue ? 'text-danger-strong' : task.due_soon ? 'text-warn' : null
   return (
     <span className={cn('inline-grid whitespace-nowrap', big && 'justify-items-end', className)}>
-      <span className={cn(colour, colour && 'font-semibold', big && 'text-xl font-semibold leading-[26px]')}>{shortDue(task.deadline, now)}</span>
+      <span className={cn(colour, colour && 'font-semibold', big && 'text-xl font-semibold leading-6.5')}>{shortDue(task.deadline, now)}</span>
       <span className={cn(big ? 'text-sm' : 'text-sm', colour ?? 'text-muted')}>{noteOf(task, now)}</span>
     </span>
   )

@@ -1,13 +1,14 @@
 import { useState } from 'react'
 import {
-  ChangeBlock,
-  ReasonField,
   Button,
+  ChangeBlock,
   Field,
-  Textarea,
   formatNumber,
   fromDatetimeLocal,
   parseServerDatetime,
+  ReasonField,
+  Textarea,
+  Tick,
 } from '@vet/ui'
 import { DeadlineField } from './deadline-picker'
 import { BackWord, CategoryPicker, DesignerSelect, isPast, PAST_DEADLINE, Step, useRequiredReason, useStepRun, type StepDone, type TaskPrefill } from './design-task-dialogs'
@@ -109,7 +110,7 @@ export function ReasonStep({
       )}
       {action === 'void' ? (
         <label className="flex items-center gap-2 text-sm font-medium">
-          <input type="checkbox" className="size-4 accent-accent" checked={replace} onChange={(event) => setReplace(event.target.checked)} />
+          <Tick checked={replace} onChange={(event) => setReplace(event.target.checked)} />
           Tạo task mới với số mới
         </label>
       ) : null}

@@ -2,17 +2,19 @@ import { parseAsString, parseAsStringLiteral, useQueryStates } from 'nuqs'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import {
-  ErrorNotice,
-  PageHeader,
-  LoadingRows,
-  OfflineNotice,
-  QueryState,
   Button,
-  hasFeature,
+  ErrorNotice,
   formatNumber,
-  todayInVietnam,
-  useBoot,
+  hasFeature,
+  LoadingRows,
   NotFound,
+  OfflineNotice,
+  PageHeader,
+  QueryState,
+  Table,
+  todayInVietnam,
+  Tray,
+  useBoot,
 } from '@vet/ui'
 import {
   DESIGN_BOARD_PATH,
@@ -37,6 +39,11 @@ const WORK_TYPES = ['design', 'video'] as const
 /** The screens of the board, in the order of the sidebar. */
 const SCOPES = ['templates', 'video', 'order', 'internal'] as const satisfies readonly DesignBoardScope[]
 const TABS = ['counts', 'performance', 'lead'] as const
+const VIEWS = [
+  { key: 'counts', label: 'Số task' },
+  { key: 'performance', label: 'Hiệu suất designer' },
+  { key: 'lead', label: 'Chỉ số' },
+] as const
 const SOURCES = ['1', 'all'] as const
 const FILTER_BOX = 'w-[170px] mobile:w-[calc(50%-4px)]'
 const EMPTY = 'Không có task nào khớp bộ lọc.'
@@ -224,30 +231,24 @@ function OverviewScreen({ canBoard, canStats }: { canBoard: boolean; canStats: b
         )}
       </div>
       {canStats ? (
-        <div role="group" aria-label="Chế độ xem" className="flex flex-wrap gap-1">
-          {canBoard ? (
-            <Button size="sm" className="mobile:h-11" variant={performance || lead ? 'secondary' : 'ink'} aria-pressed={!performance && !lead} onClick={() => void setUrl({ tab: null })}>
-              Số task
-            </Button>
-          ) : null}
-          <Button size="sm" className="mobile:h-11" variant={performance ? 'ink' : 'secondary'} aria-pressed={performance} onClick={() => void setUrl({ tab: 'performance' })}>
-            Hiệu suất designer
-          </Button>
-          <Button size="sm" className="mobile:h-11" variant={lead ? 'ink' : 'secondary'} aria-pressed={lead} onClick={() => void setUrl({ tab: 'lead' })}>
-            Chỉ số
-          </Button>
-        </div>
+        <Tray
+          label="Chế độ xem"
+          options={canBoard ? VIEWS : VIEWS.slice(1)}
+          value={lead ? 'lead' : performance ? 'performance' : 'counts'}
+          onChange={(tab) => void setUrl({ tab: tab === 'counts' ? null : tab })}
+        />
       ) : null}
       {performance || lead ? null : (
-        <div role="group" aria-label="Đếm theo" className="flex flex-wrap gap-1">
-          {COUNTS.map((entry) => (
-            <Button key={entry} size="sm" className="mobile:h-11" variant={count === entry ? 'ink' : 'secondary'} aria-pressed={count === entry} onClick={() => void setUrl({ count: entry })}>
-              {countLabel(entry, month)}
-              {/* The space keeps the label and the number apart in the name a screen reader says; the flex gap draws it. */}
-              {overview.data ? <> <span className="tabular-nums">{formatNumber(sum(cells, entry))}</span></> : null}
-            </Button>
-          ))}
-        </div>
+        <Tray
+          label="Đếm theo"
+          options={COUNTS.map((entry) => ({
+            key: entry,
+            // The space keeps the label and the number apart in the name a screen reader says; the flex gap draws it.
+            label: <>{countLabel(entry, month)}{overview.data ? <> <span className="tabular-nums">{formatNumber(sum(cells, entry))}</span></> : null}</>,
+          }))}
+          value={count}
+          onChange={(entry) => void setUrl({ count: entry })}
+        />
       )}
       {options.error ? <ErrorNotice error={options.error} /> : null}
       {lead ? (
@@ -287,7 +288,7 @@ function OverviewScreen({ canBoard, canStats }: { canBoard: boolean; canStats: b
 
 function EmptyNotice({ text, filtered, onClear }: { text: string; filtered: boolean; onClear: () => void }) {
   return (
-    <div className="flex flex-col items-start gap-2 rounded-card border border-line p-4 text-sm text-fg">
+    <div className="flex flex-col items-start gap-2 vet-card p-4 text-sm text-fg">
       {text}
       {filtered ? (
         <Button size="sm" className="mobile:h-11" onClick={onClear}>
@@ -322,8 +323,8 @@ function Matrix({
     </th>
   )
   return (
-    <div className="overflow-x-auto rounded-card border border-divider">
-      <table className="w-full border-collapse text-sm tabular-nums">
+    <div className="overflow-x-auto vet-card">
+      <Table className="text-sm tabular-nums">
         <caption className="sr-only">{caption}</caption>
         <thead className="text-secondary">
           <tr>
@@ -380,7 +381,7 @@ function Matrix({
             </td>
           </tr>
         </tfoot>
-      </table>
+      </Table>
     </div>
   )
 }

@@ -216,7 +216,7 @@ export type BoardDrag = ReturnType<typeof useBoardDrag>
 export function renderDragPreview(container: HTMLElement, card: DesignTaskCard, source: HTMLElement) {
   const tag = document.createElement('div')
   tag.className =
-    'flex max-w-[260px] items-center gap-2 rounded-card border border-line-strong bg-surface p-1.5 pr-3 text-sm font-semibold text-heading shadow-raised'
+    'vet-float flex max-w-[260px] animate-none items-center gap-2 p-1.5 pr-3 text-sm font-semibold'
   const picture = source.querySelector('img')
   if (picture?.complete && picture.naturalWidth) {
     const copy = picture.cloneNode() as HTMLImageElement
@@ -313,7 +313,7 @@ export function DropColumn({
       {state && !state.allowed ? (
         <p
           className={cn(
-            'absolute inset-x-1.5 z-10 m-0 rounded-control border border-line bg-surface px-2 py-1.5 text-xs text-secondary shadow-pop',
+            'vet-inset absolute inset-x-1.5 z-10 m-0 px-2 py-1.5 text-xs text-secondary shadow-pop',
             // A folded column is too narrow to read it; the reason is still said when the card is let go.
             lane === undefined ? 'top-9' : 'top-1.5',
             '[[data-collapsed]_&]:hidden',

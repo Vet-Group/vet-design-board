@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { Check, Copy, Lock, Pencil } from 'lucide-react'
-import { Button, cn } from '@vet/ui'
+import { Button, cn, Press } from '@vet/ui'
 import { NAS_PATH } from '../../lib/nas-path'
 import type { DesignTaskSheet as SheetData } from '../../types/design-board'
 import { downloadLink, type Picture } from '../design-round-images'
@@ -12,7 +12,7 @@ export function Block({ title, aside, children }: { title: string; aside?: React
     <section aria-label={title} className="flex flex-col gap-1 border-t border-divider pt-3.5 [&>[data-tone]]:grid-cols-[120px_minmax(0,1fr)]">
       {/* The head of a block reads above its field labels: the main text colour, not the muted one of a label. */}
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
-        <h3 className="m-0 text-sm font-semibold text-fg">{title}</h3>
+        <h3 className="m-0 text-fg">{title}</h3>
         {aside}
       </div>
       {children}
@@ -31,7 +31,7 @@ export function LockLine({ reason }: { reason: string }) {
 }
 
 /** The edge a field has while a person may change it: the surface of a field with a pencil, which a locked value never has. */
-const EDITABLE_FIELD = 'rounded-control border border-line-strong bg-surface transition-[border-color,background-color] duration-150 ease-out'
+const EDITABLE_FIELD = 'rounded-control border border-transparent bg-app'
 
 /**
  * A value of the sheet as the person may treat it now. `onEdit`: the value on the surface of a field, with a pencil button
@@ -45,15 +45,14 @@ export function Editable({ verb, onEdit, lock, speak = false, children }: { verb
     return (
       <span className={cn(EDITABLE_FIELD, 'group/edit -mb-0.5 -mt-1 flex w-full min-w-0 max-w-[28rem] items-start gap-1 py-0.5 pl-2 hover:border-muted hover:bg-selected focus-within:border-fg mobile:items-center')}>
         <span className="min-w-0 flex-1 py-px [overflow-wrap:anywhere]">{children}</span>
-        <button
-          type="button"
+        <Press
           aria-label={verb}
           data-edit={verb}
           onClick={() => onEdit(verb)}
-          className="-my-1 grid size-6 shrink-0 cursor-pointer place-items-center rounded-control text-muted transition-colors duration-150 hover:text-fg group-hover/edit:text-fg focus-visible:outline focus-visible:outline-2 focus-visible:outline-fg mobile:size-11"
+          className="-my-1 grid size-6 shrink-0 cursor-pointer place-items-center rounded-control text-muted hover:text-fg group-hover/edit:text-fg focus-visible:outline focus-visible:outline-2 focus-visible:outline-fg mobile:size-11"
         >
           <Pencil aria-hidden className="size-3.5" />
-        </button>
+        </Press>
       </span>
     )
   }
@@ -63,7 +62,7 @@ export function Editable({ verb, onEdit, lock, speak = false, children }: { verb
     <span className="inline-flex max-w-full items-start gap-1.5">
       <span className="min-w-0">{children}</span>
       {speak && lock !== NOT_NOW ? (
-        <span title={lock} className="inline-flex shrink-0 pt-[3px] text-muted">
+        <span title={lock} className="inline-flex shrink-0 pt-0.75 text-muted">
           <Lock aria-hidden className="size-3" />
         </span>
       ) : null}
@@ -139,13 +138,13 @@ export function BriefLine({ name, value }: { name: string; value: string }) {
         <div className="text-sm leading-5 text-muted">{name}</div>
         {photo ? (
           <span className="mt-0.5 flex flex-wrap items-center gap-2.5">
-            {SHOWN_PHOTO.test(url) ? <img src={url} alt={`Ảnh khách: ${name}`} loading="lazy" referrerPolicy="no-referrer" className="max-h-24 w-fit max-w-full rounded-control border border-line object-contain" /> : null}
+            {SHOWN_PHOTO.test(url) ? <img src={url} alt={`Ảnh khách: ${name}`} loading="lazy" referrerPolicy="no-referrer" className="vet-picture max-h-24 w-fit max-w-full object-contain" /> : null}
             <a {...downloadLink(url)} referrerPolicy="no-referrer" className="inline-flex items-center text-sm font-medium underline mobile:min-h-11">
               Tải ảnh
             </a>
           </span>
         ) : (
-          <b className="block whitespace-pre-wrap text-md font-semibold leading-[22px] [overflow-wrap:anywhere]">{value}</b>
+          <b className="block whitespace-pre-wrap text-md font-semibold leading-5.5 [overflow-wrap:anywhere]">{value}</b>
         )}
       </div>
       <Button

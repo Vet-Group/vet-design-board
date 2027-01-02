@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { ImageOff } from 'lucide-react'
-import { cn, Skeleton } from '@vet/ui'
+import { cn, Press, Skeleton } from '@vet/ui'
 import { taskTitle } from '../lib/task-look'
 import type { DesignTaskCard } from '../types/design-board'
 
@@ -64,14 +64,14 @@ export function TaskTile({
   foot: ReactNode
   onPicture?: () => void
 }) {
-  const frame = cn('relative grid w-full place-items-center overflow-hidden rounded-card border border-line bg-surface p-0 text-faint transition-colors group-hover:border-line-control', frameOf(tall))
+  const frame = cn('relative grid w-full place-items-center overflow-hidden vet-card p-0 text-faint', frameOf(tall))
   const picture = <TilePicture task={task} />
   return (
     <li className="group relative flex min-w-0 flex-col">
       {onPicture ? (
-        <button type="button" aria-label={`Xem nhanh ${taskTitle(task)}`} title="Xem nhanh" onClick={onPicture} className={cn(frame, 'z-[1] cursor-zoom-in')}>
+        <Press aria-label={`Xem nhanh ${taskTitle(task)}`} title="Xem nhanh" onClick={onPicture} className={cn(frame, 'z-[1] cursor-zoom-in')}>
           {picture}
-        </button>
+        </Press>
       ) : (
         <div className={frame}>{picture}</div>
       )}

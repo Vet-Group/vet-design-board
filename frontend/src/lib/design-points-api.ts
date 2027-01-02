@@ -16,9 +16,6 @@ export const DESIGN_POINTS_METHOD = {
 
 export const DESIGN_POINTS_PATH = '/design/points'
 
-/** Scoring an order-bound request with a category (`core/feature_access.py`). */
-export const SCORE_FEATURE = 'design.request.score'
-
 /** A designer reads their own points; a person with the points feature reads every designer's. */
 export const mayReadPoints = (features: readonly string[]): boolean =>
   features.includes(DESIGN_FEATURE.pointsRead) || features.includes(DESIGN_FEATURE.work)

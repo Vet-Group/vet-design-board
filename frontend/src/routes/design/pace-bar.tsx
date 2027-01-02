@@ -57,7 +57,7 @@ function Mark({ at, most, above = false, className, children }: { at: number; mo
 export function PaceBar(bar: Bar) {
   return (
     <div className="pb-6 pt-7">
-      <Track bar={bar} className="h-5 rounded-[4px]">
+      <Track bar={bar} className="h-5 rounded-mark">
         {bar.due === null ? null : (
           <Mark at={bar.due} most={bar.most} above className="bg-danger-strong">
             nhịp cần, {formatNumber(bar.due)}

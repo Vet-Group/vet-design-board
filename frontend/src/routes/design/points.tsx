@@ -4,36 +4,37 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import {
   ActionToast,
-  type Toast,
-  DataTable,
-  DetailPanel,
-  ErrorNotice,
-  PageHeader,
-  LoadingRows,
-  OfflineNotice,
-  QueryState,
-  ReasonDialog,
   Badge,
   Button,
+  DataTable,
+  DetailPanel,
   Dialog,
   DialogBody,
   DialogContent,
   DialogFooter,
+  ErrorNotice,
   Field,
-  Input,
-  useSession,
-  useDensity,
-  type UiError,
   formatDate,
   formatNumber,
   formatPercent,
   formatServerDatetime,
-  todayInVietnam,
-  useBoot,
+  Input,
+  LoadingRows,
   MOBILE_QUERY,
-  useMediaQuery,
-  orderLink,
   NotFound,
+  OfflineNotice,
+  orderLink,
+  PageHeader,
+  QueryState,
+  ReasonDialog,
+  Tick,
+  type Toast,
+  todayInVietnam,
+  type UiError,
+  useBoot,
+  useDensity,
+  useMediaQuery,
+  useSession,
 } from '@vet/ui'
 import { MonthPicker } from '../../components/date-picker'
 import { DESIGN_FEATURE, useDesignBoardOptions } from '../../lib/design-board-api'
@@ -127,7 +128,7 @@ function RowCard({ row, nameOf, track }: { row: DesignPointsRow; nameOf: NameOf;
       <span className="flex items-baseline justify-between gap-3">
         <span className="font-semibold text-fg [overflow-wrap:anywhere]">{nameOf(row.designer)}</span>
         <span className="whitespace-nowrap tabular-nums text-muted">
-          <span className="text-[16px] font-semibold text-fg">{formatNumber(row.points)}</span> / {formatNumber(row.required_points)}
+          <span className="text-md font-semibold text-fg">{formatNumber(row.points)}</span> / {formatNumber(row.required_points)}
         </span>
       </span>
       {row.required_points > 0 ? (
@@ -232,7 +233,7 @@ function PointsScreen({ everyone, readsBoard }: { everyone: boolean; readsBoard:
       ) : !page ? (
         <LoadingRows rows={6} />
       ) : page.rows.length === 0 ? (
-        <p className="m-0 rounded-card border border-line bg-surface px-6 py-12 text-center text-base text-muted">{EMPTY}</p>
+        <p className="m-0 vet-card px-6 py-12 text-center text-base text-muted">{EMPTY}</p>
       ) : own ? (
         <DesignerPage month={month} row={own} linksBoard={readsBoard} />
       ) : (
@@ -317,8 +318,8 @@ function PointsScreen({ everyone, readsBoard }: { everyone: boolean; readsBoard:
 
 function LeaderBlock({ leader, nameOf }: { leader: NonNullable<DesignPointsMonth['leader']>; nameOf: NameOf }) {
   return (
-    <section aria-label="Trưởng nhóm" className="flex flex-col gap-2 rounded-card border border-line bg-surface p-4">
-      <h2 className="m-0 text-base font-semibold">
+    <section aria-label="Trưởng nhóm" className="flex flex-col gap-2 vet-card p-4">
+      <h2 className="m-0">
         Trưởng nhóm <span className="font-normal text-muted">{nameOf(leader.leader)}</span>
       </h2>
       <dl className="m-0 flex flex-col gap-1.5">
@@ -333,7 +334,7 @@ function LeaderBlock({ leader, nameOf }: { leader: NonNullable<DesignPointsMonth
 /** The accepted requests of the month that score nothing for want of a design type, whoever drew them: for who manages the points. */
 function UnscoredRequests({ count, rows }: { count: number; rows: UnscoredRequest[] }) {
   return (
-    <div className="rounded-card border border-warn-line bg-warn-bg px-4 py-3 mobile:py-1">
+    <div className="vet-card [background:var(--vet-warning-bg)] px-4 py-3 mobile:py-1">
       <Fold title={`Yêu cầu theo đơn chưa có loại thiết kế (${formatNumber(count)})`}>
         <ul className="m-0 flex list-none flex-col gap-1 p-0 text-sm">
           {rows.map((request) => (
@@ -439,7 +440,7 @@ function InputsDialog({ month, row, name, onClose, onDone }: { month: string; ro
   }
   const box = (label: string, checked: boolean, onChange: (value: boolean) => void) => (
     <label className="flex items-center gap-2 text-sm">
-      <input type="checkbox" className="size-4 accent-accent" checked={checked} onChange={(event) => onChange(event.target.checked)} />
+      <Tick checked={checked} onChange={(event) => onChange(event.target.checked)} />
       {label}
     </label>
   )
