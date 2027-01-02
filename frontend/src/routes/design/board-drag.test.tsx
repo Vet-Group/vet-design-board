@@ -48,7 +48,7 @@ describe('renderDragPreview', () => {
     const container = document.createElement('div')
     renderDragPreview(container, card(), source(true))
     const tag = container.firstElementChild as HTMLElement
-    expect(tag.className).toContain('shadow-raised')
+    expect(tag.className).toContain('vet-float')
     const picture = tag.querySelector('img') as HTMLImageElement
     expect(picture.getAttribute('src')).toBe('https://thumb.example.test/cover.webp')
     // Sized for the tag, not left at the card's full-size, faded-in classes.

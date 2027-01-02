@@ -564,7 +564,7 @@ function Board({
               <div
                 key={column.status}
                 style={{ gridColumn: at + 1, gridRow: 1 }}
-                className={cn('sticky top-0 z-[2] min-w-0 self-start vet-card [background:var(--vet-bg-app)]', folded(column.status) ? 'p-1' : 'flex flex-col gap-2 p-2')}
+                className={cn('sticky top-0 z-[2] min-w-0 self-start vet-card [background:var(--vet-background)]', folded(column.status) ? 'p-1' : 'flex flex-col gap-2 p-2')}
               >
                 {folded(column.status) ? stripHead(column) : heading(column)}
                 {/* Once, at the top, not in each lane. */}
@@ -656,7 +656,7 @@ function BoardSkeleton() {
       <Skeleton className="hidden h-11 mobile:block" />
       <div className="grid grid-cols-6 gap-3 mobile:grid-cols-1">
         {DESIGN_COLUMNS.map((status, index) => (
-          <div key={status} className={cn('flex flex-col gap-2 vet-card [background:var(--vet-bg-app)] p-2 mobile:p-0 mobile:shadow-none', index > 0 && 'mobile:hidden')}>
+          <div key={status} className={cn('flex flex-col gap-2 vet-card [background:var(--vet-background)] p-2 mobile:p-0 mobile:shadow-none', index > 0 && 'mobile:hidden')}>
             <Skeleton className="h-5 w-24 mobile:hidden" />
             <Skeleton className="h-24 rounded-card" />
             <Skeleton className="h-24 rounded-card" />

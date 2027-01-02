@@ -304,7 +304,7 @@ function Cell({ load, column, now, context, onGive }: { load: PersonLoad; column
           <Link
             to={boardOf(load.designer)}
             aria-label={`Xem thêm ${formatNumber(more)} việc của ${load.name}`}
-            className="vet-inset grid h-11 min-w-11 place-items-center px-1 text-sm font-semibold tabular-nums text-fg hover:border-line-control"
+            className="vet-inset grid h-11 min-w-11 place-items-center px-1 text-sm font-semibold tabular-nums text-fg hover:bg-selected"
           >
             +{formatNumber(more)}
           </Link>

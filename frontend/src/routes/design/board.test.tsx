@@ -3028,9 +3028,8 @@ describe('DesignBoard lanes by designer', () => {
     renderBoard('/design/board?lanes=designer')
     expect(screen.getAllByText('Chưa có task')).toHaveLength(4)
     const empty = screen.getByRole('group', { name: 'Anna · Đang thiết kế' })
-    expect(empty.className).toContain('border-transparent')
-    expect(empty.className).toContain('bg-transparent')
-    expect(screen.getByRole('group', { name: 'Anna · Chờ làm' }).className).toContain('border-divider')
+    expect(empty.className).not.toContain('vet-card')
+    expect(screen.getByRole('group', { name: 'Anna · Chờ làm' }).className).toContain('vet-card')
   })
 
   it('keeps the head of a folded column short: its count and the button that opens it, no vertical label', () => {
