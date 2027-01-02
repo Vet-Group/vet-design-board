@@ -172,7 +172,7 @@ export function RoundFileCheck({ round, unnamed = false }: { round: DesignTaskRo
     <ul aria-label={`Kiểm tra ảnh lần ${round.round_no}`} className="m-0 flex list-none flex-col gap-1 p-0 text-sm text-secondary">
       {round.file_check.map((check, index) => (
         <li key={index} className="flex flex-wrap items-center gap-1.5">
-          <span>
+          <span className="min-w-0 wrap-anywhere">
             {[unnamed ? '' : check.file, check.width ? `${check.width}×${check.height} px` : '', check.dpi ? `${check.dpi} DPI` : '', check.transparent ? 'nền trong suốt' : '']
               .filter(Boolean)
               .join(' · ')}
